@@ -4,9 +4,25 @@ The portal is one binary, one SQLite file and a folder of uploads. It reads the 
 (`../recipes.html`), its PDFs and `../expect.json` from the repo checkout next to it, so the
 server runs from a checkout of this repo.
 
+## Deployment settings kept out of the repository
+
+Host names, user names and secret locations are not stored in this repository. Set these where
+the step runs (shell profile, systemd `Environment=` line or the env file):
+
+| Variable | Read by | Meaning |
+|---|---|---|
+| `PORTAL_ORIGIN` | `cloud/scripts/deploy-checked`, `cloud/worker.js` | `https://host` of the portal's private Funnel origin; passed to `wrangler deploy --var` |
+| `SECRETS_DIR` | `cloud/scripts/*`, `reports-worker/deploy.sh` | directory holding the deploy tokens (default `~/.config/fixtures-secrets`) |
+| `CHECK_LIVE_SSH` | `cloud/scripts/check-live-run` | ssh alias of a host with Playwright, when the deploy host has none (default `none`) |
+| `MSG_CLI` | `deploy/intercom-wake.sh`, `deploy/intercom-wake-pull.sh`, `deploy/fixtures-canary-check.sh`, `deploy/cli-watch.sh` | path of the session-messaging command (default `~/.local/bin/msg-cli`); it must accept `say [--exists] TARGET [MESSAGE]` |
+| `FIXTURE_DISCORD_CLIENT_SECRET_FILE` | portal (`src/pairs/open.rs`) | Discord client secret file (default `~/.config/fixtures-secrets/dutchy-discord-client-secret`) |
+| `FIXTURES_REPORT_TOKEN_FILE` | `deploy/report-read` | reader token file (default `~/.config/fixture-portal/report-reader-token`) |
+
+Their values live in the operators' private notes, not here.
+
 ## What the box needs
 
-- Debian 12 or 13 with Docker and the compose plugin. Ours: VM 230 "fixtures" on the b550 Proxmox (2 vCPU at low priority, 4 GB, 60 GB), built from the fleet cloud-init recipe. Its Proxmox firewall allows in only ssh from aurora and the Beszel hub, and out only the internet (no LAN or tailnet ranges, DNS excepted).
+- Debian 12 or 13 with Docker and the compose plugin. Ours: a small VM on a Proxmox host (2 vCPU at low priority, 4 GB, 60 GB), built from our cloud-init recipe. Its Proxmox firewall allows in only ssh from the build host and the monitoring hub, and out only the internet (no LAN or tailnet ranges, DNS excepted).
 - `apt install bubblewrap build-essential pkg-config curl git rsync`, and Rust from rustup
   (`curl https://sh.rustup.rs -sSf | sh`).
 - Unprivileged user namespaces for bubblewrap (the default on Debian 12 and 13). Check with
@@ -23,7 +39,7 @@ server runs from a checkout of this repo.
     `/var/lib/solidcraft-cli-update/status`; a release that measures differently is not installed
     until `baseline.json` changes (update it in a PR, then `deploy.sh --assets` syncs it).
   - `cadmpeg`: install only through `portal/deploy/cadmpeg-update.sh CANDIDATE_BINARY` on
-    both the VM and fleet. Build or fetch the candidate separately, with a glibc compatible
+    both the VM and the session host. Build or fetch the candidate separately, with a glibc compatible
     with the host. The updater never downloads anything. It runs the portal's exact argument
     forms on host references before replacing the binary; see "Updating cadmpeg" below.
 
@@ -63,10 +79,10 @@ Stored files are recorded relative to `FH_DATA`, so the data folder can move as 
 ## Install
 
 The box is on its own tailnet and can't reach Forgejo, so the code goes
-over from aurora, which reaches the box on the LAN (`fixtures-vm` in aurora's ssh config, `ray@192.168.1.236`). `/bin` (the decoders) is left alone:
+over from the build host, which reaches the box on the LAN (`fixtures-vm` in the build host's ssh config). `/bin` (the decoders) is left alone:
 
 ```sh
-# on aurora, from the checkout of main
+# on the build host, from the checkout of main
 rsync -a --delete --exclude target --exclude data --exclude incoming --exclude TRACKER.md \
   --exclude /bin --exclude .git --exclude 'grabcad-*' \
   ~/Documents/cad-fixture-recipes/ fixtures-vm:/opt/fixture-portal/
@@ -97,7 +113,7 @@ and listen on loopback only, so nothing is open on the LAN.
 | Address | Goes to | Who |
 |---|---|---|
 | `https://fixtures.dutchmancad.xyz` (Worker → Funnel) | Caddy 127.0.0.1:8080: the front page `/`, `/v/*`, `/u/*`, `/me/*`, `/booklet.pdf` and `/assets/fonts/*` (the pages' own fonts) only, 404 for the rest | everyone |
-| `https://fixtures.<tailnet>.ts.net:8443` | Caddy 127.0.0.1:8081, then the portal, all paths | tailnet only |
+| `https://fixtures.<tailnet-host>:8443` | Caddy 127.0.0.1:8081, then the portal, all paths | tailnet only |
 
 ```sh
 sudo mkdir -p /opt/stacks/fixtures /srv/fixtures
@@ -108,7 +124,7 @@ sudo docker compose exec tailscale tailscale funnel status
 ```
 
 The public address is **https://fixtures.dutchmancad.xyz**. A Cloudflare Worker sits in front
-of the Funnel origin `https://fixtures.tailb5574c.ts.net`; keep that origin out of messages
+of the Funnel origin (`https://fixtures.<tailnet-host>`, kept in the Worker's `PORTAL_ORIGIN` variable, see `cloud/README.md`); keep that origin out of messages
 and shared links. The Worker sets `X-Forwarded-Host` and `X-Forwarded-Proto` and rewrites
 `Location` headers. Set `FH_BASE_URL=https://fixtures.dutchmancad.xyz` in
 `/etc/fixture-portal.env` and restart both instances. The portal uses this configured base
@@ -155,9 +171,9 @@ Stop the old site once the new one answers, so nobody uploads to both.
 1. On the new box: decoders built into `/opt/fixture-portal/bin/`, portal built, `bwrap --ro-bind / / true` passes.
 2. Old box: `fixture-portal backup /tmp/fx-move`; copy it over; `sudo deploy/install.sh --data /tmp/fx-move`.
 3. `/etc/fixture-portal.env`: `FH_BASE_URL`, `FH_ADMIN_BASE_URL`, decoder paths.
-4. **Intercom wake pull.** The portal is on its own tailnet, so it can't reach aurora; aurora
+4. **Intercom wake pull.** The portal is on its own tailnet, so it can't reach the build host; the build host
    pulls instead (see "Intercom wake"). Share the `fixtures` machine into the main tailnet, put
-   the admin page address on aurora, enable `fixtures-wake-pull`, leave `FH_WAKE_CMD` unset on the
+   the admin page address on the build host, enable `fixtures-wake-pull`, leave `FH_WAKE_CMD` unset on the
    box. Test: send a chat message from a trusted test volunteer and see the session wake within
    about 15 seconds.
 5. The front: `deploy/stack/` up, `tailscale funnel status` shows :443 only; from outside the
@@ -168,7 +184,7 @@ Stop the old site once the new one answers, so nobody uploads to both.
 
 ## Update (no gap for volunteers)
 
-From the main checkout on aurora:
+From the main checkout on the build host:
 
 ```sh
 portal/deploy/deploy.sh            # build, install a release, restart the two copies one at a time
@@ -180,7 +196,7 @@ Two copies of the portal run, `fixture-portal@8787` and `fixture-portal@8788`, s
 folder (SQLite with a busy timeout). Caddy sends requests to a healthy one (`/healthz`, checked
 every second) and retries on the other while one restarts. On stop, a copy answers `/healthz`
 with 503, finishes what's in flight (an upload being checked completes), ends its chat streams
-(browsers reconnect to the other copy), then exits. `deploy.sh` builds the binary on aurora in a
+(browsers reconnect to the other copy), then exits. `deploy.sh` builds the binary on the build host in a
 `rust:1-trixie` container (the VM's two cores keep serving), installs it as
 `/opt/fixture-portal/releases/<rev>` behind the `current` symlink, and restarts 8788, then 8787,
 each only after the other answers healthy. It keeps the last five releases; rolling back is
@@ -203,8 +219,8 @@ active (the activity page shows who is).
 `install.sh` sets up `fixture-portal-backup.timer`: every night at 03:30 it writes
 `/var/backups/fixture-portal/<date>` (database and every file) and keeps the last 14.
 
-The VM can't reach the NAS, so aurora pulls them: `portal/deploy/pull-backup.sh fixtures-vm` (a
-daily user timer on aurora) copies them to `~/Backups/fixture-portal`, which aurora's restic backup
+The VM can't reach the NAS, so the build host pulls them: `portal/deploy/pull-backup.sh fixtures-vm` (a
+daily user timer on the build host) copies them to `~/Backups/fixture-portal`, which the build host's restic backup
 carries off.
 On the machine that pulls: install `pull-backup.sh` as `~/.local/bin/fixture-portal-pull-backup`, make
 `~/Backups/fixture-portal` (mode 700), copy `fixture-portal-backup-pull.service` and `.timer` to
@@ -223,15 +239,15 @@ machines.
 
 ## Intercom wake
 
-The session that answers the intercom runs on aurora, and the portal box is on its own tailnet
-with its machine shared into the main one: aurora can reach the box's admin port, the box can't
-reach aurora. So the portal records each wake line (`intercom: HANDLE sent a message (thread N)`,
-never the text) and aurora pulls them from `GET /admin/<token>/intercom/wakes?after=N`:
+The session that answers the intercom runs on the build host, and the portal box is on its own tailnet
+with its machine shared into the main one: the build host can reach the box's admin port, the box can't
+reach the build host. So the portal records each wake line (`intercom: HANDLE sent a message (thread N)`,
+never the text) and the build host pulls them from `GET /admin/<token>/intercom/wakes?after=N`:
 
 ```sh
-# on aurora, once
+# on the build host, once
 mkdir -p ~/.config/fixture-portal && chmod 700 ~/.config/fixture-portal
-printf '%s\n' 'https://fixtures.<tailnet>.ts.net:8443/admin/<token>' > ~/.config/fixture-portal/admin-url
+printf '%s\n' 'https://fixtures.<tailnet-host>:8443/admin/<token>' > ~/.config/fixture-portal/admin-url
 chmod 600 ~/.config/fixture-portal/admin-url      # the admin address is a secret
 ~/Documents/cad-fixture-recipes/portal/deploy/intercom-wake-pull.sh --once   # quiet = fine
 cp ~/Documents/cad-fixture-recipes/portal/deploy/fixtures-wake-pull.service ~/.config/systemd/user/
@@ -243,7 +259,7 @@ accepts only that exact shape), and remembers the last one in
 `~/.local/state/fixture-portal/wake-last-id`, moving on only when the wake went through, so a
 missed one is tried again. It never prints the admin address (curl reads it from stdin).
 
-The fourth consecutive delivery failure for one wake alerts `fleet say solidcraft` immediately,
+The fourth consecutive delivery failure for one wake alerts `<msg-cli> say solidcraft` immediately,
 once per wake id. This replaces the former 30-minute rule. The alert includes the wake id,
 kind (`upload`, `intercom`, or `canary`) and last step error/exit code, with no volunteer
 text or handle. Counts live in `wake-failures` and clear after successful delivery;
@@ -264,13 +280,13 @@ sudo systemctl start fixture-portal-canary.service
 ```
 
 The normal admin wake endpoint and puller carry this line. Only the puller and
-`intercom-wake.sh` accept the new shape. The handler checks that `fleet` exists, then runs
-`fleet say --exists "fixtures lead"`, using fleet say's target resolver without sending
+`intercom-wake.sh` accept the new shape. The handler checks that the messaging CLI exists, then runs
+`<msg-cli> say --exists "fixtures lead"`, using the messaging CLI's target resolver without sending
 an hourly message. It checks target resolution across hosts, but does not send through the
 session's message socket; real notifications still exercise socket delivery and alert on
 four failures.
 
-On the fleet host, install the independent checker alongside the existing puller:
+On the session host, install the independent checker alongside the existing puller:
 
 ```sh
 cp portal/deploy/fixtures-canary-check.{service,timer} ~/.config/systemd/user/
@@ -285,16 +301,16 @@ It runs every 15 minutes and reads the VM's newest canary time with:
 ssh fixtures-vm 'sudo -n -u fixtures env FH_DATA=/var/lib/fixture-portal /opt/fixture-portal/current/fixture-portal canary-status'
 ```
 
-The fleet user's `fixtures-vm` SSH alias and noninteractive sudo access must allow that
+The session-host user's `fixtures-vm` SSH alias and noninteractive sudo access must allow that
 command. `canary-status` prints only the newest time, or `0` when there is none. Enable
-user lingering so the fleet units keep running when logged out. The user units use
+user lingering so the session-host units keep running when logged out. The user units use
 `~/Documents/cad-fixture-recipes`; adjust `ExecStart` if the installed checkout differs.
 
 Progress stamps live in `~/.local/state/fixture-portal` (override with
 `FIXTURES_STATE_DIR` for both scripts). Each contains the canary's Unix time, used as its
 identity: `canary-fetched` means the puller's HTTP response contained it,
 `canary-validated` means the handler accepted its shape, and `canary-delivered` means the
-fleet preflight succeeded. Compare them with `canary-status` to find where progress stopped.
+the session-host preflight succeeded. Compare them with `canary-status` to find where progress stopped.
 A fetched stamp can advance while an older failing wake blocks the handler; check the
 puller journal and its fourth-failure alert in that case.
 
@@ -307,12 +323,12 @@ output also alerts, once per outage, instead of silently skipping the check. Fai
 alert delivery leaves no marker and retries at the next tick.
 
 Read failures with `journalctl --user -u fixtures-canary-check.service -u fixtures-wake-pull.service`
-on fleet and `sudo journalctl -u fixture-portal-canary.service` on the VM. Check both timers
-with `systemctl [--user] list-timers`. The checker and its fleet alert transport must be
+on the session host and `sudo journalctl -u fixture-portal-canary.service` on the VM. Check both timers
+with `systemctl [--user] list-timers`. The checker and its alert transport must be
 running for alerts to arrive.
 
 Run the isolated delivery tests with `portal/deploy/tests/wake-canary.sh`. They stub HTTP,
-SSH and fleet; they do not contact the VM or any session.
+SSH and the messaging CLI; they do not contact the VM or any session.
 
 
 ## Commands on the box
@@ -383,7 +399,7 @@ unset fixture_check_secret
 sudoedit /etc/fixture-portal.env  # set FIXTURE_CHECK_TOKEN to that same value
 ```
 
-Restart the portal copies with `portal/deploy/deploy.sh --restart` from aurora. Then on the VM:
+Restart the portal copies with `portal/deploy/deploy.sh --restart` from the build host. Then on the VM:
 
 ```sh
 sudo systemctl start fixture-check.service
@@ -539,7 +555,7 @@ follow failure fails that run with the updater's own line.
 
 ## Updating cadmpeg
 
-The only way to install cadmpeg on the portal VM or fleet's large-file worker is
+The only way to install cadmpeg on the portal VM or the session host's large-file worker is
 `portal/deploy/cadmpeg-update.sh CANDIDATE_BINARY`. This includes the first installation,
 release updates, local builds and rollback candidates. A candidate must pass the reference
 checks on each host. Copying a binary into a staging path is fine; the updater alone replaces
@@ -548,7 +564,7 @@ and util-linux (`flock`). No Python packages are needed.
 
 Configuration mirrors the CLI updater:
 
-| Variable | Default | Fleet setting |
+| Variable | Default | Session-host setting |
 |---|---|---|
 | `CADMPEG_BIN_DIR` | `/opt/fixture-portal/bin` | `$HOME/.local/lib/fixtures-large` |
 | `STATE_DIRECTORY` | `/var/lib/cadmpeg-update` | `$HOME/.local/state/cadmpeg-update-large` |
@@ -605,7 +621,7 @@ missing outputs or invalid measurements cannot establish a baseline.
 A native format with no CC0 reference yet is allowed: the updater records it in
 `cadmpeg-smoke/unchecked.json` and names it in its status and in `cadmpeg.VERSION` ("unchecked
 until CC0 references exist"). Our own STEP reference and at least one native part are required.
-As of 2026-11-20 the references on both hosts (the VM's /var/lib/cadmpeg-update/refs and fleet's
+As of 2026-11-20 the references on both hosts (the VM's /var/lib/cadmpeg-update/refs and the session host's
 ~/.local/state/cadmpeg-update-large/refs) are box.f3d (a public CC0 upload), plate.sldprt (a
 volunteer's plain recipe block, released CC0 by its author, with their Windows user name stripped from
 its properties at their request, so it may be published),
@@ -616,11 +632,11 @@ Fusion, Inventor, and SolidWorks, plus STEP. Each host's refs-receipt.txt record
 The checked-in baseline was empty before the references were seeded. Installation refuses until an operator seeds it. Do not invent expected
 measurements or regenerate a baseline just to make a refused candidate pass. Regenerate only
 after reviewing a deliberate result change, using the same `--write-baseline` command with a
-trusted binary. Copy the identical references and reviewed baseline to fleet; file hashes
+trusted binary. Copy the identical references and reviewed baseline to the session host; file hashes
 prevent silently comparing different inputs. A changed reference set also requires a reviewed
-baseline. Fleet can seed its own baseline with the environment settings above if needed.
+baseline. The session host can seed its own baseline with the environment settings above if needed.
 
-### Install on the VM and fleet
+### Install on the VM and the session host
 
 From the deployed checkout on the VM, install the oneshot unit once, stage a separately built
 or fetched candidate, then start the unit. Its post-step consumes `recheck` and starts the
@@ -644,7 +660,7 @@ sudo systemctl start fixture-check-recheck.service
 rm -f /var/lib/cadmpeg-update/recheck
 ```
 
-On fleet, put the identical references in `$HOME/.local/state/cadmpeg-update-large/refs`
+On the session host, put the identical references in `$HOME/.local/state/cadmpeg-update-large/refs`
 and the reviewed baseline in the deployed checkout. The user unit uses the same checkout path
 as `fixtures-large-cli-update.service`; adjust `ExecStart` if the checkout is elsewhere:
 
@@ -667,7 +683,7 @@ systemctl --user start fixtures-large-check.service
 rm -f ~/.local/state/cadmpeg-update-large/recheck
 ```
 
-The VM cannot send fleet messages. Fleet's hourly `cli-watch.sh` also reads
+The VM cannot send session messages. The session host's hourly `cli-watch.sh` also reads
 `/var/lib/cadmpeg-update/status` over SSH and its local cadmpeg status, and alerts once per
 host and refused candidate version. `CLI_WATCH_LARGE_CADMPEG_STATUS` overrides the local path.
 The existing SSH account needs `sudo -n cat /var/lib/cadmpeg-update/status` access, as it does
@@ -688,13 +704,13 @@ update `commands.json`, the command comment in `cadmpeg-update.sh` and `out.md` 
 then run `check-commands.py --record`. New files using cadmpeg, the process wrappers or
 command builders are included automatically. Never refresh the inventory without that review.
 
-## Large-file worker on aurora
+## Large-file worker on the build host
 
 The VM runs the portal, the ordinary checker (300 seconds per tool, 1500 MB service memory
 cap), and weekly rechecks. Its memory refusals and third timeout move a pair to `large`.
 The startup migration also moves old failures with exactly `timed out 3 times` or
 `too large to check here` into that queue once. Volunteer pages and the owner dashboard
-show these rows as checking. Aurora's `fixture-check --large` drains this queue serially,
+show these rows as checking. The build host's `fixture-check --large` drains this queue serially,
 using the same bubblewrap, check, convert, eval, comparison and preview path as the VM.
 
 Set `FIXTURE_LARGE_CHECK_TOKEN` in the portal's `/etc/fixture-portal.env` to a new secret,
@@ -713,9 +729,9 @@ Recipe uploads on `/api/bot/uploads` also include `checked_on`, currently null.
 
 The list includes `versions.cadmpeg` and `versions.solidcraft_cli`: the last version lines
 reported by the ordinary VM checker in status posts (`reader` and `renderer`). Deploy the
-updated VM worker and run it on a queued pair to seed these before starting aurora. The large
+updated VM worker and run it on a queued pair to seed these before starting the build host. The large
 worker checks both tools' own `--version` lines before claiming anything and refuses if either
-is missing or differs. The version check does not install tools. aurora's `solidcraft-cli`
+is missing or differs. The version check does not install tools. The build host's `solidcraft-cli`
 follows releases the same way the VM's does: `fixtures-large-cli-update.timer` (a user unit,
 hourly) runs `solidcraft-cli-update.sh` against `~/.local/lib/fixtures-large`, with the same
 checksum and reference-file checks, so both hosts move to a release within the hour. cadmpeg
@@ -730,8 +746,8 @@ systemctl --user enable --now fixtures-large-cli-update.timer
 
 An updater keeps its current CLI when a release measures the reference files in
 `cli-smoke/` differently from `baseline.json`, and says why only in its status file.
-`fixtures-cli-watch.timer` (fleet, hourly at :25) reads both hosts' versions and status and
-tells the fixtures channel (`fleet say solidcraft`): once per host and refused version, with
+`fixtures-cli-watch.timer` (the session host, hourly at :25) reads both hosts' versions and status and
+tells the fixtures channel (`<msg-cli> say solidcraft`): once per host and refused version, with
 the first rows that differ, and once per host and latest release when a CLI is more than one
 minor version behind. When the new numbers are right (work one out by hand), regenerate
 `baseline.json` from that release's `eval` output and the next hourly run installs it.
@@ -752,7 +768,7 @@ path and URL settings also apply. It never posts `large`: an actual timeout fail
 leave the lease for expiry. It accepts an HTTPS portal URL on the tailnet; plain HTTP is
 restricted to literal 127.0.0.1 as on the VM. Proxies and redirects remain disabled.
 
-On aurora, install bubblewrap and matching tools, and build the same `fixture-check` release
+On the build host, install bubblewrap and matching tools, and build the same `fixture-check` release
 from this checkout through buildq:
 
 ```sh
@@ -771,7 +787,7 @@ read -rsp 'Large checker token (same as portal FIXTURE_LARGE_CHECK_TOKEN): ' lar
 printf '%s\n' "$large_check_secret" > ~/.config/fixture-portal/large-check.token
 unset large_check_secret
 cat > ~/.config/fixture-portal/large-check.env <<'ENV'
-FIXTURE_CHECK_URL=https://fixtures.<tailnet>.ts.net:8443
+FIXTURE_CHECK_URL=https://fixtures.<tailnet-host>:8443
 FIXTURE_CADMPEG=/absolute/path/to/matching/cadmpeg
 FIXTURE_SOLIDCRAFT_CLI=/absolute/path/to/matching/solidcraft-cli
 FIXTURE_CHECK_TIMEOUT_SECS=3600
@@ -785,7 +801,7 @@ systemctl --user start fixtures-large-check.service
 journalctl --user -u fixtures-large-check.service -n 30
 ```
 
-These are systemd **user** units on aurora, separate from the VM's system units; no deploy
+These are systemd **user** units on the build host, separate from the VM's system units; no deploy
 script installs or enables them. The timer runs every 30 minutes. `Nice=10` and
 `MemoryMax=16G` keep work bounded. A shared flock prevents overlapping local runs; portal
 leases arbitrate workers on different machines. Each pair gets a fresh mode 0700 scratch
@@ -794,7 +810,7 @@ The locked `ExecStopPost` removes scratch abandoned by forced termination. Retry
 under `%S/fixtures-large-check` (mode 0700); neither private uploads nor tool output belongs
 in logs. Enable user lingering if the timer must run while logged out.
 
-## Public-pair worker on aurora
+## Public-pair worker on the build host
 
 Public pairs (consent `cc0`, not test pairs) are checked on GitHub's free runners, not on our
 machines. Once `FIXTURE_CHECK_PUBLIC_HANDOFF=1` is set for the VM checker (a drop-in
@@ -805,7 +821,7 @@ the checker does not read `/etc/fixture-portal.env`; set it only after the worke
 it checks them itself, so nothing waits on a worker that isn't running. Volunteer pages and the
 owner dashboard show `public` rows as checking.
 
-`fixture-check --public` runs on aurora and runs no CAD tool. Per run it takes at most one pair
+`fixture-check --public` runs on the build host and runs no CAD tool. Per run it takes at most one pair
 from the `public` queue and:
 
 1. claims it (the same four-hour lease and three-claim limit as `large` pairs; a pair claimed three
@@ -838,7 +854,7 @@ a hash or version mismatch) posts nothing and leaves the lease to expire, like t
 worker's retry path. A design of 2 GB or more is too big for a GitHub release asset: it fails with
 `Too big to check for now: the design is larger than the public runner accepts.`
 
-**One token covers both workers.** The portal's `FIXTURE_LARGE_CHECK_TOKEN` (and the aurora token
+**One token covers both workers.** The portal's `FIXTURE_LARGE_CHECK_TOKEN` (and the build host token
 file `~/.config/fixture-portal/large-check.token`) now grant the check list, downloads, claims,
 status and preview posts for rows in status `large` or `public`; the list defaults to `large`, and
 `?status=public` lists the other queue. A worker cannot post `large`, `public`, `new`, or
@@ -852,7 +868,7 @@ sent to the workflow). It needs the pinned `fixture-check` binary
 
 ```sh
 cat > ~/.config/fixture-portal/public-check.env <<'ENV'
-FIXTURE_CHECK_URL=https://fixtures.<tailnet>.ts.net:8443
+FIXTURE_CHECK_URL=https://fixtures.<tailnet-host>:8443
 ENV
 chmod 600 ~/.config/fixture-portal/public-check.env
 install -Dm755 portal/deploy/fixtures-once ~/.local/lib/fixtures-large/fixtures-once
@@ -871,7 +887,7 @@ CC0 pairs are handed over, and the assets exist only while a run is in flight.
 
 Set `FH_OWNER_LOGINS=raykholo@github` in `/etc/fixture-portal.env` (comma-separated
 Tailscale login names, whitespace around entries is ignored), and set
-`FH_ADMIN_BASE_URL=https://fixtures.<tailnet>.ts.net:8443`. Restart both portal copies
+`FH_ADMIN_BASE_URL=https://fixtures.<tailnet-host>:8443`. Restart both portal copies
 with `portal/deploy/deploy.sh --restart` after changing these settings.
 
 `/owner/pairs` is the private submission dashboard; `/owner/pairs/<id>` is the View
@@ -935,7 +951,7 @@ restart for minting, Caddy allowlist change, or reader sudo rule is needed.
 The API is reached on the existing tailnet-only portal HTTPS origin on port 8443.
 
 One-time provisioning on `fixtures-vm` (administrative access is needed only for
-provisioning; replace `/home/ray` and `ray:ray` with the actual reader account):
+provisioning; replace `/home/READER` and `READER:READER` with the actual reader account):
 
 ```sh
 # Run as an administrator on the VM. Mint as the DB service account.
@@ -943,29 +959,29 @@ provisioning; replace `/home/ray` and `ray:ray` with the actual reader account):
 sudo -u fixtures env FH_DATA=/var/lib/fixture-portal \
   /opt/fixture-portal/current/fixture-portal reports reader-token \
   --out /var/lib/fixture-portal/report-reader-token.new
-sudo install -d -m 700 -o ray -g ray /home/ray/.secrets
-sudo install -m 600 -o ray -g ray \
+sudo install -d -m 700 -o READER -g READER /home/READER/.config/fixture-portal
+sudo install -m 600 -o READER -g READER \
   /var/lib/fixture-portal/report-reader-token.new \
-  /home/ray/.secrets/fixtures-report-reader-token
+  /home/READER/.config/fixture-portal/report-reader-token
 sudo rm /var/lib/fixture-portal/report-reader-token.new
 ```
 
-On each fleet reader machine, install the client from this checkout and copy the
+On each reader machine, install the client from this checkout and copy the
 credential from the VM reader account without printing it:
 
 ```sh
 install -Dm755 portal/deploy/report-read ~/.local/bin/report-read
-install -d -m 700 ~/.secrets
-(umask 077; scp fixtures-vm:.secrets/fixtures-report-reader-token \
-  ~/.secrets/fixtures-report-reader-token)
-chmod 600 ~/.secrets/fixtures-report-reader-token
+install -d -m 700 ~/.config/fixture-portal
+(umask 077; scp fixtures-vm:.config/fixture-portal/report-reader-token \
+  ~/.config/fixture-portal/report-reader-token)
+chmod 600 ~/.config/fixture-portal/report-reader-token
 # Existing ~/.config/fixture-portal/admin-url supplies the portal origin.
 # If absent, set FIXTURES_REPORT_URL to the existing tailnet HTTPS origin :8443.
 report-read --list --limit 5
 report-read REPORT_PREFIX --json
 ```
 
-Use the VM's actual reader home if it is `/var/home/ray` rather than `/home/ray`.
+Use the VM's actual reader home if it is not under `/home`. `FIXTURES_REPORT_TOKEN_FILE` points the client at a token file elsewhere.
 Readers need neither SSH nor DB access after installation. Mint once and distribute
 that same dedicated credential to authorized readers; each mint rotates it, so
 refresh all installed copies when rotating. A missing token or failed pull is not

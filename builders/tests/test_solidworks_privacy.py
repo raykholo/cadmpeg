@@ -257,21 +257,21 @@ class VbaFront(Round4Base):
 # ---------------------------------------------------------------------------------------------------------------- addenda
 # A: the user name inside a folder name, 8.3 names, any drive. B: the sweep. C: the templates. D: scrubbed messages.
 # F/G: SolidWorks stamps the saving user; the notice, the neutral values, the read-back.
-RAY = dict(USERPROFILE='C:\\Users\\ray', USERNAME='ray', PUBLIC='C:\\Users\\Public')
+SAM = dict(USERPROFILE='C:\\Users\\sam', USERNAME='sam', PUBLIC='C:\\Users\\Public')
 
 
 class NameRules(Round4Base):
     def test_the_user_name_inside_a_folder_name_is_refused(self):
-        rayne = dict(USERPROFILE='C:\\Users\\rayne', USERNAME='rayne', PUBLIC='C:\\Users\\Public')
-        for folder in ('D:\\rayne-work', 'E:\\Projects\\rayne_cad', 'D:\\RAYNE', '\tRAYNE'.strip() + '\\x', 'D:\\a.rayne.b'):
+        samuel = dict(USERPROFILE='C:\\Users\\samuel', USERNAME='samuel', PUBLIC='C:\\Users\\Public')
+        for folder in ('D:\\samuel-work', 'E:\\Projects\\samuel_cad', 'D:\\SAMUEL', '\tSAMUEL'.strip() + '\\x', 'D:\\a.samuel.b'):
             with self.subTest(folder=folder):
-                self.assertIn('contains your Windows user name', reason(self.scope, folder, **rayne))
-        for folder in ('D:\\Fixtures\\RAYNEMOND\\x', 'D:\\xrayne'):                  # a letter or digit next to it
+                self.assertIn('contains your Windows user name', reason(self.scope, folder, **samuel))
+        for folder in ('D:\\Fixtures\\SAMUELMOND\\x', 'D:\\xsamuel'):                  # a letter or digit next to it
             with self.subTest(folder=folder):
-                self.assertEqual(reason(self.scope, folder, **rayne), '')
-        self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\RAY', **RAY))
+                self.assertEqual(reason(self.scope, folder, **samuel), '')
+        self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\SAM', **SAM))
         # Review decision 3: a name of three characters is a word, so a non-alphanumeric neighbour is enough (it was a whole folder name only).
-        self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\ray-work', **RAY))
+        self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\sam-work', **SAM))
 
     def test_a_short_name_and_a_common_word_are_matched_only_as_a_whole_folder_name(self):
         for user in ('jo', 'x', 'admin', 'user', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'users'):
@@ -281,32 +281,32 @@ class NameRules(Round4Base):
                 self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\Fixtures\\%s\\a' % user.upper(), **env))
 
     def test_any_users_folder_on_any_drive_with_short_names_but_public_is_exempt(self):
-        for folder in ('C:\\Users\\JOSEPE~1\\Documents', 'D:\\Users\\bob', 'z:\\users\\ray~1\\x'):
+        for folder in ('C:\\Users\\JOSEPE~1\\Documents', 'D:\\Users\\bob', 'z:\\users\\sam~1\\x'):
             with self.subTest(folder=folder):
                 self.assertIn('personal folder of a Windows user', reason(self.scope, folder, PUBLIC='C:\\Users\\Public'))
         for folder in ('C:\\Users\\Public\\Documents', 'D:\\Users\\Public', 'C:\\USERS\\PUBLIC\\x'):
             with self.subTest(folder=folder):
-                self.assertEqual(reason(self.scope, folder, **RAY), '')
+                self.assertEqual(reason(self.scope, folder, **SAM), '')
 
     def test_the_default_root_is_not_refused_for_a_normal_user_name(self):
-        self.assertEqual(reason(self.scope, 'C:\\Users\\Public\\Documents\\FixtureBuilder', **RAY), '')
-        self.assertEqual(reason(self.scope, 'C:\\FixtureBuilder', **RAY), '')
+        self.assertEqual(reason(self.scope, 'C:\\Users\\Public\\Documents\\FixtureBuilder', **SAM), '')
+        self.assertEqual(reason(self.scope, 'C:\\FixtureBuilder', **SAM), '')
 
 
 class Scrub(Round4Base):
     def scrub(self, text, **env):
-        with patch.dict(self.scope, {'environment_value': sw.Environment(**(env or RAY))}):
+        with patch.dict(self.scope, {'environment_value': sw.Environment(**(env or SAM))}):
             return self.scope['scrub_text'](text)
 
     def test_profile_users_folder_name_and_sentence_ending_paths(self):
         cases = {
-            'saved in C:\\Users\\ray\\Documents\\x.sldprt': 'saved in C:\\Users\\<user>\\<path>',         # the whole tail goes
-            '"C:\\\\Users\\\\ray\\\\Documents" next': '"C:\\\\Users\\\\<user>\\\\<path>" next',     # the doubled backslashes of a JSON log line
-            '"C:/Users/ray/Documents" next': '"C:/Users/<user>/<path>" next',
+            'saved in C:\\Users\\sam\\Documents\\x.sldprt': 'saved in C:\\Users\\<user>\\<path>',         # the whole tail goes
+            '"C:\\\\Users\\\\sam\\\\Documents" next': '"C:\\\\Users\\\\<user>\\\\<path>" next',     # the doubled backslashes of a JSON log line
+            '"C:/Users/sam/Documents" next': '"C:/Users/<user>/<path>" next',
             '"D:\\Users\\bob\\x" and "E:\\Users\\JOSEPE~1\\y"': '"D:\\Users\\<user>\\<path>" and "E:\\Users\\<user>\\<path>"',
             'the folder is C:\\Users\\mary.': 'the folder is C:\\Users\\<user>.',            # a path ending a sentence keeps its full stop
-            'the folder is D:\\work\\ray.': 'the folder is D:\\work\\<user>.',
-            'D:\\ray-work\\x': 'D:\\<user>-work\\x',                                 # three characters are a word (review decision 3)
+            'the folder is D:\\work\\sam.': 'the folder is D:\\work\\<user>.',
+            'D:\\sam-work\\x': 'D:\\<user>-work\\x',                                 # three characters are a word (review decision 3)
             'C:\\Users\\Public\\Documents\\FixtureBuilder': 'C:\\Users\\Public\\Documents\\FixtureBuilder',
             'C:\\Users\\Public.x\\y': 'C:\\Users\\<user>\\<path>',                   # only Public, Default, All Users and Shared exactly are exempt
             'C:\\Users\\Shared.x\\y': 'C:\\Users\\<user>\\<path>',
@@ -325,19 +325,19 @@ class Scrub(Round4Base):
         self.assertEqual(self.scrub('D:\\jo\\x D:\\jon\\jo. and jolly', **env), 'D:\\<user>\\x D:\\jon\\<user>. and jolly')
 
     def test_scrubbing_twice_changes_nothing(self):
-        once = self.scrub('"C:\\Users\\bob\\x" D:\\ray\\y')
+        once = self.scrub('"C:\\Users\\bob\\x" D:\\sam\\y')
         self.assertEqual(self.scrub(once), once)
 
     def test_the_top_level_error_is_a_scrubbed_traceback(self):
         try:
-            raise PermissionError('cannot create C:\\Users\\ray\\Documents\\FixtureBuilder: access denied')
+            raise PermissionError('cannot create C:\\Users\\sam\\Documents\\FixtureBuilder: access denied')
         except PermissionError as exc:
-            with patch.dict(self.scope, {'environment_value': sw.Environment(**RAY)}):
+            with patch.dict(self.scope, {'environment_value': sw.Environment(**SAM)}):
                 text = self.scope['scrubbed_traceback'](exc)
         self.assertIn('PermissionError', text)
         self.assertIn('<user>', text)
-        self.assertNotIn('ray\\Documents', text)
-        self.assertNotIn('C:\\Users\\ray', text)
+        self.assertNotIn('sam\\Documents', text)
+        self.assertNotIn('C:\\Users\\sam', text)
         source = self.artifacts['builders/dist/solidworks/build_solidworks.py']
         main = source.split("if __name__ == '__main__':", 1)[1]
         self.assertIn('print(scrubbed_traceback(exc), file=sys.stderr)', main)
@@ -345,26 +345,26 @@ class Scrub(Round4Base):
     def test_log_lines_and_errors_are_scrubbed_as_they_are_written(self):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
             folder = Path(folder)
-            with patch.dict(self.scope, {'environment_value': sw.Environment(**RAY)}):
+            with patch.dict(self.scope, {'environment_value': sw.Environment(**SAM)}):
                 self.scope['log_line'](folder, 'x', 'opened C:\\Users\\bob\\a.sldprt')
-                self.scope['log_error'](folder, RuntimeError('failed in C:\\Users\\ray\\Documents'))
+                self.scope['log_error'](folder, RuntimeError('failed in C:\\Users\\sam\\Documents'))
             text = (folder / 'FixtureBuilder.log').read_text()
         self.assertNotIn('bob', text)
-        self.assertNotIn('ray\\\\Documents', text)
+        self.assertNotIn('sam\\\\Documents', text)
         self.assertIn('<user>', text)
 
 
 class Sweep(Round4Base):
     def setUp(self):
         super().setUp()
-        patcher = patch.dict(self.scope, {'environment_value': sw.Environment(**RAY)})
+        patcher = patch.dict(self.scope, {'environment_value': sw.Environment(**SAM)})
         patcher.start()
         self.addCleanup(patcher.stop)
         self.dir = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
         self.addCleanup(self.dir.cleanup)
         self.folder = Path(self.dir.name)
 
-    def write(self, name, text='saved in C:\\Users\\bob\\Documents and D:\\work\\ray.'):
+    def write(self, name, text='saved in C:\\Users\\bob\\Documents and D:\\work\\sam.'):
         (self.folder / name).write_text(text)
         return self.folder / name
 
@@ -385,7 +385,7 @@ class Sweep(Round4Base):
             with self.subTest(name=name):
                 text = (self.folder / name).read_text()
                 self.assertNotIn('bob', text)
-                self.assertNotIn('ray.', text.replace('<user>.', ''))
+                self.assertNotIn('sam.', text.replace('<user>.', ''))
                 self.assertIn('<user>', text)
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ['FixtureBuilder.log', 'P01a.SLDPRT', 'notes.txt', 'results.json', 'sub', 'table.csv'])
         self.assertIn('C:\\Users\\bob', (self.folder / 'P01a.SLDPRT').read_text())      # a binary cannot be cleaned: the output root prevents it
@@ -451,7 +451,7 @@ class Sweep(Round4Base):
 class WholeRun(Round4Base):
     """The run itself: templates, the notice, the neutral values and the read-back, the sweep before the zip."""
     def start(self, folder, ids=('P01a',), env=None, **flags):
-        # jdoe, not ray: the mock's folders live under a temp path of this machine.
+        # jdoe, not sam: the mock's folders live under a temp path of this machine.
         patcher = patch.dict(self.scope, {'environment_value': sw.Environment(**(env or ENV))})
         patcher.start()
         self.addCleanup(patcher.stop)

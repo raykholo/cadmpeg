@@ -277,7 +277,7 @@
             Next
             If topIdx = 0 OrElse slopeIdx = 0 Then Throw New Exception("the view has no sloped edge or top edge for an angle")
             Dim t As Object = view.DVLines2d.Item(topIdx), s As Object = view.DVLines2d.Item(slopeIdx)
-            ' Measured on Solid Edge 2026 (z87, 2026-12-04): AddAngleBetweenObjects(top, sloped) reads 315, the outside of the
+            ' Measured on Solid Edge 2026 (test machine, 2026-12-04): AddAngleBetweenObjects(top, sloped) reads 315, the outside of the
             ' corner, whichever end of each edge is picked (all four end pairs read 315, builder 2026.12.04.1 part 11): the
             ' dimension turns from the first object to the second. So the sloped edge goes first, which gives the inside
             ' (45, the recipe accepts it as the supplement of 135); each edge is picked at its end away from the corner.

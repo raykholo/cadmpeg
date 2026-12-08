@@ -4356,7 +4356,7 @@ __DRAFT_VB__
     Public Sub Run(ByVal output As String, ByVal payload As String)
         Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
         Dim oldAlerts As Boolean = CBool(app.DisplayAlerts)
-        ' Measured on Solid Edge 2026 (z87): the first drawing of a run failed its readback with RPC_E_CALL_REJECTED (Solid
+        ' Measured on Solid Edge 2026 (test machine): the first drawing of a run failed its readback with RPC_E_CALL_REJECTED (Solid
         ' Edge still busy); the same recipe passed in other runs. A message filter retries a call Solid Edge rejects as busy.
         Dim oldFilter As IOleMessageFilter = Nothing
         Dim filtered As Boolean = (BusyRetryFilter.Register(oldFilter) = 0)

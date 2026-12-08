@@ -6,11 +6,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
-export FLEET="$tmp/bin/fleet" SSH="$tmp/bin/ssh"
+export MSG_CLI="$tmp/bin/msg-cli" SSH="$tmp/bin/ssh"
 export CALLS="$tmp/calls" ALERTS="$tmp/alerts" RESPONSE="$tmp/response"
 export FIXTURES_ADMIN_URL_FILE="$tmp/url" FIXTURES_NOW=2000000000
 printf 'https://example.invalid/admin/%064d\n' 0 >"$tmp/url"
-cat >"$FLEET" <<'STUB'
+cat >"$MSG_CLI" <<'STUB'
 #!/bin/bash
 printf '%s\n' "$*" >>"$CALLS"
 [[ $1 == say ]] || exit 2
@@ -58,7 +58,7 @@ for kind in upload intercom; do
     count 1
     if pull; then exit 1; fi
     count 1
-    grep -q "wake 42 ($kind).*last error: delivery: fleet say failed (exit 1): forced delivery error for \[wake line\]" "$ALERTS"
+    grep -q "wake 42 ($kind).*last error: delivery: msg-cli say failed (exit 1): forced delivery error for \[wake line\]" "$ALERTS"
     ! grep -q 'test sent' "$ALERTS"
     [[ ! -f $FIXTURES_STATE_DIR/wake-last-id ]]
     echo "PASS (a, $kind): five failed attempts, exactly one alert: $(cat "$ALERTS")"
@@ -131,7 +131,7 @@ for line in 'canary: 123 extra' 'canary: -1' 'canary: 1234567890123' 'unrelated'
     if "$here/intercom-wake.sh" "$line" 2>/dev/null; then exit 1; fi
 done
 [[ ! -s $CALLS ]]
-echo 'PASS: malformed canaries never call fleet'
+echo 'PASS: malformed canaries never call the messaging CLI'
 
 reset_case ssh-outage
 export SSH_RC=1

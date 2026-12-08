@@ -8,12 +8,14 @@
 # 1. check-live-run save (exit 2 = cannot run: nothing is deployed)   2. wrangler deploy --message "deploy-checked <sha>"
 # 3. check-live-run compare. A failed compare prints the rollback command and exits 1.
 # Secrets and D1 migrations stay manual (README, "Activating telemetry"); the plan only shows them.
+# PORTAL_ORIGIN (https://host of the portal's private origin, not stored in the repo) must be set; it goes to wrangler as --var.
 # Uncommitted changes under cloud/ are refused: the deployment message must name what actually went live.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); cd "$here/.." || exit 2
 run=${CHECK_LIVE_RUN:-$here/check-live-run}; wr=${WRANGLER:-npx --yes wrangler@4}
 planner=${DEPLOY_PLAN:-$here/deploy-plan.py}
 go=
+[ -n "${PORTAL_ORIGIN:-}" ] || { echo "deploy-checked: NOT deploying: PORTAL_ORIGIN is not set (the portal's private origin, https://host; see README, Deploy)." >&2; exit 2; }
 if [ "${1:-}" = --go ]; then go=${2:-}; shift; [ $# -gt 0 ] && shift; fi
 if [ -n "$(git status --porcelain --untracked-files=no -- . 2>/dev/null)" ]; then
   echo "deploy-checked: NOT deploying: uncommitted changes under cloud/ (commit them, or deploy a clean checkout)." >&2; exit 2
@@ -34,7 +36,7 @@ fi
 sha=$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 b=$(mktemp "${TMPDIR:-/tmp}/check-live-before.XXXXXX.json"); trap 'rm -f "$b"' EXIT
 "$run" save "$b" || { rc=$?; echo "deploy-checked: NOT deploying: the before-check did not complete (exit $rc)." >&2; exit 2; }
-$wr deploy --message "deploy-checked $sha" "$@" || { echo "deploy-checked: wrangler deploy failed; nothing to compare." >&2; exit 1; }
+$wr deploy --message "deploy-checked $sha" --var "PORTAL_ORIGIN:${PORTAL_ORIGIN%/}" "$@" || { echo "deploy-checked: wrangler deploy failed; nothing to compare." >&2; exit 1; }
 "$run" compare "$b"; rc=$?
 if [ $rc != 0 ]; then
   printf '\n*** LIVE CHECK AFTER THE DEPLOY %s (exit %s). Roll back now: npx wrangler@4 rollback, then fix.\n\n' "$([ $rc = 2 ] && echo 'COULD NOT RUN' || echo FAILED)" "$rc" >&2

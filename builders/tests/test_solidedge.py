@@ -277,7 +277,7 @@ class SolidEdgeTests(unittest.TestCase):
                         d=copy.deepcopy(self.by_id['P03a']);h=d['ops'][-1];h.update(hole_type=hole_type,through_all=through,depth=4,tip=tip,tip_angle=118,cb_dia=9,cb_depth=3,cs_dia=10,cs_angle=90)
                         calls=self.execute_design(d).calls;data=next(c for c in calls if c[0]=='HoleDataCollection.Add')
                         self.assertEqual(data[2],.005);self.assertEqual(data[3:6],(.009,.003,.01));self.assertAlmostEqual(data[6],math.pi/2)
-                        self.assertAlmostEqual(data[7],0 if tip=='flat' else 118)   # degrees, measured on z87 (F04e)
+                        self.assertAlmostEqual(data[7],0 if tip=='flat' else 118)   # degrees, measured on the test machine (F04e)
                         self.assertTrue(any(c[0]=='Holes.'+('AddThroughAll' if through else 'AddFinite') for c in calls))
                         self.assertTrue(any(c[0]=='Holes2d.Add' for c in calls))
 
@@ -560,10 +560,10 @@ class SolidEdgeTests(unittest.TestCase):
 
     def test_construction_lines_and_several_loops_use_the_closed_profile_check(self):
         calls=self.execute_design(self.by_id['X07a']).calls
-        # Measured on z87: a 2D line has no Construction member; the profile's ToggleConstruction makes it one.
+        # Measured on the test machine: a 2D line has no Construction member; the profile's ToggleConstruction makes it one.
         self.assertEqual(len([c for c in calls if c[0]=='Profile.ToggleConstruction']),2)
         self.assertFalse(any(c[0]=='Line.Construction' for c in calls))
-        # Measured on z87: the closed check returns -113 for a ring (a loop inside a loop); closed + allow-nested (8193) returns 0.
+        # Measured on the test machine: the closed check returns -113 for a ring (a loop inside a loop); closed + allow-nested (8193) returns 0.
         for rid,want in (('X01a',1),('X01b',1),('X02a',8193),('X07a',1)):
             ends=[c for c in self.by_id[rid]['plan'] if c[2]=='End'];self.assertEqual([e[3] for e in ends],[[want]],rid)
         self.assertEqual([c[3] for c in self.by_id['X06a']['plan'] if c[2]=='End'],[[12]])
@@ -585,7 +585,7 @@ class SolidEdgeTests(unittest.TestCase):
         # both triangles of X07b join into the whole rectangle, one profile of four sides
         x07b=[c for c in self.by_id['X07b']['plan'] if c[2]=='AddFiniteExtrudedProtrusion'][0]
         self.assertEqual(x07b[3][0],1);self.assertEqual(len([c for c in self.by_id['X07b']['plan'] if c[2]=='AddBy2Points']),4)
-        # a second New Solid that touches nothing is joined with the first extrusion collection call (measured on z87)
+        # a second New Solid that touches nothing is joined with the first extrusion collection call (measured on the test machine)
         for rid in ('X05a','X05b'):
             self.assertEqual([c[2] for c in self.by_id[rid]['plan'] if c[2] in ('AddFiniteExtrudedProtrusion','AddFinite')],['AddFiniteExtrudedProtrusion','AddFinite'],rid)
         from builders.gen.se_regions import region_profiles
@@ -639,15 +639,15 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(next(c for c in self.execute_design(self.by_id['E01b']).calls if c[0]=='Models.AddFiniteExtrudedProtrusion')[3],3)
         for rid,member in (('E02b','ExtrudedProtrusions.AddFinite'),('E02c','ExtrudedCutouts.AddFinite'),('E02e','ExtrudedCutouts.AddThroughAll')):
             self.assertTrue(any(c[0]==member for c in self.execute_design(self.by_id[rid]).calls),rid)
-        # E03e (split by a surface) has no differs_from check: its answer key is the same 60000 and the method is checked by hand (z87: ok, 2 bodies)
+        # E03e (split by a surface) has no differs_from check: its answer key is the same 60000 and the method is checked by hand (test machine: ok, 2 bodies)
         self.assertTrue(self.by_id['E03e']['scripted']);self.assertEqual([c[2] for c in self.by_id['E03e']['plan'] if c[1]=='helpers'][-2:],['SurfaceBody','SplitBody'])
-        # X10f (flat spiral): measured on z87 (2026-11-24), a spiral curve about the base coordinate system's Y axis, then the
+        # X10f (flat spiral): measured on the test machine (2026-11-24), a spiral curve about the base coordinate system's Y axis, then the
         # sketch circle swept along it; start radius 10 (the circle centre), pitch 5, 4 turns, right-handed about +Y (default rotation)
         self.assertTrue(self.by_id['X10f']['scripted'])
         self.assertEqual([c[3] for c in self.by_id['X10f']['plan'] if c[2]=='SpiralCoil'],[['@doc','@profile3','Y',0.01,0.0,0.0,0.005,4.0,True]])
         self.assertFalse([c for c in self.by_id['X10f']['plan'] if c[2] in ('SetAxisOfRevolution','AddFiniteBaseHelix')])
         self.assertIn('helpers.SpiralCoil',[c[0] for c in self.execute_design(self.by_id['X10f']).calls])
-        # measured on z87: two-sided, between and to-plane extents, a draft, a second body, intersect, splits and trims
+        # measured on the test machine: two-sided, between and to-plane extents, a draft, a second body, intersect, splits and trims
         for rid,member in (('E01c','ExtrudeTwoSided'),('E01f','TaperExtrusion'),('E02a','NewBody'),('E02d','IntersectBodies'),('E03a','SplitBody'),('E03b','TrimBody'),('E03d','SplitFaceBy'),('X04a','ProjectEdge'),('X12b','CheckHolePattern')):
             self.assertTrue(any(c[2]==member for c in self.by_id[rid]['plan']),rid)
         self.assertEqual([c[3][-1] for c in self.by_id['E03b']['plan'] if c[2]=='TrimBody'],[5]);self.assertEqual([c[3][-1] for c in self.by_id['E03c']['plan'] if c[2]=='TrimBody'],[4])
@@ -660,7 +660,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertTrue(any(c[2]=='ToggleConstruction' for c in self.by_id['X07a']['plan']))
 
     def test_a_split_part_whose_step_drops_a_body_gets_each_body_joined_into_its_step(self):
-        # measured on z87 (Solid Edge 2026): E03a holds 42000 + 18000 mm3 but its STEP export holds only the 18000 solid
+        # measured on the test machine (Solid Edge 2026): E03a holds 42000 + 18000 mm3 but its STEP export holds only the 18000 solid
         app=Application();app.step_writes_one_body=True
         row=run([dict(self.by_id['E03a'])],app,self.tmp.name)[0]
         self.assertEqual(row['status'],'ok',row);self.assertEqual(row['measured']['bodies'],2)
@@ -693,7 +693,7 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertIn(needle,src)
 
     def test_fusion_model_recipes_f01_and_f04_build_with_their_hole_variants(self):
-        # measured on z87 (2026-11-23): F01a 6000, F01b 7200, F04a 5803.65, F04b 5671.704, F04c 5882.19, F04d 5803.65, F04e 5872.359
+        # measured on the test machine (2026-11-23): F01a 6000, F01b 7200, F04a 5803.65, F04b 5671.704, F04c 5882.19, F04d 5803.65, F04e 5872.359
         for rid in ('F01a','F01b','F04a','F04b','F04c','F04d','F04e'):self.assertTrue(self.by_id[rid]['scripted'],rid)
         holes={rid:[c for c in self.by_id[rid]['plan'] if c[1]=='model.Holes'] for rid in ('F04a','F04b','F04c','F04d','F04e')}
         self.assertEqual(holes['F04a'][0][2],'AddThroughAll');self.assertEqual(holes['F04b'][0][2],'AddThroughAll')
@@ -704,7 +704,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertFalse(self.by_id['F10h']['scripted']);self.assertIn('multiple of 90 degrees',self.by_id['F10h']['why_not'])
 
     def test_fusion_joints_f10_map_to_measured_relationships_with_a_freedom_check(self):
-        # measured on z87 (2026-11-23): F10a-g build; rigid 3 planars, revolute axial (FixedRotate off) + mate, slider 2 flush planars
+        # measured on the test machine (2026-11-23): F10a-g build; rigid 3 planars, revolute axial (FixedRotate off) + mate, slider 2 flush planars
         joints={rid:[c[3][3:] for c in self.by_id[rid]['plan'] if c[2]=='FusionJoint'] for rid in 'F10a F10b F10c F10d F10e F10f F10g'.split()}
         self.assertEqual(joints['F10a'],[['rigid',0.0]]);self.assertEqual(joints['F10b'],[['revolute',0.0]]);self.assertEqual(joints['F10c'],[['slider',0.0]])
         self.assertEqual([c[3][1:] for c in self.by_id['F10f']['plan'] if c[2]=='DriveJoint'],[['slider',0.005,0]])
@@ -783,7 +783,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertFalse(list(Path(self.tmp.name).glob('*/D11a.*')))
 
     def test_companion_dimensions_off_the_bounding_box_are_placed_by_position(self):
-        # Measured on Solid Edge 2026 (z87, 2026-11-26): a view's 2D coordinates are the model's own, centered on its bounding box;
+        # Measured on Solid Edge 2026 (test machine, 2026-11-26): a view's 2D coordinates are the model's own, centered on its bounding box;
         # AddDistanceBetweenObjects reads different distances by key point, so each variant is placed, read back, kept on a match.
         from builders.gen import solidedge_draft
         for rid,model,centre in (('D10a','F04a',[0,0,5]),('D17a','P06a',[0,0,5]),('D15a','P07a',[30,20,2.5]),('D19a','F10a',[0,0,15])):
@@ -1013,11 +1013,11 @@ class SolidEdgeTests(unittest.TestCase):
                     model.child('MultiEdgeFlanges').call('Add',*args[:16],139,None,None,*args[19:])
                 with self.assertRaises(TypeError):  # a width on a full-edge flange
                     model.child('MultiEdgeFlanges').call('Add',*args[:17],.01,*args[18:])
-                with self.assertRaises(TypeError):  # a side value where the dimension side goes (z87: igLeft there fails the feature)
+                with self.assertRaises(TypeError):  # a side value where the dimension side goes (test machine: igLeft there fails the feature)
                     model.child('MultiEdgeFlanges').call('Add',*args[:6],'FeaturePropertyConstants.igLeft',*args[7:])
 
     def test_partial_width_flanges_use_from_end_extents_and_check_the_faces(self):
-        # Real z87 run (edge starts at its high end): 139 = (offset from the low end, width); 140 = (offset from the
+        # Real test-machine run (edge starts at its high end): 139 = (offset from the low end, width); 140 = (offset from the
         # start vertex = high end, offset from the end vertex = low end). S02f spans x 20..70, S02g x 10..70.
         for rid,extent,first,second in (('S02f',139,.02,.05),('S02g',140,.03,.01)):
             with self.subTest(rid=rid):
@@ -1175,7 +1175,7 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertTrue(all(x[-1]=='' for x in before if x[0]=='Property.Value'));last=index+1
 
     def test_linked_files_under_the_user_folder_fail_and_are_removed(self):
-        # Measured on z87 (2026-11-25): every saved .asm and .dft, and parts with inter-part links, hold the absolute path of
+        # Measured on the test machine (2026-11-25): every saved .asm and .dft, and parts with inter-part links, hold the absolute path of
         # what they link to. Under C:\Users\<name> that names the volunteer, so such a recipe fails and its files are removed.
         picked=[d for d in self.designs if d['id'] in ('P01a','P02a','A01a')]   # lifecycle only: expect cleared as for the full batch
         inside=Application();inside.user_profile=self.tmp.name
@@ -1255,7 +1255,7 @@ class SolidEdgeTests(unittest.TestCase):
         # the pattern: any user folder but Public and All Users, 8.3 names, one to four slashes, a path ending a sentence
         import builders.mock.solidedge_com as m
         pattern=m.private_pattern('C:\\Users\\jdoe')
-        for text in ('C:\\Users\\jdoe\\x','C:\\\\Users\\\\jdoe','C:/Users/jdoe/x','c:\\users\\JOSEPE~1\\x','D:\\Users\\other','see C:\\Users\\ray.','C:\\Users\\Publicity',
+        for text in ('C:\\Users\\jdoe\\x','C:\\\\Users\\\\jdoe','C:/Users/jdoe/x','c:\\users\\JOSEPE~1\\x','D:\\Users\\other','see C:\\Users\\sam.','C:\\Users\\Publicity',
                      '\\Users\\bob\\x','/Users/bob/x','\\\\srv\\Users\\bob','C:\\Users\\Defaults\\x'):
             self.assertTrue(pattern.search(text),text)
         for text in ('C:\\Users\\Public\\FixtureOut','C:\\\\Users\\\\Public\\\\x','C:\\Users\\All Users\\x','C:\\Program Files\\Siemens',

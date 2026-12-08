@@ -40,8 +40,9 @@ fn config() -> Config {
     let path = std::env::var_os("FIXTURE_DISCORD_CLIENT_SECRET_FILE")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
+            // Deployments set FIXTURE_DISCORD_CLIENT_SECRET_FILE; this default is only a neutral fallback.
             std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-                .join(".secrets/dutchy-discord-client-secret")
+                .join(".config/fixtures-secrets/dutchy-discord-client-secret")
         });
     Config::read(
         &path,

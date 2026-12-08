@@ -316,7 +316,7 @@ class RuntimeHelperTests(unittest.TestCase):
         self.assertNotIn('alice', text)
         self.assertNotIn('box1', text)
         # a short word inside another word is left alone
-        self.assertEqual(self.rt['scrub_text']('array', '', 'ray', ''), 'array')
+        self.assertEqual(self.rt['scrub_text']('array', '', 'sam', ''), 'array')
 
     def test_step_header_is_neutralised(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
@@ -804,7 +804,7 @@ class AssemblyJointTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get('FREECADCMD') and os.environ.get('FIXTURE_REAL_SHEETMETAL'),
                      'set FREECADCMD and FIXTURE_REAL_SHEETMETAL=1 (the pinned SheetMetal add-on installed) to run S in real FreeCAD')
 class RealSheetMetalRun(unittest.TestCase):
-    """Runs the generated script in headless FreeCAD for the S recipes (mini256 does this; no mock)."""
+    """Runs the generated script in headless FreeCAD for the S recipes (the FreeCAD test host does this; no mock)."""
 
     def test_every_scripted_s_recipe_builds_and_matches_its_expected_size(self):
         import subprocess
@@ -1547,7 +1547,7 @@ class PrivacyTests(unittest.TestCase):
         scrub = self.rt['privacy_scrub_text']
         self.assertEqual(scrub('D:\\alice-work\\out\\a.log', WIN), 'D:\\user-folder\\out\\a.log')
         self.assertEqual(scrub('/Volumes/alice-ssd/out', POSIX), '/Volumes/user-folder/out')
-        for ident in (dict(WIN, user='ray'), dict(POSIX, user='ray')):          # short names: whole words only
+        for ident in (dict(WIN, user='sam'), dict(POSIX, user='sam')):          # short names: whole words only
             self.assertEqual(scrub('D:\\crayon\\array\\x', ident), 'D:\\crayon\\array\\x')
         common = dict(POSIX, user='work')                                         # a common word is no name inside a folder name
         self.assertEqual(scrub('/srv/network/x', common), '/srv/network/x')
@@ -1557,7 +1557,7 @@ class PrivacyTests(unittest.TestCase):
                 check(bad, WIN, 'C:\\Users\\Public\\FixtureOut')
         with self.assertRaises(RuntimeError):
             check('/Volumes/alice-ssd/out', POSIX, '~/x')
-        check('D:\\crayon\\out', dict(WIN, user='ray'), 'x')
+        check('D:\\crayon\\out', dict(WIN, user='sam'), 'x')
         check('/srv/network/out', common, 'x')
 
     def test_any_users_folder_is_scrubbed_including_8_3_short_names_and_a_sentence_end(self):

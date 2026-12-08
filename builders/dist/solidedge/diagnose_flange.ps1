@@ -2976,7 +2976,7 @@ Public Module SolidEdgeFixtureBuilder
             Next
 2954: If topIdx = 0 OrElse slopeIdx = 0 Then Throw New Exception("the view has no sloped edge or top edge for an angle")
 2955: Dim t As Object = view.DVLines2d.Item(topIdx), s As Object = view.DVLines2d.Item(slopeIdx)
-            ' Measured on Solid Edge 2026 (z87, 2026-12-04): AddAngleBetweenObjects(top, sloped) reads 315, the outside of the
+            ' Measured on Solid Edge 2026 (test machine, 2026-12-04): AddAngleBetweenObjects(top, sloped) reads 315, the outside of the
             ' corner, whichever end of each edge is picked (all four end pairs read 315, builder 2026.12.04.1 part 11): the
             ' dimension turns from the first object to the second. So the sloped edge goes first, which gives the inside
             ' (45, the recipe accepts it as the supplement of 135); each edge is picked at its end away from the corner.
@@ -4002,7 +4002,7 @@ Public Module SolidEdgeFixtureBuilder
     Public Sub Run(ByVal output As String, ByVal payload As String)
 3980: Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
 3981: Dim oldAlerts As Boolean = CBool(app.DisplayAlerts)
-        ' Measured on Solid Edge 2026 (z87): the first drawing of a run failed its readback with RPC_E_CALL_REJECTED (Solid
+        ' Measured on Solid Edge 2026 (test machine): the first drawing of a run failed its readback with RPC_E_CALL_REJECTED (Solid
         ' Edge still busy); the same recipe passed in other runs. A message filter retries a call Solid Edge rejects as busy.
 3984: Dim oldFilter As IOleMessageFilter = Nothing
 3985: Dim filtered As Boolean = (BusyRetryFilter.Register(oldFilter) = 0)
@@ -17221,7 +17221,7 @@ Public Module SolidEdgeFixtureHost
     ' scrubbed in its own encoding and checked again; every file is byte-scanned. A file that still holds something private, or
     ' that cannot be read, rewritten or scanned, is removed.
     ' A drawing of several sheets exports one DXF per sheet into <id>-dxf and zips them as <id>.zip while the recipe runs,
-    ' before the sheets are scrubbed. Live on z87 (2026-12-04, D07a, 2 sheets) the sweep could not check that compressed copy
+    ' before the sheets are scrubbed. Live on the test machine (2026-12-04, D07a, 2 sheets) the sweep could not check that compressed copy
     ' and removed it, failing D07a. So the sweep skips such a zip, scrubs the sheet DXFs with every other file, and then
     ' writes the zip again from the scrubbed sheets.
     Private Function SheetFolderOf(ByVal zip As String) As String

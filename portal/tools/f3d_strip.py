@@ -446,7 +446,7 @@ def _strip_archive(source, destination, identity, measure=True, generic=None):
 
 
 def main(argv=None):
-    scan.hold_slot_for_process()   # shared 2-slot memory cap with the scans (11-22 fleet low-memory)
+    scan.hold_slot_for_process()   # shared 2-slot memory cap with the scans (11-22 low-memory)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--identity', required=True, type=Path)
     parser.add_argument('--generic', action='append', type=Path, default=[],

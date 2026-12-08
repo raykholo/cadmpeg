@@ -4,7 +4,7 @@
 # sites; the PR job audits a portal it builds and starts itself on a throwaway DB with a throwaway volunteer.
 # Tool, URL lists and notes: .forgejo/scripts/ui-audit/ (README.md).
 #
-# Runner facts (server-setup forge-ci/runners/omv/dutchman-omv.config.yaml, checked 2026-11-23):
+# Runner facts (the runner config in the infrastructure repo, checked 2026-11-23):
 #   * No runner label ships chromium or playwright. dutchman-rust = rust:1-bookworm (cargo, python3, no Node);
 #     dutchman-node = node:22-bookworm (node, npm, python3, no rust). Jobs run as root with --memory=3g and host
 #     networking on 4 cores shared with other CI, so each run installs chromium itself (about 150 MB, 1 to 2 min).

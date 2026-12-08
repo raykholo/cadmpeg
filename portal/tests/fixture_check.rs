@@ -638,7 +638,7 @@ fi
         requests.lock().unwrap().clear();
         let output = Command::new(env!("CARGO_BIN_EXE_fixture-check"))
             .args(["--large", "--recheck"])
-            // Containers (CI) can't create bubblewrap's namespaces; aurora can, and runs it sandboxed.
+            // Containers (CI) can't create bubblewrap's namespaces; the build host can, and runs it sandboxed.
             .env(
                 "FIXTURE_CHECK_SANDBOX",
                 if bwrap_works() { "on" } else { "off" },

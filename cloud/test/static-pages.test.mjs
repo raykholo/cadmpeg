@@ -2,8 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/worker.js";
 import { PAGES_ORIGIN, resetManifestCache, isStaticPath, scoreboardFile } from "../src/static-pages.js";
+import { setOrigin } from "../worker.js";
+setOrigin({ PORTAL_ORIGIN: "https://origin.example" });
 
-const ORIGIN = "https://fixtures.tailb5574c.ts.net";
+const ORIGIN = "https://origin.example";
 const ON = { STATIC_PAGES: "on" };
 const manifest = {
   headers: {

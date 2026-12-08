@@ -96,7 +96,7 @@ def privacy_names(ident, host=True):
 
 
 def privacy_component_names(ident, host=False):
-    """The names long and uncommon enough to count inside a longer folder name (ray-work, alice2023)."""
+    """The names long and uncommon enough to count inside a longer folder name (sam-work, alice2023)."""
     return [n for n in privacy_names(ident, host) if len(n) >= 4 and n.lower() not in PRIVACY_COMMON_WORDS]
 
 

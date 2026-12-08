@@ -1,5 +1,5 @@
 """generate.py runs every builder against its mock. The Onshape builder refuses an output folder inside the user's home,
-so generation must still work when TMPDIR sits under the home folder (as it does on the fleet machines)."""
+so generation must still work when TMPDIR sits under the home folder (as it does on our build machines)."""
 import os
 import subprocess
 import sys

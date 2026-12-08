@@ -578,7 +578,7 @@ var CreoPack = (function () {
 
   function escape(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   // A word that names someone (user, profile folder, PC, domain, logon server), as a pattern: letters and digits
-  // around it do not count (D:\ray-work is a hit, array is not). Too short or a common word: none.
+  // around it do not count (D:\sam-work is a hit, array is not). Too short or a common word: none.
   function wordPattern(word) {
     var w = String(word || '').replace(/^[\\\/ ]+|[\\\/ ]+$/g, '');
     if (w.length < 3 || COMMON.indexOf(w.toLowerCase()) >= 0) return null;

@@ -12,20 +12,20 @@ canary='^canary: [0-9]{1,12}$'
 }
 
 session=${FIXTURES_AGENT_SESSION:-fixtures lead}
-fleet=${FLEET:-$HOME/.local/bin/fleet}
+msg_cli=${MSG_CLI:-$HOME/.local/bin/msg-cli}
 state_dir=${FIXTURES_STATE_DIR:-$HOME/.local/state/fixture-portal}
 if [[ $line =~ $canary ]]; then
     mkdir -p "$state_dir"
     time=${line#canary: }
     printf '%s\n' "$time" >"$state_dir/canary-validated"
-    command -v "$fleet" >/dev/null || { echo 'preflight: fleet is missing' >&2; exit 1; }
-    # Uses fleet say's own resolver on this host and its peers; sends no message.
-    "$fleet" say --exists "$session" >/dev/null 2>&1 || {
+    command -v "$msg_cli" >/dev/null || { echo 'preflight: the messaging CLI is missing' >&2; exit 1; }
+    # Uses the messaging CLI's own resolver on this host and its peers; sends no message.
+    "$msg_cli" say --exists "$session" >/dev/null 2>&1 || {
         echo "preflight: the fixtures lead session can't be reached" >&2; exit 1;
     }
     printf '%s\n' "$time" >"$state_dir/canary-delivered"
 else
-    if error=$(WAKE_FROM_NAME=fixtures-intercom "$fleet" say "$session" "$line" 2>&1); then
+    if error=$(WAKE_FROM_NAME=fixtures-intercom "$msg_cli" say "$session" "$line" 2>&1); then
         exit 0
     else
         rc=$?
@@ -36,7 +36,7 @@ else
         error=${error//"$handle"/[handle]}
         error=${error##*$'\n'}
         error=${error:0:500}
-        echo "delivery: fleet say failed (exit $rc)${error:+: $error}" >&2
+        echo "delivery: msg-cli say failed (exit $rc)${error:+: $error}" >&2
         exit "$rc"
     fi
 fi

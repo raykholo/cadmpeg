@@ -1,6 +1,6 @@
 #!/bin/bash
 # One dated, consistent copy of the portal (database + uploads) under /var/backups/fixture-portal,
-# keeping the last 14. aurora pulls them (deploy/pull-backup.sh) for its restic backup.
+# keeping the last 14. The build host pulls them (deploy/pull-backup.sh) for its restic backup.
 set -euo pipefail
 root=/var/backups/fixture-portal
 dest=$root/$(date +%F)
