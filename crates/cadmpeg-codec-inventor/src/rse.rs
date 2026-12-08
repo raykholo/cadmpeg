@@ -174,6 +174,20 @@ impl DocumentKind {
 }
 
 impl SegmentKind {
+    pub(crate) fn has_typed_reader(&self) -> bool {
+        matches!(
+            self,
+            Self::Drawing(_)
+                | Self::PmBRep
+                | Self::PmDc
+                | Self::PmGraphics
+                | Self::PmApp
+                | Self::AmDc
+                | Self::AmGraphics
+                | Self::DesignView
+        )
+    }
+
     fn classify(display_name: &str, type_name: Option<&str>) -> Self {
         if let Some(family) = type_name.and_then(crate::drawing::Family::from_type_name) {
             return Self::Drawing(family);
@@ -1058,6 +1072,30 @@ mod tests {
             SegmentKind::classify("DlDocDcSegmentType", None),
             SegmentKind::Unknown("DlDocDcSegmentType".into())
         );
+    }
+
+    #[test]
+    fn typed_segment_readers_require_a_supported_class() {
+        for name in [
+            "PmDcSegmentType",
+            "PmBrepSegmentType",
+            "PmGRxSegmentType",
+            "PmAppSegmentType",
+            "FWxDesignViewManagerType",
+        ] {
+            assert!(SegmentKind::classify("arbitrary", Some(name)).has_typed_reader());
+        }
+        for name in [
+            "NotebookSegmentType",
+            "PmBRxSegmentType",
+            "PmResultSegmentType",
+            "FBAttributeSegment",
+            "unknown",
+        ] {
+            assert!(!SegmentKind::classify("PmDCSegment", Some(name)).has_typed_reader());
+        }
+        assert!(!SegmentKind::classify("PmDCSegment", None).has_typed_reader());
+        assert!(!SegmentKind::Unresolved.has_typed_reader());
     }
 
     #[test]

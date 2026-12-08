@@ -458,6 +458,16 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Need.** The kernel-entity link of each operand wrapper, joined to a body key of the state before the feature, with the faces of those bodies and of the new body. Features whose slot 3 or slot 5 has the other value, features whose slot-4 value differs from the largest gap that the stitch closes, a Stitch Surface whose slot-4 parameter has a resolved unit, and a pair of features that differ only in their outline value.
 
+### DE-38. Untyped RSe segment families
+
+**Question.** Which record semantics apply to NotebookSegmentType, PmBRxSegmentType, PmResultSegmentType, and FBAttributeSegment?
+
+**Known.** These classes have paired metadata and bulk streams with framed records. Notebook records include type `ceb7953cd1118833000820a5b17adc09`. Attribute records include types `2fd90e08d41147f6c000b2a431956b4f`, `435cc228d41118f6c000b2a431956b4f`, `445cc228d41118f6c000b2a431956b4f`, and `455cc228d41118f6c000b2a431956b4f`. PmResult repeats the kernel-carrier type `5c5945f6d5113313100060a6bba647b5`; the active part carrier belongs to PmBRep. PmDc sketch members remain under DE-03.
+
+**Need.** Save a part with one notebook entry, one browser change, or one result-state change at a time. Compare the registry class, record types, references, and complete payloads to establish each record role and the result carrier selection rule.
+
+
+
 ## 5. Adjacent envelopes
 
 ### EN-01. Other CFB and RSe versions

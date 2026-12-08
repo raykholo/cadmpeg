@@ -1159,10 +1159,15 @@ fn decode_container<'a>(
                 face.face.as_str()
             )));
         }
-        if !segment_pairs.is_empty() {
+        let untyped_segments = container
+            .rse
+            .segments
+            .iter()
+            .filter(|segment| !segment.kind.has_typed_reader())
+            .count();
+        if untyped_segments != 0 {
             losses.push(InventorLossCode::RseSegmentPairUntyped.note(format!(
-                "Retained {} structurally paired RSe segment(s) without record semantics.",
-                segment_pairs.len()
+                "Retained {untyped_segments} structurally paired RSe segment(s) without a typed segment reader."
             )));
         }
         give_up_issue_records(
