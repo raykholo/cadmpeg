@@ -496,6 +496,16 @@ fn mirror_definition_loss_keeps_the_independent_occurrence() {
         assert!(near(place(occurrence, [3.0, 2.0, 5.0]), [3.0, 2.0, 5.0]));
         assert_eq!(path(&result, occurrence), Some(ABSOLUTE));
         assert_eq!(count(&result, "assembly.mirror-definition-unread"), 1);
+        assert_eq!(occurrences(&result).len(), 1);
+        let loss = result
+            .report()
+            .losses
+            .iter()
+            .find(|loss| loss.code.local_code() == "assembly.mirror-definition-unread")
+            .expect("mirror definition loss");
+        for field in ["seed", "plane", "local reversal"] {
+            assert!(loss.message.contains(field));
+        }
         assert_eq!(count(&result, "assembly.occurrence-unread"), 0);
     }
 }
