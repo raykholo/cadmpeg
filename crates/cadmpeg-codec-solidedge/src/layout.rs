@@ -364,7 +364,6 @@ pub(crate) mod parts_lite_body_entry {
     /// Offset of `flags` (`u32`, little-endian). Spec §12.2.
     pub(crate) const FLAGS: usize = 8;
     /// Offset of `word_a` (`u32`, little-endian). Spec §12.2.
-    #[cfg(test)]
     pub(crate) const WORD_A: usize = 12;
     /// Offset of `kind` (`u32`, little-endian). Spec §12.2.
     pub(crate) const KIND: usize = 16;

@@ -1174,8 +1174,7 @@ name = "zero_word"
 offset = 20
 type = "u32"
 source = "spec"
-anchor = "| 20 | `u32` `0` |"
-value = 0
+anchor = "| 20 | `u32` style reference: zero for the default style |"
 
 [[record.field]]
 name = "one"
@@ -1211,4 +1210,4 @@ name = "word"
 offset = 37
 type = "u32"
 source = "spec"
-anchor = "| 37 | `u32` |"
+anchor = "| 37 | `u32` body-name code-unit count |"

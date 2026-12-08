@@ -486,9 +486,9 @@ Parsed by:
 | 4 | 4 | `flags` | `u32` | little | spec | \| 4 \| `u32` with bit 31 set \| |
 | 8 | 8 | `zeros` | `bytes[8]` | little | spec | \| 8 \| 8 zero bytes \| |
 | 16 | 4 | `body_id` | `u32` | little | spec | \| 16 \| `u32` body identifier \| |
-| 20 | 4 | `zero_word` | `u32` | little | spec | \| 20 \| `u32` `0` \| · value `0` |
+| 20 | 4 | `zero_word` | `u32` | little | spec | \| 20 \| `u32` style reference: zero for the default style \| |
 | 24 | 1 | `one` | `u8` | little | spec | \| 24 \| `u8` `1` \| · value `1` |
 | 25 | 4 | `current_feature` | `u32` | little | spec | \| 25 \| `u32` identifier of the feature object that supplies the current body \| |
 | 29 | 4 | `feature_count` | `u32` | little | spec | \| 29 \| `u32` feature count \| |
 | 33 | 4 | `first_feature` | `u32` | little | spec | \| 33 \| `u32` identifier of the first feature object \| |
-| 37 | 4 | `word` | `u32` | little | spec | \| 37 \| `u32` \| |
+| 37 | 4 | `word` | `u32` | little | spec | \| 37 \| `u32` body-name code-unit count \| |

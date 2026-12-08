@@ -883,8 +883,11 @@ are little-endian.
 The entry kind agrees with the role number of §12.1: kind 1 for role number
 86 and kind 2 for role number 96. The body identifier equals the first value
 of the REAL_VALUES node of the body's role attribute. The entry ordinal equals
-the second value of that node. An entry of another kind, and an entry whose
+the second value of that node. A zero name count denotes an empty name. An entry of another kind, and an entry whose
 name does not fit in the stream, is not a body entry.
+
+Bit `0x02` of the word at offset 12 selects the active entry: set means active,
+clear means inactive. The other bits have separate meanings.
 
 Bit `0x0800` of the flag word is set while the body is displayed and clear
 while it is hidden. No other bit of the flag word changes with the display
@@ -905,12 +908,16 @@ and the count grammar remain unresolved. A record whose byte 3 is `0x84` has thi
 | 4 | `u32` with bit 31 set |
 | 8 | 8 zero bytes |
 | 16 | `u32` body identifier |
-| 20 | `u32` `0` |
+| 20 | `u32` style reference: zero for the default style |
 | 24 | `u8` `1` |
 | 25 | `u32` identifier of the feature object that supplies the current body |
 | 29 | `u32` feature count |
 | 33 | `u32` identifier of the first feature object |
-| 37 | `u32` |
+| 37 | `u32` body-name code-unit count |
+
+The body name follows the prefix as counted UTF-16LE code units. Body name
+and display name use this same storage. A style reference can have bit 31 set.
+A construction surface body has kind 2.
 
 The body identifier equals that of the entry of §12.2 with the same kind.
 The feature count includes suppressed features. Suppression can change the

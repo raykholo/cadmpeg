@@ -46,9 +46,28 @@ pub(crate) fn project_display_states(
 ) -> BTreeMap<u32, bool> {
     let states = display_states(bytes);
     if !states.is_empty() {
-        losses.push(crate::loss::SolidEdgeLossCode::BodySelectionUnread.note(
-            "body entry selection flags, owner framing, owner trailing word and body type are unresolved; active body selection is not transferred",
-        ));
+        let mut native = Vec::new();
+        let mut from = 0;
+        let mut marker = [0_u8; 8];
+        marker[..4].copy_from_slice(&entry::MAGIC_VALUE);
+        marker[4..].copy_from_slice(&entry::MARKER_WORD_VALUE.to_le_bytes());
+        while let Some(start) = next_entry(bytes, from, marker) {
+            if let Some((identifier, _, end)) = body_entry(bytes, start) {
+                let word = View::u32_le_at(bytes, start + entry::WORD_A);
+                let kind = View::u32_le_at(bytes, start + entry::KIND);
+                native.push(format!(
+                    "id={identifier}, selection={word:?}, active={:?}, kind={kind:?}",
+                    word.map(|value| value & 0x02 != 0)
+                ));
+                from = end;
+            } else {
+                from = start + 1;
+            }
+        }
+        losses.push(crate::loss::SolidEdgeLossCode::BodySelectionUnread.note(format!(
+            "active body selection (entry word bit 0x02), feature suppression, owner framing, body type, style and body names are not transferred; native entries: {}",
+            native.join("; ")
+        )));
     }
     states
 }
@@ -72,7 +91,7 @@ fn body_entry(bytes: &[u8], start: usize) -> Option<(u32, bool, usize)> {
     let count = usize::try_from(word(entry::NAME_COUNT)?).ok()?;
     let name_at = start.checked_add(entry::LEN)?;
     let name = bytes.get(name_at..name_at.checked_add(count.checked_mul(2)?)?)?;
-    (count > 0 && name.ends_with(&[0, 0])).then_some(())?;
+    (count == 0 || name.ends_with(&[0, 0])).then_some(())?;
     Some((
         word(entry::BODY_ID)?,
         word(entry::FLAGS)? & DISPLAYED != 0,
@@ -100,10 +119,28 @@ mod tests {
             let loss = cadmpeg_core::serde_erase::json::to_value(&losses[0])
                 .expect("selection loss serializes");
             assert!(loss.to_string().contains("body.selection-unread"));
+            assert!(loss.to_string().contains(if selection & 2 != 0 {
+                "active=Some(true)"
+            } else {
+                "active=Some(false)"
+            }));
         }
         let mut losses = Vec::new();
         assert!(project_display_states(&[], &mut losses).is_empty());
         assert!(losses.is_empty());
+    }
+
+    #[test]
+    fn emptied_body_entry_keeps_display_state() {
+        let mut bytes = body_entry(0x0800, 1, 11, "");
+        bytes.truncate(crate::layout::parts_lite_body_entry::LEN);
+        bytes[crate::layout::parts_lite_body_entry::NAME_COUNT..][..4]
+            .copy_from_slice(&0_u32.to_le_bytes());
+        bytes.extend(body_entry(0, 2, 12, "Surface"));
+        assert_eq!(
+            display_states(&bytes).into_iter().collect::<Vec<_>>(),
+            [(11, true), (12, false)]
+        );
     }
 
     #[test]
