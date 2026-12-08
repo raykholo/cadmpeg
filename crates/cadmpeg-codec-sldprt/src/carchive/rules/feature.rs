@@ -3543,14 +3543,6 @@ const FAV_STREAM_END: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
 
 /// `moFavoriteHandle_c`, and the stream-end bytes when it is the last object.
 pub(crate) fn favhandle(r: &mut Reader<'_>) -> Res<V> {
-    let handle = favhandle_body(r)?;
-    if r.len().saturating_sub(r.p) == FAV_STREAM_END.len() && r.eq(r.p, &FAV_STREAM_END) {
-        r.skip(FAV_STREAM_END.len());
-    }
-    Ok(handle)
-}
-
-fn favhandle_body(r: &mut Reader<'_>) -> Res<V> {
     r.skip(206);
     let mut s = Vec::new();
     for _ in 0..4 {
@@ -3571,6 +3563,10 @@ fn favhandle_body(r: &mut Reader<'_>) -> Res<V> {
         s.push(V::from(r.cstring()?));
     }
     if r.trace.len() > 1 && r.trace[r.trace.len() - 2].class.ends_with("PattCnt_c") {
+        return Ok(list(s));
+    }
+    if r.len().saturating_sub(r.p) == FAV_STREAM_END.len() && r.eq(r.p, &FAV_STREAM_END) {
+        r.skip(FAV_STREAM_END.len());
         return Ok(list(s));
     }
     if objat(r, r.p) {
