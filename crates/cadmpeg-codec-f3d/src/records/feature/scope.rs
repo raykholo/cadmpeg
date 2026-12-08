@@ -3657,6 +3657,9 @@ impl DesignParameterScope {
                     vec![relative]
                 } else if typed {
                     crate::design::decode::scopes::parameter_scope::typed_scope_previous_history_offset(kind, tail).into_iter().collect()
+                } else if kind == "As-built" && draft.reference_members.is_empty() {
+                    crate::design::assembly::OrdinaryRigidGroupTail::previous_history_offsets(tail)
+                        .collect()
                 } else {
                     [false, true]
                         .into_iter()
@@ -3664,7 +3667,6 @@ impl DesignParameterScope {
                             crate::design::decode::scopes::parameter_scope::parameter_scope_previous_history_offset(
                                 kind,
                                 tail,
-                                draft.reference_members.is_empty(),
                                 second_tail_reference,
                             )
                         })
@@ -3908,6 +3910,13 @@ impl DesignParameterScope {
         self.tail_flags
             .map(|flags| flags.suppressed())
             .or(self.companion_suppressed.as_ref().map(|flag| flag.value))
+    }
+
+    /// The suppression that the scope tail states (f3d.md §3.1): the stored
+    /// suppression, where clear state bytes of an `Assemble` scope state none.
+    pub(crate) fn stated_suppression(&self) -> Option<bool> {
+        self.stored_suppression()
+            .filter(|suppressed| *suppressed || self.kind() != DesignFeatureKind::Assemble)
     }
     pub(crate) fn previous_history_state_id(&self) -> Option<i64> {
         self.previous_history_state_id

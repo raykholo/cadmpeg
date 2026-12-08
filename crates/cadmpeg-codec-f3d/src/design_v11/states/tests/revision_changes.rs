@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::super::steps::{step_with_revisions, RevisionDiff, Versions};
+use super::super::steps::{step_with_revisions, Basis, RevisionDiff, Versions};
 use cadmpeg_core::decode::{ResourceLimits, WorkBudget};
 use cadmpeg_ir::design::evaluation::{
     Evaluation, EvaluationStatus, StateBase, StateContent, StateDelta,
@@ -56,9 +56,11 @@ fn archived_revision_switch_restores_edge_without_a_local_bulletin() {
     step_with_revisions(
         &target,
         &target,
-        &target,
-        &current,
-        &Versions::new(&target, &current),
+        &Basis {
+            head: &target,
+            current: &current,
+            versions: &Versions::new(&target, &current),
+        },
         &diff,
         None,
         &mut delta,
@@ -113,9 +115,11 @@ fn changed_edge_uses_archived_value_instead_of_equal_head_value() {
     step_with_revisions(
         &before,
         &after,
-        &after,
-        &before,
-        &Versions::new(&after, &before),
+        &Basis {
+            head: &after,
+            current: &before,
+            versions: &Versions::new(&after, &before),
+        },
         &diff,
         None,
         &mut delta,
@@ -139,9 +143,11 @@ fn equal_active_revisions_leave_the_delta_empty() {
     step_with_revisions(
         &state,
         &state,
-        &state,
-        &state,
-        &Versions::new(&state, &state),
+        &Basis {
+            head: &state,
+            current: &state,
+            versions: &Versions::new(&state, &state),
+        },
         &diff,
         None,
         &mut delta,
@@ -194,6 +200,7 @@ fn stepper_keeps_the_first_targets_head_revisions_across_steps() {
                 notes: Vec::new(),
                 sequence: 0,
                 dirty: None,
+                helix_axes_assumed: 0,
             }),
         );
     }

@@ -30,11 +30,13 @@ pub(super) struct Target {
 }
 
 /// The native records that the records of a stored state leave undecoded,
-/// and what their admission leaves unstated.
+/// what their admission leaves unstated, and the helix axes its decode
+/// states.
 pub(super) struct Source {
     pub(super) projected_ends: usize,
     pub(super) unknowns: Vec<UnknownRecord>,
     pub(super) notes: Vec<Note>,
+    pub(super) helix_axes_assumed: usize,
 }
 
 /// The step of a history into one of its targets.
@@ -215,9 +217,11 @@ impl<'c> Stepper<'c> {
                     step_with_revisions(
                         self.records(&self.previous.1),
                         self.records(&next),
-                        &self.head_records,
-                        self.current,
-                        &self.versions,
+                        &Basis {
+                            head: &self.head_records,
+                            current: self.current,
+                            versions: &self.versions,
+                        },
                         revisions,
                         dirty,
                         &mut delta,
@@ -233,9 +237,11 @@ impl<'c> Stepper<'c> {
                         step_with_revisions(
                             self.records(&self.previous.1),
                             self.records(&next),
-                            &self.head_records,
-                            self.current,
-                            &self.versions,
+                            &Basis {
+                                head: &self.head_records,
+                                current: self.current,
+                                versions: &self.versions,
+                            },
                             revisions,
                             None,
                             &mut full,
@@ -287,6 +293,7 @@ impl<'c> Stepper<'c> {
             projected_ends: state.projected_ends,
             unknowns: state.unknowns.clone(),
             notes: state.notes.clone(),
+            helix_axes_assumed: state.helix_axes_assumed,
         }
     }
 
@@ -434,6 +441,15 @@ fn sides(candidates: &Candidates, after_here: bool) -> (&[usize], &[usize]) {
     }
 }
 
+/// The blob's head and the current geometry, which version the records of a
+/// step.
+#[derive(Clone, Copy)]
+pub(super) struct Basis<'a, 'c> {
+    pub(super) head: &'a Topology,
+    pub(super) current: &'a Topology,
+    pub(super) versions: &'a Versions<'c>,
+}
+
 /// Adds to `delta` the change from the state `before` to the state `after`
 /// of one blob: each record of `after` that `before` does not hold as it is,
 /// and the removal of each record of `before` that `after` does not hold. A
@@ -444,13 +460,16 @@ fn sides(candidates: &Candidates, after_here: bool) -> (&[usize], &[usize]) {
 pub(super) fn step_with_revisions(
     before: &Topology,
     after: &Topology,
-    head: &Topology,
-    current: &Topology,
-    versions: &Versions<'_>,
+    basis: &Basis<'_, '_>,
     revisions: &RevisionDiff,
     dirty: Option<Dirty<'_>>,
     delta: &mut StateDelta,
 ) -> Result<(), String> {
+    let Basis {
+        head,
+        current,
+        versions,
+    } = *basis;
     let dirty = if revisions.changed.is_empty() {
         dirty
     } else {
@@ -668,9 +687,11 @@ pub(super) fn step(
     step_with_revisions(
         before,
         after,
-        head,
-        current,
-        versions,
+        &Basis {
+            head,
+            current,
+            versions,
+        },
         &RevisionDiff::default(),
         dirty,
         delta,

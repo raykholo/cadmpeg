@@ -962,6 +962,9 @@ impl Patch {
         let mut notes = Vec::new();
         let projected_ends = geometry_admission::admit_noted(ctx, &mut scratch, &mut notes)?;
 
+        let mut unknowns = std::mem::take(&mut graph.unknowns);
+        decoder.rewrite_member(ctx, &mut scratch.geometry, &mut unknowns, &mut notes)?;
+
         let unique = Arenas::unique(&matches, &self.graph);
         let procedurals = (
             scratch.geometry.procedural_surfaces.len(),
@@ -978,8 +981,9 @@ impl Patch {
             records: StateRecords {
                 projected_ends,
                 records: scratch.geometry,
-                unknowns: std::mem::take(&mut graph.unknowns),
+                unknowns,
                 notes,
+                helix_axes_assumed: asm.stats.helix_axes_assumed,
                 sequence,
                 dirty,
             },

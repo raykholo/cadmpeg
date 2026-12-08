@@ -108,6 +108,9 @@ pub(crate) struct StateRecords {
     pub(crate) unknowns: Vec<UnknownRecord>,
     /// What the admission of its records leaves unstated.
     pub(crate) notes: Vec<Note>,
+    /// The helix records of the state's graph whose axis the decode states
+    /// because they store the zero vector.
+    pub(crate) helix_axes_assumed: usize,
     /// The number of the records among those the read decodes, the head
     /// first.
     pub(crate) sequence: u64,
@@ -674,6 +677,37 @@ impl StateDecoder<'_> {
         ctx.accept_trace(&attempt.take_trace()).then_some(patched)
     }
 
+    fn rewrite_member(
+        &self,
+        ctx: &DecodeContext<'_>,
+        geometry: &mut cadmpeg_ir::document::Topology,
+        unknowns: &mut Vec<UnknownRecord>,
+        notes: &mut [Note],
+    ) -> Result<(), CodecError> {
+        if !self.prefix.is_empty() {
+            use cadmpeg_ir::schema::rewrite::typed::{IdentityMap, RewriteIdentities};
+            let mut map = IdentityMap::new(|id: &str| {
+                Ok(id.strip_prefix("f3d:").map_or_else(
+                    || id.to_owned(),
+                    |local| format!("f3d:{}{local}", self.prefix),
+                ))
+            });
+            *geometry = std::mem::take(geometry).rewrite_identities(ctx, &mut map)?;
+            *unknowns = std::mem::take(unknowns).rewrite_identities(ctx, &mut map)?;
+            map.finish()?;
+            for note in notes {
+                let id = match note {
+                    Note::LineEndpointOffCarrier { edge, .. } => edge,
+                    Note::SupportChart { curve, .. } | Note::SpringPcurve { curve } => curve,
+                };
+                if let Some(local) = id.strip_prefix("f3d:") {
+                    *id = format!("f3d:{}{local}", self.prefix);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The records of [`Self::records`], decoded fresh.
     fn fresh(
         &self,
@@ -682,6 +716,7 @@ impl StateDecoder<'_> {
         kept: &[BodyId],
         sequence: u64,
     ) -> Result<Result<StateRecords, String>, CodecError> {
+        let helix_axes_assumed = asm.stats.helix_axes_assumed;
         let mut brep = Brep::from_asm(asm)?;
         brep.retain_bodies(ctx, kept)?;
         if let Some(namespace) = self.blob.namespace {
@@ -703,34 +738,13 @@ impl StateDecoder<'_> {
         });
         match admitted {
             Ok((mut unknowns, projected_ends)) => {
-                if !self.prefix.is_empty() {
-                    use cadmpeg_ir::schema::rewrite::typed::{IdentityMap, RewriteIdentities};
-                    let mut map = IdentityMap::new(|id: &str| {
-                        Ok(id.strip_prefix("f3d:").map_or_else(
-                            || id.to_owned(),
-                            |local| format!("f3d:{}{local}", self.prefix),
-                        ))
-                    });
-                    scratch.geometry = scratch.geometry.rewrite_identities(ctx, &mut map)?;
-                    unknowns = unknowns.rewrite_identities(ctx, &mut map)?;
-                    map.finish()?;
-                    for note in &mut notes {
-                        let id = match note {
-                            Note::LineEndpointOffCarrier { edge, .. } => edge,
-                            Note::SupportChart { curve, .. } | Note::SpringPcurve { curve } => {
-                                curve
-                            }
-                        };
-                        if let Some(local) = id.strip_prefix("f3d:") {
-                            *id = format!("f3d:{}{local}", self.prefix);
-                        }
-                    }
-                }
+                self.rewrite_member(ctx, &mut scratch.geometry, &mut unknowns, &mut notes)?;
                 Ok(Ok(StateRecords {
                     records: scratch.geometry,
                     projected_ends,
                     unknowns,
                     notes,
+                    helix_axes_assumed,
                     sequence,
                     dirty: None,
                 }))
