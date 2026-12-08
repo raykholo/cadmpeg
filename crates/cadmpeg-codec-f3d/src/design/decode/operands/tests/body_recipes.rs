@@ -785,3 +785,34 @@ fn legacy_cut_body_recipe_closes_at_its_profile_group() {
     bytes[serialization_at] = 1;
     assert!(read(&bytes, 103).is_none());
 }
+
+#[test]
+fn a_body_recipe_form_past_one_is_charged_as_an_assumed_layout() {
+    use crate::design::decode::operands::body_recipes::body_recipe_serialization_form_losses;
+    use crate::loss::F3dLossCode;
+    use crate::records::topology::body_recipe::DesignBodyRecipeOperand;
+    let operand = |id: &str, tail: &str| {
+        json::from_value::<DesignBodyRecipeOperand>(cadmpeg_core::json!({
+            "id": id, "scope_record_index": 1, "scope_reference_ordinal": 0,
+            "record_index": 2, "byte_offset": 0, "class_tag": "365",
+            "asset_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "asset_id_offset": 44,
+            "context_id": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "context_id_offset": 150,
+            "selector_tail": tail, "selector_tail_offset": 220,
+            "references": [], "nested_record_index": 5, "nested_record_index_offset": 26,
+            "recipe_id": "recipe", "next_record_index": 6, "next_byte_offset": 240
+        }))
+        .unwrap()
+    };
+    let operands = [
+        operand("form0", "00000000"),
+        operand("form1", "01000000"),
+        operand("form2", "02000000"),
+    ];
+    let losses = body_recipe_serialization_form_losses(&operands);
+    assert_eq!(losses.len(), 1);
+    assert_eq!(
+        losses[0].code,
+        F3dLossCode::BodyRecipeSerializationFormAssumed.kind()
+    );
+    assert!(losses[0].message.contains("form2"));
+}

@@ -793,6 +793,37 @@ fn a_contour_flange_keeps_its_values_as_options() {
 }
 
 #[test]
+fn a_contour_flange_reads_its_registered_owner_and_rule_by_position() {
+    let stored: DesignContourFlangeOperation = json::from_value(cadmpeg_core::json!({
+        "operation": {"value": 3, "offset": 0},
+        "carrier": {"value": 120, "offset": 0},
+        "travel": {
+            "owner": {"value": 20, "offset": 0},
+            "owner_role_assumed": true,
+            "direction": {"value": {"x": 0.0, "y": 0.0, "z": 1.0}, "offset": 0},
+        },
+        "rule": {
+            "record_index": 160,
+            "reference_assumed": true,
+            "first_value": {"value": 0.1, "offset": 0},
+            "thickness": {"value": 0.2, "offset": 0},
+            "material_scalar": {"value": 0.44, "offset": 0},
+        },
+    }))
+    .unwrap();
+    let stated = flange_document(DesignScopePayload::ContourFlange(Some(stored))).stated();
+    for code in [
+        F3dLossCode::ContourVectorOwnerDistanceRoleAssumed,
+        F3dLossCode::ContourRuleFirstRadiusAssumed,
+        F3dLossCode::ContourSettingsRuleReferenceAssumed,
+        F3dLossCode::ContourMaterialScalarFactorAssumed,
+    ] {
+        assert!(stated.noted(code), "{code:?}");
+    }
+    assert!(!stated.noted(F3dLossCode::ContourInlineThicknessAssumed));
+}
+
+#[test]
 fn an_unfold_leaves_its_references_unread_and_names_their_groups() {
     let stored: DesignUnfoldOperation = json::from_value(cadmpeg_core::json!({
         "control": {"value": 1, "offset": 0},
@@ -846,6 +877,8 @@ fn an_unfold_charges_the_rule_reference_only_when_it_states_the_factor() {
     });
     let with = flange_document(DesignScopePayload::Unfold(Some(stored))).stated();
     assert!(with.noted(F3dLossCode::UnfoldSettingsRuleReferenceAssumed));
+    assert!(with.noted(F3dLossCode::UnfoldMaterialScalarFactorAssumed));
+    assert!(!without.noted(F3dLossCode::UnfoldMaterialScalarFactorAssumed));
 }
 
 #[test]
@@ -913,6 +946,7 @@ fn a_bend_states_its_line_and_one_positive_angle() {
     let stated = document(&[1.5]).stated();
     assert!(stated.complete());
     assert!(matches!(bend(&stated), Some(Dimension::Parameter(_))));
+    assert!(stated.noted(F3dLossCode::BendStationaryRoleAssumed));
     let NativeOption::Selection(stationary) =
         &sheet(&stated).native_options[&cadmpeg_ir::codec_name!("f3d:bend_stationary")]
     else {

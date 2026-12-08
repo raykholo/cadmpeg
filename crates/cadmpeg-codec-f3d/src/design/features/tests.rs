@@ -54,6 +54,26 @@ fn a_sketch_takes_the_display_name_of_the_placement_that_names_its_scope() {
     assert_ne!(other.name, "Mounting holes");
 }
 
+#[test]
+fn an_unnamed_construction_feature_charges_its_composed_name() {
+    let scopes = [
+        scope(STREAM, DesignFeatureKind::WorkPlane, 20),
+        scope(STREAM, DesignFeatureKind::Extrude, 21),
+    ];
+    let timelines = synthetic_feature_timelines(&scopes);
+    let mut losses = Vec::new();
+    let features = read(&scopes, &ordinals(&scopes, &timelines), &[], &mut losses);
+    assert_eq!(features.len(), 2);
+    let [loss] = losses.as_slice() else {
+        panic!("one composed name: {losses:#?}")
+    };
+    assert_eq!(
+        loss.code,
+        crate::loss::F3dLossCode::FeatureConstructionNameComposed.kind()
+    );
+    assert!(loss.message.contains(&scopes[0].id), "{}", loss.message);
+}
+
 /// A stream that states no order leaves the features of the other streams.
 #[test]
 fn a_stream_without_an_order_states_no_feature() {

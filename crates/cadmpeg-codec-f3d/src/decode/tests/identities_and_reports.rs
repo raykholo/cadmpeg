@@ -208,3 +208,22 @@ fn unsupported_parameter_owners_report_a_loss_only_when_present() {
         )
     );
 }
+
+#[test]
+fn unresolved_dimension_companions_are_charged_once_with_their_count() {
+    let mut report =
+        cadmpeg_ir::codec::DecodeBody::new(cadmpeg_ir::report::decode::DecodeTransfer::Geometry {
+            geometry_transferred: false,
+        });
+    super::super::report_unresolved_dimension_companions(&mut report, 0);
+    assert!(report.losses.is_empty());
+    super::super::report_unresolved_dimension_companions(&mut report, 3);
+    let [loss] = report.losses.as_slice() else {
+        panic!("expected one loss")
+    };
+    assert_eq!(
+        loss.code,
+        crate::loss::F3dLossCode::DimensionCompanionUntyped.kind()
+    );
+    assert!(loss.message.starts_with("3 payload-bearing"));
+}

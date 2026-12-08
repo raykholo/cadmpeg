@@ -1216,6 +1216,26 @@ fn the_timeline_is_written_without_its_folders_and_rollback() {
     );
 }
 
+#[test]
+fn a_timeline_without_a_stated_rollback_is_written_built_through_its_end() {
+    let mut ir = scoped_cube();
+    let Container::Ordered { rollback, .. } = &mut ir.design.containers[0] else {
+        panic!("the fixture's timeline is ordered");
+    };
+    *rollback = None;
+    let (report, _) = write(&ir);
+    let assumed = loss(
+        &report,
+        &F3dLossCode::WriterRollbackAssumed.kind().to_string(),
+    );
+    assert_eq!(assumed.len(), 1, "{:#?}", report.losses);
+    assert!(
+        assumed[0].contains("does not state the timeline's rollback"),
+        "{}",
+        assumed[0]
+    );
+}
+
 /// Add a design scope of a placed part to `ir`: its timeline holds a Hole
 /// feature, and it owns the parameter `Depth`.
 fn place_part_scope(ir: &mut CadIr) -> (ProductDefinitionId, ContainerId) {

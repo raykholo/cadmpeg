@@ -794,6 +794,36 @@ fn the_fixed_distance_of_a_chamfer_is_its_lane() {
 }
 
 #[test]
+fn a_fixed_chamfer_size_applies_to_each_face_group_beside_its_edge_group() {
+    let mut scope = scope(DesignFeatureKind::Chamfer);
+    let DesignScopePayloadMut::Chamfer(slot) = scope.payload_mut() else {
+        panic!("chamfer scope")
+    };
+    slot.fixed = Some(DesignFixedChamferParameters::EqualDistance {
+        distance: DesignFixedChamferDistance {
+            value: PositiveReal::new(0.2).unwrap(),
+            record_index: 20,
+            value_offset: 0,
+        },
+    });
+    let stated_with = |edges: DesignOperandRole| {
+        Document::new([scope.clone()])
+            .groups([
+                group(0, 100, &[101], edges),
+                group(1, 110, &[111], DesignOperandRole::ROLE_0X10),
+            ])
+            .stated()
+    };
+    let named = stated_with(EDGES);
+    assert!(named.noted(F3dLossCode::ChamferFixedFaceGroupAssumed));
+    assert!(!named.noted(F3dLossCode::ChamferEdgeRoleAssumed));
+    assert_eq!(chamfer(&named).sets.len(), 2);
+    let other = stated_with(DesignOperandRole::ROLE_0X21);
+    assert!(other.noted(F3dLossCode::ChamferFixedFaceGroupAssumed));
+    assert!(other.noted(F3dLossCode::ChamferEdgeRoleAssumed));
+}
+
+#[test]
 fn a_chamfer_without_sets_pairs_its_parameters_with_its_groups_in_owner_order() {
     let number = |value| ParameterValue::Number(FiniteReal::new(value).unwrap());
     let length = ValueKind::Quantity(Quantity::LENGTH);
