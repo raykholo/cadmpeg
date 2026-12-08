@@ -152,7 +152,9 @@ pub(super) fn selected<O: MemberOrder>(
     Ok(named_ids(ids)?)
 }
 
-pub(super) fn named_ids<O: MemberOrder>(ids: Vec<&str>) -> Mapping<Selection<O>> {
+pub(in crate::reader::design) fn named_ids<O: MemberOrder>(
+    ids: Vec<&str>,
+) -> Mapping<Selection<O>> {
     selection(
         ids.into_iter()
             .map(|id| native(id, None))

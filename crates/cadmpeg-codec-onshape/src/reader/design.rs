@@ -29,6 +29,7 @@ use crate::loss::OnshapeLossCode;
 pub(in crate::reader) mod assembly;
 mod constraints;
 mod operation;
+mod options;
 mod parameters;
 mod sketches;
 
@@ -99,6 +100,7 @@ impl<'a> Source<'a> {
                         | "shell"
                         | "hole"
                         | "booleanBodies"
+                        | "moveFace"
                 )
             )
     }
@@ -138,6 +140,23 @@ impl<'a> Source<'a> {
             }
             _ => false,
         }
+    }
+
+    fn unread(&self) -> cadmpeg_ir::design::options::NativeOptions {
+        options::stored(
+            super::rows(self.record, "parameters")
+                .unwrap_or_default()
+                .iter()
+                .filter(|row| {
+                    row["parameterId"]
+                        .as_str()
+                        .is_some_and(|key| !self.usage.read(key))
+                }),
+        )
+    }
+
+    fn stored(&self) -> cadmpeg_ir::design::options::NativeOptions {
+        options::stored(super::rows(self.record, "parameters").unwrap_or_default())
     }
 
     fn peek_tag(&self, key: &str) -> Option<&str> {
@@ -235,6 +254,11 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
             ("holeDepth", "Depth", Length),
             ("tipAngle", "TipAngle", Angle),
         ],
+        Some("moveFace") => &[
+            ("offsetDistance", "OffsetDistance", Length),
+            ("translationDistance", "TranslationDistance", Length),
+            ("angle", "Angle", Angle),
+        ],
         Some("shell") => &[("thickness", "Thickness", Length)],
         Some("sweep") => &[
             ("angle", "TwistAngle", Angle),
@@ -251,6 +275,11 @@ impl Source<'_> {
         let tag = |key| self.peek_tag(key);
         let flag = |key| self.peek_flag(key) == Ok(true);
         match (self.kind(), key) {
+            (Some("moveFace"), "offsetDistance") => {
+                tag("moveFaceType").unwrap_or("OFFSET") == "OFFSET"
+            }
+            (Some("moveFace"), "translationDistance") => tag("moveFaceType") == Some("TRANSLATE"),
+            (Some("moveFace"), "angle") => tag("moveFaceType") == Some("ROTATE"),
             (Some("extrude"), "depth") => tag("endBound") == Some("BLIND"),
             (Some("extrude"), "thickness") => tag("bodyType") == Some("THIN") && flag("midplane"),
             (Some("extrude"), "thickness1" | "thickness2") => {

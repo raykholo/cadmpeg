@@ -51,6 +51,13 @@ impl<'a> ParameterUsage<'a> {
         }
     }
 
+    pub(super) fn read(&self, key: &str) -> bool {
+        matches!(
+            self.dispositions.get(key).map(Cell::get),
+            Some(Disposition::Accounted)
+        )
+    }
+
     pub(super) fn partial(&self, key: &str, reason: &'static str) {
         if let Some(state) = self.dispositions.get(key) {
             state.set(Disposition::Partial(reason));
