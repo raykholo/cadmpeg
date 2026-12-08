@@ -1,0 +1,17 @@
+name: build-bin
+on:
+  push:
+    branches: ['scratch/sw-bin-*']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p cadmpeg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cadmpeg-bin
+          path: target/release/cadmpeg
+          retention-days: 3

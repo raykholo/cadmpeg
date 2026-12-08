@@ -250,6 +250,9 @@ pub(crate) fn class_index_map(
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<std::collections::BTreeMap<u32, String>>, CodecError> {
     let walker = walked(payload, Some(i64::from(resolved_count)), features, ctx)?;
+    if std::env::var_os("SWGAP_MAP").is_some() {
+        eprintln!("SWMAP next={} bound={} consistent={} known={}", walker.next, resolved_count, walker.consistent()?, walker.known.len());
+    }
     if !walker.reaches(i64::from(resolved_count))? {
         return Ok(None);
     }
@@ -554,6 +557,10 @@ impl<'p, 'a, 'c> Walker<'p, 'a, 'c> {
         };
         let after = word_at(self.payload, at + 2);
         let mut opens = after != Word::Data || class.opening == Word::Data;
+        if !opens && std::env::var_os("SWGAP_V1").is_some() {
+            eprintln!("SWV1 extra name={name}");
+            opens = true;
+        }
         if opens && class.samples < ANCHOR_SAMPLES {
             let anchors = self.anchors(at + 2);
             if let Some(class) = self.classes.get_mut(name) {
