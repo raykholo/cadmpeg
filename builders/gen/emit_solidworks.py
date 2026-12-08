@@ -61,6 +61,10 @@ SW_CONSTANTS = {
     'swFeatureFilletType_VariableRadius': 1, 'swCornerReliefBendType_TwoBend': 0,
     'swCornerCircularRelief': 0, 'swCornerSquareRelief': 1, 'swCornerTearRelief': 3,
     'swEndCondBlind': 0, 'swChamferAngleDistance': 1,
+    # W03 (vertex chamfer): swChamferType_e DistanceDistance 2, Vertex 3, EqualDistance 4 (swconst 32.1.0). W04 (Wrap): swWrapSketchType_e Emboss 0,
+    # Engrave (the Deboss of the PropertyManager) 1, Scribe 2 and swWrapMethods_e Analytical 0, SplineSurface 1, in the declaration order of the swconst
+    # 32.1.0 enums; the values were not read from the metadata, only the member names and their order.
+    'swChamferVertex': 3, 'swWrapSketchType_Emboss': 0, 'swWrapSketchType_Engrave': 1, 'swWrapMethods_Analytical': 0,
     # Round 6. Values read from the swconst 25.5.0 (SolidWorks 2017) and 32.1.0 (2024) interop
     # assemblies (identical): swMateType_e Tangent 4; swMateAlign_e Aligned 0, AntiAligned 1;
     # swComponentVisibilityState_e Hidden 0, Visible 1; swDisplayStateOpts_e SpecifyDisplayState 3;
@@ -495,8 +499,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.07.1'
-LAST_PUBLISHED = '2026.12.06.1'
+BUILDER_VERSION = '2026.12.07.2'
+LAST_PUBLISHED = '2026.12.07.1'
 
 
 def next_version(last_published=None, today=None):
@@ -1982,7 +1986,7 @@ def preflight(design):
                         or not isinstance(params.get('value'), (int, float)) or params.get('units', 'mm') != 'mm':
                     raise NotScripted('parameter: needs an identifier name, a numeric value and units mm (a global variable)')
             elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state',
-                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis'):
+                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis', 'wrap'):
                 raise NotScripted('app_specific ' + op.get('op', 'unknown') + ': native feature/state adapter is not implemented')
             if op['op'] in ('configuration', 'display_state'):
                 state_preflight(op, design['ops'][:position])
@@ -1996,6 +2000,8 @@ def preflight(design):
                 plane_parameters(op['params'].get('plane', 'XY'))
             if op['op'] in ('helix_spiral', 'plane_normal_to_curve'):
                 helix_preflight(op, design['ops'][:position])
+            if op['op'] == 'wrap':
+                wrap_preflight(op, design['ops'][:position])
         if kind == 'hole':
             if not all(k in op for k in ('at', 'on_face', 'hole_type', 'dia')):
                 raise NotScripted('hole: requires explicit positions, planar support face, type and diameter')
@@ -2052,6 +2058,8 @@ def preflight(design):
                     arc_middle(ent.get(typ, ent))
         if kind == 'extrude' and op.get('extent', 'distance') not in ('distance', 'through_all'):
             raise NotScripted('extrude to_face requires an end-condition reference adapter')
+        if kind == 'chamfer':
+            chamfer_preflight(op)
         if kind == 'chamfer' and op.get('ref_face'):
             # Round 5: the face the first distance runs along, for angle-distance chamfers on an
             # axis-aligned edge of an axis-aligned planar face that contains it.
@@ -2070,6 +2078,38 @@ def preflight(design):
             refs = op.get('profiles', [op.get('profile', 'last'), op.get('path', 'last')])
             if any(isinstance(r, (dict, list)) for r in refs):
                 raise NotScripted('explicit sketch-region references require a contour adapter')
+
+
+def chamfer_preflight(op):
+    """W03: a chamfer on one edge (edge), on several (edges, selected one after the other) or on a vertex (mode vertex: three distances)."""
+    if op.get('mode') == 'vertex':
+        selector = op.get('edge', {})
+        if 'edges' in op or 'ref_face' in op or op.get('flip') or not isinstance(selector.get('vertex'), list) \
+                or any(not isinstance(op.get(k), (int, float)) for k in ('d1', 'd2', 'd3')):
+            raise NotScripted('chamfer vertex: needs one vertex selector as edge, the distances d1, d2 and d3, and no edges, ref_face or flip')
+    elif 'edges' in op:
+        if op.get('ref_face') or 'edge' in op or any('edge' not in e for e in op['edges']):
+            raise NotScripted('chamfer edges: several edge selectors are implemented without a ref_face and without a single edge')
+    elif 'edge' not in op or 'edge' not in op['edge']:
+        raise NotScripted('chamfer: needs an edge selector (or edges, or a vertex with mode vertex)')
+
+
+WRAP_TYPES = {'emboss': 'swWrapSketchType_Emboss', 'deboss': 'swWrapSketchType_Engrave'}
+
+
+def wrap_preflight(op, previous):
+    """W04: Wrap of an earlier sketch onto a planar face or a cylindrical face (a face selector; cylindrical: true for the round one)."""
+    params = op.get('params', {})
+    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', str(params.get('name', ''))):
+        raise NotScripted('wrap: needs an identifier name')
+    if params.get('type') not in WRAP_TYPES:
+        raise NotScripted('wrap: the type is emboss or deboss (scribe is not implemented)')
+    if not isinstance(params.get('depth'), (int, float)) or isinstance(params.get('depth'), bool) or params['depth'] <= 0:
+        raise NotScripted('wrap: needs a positive depth')
+    if not any(o['kind'] == 'sketch' and o.get('name') == params.get('sketch') for o in previous):
+        raise NotScripted('wrap: the sketch ' + repr(params.get('sketch')) + ' is not an earlier sketch')
+    if 'face' not in params.get('face', {}):
+        raise NotScripted('wrap: needs a face selector')
 
 
 def named_op(previous, name, op_name):
@@ -2557,6 +2597,9 @@ def hole_arguments(op):
 def chamfer_arguments(op):
     mode = op.get('mode', 'distance')
     options = 4 | (1 if op.get('flip') else 0)
+    if mode == 'vertex':
+        # swChamferVertex: the three distances (along the three edges at the vertex) are VertexChamDist1, 2 and 3; Width, Angle and OtherDist are unused.
+        return (0, 3, 0, 0, 0, op['d1']*MM, op['d2']*MM, op['d3']*MM)
     if mode == 'two_distances':
         # Revision 34.4.0 returned no feature for the legacy layout (distances
         # only in VertexChamDist1/2, Width=0) while distance-angle chamfers
@@ -3773,6 +3816,20 @@ class Builder:
         if feature is not None:
             mitigations['fillet3-variable-doc-example']['fallback_ok'] += 1
         return feature
+
+    def wrap(self, params):
+        """W04: IFeatureManager.InsertWrapFeature2(Type, Thickness, ReverseDir, Method, 5) with the face to wrap onto at mark 1 and the sketch at mark 4
+        (the order and marks of a call verified live on SolidWorks 2025). Emboss builds outward from the face by the depth, deboss cuts inward;
+        ReverseDir stays False for both."""
+        global call_inputs
+        doc, fm = self.doc, self.doc.FeatureManager
+        doc.ClearSelection2(True)
+        select(doc, resolve(doc, params['face'], bool(params.get('cylindrical'))), False, 1)
+        check(self.reference(params['sketch']).Select2(True, 4), 'wrap sketch selection failed')
+        call_inputs = 'InsertWrapFeature2 type=%s depth(m)=%s' % (params['type'], params['depth']*MM)
+        wrap_type = {'emboss': swWrapSketchType_Emboss, 'deboss': swWrapSketchType_Engrave}[params['type']]
+        return check(fm.InsertWrapFeature2(wrap_type, params['depth']*MM, False, swWrapMethods_Analytical, 5),
+                     'InsertWrapFeature2 returned no feature: ' + call_inputs + selection_summary(doc))
 
     def chamfer_reference_face(self, op):
         """Angle-distance chamfer whose first distance must run along ref_face (flip=True: along the
@@ -7262,6 +7319,8 @@ class Builder:
                     feature = self.display_state(params)
                 elif op['op'] == 'world_axis':
                     feature = self.world_axis(params['axis'])
+                elif op['op'] == 'wrap':
+                    feature = self.wrap(params)
                 elif op['op'] == 'work_plane':
                     feature = self.reference_plane(dict(base=params['plane'], offset=params.get('offset', 0)))
                 elif op['op'] == 'appearance':
@@ -7292,7 +7351,8 @@ class Builder:
             elif kind == 'chamfer' and op.get('ref_face'):
                 feature = self.chamfer_reference_face(op)
             elif kind == 'chamfer':
-                select(doc, resolve(doc, op['edge']))
+                for i, edge in enumerate(op['edges'] if 'edges' in op else [op['edge']]):
+                    select(doc, resolve(doc, edge), i > 0, 0)
                 if op.get('mode') == 'two_distances':
                     record_mitigation('chamfer-dd-both-slots')
                 feature = fm.InsertFeatureChamfer(*chamfer_arguments(op))
@@ -16559,6 +16619,34 @@ Private Function CylinderFace(ByVal x As Double, ByVal y As Double, ByVal z As D
     If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " entities (cylindrical faces only)"
 End Function
 
+Private Function VertexAt(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Object
+    ' The vertex at a point (W03): an IVertex has no closest-point query, so the end vertices of the edges are matched by position. Each vertex is
+    ' shared by several edges; they are one match.
+    Dim bodies As Variant, body As Variant, edges As Variant, edge As Variant, vertex As Object, found As Object, point As Variant, which As Long, count As Long
+    callInputs = "vertex point(m)=" & NumberList(Array(x, y, z))
+    bodies = PartDocument(doc).GetBodies2(0, False)
+    If Not IsEmpty(bodies) Then
+        For Each body In bodies
+            edges = body.GetEdges()
+            If Not IsEmpty(edges) Then
+                For Each edge In edges
+                    For which = 0 To 1
+                        If which = 0 Then Set vertex = edge.GetStartVertex() Else Set vertex = edge.GetEndVertex()
+                        If Not vertex Is Nothing Then
+                            point = vertex.GetPoint()
+                            If (point(0) - x) ^ 2 + (point(1) - y) ^ 2 + (point(2) - z) ^ 2 <= 0.0000001 ^ 2 Then
+                                If found Is Nothing Then Set found = vertex: count = 1
+                            End If
+                        End If
+                    Next which
+                Next edge
+            End If
+        Next body
+    End If
+    If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " vertices"
+    Set VertexAt = found
+End Function
+
 Private Function ComponentCylinderGeom(ByVal componentName As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     Dim assemblyDoc As Object, component As Object, entity As Object, message As String
     Set assemblyDoc = doc
@@ -20485,6 +20573,8 @@ def _vb(value):
 
 
 def _vb_geom(selector, cylinder=False):
+    if 'vertex' in selector and 'component' not in selector:
+        return 'VertexAt(' + ', '.join(map(_vb, [x*.001 for x in selector['vertex']])) + ')'
     kind = next(k for k in ('face','edge') if k in selector)
     query = selector[kind]
     p = query['contains' if kind == 'face' else 'through']
@@ -20498,6 +20588,8 @@ def _vb_geom(selector, cylinder=False):
         return 'ComponentCylinderGeom(' + ', '.join(map(_vb, [selector['component']] + args[1:])) + ')'
     if 'component' in selector:
         return 'ComponentGeom(' + ', '.join(map(_vb, [selector['component']] + args)) + ')'
+    if cylinder:
+        return 'CylinderFace(' + ', '.join(map(_vb, args[1:])) + ')'
     return 'Geom(' + ', '.join(map(_vb, args)) + ')'
 
 
@@ -20940,6 +21032,16 @@ def _vb_raw(ops, helpers):
             lines.append('    Set feature = PlaneNormalToCurve(Ref(' + _vb(params['curve']) + '), ' + ', '.join(_vb(float(v)*.001) for v in params['start_point']) + ')')
         elif kind == 'app_specific' and op['op'] == 'world_axis':
             lines.append('    Set feature = WorldAxis(' + ', '.join(map(_vb, helpers['axis'](op['params']['axis']))) + ')')
+        elif kind == 'app_specific' and op['op'] == 'wrap':
+            # W04: the face to wrap onto at mark 1, the sketch at mark 4, then InsertWrapFeature2(Type, Thickness, ReverseDir, Method, 5).
+            params = op['params']
+            wrap_type = {'emboss': 'swWrapSketchType_Emboss', 'deboss': 'swWrapSketchType_Engrave'}[params['type']]
+            lines += ['    Pick ' + _vb_geom(params['face'], bool(params.get('cylindrical'))) + ', False, 1',
+                      '    Set feature = Ref(' + _vb(params['sketch']) + ')',
+                      '    If Not feature.Select2(True, 4) Then Err.Raise 5, , "Wrap sketch selection failed"',
+                      '    callInputs = "InsertWrapFeature2 type=' + params['type'] + ' depth(m)=' + repr(params['depth']*.001) + '"',
+                      '    Set feature = doc.FeatureManager.InsertWrapFeature2(' + wrap_type + ', ' + _vb(params['depth']*.001) + ', False, swWrapMethods_Analytical, 5)',
+                      '    If feature Is Nothing Then Err.Raise 5, , "InsertWrapFeature2 returned no feature: " & callInputs & SelectionSummary()']
         elif kind == 'app_specific':
             params = op['params']
             value = dict(base=params['plane'], offset=params.get('offset',0)) if op['op'] == 'work_plane' else params['plane']
@@ -20962,7 +21064,8 @@ def _vb_raw(ops, helpers):
                 + list(helpers['axis'](ref['normal'])) + [op['d1']*.001, math.radians(op.get('angle', 45)), bool(op.get('flip'))]
             lines.append('    Set feature = ChamferByReferenceFace(' + ', '.join(map(_vb, args)) + ')')
         elif kind == 'chamfer':
-            lines.append('    Pick ' + _vb_geom(op['edge']) + ', False, 0')
+            for i, edge in enumerate(op['edges'] if 'edges' in op else [op['edge']]):
+                lines.append('    Pick ' + _vb_geom(edge) + ', ' + _vb(i > 0) + ', 0')
             args = helpers['chamfer_arguments'](op)
             if op.get('mode') == 'two_distances':
                 lines.append('    RecordMitigation "chamfer-dd-both-slots"')

@@ -92,7 +92,9 @@ ENUMS = {
     'swFeatureFilletType_e': {'swFeatureFilletType_Simple': 0, 'swFeatureFilletType_VariableRadius': 1},
     'swFilletOverFlowType_e': {'swFilletOverFlowType_Default': 0},
     'swFeatureFilletProfileType_e': {'swFeatureFilletCircular': 0},
-    'swChamferType_e': {'swChamferAngleDistance': 1, 'swChamferDistanceDistance': 2},
+    'swChamferType_e': {'swChamferAngleDistance': 1, 'swChamferDistanceDistance': 2, 'swChamferVertex': 3, 'swChamferEqualDistance': 4},
+    'swWrapSketchType_e': {'swWrapSketchType_Emboss': 0, 'swWrapSketchType_Engrave': 1, 'swWrapSketchType_Scribe': 2},
+    'swWrapMethods_e': {'swWrapMethods_Analytical': 0, 'swWrapMethods_SplineSurface': 1},
     'swFeatureChamferOption_e': {'swFeatureChamferFlipDirection': 1, 'swFeatureChamferTangentPropagation': 4},
     'swWzdGeneralHoleTypes_e': {'swWzdCounterBore': 0, 'swWzdCounterSink': 1, 'swWzdHole': 2},
     'swWzdHoleStandards_e': {'swStandardISO': 8},
@@ -230,6 +232,7 @@ ENUM_ARGUMENTS = {
     'HoleWizard5': {0: 'swWzdGeneralHoleTypes_e', 1: 'swWzdHoleStandards_e',
         2: 'swWzdHoleStandardFastenerTypes_e', 4: 'swEndConditions_e'},
     'InsertFeatureChamfer': {0: 'swFeatureChamferOption_e', 1: 'swChamferType_e'},
+    'InsertWrapFeature2': {0: 'swWrapSketchType_e', 3: 'swWrapMethods_e'},
     'InsertProtrusionBlend2': {4: 'swTangencyType_e', 5: 'swTangencyType_e', 13: 'swThinWallType_e', 17: 'swGuideCurveInfluence_e'},
     'InsertProtrusionSwept3': {2: 'swTwistControlType_e', 5: 'swTangencyType_e',
         6: 'swTangencyType_e', 10: 'swThinWallType_e', 11: 'SweepPathAlign'},
@@ -1804,9 +1807,26 @@ class FeatureManager:
         # Distance runs along the first face unless the Flip bit is set (the default
         # orientation can be inverted with app.chamfer_flip_inverted).
         flipped = bool(options & 1) != bool(getattr(self.app, 'chamfer_flip_inverted', False))
-        edges = [e for e, _ in getattr(self.app, 'selections', []) if e.kind == 'Edge']
+        selected = getattr(self.app, 'selections', [])
+        edges = [e for e, _ in selected if e.kind == 'Edge']
+        vertices = [e for e, _ in selected if e.kind == 'Vertex']
+        if typ == 3 and (len(vertices) != 1 or len(selected) != 1 or not (vertex1 and vertex2 and vertex3)):
+            raise AssertionError('a vertex chamfer needs the one vertex selected alone and its three distances')
+        if typ != 3 and vertices:
+            raise AssertionError('an edge chamfer cannot have a vertex selected')
         self.app.chamfer_model = (distance, angle, flipped, tuple(edges[0].point)) if typ == 1 and edges else None
         return self.feature('InsertFeatureChamfer', (options, typ, distance, angle, distance2, vertex1, vertex2, vertex3), 8)
+
+    def InsertWrapFeature2(self, wrap_type, thickness, reverse, method, extra):
+        """W04: the face to wrap onto at mark 1 and the sketch at mark 4 (the marks of a call verified live on SolidWorks 2025)."""
+        selected = getattr(self.app, 'selections', [])
+        faces = [(e, m) for e, m in selected if e.kind == 'Face']
+        sketches = [(e, m) for e, m in selected if e.kind == 'Sketch']
+        if len(faces) != 1 or faces[0][1] != 1 or len(sketches) != 1 or sketches[0][1] != 4 or len(selected) != 2:
+            raise AssertionError('InsertWrapFeature2 needs one face at mark 1 and one sketch at mark 4')
+        if thickness <= 0:
+            raise AssertionError('InsertWrapFeature2 needs a positive thickness')
+        return self.feature('InsertWrapFeature2', (wrap_type, thickness, reverse, method, extra), 5)
 
     def InsertProtrusionBlend2(self, *args):
         return self.feature('InsertProtrusionBlend2', args, 18)
@@ -5115,7 +5135,7 @@ def prepare_topology(scope, app):
             selectors = []
             def collect(value):
                 if isinstance(value, dict):
-                    if 'edge' in value or 'face' in value:
+                    if 'edge' in value or 'face' in value or isinstance(value.get('vertex'), list):
                         selectors.append(value)
                     for child in value.values(): collect(child)
                 elif isinstance(value, list):
@@ -5123,7 +5143,13 @@ def prepare_topology(scope, app):
             collect(op)
             points += [s['edge']['through'] for s in selectors if 'edge' in s and 'through' in s['edge']]
             points += [s['face']['contains'] for s in selectors if 'face' in s and 'contains' in s['face']]
+            points += [s['vertex'] for s in selectors if isinstance(s.get('vertex'), list)]
             for selector in selectors:
+                if isinstance(selector.get('vertex'), list):
+                    # W03: a vertex is the end of an edge; the mock gives it one running toward -X from it (a block corner at its +X end).
+                    p = scope['xyz'](selector['vertex'])
+                    if not any(v.point == p for e in edges for v in e.vertices):
+                        edges.append(Edge(app, (p[0] - .005, p[1], p[2]), (1, 0, 0), [(p[0] - .01, p[1], p[2]), p]))
                 if 'edge' in selector and 'through' in selector['edge']:
                     q = selector['edge']; p = scope['xyz'](q['through'])
                     n = q.get('tangent') or scope['axis'](q['dir'])
@@ -5134,6 +5160,14 @@ def prepare_topology(scope, app):
                     n = scope['axis'](q['normal'])
                     if not any(f.point == p and f.Normal == n for f in faces):
                         faces.append(Face(app, p, n))
+            # W04: a wrap onto a cylinder names its round face; the mock's face there is a Z-axis cylinder through the origin.
+            for sub_op in [op] if op['kind'] == 'app_specific' and op.get('op') == 'wrap' else []:
+                q = sub_op['params']['face']['face']
+                if sub_op['params'].get('cylindrical'):
+                    p = scope['xyz'](q['contains']); n = scope['axis'](q['normal'])
+                    for face in faces:
+                        if face.point == p and face.Normal == n:
+                            face.cylinder = ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), math.hypot(p[0], p[1]))
         # A correct kernel's result: expect.json's values, the rest spanning the selectors.
         expect = design.get('expect') or {}
         low = [min([pt[i] for pt in points] + [0]) for i in range(3)]

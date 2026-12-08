@@ -355,6 +355,171 @@
     "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
    }
   },
+  "W03a": {
+   "volume": 5990,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7
+  },
+  "W03b": {
+   "volume": 5980,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7
+  },
+  "W03c": {
+   "volume": 5980,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7,
+   "manual": "Flip swaps the 1 and the 2 between the faces, so its numbers match your W03b on purpose; we check by hand that the 2 is on the other face. W03c must not be the same as W03b."
+  },
+  "W03d": {
+   "volume": 5976.91,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7
+  },
+  "W03e": {
+   "volume": 5976.91,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7,
+   "manual": "Flip moves the 2 to the other face, so its numbers match your W03d on purpose; we check by hand that the 2 runs along the other face. W03e must not be the same as W03d."
+  },
+  "W03f": {
+   "volume": null,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "Which face the 2 runs along can differ between the two edges, and the corner where the two chamfer faces meet is the app's, so no volume is checked. We check by hand that there are two chamfer faces (8 faces in all) and which face the 2 runs along on each edge. If the 2 is on the top face for both edges and the two chamfer faces meet in a mitre, the volume is 6000 − (146/3)·(2/√3) = 5943.80 mm³."
+  },
+  "W03g": {
+   "volume": 5999.83,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7
+  },
+  "W04a": {
+   "volume": 6200,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     12
+    ]
+   ],
+   "solids": 1,
+   "faces": 11
+  },
+  "W04b": {
+   "volume": 5800,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "solids": 1,
+   "faces": 11
+  },
+  "W04c": {
+   "volume": null,
+   "bbox": [
+    [
+     -15,
+     -15,
+     0
+    ],
+    [
+     16,
+     15,
+     40
+    ]
+   ],
+   "solids": 1,
+   "manual": "No volume is checked: how far around the cylinder the 10 wide sketch reaches, measured on the round face, is the app's. We check by hand that there is one solid and that the boss stands 1 outside the cylinder at x = +16."
+  },
   "P01a": {
    "volume": 6000,
    "bbox": [

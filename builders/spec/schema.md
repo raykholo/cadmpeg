@@ -23,6 +23,8 @@ design's `results.json` row as `answer_key_note`. The recipe's `expect` stays ve
 Ops use a `type` discriminator: sketch, extrude, revolve, hole, fillet,
 fillet_variable, chamfer, pattern_rect, pattern_circ, shell, loft, sweep, thread,
 sheetmetal, assembly, drawing, app_specific. Hole subtype uses `hole_type` because `type` discriminates the operation.
+A chamfer's `mode` is distance, two_distances, distance_angle or vertex; a vertex chamfer takes a `{vertex: [x,y,z]}`
+selector as `edge` and the three distances `d1`, `d2`, `d3` (one per edge at the vertex).
 The remaining keys are the parameters
 in CONTRACT.md. `name` optionally gives a stable reference. Coordinates are world
 XYZ millimeters (including sketch entities); angles are degrees. Sketch plane is

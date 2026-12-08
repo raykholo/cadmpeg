@@ -150,6 +150,9 @@ METHODS = {
         'FeatureRevolve2': 'BBBBBBIIDDBBDDIDDBBB',
         'FeatureFillet3': 'IDDDIIIOOOOOOO', 'FeatureFillet': 'IDIIOOO',
         'InsertFeatureChamfer': 'IIDDDDDD', 'InsertRefPlane': 'IDIDID',
+        # W04: IFeatureManager.InsertWrapFeature2(Type As swWrapSketchType_e, Thickness, ReverseDir, Method As swWrapMethods_e, 5): five
+        # arguments, in the order of a call verified live on SolidWorks 2025 (the help page's own text could not be read).
+        'InsertWrapFeature2': 'IDBII',
         'HoleWizard5': 'IIISIDDD' + 'D'*12 + 'S' + 'B'*6,
         'FeatureLinearPattern3': 'IDIDBBSSBB', 'FeatureCircularPattern4': 'IDBSBBB',
         # Round 19b: FeatureCircularPattern5(Number, Spacing, FlipDirection, DName, GeometryPattern, EqualSpacing, VaryInstance,

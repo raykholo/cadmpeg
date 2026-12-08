@@ -179,7 +179,7 @@ class SolidWorksTests(unittest.TestCase):
                     'hem':'InsertSheetMetalHem2', 'corner_round':'InsertSheetMetalBreakCorner'}
                 feature_names_set_extra = set(sheet_names.values())
                 expected = []
-                feature_names_set = set(feature_names.values()) | {'FeatureCut4', 'AddMate5', 'MaterialPropertyValues', 'FeatureCircularPattern5'} | feature_names_set_extra
+                feature_names_set = set(feature_names.values()) | {'FeatureCut4', 'AddMate5', 'MaterialPropertyValues', 'FeatureCircularPattern5', 'InsertWrapFeature2'} | feature_names_set_extra
                 feature_ops = []
                 for op in design['ops']:
                     kind = op['kind']
@@ -197,6 +197,8 @@ class SolidWorksTests(unittest.TestCase):
                     name = feature_names[kind]
                     if kind == 'app_specific' and op['op'] == 'appearance':
                         name = 'MaterialPropertyValues'
+                    if kind == 'app_specific' and op['op'] == 'wrap':
+                        name = 'InsertWrapFeature2'
                     if kind == 'assembly':
                         if 'constraint' in op:
                             if op['constraint']['type'] == 'insert':
@@ -241,8 +243,8 @@ class SolidWorksTests(unittest.TestCase):
                     elif op['kind'] == 'shell':
                         self.assertAlmostEqual(call[1], op['thickness']*.001)
                     elif op['kind'] == 'chamfer':
-                        self.assertAlmostEqual(call[6 if op['mode'] == 'two_distances' else 3], op['d1']*.001)
-                        self.assertEqual(call[1],4 | (1 if op.get('flip') else 0))
+                        self.assertAlmostEqual(call[6 if op['mode'] in ('two_distances', 'vertex') else 3], op['d1']*.001)
+                        self.assertEqual(call[1], 0 if op['mode'] == 'vertex' else 4 | (1 if op.get('flip') else 0))
                     elif op['kind'] == 'revolve':
                         self.assertAlmostEqual(call[9],op.get('angle',360)*3.141592653589793/180)
                 saves = [i for i,c in enumerate(calls) if c[0] == 'SaveAs']
