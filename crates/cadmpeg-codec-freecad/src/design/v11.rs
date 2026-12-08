@@ -55,6 +55,7 @@ mod joints;
 mod native_values;
 pub(crate) mod omissions;
 mod operations;
+mod outputs;
 pub(crate) mod parameters;
 pub(crate) mod sketches;
 pub(crate) mod states;
@@ -335,6 +336,9 @@ pub(crate) fn project(
         let Some(read) = history.features.get(id) else {
             continue;
         };
+        if matches!(read.operation, ReadOperation::Sketch(_)) {
+            outputs::name(&mut ir.design.names, id, &read.outputs);
+        }
         if read.outputs.is_empty() || ir.is_stateless(id, None).unwrap_or(true) {
             continue;
         }

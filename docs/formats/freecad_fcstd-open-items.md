@@ -104,3 +104,15 @@ that identify the side of the travel.
 **Conflict.** Both paths can identify the same constraint; their precedence is not established.
 
 **Note.** The neutral projection reports a conflict and retains both native records.
+
+## SK-01. Cached sketch results with several bodies
+
+**Question.** Which stored discriminator distinguishes several bodies in a sketch's cached result?
+
+**Known.** A standalone sketch's `Shape` property names its cached shape payload. A payload with one body identifies the sketch's result without a discriminator. The geometry and constraint lists do not state the cached wire membership.
+
+**Need.** A sketch with two disconnected closed wires and a saved `Shape` with two bodies; compare its element map and body identities after one wire changes.
+
+**Conflict.** None.
+
+**Note.** The single-body form is settled. Several output bodies retain `fcstd/feature.output-not-stated` where no state identifies them.

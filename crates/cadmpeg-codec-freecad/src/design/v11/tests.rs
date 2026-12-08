@@ -143,7 +143,7 @@ fn body_configuration_table_is_retained_native_and_reported() {
 }
 
 #[test]
-fn reports_unstated_feature_outputs_at_decode() {
+fn states_single_sketch_output_at_decode() {
     let decoded = FcstdCodec
         .decode(
             &mut Cursor::new(CORE_OPERATIONS),
@@ -156,7 +156,7 @@ fn reports_unstated_feature_outputs_at_decode() {
     let code = crate::loss::FreecadLossCode::FeatureOutputNotStated
         .note("")
         .code;
-    assert!(decoded.report().losses.iter().any(|loss| loss.code == code));
+    assert!(decoded.report().losses.iter().all(|loss| loss.code != code));
     let empty = archive(
         r#"<Document SchemaVersion="4" FileVersion="1"><Objects Count="0"/><ObjectData Count="0"/></Document>"#,
     );

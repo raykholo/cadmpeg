@@ -560,7 +560,10 @@ for fitting arcs of projected external geometry; it is not an endpoint-junction 
 Coincident endpoint constraints state relations between geometry loci. They do not serialize wire
 membership, edge-use direction, or a starting entity. Equal endpoint coordinates do not carry a
 constraint. The cached sketch `Shape` has its own edge and wire topology; those wire uses are
-separate from the geometry and constraint lists. A profile operand selects a sketch or shape
+separate from the geometry and constraint lists. For a sketch outside a Body, a `Shape`
+property that names a payload with one body identifies that body as the sketch's cached
+result. The body has a generated name whose producing feature is the sketch; the link
+states no role, generator entity, or discriminator. A profile operand selects a sketch or shape
 subelement and does not add a profile-chain record to `GeometryList`.
 
 Sketch constraints retain their append-only native family code and ordered geometry-position
