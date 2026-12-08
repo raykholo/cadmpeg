@@ -168,19 +168,19 @@ fn typed_insert_placements_survive_missing_source_bindings() {
             scope
                 .try_edit(|draft| {
                     draft.byte_offset = 0;
-                    draft.frame_length = stored as u64;
-                    draft.paired_byte_offset = stored as u64;
+                    draft.frame_length = u64::try_from(stored).unwrap();
+                    draft.paired_byte_offset = u64::try_from(stored).unwrap();
                     draft.class_tag = "289".to_owned().try_into().unwrap();
                     draft.paired_class_tag = "266".to_owned().try_into().unwrap();
-                    draft.reference_count_offset = table as u64;
+                    draft.reference_count_offset = u64::try_from(table).unwrap();
                     draft.reference_members = ReferenceRun::from_columns(
                         vec![20],
-                        vec![(table + 5) as u64],
+                        vec![u64::try_from(table + 5).unwrap()],
                         "reference_members",
                     )
                     .unwrap();
-                    draft.kind_offset = (table + 63) as u64;
-                    draft.feature_ordinal_offset = ordinal as u64;
+                    draft.kind_offset = u64::try_from(table + 63).unwrap();
+                    draft.feature_ordinal_offset = u64::try_from(ordinal).unwrap();
                 })
                 .unwrap();
             scope.source_kind = (name != "Component Insert").then(|| name.to_owned());
@@ -191,7 +191,7 @@ fn typed_insert_placements_survive_missing_source_bindings() {
             if explicit {
                 assert_eq!(
                     placement.matrix.as_ref().unwrap().offset,
-                    (86 + shift) as u64
+                    u64::try_from(86 + shift).unwrap()
                 );
                 assert_eq!(placement.transform().rows(), matrix);
             } else {
