@@ -584,7 +584,7 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Need.** A design whose plate without a stored attachment joins an edge, with the stored records that select that edge.
 
-### DE-35. Rectangular-pattern direction controls
+### DE-39. Rectangular-pattern direction controls
 
 **Question.** Does direction control 0 select Flip, and which controls select Midplane and the spacing type for each direction?
 
