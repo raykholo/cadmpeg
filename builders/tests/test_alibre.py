@@ -375,8 +375,20 @@ class AlibreBuilderTest(unittest.TestCase):
         # the open session may not show a configuration or an edited source: STEP decides, with the vertex heights in the message
         self.assertIn('vertex heights: ', SCRIPT)
         self.assertNotIn("after the update, not", SCRIPT)
-        self.assertEqual(emit_alibre.LAST_PUBLISHED, '2026.12.07.1')
+        self.assertEqual(emit_alibre.LAST_PUBLISHED, '2026.12.07.2')
         self.assertGreater(version_guard.parse_version(emit_alibre.BUILDER_VERSION), version_guard.parse_version(emit_alibre.LAST_PUBLISHED))
+
+    def test_alibre_291_object_gone_fixes(self):
+        # 29.1 run of 2026.12.07.2: every recipe that reads the part's body, faces or edges failed with 0x8004024C and an empty last stage
+        self.assertNotIn('.Bodies.Item(0)', SCRIPT.replace("return ses.Bodies.Item(0)", ''))
+        self.assertIn("def body_of(ses, what):", SCRIPT)
+        self.assertIn("'step %d of %s: the fillet edges' % (n, d['id'])", SCRIPT)
+        self.assertIn("stage('step %d of %s: %s' % (n, d['id'], t))", SCRIPT)
+        self.assertIn("mark('face selector: Faces.Item(%d)' % i)", SCRIPT)
+        self.assertIn("mark('edge selector: Edges.Item(%d)' % i)", SCRIPT)
+        # a subassembly occurrence that lists no components is described in the log and read again after a regenerate
+        self.assertIn("lists %d components, the recipe has %d", SCRIPT)
+        self.assertIn("state['cur_asm'] = asm", SCRIPT)
 
     def test_third_real_run_fixes(self):
         # a bounded Angle between (fixed ZX, moving YZ) planes gives the turn 90 - phi: [lo, hi] is stored as [90 - hi, 90 - lo]; a wider range is not stored

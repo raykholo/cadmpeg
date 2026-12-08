@@ -1106,6 +1106,34 @@ def phys(ses):
     return pp
 
 
+def mark(m):
+    """Name the call about to run in the failure text (the last stage) without a log line: for the small reads inside one step."""
+    RUN['stage'] = m
+
+
+def body_of(ses, what):
+    """The part's first body, read fresh every time (a body handle is never kept across a feature, a regenerate or a document).
+    Alibre Design 29.1 answers 0x8004024C 'Object no longer exists in server' for the body, face and edge of a part that
+    Alibre 28 gave without trouble; the first such answer regenerates the part once and reads the body again, and says so in the log."""
+    stage(what + ': read the part body')
+    try:
+        mark(what + ': Bodies.Count')
+        if ses.Bodies.Count < 1:
+            raise RuntimeError('the part has no body (%s)' % what)
+        mark(what + ': Bodies.Item(0)')
+        return ses.Bodies.Item(0)
+    except Exception as e:
+        if exc_hresult(e) != '0x8004024C':
+            raise
+        say('  the body handle was gone (0x8004024C) at %s: regenerating the part and reading the body again' % what)
+        stage(what + ': RegenerateDesign, then read the part body again')
+        ses.RegenerateDesign(True)
+        if ses.Bodies.Count < 1:
+            raise RuntimeError('the part has no body after a regenerate (%s)' % what)
+        mark(what + ': Bodies.Item(0) after a regenerate')
+        return ses.Bodies.Item(0)
+
+
 def part_extents(ses):
     return extents_of(phys(ses))
 
@@ -1138,17 +1166,24 @@ def face_hits(body, sel):
     p = sel['face']['contains']
     axis = NORMAL_AXIS[sel['face']['normal']]
     hits = []
-    for i in range(body.Faces.Count):
+    mark('face selector: Faces.Count')
+    nf = body.Faces.Count
+    for i in range(nf):
+        mark('face selector: Faces.Item(%d)' % i)
         f = body.Faces.Item(i)
+        mark('face selector: Geometry of face %d' % i)
         g = f.Geometry
         if 'Plane' not in type_name(g):
             continue
+        mark('face selector: Normal of face %d' % i)
         nv = g.Normal
         d = [nv.X, nv.Y, nv.Z]
+        mark('face selector: IsSenseReversed of face %d' % i)
         if f.IsSenseReversed:
             d = [-d[0], -d[1], -d[2]]
         if dot3(d, axis) < 0.999:
             continue
+        mark('face selector: RootPoint of face %d' % i)
         r = g.RootPoint
         off = (p[0] / MM_PER_UNIT - r.X) * axis[0] + (p[1] / MM_PER_UNIT - r.Y) * axis[1] + (p[2] / MM_PER_UNIT - r.Z) * axis[2]
         if abs(off) < 1e-6:
@@ -1167,10 +1202,15 @@ def edge_by_selector(body, sel):
     p = sel['edge']['through']
     axis = AXIS_INDEX[sel['edge']['dir']]
     hits = []
-    for i in range(body.Edges.Count):
+    mark('edge selector: Edges.Count')
+    ne = body.Edges.Count
+    for i in range(ne):
+        mark('edge selector: Edges.Item(%d)' % i)
         e = body.Edges.Item(i)
+        mark('edge selector: Geometry of edge %d' % i)
         if 'Line' not in type_name(e.Geometry):
             continue
+        mark('edge selector: vertices of edge %d' % i)
         a = pt3(e.StartVertex.Point)
         b = pt3(e.EndVertex.Point)
         ok = True
@@ -1198,7 +1238,7 @@ def edge_by_selector(body, sel):
 def exact_box(ses):
     mn = [1e9, 1e9, 1e9]
     mx = [-1e9, -1e9, -1e9]
-    bd = ses.Bodies.Item(0)
+    bd = body_of(ses, 'measure the lofted body')
     for i in range(bd.Edges.Count):
         e = bd.Edges.Item(i)
         tn = type_name(e.Geometry)
@@ -1242,6 +1282,7 @@ def build_design(d, ses, state):
         n += 1
         budget_check('step ' + str(n) + ' of ' + d['id'])
         t = op['type']
+        stage('step %d of %s: %s' % (n, d['id'], t))
         if t == 'sketch':
             pl = op['plane'] if 'plane' in op else None
             plane_obj = None
@@ -1249,7 +1290,7 @@ def build_design(d, ses, state):
             on_face = False
             face_n = None
             if has(op, 'on_face'):
-                plane_obj = face_by_selector(ses.Bodies.Item(0), op['on_face'])
+                plane_obj = face_by_selector(body_of(ses, 'step %d of %s: the sketch face' % (n, d['id'])), op['on_face'])
                 on_face = True
                 face_n = str(op['on_face']['face']['normal'])
                 fg = plane_obj.Geometry
@@ -1362,7 +1403,7 @@ def build_design(d, ses, state):
         elif t == 'hole':
             if not op.get('through_all'):
                 raise RuntimeError('only through-all holes are scripted')
-            face = face_by_selector(ses.Bodies.Item(0), op['on_face'])
+            face = face_by_selector(body_of(ses, 'step %d of %s: the hole face' % (n, d['id'])), op['on_face'])
             if op['on_face']['face']['normal'] != '+Z':
                 raise RuntimeError('a hole on a face other than +Z is not scripted')
             hs = ses.Sketches.AddSketch(None, face, 'HoleSketch' + str(n))
@@ -1379,7 +1420,8 @@ def build_design(d, ses, state):
             else:
                 ses.Features.AddSimpleHole(hs, mm(1), mm(op['dia']), False, None, en('ADHoleDepthCondition', 3), None, None, 0.0, 'Hole' + str(n), 'HoleDepth' + str(n))
         elif t == 'fillet':
-            es = [edge_by_selector(ses.Bodies.Item(0), s) for s in op['edges']]
+            fb = body_of(ses, 'step %d of %s: the fillet edges' % (n, d['id']))
+            es = [edge_by_selector(fb, s) for s in op['edges']]
             picked = []
             for pe in es:
                 v0 = pe.StartVertex.Point
@@ -1390,7 +1432,7 @@ def build_design(d, ses, state):
             ses.Features.AddConstantRadiusFilletFeature(new_collector(es), mm(op['r']), False, 'FilletR' + str(n), 'Fillet' + str(n))
         elif t == 'fillet_variable':
             # the two arrays hold one start radius and one end radius per edge; the start is at the edge's start vertex
-            e = edge_by_selector(ses.Bodies.Item(0), op['edge'])
+            e = edge_by_selector(body_of(ses, 'step %d of %s: the edge' % (n, d['id'])), op['edge'])
             p0 = pt3(e.StartVertex.Point)
             rs = op['r_start']
             re_ = op['r_end']
@@ -1418,7 +1460,7 @@ def build_design(d, ses, state):
                 if (cz.Value < mid) != big_top:
                     raise RuntimeError('the variable fillet is larger at the wrong end of the edge')
         elif t == 'chamfer':
-            e = edge_by_selector(ses.Bodies.Item(0), op['edge'])
+            e = edge_by_selector(body_of(ses, 'step %d of %s: the edge' % (n, d['id'])), op['edge'])
             n1, n2, n3, n4 = 'ChD1_' + str(n), 'ChD2_' + str(n), 'ChA_' + str(n), 'Chamfer' + str(n)
             if op['mode'] == 'distance':
                 ses.Features.AddEdgeChamferFeature(new_collector([e]), en('ADEdgeChamferType', 2), mm(op['d1']), mm(op['d1']), 0.0, False, n1, n2, n3, n4)
@@ -1506,7 +1548,7 @@ def cylinder_face_of(body):
 
 def sel_face(occ, sel):
     """The planar face (or the part's one cylinder) a recipe selector names, in the component's part."""
-    body = occ.DesignSession.Bodies.Item(0)
+    body = body_of(occ.DesignSession, 'a selector face of a component')
     nm = NORMAL_AXIS[sel['face']['normal']]
     c = sel['face']['contains']
     if nm[2] != 0:
@@ -1607,6 +1649,13 @@ def check_pose(o, want, r_scored, tol_mm, tol_r, what):
         expect(abs(got[k] - want[k]) < tol_r, what + ' is turned differently from the recipe (matrix entry %d reads %s, not %s)' % (k, rnd(got[k], 6), rnd(want[k], 6)))
 
 
+def safe_read(o, name):
+    try:
+        return str(getattr(o, name))
+    except Exception as e:
+        return 'unreadable (%s)' % exc_hresult(e)
+
+
 def add_tree(state, o, file_, want, path, r_scored, top):
     """Every leaf part occurrence the recipe places, with the world transform it must have at the end: a subassembly's children are the
     subassembly's own placements carried by the placement of the subassembly (child transform times parent transform)."""
@@ -1614,7 +1663,19 @@ def add_tree(state, o, file_, want, path, r_scored, top):
         state['tree'].append({'occ': o, 'path': path, 'want': want, 'r': r_scored, 'top': top})
         return
     defs = state['subdefs'][file_]
-    expect(o.Occurrences.Count == len(defs), '%s holds %d components, not %d' % (path, o.Occurrences.Count, len(defs)))
+    mark('read the components of ' + path)
+    held = o.Occurrences.Count
+    if held != len(defs):
+        # Alibre Design 29.1 listed no components for a subassembly placed inside a subassembly (A13-pair in A13-mid): the log says what the
+        # occurrence looks like, the owning assembly is regenerated once and the occurrence is read again
+        say('  %s lists %d components, the recipe has %d (anchored %s, hidden %s, suppressed %s)' % (path, held, len(defs), safe_read(o, 'IsAnchored'), safe_read(o, 'IsHidden'), safe_read(o, 'IsSuppressed')))
+        owner = state.get('cur_asm')
+        if owner is not None:
+            stage('regenerate the assembly, then read the components of ' + path + ' again')
+            owner.RegenerateDesign(True)
+            held = o.Occurrences.Count
+            say('  after a regenerate %s lists %d components' % (path, held))
+    expect(held == len(defs), '%s holds %d components, not %d' % (path, held, len(defs)))
     for k in range(len(defs)):
         ci = defs[k]
         child = o.Occurrences.Item(k)
@@ -1958,6 +2019,7 @@ def asm_final(state):
 
 def asm_ops(ops, asm, state):
     gf = asm.GeometryFactory
+    state['cur_asm'] = asm   # the assembly these steps place into, for the diagnostics that regenerate it
     occ = {}
     sub_of = {}
     top = []
@@ -2137,10 +2199,10 @@ def asm_ops(ops, asm, state):
                     nb = 1
                 else:
                     raise RuntimeError('the insert edge is not on an end face')
-                fa = plane_face_at(oa.DesignSession.Bodies.Item(0), na, za)
-                fb = plane_face_at(ob.DesignSession.Bodies.Item(0), nb, zb)
-                ca = cylinder_face_of(oa.DesignSession.Bodies.Item(0))
-                cb = cylinder_face_of(ob.DesignSession.Bodies.Item(0))
+                fa = plane_face_at(body_of(oa.DesignSession, 'a mate face of a component'), na, za)
+                fb = plane_face_at(body_of(ob.DesignSession, 'a mate face of a component'), nb, zb)
+                ca = cylinder_face_of(body_of(oa.DesignSession, 'a mate face of a component'))
+                cb = cylinder_face_of(body_of(ob.DesignSession, 'a mate face of a component'))
                 add_c(asm, proxy(asm, oa, fa), proxy(asm, ob, fb), 1, off, False, 'InsertMate')
                 add_c(asm, proxy(asm, oa, ca), proxy(asm, ob, cb), 2, 0.0, False, 'InsertAxis')
                 pa = world_plane(oa, fa)
@@ -2153,7 +2215,7 @@ def asm_ops(ops, asm, state):
                 perp = math.sqrt(max(0.0, dot3(cr, cr) - along * along))
                 expect(abs(abs(dot3(xa[1], xb[1])) - 1) < 1e-6 and perp < 1e-5, 'the pin and hole axes are not the same line')
             elif ct == 'tangent':
-                ca = cylinder_face_of(oa.DesignSession.Bodies.Item(0))
+                ca = cylinder_face_of(body_of(oa.DesignSession, 'a mate face of a component'))
                 fb = sel_face(ob, c['b'])
                 type_ = 6 if c.get('solution') == 'outside' else 5
                 add_c(asm, proxy(asm, oa, ca), proxy(asm, ob, fb), type_, 0.0, False, 'Tangent')
