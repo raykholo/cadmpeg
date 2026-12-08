@@ -240,6 +240,53 @@ class InventorContractTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'setting PartDocument.SubType failed'):
             module.sheet_metal_definition(Part())
 
+    def test_mock_refuses_extent_direction_and_operation_values_the_real_api_refuses(self):
+        # Inventor answers E_INVALIDARG; the mock raises ValueError at every entry point that takes them.
+        module, design = self.real_design('P01a')
+        app = mock.Application(design, major=22)
+        good_directions, good_operations = (20993, 20994, 20995), (20481, 20482, 20484, 20485)
+        bad = (0, 1, 20483, 20992, 20996, 20993.0, True, '20993', None)
+        def definition(method='ExtrudeFeatures.CreateExtrudeDefinition'):
+            return mock.Definition(app, method, ())
+        for value in good_directions:
+            for attribute in ('Direction', 'ExtentDirection'):
+                setattr(definition(), attribute, value)
+            definition().SetThroughAllExtent(value)
+            definition().SetDistanceExtent(1.0, value)
+            definition().SetDistanceHeightExtent(1.0, value, 75522)
+        for value in good_operations:
+            definition().Operation = value
+            mock.Methods(app, 'ExtrudeFeatures').CreateExtrudeDefinition(object(), value)
+        for value in bad:
+            with self.subTest(value=value):
+                for attribute in ('Direction', 'ExtentDirection', 'Operation'):
+                    with self.assertRaisesRegex(ValueError, 'unknown Part'):
+                        setattr(definition(), attribute, value)
+                with self.assertRaises(ValueError):
+                    definition().SetThroughAllExtent(value)
+                with self.assertRaises(ValueError):
+                    definition().SetDistanceExtent(1.0, value)
+                with self.assertRaises(ValueError):
+                    definition().SetDistanceHeightExtent(1.0, value, 75522)
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'ExtrudeFeatures').CreateExtrudeDefinition(object(), value)
+                for method in ('LoftFeatures.CreateLoftDefinition', 'SweepFeatures.CreateSweepDefinition'):
+                    owner, name = method.split('.')
+                    args = [object(), value] if owner == 'LoftFeatures' else [104449, object(), object(), value]
+                    with self.assertRaises(ValueError):
+                        getattr(mock.Methods(app, owner), name)(*args)
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'RevolveFeatures').AddByAngle(object(), object(), 1.0, value, 20481)
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'RevolveFeatures').AddByAngle(object(), object(), 1.0, 20993, value)
+                for method in ('AddByPitchAndRevolution', 'AddSpiral'):
+                    with self.assertRaises(ValueError):
+                        getattr(mock.Methods(app, 'CoilFeatures'), method)(object(), object(), 1.0, 1.0, value, False, False)
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'HoleFeatures').AddDrilledByThroughAllExtent(object(), 1.0, value)
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'HoleFeatures').AddDrilledByDistanceExtent(object(), 1.0, 1.0, value, 0, 0)
+
     def execute(self, module, design, major=22, configure=None, status='ok'):
         app = mock.Application(design, major=major)
         if configure:

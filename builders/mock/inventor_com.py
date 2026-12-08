@@ -22,7 +22,7 @@ ENUMS = {
     'SystemOfMeasureEnum': {'kDefaultSystemOfMeasure': 8961, 'kEnglishSystemOfMeasure': 8963, 'kMetricSystemOfMeasure': 8962},
     'DocumentTypeEnum': {'kPartDocumentObject': 12290, 'kAssemblyDocumentObject': 12291, 'kDrawingDocumentObject': 12292},
     'PartFeatureOperationEnum': {'kJoinOperation': 20481, 'kCutOperation': 20482,
-        'kIntersectOperation': 20483, 'kSurfaceOperation': 20484, 'kNewBodyOperation': 20485},
+        'kSurfaceOperation': 20484, 'kNewBodyOperation': 20485},
     'PartFeatureExtentDirectionEnum': {'kPositiveExtentDirection': 20993,
         'kNegativeExtentDirection': 20994, 'kSymmetricExtentDirection': 20995},
     'DimensionOrientationEnum': {'kHorizontalDim': 19201, 'kVerticalDim': 19202, 'kAlignedDim': 19203},
@@ -44,6 +44,7 @@ ENUMS = {
 
 def validate_enum(group, value):
     if type(value) is not int or value not in ENUMS[group].values():
+        # the real API answers E_INVALIDARG; ValueError is what the builder's error handling already sees
         raise ValueError('unknown %s value: %r' % (group, value))
 
 
@@ -252,8 +253,10 @@ class Definition:
         if "Extrude" in name:
             object.__setattr__(self, "TaperAngle", 0.0)
     def __setattr__(self,name,value):
-        if name == "Direction":
+        if name in ("Direction", "ExtentDirection"):
             validate_enum("PartFeatureExtentDirectionEnum", value)
+        if name == "Operation":
+            validate_enum("PartFeatureOperationEnum", value)
         if name == "AffectedBodies" and hasattr(self,"app"):
             self.app.calls.append(("ExtrudeDefinition.AffectedBodies", value.Count))
         if name in ("Direction","BendRadius","MiterGap","NaturalYDirection","YCount","YSpacing","TaperAngle") and hasattr(self,"app"):
