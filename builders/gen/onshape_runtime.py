@@ -769,9 +769,7 @@ def analyse(ops, components=None):
             if op.get("intermediate_points"):
                 raise NotScripted("a variable fillet with radius points between its ends (pointOnEdgeSettings) is not scripted")
         elif t == "chamfer":
-            if op["mode"] == "distance_angle":
-                raise NotScripted("offset-and-angle chamfer needs reference-face area and edge-length probes; "
-                                  "standard selection queries return no measurements and REST has no mapped probe endpoint")
+            pass
         elif t == "shell":
             if op.get("direction") not in ("inside", "outside") or not op.get("remove_faces"):
                 raise NotScripted("shell without removed faces or a direction is not scripted for Onshape yet")
@@ -1641,8 +1639,14 @@ class Builder:
         return self.add(feature("chamfer", self.name(op, "Chamfer"), params))
 
     def chamfer_distance_angle(self, op):
-        raise NotScripted("offset-and-angle chamfer needs reference-face area and edge-length probes; "
-                          "standard selection queries return no measurements and REST has no mapped probe endpoint")
+        if not op.get("ref_face"):
+            raise NotScripted("an offset-and-angle chamfer without a reference face is not scripted")
+        edge, face = self.resolve([("edge", op["edge"]["edge"]), ("face", op["ref_face"]["face"])])
+        return self.add(feature("chamfer", self.name(op, "Chamfer"), [
+            qlist("entities", [ids_query(edge["ids"])]), boolean("tangentPropagation", False),
+            enum("chamferType", "ChamferType", "OFFSET_ANGLE"),
+            qty("width", mm(op["d1"])), qty("angle", "%r deg" % float(op["angle"])),
+            qlist("directionOverrides", [ids_query(face["ids"])]), boolean("oppositeDirection", bool(op.get("flip")))]))
 
     def shell(self, op):
         rows = self.resolve([("face", s["face"]) for s in op["remove_faces"]])
@@ -3743,9 +3747,12 @@ def part_configuration(ops):
     if config["name"] != "Tall" or config["height"] != 12 or config["active"] not in ("Default", "Tall"):
         raise ValueError("unsupported part configuration")
     return {"recipe": config["recipe"], "values_mm": {"Default": 10, "Tall": 12},
-            "payload": {"configurationParameters": [{
+            "payload": {"btType": "BTConfigurationUpdateCall-2933",
+                        "currentConfiguration": [{"btType": "BTMParameterEnum-145",
+                                                  "parameterId": "ConfigInput", "value": config["active"]}],
+                        "configurationParameters": [{
                 "btType": "BTMConfigurationParameterEnum-105", "parameterId": "ConfigInput",
-                "parameterName": "Block height", "options": [
+                "parameterName": "Block height", "parameterType": "ENUM", "options": [
                     {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
                     for name in ("Default", "Tall")], "defaultValue": config["active"]}]},
             "depth_parameter": qty("depth", '#ConfigInput == "Tall" ? 12 mm : 10 mm')}
@@ -3755,7 +3762,7 @@ def post_configuration(client, did, wid, eid, payload):
     """Set a Part Studio or Assembly configuration table, without claiming suppression."""
     status, response = client.call("POST", "/elements/d/%s/w/%s/e/%s/configuration" % (did, wid, eid), body=payload)
     if status != 200:
-        raise RuntimeError("setting configuration table failed (%s)" % status)
+        raise RuntimeError("setting configuration table failed (%s): %s" % (status, str(response)[:300]))
     return response
 
 
@@ -4444,7 +4451,7 @@ class AssemblyRun:
                               occurrence_parameter("direction", path, row["ids"]),
                               qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
                               boolean("equalSpacing", False), boolean("flipPrimary", False)]
-            self.feature(info, {"btType": "BTMFeature-134", "featureType": "pattern", "name": "Component pattern",
+            self.feature(info, {"btType": "BTMAssemblyPatternFeature-2241", "featureType": "pattern", "name": "Component pattern",
                                "parameters": parameters})
             if info.recipes[comp] is not None:
                 # Part patterns retain the existing unnumbered seed placement check.
@@ -4472,7 +4479,7 @@ class AssemblyRun:
                     comp = m[side]["component"]
                     row = self.studios[info.recipes[comp]][0].resolve([("face", m[side]["face"])])[0]
                     queries.append(occurrence_parameter(pid, [info.ids[comp]], row["ids"]))
-                self.feature(info, {"btType": "BTMFeature-134", "featureType": "geometryMate", "name": m["name"],
+                self.feature(info, {"btType": "BTMGeometryMate-1260", "featureType": "geometryMate", "name": m["name"],
                                     "parameters": queries + [boolean("autoExtend", True),
                                                             boolean("flipAlignment", m["solution"] == "inside")]})
                 continue
