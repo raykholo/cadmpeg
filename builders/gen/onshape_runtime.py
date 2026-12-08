@@ -769,9 +769,7 @@ def analyse(ops, components=None):
             if op.get("intermediate_points"):
                 raise NotScripted("a variable fillet with radius points between its ends (pointOnEdgeSettings) is not scripted")
         elif t == "chamfer":
-            if op["mode"] == "distance_angle":
-                raise NotScripted("offset-and-angle chamfer needs reference-face area and edge-length probes; "
-                                  "standard selection queries return no measurements and REST has no mapped probe endpoint")
+            pass
         elif t == "shell":
             if op.get("direction") not in ("inside", "outside") or not op.get("remove_faces"):
                 raise NotScripted("shell without removed faces or a direction is not scripted for Onshape yet")
@@ -1641,8 +1639,14 @@ class Builder:
         return self.add(feature("chamfer", self.name(op, "Chamfer"), params))
 
     def chamfer_distance_angle(self, op):
-        raise NotScripted("offset-and-angle chamfer needs reference-face area and edge-length probes; "
-                          "standard selection queries return no measurements and REST has no mapped probe endpoint")
+        if not op.get("ref_face"):
+            raise NotScripted("an offset-and-angle chamfer without a reference face is not scripted")
+        edge, face = self.resolve([("edge", op["edge"]["edge"]), ("face", op["ref_face"]["face"])])
+        return self.add(feature("chamfer", self.name(op, "Chamfer"), [
+            qlist("entities", [ids_query(edge["ids"])]), boolean("tangentPropagation", False),
+            enum("chamferType", "ChamferType", "OFFSET_ANGLE"),
+            qty("width", mm(op["d1"])), qty("angle", "%r deg" % float(op["angle"])),
+            qlist("directionOverrides", [ids_query(face["ids"])]), boolean("oppositeDirection", bool(op.get("flip")))]))
 
     def shell(self, op):
         rows = self.resolve([("face", s["face"]) for s in op["remove_faces"]])

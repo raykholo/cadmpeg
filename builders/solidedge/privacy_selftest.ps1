@@ -84,6 +84,18 @@ foreach ($shape in @(@('at the start of a file', 'jdoezz wrote'), @('after a tab
 }
 Check 'names: after a binary length byte' ([bool](Test-PrivateBytes ([byte[]](@(0, 6) + $latin.GetBytes('jdoezz'))) $names))
 Check 'names: not inside a longer word' (-not (Test-PrivateBytes ($latin.GetBytes('xjdoezzy jdoezz2')) $names))
+# A short (3-letter) name, the shared rule of privacy_runtime.py: only with printable text around it. The D01e bytes are the
+# real 90 bytes around the chance hit in a Solid Edge 2026 PDF stream, with the name bytes replaced by the made-up 'Jdo'.
+$env:USERNAME = 'jdo'
+$short = [SolidEdgeFixtureHost]::BytesNamePattern()
+Check 'short name: in text' ([bool](Test-PrivateBytes ($latin.GetBytes("saved by Jdo`r`n")) $short))
+Check 'short name: in UTF-16 text' ([bool](Test-PrivateBytes ([Text.Encoding]::Unicode.GetBytes('saved by Jdo now')) $short))
+Check 'short name: between binary bytes is not a name' (-not (Test-PrivateBytes ([byte[]](0x92, 0xCE, 0x4A, 0x64, 0x6F, 0x3C, 0xF6)) $short))
+$d01e = [byte[]]@(for ($k = 0; $k -lt 180; $k += 2) { [Convert]::ToByte('336cdef872a5c82365d5add6dc03ed606a35817edd7592337b6512da4ec98fd7e414919ea7be9806866ae000c5b16758383e838d9edb5d5bdb3892ce4a646f3cf6a6f865799f2a5fdc39848af6e192573db05f5d3500d4906490644322'.Substring($k, 2), 16) })
+Check 'short name: the D01e stream bytes pass' (-not (Test-PrivateBytes $d01e $short))
+Check 'short name: logs keep the strict pattern' ([bool]([Text.RegularExpressions.Regex]::IsMatch('x:Jdo', (Get-NamePattern))))
+$env:USERNAME = 'jdoezz'
+Check 'long name: the byte pattern still finds it after a length byte' ([bool](Test-PrivateBytes ([byte[]](@(0, 6) + $latin.GetBytes('jdoezz'))) ([SolidEdgeFixtureHost]::BytesNamePattern())))
 $path = 'C:\Users\someone\Documents\P01a.par'
 Check 'scan: plain UTF-16 at an odd offset' ([bool](Test-PrivateBytes ([byte[]](@(7) + [Text.Encoding]::Unicode.GetBytes($path)))))
 $z = Deflate ([Text.Encoding]::Unicode.GetBytes($path))
