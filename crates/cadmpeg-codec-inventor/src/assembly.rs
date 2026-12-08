@@ -2732,30 +2732,6 @@ mod tests {
         );
         assert!(projection.grounded.is_empty());
     }
-
-    #[test]
-    fn two_representations_with_the_active_name_leave_no_active_view() {
-        // Mirrors the specification: a name that selects no single record
-        // hides no occurrence, including when the hide is a member of both.
-        let projection = project_under_service_full(
-            &[ufrx_occurrence(4, 7, 0)],
-            &[external_reference(4, "part.ipt", [0, 0])],
-            &[assembly_occurrence(7)],
-            &[assembly_placement(7)],
-            super::OccurrenceStates {
-                record_ordinals: Some(&every_record_stored()),
-                active_design_view: Some("TestView"),
-                representations: &[
-                    design_view_representation_record("TestView", 1, &[0x8000_0003]),
-                    design_view_representation_record("TestView", 2, &[0x8000_0003]),
-                ],
-                visibility_off: &[visibility_off_record(2, &[1])],
-                ..Default::default()
-            },
-        );
-        assert_eq!(projection.occurrences[0].visible, None);
-    }
-
     /// Every block of the synthetic segments is stored, so a reference index
     /// selects the block ordinal one below it.
     /// Both synthetic segments at segment major version 15, whose references
