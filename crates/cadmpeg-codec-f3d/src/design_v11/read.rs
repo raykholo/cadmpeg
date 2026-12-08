@@ -115,6 +115,7 @@ pub(super) struct Read<'a> {
     pub(super) features: &'a BTreeSet<FeatureId>,
     scope: Scope<'a>,
     assumed_faces: RefCell<BTreeSet<(String, i64)>>,
+    start_faces: RefCell<Vec<StartFace>>,
     model_faces: HashMap<String, Vec<cadmpeg_ir::ids::FaceId>>,
     pub(super) unordered_sketches: BTreeSet<SketchId>,
     pub(super) unordered_profile_entities: BTreeSet<SketchEntityId>,
@@ -122,6 +123,83 @@ pub(super) struct Read<'a> {
     sketches: BTreeSet<&'a SketchId>,
     entity_ids: BTreeSet<&'a SketchEntityId>,
     spatial_sketches: BTreeSet<&'a SpatialSketchId>,
+}
+
+pub(super) struct StartFace {
+    pick: Picked,
+    definition: ProductDefinitionId,
+    scope: String,
+    slot: i64,
+}
+
+pub(super) fn finish_start_faces(
+    ir: &mut cadmpeg_ir::CadIr,
+    pending: &[StartFace],
+    losses: &mut Vec<LossNote>,
+) {
+    use cadmpeg_ir::design::container::Container;
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    use cadmpeg_ir::design::ops::swept::ExtrudeOrigin;
+    use cadmpeg_ir::design::refs::{Evaluated, Member, Position};
+    let mut charged = BTreeSet::new();
+    for feature in &mut ir.design.features {
+        let position = ir.design.containers.iter().find_map(|container| {
+            let Container::Ordered { id, members, .. } = container else {
+                return None;
+            };
+            let at = members
+                .iter()
+                .position(|member| member == &Member::Feature(feature.id.clone()))?;
+            Some(
+                members[..at]
+                    .iter()
+                    .rev()
+                    .find_map(|member| match member {
+                        Member::Feature(_) => Some(Position::After(member.clone())),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| Position::Start(id.clone())),
+            )
+        });
+        let FeatureOperation::Extrude(extrude) = &mut feature.definition.operation else {
+            continue;
+        };
+        let Some(ExtrudeOrigin::Faces { faces, .. }) = &mut extrude.origin else {
+            continue;
+        };
+        let Picks::Named(members) = &mut faces.picks else {
+            continue;
+        };
+        let mut picks = members.clone().into_vec();
+        for pick in &mut picks {
+            let Some(candidate) = pending.iter().find(|candidate| candidate.pick == *pick) else {
+                continue;
+            };
+            let stored = position.as_ref().is_some_and(|position| {
+                ir.design.scopes.iter().any(|scope| {
+                    scope.definition == candidate.definition
+                        && scope.current.iter().any(|state| &state.at == position)
+                }) || ir.design.evaluations.iter().any(|evaluation| {
+                    evaluation.scope == candidate.definition
+                        && evaluation.of == Evaluated::State(position.clone())
+                        && evaluation.content.is_some()
+                })
+            });
+            retain_start_face(pick, stored);
+            if stored && charged.insert((candidate.scope.clone(), candidate.slot)) {
+                losses.push(crate::loss::F3dLossCode::HistoricalFaceSlotIdentityAssumed.note(
+                    format!("Scope {}: historical face slot {} is assumed to select the unique model face in the bound BREP source", candidate.scope, candidate.slot),
+                ));
+            }
+        }
+        *members = Members::new(picks).expect("start-face resolution preserves member keys");
+    }
+}
+
+fn retain_start_face(pick: &mut Picked, stored: bool) {
+    if !stored {
+        pick.resolved = None;
+    }
 }
 
 /// The definitions that a design scope belongs to.
@@ -470,6 +548,7 @@ impl<'a> Read<'a> {
             features,
             scope,
             assumed_faces: RefCell::default(),
+            start_faces: RefCell::default(),
             model_faces: HashMap::new(),
             unordered_sketches: BTreeSet::new(),
             unordered_profile_entities: BTreeSet::new(),
@@ -831,6 +910,10 @@ impl<'a> Read<'a> {
         }
     }
 
+    pub(super) fn take_start_faces(&self) -> Vec<StartFace> {
+        self.start_faces.take()
+    }
+
     /// The picks of the members of `group`.
     pub(super) fn members(
         &self,
@@ -850,6 +933,14 @@ impl<'a> Read<'a> {
                     pick.resolved = self
                         .start_face(scope, member.value)
                         .map(|face| vec![cadmpeg_ir::design::refs::EntityRef::Face(face)]);
+                }
+                if pick.resolved.is_some() {
+                    self.start_faces.borrow_mut().push(StartFace {
+                        pick: pick.clone(),
+                        definition: self.scope.definition.clone(),
+                        scope: scope.id.clone(),
+                        slot: self.face(scope, member.value).unwrap().resolved_face_slots[0],
+                    });
                 }
                 pick
             })
@@ -874,7 +965,7 @@ impl<'a> Read<'a> {
             DesignGroupEntity::Face,
             *slot,
         )?;
-        self.model_face(scope, *slot)
+        unique_model_face(self.model_faces.get(&scope.id)?, *slot)
     }
 
     /// The selection of the members of `group`. Where the members select more
@@ -1630,6 +1721,16 @@ mod start_face_tests {
                 pick.resolved,
                 expected.map(|face| vec![cadmpeg_ir::design::refs::EntityRef::Face(face)])
             );
+            for stored in [true, false] {
+                let mut checked = pick.clone();
+                retain_start_face(&mut checked, stored);
+                assert_eq!(
+                    checked.resolved,
+                    if stored { pick.resolved.clone() } else { None }
+                );
+                assert_eq!(checked.native, pick.native);
+                assert_eq!(checked.witness, pick.witness);
+            }
             assert_eq!(pick.witness, Some(Witness::default()));
             assert!(pick.native.is_some());
         }
@@ -1661,14 +1762,8 @@ mod start_face_tests {
         );
         let mut losses = Vec::new();
         read.report_face_assumptions(&mut losses);
-        assert_eq!(losses.len(), 1);
-        assert_eq!(
-            losses[0].code,
-            crate::loss::F3dLossCode::HistoricalFaceSlotIdentityAssumed
-                .note("")
-                .code
-        );
+        assert!(losses.is_empty());
         read.report_face_assumptions(&mut losses);
-        assert_eq!(losses.len(), 1);
+        assert!(losses.is_empty());
     }
 }

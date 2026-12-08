@@ -2127,6 +2127,7 @@ fn decode_headers_for_indices_from_stream(
 pub(crate) fn decode_sketch_relations(
     scan: &ContainerScan,
     records: &[DesignRecordHeader],
+    losses: &mut Vec<LossNote>,
     given_up: &mut Vec<GivenUpFrame>,
 ) -> Result<Vec<SketchRelation>, CodecError> {
     let mut out = Vec::new();
@@ -2143,6 +2144,7 @@ pub(crate) fn decode_sketch_relations(
         let scope = ids::native_scope(&entry.name);
         let bytes = scan.entry_bytes(&entry.name)?;
         let mut framed_offsets = std::collections::HashSet::new();
+        let mut final_ones = 0usize;
         if let Some(meta) = metadata_for_bulk_stream(scan, &entry.name)? {
             for frame in scan_design_primary_frames(scan, &entry.name, &meta)? {
                 let design_type = frame.design_type;
@@ -2189,7 +2191,7 @@ pub(crate) fn decode_sketch_relations(
                     &record,
                     &bytes[frame.start..frame.end],
                     (design_type.type_guid.as_str(), design_type.version),
-                    given_up,
+                    (&mut final_ones, given_up),
                 )?;
             }
         }
@@ -2216,8 +2218,14 @@ pub(crate) fn decode_sketch_relations(
                 record,
                 payload,
                 (design_type.type_guid.as_str(), design_type.version),
-                given_up,
+                (&mut final_ones, given_up),
             )?;
+        }
+        if final_ones != 0 {
+            losses.push(F3dLossCode::SketchRelationFinalByteAssumed.note(format!(
+                "{final_ones} sketch relation(s) in {} store 1 in their final byte; their members, mask and return order are read as for 0.",
+                entry.name
+            )));
         }
     }
     Ok(out)
@@ -2229,16 +2237,19 @@ fn decode_sketch_relation_or_give_up(
     record: &DesignRecordHeader,
     payload: &[u8],
     (type_guid, version): (&str, u32),
-    given_up: &mut Vec<GivenUpFrame>,
+    (final_ones, given_up): (&mut usize, &mut Vec<GivenUpFrame>),
 ) -> Result<(), CodecError> {
     let previous = out.len();
-    let result = decode_sketch_relation_record(out, stream, record, payload, type_guid, version)
-        .and_then(|()| {
+    let result = decode_admitted_sketch_relation(out, stream, record, payload, type_guid, version)
+        .and_then(|final_byte| {
             if out.len() == previous && SketchRelationClass::of(type_guid, version).is_some() {
                 Err(CodecError::malformed(
                     "F3D sketch relation has an unread member sequence",
                 ))
             } else {
+                if final_byte == Some(1) {
+                    *final_ones += 1;
+                }
                 Ok(())
             }
         });
@@ -2257,6 +2268,19 @@ fn decode_sketch_relation_or_give_up(
     .map(|_| ())
 }
 
+/// The final byte of a shared-grammar relation record whose mask and return
+/// count agree with `state` and `return_count`.
+pub(crate) fn plain_relation_final_byte(
+    record: &[u8],
+    state: u64,
+    return_count: usize,
+) -> Option<u8> {
+    let parsed = parse_classed_sketch_relation(record, SketchRelationClass::Plain).ok()??;
+    (parsed.state == state && parsed.return_members.len() == return_count)
+        .then_some(parsed.final_byte)
+}
+
+#[cfg(test)]
 pub(crate) fn decode_sketch_relation_record(
     out: &mut Vec<SketchRelation>,
     stream: &str,
@@ -2265,25 +2289,39 @@ pub(crate) fn decode_sketch_relation_record(
     type_guid: &str,
     version: u32,
 ) -> Result<(), CodecError> {
+    decode_admitted_sketch_relation(out, stream, record, payload, type_guid, version).map(|_| ())
+}
+
+/// Decode one sketch relation and return its final byte when it is admitted.
+fn decode_admitted_sketch_relation(
+    out: &mut Vec<SketchRelation>,
+    stream: &str,
+    record: &DesignRecordHeader,
+    payload: &[u8],
+    type_guid: &str,
+    version: u32,
+) -> Result<Option<u8>, CodecError> {
     let Some(class) = SketchRelationClass::of(type_guid, version) else {
-        return Ok(());
+        return Ok(None);
     };
     let Some(mut parsed) = parse_classed_sketch_relation(payload, class)? else {
-        return Ok(());
+        return Ok(None);
     };
     if payload
         .get(parsed.parsed_end..)
         .is_none_or(|padding| padding.iter().any(|byte| *byte != 0))
     {
-        return Ok(());
+        return Ok(None);
     }
+    let final_byte = parsed.final_byte;
     let pattern = decode_pattern_definition(payload, &mut parsed);
     let Ok(definition) =
         crate::records::sketch_relations::SketchRelationDefinition::new(parsed.state, pattern)
     else {
-        return Ok(());
+        return Ok(None);
     };
-    admit_sketch_relation(out, stream, record, payload, parsed, definition)
+    admit_sketch_relation(out, stream, record, payload, parsed, definition)?;
+    Ok(Some(final_byte))
 }
 
 pub(crate) fn rectangular_pattern_flags(payload: &[u8]) -> Option<[u8; 3]> {
@@ -4480,10 +4518,9 @@ const SKETCH_LINE_TYPES: [(&str, u32, &str); 6] = [
     ("F279874A-17AB-43DA-BF8E-80259802D06E", 0, "Geometry"),
     ("58751243-FEA8-41E6-BBC9-37960EB8164B", 0, "Geometry"),
 ];
-const SKETCH_CIRCULAR_TYPES: [(&str, u32, &str); 2] = [
-    CURRENT_SKETCH_CIRCULAR_TYPE,
-    ("FF23079A-D99C-47AB-940E-2F4E18F022AB", 2, "Geometry"),
-];
+const SKETCH_CIRCULAR_TYPES: [(&str, u32, &str); 1] = [CURRENT_SKETCH_CIRCULAR_TYPE];
+const SKETCH_ELLIPSE_TYPE: (&str, u32, &str) =
+    ("FF23079A-D99C-47AB-940E-2F4E18F022AB", 2, "Geometry");
 const SKETCH_TEXT_FRAME_LINE_TYPE_GUID: &str = "16DEFC4D-1816-4FB0-8E39-9BDA23954248";
 
 /// Geometry grammar selected by a sketch curve's stable type identity and
@@ -4493,6 +4530,7 @@ const SKETCH_TEXT_FRAME_LINE_TYPE_GUID: &str = "16DEFC4D-1816-4FB0-8E39-9BDA2395
 enum SketchCurveClass {
     Line,
     Circular,
+    Ellipse,
     Nurbs,
     TextFrameLine,
 }
@@ -4508,6 +4546,8 @@ impl SketchCurveClass {
             Some(Self::Line)
         } else if SKETCH_CIRCULAR_TYPES.iter().any(matches) {
             Some(Self::Circular)
+        } else if matches(&SKETCH_ELLIPSE_TYPE) {
+            Some(Self::Ellipse)
         } else if type_guid.eq_ignore_ascii_case(CURRENT_SKETCH_NURBS_TYPE.0)
             && version == CURRENT_SKETCH_NURBS_TYPE.1
             && module == CURRENT_SKETCH_NURBS_TYPE.2
@@ -4551,6 +4591,7 @@ fn decode_sketch_curve_identities_with_frames(
     let groups = collect_sketch_geometry_groups(bytes, meta, stream, frames)?;
     let mut unlisted = Vec::new();
     let mut short_tails = 0usize;
+    let mut ellipses = 0usize;
     let mut out = Vec::new();
     for frame in frames {
         let payload = &bytes[frame.start..frame.end];
@@ -4625,10 +4666,18 @@ fn decode_sketch_curve_identities_with_frames(
 
         let planar_tail = geometry
             .as_ref()
-            .filter(|geometry| !matches!(geometry, SketchCurveGeometry::Nurbs { .. }))
+            .filter(|geometry| {
+                matches!(
+                    geometry,
+                    SketchCurveGeometry::Line { .. } | SketchCurveGeometry::Arc { .. }
+                )
+            })
             .and_then(|_| planar_curve_tail(payload, geometry_offset));
         if planar_tail.is_some_and(|tail| tail.short) {
             short_tails += 1;
+        }
+        if matches!(geometry, Some(SketchCurveGeometry::Ellipse { .. })) {
+            ellipses += 1;
         }
         let tail_marker = planar_tail.map(|tail| tail.marker);
         let analytic = match geometry.as_ref() {
@@ -4652,7 +4701,8 @@ fn decode_sketch_curve_identities_with_frames(
                         .is_some()
                 }),
             Some(SketchCurveGeometry::Arc { .. }) => true,
-            Some(SketchCurveGeometry::Nurbs { .. }) | None => false,
+            Some(SketchCurveGeometry::Ellipse { .. } | SketchCurveGeometry::Nurbs { .. })
+            | None => false,
         };
         let construction = analytic
             .then_some(planar_tail)
@@ -4687,6 +4737,11 @@ fn decode_sketch_curve_identities_with_frames(
         });
     }
     push_unlisted_group_member_loss(losses, stream, "curve", &unlisted);
+    if ellipses != 0 {
+        losses.push(F3dLossCode::SketchEllipseConstructionAssumed.note(format!(
+            "{ellipses} elliptical sketch curve(s) in {stream} keep their tail unread; each is read as profile geometry."
+        )));
+    }
     if short_tails != 0 {
         losses.push(F3dLossCode::SketchCurveTailMarkerAssumed.note(format!(
             "{short_tails} planar sketch curve(s) in {stream} store two opaque bytes in the tail; the byte before the u32 lane is read as the tail marker."
@@ -5268,6 +5323,15 @@ fn decode_sketch_curve_geometry(
                 None
             }
         }
+        SketchCurveClass::Ellipse => {
+            if let Some(geometry) = decode_elliptical_arc(geometry_payload, record_at)? {
+                Some((geometry, 133))
+            } else if let Some(referenced) = referenced_analytic_payload(geometry_payload) {
+                decode_elliptical_arc(referenced, record_at)?.map(|geometry| (geometry, 11 + 133))
+            } else {
+                None
+            }
+        }
         SketchCurveClass::Nurbs => {
             let legacy = decode_legacy_sketch_nurbs(geometry_payload, record_at).transpose()?;
             let geometry = match legacy {
@@ -5335,6 +5399,57 @@ fn decode_circular_arc(
     .ok())
 }
 
+/// Read the thirteen f64 values of an elliptical arc: center, major and minor
+/// axis directions, major and minor radii, and start and end parameters.
+fn decode_elliptical_arc(
+    payload: &[u8],
+    record_at: usize,
+) -> Result<Option<SketchCurveGeometry>, CodecError> {
+    let mut values = [0.0; 13];
+    for (ordinal, value) in values.iter_mut().enumerate() {
+        let Some(parsed) = View::f64_le_at(payload, 133 + ordinal * 8) else {
+            return Ok(None);
+        };
+        *value = parsed;
+    }
+    let (
+        Some(center_cm),
+        Some(major_direction),
+        Some(minor_direction),
+        Some(major_radius_cm),
+        Some(minor_radius_cm),
+        Some(start_parameter),
+        Some(end_parameter),
+    ) = (
+        FinitePoint3::new(Point3::new(values[0], values[1], values[2])),
+        UnitVector3::new(Vector3::new(values[3], values[4], values[5])),
+        UnitVector3::new(Vector3::new(values[6], values[7], values[8])),
+        PositiveLength::new(values[9]),
+        PositiveLength::new(values[10]),
+        Angle::new(values[11]),
+        Angle::new(values[12]),
+    )
+    else {
+        return Ok(None);
+    };
+    let center = scale_sketch_point(center_cm, record_at, "ellipse")?;
+    let (Some(major_radius), Some(minor_radius)) = (
+        PositiveLength::new(major_radius_cm.get() * 10.0),
+        PositiveLength::new(minor_radius_cm.get() * 10.0),
+    ) else {
+        return Err(crate::design::text::malformed_design(format_args!(
+            "F3D sketch ellipse at byte {record_at} overflows millimetres"
+        )));
+    };
+    Ok(SketchCurveGeometry::ellipse_from_parts(
+        center,
+        [major_direction, minor_direction],
+        [major_radius, minor_radius],
+        [start_parameter, end_parameter],
+    )
+    .ok())
+}
+
 fn scale_sketch_point(
     point_centimetres: FinitePoint3,
     record_at: usize,
@@ -5361,7 +5476,7 @@ fn unread_geometry_offset(
 ) -> usize {
     let wrapped = matches!(
         class,
-        Some(SketchCurveClass::Line | SketchCurveClass::Circular)
+        Some(SketchCurveClass::Line | SketchCurveClass::Circular | SketchCurveClass::Ellipse)
     ) && payload
         .get(geometry_shift..)
         .and_then(referenced_analytic_payload)
@@ -5834,6 +5949,7 @@ struct ParsedSketchRelation {
     entity_genesis: Option<u64>,
     class_members: RelationClassMembers,
     return_members: Vec<crate::records::identity::Located<u32, usize>>,
+    final_byte: u8,
     parsed_end: usize,
 }
 
@@ -6180,8 +6296,8 @@ fn parse_relation_class_members(
 /// The payload is `u8 1`, a u32 count and that many `(reference, u32 relation
 /// ordinal)` pairs, the property-block presence byte and its block, the
 /// class-defined members, the `ParentNode` reference naming the owning sketch,
-/// a u64 constraint mask, a u32 count and that many bare references, and one
-/// zero byte. At relation base-class version 0 the leading byte is zero, the
+/// a u64 constraint mask, a u32 count and that many bare references, and a
+/// final u8 that is `0` or `1`. At relation base-class version 0 the leading byte is zero, the
 /// pair list is absent, and the mask is a u32. Both reference runs hold the
 /// same members; only the second is in semantic order.
 fn parse_classed_sketch_relation(
@@ -6250,7 +6366,8 @@ fn parse_classed_sketch_relation(
         for _ in 0..return_count {
             return_members.push(take_relation_reference(payload, &mut cursor)?);
         }
-        if payload.get(cursor) != Some(&0) {
+        let final_byte = *payload.get(cursor)?;
+        if final_byte > 1 {
             return None;
         }
         let parsed_end = cursor + 1;
@@ -6264,6 +6381,7 @@ fn parse_classed_sketch_relation(
             entity_genesis,
             class_members,
             return_members,
+            final_byte,
             parsed_end,
         }))
     })();
