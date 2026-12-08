@@ -16095,6 +16095,49 @@ mod tests {
     }
 
     #[test]
+    fn iges_eval_failures_from_the_cadmpeg_step_path_are_checked_again_once() {
+        let path =
+            std::env::temp_dir().join(format!("fx-iges-{:032x}.db", rand::random::<u128>()));
+        let c = db::open(&path).unwrap();
+        c.execute_batch("DELETE FROM settings WHERE key='iges_direct_requeued';
+            INSERT INTO pairs(discord_user_id,source,program,native_ext,native_sha256,native_size,created,updated,status,reason,cadmpeg_rev,checked_at)
+            VALUES('12345678901234567','discord','IGES','igs','a',1,0,0,'fail','eval failed','cadmpeg 1',5),
+                  ('12345678901234567','discord','IGES','IGES','b',1,0,0,'fail','eval failed','cadmpeg 1',5),
+                  ('12345678901234567','discord','IGES','igs','c',1,0,0,'fail','decode decode_failed','cadmpeg 1',5),
+                  ('12345678901234567','discord','Synthetic CAD','prt','d',1,0,0,'fail','eval failed','cadmpeg 1',5);").unwrap();
+        drop(c);
+        let rows = |c: &rusqlite::Connection| -> Vec<(String, Option<String>, Option<i64>)> {
+            c.prepare("SELECT status,reason,checked_at FROM pairs ORDER BY id")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        let c = db::open(&path).unwrap();
+        let fail = |why: &str| ("fail".to_string(), Some(why.to_string()), Some(5));
+        assert_eq!(
+            rows(&c),
+            [
+                ("new".to_string(), None, None),
+                ("new".to_string(), None, None),
+                fail("decode decode_failed"),
+                fail("eval failed"),
+            ]
+        );
+        c.execute(
+            "UPDATE pairs SET status='fail',reason='eval failed',checked_at=5 WHERE id=1",
+            [],
+        )
+        .unwrap();
+        drop(c);
+        let c = db::open(&path).unwrap();
+        assert_eq!(rows(&c)[0], fail("eval failed"));
+        drop(c);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn large_checker_migration_requeues_old_resource_failures_once() {
         let path =
             std::env::temp_dir().join(format!("fx-large-{:032x}.db", rand::random::<u128>()));

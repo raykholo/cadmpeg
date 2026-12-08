@@ -124,6 +124,52 @@ esac
     }
 }
 
+#[tokio::test]
+async fn iges_is_measured_by_solidcraft_directly_not_through_a_cadmpeg_step() {
+    // Portal pair 757: cadmpeg 0.6.12 wrote a STEP with no solid from a B-rep IGES that SolidCraft opens as one closed
+    // solid, so the pair failed "eval failed". IGES now goes straight to SolidCraft's eval; other formats still convert.
+    use std::os::unix::fs::PermissionsExt;
+    let root = Scratch::new(&env::temp_dir()).unwrap();
+    let reader = root.0.join("reader");
+    fs::write(
+        &reader,
+        "#!/bin/sh\ncase \"$1\" in\ncheck) cat check.json ;;\nconvert) echo yes > convert-called; cp \"$2\" \"$4\" ;;\nesac\n",
+    )
+    .unwrap();
+    let renderer = root.0.join("renderer");
+    fs::write(&renderer, "#!/bin/sh\necho \"$2\" > evaluated\ncp \"$2\" \"$4\"\n").unwrap();
+    for path in [&reader, &renderer] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let config = Config {
+        cadmpeg: reader,
+        renderer,
+        scratch: root.0.clone(),
+        state: root.0.clone(),
+        timeout: Duration::from_secs(5),
+        memory: 1200 * 1024 * 1024,
+        cap: 20,
+        recheck: true,
+        large: false,
+        public: false,
+        handoff: false,
+        sandbox: false,
+        running: Default::default(),
+    };
+    let body = json!({"volume_mm3":1000,"faces":6,"bbox":{"min":[0,0,0],"max":[10,10,10]}});
+    for (file, converts) in [("native.igs", false), ("native.IGES", false), ("native.f3d", true)] {
+        let scratch = Scratch::new(&root.0).unwrap();
+        fs::write(scratch.0.join("check.json"), reports().0.to_string()).unwrap();
+        fs::write(scratch.0.join(file), json!({"bodies":[body.clone()]}).to_string()).unwrap();
+        let a = analyze(&config, &scratch.0, file).await.unwrap();
+        assert_eq!((a.bodies, a.volume), (1., Some(1000.)), "{file}");
+        assert_eq!(scratch.0.join("convert-called").exists(), converts, "{file}");
+        let evaluated = fs::read_to_string(scratch.0.join("evaluated")).unwrap();
+        assert_eq!(evaluated.trim(), if converts { "measure.step" } else { file }, "{file}");
+        assert!(!scratch.0.join("measure.step").exists() && !scratch.0.join("eval.json").exists(), "{file}");
+    }
+}
+
 #[test]
 fn fusion_visibility_requires_all_visible_geometry_to_match() {
     let mut native = sample();
