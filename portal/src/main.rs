@@ -3,6 +3,9 @@
 //! Each volunteer gets a private link, picks their apps, and goes file by file: the recipe,
 //! its figure, an upload that is checked automatically, and a place to ask for help.
 
+#[cfg(test)]
+mod test_wait;
+
 mod ai;
 mod booklet;
 mod changes;
