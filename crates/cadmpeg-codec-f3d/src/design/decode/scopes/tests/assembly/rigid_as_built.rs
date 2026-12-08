@@ -1630,6 +1630,7 @@ fn assert_ownerless_connectors(
     *slot = Some(alignment);
     let motion = DesignJointMotion {
         id: "f3d:Design/BulkStream.dat:design-joint-motion#0".into(),
+        activation: None,
         joint_record_index: 9,
         joint_byte_offset: 0,
         motion_record_index: 90,
