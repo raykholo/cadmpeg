@@ -979,6 +979,15 @@ fn is_step(file: &str) -> bool {
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("step") || e.eq_ignore_ascii_case("stp"))
 }
+/// IGES is measured by SolidCraft's own import, not through cadmpeg: Dutchman's IGES path is to open the
+/// file in SolidCraft directly, and cadmpeg 0.6.12's IGES -> STEP route can drop every surface of a
+/// B-rep (portal pair 757 came out a STEP with no solid while SolidCraft opens it as one closed solid).
+fn is_iges(file: &str) -> bool {
+    Path::new(file)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("igs") || e.eq_ignore_ascii_case("iges"))
+}
 async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
     let start = Instant::now();
     set_running(config, Step::Check, &cwd.join(file));
@@ -997,6 +1006,42 @@ async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
             Err(e) => return Err(e.into()),
         }
     }
+    let measured = if is_iges(file) {
+        file
+    } else {
+        convert_for_measure(config, cwd, file).await?;
+        "measure.step"
+    };
+    set_running(config, Step::Eval, &cwd.join(measured));
+    let (ok, _) = child(
+        config.sandbox,
+        &config.renderer,
+        cwd,
+        &["eval", measured, "--json-out", "eval.json"],
+        config.memory.max(2 * 1024 * 1024 * 1024),
+        config.timeout,
+        true,
+    )
+    .await?;
+    if !ok {
+        return Err(Error::File("eval failed".into()));
+    }
+    let measure = eval_measure(&summary::read(&cwd.join("eval.json"), REPORT_DISK_CAP)?)?;
+    let mut a = parse(&check, &measure)?;
+    // Do not retain a large exchange or raw report alongside the preview export.
+    for name in ["measure.step", "eval.json", "check-stdout.json"] {
+        match fs::remove_file(cwd.join(name)) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && name == "measure.step" => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    a.seconds = start.elapsed().as_secs_f64();
+    Ok(a)
+}
+
+/// The native file re-written as measure.step (AP214) for SolidCraft to measure.
+async fn convert_for_measure(config: &Config, cwd: &Path, file: &str) -> Result<()> {
     set_running(config, Step::Convert, &cwd.join(file));
     // A STEP reference is re-written for measuring. Name the dialect: cadmpeg keeps the input's
     // own dialect for a same-format conversion and refuses one it cannot name (an AP242 header
@@ -1011,28 +1056,7 @@ async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
     if !ok {
         return Err(Error::File("convert failed".into()));
     }
-    set_running(config, Step::Eval, &cwd.join("measure.step"));
-    let (ok, _) = child(
-        config.sandbox,
-        &config.renderer,
-        cwd,
-        &["eval", "measure.step", "--json-out", "eval.json"],
-        config.memory.max(2 * 1024 * 1024 * 1024),
-        config.timeout,
-        true,
-    )
-    .await?;
-    if !ok {
-        return Err(Error::File("eval failed".into()));
-    }
-    let measure = eval_measure(&summary::read(&cwd.join("eval.json"), REPORT_DISK_CAP)?)?;
-    let mut a = parse(&check, &measure)?;
-    // Do not retain a large exchange or raw report alongside the preview export.
-    for name in ["measure.step", "eval.json", "check-stdout.json"] {
-        fs::remove_file(cwd.join(name))?;
-    }
-    a.seconds = start.elapsed().as_secs_f64();
-    Ok(a)
+    Ok(())
 }
 fn eval_measure(eval: &Value) -> Result<Value> {
     if let Some(document) = eval.get("document_summary") {
