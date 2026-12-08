@@ -2150,3 +2150,10 @@ Spec §13 · layout: ordered slots (no stated byte offsets) · size: not stated
 | 0 | `slot_0` | `subrecord` | little | spec | \| 0 \| Shell direction enumeration \| |
 | 1 | `slot_1` | `subrecord` | little | spec | \| 1 \| Removed-face collection \| |
 | 2 | `slot_2` | `subrecord` | little | spec | \| 2 \| Unequal-thickness selection list \| |
+| 3 | `slot_3` | `subrecord` | little | spec | \| 3 \| Wall-thickness length parameter, with units and parameter ownership as defined in section 11 \| |
+| 4 | `slot_4` | `subrecord` | little | spec | \| 4 \| Null \| |
+| 5 | `slot_5` | `subrecord` | little | spec | \| 5 \| Feature-dimension collection \| |
+| 6 | `slot_6` | `subrecord` | little | spec | \| 6 \| Approximation tolerance parameter \| |
+| 7 | `slot_7` | `subrecord` | little | spec | \| 7 \| Thickness-bound enumeration \| |
+| 8 | `slot_8` | `subrecord` | little | spec | \| 8 \| Tolerance-type enumeration \| |
+| 9 | `slot_9` | `subrecord` | little | spec | \| 9 \| Result object collection \| |
