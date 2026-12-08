@@ -605,6 +605,8 @@ next_reference u32
 
 The header is followed by `index:u32`, a type-2 participant-reference list, a counted UTF-16LE label, and a 16-byte class identifier. The label's code units can include unpaired surrogates. The owner reference identifies the labeled record. Each participant is a one-based record reference in the same PmDc segment. Other records with the same type identifier use different payload forms and do not satisfy the label grammar.
 
+A model-root label and an end-of-features label can have an empty counted label and an all-zero class identifier. The model root stores its own counted name separately. The end-of-features owner stores a content header and state. Its label can have index `0xffffffff` and an empty participant list. The root label lists that owner as a browser member. These empty label strings remain distinct from the model-root name and from the end-of-part role.
+
 In PmDc segment major versions 25 and 28, a feature-label owner of type `751ade16744fe94fc498a8a8e89f29dd` has the state content header. Its `next` reference selects the label, whose owner reference selects this record. The body after the header contains:
 
 ```text

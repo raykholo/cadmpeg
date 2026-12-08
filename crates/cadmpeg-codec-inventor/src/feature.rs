@@ -634,6 +634,28 @@ impl From<PmDcFeatureLabelPayload> for PmDcFeatureLabelPayloadWire {
     }
 }
 
+pub(crate) fn unnamed_label_note(labels: &[PmDcFeatureLabel]) -> Option<String> {
+    let unnamed = labels
+        .iter()
+        .filter(|label| label.name().is_none())
+        .map(|label| {
+            format!(
+                "{} (owner index {}, qualified {})",
+                label.id(),
+                label.header.owner.index(),
+                label.header.owner.qualified()
+            )
+        })
+        .collect::<Vec<_>>();
+    (!unnamed.is_empty()).then(|| {
+        format!(
+            "{} optional feature label(s) have no display name; their exact native records are retained: {}.",
+            unnamed.len(),
+            unnamed.join("; ")
+        )
+    })
+}
+
 impl PmDcFeatureLabelPayload {
     pub(crate) fn name(&self) -> Option<&str> {
         (!self.name.trim().is_empty()).then_some(self.name.as_str())
@@ -5978,6 +6000,43 @@ pub(crate) mod tests {
             parsed.class_id,
             ClassId(cadmpeg_ir::native::bytes::NativeBytes::new([0xab; 16]))
         );
+    }
+
+    #[test]
+    fn unnamed_label_note_identifies_records_without_generating_names() {
+        let label = |ordinal, owner, name: &str| {
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(&0u32.to_le_bytes());
+            bytes.extend_from_slice(&5u16.to_le_bytes());
+            for value in [0u32, 0, owner, 0, 0, u32::MAX] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+            bytes.extend_from_slice(&references(&[]));
+            bytes.extend_from_slice(&utf16(name));
+            bytes.extend_from_slice(&[0u8; 16]);
+            let payload = parse(&bytes, |ctx, source| {
+                parse_label(ctx, source, 25).expect("label")
+            });
+            Located::new(
+                payload,
+                crate::record_identity::RecordTypeId::from_bytes([0; 16]),
+                cadmpeg_ir::ids::IdentityKey::try_new("labels").expect("segment token"),
+                ordinal,
+            )
+        };
+        let labels = [
+            label(1, 0x8000_0001, ""),
+            label(2, 0x8000_0024, " "),
+            label(3, 0x8000_000d, "Extrude1"),
+        ];
+        assert_eq!(
+            unnamed_label_note(&labels).as_deref(),
+            Some("2 optional feature label(s) have no display name; their exact native records are retained: inventor:pmdc:feature-label#labels-1 (owner index 1, qualified true); inventor:pmdc:feature-label#labels-2 (owner index 36, qualified true).")
+        );
+        assert_eq!(labels[0].name(), None);
+        assert_eq!(labels[1].name(), None);
+        assert_eq!(unnamed_label_note(&labels[2..]), None);
+        assert_eq!(unnamed_label_note(&[]), None);
     }
 
     #[test]

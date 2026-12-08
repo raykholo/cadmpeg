@@ -198,6 +198,14 @@ A line whose stored endpoints differ, with each coordinate difference at most fo
 
 Tagging slot 0 requires its input and result body revisions, its topology-naming effect, and its geometry-effect rule before a neutral construction or a non-modeling history node can represent it. Multiple slot-0 collection members require their body-order and naming rules. The Tagging state, outline value, property-list metadata, collection-list metadata, and other segment versions require their meanings.
 
+### DE-01a. Empty browser label names
+
+**Question.** Which rule supplies the display name of a model-root or end-of-features label whose counted label is empty?
+
+**Known.** In segment major version 25, both forms have an all-zero class identifier. The root label has index 2 and an ordered participant list ending at the end-of-features owner. Its owner stores a separate counted model name. The end-of-features label has index `0xffffffff` and no participants. Its owner stores a content header and state -1. Both empty strings remain native, with `feature.label-unusable`. The diagnostic identifies each label and its owner reference.
+
+**Need.** Save a part with a renamed model root and a moved end-of-part marker. Compare the owner names, counted label strings, label indices, and browser membership. Save the same part with a different display language to identify any generated end-of-part name and its stored rule.
+
 ### DE-02. Compound parameter units and function expressions
 
 **Question.** Which PmDc unit graphs define compound dimensions, derived units, and offsets, and which functions do function-call codes other than 1, 2, and 3 name?

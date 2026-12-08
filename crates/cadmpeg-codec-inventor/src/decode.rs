@@ -1193,15 +1193,8 @@ fn decode_container<'a>(
             ("sketch", ArenaClass::Design),
             (&mut issue_records, &mut given_up),
         )?;
-        let unnamed_labels = feature_inventory
-            .labels
-            .iter()
-            .filter(|label| label.name().is_none())
-            .count();
-        if unnamed_labels != 0 {
-            losses.push(InventorLossCode::FeatureLabelUnusable.note(format!(
-                "{unnamed_labels} optional feature label(s) have no display name; their exact native records are retained."
-            )));
+        if let Some(note) = crate::feature::unnamed_label_note(&feature_inventory.labels) {
+            losses.push(InventorLossCode::FeatureLabelUnusable.note(note));
         }
         let replaced_names = feature_inventory
             .labels
