@@ -411,3 +411,18 @@ pub(crate) fn family_document(
         &borrowed,
     )
 }
+
+pub(crate) fn member_table_with_tail(records: &[RecordSpec<'_>], tail: &[u32]) -> Vec<u8> {
+    let mut bytes = member_table_of(records);
+    let starts: Vec<usize> = bytes
+        .windows(4)
+        .enumerate()
+        .filter_map(|(at, tag)| (tag == b"QQQ\0").then_some(at))
+        .collect();
+    for (index, _) in starts.iter().enumerate().rev() {
+        let end = starts.get(index + 1).copied().unwrap_or(bytes.len());
+        let words: Vec<u8> = tail.iter().flat_map(|word| word.to_le_bytes()).collect();
+        bytes.splice(end - 8..end - 4, words);
+    }
+    bytes
+}

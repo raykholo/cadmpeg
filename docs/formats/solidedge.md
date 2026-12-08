@@ -804,7 +804,9 @@ in every member storage that holds its object.
 A replacement entry starts with an occurrence identifier, followed by two
 `u32` words. The occurrence list follows the replacement entries and
 the counted identifier list and the zero word. The member storage supplies the reference objects for
-that member.
+that member. Replacement triples can be repeated across all member records.
+The occurrence identifier changes with the replaced occurrence; the two
+following words can remain equal when only that occurrence changes.
 
 For state words 1 and 3, the first record has state 3 while the first
 member is active and state 1 while another member is active. The other
@@ -814,7 +816,7 @@ the second member otherwise. For three or more members, a cleared bit states
 that the first member is inactive; the other records can all have state 3.
 This state identifies the group of later members. Selection within that group
 requires another selector.
-The state word can also be 5. The data after the occurrence list has a variable
+The state word can also be 2 or 5. The data after the occurrence list has a variable
 length; the state word remains the last word of the record.
 
 The active member places the occurrences of its record's second list, taken

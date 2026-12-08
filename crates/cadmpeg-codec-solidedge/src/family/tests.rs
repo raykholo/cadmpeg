@@ -219,6 +219,7 @@ fn counted_identifier_list_preserves_occurrences() {
         assert_eq!(ids(&selection.listed), [40, 41]);
         assert_eq!(ids(&selection.excluded), [41]);
         assert!(!selection.has_replacements);
+        assert!(selection.has_identifiers);
     }
 }
 
@@ -239,4 +240,34 @@ fn identifier_list_count_must_fit_the_record() {
         + 8;
     table[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(select(&table, "delta").is_none());
+}
+
+#[test]
+fn unread_state_and_tail_keep_occurrence_lists() {
+    use crate::test_support::member_table_with_tail;
+    for word in [2, 5, 7] {
+        let records = [RecordSpec {
+            name: "delta",
+            excluded: &[41],
+            listed: &[40, 41],
+            word,
+        }];
+        let table = member_table_with_tail(&records, &[0]);
+        let selection = select(&table, "delta").expect("readable member");
+        assert!(selection.has_unread_state);
+        assert_eq!(ids(&selection.listed), [40, 41]);
+        assert_eq!(ids(&selection.excluded), [41]);
+    }
+    let records = [RecordSpec {
+        name: "delta",
+        excluded: &[],
+        listed: &[40],
+        word: 3,
+    }];
+    for tail in [&[0][..], &[9][..], &[0, 9][..]] {
+        let selection = select(&member_table_with_tail(&records, tail), "delta")
+            .expect("readable trailing data");
+        assert_eq!(selection.has_unread_state, tail != [0]);
+        assert_eq!(ids(&selection.listed), [40]);
+    }
 }

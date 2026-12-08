@@ -1272,3 +1272,32 @@ endianness = "little"
 note = "Three u32 words after the replacement count."
 section = "9.5"
 anchor = "each three `u32` words"
+
+[[record]]
+name = "family_occurrence_entry"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/family.rs"
+section = "9.5"
+anchor = "An entry of the occurrence list"
+size = 111
+
+[[record.field]]
+name = "object"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "An entry of the occurrence list"
+
+[[record.field]]
+name = "placement"
+offset = 4
+type = "f64[13]"
+source = "spec"
+anchor = "the 13 `f64` words of the placement"
+
+[[record.field]]
+name = "reserved"
+offset = 108
+type = "bytes[3]"
+source = "spec"
+anchor = "and 3 zero bytes"

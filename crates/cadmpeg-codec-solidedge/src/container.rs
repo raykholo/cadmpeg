@@ -163,6 +163,18 @@ impl<'s, 'a> DocStreams<'s, 'a> {
                      the reference objects and the triples are skipped",
                 ));
             }
+            if let Some(selection) = &table {
+                if selection.has_identifiers {
+                    losses.push(SolidEdgeLossCode::FamilyIdentifiersUnread.note(
+                        "the member record has a counted identifier list whose relation semantics are unread",
+                    ));
+                }
+                if selection.has_unread_state {
+                    losses.push(SolidEdgeLossCode::FamilyStateUnread.note(
+                        "the member record has unread state bits or trailing data; its occurrence and exclusion lists are retained",
+                    ));
+                }
+            }
             member = table;
         }
         Ok(Self {

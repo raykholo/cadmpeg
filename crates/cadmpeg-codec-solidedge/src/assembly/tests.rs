@@ -540,3 +540,35 @@ fn visibility_table_without_a_count_states_no_visibility() {
     assert_eq!(occurrences(&result)[0].visible, None);
     assert_eq!(count(&result, "assembly.visibility-unread"), 1);
 }
+
+#[test]
+fn family_unread_identifiers_and_state_report_losses_and_keep_occurrences() {
+    use crate::test_support::{member_table_with_identifier_list, member_table_with_tail};
+
+    let records = [RecordSpec {
+        name: "alpha",
+        excluded: &[],
+        listed: &[20],
+        word: 2,
+    }];
+    let members = [member("alpha", &[20], &[20])];
+    for (table, code) in [
+        (
+            member_table_with_identifier_list(&records, &[73]),
+            "family.identifiers-unread",
+        ),
+        (
+            member_table_with_tail(&records, &[0, 9]),
+            "family.state-unread",
+        ),
+    ] {
+        let result = decode(family_document(
+            family_info("alpha"),
+            Some(table),
+            &members,
+            &[site()],
+        ));
+        assert_eq!(count(&result, code), 1);
+        assert_eq!(ids(&result), ["solidedge:model:occurrence#20"]);
+    }
+}

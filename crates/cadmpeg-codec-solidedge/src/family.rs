@@ -5,6 +5,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::layout::family_occurrence_entry as occurrence;
+
 use cadmpeg_core::decode::View;
 
 /// The stream of the master storage that holds the member table.
@@ -27,7 +29,7 @@ const BLOCK_LEN: usize = 24;
 const FIRST_ACTIVE_BIT: u32 = 2;
 /// Bytes of one occurrence entry: the `u32` object identifier, the 13 `f64`
 /// words of the placement (§9.2) and three bytes.
-const ENTRY_LEN: usize = 4 + 13 * 8 + 3;
+const ENTRY_LEN: usize = occurrence::LEN;
 
 fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     View::u32_le_at(bytes, at)
@@ -75,6 +77,8 @@ struct Record {
     /// The last word of the record.
     word: u32,
     has_replacements: bool,
+    has_identifiers: bool,
+    has_unread_state: bool,
 }
 
 /// The occurrences of the family and the exclusions of the active member.
@@ -87,6 +91,8 @@ pub(crate) struct Selection {
     /// active and does not state which.
     pub(crate) unresolved: bool,
     pub(crate) has_replacements: bool,
+    pub(crate) has_identifiers: bool,
+    pub(crate) has_unread_state: bool,
 }
 
 /// `count` entries of `u32` words from `at`, when they lie in `record`.
@@ -131,7 +137,14 @@ fn record_at(table: &[u8], start: usize, end: usize) -> Option<Record> {
     let room = record.len().checked_sub(first)? / ENTRY_LEN;
     (count <= room).then_some(())?;
     let listed = (0..count)
-        .map(|entry| u32_at(record, first.checked_add(entry * ENTRY_LEN)?))
+        .map(|entry| {
+            u32_at(
+                record,
+                first
+                    .checked_add(entry * ENTRY_LEN)?
+                    .checked_add(occurrence::OBJECT)?,
+            )
+        })
         .collect::<Option<BTreeSet<u32>>>()?;
     let after_list = first.checked_add(count * ENTRY_LEN)?;
     let word = u32_at(record, record.len().checked_sub(4)?)?;
@@ -142,6 +155,11 @@ fn record_at(table: &[u8], start: usize, end: usize) -> Option<Record> {
         listed,
         word,
         has_replacements: replacements != 0,
+        has_identifiers: identifiers != 0,
+        has_unread_state: word & !3 != 0
+            || word & 1 == 0
+            || record.len().checked_sub(after_list)? != 8
+            || u32_at(record, after_list)? != 0,
     })
 }
 
@@ -184,6 +202,8 @@ pub(crate) fn select(table: &[u8], named: &str) -> Option<Selection> {
         excluded: record.excluded,
         unresolved,
         has_replacements: record.has_replacements,
+        has_identifiers: record.has_identifiers,
+        has_unread_state: record.has_unread_state,
     })
 }
 

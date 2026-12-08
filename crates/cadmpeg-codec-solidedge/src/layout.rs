@@ -438,3 +438,13 @@ pub(crate) mod parts_lite_body_entry {
     /// Offset of `name_count` (`u32`, little-endian). Spec §13.2.
     pub(crate) const NAME_COUNT: usize = 28;
 }
+
+/// Byte offsets for the `family_occurrence_entry` record.
+///
+/// Spec §9.5. Record length 111 B.
+pub(crate) mod family_occurrence_entry {
+    /// Record length in bytes. Spec §9.5.
+    pub(crate) const LEN: usize = 111;
+    /// Offset of `object` (`u32`, little-endian). Spec §9.5.
+    pub(crate) const OBJECT: usize = 0;
+}

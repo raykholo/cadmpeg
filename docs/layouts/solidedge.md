@@ -550,3 +550,16 @@ Parsed by:
 | 20 | 4 | `body_id` | `u32` | little | spec | \| 20 \| `u32` body identifier \| |
 | 24 | 4 | `ordinal` | `u32` | little | spec | \| 24 \| `u32` entry ordinal \| |
 | 28 | 4 | `name_count` | `u32` | little | spec | \| 28 \| `u32` name count `n` \| |
+
+## `family_occurrence_entry`
+
+Spec §9.5 · layout: byte offsets · size: 111 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/family.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `object` | `u32` | little | spec | An entry of the occurrence list |
+| 4 | 104 | `placement` | `f64[13]` | little | spec | the 13 `f64` words of the placement |
+| 108 | 3 | `reserved` | `bytes[3]` | little | spec | and 3 zero bytes |
