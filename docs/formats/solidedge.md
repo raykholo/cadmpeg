@@ -481,8 +481,10 @@ these object identifiers after the end of its function name (§4.2):
 | 492 | `Double Value Object` end radius |
 | 520 | `Double Value Object`, `1` |
 
-A positive taper angle decreases the radius along the advance direction.
-A negative taper angle increases the radius along that direction.
+Taper side `4` and an absent side apply the angle inward. Side `5`
+applies the angle outward. A positive inward angle decreases the radius
+along the advance direction. A negative inward angle increases it.
+A radius taper uses its radii for either side `4` or `5`.
 The angle is in radians. At axial distance `z`, the radius decreases by
 `z*tan(angle)`. A radius taper stores its start and end radii in
 metres and varies the radius linearly along the advance. Zero radii select
@@ -493,8 +495,9 @@ For axial distance `z` and turns `t`, end pitch selects
 `e` is end pitch and `N` is the revolution count. Zero end pitch
 selects `e = p`. The total height is `(p+e)*N/2`.
 The native law retains the expression and the stored height remains
-`stored_height`. DeltaPitch is stored in metres; the API value is converted
-from millimetres. Its axial law remains in DR-1103.
+`stored_height`. DeltaPitch is a dimensionless pitch ratio per turn. Its exact axial law
+remains in DR-1103. Nonzero end pitch with nonzero DeltaPitch selects
+constant start pitch; the height is start pitch times revolution count.
 
 The `HelixProtrusions` add-method arguments write these slots:
 `TaperAngle` the object at 352, `TaperSide` the object at 380, `EndPitch`
@@ -523,8 +526,9 @@ The scalar remains `1` for either hand, either start-end value, and
 height with pitch and revolution count. `ProfileSide` leaves the option
 scalars unchanged. The profile is
 the swept section. The start-end value `29` advances the helix along the axis
-direction and `30` advances it against the axis direction. The hand is `1` for
-a left-hand helix and `2` for a right-hand helix. The height is the
+direction and `30` advances it against the axis direction. Hand `2` turns opposite to the right-hand rule along the advance
+direction; hand `1` turns with that rule. For hand `2`, four turns about
+axis +Y give -1440 degrees from the start and +1440 degrees from the end. The height is the
 advance along the axis. For constant pitch it equals pitch times revolution count. The
 file stores all three values and does not state which two the user entered.
 The initial helix radius is the distance from the axis to the section.

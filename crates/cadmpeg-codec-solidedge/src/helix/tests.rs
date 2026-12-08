@@ -27,7 +27,7 @@ const XY: ProfileFrame = ProfileFrame {
 fn decode(bytes: Vec<u8>) -> DecodeResult {
     SolidEdgeCodec
         .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
-        .unwrap()
+        .expect("synthetic helix value")
 }
 
 fn codes(result: &DecodeResult) -> Vec<String> {
@@ -56,7 +56,12 @@ fn sweep_of(result: &DecodeResult) -> &HelicalSweep {
 }
 
 fn axis_of(sweep: &HelicalSweep) -> [f64; 3] {
-    let frame = sweep.helix.placement.resolved.as_ref().unwrap();
+    let frame = sweep
+        .helix
+        .placement
+        .resolved
+        .as_ref()
+        .expect("synthetic helix value");
     let z = cadmpeg_ir::math::Vector3::from(frame.z_axis);
     [z.x, z.y, z.z]
 }
@@ -71,12 +76,17 @@ fn assert_vector(found: [f64; 3], expected: [f64; 3]) {
 }
 
 #[test]
-fn a_right_hand_helix_runs_along_the_axis() {
+fn a_negative_rotation_helix_runs_along_the_axis() {
     let result = helix(&HelixSpec::default());
     let sweep = sweep_of(&result);
-    assert_eq!(sweep.helix.hand, Some(Dimension::Literal(Hand::Right)));
+    assert_eq!(sweep.helix.hand, Some(Dimension::Literal(Hand::Left)));
     assert_vector(axis_of(sweep), [0.0, 1.0, 0.0]);
-    let frame = sweep.helix.placement.resolved.as_ref().unwrap();
+    let frame = sweep
+        .helix
+        .placement
+        .resolved
+        .as_ref()
+        .expect("synthetic helix value");
     let x = cadmpeg_ir::math::Vector3::from(frame.x_axis);
     assert_vector([x.x, x.y, x.z], [1.0, 0.0, 0.0]);
     let HelixShape::Helix {
@@ -141,18 +151,18 @@ fn the_end_value_runs_against_the_axis() {
     });
     let sweep = sweep_of(&result);
     assert_vector(axis_of(sweep), [0.0, -1.0, 0.0]);
-    assert_eq!(sweep.helix.hand, Some(Dimension::Literal(Hand::Right)));
+    assert_eq!(sweep.helix.hand, Some(Dimension::Literal(Hand::Left)));
 }
 
 #[test]
-fn hand_value_one_is_left() {
+fn hand_value_one_is_right() {
     let result = helix(&HelixSpec {
         hand: 1.0,
         ..HelixSpec::default()
     });
     assert_eq!(
         sweep_of(&result).helix.hand,
-        Some(Dimension::Literal(Hand::Left))
+        Some(Dimension::Literal(Hand::Right))
     );
 }
 
@@ -170,7 +180,12 @@ fn an_oblique_axis_gives_the_radial_direction_from_the_axis() {
     ));
     let sweep = sweep_of(&result);
     assert_vector(axis_of(sweep), [0.6, 0.8, 0.0]);
-    let frame = sweep.helix.placement.resolved.as_ref().unwrap();
+    let frame = sweep
+        .helix
+        .placement
+        .resolved
+        .as_ref()
+        .expect("synthetic helix value");
     let x = cadmpeg_ir::math::Vector3::from(frame.x_axis);
     assert_vector([x.x, x.y, x.z], [0.8, -0.6, 0.0]);
 }
@@ -319,7 +334,7 @@ fn plane_limits_keep_the_direct_plane_references() {
             NativeOption::Length(Dimension::Literal(length)) => length.get(),
             other => panic!("expected a literal length, found {other:?}"),
         })
-        .unwrap();
+        .expect("synthetic helix value");
     assert!((offset - 25.0).abs() <= EPS_VALUE);
     assert!(!native_options
         .keys()
@@ -339,7 +354,7 @@ fn taper_side_of(result: &DecodeResult) -> Option<f64> {
 }
 
 #[test]
-fn a_taper_side_with_a_radius_taper_names_the_side_assumption() {
+fn a_taper_side_with_a_radius_taper_ignores_the_side() {
     let result = helix(&HelixSpec {
         radii: [0.012, 0.009],
         taper_side: Slot::Double(4.0),
@@ -349,8 +364,8 @@ fn a_taper_side_with_a_radius_taper_names_the_side_assumption() {
         sweep_of(&result).helix.shape,
         HelixShape::Helix { taper: Some(_), .. }
     ));
-    assert!((taper_side_of(&result).unwrap() - 4.0).abs() <= EPS_VALUE);
-    assert!(codes(&result).contains(&"feature.helix-taper-side-assumed".to_owned()));
+    assert!((taper_side_of(&result).expect("synthetic helix value") - 4.0).abs() <= EPS_VALUE);
+    assert!(!codes(&result).contains(&"feature.helix-taper-side-assumed".to_owned()));
 }
 
 #[test]
@@ -359,7 +374,7 @@ fn a_taper_side_without_a_taper_stays_native_without_a_loss() {
         taper_side: Slot::Double(1.0),
         ..HelixSpec::default()
     });
-    assert!((taper_side_of(&result).unwrap() - 1.0).abs() <= EPS_VALUE);
+    assert!((taper_side_of(&result).expect("synthetic helix value") - 1.0).abs() <= EPS_VALUE);
     assert!(!codes(&result).contains(&"feature.helix-taper-side-assumed".to_owned()));
 }
 
@@ -437,7 +452,12 @@ fn profile_rotation_sets_the_radial_start_direction() {
                 ..HelixSpec::default()
             },
         ));
-        let frame = sweep_of(&result).helix.placement.resolved.as_ref().unwrap();
+        let frame = sweep_of(&result)
+            .helix
+            .placement
+            .resolved
+            .as_ref()
+            .expect("synthetic helix value");
         let x = cadmpeg_ir::math::Vector3::from(frame.x_axis);
         assert_vector([x.x, x.y, x.z], [angle.cos(), angle.sin(), 0.0]);
     }
@@ -485,4 +505,51 @@ fn axial_laws_match_angular_positions() {
             format!("z(t) = 5*t/(1 - 0*t/2) + (7 - 5)*t^2/(2*{turns}) mm; 0 <= t <= {turns}")
         );
     }
+}
+
+#[test]
+fn angle_taper_side_sets_the_radius_direction() {
+    for (side, sign) in [
+        (Slot::Empty, -1.0),
+        (Slot::Double(4.0), -1.0),
+        (Slot::Double(5.0), 1.0),
+    ] {
+        let result = helix(&HelixSpec {
+            taper_angle: 0.12,
+            taper_side: side,
+            ..HelixSpec::default()
+        });
+        let HelixShape::Helix {
+            taper:
+                Some(cadmpeg_ir::design::ops::swept::HelixTaper::Angle(Dimension::Literal(angle))),
+            ..
+        } = &sweep_of(&result).helix.shape
+        else {
+            panic!("angle taper")
+        };
+        assert!((angle.get() - sign * 0.12).abs() <= EPS_VALUE);
+        assert!(!codes(&result).contains(&"feature.helix-taper-side-assumed".to_owned()));
+    }
+}
+
+#[test]
+fn combined_pitch_options_select_constant_pitch() {
+    let result = helix(&HelixSpec {
+        pitch_options: [0.007, 0.005],
+        ..HelixSpec::default()
+    });
+    let HelixShape::Helix {
+        law:
+            Some(HelixLaw::PitchHeight {
+                pitch: Dimension::Literal(pitch),
+                height: Dimension::Literal(height),
+            }),
+        ..
+    } = &sweep_of(&result).helix.shape
+    else {
+        panic!("constant pitch")
+    };
+    assert!((pitch.get() - 5.0).abs() <= EPS_VALUE);
+    assert!((height.get() - 20.0).abs() <= EPS_VALUE);
+    assert!(!codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
 }

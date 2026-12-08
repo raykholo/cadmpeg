@@ -159,9 +159,9 @@ fn helix(
     };
     let hand = double_slot(cluster, types, object, end, HAND_AFTER_NAME, "hand")?;
     let hand = if is(hand, HAND_RIGHT) {
-        Hand::Right
-    } else if is(hand, HAND_LEFT) {
         Hand::Left
+    } else if is(hand, HAND_LEFT) {
+        Hand::Right
     } else {
         return Err(format!("the hand value {hand} is not 1 or 2"));
     };
@@ -241,7 +241,7 @@ fn helix(
         "end radius",
     )
     .unwrap_or(0.0);
-    let taper = taper(angle, start_radius, end_radius)?;
+    let mut taper = taper(angle, start_radius, end_radius)?;
     let taper_side = match taper_side(cluster, types, object, end) {
         Ok(None) => TaperSide::Absent,
         Ok(Some(value)) => {
@@ -250,7 +250,17 @@ fn helix(
                 "taper_side",
                 NativeOption::Real(Dimension::Literal(value)),
             );
-            if taper.is_some() {
+            if start_radius > 0.0
+                && end_radius > 0.0
+                && (is(value.get(), 4.0) || is(value.get(), 5.0))
+            {
+                TaperSide::Kept
+            } else if is(value.get(), 5.0) {
+                taper = taper_angle_outward(angle)?;
+                TaperSide::Kept
+            } else if is(value.get(), 4.0) {
+                TaperSide::Kept
+            } else if taper.is_some() {
                 TaperSide::Assumed
             } else {
                 TaperSide::Kept
@@ -258,7 +268,8 @@ fn helix(
         }
         Err(reason) => TaperSide::Unread(reason),
     };
-    let law = if end_pitch != 0.0 || delta_pitch != 0.0 {
+    let combined_pitch = end_pitch != 0.0 && delta_pitch != 0.0;
+    if end_pitch != 0.0 || delta_pitch != 0.0 {
         insert(
             &mut native_options,
             "stored_height",
@@ -267,6 +278,8 @@ fn helix(
                     .ok_or_else(|| "the height is not finite".to_owned())?,
             )),
         );
+    }
+    let law = if !combined_pitch && (end_pitch != 0.0 || delta_pitch != 0.0) {
         HelixLaw::Native(
             NonBlankString::new(format!(
                 "z(t) = {}*t/(1 - {}*t/2) + ({} - {})*t^2/(2*{}) mm; 0 <= t <= {}",
@@ -282,7 +295,14 @@ fn helix(
     } else {
         HelixLaw::PitchHeight {
             pitch: positive_length(pitch, "pitch")?,
-            height: positive_length(height, "height")?,
+            height: positive_length(
+                if combined_pitch {
+                    pitch * turns
+                } else {
+                    height
+                },
+                "height",
+            )?,
         }
     };
     let operation = FeatureOperation::HelicalSweep(Box::new(HelicalSweep {
@@ -310,7 +330,7 @@ fn helix(
 enum TaperSide {
     /// The field names no object.
     Absent,
-    /// The taper side is a native option and the helix has no taper.
+    /// The taper side is retained and resolved.
     Kept,
     /// The taper side is a native option and the taper applies without it.
     Assumed,
@@ -369,6 +389,15 @@ fn taper(angle: f64, start_radius: f64, end_radius: f64) -> Result<Option<HelixT
     Ok(taper)
 }
 
+fn taper_angle_outward(angle: f64) -> Result<Option<HelixTaper>, String> {
+    if angle == 0.0 {
+        return Ok(None);
+    }
+    Ok(Some(HelixTaper::Angle(Dimension::Literal(
+        Angle::new(angle).ok_or_else(|| "the taper angle is not finite".to_owned())?,
+    ))))
+}
+
 fn insert(options: &mut NativeOptions, name: &str, value: NativeOption) {
     if let Some(key) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name) {
         options.insert(key, value);
@@ -423,15 +452,25 @@ pub(crate) fn project(
                         )));
                     }
                 }
-                let variable_pitch = [crate::layout::helix_options::PITCH_INCREMENT]
-                    .into_iter()
-                    .any(|after| {
-                        double_slot(cluster, types, &object, end, after, "pitch option")
-                            .is_ok_and(|value| value != 0.0)
-                    });
+                let has_end_pitch = double_slot(
+                    cluster,
+                    types,
+                    &object,
+                    end,
+                    crate::layout::helix_options::END_PITCH,
+                    "end pitch",
+                )
+                .is_ok_and(|value| value != 0.0);
+                let variable_pitch = !has_end_pitch
+                    && [crate::layout::helix_options::PITCH_INCREMENT]
+                        .into_iter()
+                        .any(|after| {
+                            double_slot(cluster, types, &object, end, after, "pitch option")
+                                .is_ok_and(|value| value != 0.0)
+                        });
                 if variable_pitch {
                     losses.push(SolidEdgeLossCode::FeatureHelixPitchAssumed.note(
-                        "The native helix law assumes z = p*t/(1-d*t/2) for DeltaPitch d; higher terms and combination with end pitch remain open. stored_height, end_pitch and delta_pitch retain the stored values.",
+                        "The native helix law assumes z = p*t/(1-d*t/2) for DeltaPitch d; higher terms remain open. stored_height, end_pitch and delta_pitch retain the stored values.",
                     ));
                 }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
