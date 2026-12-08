@@ -1,0 +1,33 @@
+name: sw-gate (scratch, not a PR)
+on:
+  push:
+    branches: ['scratch/sw-gate-*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Regenerate layout docs
+        run: UPDATE_LAYOUT_DOCS=1 cargo test -q -p cadmpeg-layout-tables
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: layout-docs
+          path: docs/layouts/
+      - name: Layout tables
+        run: cargo test -q -p cadmpeg-layout-tables
+      - name: fmt
+        run: cargo fmt --all --check
+      - name: sldprt tests
+        run: cargo test -q -p cadmpeg-codec-sldprt
+      - name: clippy
+        run: cargo clippy -q -p cadmpeg-codec-sldprt --all-targets -- -D warnings
