@@ -63,7 +63,7 @@ fn pick() -> Picked {
         Point3::new(0.0, 0.0, 0.0),
         Vector3::new(0.0, 0.0, 1.0),
         Vector3::new(1.0, 0.0, 0.0),
-        4.0000001,
+        4.000_000_1,
     )
     .unwrap();
     Picked {
@@ -159,7 +159,7 @@ fn planes_match_by_normal_and_offset_and_cylinders_require_the_same_radius() {
     let tolerances = Tolerances::new(1e-6, 1e-9).unwrap();
     assert!(same_surface(
         &InlineSurface::Plane(plane(0.0)),
-        &SolvedSurfaceGeometry::Plane(plane(0.0000001)),
+        &SolvedSurfaceGeometry::Plane(plane(0.000_000_1)),
         &tolerances
     ));
     assert!(!same_surface(

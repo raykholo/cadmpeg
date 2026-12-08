@@ -81,7 +81,9 @@ pub(super) fn resolve(
             ctx.charge_entities(1, "resolve F3D input face witness")?;
             resolve_pick(
                 pick,
-                state.as_ref().map(|state| state.records()),
+                state
+                    .as_ref()
+                    .map(cadmpeg_ir::design::edit::state_view::ResolvedState::records),
                 &bodies,
                 &ir.tolerances,
                 feature,
