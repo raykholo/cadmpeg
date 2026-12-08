@@ -1142,3 +1142,17 @@ fn a_pattern_without_its_construction_keeps_its_seeds_under_the_mark() {
         }
     }
 }
+
+#[test]
+fn extrude_without_prologue_reports_its_unstated_controls() {
+    let stated = Document::new([scope(DesignFeatureKind::Extrude)]).stated();
+    assert!(matches!(
+        stated.operation,
+        FeatureOperation::Unresolved { .. }
+    ));
+    assert!(stated.lost("the Extrude prologue controls"));
+    assert!(!stated
+        .losses
+        .iter()
+        .any(|loss| { loss.code == F3dLossCode::FeatureNativeValueOmitted.kind() }));
+}

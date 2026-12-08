@@ -87,6 +87,15 @@ pub(super) fn project<'s>(
             .native_ref
             .as_deref()
             .and_then(|id| scoped.get(id).copied().flatten());
+        if matches!(operation, OldOperation::Extrude { .. })
+            && scope
+                .and_then(DesignParameterScope::extrude_prologue)
+                .is_some_and(crate::design::decode::scopes::extrude::assumes_tapered_through_all)
+        {
+            losses.push(F3dLossCode::FeatureExtrudeThroughAllControlsAssumed.note(format!(
+                "Extrude {} assumes target option 1 preserves both through-all terminations and the independent side taper angles, including the control-word-2 spelling (DR-1197).", feature.id
+            )));
+        }
         let projected = if let Some((mut value, omitted, mut unread)) = extrude(
             operation,
             &feature.id,
@@ -793,6 +802,16 @@ fn extrude(
         ExtrudeExtent::TwoSided { first, second } => (first.draft, second.draft),
     };
     let mut native_options = BTreeMap::new();
+    if scope
+        .and_then(DesignParameterScope::extrude_prologue)
+        .is_some_and(crate::design::decode::scopes::extrude::assumes_tapered_through_all)
+    {
+        native_options.insert(
+            cadmpeg_ir::codec_name!("f3d:through_all_target_option"),
+            NativeOption::Integer(Dimension::Literal(1)),
+        );
+    }
+
     let target = |side: &cadmpeg_ir::features::extents::ExtrudeSide| {
         matches!(
             side.termination,
@@ -1492,5 +1511,97 @@ mod tests {
                 })
             ));
         }
+    }
+    #[test]
+    fn tapered_through_all_keeps_both_angles_and_native_control() {
+        use crate::records::feature::extrude::*;
+        use crate::records::feature::scope::{DesignExtrudeScope, DesignScopePayload};
+        use cadmpeg_ir::features::profiles::{PlanarProfileRef, ProfileRef};
+        let scope = DesignParameterScope::empty(
+            "f3d:model:scope#test",
+            DesignScopePayload::Extrude(Some(DesignExtrudeScope {
+                extrude_prologue: Some(DesignExtrudePrologue::ReferenceAware {
+                    reference: None,
+                    operation: DesignExtrudeOperation::NewBody,
+                    operation_offset: 0,
+                    direction_face_extend_values: [2, 1],
+                    side_extent_discriminators: [4, 4],
+                    side_extent_discriminator_offsets: [0, 0],
+                    first_side_target_ordinal: None,
+                    distance_tail: Some(DesignExtrudeDistanceTail {
+                        target_option: 1,
+                        target_option_offset: 9,
+                        measurement: DesignExtrudeMeasurement::Sided,
+                        measurement_offset: 35,
+                    }),
+                    opaque_distance_word: None,
+                    extent: DesignExtrudeExtent::TwoSidedThroughAll,
+                    direction_face_extend_offsets: [0, 0],
+                    direction_reversed: false,
+                    direction_reversed_offset: 0,
+                    solid_operation: true,
+                    solid_operation_offset: 0,
+                    start: DesignExtrudeStart::ProfilePlane,
+                    start_offset: 0,
+                }),
+                ..Default::default()
+            })),
+            1,
+        );
+
+        let operation = OldOperation::Extrude {
+            profile: ProfileRef::Planar(PlanarProfileRef::Native("f3d:profile#test".into())),
+            direction: OldDirection::ProfileNormal {},
+            start: ExtrudeStart::ProfilePlane {},
+            extent: ExtrudeExtent::TwoSided {
+                first: ExtrudeSide {
+                    termination: LinearTermination::ThroughAll {},
+                    draft: Some(SlopeAngle::new(0.1).unwrap()),
+                },
+                second: ExtrudeSide {
+                    termination: LinearTermination::ThroughAll {},
+                    draft: Some(SlopeAngle::new(0.2).unwrap()),
+                },
+            },
+            op: OldBoolean::NewBody,
+            solid: Some(true),
+            face_maker: None,
+            inner_wire_taper: None,
+            length_along_profile_normal: None,
+            allow_multi_profile_faces: None,
+        };
+        let (value, omitted, _) = extrude(
+            &operation,
+            &FeatureId::mint("f3d:model:feature#test").unwrap(),
+            &cadmpeg_ir::document::Model::default(),
+            &BTreeSet::new(),
+            &[],
+            &[],
+            Some(&scope),
+        )
+        .unwrap();
+        assert!(omitted.is_empty());
+        assert_eq!(
+            value.span,
+            Some(Span::Between {
+                start: Box::new(Limit::ThroughAll),
+                end: Box::new(Limit::ThroughAll)
+            })
+        );
+        let draft = value.draft.unwrap();
+        assert_eq!(
+            draft.end,
+            Some(Dimension::Literal(Angle::new(-0.1).unwrap()))
+        );
+        assert_eq!(
+            draft.start,
+            Some(Dimension::Literal(Angle::new(-0.2).unwrap()))
+        );
+        assert_eq!(
+            value
+                .native_options
+                .get(&cadmpeg_ir::codec_name!("f3d:through_all_target_option")),
+            Some(&NativeOption::Integer(Dimension::Literal(1)))
+        );
     }
 }
