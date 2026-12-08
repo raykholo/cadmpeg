@@ -320,7 +320,7 @@ fn placements_complete(s: &Snapshot) -> bool {
     s.steps
         .placements
         .as_ref()
-        .is_some_and(|p| p.placed == p.total && unconfirmed(s) == 0)
+        .is_some_and(|p| p.total > 0 && p.placed == p.total && unconfirmed(s) == 0)
 }
 pub fn milestones(s: &Snapshot) -> Vec<&'static str> {
     let mut out = Vec::new();
@@ -693,4 +693,638 @@ async fn private_page(
         Html(crate::html::progress_page(&h)),
     )
         .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snap() -> Snapshot {
+        Snapshot {
+            schema: "dutchman.submission-progress/1".into(),
+            submission: 1,
+            sha256: "a".repeat(64),
+            measured_at: "2026-11-18T23:30:00Z".into(),
+            trigger: "nightly".into(),
+            dutchman: Build {
+                version: "0.2.11".into(),
+                commit: "0475e435".into(),
+                released: false,
+            },
+            solidcraft: "0.44.1".into(),
+            steps: Steps {
+                opens: Opens { ok: false },
+                converts: Converts {
+                    ok: true,
+                    mode: "partial_history".into(),
+                },
+                step_match: Match {
+                    status: "partial".into(),
+                    has_step: true,
+                },
+                placements: Some(Placements {
+                    placed: 1,
+                    total: 29,
+                    assumed: 0,
+                }),
+                history: History {
+                    mapped: 4,
+                    rebuilt: 0,
+                    total: 4,
+                },
+            },
+            features: vec![],
+            losses: vec![],
+        }
+    }
+
+    fn feat(ordinal: u32, kind: &str, status: &str) -> Feature {
+        Feature {
+            ordinal,
+            name: format!("F{ordinal}"),
+            kind: kind.into(),
+            status: status.into(),
+            reason: if status == "rebuilt" { "" } else { "why" }.into(),
+            loss_codes: vec![],
+        }
+    }
+
+    fn json_of(s: &Snapshot) -> serde_json::Value {
+        serde_json::to_value(s).unwrap()
+    }
+
+    fn check(v: &serde_json::Value) -> Result<Snapshot, String> {
+        validate(v.to_string().as_bytes())
+    }
+
+    #[test]
+    fn iso_time_accepts_and_rejects_exact_forms() {
+        for ok in [
+            "2026-11-18T23:30:00Z",
+            "2026-11-18T23:30:00.123456789Z",
+            "2026-11-18T23:30:00+05:30",
+            "2026-11-18T23:30:00-00:00",
+            "2024-02-29T00:00:00Z",
+            "2000-02-29T23:59:59Z",
+            "0001-01-01T00:00:00Z",
+        ] {
+            assert!(iso_time(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "2026-11-18",
+            "2026-11-18 23:30:00Z",
+            "2026-11-18T23:30:00",
+            "2026-11-18T23:30:00z",
+            "2026-11-18T24:00:00Z",
+            "2026-11-18T23:60:00Z",
+            "2026-11-18T23:30:60Z",
+            "2026-13-01T00:00:00Z",
+            "2026-00-10T00:00:00Z",
+            "2026-01-00T00:00:00Z",
+            "2026-04-31T00:00:00Z",
+            "2026-02-29T00:00:00Z",
+            "1900-02-29T00:00:00Z",
+            "0000-01-01T00:00:00Z",
+            "2026-11-18T23:30:00+24:00",
+            "2026-11-18T23:30:00+05:60",
+            "2026-11-18T23:30:00.Z",
+            "2026-11-18T23:30:00.1234567890Z",
+            " 2026-11-18T23:30:00Z",
+            "2026-11-18T23:30:00Z\n",
+            // Arabic-Indic digits must not pass as digits.
+            "٢٠٢٦-11-18T23:30:00Z",
+        ] {
+            assert!(!iso_time(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn iso_created_formats_epoch_seconds() {
+        assert_eq!(iso_created(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso_created(86_399), "1970-01-01T23:59:59Z");
+        assert_eq!(iso_created(86_400), "1970-01-02T00:00:00Z");
+        assert_eq!(iso_created(1_700_000_000), "2023-11-14T22:13:20Z");
+        assert_eq!(iso_created(-1), "1969-12-31T23:59:59Z");
+        assert_eq!(iso_created(-86_400), "1969-12-31T00:00:00Z");
+        assert_eq!(iso_created(951_782_400), "2000-02-29T00:00:00Z");
+    }
+
+    #[test]
+    fn kind_label_words() {
+        assert_eq!(kind_label(""), "");
+        assert_eq!(kind_label("split_body"), "Split body");
+        assert_eq!(kind_label("base-feature"), "Base feature");
+        assert_eq!(kind_label("a__b--c"), "A  b  c");
+        assert_eq!(kind_label("x"), "X");
+        assert_eq!(kind_label("Extrude"), "Extrude");
+        assert_eq!(kind_label("éclat_ß"), "Éclat ß");
+        assert_eq!(kind_label("ßeta"), "SSeta");
+        assert_eq!(kind_label("日本_語"), "日本 語");
+        assert_eq!(kind_label("<b>"), "<b>");
+    }
+
+    #[test]
+    fn bounded_limits_are_exact() {
+        let ok = |v: serde_json::Value| bounded(&v, "p");
+        assert_eq!(ok(json!("a".repeat(2048))), Ok(()));
+        assert_eq!(
+            ok(json!("a".repeat(2049))),
+            Err("p: string exceeds 2048 bytes".into())
+        );
+        // The limit counts bytes, not characters: 1025 two-byte characters is 2050 bytes.
+        assert_eq!(ok(json!("é".repeat(1024))), Ok(()));
+        assert!(ok(json!("é".repeat(1025))).is_err());
+        assert_eq!(ok(json!("日本語")), Ok(()));
+        assert_eq!(ok(json!("")), Ok(()));
+        for c in ["\n", "\t", "\u{0}", "\u{7f}", "\u{85}"] {
+            assert_eq!(
+                ok(json!(format!("a{c}b"))),
+                Err("p: control characters".into())
+            );
+        }
+        assert_eq!(ok(json!(vec![0; 5000])), Ok(()));
+        assert_eq!(
+            ok(json!(vec![0; 5001])),
+            Err("p: list exceeds 5000 entries".into())
+        );
+        assert_eq!(
+            ok(json!({"a":["x","y\u{1}"]})),
+            Err("p.a[1]: control characters".into())
+        );
+        let key = "k".repeat(257);
+        let mut o = serde_json::Map::new();
+        o.insert(key.clone(), json!(1));
+        assert_eq!(
+            bounded(&serde_json::Value::Object(o), "p"),
+            Err(format!("p.{key}: key exceeds 256 bytes"))
+        );
+        let mut o = serde_json::Map::new();
+        o.insert("k".repeat(256), json!(1));
+        assert_eq!(bounded(&serde_json::Value::Object(o), "p"), Ok(()));
+        let big: serde_json::Map<String, serde_json::Value> =
+            (0..5001).map(|i| (i.to_string(), json!(0))).collect();
+        assert_eq!(
+            bounded(&serde_json::Value::Object(big), "p"),
+            Err("p: object exceeds 5000 entries".into())
+        );
+        assert_eq!(ok(json!(null)), Ok(()));
+        assert_eq!(ok(json!(1e308)), Ok(()));
+    }
+
+    #[test]
+    fn validate_accepts_minimal_and_roundtrips() {
+        let mut s = snap();
+        s.steps.placements = None;
+        let again = check(&json_of(&s)).unwrap();
+        assert_eq!(json_of(&again), json_of(&s));
+        assert!(again.features.is_empty() && again.losses.is_empty());
+        assert!(again.steps.placements.is_none());
+    }
+
+    #[test]
+    fn validate_required_and_unknown_fields() {
+        let base = json_of(&snap());
+        for key in [
+            "schema",
+            "submission",
+            "sha256",
+            "measured_at",
+            "trigger",
+            "dutchman",
+            "solidcraft",
+            "steps",
+            "features",
+            "losses",
+        ] {
+            let mut v = base.clone();
+            v.as_object_mut().unwrap().remove(key);
+            let e = check(&v).unwrap_err();
+            assert!(e.starts_with("invalid field"), "{key}: {e}");
+            assert!(e.contains(key), "{key}: {e}");
+        }
+        let mut v = base.clone();
+        v["extra"] = json!(1);
+        assert!(check(&v).unwrap_err().contains("extra"));
+        let mut v = base.clone();
+        v["steps"]["history"]["extra"] = json!(1);
+        assert!(check(&v).unwrap_err().contains("steps.history.extra"));
+        // placements may be absent or null, but not partial.
+        let mut v = base.clone();
+        v["steps"]["placements"] = json!(null);
+        assert!(check(&v).unwrap().steps.placements.is_none());
+        v["steps"]["placements"] = json!({"placed":1,"total":2});
+        assert!(check(&v).unwrap_err().contains("steps.placements"));
+    }
+
+    #[test]
+    fn validate_number_edges() {
+        let base = json_of(&snap());
+        let set = |p: &str, x: serde_json::Value| {
+            let mut v = base.clone();
+            *v.pointer_mut(p).unwrap() = x;
+            check(&v)
+        };
+        assert_eq!(set("/submission", json!(0)).unwrap_err(), "invalid submission: must be positive");
+        assert_eq!(set("/submission", json!(-5)).unwrap_err(), "invalid submission: must be positive");
+        assert_eq!(set("/submission", json!(i64::MAX)).unwrap().submission, i64::MAX);
+        assert!(set("/submission", json!(u64::MAX)).is_err());
+        assert!(set("/submission", json!(1.5)).is_err());
+        assert!(set("/submission", json!(null)).is_err());
+        // u32 counts: the maximum is accepted, one more is rejected, negatives too.
+        let max = u64::from(u32::MAX);
+        let mut v = base.clone();
+        v["steps"]["history"] = json!({"mapped":max,"rebuilt":max,"total":max});
+        v["steps"]["placements"] = json!({"placed":max,"total":max,"assumed":max});
+        let s = check(&v).unwrap();
+        assert_eq!(s.steps.history.total, u32::MAX);
+        v["steps"]["history"]["total"] = json!(max + 1);
+        assert!(check(&v).is_err());
+        let mut v = base.clone();
+        v["steps"]["history"]["rebuilt"] = json!(-1);
+        assert!(check(&v).is_err());
+        // Zero counts are valid.
+        let mut v = base.clone();
+        v["steps"]["history"] = json!({"mapped":0,"rebuilt":0,"total":0});
+        v["steps"]["placements"] = json!({"placed":0,"total":0,"assumed":0});
+        assert!(check(&v).is_ok());
+        // Each count over its total is named.
+        for (p, f) in [
+            ("/steps/history/rebuilt", "steps.history.rebuilt"),
+            ("/steps/history/mapped", "steps.history.mapped"),
+            ("/steps/placements/placed", "steps.placements.placed"),
+            ("/steps/placements/assumed", "steps.placements.assumed"),
+        ] {
+            let total = if p.contains("history") { 4 } else { 29 };
+            assert_eq!(
+                set(p, json!(total + 1)).unwrap_err(),
+                format!("invalid {f}: exceeds total")
+            );
+            assert!(set(p, json!(total)).is_ok(), "{p}");
+        }
+        // Loss counts are unconstrained apart from u32.
+        let mut v = base.clone();
+        v["losses"] = json!([{"code":"x","count":0},{"code":"y","count":u32::MAX}]);
+        assert_eq!(check(&v).unwrap().losses[1].count, u32::MAX);
+        v["losses"] = json!([{"code":"x","count":max + 1}]);
+        assert!(check(&v).is_err());
+    }
+
+    #[test]
+    fn validate_text_fields() {
+        let base = json_of(&snap());
+        let set = |p: &str, x: serde_json::Value| {
+            let mut v = base.clone();
+            *v.pointer_mut(p).unwrap() = x;
+            check(&v)
+        };
+        assert_eq!(set("/schema", json!("dutchman.submission-progress/2")).unwrap_err(), "unsupported schema");
+        assert_eq!(set("/trigger", json!("Nightly")).unwrap_err(), "invalid trigger");
+        for t in ["nightly", "main-merge", "release", "rc"] {
+            assert!(set("/trigger", json!(t)).is_ok());
+        }
+        assert_eq!(set("/steps/converts/mode", json!("")).unwrap_err(), "invalid steps.converts.mode");
+        for m in ["partial_history", "full_history", "geometry_only", "failed"] {
+            assert!(set("/steps/converts/mode", json!(m)).is_ok());
+        }
+        assert_eq!(set("/steps/step_match/status", json!("ok")).unwrap_err(), "invalid steps.step_match.status");
+        for m in ["verified", "partial", "mismatch", "not_checked"] {
+            assert!(set("/steps/step_match/status", json!(m)).is_ok());
+        }
+        assert_eq!(set("/dutchman/version", json!("")).unwrap_err(), "invalid dutchman.version: is empty");
+        assert_eq!(set("/dutchman/commit", json!("")).unwrap_err(), "invalid dutchman.commit: is empty");
+        assert_eq!(
+            set("/sha256", json!("a".repeat(63))).unwrap_err(),
+            "invalid sha256: expected 64 hexadecimal characters"
+        );
+        assert!(set("/sha256", json!("A".repeat(64))).is_ok());
+        assert!(set("/sha256", json!("é".repeat(32))).is_err());
+        assert_eq!(set("/measured_at", json!("yesterday")).unwrap_err(), "invalid measured_at");
+        // An empty solidcraft string and a unicode version are tolerated.
+        assert!(set("/solidcraft", json!("")).is_ok());
+        assert_eq!(set("/dutchman/version", json!("0.2.11-β")).unwrap().dutchman.version, "0.2.11-β");
+        assert!(validate(b"").unwrap_err() == "invalid JSON");
+        assert!(validate(b"[]").unwrap_err().starts_with("invalid field"));
+        assert!(validate(b"null").is_err());
+        assert!(validate(&[0xff, 0xfe]).is_err());
+        assert_eq!(validate(&vec![b' '; MAX_BODY + 1]).unwrap_err(), "snapshot exceeds 2 MiB");
+    }
+
+    #[test]
+    fn validate_feature_rules_name_the_index() {
+        let mut s = snap();
+        s.features = vec![feat(1, "extrude", "rebuilt"), feat(2, "sketch", "blocked")];
+        assert!(check(&json_of(&s)).is_ok());
+        let cases: [(&str, fn(&mut Vec<Feature>)); 7] = [
+            ("ordinal is duplicated", |f| f[1].ordinal = 1),
+            ("name is empty", |f| f[1].name.clear()),
+            ("kind is empty", |f| f[1].kind.clear()),
+            ("loss_codes exceeds 64 entries", |f| {
+                f[1].loss_codes = vec!["c".into(); 65]
+            }),
+            ("status is unsupported", |f| f[1].status = "done".into()),
+            ("status is unsupported", |f| f[1].status = "Rebuilt".into()),
+            ("reason must be empty for rebuilt status", |f| {
+                f[1].status = "rebuilt".into()
+            }),
+        ];
+        for (reason, edit) in cases {
+            let mut t = s.clone();
+            edit(&mut t.features);
+            assert_eq!(
+                check(&json_of(&t)).unwrap_err(),
+                format!("invalid feature: {reason} at index 1")
+            );
+        }
+        let mut t = s.clone();
+        t.features[1].loss_codes = vec!["c".into(); 64];
+        assert!(check(&json_of(&t)).is_ok());
+        // Unicode names and reasons pass through untouched; ordinals may be 0 and unsorted.
+        let mut t = s.clone();
+        t.features = vec![feat(7, "extrude", "rebuilt"), feat(0, "sketch", "geometry")];
+        t.features[0].name = "押し出し 🔩".into();
+        t.features[1].reason = "ジオメトリのみ".into();
+        let back = check(&json_of(&t)).unwrap();
+        assert_eq!(back.features[0].name, "押し出し 🔩");
+        assert_eq!(back.features[1].reason, "ジオメトリのみ");
+        // A rebuilt feature with a reason, geometry with none: only the first is invalid.
+        let mut t = s.clone();
+        t.features[1] = feat(2, "sketch", "geometry");
+        t.features[1].reason.clear();
+        assert!(check(&json_of(&t)).is_ok());
+        let mut t = s.clone();
+        t.features = vec![feat(1, "x", "blocked"); 5001];
+        assert!(check(&json_of(&t)).unwrap_err().contains("list exceeds 5000"));
+        // Index is where the first problem sits, not the last.
+        let mut t = s.clone();
+        t.features = vec![feat(1, "a", "blocked"), feat(2, "", "blocked"), feat(2, "b", "blocked")];
+        assert_eq!(
+            check(&json_of(&t)).unwrap_err(),
+            "invalid feature: kind is empty at index 1"
+        );
+    }
+
+    #[test]
+    fn milestones_every_branch() {
+        let mut s = snap();
+        assert!(milestones(&s).is_empty());
+        s.steps.step_match.status = "verified".into();
+        assert_eq!(milestones(&s), ["shape"]);
+        s.dutchman.released = true;
+        assert_eq!(milestones(&s), ["shape", "released"]);
+        // History thresholds are inclusive and exact.
+        let mut h = snap();
+        for (rebuilt, total, expected) in [
+            (0, 0, 0),
+            (1, 4, 1),
+            (49, 100, 1),
+            (50, 100, 2),
+            (74, 100, 2),
+            (75, 100, 3),
+            (99, 100, 3),
+            (100, 100, 4),
+            (1, 1, 4),
+            (0, 1, 0),
+        ] {
+            h.steps.history.rebuilt = rebuilt;
+            h.steps.history.total = total;
+            assert_eq!(
+                milestones(&h).len(),
+                expected,
+                "{rebuilt}/{total}: {:?}",
+                milestones(&h)
+            );
+        }
+        // Very large counts do not overflow the percentage arithmetic.
+        h.steps.history = History {
+            mapped: u32::MAX,
+            rebuilt: u32::MAX,
+            total: u32::MAX,
+        };
+        assert_eq!(
+            milestones(&h),
+            ["history25", "history50", "history75", "history100"]
+        );
+        h.steps.history.rebuilt = u32::MAX - 1;
+        assert_eq!(milestones(&h), ["history25", "history50", "history75"]);
+        h.steps.history.rebuilt = u32::MAX / 4;
+        assert!(milestones(&h).is_empty());
+        h.steps.history.rebuilt = u32::MAX / 4 + 1;
+        assert_eq!(milestones(&h), ["history25"]);
+    }
+
+    #[test]
+    fn placements_need_every_part_and_no_unconfirmed_assumption() {
+        let mut s = snap();
+        let set = |s: &mut Snapshot, placed, total, assumed| {
+            s.steps.placements = Some(Placements { placed, total, assumed });
+        };
+        set(&mut s, 29, 29, 0);
+        assert!(placements_complete(&s));
+        assert_eq!(unconfirmed(&s), 0);
+        set(&mut s, 29, 29, 3);
+        assert!(!placements_complete(&s));
+        assert_eq!(unconfirmed(&s), 3);
+        s.steps.step_match.status = "verified".into();
+        assert_eq!(unconfirmed(&s), 0);
+        assert!(placements_complete(&s));
+        set(&mut s, 28, 29, 0);
+        assert!(!placements_complete(&s));
+        s.steps.placements = None;
+        assert_eq!(unconfirmed(&s), 0);
+        assert!(!placements_complete(&s));
+        // No parts at all is not "every part placed".
+        set(&mut s, 0, 0, 0);
+        assert!(!placements_complete(&s));
+        assert!(!milestones(&s).contains(&"placed"));
+        set(&mut s, u32::MAX, u32::MAX, 0);
+        assert!(placements_complete(&s));
+        assert!(milestones(&s).contains(&"placed"));
+    }
+
+    #[test]
+    fn changes_first_measurement_and_unchanged() {
+        let s = snap();
+        assert!(changes(None, &s).is_empty());
+        assert!(changes(Some(&s), &s).is_empty());
+        assert!(dated_changes(None, &s).is_empty());
+        let mut a = snap();
+        a.features = vec![feat(1, "split_body", "rebuilt")];
+        assert_eq!(changes(None, &a), ["Now: 1 feature rebuilds: Split body"]);
+        assert_eq!(
+            dated_changes(None, &a),
+            ["2026-11-18T23:30:00Z: Now: 1 feature rebuilds: Split body"]
+        );
+        assert!(changes(Some(&a), &a).is_empty());
+    }
+
+    #[test]
+    fn changes_group_kinds_sorted_with_counts() {
+        let old = snap();
+        let mut new = snap();
+        new.features = vec![
+            feat(1, "split_body", "rebuilt"),
+            feat(2, "extrude", "rebuilt"),
+            feat(3, "split_body", "rebuilt"),
+            feat(4, "chamfer", "geometry"),
+            feat(5, "日本", "rebuilt"),
+            feat(6, "extrude", "rebuilt"),
+            feat(7, "extrude", "rebuilt"),
+        ];
+        assert_eq!(
+            changes(Some(&old), &new),
+            ["6 more features rebuild: Extrude ×3, Split body ×2, 日本"]
+        );
+        // A feature that was rebuilt at the same ordinal and kind is not new.
+        let mut next = new.clone();
+        next.features.push(feat(8, "fillet", "rebuilt"));
+        assert_eq!(changes(Some(&new), &next), ["1 more feature rebuilds: Fillet"]);
+        // Same ordinal but a different kind counts as a new rebuilt feature.
+        let mut kind = new.clone();
+        kind.features[0].kind = "fillet".into();
+        assert_eq!(changes(Some(&new), &kind), ["1 more feature rebuilds: Fillet"]);
+        // Going back to geometry announces nothing.
+        let mut back = new.clone();
+        back.features[0].status = "geometry".into();
+        assert!(changes(Some(&new), &back).is_empty());
+        // Many features: the count is exact.
+        let mut many = snap();
+        many.features = (1..=5000).map(|i| feat(i, "sketch", "rebuilt")).collect();
+        assert_eq!(
+            changes(Some(&old), &many),
+            ["5000 more features rebuild: Sketch ×5000"]
+        );
+    }
+
+    #[test]
+    fn changes_release_and_step_lines() {
+        let old = snap();
+        let mut new = snap();
+        new.steps.opens.ok = true;
+        new.steps.step_match.status = "verified".into();
+        new.dutchman.released = true;
+        assert_eq!(
+            changes(Some(&old), &new),
+            [
+                "Now opens in Dutchman",
+                "Shape now matches your STEP",
+                "Now in Dutchman 0.2.11"
+            ]
+        );
+        assert_eq!(changes(None, &new), changes(Some(&old), &new));
+        // Losing a state announces nothing; regaining it announces again.
+        assert!(changes(Some(&new), &old).is_empty());
+        // A new released version is announced even when released before.
+        let mut v2 = new.clone();
+        v2.dutchman.version = "ß-9".into();
+        assert_eq!(changes(Some(&new), &v2), ["Now in Dutchman ß-9"]);
+        // Unreleased to unreleased with a new version: nothing.
+        let mut u = snap();
+        u.dutchman.version = "9".into();
+        assert!(changes(Some(&old), &u).is_empty());
+    }
+
+    #[test]
+    fn changes_all_parts_placed_line() {
+        let mut old = snap();
+        let mut new = snap();
+        let set = |s: &mut Snapshot, placed, total, assumed| {
+            s.steps.placements = Some(Placements { placed, total, assumed });
+        };
+        set(&mut new, 29, 29, 0);
+        assert_eq!(changes(Some(&old), &new), ["All 29 parts placed"]);
+        assert_eq!(changes(None, &new), ["All 29 parts placed"]);
+        // The total changed while still complete: announced again.
+        set(&mut old, 30, 30, 0);
+        assert_eq!(changes(Some(&old), &new), ["All 29 parts placed"]);
+        set(&mut old, 29, 29, 0);
+        assert!(changes(Some(&old), &new).is_empty());
+        // Zero parts: nothing to announce, now or earlier.
+        set(&mut new, 0, 0, 0);
+        assert!(changes(Some(&snap()), &new).is_empty());
+        assert!(changes(None, &new).is_empty());
+        // Assumed parts are not announced until confirmed.
+        set(&mut new, 29, 29, 2);
+        assert!(changes(Some(&snap()), &new).is_empty());
+        new.steps.step_match.status = "verified".into();
+        assert_eq!(
+            changes(Some(&snap()), &new),
+            ["Shape now matches your STEP", "All 29 parts placed"]
+        );
+        set(&mut new, u32::MAX, u32::MAX, 0);
+        assert_eq!(
+            changes(Some(&snap()), &new),
+            [
+                "Shape now matches your STEP".to_string(),
+                format!("All {} parts placed", u32::MAX)
+            ]
+        );
+    }
+
+    #[test]
+    fn dated_changes_prefix_every_line_with_the_new_date() {
+        let old = snap();
+        let mut new = snap();
+        new.measured_at = "2026-12-01T08:00:00+02:00".into();
+        new.steps.opens.ok = true;
+        new.features = vec![feat(1, "x", "rebuilt")];
+        assert_eq!(
+            dated_changes(Some(&old), &new),
+            [
+                "2026-12-01T08:00:00+02:00: 1 more feature rebuilds: X",
+                "2026-12-01T08:00:00+02:00: Now opens in Dutchman"
+            ]
+        );
+    }
+
+    #[test]
+    fn worker_error_body_is_json() {
+        let r = worker_error(StatusCode::CONFLICT, "sha256 differs");
+        assert_eq!(r.status(), StatusCode::CONFLICT);
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "application/json");
+    }
+
+    async fn body_of(r: Response) -> String {
+        String::from_utf8(to_bytes(r.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn worker_response_rewrites_plain_failures_as_json() {
+        // Success and JSON failures pass through unchanged.
+        let ok = worker_response((StatusCode::NO_CONTENT, "").into_response()).await;
+        assert_eq!(ok.status(), StatusCode::NO_CONTENT);
+        let json_err = worker_error(StatusCode::NOT_FOUND, "not found");
+        let r = worker_response(json_err).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        assert_eq!(body_of(r).await, r#"{"error":"not found"}"#);
+        // A plain-text rejection becomes JSON carrying its text.
+        let r = worker_response((StatusCode::PAYLOAD_TOO_LARGE, "too big").into_response()).await;
+        assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "application/json");
+        assert_eq!(body_of(r).await, r#"{"error":"too big"}"#);
+        // An empty body falls back to the status text.
+        let r = worker_response(StatusCode::METHOD_NOT_ALLOWED.into_response()).await;
+        assert_eq!(body_of(r).await, r#"{"error":"Method Not Allowed"}"#);
+        // Non-UTF-8 text falls back too, and the stale length is dropped.
+        let mut raw = (StatusCode::BAD_REQUEST, vec![0xffu8, 0xfe]).into_response();
+        raw.headers_mut()
+            .insert(header::CONTENT_LENGTH, header::HeaderValue::from_static("2"));
+        let r = worker_response(raw).await;
+        assert!(r.headers().get(header::CONTENT_LENGTH).is_none());
+        assert_eq!(body_of(r).await, r#"{"error":"Bad Request"}"#);
+        // A body past 8192 bytes is not echoed.
+        let r = worker_response((StatusCode::BAD_REQUEST, "x".repeat(9000)).into_response()).await;
+        assert_eq!(body_of(r).await, r#"{"error":"Bad Request"}"#);
+        // Unicode text survives.
+        let r = worker_response((StatusCode::BAD_REQUEST, "ファイル").into_response()).await;
+        assert_eq!(body_of(r).await, r#"{"error":"ファイル"}"#);
+    }
+
+    #[test]
+    fn worker_error_wrapper_maps_status_and_reason() {
+        let r = WorkerError(AppError(StatusCode::BAD_REQUEST, "nope".into())).into_response();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        let r = WorkerError::from(String::from("boom")).into_response();
+        assert!(r.status().is_client_error() || r.status().is_server_error());
+    }
 }
