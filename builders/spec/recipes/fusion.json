@@ -9522,6 +9522,113 @@
         "a": {
           "ops": [
             {
+              "type": "drawing",
+              "model": "F04a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": "default",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1"
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "diameter",
+                  "value": 5
+                }
+              ],
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Fusion, FreeCAD and Solid Edge onlyOne dimension of each kind, for drawings converters: a drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimeters, default title block, with one Top base view at 1:1 (the hole shows as a circle) and exactly one dimension: a diameter dimension on the hole, reading Ø5. Saved with a PDF and a DXF of the sheet.How: Open F04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape, the default title block. Base View, Top, scale 1:1, and no other view. Add a Diameter dimension on the hole's circle (it reads Ø5) and no other dimension. Save the drawing as D20a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "dimensions": [
+                  {
+                    "type": "radius",
+                    "value": 2.5
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "the same drawing with a Radius dimension on the hole's circle instead (it reads R2.5), and no other dimension"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "dimensions": [
+                  {
+                    "type": "angle",
+                    "value": 90,
+                    "edges": [
+                      [
+                        [
+                          -10,
+                          -15
+                        ],
+                        [
+                          10,
+                          -15
+                        ]
+                      ],
+                      [
+                        [
+                          -10,
+                          -15
+                        ],
+                        [
+                          -10,
+                          15
+                        ]
+                      ]
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "the same drawing with an Angle dimension between the block's front edge and its left edge instead (it reads 90°), and no other dimension"
+        }
+      },
+      "id": "D20",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Fusion, FreeCAD and Solid Edge onlyOne dimension of each kind, for drawings converters: a drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimeters, default title block, with one Top base view at 1:1 (the hole shows as a circle) and exactly one dimension: a diameter dimension on the hole, reading Ø5. Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Fusion, FreeCAD and Solid Edge onlyOne dimension of each kind, for drawings converters: a drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimeters, default title block, with one Top base view at 1:1 (the hole shows as a circle) and exactly one dimension: a diameter dimension on the hole, reading Ø5. Saved with a PDF and a DXF of the sheet.How: Open F04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape, the default title block. Base View, Top, scale 1:1, and no other view. Add a Diameter dimension on the hole's circle (it reads Ø5) and no other dimension. Save the drawing as D20a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": false,
+      "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
               "type": "sketch",
               "plane": "XY",
               "entities": [
