@@ -469,43 +469,6 @@ fn same_body(
     if left_slots != right_slots {
         return false;
     }
-    macro_rules! rows {
-        ($field:ident, $key:ident) => {
-            if left
-                .$field
-                .iter()
-                .filter(|row| work.charge_by(1) && left_slots.contains(&row.$key))
-                .ne(right
-                    .$field
-                    .iter()
-                    .filter(|row| work.charge_by(1) && right_slots.contains(&row.$key)))
-            {
-                return false;
-            }
-        };
-    }
-    rows!(body_regions, owner_ref);
-    rows!(region_shells, owner_ref);
-    rows!(shell_faces, owner_ref);
-    rows!(shell_wire_edges, owner_ref);
-    rows!(shell_free_vertices, owner_ref);
-    rows!(face_loops, owner_ref);
-    rows!(loop_coedges, owner_ref);
-    rows!(coedge_topology, coedge);
-    rows!(edge_vertices, edge);
-    rows!(face_surfaces, entity);
-    rows!(face_senses, face);
-    rows!(edge_curves, entity);
-    rows!(coedge_pcurves, entity);
-    rows!(vertex_points, entity);
-    rows!(point_positions, point);
-    rows!(surface_radii, surface);
-    rows!(surface_cylinders, surface);
-    rows!(surface_planes, surface);
-    rows!(surface_axes, surface);
-    rows!(curve_axes, curve);
-    rows!(edge_samples, edge);
-    rows!(face_samples, face);
     if let Some(archive) = history.cached_record_archive() {
         let older = history
             .entity_versions(before)
@@ -542,7 +505,7 @@ fn same_body(
                 })
         });
     }
-    true
+    false
 }
 
 fn attribute_only(

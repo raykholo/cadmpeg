@@ -934,14 +934,23 @@ fn interior_gaps_compare_only_the_output_bodys_records() {
     use crate::history_records::{AsmEntityVersion, CachedRecordArchive};
     use cadmpeg_asm::sab::{Record, Token};
 
-    for (changed_body, identical, expected) in [(1, false, 0), (2, false, 1), (2, true, 0)] {
+    for (output_body, changed_body, identical, expected) in [
+        (2, 1, false, 0),
+        (2, 2, false, 1),
+        (2, 2, true, 0),
+        (1, 1, true, 0),
+        (1, 1, false, 1),
+    ] {
         let source = three_state_history(false);
         let mut archive = HashMap::new();
         let states = source
             .states()
             .iter()
             .map(|state| {
-                let topology = topology(false);
+                let mut topology = topology(true);
+                if state.state_id != 59 {
+                    topology.face_surfaces.reverse();
+                }
                 let versions = topology
                     .slots()
                     .into_iter()
@@ -956,7 +965,7 @@ fn interior_gaps_compare_only_the_output_bodys_records() {
                                 index: 0,
                                 name: "plane-surface".into(),
                                 tokens: vec![
-                                    Token::Ref(-1),
+                                    Token::Ref(if revised { 42 } else { -1 }),
                                     Token::Long(i64::from(revised && !identical)),
                                 ]
                                 .into(),
@@ -979,7 +988,7 @@ fn interior_gaps_compare_only_the_output_bodys_records() {
             archive,
             subtypes: cadmpeg_asm::nurbs::toks::SubtypeTable::from_records(&[]),
         });
-        let output = [body(2)];
+        let output = [body(output_body)];
         let first = FeatureId::mint("test:model:feature#first").unwrap();
         let last = FeatureId::mint("test:model:feature#last").unwrap();
         let changes = [
@@ -1045,4 +1054,16 @@ fn a_body_key_pattern_or_wire_update_retains_a_tail() {
             1
         );
     }
+}
+
+#[test]
+fn matching_topology_without_a_record_archive_does_not_prove_equivalence() {
+    let history = three_state_history(false);
+    assert!(!same_body(
+        &history,
+        &history.states()[0],
+        &history.states()[1],
+        2,
+        &tail_work(std::slice::from_ref(&history)),
+    ));
 }
