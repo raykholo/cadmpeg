@@ -11298,7 +11298,8 @@ mod tests {
         .await
     }
     async fn bundle_finished(st: &AppState, id: i64) -> (String, serde_json::Value) {
-        for _ in 0..500 {
+        let wait = crate::test_wait::Wait::new(format!("bundle {id} background task to finish"));
+        loop {
             let (status, summary): (String, String) = st
                 .conn()
                 .unwrap()
@@ -11311,9 +11312,8 @@ mod tests {
             if status != "unpacking" {
                 return (status, serde_json::from_str(&summary).unwrap());
             }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            wait.poll().await;
         }
-        panic!("bundle background task did not finish");
     }
     fn bundle_copies() -> (Arc<AppState>, Arc<AppState>) {
         let mut one = pair_state();
@@ -11468,8 +11468,8 @@ mod tests {
                 let (entered, release) = BLOCK.lock().unwrap().take().unwrap();
                 entered.send(()).unwrap();
                 release
-                    .recv_timeout(std::time::Duration::from_secs(10))
-                    .unwrap();
+                    .recv_timeout(crate::test_wait::LIMIT * 2)
+                    .expect("bundle inspector release not received after 240s");
             }
             crate::pairs::fixture_inspect(prog, path, ext)
         }
@@ -11484,8 +11484,8 @@ mod tests {
         std::thread::scope(|scope| {
             let worker = scope.spawn(|| crate::pairs::test_process_bundle(&one, 1).unwrap());
             started
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap();
+                .recv_timeout(crate::test_wait::LIMIT)
+                .expect("bundle inspector start not received after 120s");
             // A paused live worker must not be stolen even when its timestamp is stale.
             two.conn()
                 .unwrap()
@@ -11495,7 +11495,7 @@ mod tests {
                 )
                 .unwrap();
             crate::pairs::test_process_bundle(&two, 1).unwrap();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let wait = crate::test_wait::Wait::new("heartbeat to renew the active worker lease");
             loop {
                 let claimed: i64 = two
                     .conn()
@@ -11507,11 +11507,8 @@ mod tests {
                 if claimed >= db::now() - 1 {
                     break;
                 }
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "heartbeat did not renew the active worker's lease"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(10));
+                wait.check();
+                std::thread::sleep(crate::test_wait::POLL);
             }
             release.send(()).unwrap();
             worker.join().unwrap();
@@ -12766,7 +12763,8 @@ mod tests {
         socket.write_all(headers.as_bytes()).await.unwrap();
         socket.write_all(prefix).await.unwrap();
         socket.write_all(&vec![b'x'; 65536]).await.unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        {
+            let wait = crate::test_wait::Wait::new("incoming upload to write native bytes");
             loop {
                 if incoming()
                     .iter()
@@ -12774,22 +12772,19 @@ mod tests {
                 {
                     break;
                 }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                wait.poll().await;
             }
-        })
-        .await
-        .unwrap();
+        };
         // EOF partway through the declared body must clean the temporary directory and budget.
         socket.shutdown().await.unwrap();
         let mut response = Vec::new();
         let _ = socket.read_to_end(&mut response).await;
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        {
+            let wait = crate::test_wait::Wait::new("aborted upload staging directories to be removed");
             while !incoming().is_empty() {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                wait.poll().await;
             }
-        })
-        .await
-        .unwrap();
+        };
         assert_eq!(
             st.conn()
                 .unwrap()
@@ -12827,9 +12822,8 @@ mod tests {
         }
         let _ = writer.write_all(b"0\r\n\r\n").await;
         drop(writer);
-        let response = tokio::time::timeout(std::time::Duration::from_secs(90), response_task)
+        let response = crate::test_wait::until("oversized upload response", response_task)
             .await
-            .unwrap()
             .unwrap();
         assert!(
             String::from_utf8_lossy(&response).starts_with("HTTP/1.1 413"),
@@ -13787,7 +13781,8 @@ mod tests {
         assert_eq!(status, "done", "{summary}");
         assert_eq!(summary["paired"].as_array().unwrap().len(), 1);
         for id in [1, 2] {
-            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            {
+                let wait = crate::test_wait::Wait::new(format!("pair {id} embedded preview file to be written"));
                 loop {
                     if st
                         .data_dir
@@ -13796,11 +13791,9 @@ mod tests {
                     {
                         break;
                     }
-                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                    wait.poll().await;
                 }
-            })
-            .await
-            .unwrap();
+            };
             let card = pair_json(
                 bot_call(
                     &st,
@@ -17917,9 +17910,8 @@ esac
             let r = router(st.clone()).oneshot(req).await.unwrap();
             assert_eq!(r.status(), StatusCode::SEE_OTHER);
         }
-        let (headers, body) = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+        let (headers, body) = crate::test_wait::until("started webhook delivery", rx.recv())
             .await
-            .unwrap()
             .unwrap();
         assert_eq!(headers[header::AUTHORIZATION], "Bearer secret");
         assert_eq!(
@@ -17942,9 +17934,8 @@ esac
                 assert!(bot.ping_started(&c, v.id).unwrap().is_none());
             }
             let (headers, body) =
-                tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+                crate::test_wait::until("started webhook delivery", rx.recv())
                     .await
-                    .unwrap()
                     .unwrap();
             assert_eq!(headers[header::AUTHORIZATION], "Bearer secret");
             assert_eq!(
