@@ -12,6 +12,7 @@ mod design_layer;
 mod ellipse_regions;
 mod face_frames;
 mod face_sketch;
+mod intermediate_part_name;
 mod member_isolation;
 mod native_constraints;
 mod permissive;
