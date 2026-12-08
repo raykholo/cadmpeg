@@ -1411,7 +1411,7 @@ fn decode_container<'a>(
         }
         if metadata.unmapped != 0 {
             losses.push(InventorLossCode::MetadataPropertyUnmapped.note(format!(
-                "Retained {} property value(s) without neutral metadata mapping.",
+                "Mapped {} property value(s) to BOM properties under their native identities; their property names remain unresolved.",
                 metadata.unmapped
             )));
         }
@@ -3094,6 +3094,7 @@ impl MetadataProjection {
         if let Some(name) = name {
             self.bom_properties.insert(name.into(), value.into());
         } else {
+            self.bom_properties.insert(native_id.into(), value.into());
             self.unmapped += 1;
         }
     }

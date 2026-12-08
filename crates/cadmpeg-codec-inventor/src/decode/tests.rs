@@ -68,6 +68,28 @@ fn metadata_bom_property_keeps_an_unmapped_name() {
 }
 
 #[test]
+fn metadata_bom_properties_keep_unnamed_values_by_native_identity() {
+    let mut projection = MetadataProjection::default();
+    projection.consider(&[0; 16], 99, None, Some("first value"), "property-99");
+    projection.consider(&[0; 16], 100, None, Some("second value"), "property-100");
+    assert_eq!(
+        projection
+            .bom_properties
+            .get("property-99")
+            .map(String::as_str),
+        Some("first value")
+    );
+    assert_eq!(
+        projection
+            .bom_properties
+            .get("property-100")
+            .map(String::as_str),
+        Some("second value")
+    );
+    assert_eq!(projection.unmapped, 2);
+}
+
+#[test]
 fn metadata_attribute_records_the_title() {
     let projection = MetadataProjection {
         title: Some("Drawing".into()),
