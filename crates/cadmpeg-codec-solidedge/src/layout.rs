@@ -439,6 +439,14 @@ pub(crate) mod parts_lite_body_entry {
     pub(crate) const NAME_COUNT: usize = 28;
 }
 
+/// Byte offsets for the `family_replacement_entry` record.
+///
+/// Spec §9.5. Record length 12 B.
+pub(crate) mod family_replacement_entry {
+    /// Record length in bytes. Spec §9.5.
+    pub(crate) const LEN: usize = 12;
+}
+
 /// Byte offsets for the `family_occurrence_entry` record.
 ///
 /// Spec §9.5. Record length 111 B.

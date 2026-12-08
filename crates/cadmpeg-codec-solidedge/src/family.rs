@@ -5,7 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::layout::family_occurrence_entry as occurrence;
+use crate::layout::{
+    family_occurrence_entry as occurrence, family_replacement_entry as replacement,
+};
 
 use cadmpeg_core::decode::View;
 
@@ -20,7 +22,7 @@ const MEMBER_ID_BASE: u32 = 0xa000;
 /// entries in the exclusion list.
 const PREFIX_ENTRY_LEN: usize = 4;
 
-const REPLACEMENT_ENTRY_LEN: usize = 12;
+const REPLACEMENT_ENTRY_LEN: usize = replacement::LEN;
 /// Bytes of one block before the occurrence count: a `u32` `1`, a 16-byte
 /// class identifier and a `u32` `0`.
 const BLOCK_LEN: usize = 24;

@@ -1265,13 +1265,27 @@ type = "u32"
 source = "spec"
 anchor = "| 28 | `u32` name count `n` |"
 
-[[type]]
+[[record]]
 name = "family_replacement_entry"
-bytes = 12
-endianness = "little"
-note = "Three u32 words after the replacement count."
+kind = "byte"
+size = 12
+parsed_by = "crates/cadmpeg-codec-solidedge/src/family.rs"
 section = "9.5"
-anchor = "each three `u32` words"
+anchor = "A replacement entry starts with an occurrence identifier"
+
+[[record.field]]
+name = "occurrence"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "A replacement entry starts with an occurrence identifier"
+
+[[record.field]]
+name = "unread_words"
+offset = 4
+type = "u32[2]"
+source = "spec"
+anchor = "followed by two"
 
 [[record]]
 name = "family_occurrence_entry"

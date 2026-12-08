@@ -245,7 +245,7 @@ fn identifier_list_count_must_fit_the_record() {
 #[test]
 fn unread_state_and_tail_keep_occurrence_lists() {
     use crate::test_support::member_table_with_tail;
-    for word in [2, 5, 7] {
+    for word in [2, 5, 7, 11] {
         let records = [RecordSpec {
             name: "delta",
             excluded: &[41],
@@ -269,5 +269,48 @@ fn unread_state_and_tail_keep_occurrence_lists() {
             .expect("readable trailing data");
         assert_eq!(selection.has_unread_state, tail != [0]);
         assert_eq!(ids(&selection.listed), [40]);
+    }
+}
+
+#[test]
+fn repeated_replacements_keep_each_members_lists() {
+    use crate::test_support::member_table_with_replacements;
+
+    let records = [
+        RecordSpec {
+            name: "alpha",
+            excluded: &[],
+            listed: &[40, 41, 42],
+            word: 3,
+        },
+        RecordSpec {
+            name: "beta",
+            excluded: &[41],
+            listed: &[40, 41, 42],
+            word: 3,
+        },
+        RecordSpec {
+            name: "gamma",
+            excluded: &[42],
+            listed: &[40, 41, 42],
+            word: 3,
+        },
+    ];
+    for replacements in [
+        &[[40, 52, 53]][..],
+        &[[42, 52, 53]][..],
+        &[[40, 52, 53], [41, 60, 61]][..],
+        &[[40, 52, 53], [41, 60, 61], [42, 70, 71]][..],
+    ] {
+        let table = member_table_with_replacements(&records, replacements);
+        for record in &records {
+            let selection = select(&table, record.name).expect("readable member");
+            assert_eq!(ids(&selection.listed), record.listed);
+            assert_eq!(ids(&selection.excluded), record.excluded);
+            assert!(selection.has_replacements);
+            assert!(!selection.has_identifiers);
+            assert!(!selection.has_unread_state);
+            assert!(!selection.unresolved);
+        }
     }
 }

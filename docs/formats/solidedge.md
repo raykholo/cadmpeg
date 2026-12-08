@@ -816,7 +816,7 @@ the second member otherwise. For three or more members, a cleared bit states
 that the first member is inactive; the other records can all have state 3.
 This state identifies the group of later members. Selection within that group
 requires another selector.
-The state word can also be 2 or 5. The data after the occurrence list has a variable
+The state word can also be 2, 5 or 11. The data after the occurrence list has a variable
 length; the state word remains the last word of the record.
 
 The active member places the occurrences of its record's second list, taken

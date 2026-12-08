@@ -7,12 +7,6 @@
 Source of truth: [`docs/formats/solidedge.md`](../../docs/formats/solidedge.md).
 Table source: `docs/layouts/solidedge.toml`.
 
-## Composite types
-
-| Type | Bytes | Endianness | Meaning |
-| ---- | ----: | ---------- | ------- |
-| `family_replacement_entry` | 12 | little | Three u32 words after the replacement count. |
-
 ## `property_set_header`
 
 Spec §2.1 · layout: byte offsets · size: 16 B
@@ -550,6 +544,18 @@ Parsed by:
 | 20 | 4 | `body_id` | `u32` | little | spec | \| 20 \| `u32` body identifier \| |
 | 24 | 4 | `ordinal` | `u32` | little | spec | \| 24 \| `u32` entry ordinal \| |
 | 28 | 4 | `name_count` | `u32` | little | spec | \| 28 \| `u32` name count `n` \| |
+
+## `family_replacement_entry`
+
+Spec §9.5 · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/family.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `occurrence` | `u32` | little | spec | A replacement entry starts with an occurrence identifier |
+| 4 | 8 | `unread_words` | `u32[2]` | little | spec | followed by two |
 
 ## `family_occurrence_entry`
 
