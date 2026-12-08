@@ -1495,10 +1495,23 @@
           "type": "array",
           "items": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/dimension"
+                }
+              }
+            },
             "required": []
           },
           "minItems": 1
+        },
+        "dimensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dimension"
+          }
         },
         "dims": {
           "type": "boolean"
@@ -1507,6 +1520,23 @@
       "required": [
         "type",
         "dims"
+      ]
+    },
+    "dimension": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "linear",
+            "aligned",
+            "diameter",
+            "radius",
+            "angle"
+          ]
+        }
+      },
+      "required": [
+        "type"
       ]
     },
     "app_specific": {

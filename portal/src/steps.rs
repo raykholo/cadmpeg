@@ -807,9 +807,18 @@ mod tests {
     #[test]
     fn every_booklet_recipe_has_a_title() {
         let b = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
-        for r in &b.recipes {
-            assert!(!title(&r.id).is_empty(), "recipe {} has no title", r.id);
-        }
+        let missing: Vec<&str> = b
+            .recipes
+            .iter()
+            .filter(|r| title(&r.id).is_empty())
+            .map(|r| r.id.as_str())
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{} recipe(s) have no label in steps::title: {}",
+            missing.len(),
+            missing.join(", ")
+        );
     }
 
     #[test]
