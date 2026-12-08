@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Separate attached-plate and bend history operations.
 
+use cadmpeg_ir::units::UnitVector3;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use cadmpeg_core::{
@@ -25,6 +27,129 @@ use crate::feature::{
     FeatureInventory, HistoryItem, PmDcFeature, PmDcFeatureLabel, PmDcFeatureProperty,
     PmDcFeaturePropertyKind, PmDcFeatureReferenceFamily, ProjectionIndex,
 };
+
+pub(super) fn trace_line(source: &PmDcFeature, check: &str, pass: bool, detail: &str) {
+    if std::env::var_os("CADMPEG_PLATE_TRACE").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        eprintln!(
+            "PLATE\t{}\t{}\t{}\t{}",
+            source.identity.record_ordinal,
+            check,
+            if pass { "pass" } else { "fail" },
+            detail
+        );
+    }
+}
+
+fn trace_plate(
+    ctx: &DecodeContext<'_>,
+    source: &PmDcFeature,
+    index: &ProjectionIndex<'_>,
+    inventory: &FeatureInventory,
+) {
+    if std::env::var_os("CADMPEG_PLATE_TRACE").as_deref() != Some(std::ffi::OsStr::new("1")) {
+        return;
+    }
+    let token = source.identity.segment_token.as_str();
+    for slot in [5, 12] {
+        let reference = source.properties.references().get(slot);
+        let property = reference.and_then(|r| resolve_property(token, r.index(), index));
+        let count = property.and_then(|p| match &p.kind {
+            PmDcFeaturePropertyKind::References { items, .. } => Some(items.references().len()),
+            _ => None,
+        });
+        trace_line(
+            source,
+            "attachment-lookup",
+            property.is_some(),
+            &format!(
+                "slot={} present={} null={} unresolved={} type={} len={}",
+                slot,
+                u8::from(reference.is_some()),
+                u8::from(reference.is_some_and(|r| r.index() == 0)),
+                u8::from(reference.is_some_and(|r| r.index() != 0) && property.is_none()),
+                property.map_or("0", |p| p.identity.type_id.as_str()),
+                count.map_or(-1, |n| n as i64)
+            ),
+        );
+    }
+    trace_line(
+        source,
+        "result",
+        plate_result(ctx, source, index).is_some_and(|r| r.is_ok()),
+        "0",
+    );
+    let collections = attachment_collections(source, index);
+    trace_line(source, "selection-list", collections.is_ok(), "slot=12");
+    trace_line(
+        source,
+        "attachment-not-stored",
+        !matches!(collections, Err(PlateRefusal::AttachmentNotStored)),
+        "slots=5,12",
+    );
+    let selected = attachment(source, index, inventory);
+    trace_line(source, "edge-name", selected.is_ok(), "0");
+    let inputs = operands::selection_sources(source, |r| resolve_property(token, r.index(), index));
+    trace_line(
+        source,
+        "input-geometry",
+        selected
+            .as_ref()
+            .ok()
+            .zip(inputs.as_ref())
+            .is_some_and(|(a, i)| attachment_geometry(a, token, i, inventory)),
+        "0",
+    );
+    let sketch = index
+        .plate_sketches
+        .get(&(token, source.identity.record_ordinal))
+        .and_then(|o| index.sketches.get(&(token, *o)))
+        .and_then(Option::as_ref)
+        .and_then(|s| index.sketch_ids.get(s.id().as_str()))
+        .and_then(|id| index.sketches_by_id.get(id.as_str()));
+    trace_line(source, "profile-sketch", sketch.is_some(), "0");
+    let region = index
+        .plate_sketches
+        .get(&(token, source.identity.record_ordinal))
+        .zip(sketch)
+        .and_then(|(ordinal, sketch)| index.profiles.whole_sketch(token, *ordinal, sketch))
+        .and_then(|read| read.arena_planar());
+    trace_line(source, "profile-region", region.is_some(), "0");
+    let placement = sketch.and_then(|s| s.resolved_placement());
+    trace_line(source, "profile", placement.is_some(), "0");
+    let (normal, u_axis) = placement
+        .map(|(_, n, u)| {
+            (
+                UnitVector3::normalized(*n.as_raw()),
+                UnitVector3::normalized(*u.as_raw()),
+            )
+        })
+        .unwrap_or((None, None));
+    trace_line(
+        source,
+        "direction-placement",
+        normal.is_some() && u_axis.is_some(),
+        "0",
+    );
+    operands::trace_plate(
+        source,
+        style(&inventory.sheet_metal_styles, token),
+        |r| resolve_property(token, r.index(), index),
+        |r| length_reference(token, r.index(), index),
+        |r| {
+            let d = index
+                .directions
+                .get(&(token, r.record_ordinal()?))?
+                .as_ref()?;
+            UnitVector3::normalized(cadmpeg_ir::math::Vector3::new(
+                d.direction[0].get(),
+                d.direction[1].get(),
+                d.direction[2].get(),
+            ))
+        },
+        normal,
+        u_axis,
+    );
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Members {
@@ -305,6 +430,7 @@ pub(in crate::feature) fn project_plate(
     inventory: &FeatureInventory,
 ) -> Result<(Feature, FeatureResultTopology), PlateError> {
     let token = source.identity.segment_token.as_str();
+    trace_plate(ctx, source, index, inventory);
     let attachment = attachment(source, index, inventory)?;
     let inputs = operands::selection_sources(source, |reference| {
         resolve_property(token, reference.index(), index)
@@ -485,6 +611,13 @@ pub(in crate::feature) fn reject_unresolved_inputs(
                 .is_some_and(|features| features.iter().all(|feature| earlier(feature.as_str()))),
             _ => false,
         };
+        if let Some(source) = inventory
+            .features
+            .iter()
+            .find(|s| Some(s.id().as_str()) == item.feature.native_ref.as_deref())
+        {
+            trace_line(source, "input-producer", complete, "0");
+        }
         if complete {
             continue;
         }
@@ -669,6 +802,13 @@ pub(in crate::feature) fn reject_incomplete_pairs(
             }
             _ => continue,
         };
+        if let Some(source) = inventory
+            .features
+            .iter()
+            .find(|s| Some(s.id().as_str()) == item.feature.native_ref.as_deref())
+        {
+            trace_line(source, "bend-pair", complete, "0");
+        }
         if !complete {
             refusals.record(&item.feature, PlateRefusal::BendPair);
             retain_native(ctx, item, inventory)?;
@@ -709,6 +849,54 @@ pub(in crate::feature) fn project_bends(
         }) else {
             continue;
         };
+        operands::trace_bend(plate_source, bend_source, |r| {
+            resolve_property(token, r.index(), index)
+        });
+        trace_line(
+            bend_source,
+            "bend-operands",
+            operands::bend(plate_source, bend_source, |r| {
+                resolve_property(token, r.index(), index)
+            }),
+            "0",
+        );
+        trace_line(
+            bend_source,
+            "bend-plate",
+            projected.iter().any(|item| {
+                item.feature.native_ref.as_deref() == Some(plate_source.id().as_str())
+                    && item.neutral
+            }),
+            "0",
+        );
+        let plate_item = projected
+            .iter()
+            .find(|item| item.feature.native_ref.as_deref() == Some(plate_source.id().as_str()));
+        let bend_item = projected
+            .iter()
+            .find(|item| item.feature.native_ref.as_deref() == Some(bend_source.id().as_str()));
+        trace_line(
+            bend_source,
+            "bend-history-order",
+            plate_item
+                .zip(bend_item)
+                .is_some_and(|(p, b)| p.feature.ordinal < b.feature.ordinal),
+            "0",
+        );
+        trace_line(
+            bend_source,
+            "bend-native",
+            bend_item.is_some_and(|b| !b.neutral),
+            "0",
+        );
+        trace_line(
+            bend_source,
+            "bend-result",
+            operands::PlateForm::of(plate_source)
+                .and_then(|f| form_result(ctx, bend_source, f, true, index))
+                .is_some_and(|r| r.is_ok()),
+            "0",
+        );
         let Some(plate_position) = projected.iter().position(|item| {
             item.feature.native_ref.as_deref() == Some(plate_source.id().as_str()) && item.neutral
         }) else {

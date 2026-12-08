@@ -592,3 +592,1131 @@ pub(crate) fn selection_count<'a>(
 ) -> Option<usize> {
     Some(selection_sources(source, property)?.len())
 }
+
+#[allow(unused_variables)]
+pub(crate) fn trace_plate<'a>(
+    source: &PmDcFeature,
+    style: Option<&Style>,
+    property: impl Copy + Fn(PmDcReference) -> Option<&'a PmDcFeatureProperty>,
+    length: impl Copy + Fn(PmDcReference) -> Option<Length>,
+    direction: impl Copy + Fn(PmDcReference) -> Option<UnitVector3>,
+    normal: Option<UnitVector3>,
+    u_axis: Option<UnitVector3>,
+) {
+    if source.properties.references().len() < 15 {
+        super::projection::trace_line(source, "property-count", false, "short=1");
+        return;
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let style = style.refuse(PlateRefusal::Style)?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::Style.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::Style { 1 } else { 2 })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let style = style.refuse(PlateRefusal::Style)?;
+            require(
+                style.save_version_major == source.save_version_major,
+                PlateRefusal::StyleVersion,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::Style.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=1 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::Style { 1 } else { 2 })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let form = PlateForm::of(source).refuse(PlateRefusal::PropertyCount)?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::PropertyCount.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::PropertyCount {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let style = style.refuse(PlateRefusal::Style)?;
+            require(
+                style.save_version_major == source.save_version_major,
+                PlateRefusal::StyleVersion,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::StyleVersion.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::StyleVersion {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let form = PlateForm::of(source).refuse(PlateRefusal::PropertyCount)?;
+            let reserved: &[usize] = match form {
+                PlateForm::Body => &[5, 14],
+                PlateForm::Collection => &[5, 6, 14],
+            };
+            require(
+                reserved.iter().all(|&slot| slots[slot].index() == 0),
+                PlateRefusal::ReservedSlot,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::ReservedSlot.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::ReservedSlot {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let form = PlateForm::of(source).refuse(PlateRefusal::PropertyCount)?;
+            match form {
+                PlateForm::Body => require(
+                    matches!(
+                        property(slots[6]).map(|p| &p.kind),
+                        Some(PmDcFeaturePropertyKind::SurfaceBody { .. })
+                    ),
+                    PlateRefusal::ResultBody,
+                )?,
+                PlateForm::Collection => require(
+                    matches!(
+                        property(slots[16]).map(|p| &p.kind),
+                        Some(PmDcFeaturePropertyKind::Enumeration {
+                            family: PmDcFeatureEnumFamily::PartOperation,
+                            type_value: 5,
+                            value: 3
+                        })
+                    ),
+                    PlateRefusal::PartOperation,
+                )?,
+            }
+            let selection = property(slots[0]).refuse(PlateRefusal::ProfileSelection)?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::ResultBody.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::ResultBody { 1 } else { 2 })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let form = PlateForm::of(source).refuse(PlateRefusal::PropertyCount)?;
+            match form {
+                PlateForm::Body => require(
+                    matches!(
+                        property(slots[6]).map(|p| &p.kind),
+                        Some(PmDcFeaturePropertyKind::SurfaceBody { .. })
+                    ),
+                    PlateRefusal::ResultBody,
+                )?,
+                PlateForm::Collection => require(
+                    matches!(
+                        property(slots[16]).map(|p| &p.kind),
+                        Some(PmDcFeaturePropertyKind::Enumeration {
+                            family: PmDcFeatureEnumFamily::PartOperation,
+                            type_value: 5,
+                            value: 3
+                        })
+                    ),
+                    PlateRefusal::PartOperation,
+                )?,
+            }
+            let selection = property(slots[0]).refuse(PlateRefusal::ProfileSelection)?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::PartOperation.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::PartOperation {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let form = PlateForm::of(source).refuse(PlateRefusal::PropertyCount)?;
+            match form {
+                PlateForm::Body => require(
+                    matches!(
+                        property(slots[6]).map(|p| &p.kind),
+                        Some(PmDcFeaturePropertyKind::SurfaceBody { .. })
+                    ),
+                    PlateRefusal::ResultBody,
+                )?,
+                PlateForm::Collection => require(
+                    matches!(
+                        property(slots[16]).map(|p| &p.kind),
+                        Some(PmDcFeaturePropertyKind::Enumeration {
+                            family: PmDcFeatureEnumFamily::PartOperation,
+                            type_value: 5,
+                            value: 3
+                        })
+                    ),
+                    PlateRefusal::PartOperation,
+                )?,
+            }
+            let selection = property(slots[0]).refuse(PlateRefusal::ProfileSelection)?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::ProfileSelection.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::ProfileSelection {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            require(
+                selection.identity.type_id.as_str()
+                    == crate::pmdc::type_id_string(crate::feature::PLATE_PROFILE_SELECTION_TYPE)
+                    && matches!(
+                        selection.kind,
+                        PmDcFeaturePropertyKind::ProfileSelection { value: 0, .. }
+                    ),
+                PlateRefusal::ProfileSelection,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::ProfileSelection.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=1 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::ProfileSelection {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            require(
+                matches!(
+                    property(slots[7]).map(|p| &p.kind),
+                    Some(PmDcFeaturePropertyKind::References {
+                        family: PmDcFeatureReferenceFamily::EdgeCollection,
+                        items,
+                    }) if items.references().is_empty()
+                ),
+                PlateRefusal::EdgeCollection,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::EdgeCollection.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::EdgeCollection {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            require(
+                property(slots[9]).is_some_and(|p| corner(p, &property, &length)),
+                PlateRefusal::CornerControl,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::CornerControl.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::CornerControl {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            require(
+                matches!(
+                    property(slots[8]).map(|p| &p.kind),
+                    Some(PmDcFeaturePropertyKind::References {
+                        family: PmDcFeatureReferenceFamily::FeatureDimensions,
+                        ..
+                    })
+                ),
+                PlateRefusal::FeatureDimensions,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::FeatureDimensions.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::FeatureDimensions {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            require(
+                property(slots[13]).and_then(sheet).is_some_and(|kind| {
+                    matches!(kind, SheetMetalProperty::PlateControl { value: 0 })
+                }),
+                PlateRefusal::PlateControl,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::PlateControl.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::PlateControl {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let SheetMetalProperty::Attachment {
+                control,
+                thickness,
+                first_mode,
+                directions,
+                radius,
+                second_mode,
+                relief_width,
+                minimum_remnant,
+                first_option,
+                states,
+                second_option,
+                extension,
+            } = property(slots[4])
+                .and_then(sheet)
+                .refuse(PlateRefusal::AttachmentControl)?
+            else {
+                return Err(PlateRefusal::AttachmentControl);
+            };
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::AttachmentControl.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::AttachmentControl {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let plate_direction = direction(slots[1]).refuse(PlateRefusal::Direction)?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::Direction.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::Direction { 1 } else { 2 })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let SheetMetalProperty::Attachment {
+                control,
+                thickness,
+                first_mode,
+                directions,
+                radius,
+                second_mode,
+                relief_width,
+                minimum_remnant,
+                first_option,
+                states,
+                second_option,
+                extension,
+            } = property(slots[4])
+                .and_then(sheet)
+                .refuse(PlateRefusal::AttachmentControl)?
+            else {
+                return Err(PlateRefusal::AttachmentControl);
+            };
+            let first_direction = direction(directions[0]).refuse(PlateRefusal::Direction)?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::Direction.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=1 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::Direction { 1 } else { 2 })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let SheetMetalProperty::Attachment {
+                control,
+                thickness,
+                first_mode,
+                directions,
+                radius,
+                second_mode,
+                relief_width,
+                minimum_remnant,
+                first_option,
+                states,
+                second_option,
+                extension,
+            } = property(slots[4])
+                .and_then(sheet)
+                .refuse(PlateRefusal::AttachmentControl)?
+            else {
+                return Err(PlateRefusal::AttachmentControl);
+            };
+            let second_direction = direction(directions[1]).refuse(PlateRefusal::Direction)?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::Direction.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=2 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::Direction { 1 } else { 2 })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let normal = normal.refuse(PlateRefusal::Profile)?;
+
+            let u_axis = u_axis.refuse(PlateRefusal::Profile)?;
+
+            let v_axis = UnitVector3::normalized(normal.as_raw().cross(*u_axis.as_raw()))
+                .refuse(PlateRefusal::SecondDirection)?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::SecondDirection.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::SecondDirection {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let normal = normal.refuse(PlateRefusal::Profile)?;
+
+            let u_axis = u_axis.refuse(PlateRefusal::Profile)?;
+
+            let slots = source.properties.references();
+            let SheetMetalProperty::Attachment {
+                control,
+                thickness,
+                first_mode,
+                directions,
+                radius,
+                second_mode,
+                relief_width,
+                minimum_remnant,
+                first_option,
+                states,
+                second_option,
+                extension,
+            } = property(slots[4])
+                .and_then(sheet)
+                .refuse(PlateRefusal::AttachmentControl)?
+            else {
+                return Err(PlateRefusal::AttachmentControl);
+            };
+            let first_direction = direction(directions[0]).refuse(PlateRefusal::Direction)?;
+            let second_direction = direction(directions[1]).refuse(PlateRefusal::Direction)?;
+            let v_axis = UnitVector3::normalized(normal.as_raw().cross(*u_axis.as_raw()))
+                .refuse(PlateRefusal::SecondDirection)?;
+
+            let along_v = second_direction.as_raw().dot(*v_axis.as_raw());
+            let first_reversed = first_direction.as_raw().dot(*u_axis.as_raw()) < 0.0;
+            require(
+                second_direction
+                    .as_raw()
+                    .dot(*first_direction.as_raw())
+                    .abs()
+                    <= EPS_ATTACHMENT_DIRECTION
+                    && (along_v >= EPS_OBLIQUE_SECOND_DIRECTION
+                        || (first_reversed && along_v <= -1.0 + EPS_ATTACHMENT_DIRECTION)),
+                PlateRefusal::SecondDirection,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::SecondDirection.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=1 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::SecondDirection {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let SheetMetalProperty::Attachment {
+                control,
+                thickness,
+                first_mode,
+                directions,
+                radius,
+                second_mode,
+                relief_width,
+                minimum_remnant,
+                first_option,
+                states,
+                second_option,
+                extension,
+            } = property(slots[4])
+                .and_then(sheet)
+                .refuse(PlateRefusal::AttachmentControl)?
+            else {
+                return Err(PlateRefusal::AttachmentControl);
+            };
+            let plate_direction = direction(slots[1]).refuse(PlateRefusal::Direction)?;
+            let first_direction = direction(directions[0]).refuse(PlateRefusal::Direction)?;
+            require(
+                plate_direction.as_raw().dot(*first_direction.as_raw())
+                    <= -1.0 + EPS_PLATE_DIRECTION,
+                PlateRefusal::PlateDirection,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::PlateDirection.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::PlateDirection {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let u_axis = u_axis.refuse(PlateRefusal::Profile)?;
+
+            let slots = source.properties.references();
+            let SheetMetalProperty::Attachment {
+                control,
+                thickness,
+                first_mode,
+                directions,
+                radius,
+                second_mode,
+                relief_width,
+                minimum_remnant,
+                first_option,
+                states,
+                second_option,
+                extension,
+            } = property(slots[4])
+                .and_then(sheet)
+                .refuse(PlateRefusal::AttachmentControl)?
+            else {
+                return Err(PlateRefusal::AttachmentControl);
+            };
+            let first_direction = direction(directions[0]).refuse(PlateRefusal::Direction)?;
+            require(
+                first_direction.as_raw().dot(*u_axis.as_raw()).abs()
+                    >= 1.0 - EPS_ATTACHMENT_DIRECTION,
+                PlateRefusal::FirstDirection,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::FirstDirection.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::FirstDirection {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let SheetMetalProperty::Attachment {
+                control,
+                thickness,
+                first_mode,
+                directions,
+                radius,
+                second_mode,
+                relief_width,
+                minimum_remnant,
+                first_option,
+                states,
+                second_option,
+                extension,
+            } = property(slots[4])
+                .and_then(sheet)
+                .refuse(PlateRefusal::AttachmentControl)?
+            else {
+                return Err(PlateRefusal::AttachmentControl);
+            };
+            require(same(*thickness, slots[3]), PlateRefusal::ThicknessReference)?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::ThicknessReference.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::ThicknessReference {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let SheetMetalProperty::Attachment {
+                control,
+                thickness,
+                first_mode,
+                directions,
+                radius,
+                second_mode,
+                relief_width,
+                minimum_remnant,
+                first_option,
+                states,
+                second_option,
+                extension,
+            } = property(slots[4])
+                .and_then(sheet)
+                .refuse(PlateRefusal::AttachmentControl)?
+            else {
+                return Err(PlateRefusal::AttachmentControl);
+            };
+            require(
+                [*control, *first_option, *second_option]
+                    .iter()
+                    .all(|&reference| property(reference).and_then(boolean) == Some(false)),
+                PlateRefusal::AttachmentBoolean,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::AttachmentBoolean.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::AttachmentBoolean {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let SheetMetalProperty::Attachment {
+                control,
+                thickness,
+                first_mode,
+                directions,
+                radius,
+                second_mode,
+                relief_width,
+                minimum_remnant,
+                first_option,
+                states,
+                second_option,
+                extension,
+            } = property(slots[4])
+                .and_then(sheet)
+                .refuse(PlateRefusal::AttachmentControl)?
+            else {
+                return Err(PlateRefusal::AttachmentControl);
+            };
+            require(
+                [*first_mode, *second_mode]
+                    .iter()
+                    .all(|&reference| property(reference).and_then(enumeration) == Some((9, 1))),
+                PlateRefusal::AttachmentMode,
+            )?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::AttachmentMode.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::AttachmentMode {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let SheetMetalProperty::Attachment {
+                control,
+                thickness,
+                first_mode,
+                directions,
+                radius,
+                second_mode,
+                relief_width,
+                minimum_remnant,
+                first_option,
+                states,
+                second_option,
+                extension,
+            } = property(slots[4])
+                .and_then(sheet)
+                .refuse(PlateRefusal::AttachmentControl)?
+            else {
+                return Err(PlateRefusal::AttachmentControl);
+            };
+            require(states.as_ref() == [1, 1, 1], PlateRefusal::AttachmentStates)?;
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::AttachmentStates.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::AttachmentStates {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+
+    {
+        let result = (|| -> Result<(), PlateRefusal> {
+            let slots = source.properties.references();
+            let SheetMetalProperty::Attachment {
+                control,
+                thickness,
+                first_mode,
+                directions,
+                radius,
+                second_mode,
+                relief_width,
+                minimum_remnant,
+                first_option,
+                states,
+                second_option,
+                extension,
+            } = property(slots[4])
+                .and_then(sheet)
+                .refuse(PlateRefusal::AttachmentControl)?
+            else {
+                return Err(PlateRefusal::AttachmentControl);
+            };
+            if let Some(reference) = extension {
+                require(
+                    extension_repeats(
+                        property(*reference),
+                        slots[4],
+                        [*thickness, *radius, *relief_width, *minimum_remnant],
+                        [*first_option, *second_option],
+                    ),
+                    PlateRefusal::AttachmentExtension,
+                )?;
+            };
+            Ok(())
+        })();
+        super::projection::trace_line(
+            source,
+            PlateRefusal::AttachmentExtension.detail(),
+            result.is_ok(),
+            &format!(
+                "probe=0 blocked={}",
+                result
+                    .err()
+                    .map_or(0, |r| if r == PlateRefusal::AttachmentExtension {
+                        1
+                    } else {
+                        2
+                    })
+            ),
+        );
+    }
+    let slots = source.properties.references();
+    let prop = |slot: usize| slots.get(slot).and_then(|r| property(*r));
+    super::projection::trace_line(
+        source,
+        "side",
+        prop(2).and_then(flange_side).is_some(),
+        "slot=2",
+    );
+    let attachment = prop(4).and_then(sheet);
+    let lengths = match attachment {
+        Some(SheetMetalProperty::Attachment {
+            thickness, radius, ..
+        }) => [*thickness, *radius].iter().all(|r| {
+            length(*r)
+                .and_then(|v| PositiveLength::try_from(v).ok())
+                .is_some()
+        }),
+        _ => false,
+    };
+    super::projection::trace_line(source, "length", lengths, "slots=3,4");
+    let relief_ok = match (attachment, style) {
+        (
+            Some(SheetMetalProperty::Attachment {
+                relief_width,
+                minimum_remnant,
+                ..
+            }),
+            Some(style),
+        ) => relief(
+            prop(10),
+            style,
+            [*relief_width, *minimum_remnant],
+            &property,
+            &length,
+        )
+        .is_ok(),
+        _ => false,
+    };
+    super::projection::trace_line(source, "relief", relief_ok, "slot=10");
+    super::projection::trace_line(
+        source,
+        "transition",
+        style.is_some_and(|style| transition(prop(11), style, &property, &length).is_ok()),
+        "slot=11",
+    );
+    if let Some(SheetMetalProperty::Attachment { directions, .. }) = attachment {
+        let first = direction(directions[0]);
+        let aligned = first.zip(u_axis);
+        super::projection::trace_line(
+            source,
+            "first-direction-resolved",
+            first.is_some(),
+            &format!("ref={}", directions[0].index()),
+        );
+        super::projection::trace_line(
+            source,
+            "first-direction-along-u",
+            aligned.is_some_and(|(d, u_axis)| {
+                d.as_raw().dot(*u_axis.as_raw()).abs() >= 1.0 - EPS_ATTACHMENT_DIRECTION
+            }),
+            "0",
+        );
+        super::projection::trace_line(
+            source,
+            "first-direction-reversed",
+            aligned.is_some_and(|(d, u_axis)| d.as_raw().dot(*u_axis.as_raw()) < 0.0),
+            "0",
+        );
+    }
+}
+
+pub(crate) fn trace_bend<'a>(
+    plate: &PmDcFeature,
+    bend: &PmDcFeature,
+    property: impl Fn(PmDcReference) -> Option<&'a PmDcFeatureProperty>,
+) {
+    let p = plate.properties.references();
+    let b = bend.properties.references();
+    let form = PlateForm::of(plate);
+    let emit =
+        |check, pass, detail: String| super::projection::trace_line(bend, check, pass, &detail);
+    emit(
+        "bend-count",
+        form.is_some_and(|f| b.len() == f.bend_count()),
+        format!("len={}", b.len()),
+    );
+    emit(
+        "bend-segment",
+        plate.identity.segment_token == bend.identity.segment_token,
+        "0".into(),
+    );
+    let shared: &[(usize, usize)] = if form == Some(PlateForm::Body) {
+        &[(7, 0), (3, 2), (4, 3), (10, 4), (6, 5), (11, 7)]
+    } else {
+        &[(7, 0), (3, 2), (4, 3), (10, 4), (11, 7), (15, 9)]
+    };
+    for &(left, right) in shared {
+        emit(
+            "bend-shared",
+            p.get(left)
+                .zip(b.get(right))
+                .is_some_and(|(a, b)| same(*a, *b)),
+            format!("plate_slot={} bend_slot={}", left, right),
+        );
+    }
+    let control = b.get(8).and_then(|r| property(*r)).and_then(sheet);
+    emit(
+        "bend-control",
+        match form {
+            Some(PlateForm::Body) => matches!(
+                control,
+                Some(SheetMetalProperty::BendControl {
+                    value: 0,
+                    state: None
+                })
+            ),
+            Some(PlateForm::Collection) => matches!(
+                control,
+                Some(SheetMetalProperty::BendControl {
+                    value: 6,
+                    state: Some(1)
+                })
+            ),
+            None => false,
+        },
+        "slot=8".into(),
+    );
+    if form == Some(PlateForm::Collection) {
+        emit(
+            "bend-reserved",
+            b.get(5).is_some_and(|r| r.index() == 0),
+            "slot=5".into(),
+        );
+        emit(
+            "bend-option",
+            b.get(10).and_then(|r| property(*r)).and_then(boolean) == Some(true),
+            "slot=10".into(),
+        );
+    }
+    let radius = p
+        .get(4)
+        .and_then(|r| property(*r))
+        .and_then(sheet)
+        .and_then(|a| match a {
+            SheetMetalProperty::Attachment { radius, .. } => Some(*radius),
+            _ => None,
+        });
+    emit(
+        "bend-radius",
+        radius.zip(b.get(1)).is_some_and(|(a, b)| same(a, *b)),
+        "slot=1".into(),
+    );
+    emit(
+        "bend-dimensions",
+        b.get(6).and_then(|r| property(*r)).is_some_and(|p| {
+            matches!(
+                p.kind,
+                PmDcFeaturePropertyKind::References {
+                    family: PmDcFeatureReferenceFamily::FeatureDimensions,
+                    ..
+                }
+            )
+        }),
+        "slot=6".into(),
+    );
+}
