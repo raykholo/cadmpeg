@@ -925,15 +925,31 @@ pub(super) fn groups(entries: &[Entry]) -> Vec<Vec<usize>> {
             .push(i);
     }
     let mut ready = Vec::new();
-    let mut remaining = BTreeMap::<String, Vec<usize>>::new();
+    let mut remaining = BTreeMap::<String, Vec<Vec<usize>>>::new();
     for ((_, name), group) in local {
         if classify(entries, &group).is_ok() {
             ready.push(group);
         } else {
-            remaining.entry(name).or_default().extend(group);
+            remaining.entry(name).or_default().push(group);
         }
     }
-    ready.extend(remaining.into_values());
+    for (_, locals) in remaining {
+        let merged: Vec<usize> = locals.iter().flatten().copied().collect();
+        // The same file name in several folders, each alone, is several designs, not one
+        // ambiguous set. A name that does pair up as one set (a design and its STEP) stays whole.
+        let lone_designs = locals.len() > 1
+            && locals.iter().all(|g| {
+                matches!(g.as_slice(), [i] if !matches!(
+                    entries[*i].file.ext.as_str(),
+                    "step" | "stp" | "dxf" | "pdf" | "zip"
+                ))
+            });
+        if lone_designs && classify_final(entries, &merged).is_err() {
+            ready.extend(locals);
+        } else {
+            ready.push(merged);
+        }
+    }
     ready
 }
 pub(super) struct Set {

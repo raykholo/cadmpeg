@@ -71,6 +71,11 @@ class TemplateTests(unittest.TestCase):
                   'swCornerTearRelief': ('swCornerReliefType_e', 'swCornerTearRelief'),
                   'swEndCondBlind': ('swEndConditions_e', 'swEndCondBlind'),
                   'swChamferAngleDistance': ('swChamferType_e', 'swChamferAngleDistance'),
+                  # W03 vertex chamfer and W04 Wrap
+                  'swChamferVertex': ('swChamferType_e', 'swChamferVertex'),
+                  'swWrapSketchType_Emboss': ('swWrapSketchType_e', 'swWrapSketchType_Emboss'),
+                  'swWrapSketchType_Engrave': ('swWrapSketchType_e', 'swWrapSketchType_Engrave'),
+                  'swWrapMethods_Analytical': ('swWrapMethods_e', 'swWrapMethods_Analytical'),
                   # Round 6
                   'swMateTANGENT': ('swMateType_e', 'swMateTANGENT'),
                   'swMateAlignALIGNED': ('swMateAlign_e', 'swMateAlignALIGNED'),
