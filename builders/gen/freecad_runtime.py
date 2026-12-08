@@ -3598,8 +3598,19 @@ class PdfSheet:
         ops.append('s' if closed else 'S')
 
     def text(self, page, x, y, size_mm, content):
-        safe = ''.join(c if 32 <= ord(c) < 127 else '?' for c in str(content))
-        safe = safe.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+        # The font is Helvetica in WinAnsiEncoding: printable ASCII as is, Latin-1 letters and signs (the diameter sign, degrees) as
+        # octal escapes, anything else '?'.
+        out = []
+        for c in str(content):
+            if c in '\\()':
+                out.append('\\' + c)
+            elif 32 <= ord(c) < 127:
+                out.append(c)
+            elif 160 <= ord(c) <= 255:
+                out.append('\\%03o' % ord(c))
+            else:
+                out.append('?')
+        safe = ''.join(out)
         px, py = self._pt(page, x, y)
         page['ops'].append('BT /F1 %s Tf %s %s Td (%s) Tj ET' % (self._n(size_mm * self.PT), px, py, safe))
 
@@ -3611,7 +3622,7 @@ class PdfSheet:
             return len(objs)
         catalog = add('')
         pages_obj = add('')
-        font = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+        font = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>')
         kids = []
         for page in self.pages:
             stream = '\n'.join(page['ops']).encode('latin-1')
@@ -4240,6 +4251,13 @@ class DrawingBuild:
             e = base.getEdgeByIndex(int(ref[4:]))
             entry['dimdraw'].append(dict(view=base, p1=(e.Vertexes[0].X, e.Vertexes[0].Y), p2=(e.Vertexes[-1].X, e.Vertexes[-1].Y),
                                          text='%g' % spec['value'], kind='Distance'))
+            return d
+        if t == 'diameter':
+            ref = self.pick_edge(base, 'c', radius=spec['value'] / 2)
+            d = self.add_dimension(entry, base, 'Diameter', [ref], spec['value'], tag)
+            c = base.getEdgeByIndex(int(ref[4:])).Curve
+            entry['dimdraw'].append(dict(view=base, p1=(c.Center.x - c.Radius, c.Center.y), p2=(c.Center.x + c.Radius, c.Center.y),
+                                         text='\u00d8%g' % spec['value'], kind='Diameter'))
             return d
         if t == 'radius':
             ref = self.pick_edge(base, 'c', radius=spec['value'])

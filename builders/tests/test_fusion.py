@@ -352,7 +352,7 @@ class FusionTests(unittest.TestCase):
     def test_drawing_recipes_are_not_scripted_in_the_spec(self):
         spec = json.loads(SPEC.read_text())
         drawings = [r for r in spec['recipes'] if r['id'].startswith('D')]
-        self.assertEqual(sorted(r['id'] for r in drawings), ['D01', 'D02', 'D03', 'D08', 'D09', 'D10', 'D19'])
+        self.assertEqual(sorted(r['id'] for r in drawings), ['D01', 'D02', 'D03', 'D08', 'D09', 'D10', 'D19', 'D20'])
         for r in drawings:
             self.assertFalse(r['scripted'], r['id'])
         self.assertIn('no section-view call', next(r for r in drawings if r['id'] == 'D03')['why_not'])
