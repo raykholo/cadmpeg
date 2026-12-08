@@ -75,6 +75,53 @@ pub(crate) fn closed_ellipse(entity: &PmDcSketchEntity) -> bool {
         if curve_ends(points) == Some(CurveEnds::Closed))
 }
 
+fn placed_block_member(
+    entity: &PmDcSketchEntity,
+    entities: &HashMap<(&str, u32), Option<&PmDcSketchEntity>>,
+) -> Option<()> {
+    let PmDcSketchEntityKind::BlockMember { instances, member } = &entity.kind else {
+        return None;
+    };
+    if instances.references().is_empty() {
+        return None;
+    }
+    let resolve = |reference: crate::pmdc::PmDcReference| {
+        entities
+            .get(&(
+                entity.identity.segment_token.as_str(),
+                reference.record_ordinal()?,
+            ))
+            .copied()
+            .flatten()
+    };
+    let member = resolve(*member)?;
+    for reference in instances.references() {
+        let instance = resolve(*reference)?;
+        let PmDcSketchEntityKind::BlockInstance {
+            definition,
+            placement,
+            ..
+        } = &instance.kind
+        else {
+            return None;
+        };
+        if instance.sketch.index() != entity.sketch.index()
+            || member.sketch.index() != definition.index()
+        {
+            return None;
+        }
+        let placement = super::BlockPlacement::new(placement)?;
+        let curves = super::block_definition_curves(instance, entities.values().filter_map(|v| *v));
+        if !curves.iter().any(|curve| curve.id() == member.id()) {
+            return None;
+        }
+        for curve in curves {
+            super::read_placed_geometry(curve, entities, &placement)?.planar?;
+        }
+    }
+    Some(())
+}
+
 fn native_reason(
     entity: &PmDcSketchEntity,
     entities: &HashMap<(&str, u32), Option<&PmDcSketchEntity>>,
@@ -86,6 +133,7 @@ fn native_reason(
         PmDcSketchEntityKind::BlockInstance { .. } => Some(
             "block instance control value and group construction remain unresolved",
         ),
+        PmDcSketchEntityKind::BlockMember { .. } if placed_block_member(entity, entities).is_some() => None,
         PmDcSketchEntityKind::BlockMember { .. } => Some(
             "block member link retains instance membership; placed member curves have separate identities",
         ),
@@ -102,10 +150,12 @@ fn native_reason(
 }
 
 pub(crate) fn native_losses(entities: &[PmDcSketchEntity]) -> Vec<LossNote> {
-    let sources = if entities
-        .iter()
-        .any(|entity| matches!(entity.kind, PmDcSketchEntityKind::Spline { .. }))
-    {
+    let sources = if entities.iter().any(|entity| {
+        matches!(
+            entity.kind,
+            PmDcSketchEntityKind::Spline { .. } | PmDcSketchEntityKind::BlockMember { .. }
+        )
+    }) {
         cadmpeg_core::decode::unique_index(entities.iter().map(|entity| {
             (
                 (

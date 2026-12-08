@@ -5159,6 +5159,55 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn block_member_links_resolve_to_placed_definition_lines() {
+        let mut inventory = block_inventory();
+        let mut bytes = entity_prefix(30, 3, 0);
+        bytes.extend(list(2, &[10]));
+        bytes.extend_from_slice(&25u32.to_le_bytes());
+        let parsed = parse(&bytes, |_, source| {
+            parse_entity(SketchEntityTag::BlockMember, source, 22).expect("member link")
+        });
+        inventory
+            .entities
+            .push(located(parsed, BLOCK_MEMBER_TYPE, 30));
+        let losses = curve::native_losses(&inventory.entities);
+        assert!(losses
+            .iter()
+            .any(|loss| loss.message.contains("block instance control value")));
+        assert!(!losses
+            .iter()
+            .any(|loss| loss.message.contains("block member link")));
+        let arena = DecodeArena::new();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service())
+            .expect("projection context");
+        let projected = project(&ctx, &inventory, &[]).expect("projection");
+        let placed = projected
+            .reads
+            .entities
+            .iter()
+            .filter(|entity| entity.id.as_str() == "inventor:design:sketch-entity#segment-9-24")
+            .collect::<Vec<_>>();
+        assert_eq!(placed.len(), 1);
+        assert!(
+            matches!(placed[0].curve.planar.as_ref(), Some(PlanarCurve::Line { start, end })
+            if start.get() == Point2::new(50.0, 10.0) && end.get() == Point2::new(50.0, 30.0))
+        );
+        let mut invalid = inventory;
+        crate::test_support::sketch_curves::edit_entity(
+            invalid.entities.last_mut().expect("member"),
+            |payload| {
+                let PmDcSketchEntityKind::BlockMember { member, .. } = &mut payload.kind else {
+                    unreachable!();
+                };
+                *member = PmDcReference::from_packed(4);
+            },
+        );
+        assert!(curve::native_losses(&invalid.entities)
+            .iter()
+            .any(|loss| loss.message.contains("block member link")));
+    }
+
+    #[test]
     fn a_mirrored_block_placement_reverses_a_placed_arc() {
         let inventory = half_disc_inventory();
         let entities = unique_index(inventory.entities.iter().map(|record| {
