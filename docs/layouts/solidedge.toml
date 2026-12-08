@@ -1314,3 +1314,76 @@ offset = 17
 type = "u32"
 source = "spec"
 anchor = "stores the identifier of that occurrence as a `u32` at object offset 17."
+
+[[record]]
+name = "assembly_copy_header"
+kind = "byte"
+size = 16
+section = "9.6"
+anchor = "The `CLSID_JAssemblyCopyFeature` stores a name-prefixed definition."
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly_copy.rs"
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "Unassigned definition bytes."
+
+[[record.field]]
+name = "flags"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "`u32` flags; bit `0x80` is IsFrozen"
+
+[[record.field]]
+name = "name_count"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "`u32` UTF-16 code-unit count"
+
+[[record]]
+name = "assembly_copy_options"
+kind = "byte"
+size = 32
+section = "9.6"
+anchor = "The `CLSID_JAssemblyCopyFeature` stores a name-prefixed definition."
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly_copy.rs"
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "Unassigned definition bytes."
+
+[[record.gap]]
+offset = 12
+size = 14
+note = "Unassigned definition bytes."
+
+[[record.field]]
+name = "plane"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "`u32` mirror plane object identifier"
+
+[[record.field]]
+name = "include_features"
+offset = 26
+type = "u8"
+source = "spec"
+anchor = "`u8` IncludeAssemblyFeatures, zero false and one true"
+
+[[record.field]]
+name = "add_new"
+offset = 27
+type = "u8"
+source = "spec"
+anchor = "`u8` AddNewComponentsOnUpdate, zero false and one true"
+
+[[record.field]]
+name = "excluded_count"
+offset = 28
+type = "u32"
+source = "spec"
+anchor = "`u32` excluded component count"

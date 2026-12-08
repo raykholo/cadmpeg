@@ -6,6 +6,7 @@
 //! <!-- /generated: capability solidedge -->
 
 mod assembly;
+mod assembly_copy;
 mod brep;
 mod chart;
 mod construction;

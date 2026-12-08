@@ -747,6 +747,33 @@ The copy identifier alone supplies no seed, plane, equal option or local reversa
 Assembly-copy feature and reference records have distinct classes from
 `CLSID_JAsmGroup`; the copy-link layout applies to `CLSID_JAsmGroup`.
 
+The `CLSID_JAssemblyCopyFeature` stores a name-prefixed definition. The
+[assembly copy layouts](../layouts/solidedge.md#assembly_copy_header) state
+header offsets and offsets relative to the end of the UTF-16 name.
+
+| Header offset | Field |
+| ---: | --- |
+| 8 | `u32` flags; bit `0x80` is IsFrozen |
+| 12 | `u32` UTF-16 code-unit count |
+| 16 | UTF-16 name |
+
+| Offset after name | Field |
+| ---: | --- |
+| 8 | `u32` mirror plane object identifier |
+| 26 | `u8` IncludeAssemblyFeatures, zero false and one true |
+| 27 | `u8` AddNewComponentsOnUpdate, zero false and one true |
+| 28 | `u32` excluded component count |
+
+Each excluded component has a reference descriptor: `u32` kind `2`, `u32`
+UTF-16 byte count, the UTF-16 collection name, `u32` identifier width `4`,
+and a `u32` occurrence identifier. The excluded descriptors precede a `u32`
+seed count and seed reference descriptors. Replacing the selected seed exchanges
+its occurrence identifier with the excluded occurrence identifier. Exclusion
+moves the selected occurrence into the excluded list and removes its output.
+The plane link selects the assembly reference plane. The decoder retains
+these links and options as native feature values. Per-component action and
+local plane remain unassigned; occurrence placements retain their results.
+
 ## 10. Kernel stream map
 
 The `PARASOLID` storage contains binary kernel streams. A primary partition

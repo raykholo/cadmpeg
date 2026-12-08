@@ -443,3 +443,32 @@ pub(crate) mod asm_mirror_group {
     /// Offset of `copy` (`u32`, little-endian). Spec §9.6.
     pub(crate) const COPY: usize = 17;
 }
+
+/// Byte offsets for the `assembly_copy_header` record.
+///
+/// Spec §9.6. Record length 16 B.
+pub(crate) mod assembly_copy_header {
+    /// Record length in bytes. Spec §9.6.
+    pub(crate) const LEN: usize = 16;
+    /// Offset of `flags` (`u32`, little-endian). Spec §9.6.
+    pub(crate) const FLAGS: usize = 8;
+    /// Offset of `name_count` (`u32`, little-endian). Spec §9.6.
+    pub(crate) const NAME_COUNT: usize = 12;
+}
+
+/// Byte offsets for the `assembly_copy_options` record.
+///
+/// Spec §9.6. Record length 32 B.
+pub(crate) mod assembly_copy_options {
+    /// Record length in bytes. Spec §9.6.
+    #[cfg(test)]
+    pub(crate) const LEN: usize = 32;
+    /// Offset of `plane` (`u32`, little-endian). Spec §9.6.
+    pub(crate) const PLANE: usize = 8;
+    /// Offset of `include_features` (`u8`). Spec §9.6.
+    pub(crate) const INCLUDE_FEATURES: usize = 26;
+    /// Offset of `add_new` (`u8`). Spec §9.6.
+    pub(crate) const ADD_NEW: usize = 27;
+    /// Offset of `excluded_count` (`u32`, little-endian). Spec §9.6.
+    pub(crate) const EXCLUDED_COUNT: usize = 28;
+}

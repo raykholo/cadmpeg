@@ -572,3 +572,38 @@ Parsed by:
 Unstated regions:
 
 - `0..17` (17 B): §9.6 states no field before the copy identifier.
+
+## `assembly_copy_header`
+
+Spec §9.6 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly_copy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `flags` | `u32` | little | spec | `u32` flags; bit `0x80` is IsFrozen |
+| 12 | 4 | `name_count` | `u32` | little | spec | `u32` UTF-16 code-unit count |
+
+Unstated regions:
+
+- `0..8` (8 B): Unassigned definition bytes.
+
+## `assembly_copy_options`
+
+Spec §9.6 · layout: byte offsets · size: 32 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly_copy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `plane` | `u32` | little | spec | `u32` mirror plane object identifier |
+| 26 | 1 | `include_features` | `u8` | little | spec | `u8` IncludeAssemblyFeatures, zero false and one true |
+| 27 | 1 | `add_new` | `u8` | little | spec | `u8` AddNewComponentsOnUpdate, zero false and one true |
+| 28 | 4 | `excluded_count` | `u32` | little | spec | `u32` excluded component count |
+
+Unstated regions:
+
+- `0..8` (8 B): Unassigned definition bytes.
+- `12..26` (14 B): Unassigned definition bytes.

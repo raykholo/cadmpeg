@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use cadmpeg_container::compound::CompoundSnapshot;
 use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::design::container::{Container, OrderedKind};
+use cadmpeg_ir::design::container::{Container, OrderedKind, UnorderedKind};
 use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ids::ContainerId;
 use cadmpeg_ir::design::names::CodecName;
@@ -406,16 +406,28 @@ pub(crate) fn project<'a>(
         ));
         return Ok(());
     };
-    let listed = match navigator(&cluster, &types) {
+    let navigator = navigator(&cluster, &types);
+    let unordered = matches!(navigator, Navigator::Absent);
+    let listed = match navigator {
         Navigator::Features(listed) => listed,
         Navigator::Absent => {
-            if has_feature_objects(&cluster, &types) {
-                losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note(
-                    "the document has feature objects and no part feature navigator; the feature \
-                     order is not transferred",
-                ));
+            let copies: Vec<_> = cluster
+                .objects()
+                .filter(|object| {
+                    types.class_name(object.form, object.flags) == Some(crate::assembly_copy::CLASS)
+                })
+                .map(|object| Listed {
+                    object: object.id,
+                    kind: Kind::Other(crate::assembly_copy::CLASS.to_owned()),
+                })
+                .collect();
+            if copies.is_empty() {
+                if has_feature_objects(&cluster, &types) {
+                    losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note("the document has feature objects and no part feature navigator; the feature order is not transferred"));
+                }
+                return Ok(());
             }
-            return Ok(());
+            copies
         }
         Navigator::Unread => {
             losses.push(SolidEdgeLossCode::FeatureStorageUnread.note(
@@ -438,16 +450,27 @@ pub(crate) fn project<'a>(
     }
     losses.extend(notes);
     let id = container_id();
-    let container = Container::Ordered {
-        id: id.clone(),
-        kind: OrderedKind::Timeline,
-        members: features
-            .iter()
-            .map(|feature| Member::Feature(feature.id.clone()))
-            .collect(),
-        folders: Vec::new(),
-        rollback: None,
-        placement: None,
+    let container = if unordered {
+        Container::Unordered {
+            id: id.clone(),
+            kind: UnorderedKind::Group,
+            members: features
+                .iter()
+                .map(|feature| Member::Feature(feature.id.clone()))
+                .collect(),
+        }
+    } else {
+        Container::Ordered {
+            id: id.clone(),
+            kind: OrderedKind::Timeline,
+            members: features
+                .iter()
+                .map(|feature| Member::Feature(feature.id.clone()))
+                .collect(),
+            folders: Vec::new(),
+            rollback: None,
+            placement: None,
+        }
     };
     ir.design.scopes.push(DesignScope {
         definition: definition.clone(),
@@ -460,6 +483,7 @@ pub(crate) fn project<'a>(
     });
     ir.design.containers.push(container);
     ir.design.features.extend(features);
+    crate::assembly_copy::project(&cluster, &types, ir, losses);
     crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
     crate::extents::project(&cluster, &types, &listed, ir, losses);
     crate::dressup::project(&cluster, &types, &listed, ir, losses);
