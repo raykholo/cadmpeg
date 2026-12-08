@@ -244,8 +244,10 @@ class InventorContractTests(unittest.TestCase):
         # Inventor answers E_INVALIDARG; the mock raises ValueError at every entry point that takes them.
         module, design = self.real_design('P01a')
         app = mock.Application(design, major=22)
-        good_directions, good_operations = (20993, 20994, 20995), (20481, 20482, 20484, 20485)
-        bad = (0, 1, 20483, 20992, 20996, 20993.0, True, '20993', None)
+        good_directions, good_operations = (20993, 20994, 20995), (20481, 20482, 20483, 20484, 20485)
+        bad = (0, 1, 20480, 20486, 20992, 20996, 20993.0, True, '20993', None)
+        # 20483 is kIntersectOperation (valid for operations, which the builder emits for op 'intersect') but no extent direction
+        bad_directions, bad_operations = bad + (20483,), bad + (20995,)
         def definition(method='ExtrudeFeatures.CreateExtrudeDefinition'):
             return mock.Definition(app, method, ())
         for value in good_directions:
@@ -257,10 +259,10 @@ class InventorContractTests(unittest.TestCase):
         for value in good_operations:
             definition().Operation = value
             mock.Methods(app, 'ExtrudeFeatures').CreateExtrudeDefinition(object(), value)
-        for value in bad:
-            with self.subTest(value=value):
-                for attribute in ('Direction', 'ExtentDirection', 'Operation'):
-                    with self.assertRaisesRegex(ValueError, 'unknown Part'):
+        for value in bad_directions:
+            with self.subTest(direction=value):
+                for attribute in ('Direction', 'ExtentDirection'):
+                    with self.assertRaisesRegex(ValueError, 'unknown PartFeatureExtentDirectionEnum'):
                         setattr(definition(), attribute, value)
                 with self.assertRaises(ValueError):
                     definition().SetThroughAllExtent(value)
@@ -269,6 +271,16 @@ class InventorContractTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     definition().SetDistanceHeightExtent(1.0, value, 75522)
                 with self.assertRaises(ValueError):
+                    mock.Methods(app, 'RevolveFeatures').AddByAngle(object(), object(), 1.0, value, 20481)
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'HoleFeatures').AddDrilledByThroughAllExtent(object(), 1.0, value)
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'HoleFeatures').AddDrilledByDistanceExtent(object(), 1.0, 1.0, value, 0, 0)
+        for value in bad_operations:
+            with self.subTest(operation=value):
+                with self.assertRaisesRegex(ValueError, 'unknown PartFeatureOperationEnum'):
+                    definition().Operation = value
+                with self.assertRaises(ValueError):
                     mock.Methods(app, 'ExtrudeFeatures').CreateExtrudeDefinition(object(), value)
                 for method in ('LoftFeatures.CreateLoftDefinition', 'SweepFeatures.CreateSweepDefinition'):
                     owner, name = method.split('.')
@@ -276,16 +288,10 @@ class InventorContractTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         getattr(mock.Methods(app, owner), name)(*args)
                 with self.assertRaises(ValueError):
-                    mock.Methods(app, 'RevolveFeatures').AddByAngle(object(), object(), 1.0, value, 20481)
-                with self.assertRaises(ValueError):
                     mock.Methods(app, 'RevolveFeatures').AddByAngle(object(), object(), 1.0, 20993, value)
                 for method in ('AddByPitchAndRevolution', 'AddSpiral'):
                     with self.assertRaises(ValueError):
                         getattr(mock.Methods(app, 'CoilFeatures'), method)(object(), object(), 1.0, 1.0, value, False, False)
-                with self.assertRaises(ValueError):
-                    mock.Methods(app, 'HoleFeatures').AddDrilledByThroughAllExtent(object(), 1.0, value)
-                with self.assertRaises(ValueError):
-                    mock.Methods(app, 'HoleFeatures').AddDrilledByDistanceExtent(object(), 1.0, 1.0, value, 0, 0)
 
     def execute(self, module, design, major=22, configure=None, status='ok'):
         app = mock.Application(design, major=major)

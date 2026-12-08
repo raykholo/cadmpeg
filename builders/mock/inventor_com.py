@@ -22,7 +22,7 @@ ENUMS = {
     'SystemOfMeasureEnum': {'kDefaultSystemOfMeasure': 8961, 'kEnglishSystemOfMeasure': 8963, 'kMetricSystemOfMeasure': 8962},
     'DocumentTypeEnum': {'kPartDocumentObject': 12290, 'kAssemblyDocumentObject': 12291, 'kDrawingDocumentObject': 12292},
     'PartFeatureOperationEnum': {'kJoinOperation': 20481, 'kCutOperation': 20482,
-        'kSurfaceOperation': 20484, 'kNewBodyOperation': 20485},
+        'kIntersectOperation': 20483, 'kSurfaceOperation': 20484, 'kNewBodyOperation': 20485},
     'PartFeatureExtentDirectionEnum': {'kPositiveExtentDirection': 20993,
         'kNegativeExtentDirection': 20994, 'kSymmetricExtentDirection': 20995},
     'DimensionOrientationEnum': {'kHorizontalDim': 19201, 'kVerticalDim': 19202, 'kAlignedDim': 19203},
