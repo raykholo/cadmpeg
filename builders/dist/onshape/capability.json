@@ -832,8 +832,8 @@
   "why_not": ""
  },
  "X10f": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "cached helix pathType supports only TURNS, PITCH, TURNS_PITCH and endType HEIGHT, END_POINT; no flat spiral mode; the spline fallback starts oblique to the XY profile"
  },
  "X10g": {
   "scripted": true,

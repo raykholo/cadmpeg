@@ -66,7 +66,7 @@ impl Kind {
     pub fn years(self) -> Vec<u16> {
         match self {
             Kind::Inventor => (2017..=2027).rev().collect(),
-            Kind::SolidWorks => (2016..=2026).rev().collect(),
+            Kind::SolidWorks => (2016..=2027).rev().collect(),
             Kind::Creo => (4..=13).rev().collect(),
             Kind::Catia => (2012..=2026).rev().collect(),
             Kind::Nx => vec![
@@ -74,7 +74,7 @@ impl Kind {
                 12,
             ],
             Kind::SolidEdge => (2019..=2026).rev().collect(),
-            Kind::Alibre => (23..=28).rev().collect(),
+            Kind::Alibre => (23..=29).rev().collect(),
             Kind::Fusion | Kind::Onshape => vec![],
         }
     }
@@ -608,12 +608,14 @@ pub fn title(recipe: &str) -> &'static str {
         "F40" => "Hem",
         "F41" => "Flat pattern DXF",
         "F42" => "Split face with a dependent pocket",
-        "F44" => "Sheet-metal Face, material side",
         "F43" => "Nested external placements",
+        "F44" => "Sheet-metal Face, material side",
         "F45" => "Extrude up to another body",
+        "F46" => "Body attributes after three features",
         "F47" => "Assembly constraints on existing parts",
         "F48" => "Revolve one of two touching regions",
         "F49" => "Split body, then chamfer one half",
+        "F50" => "Sketches with and without a timeline entry",
         "F51" => "Two-sided extrude through all, tapered",
         "D01" => "Block drawing",
         "D02" => "Two sheets",
@@ -634,6 +636,7 @@ pub fn title(recipe: &str) -> &'static str {
         "D17" => "Drawing companion: open box, 1.5 mm walls",
         "D18" => "Drawing companion: open box, 2 mm walls",
         "D19" => "Drawing companion: block and pin assembly",
+        "D20" => "One dimension: diameter, radius or angle",
         "N01" => "Full ellipse",
         "N02" => "Elliptical segment",
         "N03" => "Open B-spline",
@@ -1155,7 +1158,7 @@ mod tests {
             ),
             (
                 Kind::Alibre,
-                (23..=28).rev().collect::<Vec<_>>(),
+                (23..=29).rev().collect::<Vec<_>>(),
                 "release",
                 "Alibre Design",
                 ["AD_PRT", "AD_SMP", "AD_ASM"],
@@ -1211,7 +1214,7 @@ mod tests {
             "solidedge-2018",
             "solidedge-2027",
             "alibre-22",
-            "alibre-29",
+            "alibre-30",
             "alibre-r28",
         ] {
             assert!(App::from_key(key).is_none());

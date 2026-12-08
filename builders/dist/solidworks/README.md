@@ -146,6 +146,10 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 
 - **S03a to S03f and S05a, corner reliefs, on SolidWorks 2022 and later.** The corner-relief parts now count their solid bodies after the build and before the save. A part that comes out as more than one body fails with `body_count` in its log line instead of being sent. Corner Relief exists from SolidWorks 2022 (revision 30); on an older release these parts still say they are not built there.
 
+### 2026.12.07.1
+
+- **P18a, P20a and P20b cut into the part.** These cuts start on the top face and go down, but the builder asked SolidWorks for the reverse direction, so the cut found no material and SolidWorks returned no feature. They now cut down into the plate and blocks. W02f and W02g build exactly as before. Not yet checked on a real SolidWorks.
+
 ## Running in parts
 
 Why: a full run takes an hour or more. If the computer resets in the middle (a virtual machine that comes back clean), everything not already sent is gone. In parts, each part is a few minutes, you send its zip as it finishes, and a reset loses only the part in progress.
@@ -336,3 +340,9 @@ We use [FeatureCut4](https://help.solidworks.com/2024/english/api/sldworksapi/So
 UseFeatScope false cuts all bodies; the selected-body twin uses UseFeatScope
 true, UseAutoSelect false and the second boss's body selected at mark 8.
 The Python and VBA routes use the same scope flags.
+
+FeatureCut4 cuts against the sketch normal by default, the opposite of FeatureExtrusion3, so a
+recipe cut with `direction: "-"` keeps the default and `"+"` reverses it. Before 2026.12.07.1 the
+builder reversed `"-"` cuts like bosses: P18a, P20a and P20b cut away from the part and SolidWorks 2027
+returned no feature (batch 60). W02f and W02g, pockets cut down into the block, now say `"-"`; their
+builder calls are unchanged.
