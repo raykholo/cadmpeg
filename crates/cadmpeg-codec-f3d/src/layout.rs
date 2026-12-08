@@ -7156,7 +7156,7 @@ pub(crate) mod sheet_metal_settings_leading_prefix {
 /// Spec §3.1. Record length 209 B.
 ///
 /// ```text
-/// Offsets are relative to the carrier's indexed header. The identity tail or the matrix tail follows at offset 209.
+/// Offsets are relative to the carrier's indexed header. The identity tail or the matrix tail follows at offset 209. This record describes the frame with a 36-code-unit occurrence GUID. A decimal occurrence key of k UTF-16 code units moves every field from offset 196 on by 2(36 - k) bytes toward the frame start.
 /// ```
 pub(crate) mod local_component_occurrence_prefix {
     /// Record length in bytes. Spec §3.1.
@@ -7201,6 +7201,8 @@ pub(crate) mod local_component_occurrence_prefix {
 pub(crate) mod local_component_occurrence_identity_tail {
     /// Record length in bytes. Spec §3.1.
     pub(crate) const LEN: usize = 20;
+    /// Offset of `instance_name_length` (`u32`, little-endian). Spec §3.1.
+    pub(crate) const INSTANCE_NAME_LENGTH: usize = 0;
     /// Offset of `owner_marker` (`u8`). Spec §3.1.
     pub(crate) const OWNER_MARKER: usize = 9;
     /// Stated value of `owner_marker` (`u8`). Spec §3.1.
@@ -7219,6 +7221,8 @@ pub(crate) mod local_component_occurrence_identity_tail {
 pub(crate) mod local_component_occurrence_matrix_tail {
     /// Record length in bytes. Spec §3.1.
     pub(crate) const LEN: usize = 148;
+    /// Offset of `instance_name_length` (`u32`, little-endian). Spec §3.1.
+    pub(crate) const INSTANCE_NAME_LENGTH: usize = 128;
     /// Offset of `owner_marker` (`u8`). Spec §3.1.
     pub(crate) const OWNER_MARKER: usize = 137;
     /// Stated value of `owner_marker` (`u8`). Spec §3.1.
@@ -8296,6 +8300,20 @@ pub(crate) mod base_flange_scope {
     pub(crate) const PROFILE_GROUP_RECORD_INDEX: usize = 146;
 }
 
+/// Byte offsets for the `sheet_metal_scope_flange_side` record.
+///
+/// Spec §3.1.
+///
+/// ```text
+/// This size-less byte record describes a `Face` or `BaseFlange` scope. Offsets are relative to the scope's primary indexed header. The pair `00 00` is Side One, `01 00` is Side Two, and `00 01` is Centered.
+/// ```
+pub(crate) mod sheet_metal_scope_flange_side {
+    /// Offset of `second_side` (`u8`). Spec §3.1.
+    pub(crate) const SECOND_SIDE: usize = 45;
+    /// Offset of `centered` (`u8`). Spec §3.1.
+    pub(crate) const CENTERED: usize = 46;
+}
+
 /// Byte offsets for the `sheet_metal_rule_prefix` record.
 ///
 /// Spec §3.1.
@@ -9113,7 +9131,7 @@ pub(crate) mod local_component_occurrence_typed_compact_prefix {
 /// Spec §3.1. Record length 60 B.
 ///
 /// ```text
-/// Relative to the end of the typed identity prefix.
+/// Relative to the end of the typed identity prefix. This record describes the frame with an empty instance name and an empty role. Each UTF-16 code unit of the name or the role moves the owner reference on by two bytes.
 /// ```
 pub(crate) mod local_component_occurrence_typed_identity_tail {
     /// Record length in bytes. Spec §3.1.
@@ -9127,7 +9145,7 @@ pub(crate) mod local_component_occurrence_typed_identity_tail {
 /// Spec §3.1. Record length 188 B.
 ///
 /// ```text
-/// Relative to the end of the typed prefix.
+/// Relative to the end of the typed prefix. This record describes the frame with an empty instance name and an empty role. Each UTF-16 code unit of the name or the role moves the owner reference on by two bytes.
 /// ```
 pub(crate) mod local_component_occurrence_typed_matrix_tail {
     /// Record length in bytes. Spec §3.1.
@@ -12344,6 +12362,32 @@ pub(crate) mod assembly_motion_parent_entry {
     pub(crate) const REFERENCE: usize = 0;
 }
 
+/// Byte offsets for the `assembly_freedom_entry` record.
+///
+/// Spec §Assembly operands. Record length 25 B.
+pub(crate) mod assembly_freedom_entry {
+    /// Record length in bytes. Spec §Assembly operands.
+    pub(crate) const LEN: usize = 25;
+    /// Offset of `locked` (`u8`). Spec §Assembly operands.
+    pub(crate) const LOCKED: usize = 4;
+    /// Offset of `code` (`u32`, little-endian). Spec §Assembly operands.
+    pub(crate) const CODE: usize = 21;
+}
+
+/// Byte offsets for the `assembly_motion_suffix` record.
+///
+/// Spec §Assembly operands. Record length 64 B.
+pub(crate) mod assembly_motion_suffix {
+    /// Record length in bytes. Spec §Assembly operands.
+    pub(crate) const LEN: usize = 64;
+    /// Offset of `suppressed` (`u8`). Spec §Assembly operands.
+    pub(crate) const SUPPRESSED: usize = 0;
+    /// Offset of `joint_type` (`u8`). Spec §Assembly operands.
+    pub(crate) const JOINT_TYPE: usize = 1;
+    /// Offset of `light_bulb` (`u8`). Spec §Assembly operands.
+    pub(crate) const LIGHT_BULB: usize = 5;
+}
+
 /// Byte offsets for the `motion_link_rotation_scope` record.
 ///
 /// Spec §Assembly operands. Record length 297 B.
@@ -13947,6 +13991,22 @@ pub(crate) mod local_component_occurrence_attributed_source_matrix {
     pub(crate) const SOURCE_FLAG_VALUE: u8 = 0;
     /// Offset of `source_matrix` (`bytes[128]`). Spec §3.1.
     pub(crate) const SOURCE_MATRIX: usize = 1;
+}
+
+/// Byte offsets for the `end_anchored_scope_tail_suffix` record.
+///
+/// Spec §Records of a sketch-and-extrude design. Record length 15 B.
+///
+/// ```text
+/// Relative to frame end minus 15. Admission requires a nonzero ordinal, zero prefix word, empty label and zero associated count. Flags are Boolean; state at tail offset 16 is zero when s0 is zero. The reference is untyped local with a nonzero target.
+/// ```
+pub(crate) mod end_anchored_scope_tail_suffix {
+    /// Record length in bytes. Spec §Records of a sketch-and-extrude design.
+    pub(crate) const LEN: usize = 15;
+    /// Offset of `rolled_back` (`bool8`). Spec §Records of a sketch-and-extrude design.
+    pub(crate) const ROLLED_BACK: usize = 1;
+    /// Offset of `timestamp_reference` (`bytes[11]`). Spec §Records of a sketch-and-extrude design.
+    pub(crate) const TIMESTAMP_REFERENCE: usize = 2;
 }
 
 /// Byte offsets for the `class_323_two_sided_through_all_extrude_prefix` record.
