@@ -50,6 +50,34 @@ class SolidEdgeHostTests(unittest.TestCase):
         self.assertIn('serializer.Serialize(groups(part - 1).ToArray())',HOST)
         self.assertEqual(m.PART_SIZE,int(re.search(r'Public PartSize As Integer = (\d+)',HOST).group(1)))
 
+    def test_byte_scan_names_follow_the_shared_rule(self):
+        # The byte scan matches private words as builders/gen/privacy_runtime.py does: a short ASCII name only with printable
+        # text around it. Measured on Solid Edge 2026: D01e.pdf's FlateDecode stream held the 3-letter user name by chance on
+        # every export, and the whole-word rule removed the PDF each run. The VB literal runs here as a Python regex.
+        rule=re.search(r'Public Const ShortNameRule As String = "([^"]+)"',HOST).group(1)
+        body=HOST[HOST.index('Public Function BytesNamePattern()'):HOST.index('    End Function',HOST.index('Public Function BytesNamePattern()'))]
+        self.assertIn('ElseIf w.Length >= 4 Then',body)
+        self.assertIn('parts.Add(ShortNameRule.Replace("NAME", e))',body)
+        self.assertIn('PrivateInBytes(bytes, BytesNamePattern())',HOST)
+        self.assertNotIn('PrivateInBytes(bytes, NamePattern())',HOST)        # logs and messages keep the stricter NamePattern
+        shared=(ROOT/'builders/gen/privacy_runtime.py').read_text(encoding='utf-8')
+        self.assertIn(r"rb'(?<=[\x20-\x7e]{3})(?<![A-Za-z0-9])' + re.escape(u) + rb'(?![A-Za-z0-9])(?=[\x20-\x7e\0\r\n])'",shared)
+        short=lambda name:re.compile(('(?i)'+rule.replace('NAME',re.escape(name))).encode())
+        python=lambda name:re.compile(rb'(?<=[\x20-\x7e]{3})(?<![A-Za-z0-9])'+re.escape(name.encode())+rb'(?![A-Za-z0-9])(?=[\x20-\x7e\0\r\n])',re.I)
+        whole=lambda name:re.compile(rb'(?i)(?<![a-z0-9])'+re.escape(name.encode())+rb'(?![a-z0-9])')   # the rule before
+        # the real 90 bytes around the hit in D01e.pdf, the 3 name bytes replaced by a made-up name
+        d01e=bytes.fromhex('336cdef872a5c82365d5add6dc03ed606a35817edd7592337b6512da4ec98fd7e414919ea7be9806866ae000c5b16758383e838d9edb5d5bdb3892ce'
+                           '4a646f3cf6a6f865799f2a5fdc39848af6e192573db05f5d3500d4906490644322')
+        cases=[(b'saved by Jdo\r\n',True),(b'Author: jdo',False),(b'by JDO\x00x',True),(b'\x92\xceJdo<\xf6',False),(d01e,False),(b'xjdoy abc',False)]
+        for data,hit in cases:
+            with self.subTest(data=data[:24]):
+                self.assertEqual(bool(short('Jdo').search(data)),hit)
+                self.assertEqual(bool(python('Jdo').search(data)),hit)       # the same answer as the shared rule
+        self.assertTrue(whole('Jdo').search(d01e))                            # what the old rule wrongly flagged
+        for data in (b'\x00\x06jdoezz',b'jdoezz wrote',b'\x92\xcejdoezz<'):   # 4 or more letters: a whole word anywhere, as before
+            with self.subTest(data=data):
+                self.assertTrue(re.search(rb'(?i)(?<![a-z0-9])jdoezz(?![a-z0-9])',data))
+
     def test_a_sheet_dxf_zip_is_rewritten_from_the_scrubbed_sheets(self):
         # Live on z87 (2026-12-04, D07a, 2 sheets): the zip made while the recipe ran could not be checked and was removed.
         sweep=HOST[HOST.index('Public Sub PrivacySweep('):HOST.index('    End Sub',HOST.index('For Each full As String In sheetZips'))]

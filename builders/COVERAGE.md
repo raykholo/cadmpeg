@@ -11,15 +11,15 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 148 | 82 | 66 |
-| Fusion | 431 | 357 | 74 |
-| Inventor | 230 | 220 | 10 |
+| Fusion | 433 | 356 | 77 |
+| Inventor | 229 | 219 | 10 |
 | NX | 146 | 34 | 112 |
-| Onshape | 222 | 201 | 21 |
-| Solid Edge | 263 | 247 | 16 |
-| SolidWorks | 188 | 167 | 21 |
-| FreeCAD | 309 | 0 | 309 |
+| Onshape | 221 | 202 | 19 |
+| Solid Edge | 262 | 246 | 16 |
+| SolidWorks | 197 | 176 | 21 |
+| FreeCAD | 311 | 0 | 311 |
 | Creo | 148 | 0 | 148 |
-| CATIA | 230 | 5 | 225 |
+| CATIA | 229 | 5 | 224 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo | CATIA |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -38,8 +38,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | P05b | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base P05a is not built: run P05a first (it is in an earlier part, or failed), in this same folder | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05c | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05c in creo_recipes.creojs, or make p05c.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05d | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05d in creo_recipes.creojs, or make p05d.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
-| P05e | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | not yet: offset-and-angle chamfer needs reference-face area and edge-length probes; standard selection queries return no measu… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05e in creo_recipes.creojs, or make p05e.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
-| P05f | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | not yet: offset-and-angle chamfer needs reference-face area and edge-length probes; standard selection queries return no measu… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05f in creo_recipes.creojs, or make p05f.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
+| P05e | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05e in creo_recipes.creojs, or make p05e.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
+| P05f | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05f in creo_recipes.creojs, or make p05f.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P06a | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P06a in creo_recipes.creojs, or make p06a.prt by hand from its steps a… | not yet: shell build and read-back not implemented |
 | P06b | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base P06a is not built: run P06a first (it is in an earlier part, or failed), in this same folder | not yet: shell build and read-back not implemented |
 | P07a | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… | scripted | scripted | not yet: Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documenta… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P07a in creo_recipes.creojs, or make p07a.prt by hand from its steps a… | not yet: ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pat… |
@@ -348,6 +348,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | D09b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D10a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D19a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| D20a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| D20b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| D20c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | M01a | — | scripted | — | — | — | — | — | — | — | — |
 | M01b | — | scripted | — | — | — | — | — | — | — | — |
 | M01c | — | scripted | — | — | — | — | — | — | — | — |
@@ -373,7 +376,6 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | M10a | — | scripted | — | — | — | — | — | — | — | — |
 | M11a | — | scripted | — | — | — | — | — | — | — | — |
 | M11b | — | scripted | — | — | — | — | — | — | — | — |
-| P19a | — | scripted | scripted | — | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | P20a | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | P20b | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | X01a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
@@ -479,6 +481,16 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | W02e | — | — | — | — | — | — | scripted | — | — | — |
 | W02f | — | — | — | — | — | — | scripted | — | — | — |
 | W02g | — | — | — | — | — | — | scripted | — | — | — |
+| W03a | — | — | — | — | — | — | scripted | — | — | — |
+| W03b | — | — | — | — | — | — | scripted | — | — | — |
+| W03c | — | — | — | — | — | — | scripted | — | — | — |
+| W03d | — | — | — | — | — | — | scripted | — | — | — |
+| W03e | — | — | — | — | — | — | scripted | — | — | — |
+| W03f | — | — | — | — | — | — | scripted | — | — | — |
+| W03g | — | — | — | — | — | — | scripted | — | — | — |
+| W04a | — | — | — | — | — | — | scripted | — | — | — |
+| W04b | — | — | — | — | — | — | scripted | — | — | — |
+| W04c | — | — | — | — | — | — | scripted | — | — | — |
 | N01a | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N01b | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N02a | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |

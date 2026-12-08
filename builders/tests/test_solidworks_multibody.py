@@ -1,4 +1,5 @@
 """Scope flags must change the target bodies without changing the cut extent."""
+import re
 import unittest
 from types import SimpleNamespace
 from builders.gen import core, emit_solidworks
@@ -41,3 +42,27 @@ class MultiBodyCutTests(unittest.TestCase):
         vb = self.outputs['builders/dist/solidworks/FixtureBuilder.bas']
         self.assertIn('SelectCutBody Ref("second")', vb)
         self.assertIn('selection.Mark = 8', vb)
+
+    def test_cut_direction_follows_the_recipe_against_featurecut4s_default(self):
+        """FeatureCut4 cuts against the sketch normal unless reversed: '-' keeps the default, '+' reverses.
+
+        P18a and P20a/P20b sent the reversed flag for '-' and SolidWorks 2027 returned no feature (batch 60):
+        their profiles sit on the top face, so a reversed cut found no material.
+        """
+        for direction, reverse in [('-', False), ('+', True)]:
+            with self.subTest(direction=direction):
+                calls = []
+                profile = SimpleNamespace(Select2=lambda *args: True)
+                doc = SimpleNamespace(
+                    ClearSelection2=lambda *args: None,
+                    FeatureManager=SimpleNamespace(FeatureCut4=lambda *args: calls.append(args) or profile))
+                builder = self.runtime['Builder'](None, doc)
+                builder.last = profile
+                builder.apply(dict(kind='extrude', op='cut', extent='distance', distance=5, direction=direction))
+                self.assertIs(calls[0][2], reverse)
+        vb = self.outputs['builders/dist/solidworks/FixtureBuilder.bas']
+        for design in ('P18a', 'P20a', 'P20b', 'W02f', 'W02g'):
+            with self.subTest(design=design):
+                number = re.search(r'Case (\d+): DesignId = "' + design + '"', vb).group(1)
+                body = vb.split('Private Sub Build' + number + '()', 1)[1].split('End Sub', 1)[0]
+                self.assertRegex(body, r'FeatureCut4\(True, False, False, ')

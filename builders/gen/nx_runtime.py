@@ -27,6 +27,17 @@ UNIT = {'X': (1, 0, 0), 'Y': (0, 1, 0), 'Z': (0, 0, 1)}
 MEASURED = {}   # saved part or assembly id -> (volume, bbox) as measured in this run
 
 
+def p3(nx, xyz):
+    """An NX Point3d. NX 2512's Python binding refuses int coordinates ("Expecting double type, found int"),
+    so every coordinate goes in as a float."""
+    return nx.Point3d(*[float(c) for c in xyz])
+
+
+def v3(nx, xyz):
+    """An NX Vector3d, from floats for the same reason as p3."""
+    return nx.Vector3d(*[float(c) for c in xyz])
+
+
 def plane_of(plane):
     """(origin, normal letter) of a sketch plane given as in the spec."""
     if isinstance(plane, str):
@@ -53,9 +64,9 @@ def make_curves(part, nx, normal, entity):
         else:
             lo, hi = entity['p1'], entity['p2']
         corners = [at(lo, 0, 0), at(lo, hi[iu] - lo[iu], 0), at(lo, hi[iu] - lo[iu], hi[iv] - lo[iv]), at(lo, 0, hi[iv] - lo[iv])]
-        return [part.Curves.CreateLine(nx.Point3d(*a), nx.Point3d(*b)) for a, b in zip(corners, corners[1:] + corners[:1])]
+        return [part.Curves.CreateLine(p3(nx, a), p3(nx, b)) for a, b in zip(corners, corners[1:] + corners[:1])]
     if kind == 'line':
-        return [part.Curves.CreateLine(nx.Point3d(*entity['a']), nx.Point3d(*entity['b']))]
+        return [part.Curves.CreateLine(p3(nx, entity['a']), p3(nx, entity['b']))]
     centre = entity['c']
     if kind == 'circle':
         start, end = 0, 2 * math.pi
@@ -66,12 +77,12 @@ def make_curves(part, nx, normal, entity):
         if (end - start) % (2 * math.pi) > math.pi:
             start, end = end, start
         end = start + (end - start) % (2 * math.pi)
-    return [part.Curves.CreateArc(nx.Point3d(*centre), nx.Vector3d(*u), nx.Vector3d(*v), entity['r'], start, end)]
+    return [part.Curves.CreateArc(p3(nx, centre), v3(nx, u), v3(nx, v), float(entity['r']), float(start), float(end))]
 
 
 def make_sketch(part, nx, op):
     origin, normal = plane_of(op['plane'])
-    plane = part.Planes.CreatePlane(nx.Point3d(*origin), nx.Vector3d(*UNIT[normal]), nx.SmartObject.UpdateOption.WithinModeling)
+    plane = part.Planes.CreatePlane(p3(nx, origin), v3(nx, UNIT[normal]), nx.SmartObject.UpdateOption.WithinModeling)
     sb = part.Sketches.CreateSketchInPlaceBuilder2(None)
     try:
         sb.PlaneReference = plane
@@ -91,12 +102,12 @@ def make_sketch(part, nx, op):
 def make_section(part, nx, sketch):
     section = part.Sections.CreateSection(0.001, 0.001, 0.05)
     rule = part.ScRuleFactory.CreateRuleCurveDumb(sketch['curves'])
-    section.AddToSection([rule], sketch['curves'][0], None, None, nx.Point3d(*sketch['origin']), nx.Section.Mode.Create, False)
+    section.AddToSection([rule], sketch['curves'][0], None, None, p3(nx, sketch['origin']), nx.Section.Mode.Create, False)
     return section
 
 
 def make_direction(part, nx, vector, origin=(0, 0, 0)):
-    return part.Directions.CreateDirection(nx.Point3d(*origin), nx.Vector3d(*vector), nx.SmartObject.UpdateOption.WithinModeling)
+    return part.Directions.CreateDirection(p3(nx, origin), v3(nx, vector), nx.SmartObject.UpdateOption.WithinModeling)
 
 
 def find_edge(part, nx, body, selector):
@@ -145,7 +156,7 @@ def apply_op(part, nx, uf, op, state):
     elif kind == 'app_specific' and op['op'] == 'sketch3d':
         # NX spatial wire paths are model curves, collected into the sweep guide section.
         params = op['params']
-        curves = [part.Curves.CreateLine(nx.Point3d(*e['a']), nx.Point3d(*e['b']))
+        curves = [part.Curves.CreateLine(p3(nx, e['a']), p3(nx, e['b']))
                   for e in params['entities']]
         state['sketches'][params['name']] = dict(curves=curves, origin=params['entities'][0]['a'])
     elif kind == 'app_specific' and op['op'] == 'appearance':
@@ -179,7 +190,7 @@ def apply_op(part, nx, uf, op, state):
         builder = part.Features.CreateRevolveBuilder(None)
         try:
             builder.Section = make_section(part, nx, sketch)
-            origin = nx.Point3d(0, 0, 0)
+            origin = p3(nx, (0, 0, 0))
             builder.Axis = part.Axes.CreateAxis(part.Points.CreatePoint(origin), make_direction(part, nx, UNIT['Z']),
                                                 nx.SmartObject.UpdateOption.WithinModeling)
             builder.Limits.StartExtend.Value.RightHandSide = '0'
@@ -312,7 +323,7 @@ def build_part(session, nx, out, row):
 def rotation(rotate):
     """3x3 rotation matrix (rows), counter-clockwise by deg about the world axis, Rodrigues."""
     if not rotate:
-        return [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
     x, y, z = rotate['axis']
     n = math.sqrt(x*x + y*y + z*z)
     x, y, z = x/n, y/n, z/n
@@ -359,7 +370,7 @@ def build_assembly(session, nx, out, row):
                 matrix.Xx, matrix.Xy, matrix.Xz = r[0][0], r[1][0], r[2][0]
                 matrix.Yx, matrix.Yy, matrix.Yz = r[0][1], r[1][1], r[2][1]
                 matrix.Zx, matrix.Zy, matrix.Zz = r[0][2], r[1][2], r[2][2]
-                component, load = part.ComponentAssembly.AddComponent(base, 'Entire Part', ins.get('name', key), nx.Point3d(*at), matrix, -1)
+                component, load = part.ComponentAssembly.AddComponent(base, 'Entire Part', ins.get('name', key), p3(nx, at), matrix, -1)
                 load.Dispose()
                 vol, box = MEASURED[key]
                 volume += vol

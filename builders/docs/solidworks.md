@@ -125,7 +125,7 @@ A SolidWorks 2023 run of 2026.11.25.3 made A20a but not A20b (the mirror about Y
 Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder` was not ergonomic, and a computer that resets when it goes down loses a whole run (a full run took over an hour).
 
 - **The zip stays in the output folder by default.** See **Where the zip appears** above. The drawings package and launcher select the same file named by the finish box.
-- **Running in parts.** See below. A part builds about 20 recipes (170 recipes: 9 parts), in its own output folder, with its own zip, in about 5 minutes.
+- **Running in parts.** See below. A part builds about 20 recipes (187 recipes: 10 parts), in its own output folder, with its own zip, in about 5 minutes.
 - **A time budget of 2 minutes per recipe.** See below.
 - **It makes its own template when SolidWorks has none.** A fresh SolidWorks 2026 can have Default Templates empty and greyed out, with no `.prtdot` in `C:\ProgramData\SOLIDWORKS\SOLIDWORKS 2026\templates` or `lang\english`. For each kind the macro now tries, once per run, in order: the override in the macro, the default template, `ISldWorks.GetDocumentTemplate`, the File Locations folders, a recursive, case-insensitive search (8 levels, 20000 entries) of those folders, every `%ProgramData%\SOLIDWORKS*` folder, `%ProgramFiles%\SOLIDWORKS Corp` and `%PUBLIC%` (the standard file name wins), then SolidWorks' own new-document calls (`NewPart` or `NewAssembly`, then `NewDocument` with an empty template; for a drawing `NewDocument` with an empty template and an 11 x 17 in sheet), each checked with one test document that is closed again. For a part, as a last resort it opens a `.sldprt` that ships with SolidWorks read-only, deletes every feature after the origin, checks that no body is left and saves it as `FixtureBuilder-Part.prtdot` in a `template` folder under the neutral output folder (never under your user folder). The log (`FixtureBuilder.log`, step `template`) says what was used and where it looked. If nothing works the run stops at once and says: "SolidWorks has no <kind> template installed: run the SolidWorks installer > Modify and add templates". A template in a personal folder is still refused, as before.
 - **No PowerShell anywhere.** The zip is written by the macro itself (stored entries with a CRC-32, the same layout Compress-Archive made; the Shell's CopyHere stays only as the last fallback if that fails), the PDF check inflates the compressed streams in VBA (anything it cannot read is still held private), and the launcher downloads and uploads with WinHttp and computes its SHA-256 with Windows' own .NET through COM. The only program a macro starts is Explorer, to select your file.
@@ -148,13 +148,22 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 
 ### 2026.12.07.1
 
+- **P18a, P20a and P20b cut into the part.** These cuts start on the top face and go down, but the builder asked SolidWorks for the reverse direction, so the cut found no material and SolidWorks returned no feature. They now cut down into the plate and blocks. W02f and W02g build exactly as before. Not yet checked on a real SolidWorks.
+
+### 2026.12.07.2
+
+- **W03a to W03g, chamfer forms.** Seven new parts on the 20 x 30 x 10 block: a Distance chamfer of 1 on the top edge along X at y = +15, two distances 1 and 2 (and the same with Flip), Angle-Distance 2 at 30 degrees (and the same with Flip), the Angle-Distance chamfer on that edge and the top edge along Y at x = +10 together, and a vertex chamfer 1, 1, 1 at the corner (10, 15, 10). Not yet checked on a real SolidWorks.
+- **W04a to W04c, Wrap.** Three new parts: a 10 x 10 rectangle sketched on the block's top face and wrapped Emboss 2, the same wrapped Deboss 2, and a 10 x 10 rectangle sketched on a plane tangent to a diameter 30 x 40 cylinder and wrapped Emboss 1 onto the round face. Not yet checked on a real SolidWorks.
+
+### 2026.12.08.1
+
 - **P19a, a cut up to a face.** A cylinder with an Extruded Cut from its top end face down to its bottom end face, end condition Up To Surface, so the terminal face reference stays in the feature history. Not yet checked on a real SolidWorks: if your run shows P19a failed, please send the zip as usual.
 
 ## Running in parts
 
 Why: a full run takes an hour or more. If the computer resets in the middle (a virtual machine that comes back clean), everything not already sent is gone. In parts, each part is a few minutes, you send its zip as it finishes, and a reset loses only the part in progress.
 
-At the start (after the user name notice) the builder asks one question: **"Run in parts? Yes = part 1 of N (about 5 minutes each), No = everything at once"** (N is worked out from the recipe list: the recipes, in their usual order, are cut into chunks of about 20, so 170 recipes make 9 parts of 18 or 19). Yes asks which part in a second small box; the default is the next part this computer has not finished (remembered in the registry, `PartsDone`; part 1 on a fresh machine). It is not asked when the launcher's `settings` answer `PartPlan` already decides (`all`: everything at once, `parts`: no Yes/No, straight to which part), or in a queued run (`FIXTURE_UNATTENDED=1`, which builds the part its `PartPlan` names, else everything).
+At the start (after the user name notice) the builder asks one question: **"Run in parts? Yes = part 1 of N (about 5 minutes each), No = everything at once"** (N is worked out from the recipe list: the recipes, in their usual order, are cut into chunks of about 20, so 187 recipes make 10 parts of 18 or 19). Yes asks which part in a second small box; the default is the next part this computer has not finished (remembered in the registry, `PartsDone`; part 1 on a fresh machine). It is not asked when the launcher's `settings` answer `PartPlan` already decides (`all`: everything at once, `parts`: no Yes/No, straight to which part), or in a queued run (`FIXTURE_UNATTENDED=1`, which builds the part its `PartPlan` names, else everything).
 
 A part:
 
@@ -348,3 +357,18 @@ We use [FeatureCut4](https://help.solidworks.com/2024/english/api/sldworksapi/So
 UseFeatScope false cuts all bodies; the selected-body twin uses UseFeatScope
 true, UseAutoSelect false and the second boss's body selected at mark 8.
 The Python and VBA routes use the same scope flags.
+
+FeatureCut4 cuts against the sketch normal by default, the opposite of FeatureExtrusion3, so a
+recipe cut with `direction: "-"` keeps the default and `"+"` reverses it. Before 2026.12.07.1 the
+builder reversed `"-"` cuts like bosses: P18a, P20a and P20b cut away from the part and SolidWorks 2027
+returned no feature (batch 60). W02f and W02g, pockets cut down into the block, now say `"-"`; their
+builder calls are unchanged.
+
+W03 and W04 use two more calls. The vertex chamfer is
+[InsertFeatureChamfer](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertFeatureChamfer.html)
+with ChamferType swChamferVertex (3) and the three distances in VertexChamDist1, 2 and 3, the vertex selected
+alone; the several-edge chamfer selects each edge in turn (the second with Append). Wrap is
+[InsertWrapFeature2](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertWrapFeature2.html)
+(Type swWrapSketchType_Emboss or swWrapSketchType_Engrave, the Deboss of the PropertyManager; the depth; ReverseDir false;
+Method swWrapMethods_Analytical; a fifth argument of 5) with the face selected at mark 1 and the sketch at mark 4. A cylinder's
+face is found by the radial direction at its point, since a cylinder has no single normal. Both routes make the same calls.

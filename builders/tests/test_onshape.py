@@ -43,10 +43,14 @@ class Recorder(Application):
     def __init__(self, design):
         super().__init__(design)
         self.features = []
+        self.posted_queries = []
 
     def call(self, method, path, query=None, body=None, raw=False):
         if path.endswith('/features') and method == 'POST':
             self.features.append(body['feature'])
+            self.posted_queries.extend(
+                q['queryString'] for p in body['feature'].get('parameters', [])
+                for q in p.get('queries', []) if 'queryString' in q)
         return super().call(method, path, query, body, raw)
 
 
@@ -383,12 +387,26 @@ class FeatureFamiliesTest(unittest.TestCase):
         radii = [i['parameters'][1]['expression'] for i in p['vertexSettings']['items']]
         self.assertEqual(radii, ['1.0 mm', '3.0 mm'])
 
-    def test_distance_angle_chamfer_names_the_unavailable_measurement(self):
-        for ident in ('P05e', 'P05f'):
-            self.assertIn('reference-face area and edge-length probes', design(ident)['not_scripted'])
+    def test_distance_angle_chamfer_takes_the_recipe_reference_face(self):
+        for ident, flipped in (("P05e", False), ("P05f", True)):
+            self.assertNotIn('not_scripted', design(ident))
             row, client = build(ident)
-            self.assertEqual(row['status'], 'not_scripted')
-            self.assertEqual(client.features, [])
+            self.assertEqual(row['status'], 'ok', row['error'])
+            chamfer, = [f for f in client.features if f['featureType'] == 'chamfer']
+            p = params(chamfer)
+            edge = p['entities']['queries'][0]['queryString']
+            self.assertIn('qParallelEdges(', edge)
+            self.assertIn('vector(0,15,10)', edge.replace(' ', '').replace('.0', ''))
+            face = p['directionOverrides']['queries'][0]['queryString']
+            self.assertIn('EntityType.FACE', face)
+            self.assertIn('vector(0,0,10)', face.replace(' ', '').replace('.0', ''))
+            self.assertEqual(p['chamferType']['value'], 'OFFSET_ANGLE')
+            self.assertEqual(p['width']['expression'], '2.0 mm')
+            self.assertEqual(p['angle']['expression'], '30.0 deg')
+            self.assertIs(p['oppositeDirection']['value'], flipped)
+            self.assertFalse(p['tangentPropagation']['value'])
+            self.assertIn(p['directionOverrides']['queries'][0]['queryString'], client.posted_queries)
+            self.assertFalse(any(c[1].endswith('/featurescript') for c in client.log))
 
     def test_split_trim_keeps_the_side_the_recipe_keeps(self):
         keep = lambda i: params(self.features(i, 'splitPart')[0])

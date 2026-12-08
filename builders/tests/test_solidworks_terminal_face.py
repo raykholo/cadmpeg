@@ -11,6 +11,6 @@ class TerminalFaceTests(unittest.TestCase):
         self.assertEqual(design['ops'][-1]['extent'], 'to_face')
         self.assertNotIn('distance', design['ops'][-1])
         macro = artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('FeatureCut4(True, False, True, 4, 0,', macro)
+        self.assertIn('FeatureCut4(True, False, False, 4, 0,', macro)
         self.assertIn("resolve(doc, op['to_face']), True, 1", artifacts['builders/dist/solidworks/build_solidworks.py'])
         lint_vba(macro)

@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import tempfile
+import types
 import unittest
 import zipfile
 from pathlib import Path
@@ -328,3 +329,22 @@ class PrivacyTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class NxDoubleArgumentsTest(unittest.TestCase):
+    """NX 2512 refused every recipe: its Python binding wants doubles, and the journal passed int coordinates
+    ("First parameter is invalid. Expecting double type, found int" at Planes.CreatePlane)."""
+
+    def test_the_mock_refuses_ints_like_nx(self):
+        with self.assertRaises(TypeError):
+            nx_api.Point3d(0, 0, 0)
+        nx_api.Point3d(0.0, 0.0, 0.0)
+
+    def test_points_and_vectors_from_int_recipe_values_are_doubles(self):
+        nx = types.SimpleNamespace(Point3d=nx_api.Point3d, Vector3d=nx_api.Vector3d)
+        journal = load()
+        p = journal['p3'](nx, (0, 10, 20))
+        v = journal['v3'](nx, [0, 0, 1])
+        self.assertEqual((p.X, p.Y, p.Z), (0.0, 10.0, 20.0))
+        self.assertTrue(all(type(c) is float for c in (p.X, p.Y, p.Z, v.X, v.Y, v.Z)))
+        self.assertTrue(all(type(c) is float for row in journal['rotation'](None) for c in row))
