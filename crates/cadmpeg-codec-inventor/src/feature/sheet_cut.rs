@@ -45,6 +45,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cut_projects_profile_direction_extent_and_remove() {
+        use cadmpeg_ir::features::extents::{
+            ExtrudeDirection, ExtrudeExtent, ExtrudeSide, LinearTermination,
+        };
+        use cadmpeg_ir::features::operation_settings::BooleanOp;
+        use cadmpeg_ir::features::{FeatureDefinition, FeatureOperation};
+        for count in [20, 34] {
+            let (feature, _) = super::super::tests::generated_extrusion_with_class(
+                16,
+                count,
+                &[4],
+                cadmpeg_core::decode::DecodePolicy::service(),
+                CLASS_ID,
+            )
+            .expect("Cut operands")
+            .expect("Cut projection");
+            assert!(matches!(feature.evaluation.definition(),
+                FeatureDefinition::Operation(FeatureOperation::Extrude {
+                    direction: ExtrudeDirection::Explicit { vector, .. },
+                    extent: ExtrudeExtent::OneSided { side: ExtrudeSide { termination: LinearTermination::Blind { length }, .. } },
+                    op: BooleanOp::Cut, solid: Some(true), ..
+                }) if vector.get() == cadmpeg_ir::math::Vector3::new(0.0, 0.0, -1.0) && length.get() == 12.0
+            ));
+        }
+    }
+
+    #[test]
     fn long_cut_reads_across_bends_from_slot_31() {
         use super::super::tests::{test_feature, test_projection_index, test_property};
         let boolean = |ordinal, value| {
@@ -102,6 +129,50 @@ mod tests {
             assert_eq!(extent(&source, &index), Some(expected));
         }
     }
+    #[test]
+    fn missing_operands_keep_native_cut_with_operand_loss() {
+        use super::super::tests::{test_feature, test_label, test_projection_index};
+        let source = test_feature(100, 34, &[]);
+        let label = test_label(100, 1, CLASS_ID, &[42]);
+        let index = test_projection_index(&[], &[], &[], &[], &[], &[], &[], &[]);
+        let arena = cadmpeg_core::decode::DecodeArena::new();
+        let policy = cadmpeg_core::decode::DecodePolicy::default();
+        let (ctx, _) = cadmpeg_core::decode::DecodeContext::from_root_bytes(&[], &arena, &policy)
+            .expect("context");
+        let mut notes = Vec::new();
+        assert!(
+            super::super::extrusion::project(&ctx, &source, &label, &index, &mut notes).is_none()
+        );
+        assert_eq!(
+            notes[0].code.local_code(),
+            "feature.extrusion-operands-native"
+        );
+    }
+
+    #[test]
+    fn cut_requires_remove_operation_and_complete_property_vector() {
+        use super::super::tests::{test_feature, test_projection_index, test_property};
+        for (count, operation, expected) in [
+            (34, 2, true),
+            (33, 2, false),
+            (20, 2, true),
+            (34, 1, false),
+            (34, 3, false),
+        ] {
+            let properties = [test_property(
+                7,
+                super::super::PmDcFeaturePropertyKind::Enumeration {
+                    family: PmDcFeatureEnumFamily::PartOperation,
+                    type_value: 5,
+                    value: operation,
+                },
+            )];
+            let index = test_projection_index(&properties, &[], &[], &[], &[], &[], &[], &[]);
+            let source = test_feature(100, count, &[(0, 7)]);
+            assert_eq!(accepts(&source, &index), expected);
+        }
+    }
+
     #[test]
     fn cut_class_selects_extrusion_and_pins_assumption_losses() {
         assert!(matches!(

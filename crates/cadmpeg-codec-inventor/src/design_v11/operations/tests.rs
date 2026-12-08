@@ -1637,3 +1637,121 @@ fn an_extrude_to_a_native_face_projects_a_geometry_limit_and_validates() {
 }
 
 mod review;
+
+#[test]
+fn cut_controls_keep_both_boolean_states() {
+    use crate::feature::tests::{test_feature, test_label, test_property};
+    use cadmpeg_ir::design::options::NativeOption;
+    for (count, across_slot, normal_slot) in [(20, 16, 18), (34, 31, 33)] {
+        for across in [false, true] {
+            for normal in [false, true] {
+                let record = test_feature(100, count, &[(across_slot, 7), (normal_slot, 8)]);
+                let mut ir = part(extrude());
+                ir.model.features[0].native_ref = Some(record.id());
+                project_part(&mut ir);
+                let mut inventory = crate::feature::FeatureInventory::default();
+                inventory
+                    .labels
+                    .push(test_label(100, 1, crate::feature::sheet_cut::CLASS_ID, &[]));
+                inventory.features.push(record);
+                for (ordinal, value) in [(7, across), (8, normal)] {
+                    inventory.properties.push(test_property(
+                        ordinal,
+                        crate::feature::PmDcFeaturePropertyKind::Boolean {
+                            name: String::new(),
+                            name_value: 0,
+                            value,
+                        },
+                    ));
+                }
+                sheet_controls::project(&mut ir, &inventory, &[], &mut Vec::new());
+                let FeatureOperation::Extrude(value) = &ir.design.features[0].definition.operation
+                else {
+                    panic!("extrude")
+                };
+                assert_eq!(
+                    value
+                        .native_options
+                        .get(&cadmpeg_ir::codec_name!("inventor:cut_across_bends")),
+                    Some(&NativeOption::Bool(Dimension::Literal(across)))
+                );
+                assert_eq!(
+                    value
+                        .native_options
+                        .get(&cadmpeg_ir::codec_name!("inventor:cut_normal_to_flat")),
+                    Some(&NativeOption::Bool(Dimension::Literal(normal)))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn seam_controls_use_the_separate_feature_slots() {
+    use crate::feature::tests::{test_feature, test_property};
+    use cadmpeg_ir::design::options::NativeOption;
+    let record = test_feature(100, 20, &[(0, 13), (1, 10), (13, 12)]);
+    let mut ir = part(legacy(
+        "native",
+        json!({"kind":"SheetMetalCornerSeam","parameters":{}}),
+    ));
+    ir.model.features[0].native_ref = Some(record.id());
+    project_part(&mut ir);
+    let mut inventory = crate::feature::FeatureInventory::default();
+    inventory.features.push(record);
+    for (ordinal, value) in [(13, 9), (12, 7)] {
+        inventory.properties.push(test_property(
+            ordinal,
+            crate::feature::PmDcFeaturePropertyKind::SheetMetal {
+                definition: crate::feature::sheet_metal::SheetMetalProperty::Enumeration {
+                    type_value: 8,
+                    value,
+                },
+            },
+        ));
+    }
+    inventory.properties.push(test_property(
+        10,
+        crate::feature::PmDcFeaturePropertyKind::Boolean {
+            name: String::new(),
+            name_value: 0,
+            value: false,
+        },
+    ));
+    let mut losses = Vec::new();
+    sheet_controls::project(&mut ir, &inventory, &[], &mut losses);
+    let FeatureOperation::SheetMetal(sheet) = &ir.design.features[0].definition.operation else {
+        panic!("sheet metal")
+    };
+    assert!(
+        matches!(&sheet.kind, SheetMetalKind::Native(name) if name.as_str() == "inventor:SheetMetalCornerSeam")
+    );
+    assert_eq!(
+        sheet
+            .native_options
+            .get(&cadmpeg_ir::codec_name!("inventor:seam_option")),
+        Some(&NativeOption::Integer(Dimension::Literal(9)))
+    );
+    assert_eq!(
+        sheet
+            .native_options
+            .get(&cadmpeg_ir::codec_name!("inventor:relief_shape")),
+        Some(&NativeOption::Integer(Dimension::Literal(7)))
+    );
+    assert_eq!(
+        sheet
+            .native_options
+            .get(&cadmpeg_ir::codec_name!("inventor:overlap_side")),
+        Some(&NativeOption::Bool(Dimension::Literal(false)))
+    );
+    assert_eq!(
+        losses
+            .iter()
+            .map(|loss| loss.code.local_code())
+            .collect::<Vec<_>>(),
+        [
+            "feature.corner-seam-native",
+            "feature.corner-seam-controls-assumed"
+        ]
+    );
+}

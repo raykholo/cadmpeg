@@ -6205,6 +6205,16 @@ pub(crate) mod tests {
         selections: &[u32],
         policy: DecodePolicy,
     ) -> Option<Result<(Feature, FeatureResultTopology), CodecError>> {
+        generated_extrusion_with_class(version, slot_count, selections, policy, EXTRUSION_CLASS_ID)
+    }
+
+    pub(crate) fn generated_extrusion_with_class(
+        version: u8,
+        slot_count: usize,
+        selections: &[u32],
+        policy: DecodePolicy,
+        class_id: ClassId,
+    ) -> Option<Result<(Feature, FeatureResultTopology), CodecError>> {
         let raw_length = raw_parameter(70);
         let raw_taper = raw_parameter(71);
         let neutral_parameters = vec![
@@ -6297,7 +6307,11 @@ pub(crate) mod tests {
                 PmDcFeaturePropertyKind::Enumeration {
                     family: PmDcFeatureEnumFamily::PartOperation,
                     type_value: 5,
-                    value: 1,
+                    value: if class_id == super::sheet_cut::CLASS_ID {
+                        2
+                    } else {
+                        1
+                    },
                 },
             ),
             test_property(
@@ -6354,6 +6368,8 @@ pub(crate) mod tests {
         ];
         let result = if crate::pmdc::class_offsets::stores_class_offsets(version) {
             (14, 8)
+        } else if slot_count == 20 {
+            (19, 7)
         } else {
             (26, 7)
         };
@@ -6370,11 +6386,11 @@ pub(crate) mod tests {
                 (5, 71),
                 (6, 5),
                 (7, 6),
-                (23, 2),
+                (if slot_count == 20 { 1 } else { 23 }, 2),
                 result,
             ],
         );
-        let label = test_label(100, 5, EXTRUSION_CLASS_ID, &[51]);
+        let label = test_label(100, 5, class_id, &[51]);
         let raw_parameters = vec![raw_length, raw_taper];
         let index = test_projection_index(
             &properties,

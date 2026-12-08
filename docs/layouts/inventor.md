@@ -2242,7 +2242,7 @@ Parsed by:
 Spec §13.5 · layout: ordered slots (no stated byte offsets) · size: not stated
 
 Parsed by:
-- `crates/cadmpeg-codec-inventor/src/feature/sheet_metal/corner.rs`
+- `crates/cadmpeg-codec-inventor/src/design_v11/operations/sheet_controls.rs`
 
 | # | Slot | Type | Endian | Src | Meaning |
 | -: | ---- | ---- | ------ | --- | ------- |

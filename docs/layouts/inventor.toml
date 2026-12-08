@@ -6404,7 +6404,7 @@ name = "pm_dc_sheet_metal_seam_property_slots"
 kind = "slot"
 section = "13.5"
 anchor = "The Corner Seam slots are:"
-parsed_by = "crates/cadmpeg-codec-inventor/src/feature/sheet_metal/corner.rs"
+parsed_by = "crates/cadmpeg-codec-inventor/src/design_v11/operations/sheet_controls.rs"
 
 [[record.field]]
 name = "slot_0"

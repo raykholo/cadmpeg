@@ -1266,7 +1266,7 @@ A Corner Seam feature has a 20-slot property list. Its native sheet-metal form r
 | 18 | Overlap ratio parameter |
 | 19 | Result body collection |
 
-The slot-0 enumeration combines seam option and gap measurement. Its readings are no overlap with maximum gap, no overlap with face/edge distance, and overlap. Slot 1 reverses the overlap side. Slot 18 stores the overlap ratio as a scalar parameter. Slot 13 selects round, square, tear, trim to bend, linear weld, or arc weld relief. Slot 12 stores the relief size independently of the selected shape.
+The slot-0 enumeration combines seam option and gap measurement. Value 0 selects no overlap with face/edge distance. Value 3 selects no overlap with maximum gap. Value 6 selects overlap with the maximum-gap assumption. Slot 1 reverses the overlap side. Slot 18 stores the overlap ratio as a scalar parameter. Slot 13 selects round, square, tear, trim to bend, linear weld, or arc weld relief. Slot 12 stores the relief size independently of the selected shape.
 
 The native sheet-metal options retain seam option, overlap side and ratio, gap and gap measurement, relief shape and size, and the selected edges. Length and ratio operands retain their parameter bindings. The auxiliary length and the remaining Boolean controls retain their source slot roles.
 
