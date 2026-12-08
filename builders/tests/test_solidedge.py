@@ -181,7 +181,7 @@ class SolidEdgeTests(unittest.TestCase):
         source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
         self.assertIn('If Not DViewsFit(viewObjs, w, h) Then DPackViews(app, sh, viewObjs, viewTypes, w, h, notes)\n                DFitViews(viewObjs, w, h)',source)
         pack=source[source.index('Private Sub DPackViews('):source.index('    End Sub',source.index('Private Sub DPackViews('))]
-        for piece in ('sh.DrawingViews.Unalign()','DMoveView(views(baseIdx), 0.001, 0)','If group.Contains(k) Then Continue For','colX = colRight + gap'):
+        for piece in ('sh.DrawingViews.Unalign()','DMoveView(views(baseIdx), 0.001, 0.001)','If group.Contains(k) Then Continue For','colX = colRight + gap'):
             self.assertIn(piece,pack)
         self.assertIn('Throw New Exception("the views take "',source)          # still too big after packing: the run says so
 

@@ -207,10 +207,13 @@
         For Each vw As Object In views
             before.Add(DRange(vw))
         Next
-        DMoveView(views(baseIdx), 0.001, 0)
+        ' a view folded beside the base view follows it up and down only, one folded above follows it sideways only: so the
+        ' test move goes both ways and a view that followed either way is in the group
+        DMoveView(views(baseIdx), 0.001, 0.001)
         Dim group As New List(Of Integer)()
         For k As Integer = 0 To views.Count - 1
-            If Math.Abs(DRange(views(k))(0) - before(k)(0) - 0.001) < 0.0000001 Then group.Add(k)
+            Dim r As Double() = DRange(views(k))
+            If Math.Abs(r(0) - before(k)(0) - 0.001) < 0.0000001 OrElse Math.Abs(r(1) - before(k)(1) - 0.001) < 0.0000001 Then group.Add(k)
         Next
         If Not group.Contains(baseIdx) Then group.Add(baseIdx)
         Dim union As Func(Of List(Of Integer), Double()) = Function(ix As List(Of Integer))
@@ -238,7 +241,12 @@
             colRight = Math.Max(colRight, moved(2))
             y = moved(1) - gap
         Next
-        notes.Add("views packed to fit the sheet: " & CStr(group.Count) & " aligned with the base view, " & CStr(views.Count - group.Count) & " stacked beside them")
+        Dim placed As New List(Of String)()
+        For k As Integer = 0 To views.Count - 1
+            Dim r As Double() = DRange(views(k))
+            placed.Add(types(k) & If(group.Contains(k), "*", "") & " " & CStr(Math.Round(r(0) * 1000, 1)) & "," & CStr(Math.Round(r(1) * 1000, 1)) & ".." & CStr(Math.Round(r(2) * 1000, 1)) & "," & CStr(Math.Round(r(3) * 1000, 1)))
+        Next
+        notes.Add("views packed to fit the sheet: " & CStr(group.Count) & " aligned with the base view (*), " & CStr(views.Count - group.Count) & " stacked beside them; ranges mm: " & String.Join("; ", placed.ToArray()))
     End Sub
     ' Views placed from the recipe's layout can spill past the sheet (a first-angle side view goes left of the base view). When the
     ' views together fit inside the sheet less a margin, every view is moved by the same amount so they do; their arrangement is kept.
