@@ -289,6 +289,19 @@ pub const IPJ_WITH_MODELS: &str = "Inventor project file: it travels with the In
 fn finish_open(c: &Connection) -> Res<()> {
     c.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(e)?;
+    // #655 measures an IGES upload in SolidCraft directly. Before it, the checker evaluated cadmpeg's
+    // IGES-to-STEP output, which held no solid, so an IGES pair failed with "eval failed". Check those again, once.
+    if setting(c, "iges_direct_requeued")?.is_none() {
+        c.execute_batch(
+            "
+            UPDATE pairs SET status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,
+              checked_at=NULL,checked_on=NULL,stopped_step=NULL,stopped_why=NULL
+            WHERE status='fail' AND reason='eval failed' AND lower(native_ext) IN ('igs','iges');
+            INSERT OR REPLACE INTO settings(key,value) VALUES('iges_direct_requeued','1');
+            ",
+        )
+        .map_err(e)?;
+    }
     for (ext, advice) in crate::formats::NO_MODEL_EXTENSIONS {
         let pending = c.query_row(
             "SELECT EXISTS(SELECT 1 FROM pairs WHERE status='new' AND bundle_id IS NULL AND note_of IS NULL AND lower(native_ext)=?1)",
