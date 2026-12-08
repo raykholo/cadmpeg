@@ -3640,7 +3640,7 @@ fn project_extrusion(
     label: &PmDcFeatureLabel,
     index: &ProjectionIndex<'_>,
 ) -> Option<Result<(Feature, FeatureResultTopology), CodecError>> {
-    if !(label.class_id() == sheet_cut::CLASS_ID && source.properties.references().len() == 20)
+    if label.class_id() != sheet_cut::CLASS_ID
         && source.properties.references().get(23)? != source.properties.references().get(1)?
     {
         return None;

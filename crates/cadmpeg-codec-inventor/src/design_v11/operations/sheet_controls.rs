@@ -50,9 +50,13 @@ pub(in crate::design_v11) fn project(
                     && label.header.owner.record_ordinal() == Some(record.identity.record_ordinal)
                     && label.class_id() == crate::feature::sheet_cut::CLASS_ID
             }) {
+                let [across, normal] = crate::feature::sheet_cut::control_slots(record);
                 for (slot, key) in [
-                    (16, cadmpeg_ir::codec_name!("inventor:cut_across_bends")),
-                    (18, cadmpeg_ir::codec_name!("inventor:cut_normal_to_flat")),
+                    (across, cadmpeg_ir::codec_name!("inventor:cut_across_bends")),
+                    (
+                        normal,
+                        cadmpeg_ir::codec_name!("inventor:cut_normal_to_flat"),
+                    ),
                 ] {
                     if let Some(Kind::Boolean { value, .. }) = at(slot) {
                         extrude

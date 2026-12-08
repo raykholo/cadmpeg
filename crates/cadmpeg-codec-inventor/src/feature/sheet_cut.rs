@@ -24,8 +24,17 @@ pub(super) fn losses() -> [cadmpeg_ir::report::loss::LossNote; 2] {
     ]
 }
 
+/// The cut-across-bends and cut-normal-to-flat Boolean slots.
+pub(crate) fn control_slots(source: &PmDcFeature) -> [usize; 2] {
+    if source.properties.references().len() == 34 {
+        [31, 33]
+    } else {
+        [16, 18]
+    }
+}
+
 pub(super) fn extent(source: &PmDcFeature, index: &ProjectionIndex<'_>) -> Option<u16> {
-    if super::boolean(source, 16, index) == Some(true) {
+    if super::boolean(source, control_slots(source)[0], index) == Some(true) {
         Some(super::EXTENT_THROUGH_ALL)
     } else {
         super::enum16(source, 6, PmDcFeatureEnumFamily::Extent, index)
@@ -34,6 +43,37 @@ pub(super) fn extent(source: &PmDcFeature, index: &ProjectionIndex<'_>) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_cut_reads_across_bends_from_slot_31() {
+        use super::super::tests::{test_feature, test_projection_index, test_property};
+        let boolean = |ordinal, value| {
+            test_property(
+                ordinal,
+                super::super::PmDcFeaturePropertyKind::Boolean {
+                    name: String::new(),
+                    name_value: 0,
+                    value,
+                },
+            )
+        };
+        let termination = test_property(
+            9,
+            super::super::PmDcFeaturePropertyKind::Enumeration {
+                family: PmDcFeatureEnumFamily::Extent,
+                type_value: 12,
+                value: 1,
+            },
+        );
+        let properties = [boolean(7, true), boolean(8, false), termination];
+        let source = test_feature(100, 34, &[(6, 9), (31, 7), (33, 8)]);
+        let index = test_projection_index(&properties, &[], &[], &[], &[], &[], &[], &[]);
+        assert_eq!(control_slots(&source), [31, 33]);
+        assert_eq!(
+            extent(&source, &index),
+            Some(super::super::EXTENT_THROUGH_ALL)
+        );
+    }
 
     #[test]
     fn distance_extent_and_across_bends_termination() {

@@ -41,7 +41,10 @@ pub(super) fn project(
     if sheet_cut && matches!(projected, Some(Ok(_))) {
         let [layout, controls] = super::sheet_cut::losses();
         losses.push(layout);
-        if boolean(source, 16, index) == Some(true) || boolean(source, 18, index) == Some(true) {
+        if super::sheet_cut::control_slots(source)
+            .into_iter()
+            .any(|slot| boolean(source, slot, index) == Some(true))
+        {
             losses.push(controls);
         }
     }
@@ -456,9 +459,7 @@ pub(super) fn native_profile(
     index: &ProjectionIndex<'_>,
 ) -> Option<super::maps::ProfileRead> {
     let slots = source.properties.references();
-    if !(label.class_id() == super::sheet_cut::CLASS_ID && slots.len() == 20)
-        && slots.get(23)? != slots.get(1)?
-    {
+    if label.class_id() != super::sheet_cut::CLASS_ID && slots.get(23)? != slots.get(1)? {
         return None;
     }
     let [participant] = label.participants.references() else {
