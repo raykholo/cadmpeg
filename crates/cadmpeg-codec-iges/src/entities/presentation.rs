@@ -22,6 +22,24 @@ struct TextFontDefinition {
     supersedes: Option<u32>,
 }
 
+fn select_body_name<'a>(
+    names: impl Iterator<Item = (u32, &'a str)>,
+) -> (Option<(u32, &'a str)>, bool) {
+    let mut selected: Option<(u32, &'a str)> = None;
+    let mut conflict = false;
+    for candidate in names {
+        if let Some(current) = selected {
+            conflict |= current.1 != candidate.1;
+            if candidate.0 < current.0 {
+                selected = Some(candidate);
+            }
+        } else {
+            selected = Some(candidate);
+        }
+    }
+    (selected, conflict)
+}
+
 pub(crate) fn standard_color(number: i64) -> Option<Color> {
     let (r, g, b) = match number {
         1 => (0.0, 0.0, 0.0),
@@ -653,7 +671,7 @@ pub(super) fn project(
         else {
             continue;
         };
-        let mut names = groups.properties().iter().filter_map(|pointer| {
+        let names = groups.properties().iter().filter_map(|pointer| {
             entries
                 .get(pointer)
                 .filter(|entry| entry.entity_type == 406 && entry.form == 15)?;
@@ -667,21 +685,22 @@ pub(super) fn project(
                         .all(|byte| byte.is_ascii_graphic() || *byte == b' ')
                 })
                 .and_then(|name| std::str::from_utf8(name).ok())
+                .map(|name| (*pointer, name))
         });
-        let first = names.next();
-        if first.is_some_and(|first| names.any(|name| name != first)) {
+        let (selected, conflict) = select_body_name(names);
+        body.name = selected.map(|(_, name)| name.to_owned());
+        if conflict {
             if let Some(entry) = entries.get(&sequence) {
                 push_attributed_loss(
                     &mut losses,
                     entry,
-                    IgesLossCode::BodyNameAmbiguous,
+                    IgesLossCode::BodyNameLowestDirectoryAssumed,
                     format_args!(
-                        "IGES body owner D{sequence} has conflicting valid Type 406 Form 15 names"
+                        "IGES body owner D{sequence} has conflicting valid Type 406 Form 15 names; assume the name at the lowest Directory sequence D{}",
+                        selected.expect("conflicting names have a selection").0
                     ),
                 );
             }
-        } else {
-            body.name = first.map(str::to_owned);
         }
     }
 

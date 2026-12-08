@@ -113,14 +113,6 @@ from a conformant file.
 
 **Need.** Producer display data variants must establish the projection for each valid form and the disposition for each defect.
 
-### BNA-01. Conflicting body names
-
-**Question.** Which name applies when one body owner has conflicting valid Type 406 Form 15 names?
-
-**Known.** The decoder charges `iges/presentation.body-name-ambiguous` and leaves the body unnamed (`presentation.rs:665`). `iges.md` states that Form 15 attaches one name.
-
-**Need.** A file with conflicting valid names must establish the correct selection rule.
-
 ## 7. Write path
 
 ### PRO-01. Procedural reduction in the writer

@@ -1052,3 +1052,87 @@ fn writer_replay_of_degraded_decode_output_writes_the_empty_file() {
         "{losses:#?}"
     );
 }
+
+#[test]
+fn decode_reports_conflicting_body_name_properties() {
+    let entities = [
+        OwnedTestEntity {
+            entity_type: 108,
+            form: 0,
+            label: "PLANE".into(),
+            status: "00010000",
+            parameters: "108,0,0,1,0,0,0,0,0,0;".into(),
+        },
+        OwnedTestEntity {
+            entity_type: 106,
+            form: 63,
+            label: "MODEL".into(),
+            status: "00010000",
+            parameters: "106,1,5,0,0,0,1,0,1,1,0,1,0,0;".into(),
+        },
+        OwnedTestEntity {
+            entity_type: 106,
+            form: 63,
+            label: "PCURVE".into(),
+            status: "00010500",
+            parameters: "106,1,5,0,0,0,1,0,1,1,0,1,0,0;".into(),
+        },
+        OwnedTestEntity {
+            entity_type: 141,
+            form: 0,
+            label: "BOUNDARY".into(),
+            status: "00010000",
+            parameters: "141,1,3,1,1,3,1,1,5;".into(),
+        },
+        OwnedTestEntity {
+            entity_type: 143,
+            form: 0,
+            label: "BOUNDED".into(),
+            status: "00000000",
+            parameters: "143,1,1,1,7,0,2,13,11;".into(),
+        },
+        OwnedTestEntity {
+            entity_type: 406,
+            form: 15,
+            label: "NAME_A".into(),
+            status: "00010000",
+            parameters: "406,1,5HFIRST;".into(),
+        },
+        OwnedTestEntity {
+            entity_type: 406,
+            form: 15,
+            label: "NAME_B".into(),
+            status: "00010000",
+            parameters: "406,1,6HSECOND;".into(),
+        },
+    ];
+    let decoded = IgesCodec
+        .decode(
+            &mut Cursor::new(crate::test_support::test_owned::owned_test_file(&entities)),
+            &DecodeOptions::default(),
+        )
+        .expect("conflicting property file decodes");
+    let body = decoded
+        .ir()
+        .geometry
+        .bodies
+        .iter()
+        .find(|body| body.kind == cadmpeg_ir::topology::BodyKind::Sheet)
+        .expect("sheet body");
+    assert_eq!(body.name.as_deref(), Some("FIRST"));
+    assert!(decoded
+        .report()
+        .losses
+        .iter()
+        .any(|loss| { loss.code == IgesLossCode::BodyNameLowestDirectoryAssumed.kind() }));
+    assert_eq!(
+        decoded
+            .ir()
+            .native
+            .namespace("iges")
+            .expect("native IGES")
+            .arenas()["properties"]
+            .len(),
+        2
+    );
+}

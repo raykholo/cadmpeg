@@ -78,8 +78,8 @@ cadmpeg_ir::loss_codes! {
     FreeGeometryBlankStatusNotStated => "presentation.free-geometry-blank-status-not-stated",
     /// A drawing has conflicting valid properties of the same form.
     DrawingPropertyAmbiguous => "presentation.drawing-property-ambiguous",
-    /// A body owner has conflicting valid Type 406 Form 15 names.
-    BodyNameAmbiguous => "presentation.body-name-ambiguous",
+    /// Conflicting body names use the lowest Directory sequence.
+    BodyNameLowestDirectoryAssumed => "presentation.body-name-lowest-directory-assumed",
     /// The Global line-weight scale is unavailable, so no entity has a width.
     LineWeightScaleUnavailable => "presentation.line-weight-scale-unavailable",
     /// An unusable Type 118 developability assertion did not change its rails.
@@ -208,7 +208,7 @@ impl IgesLossCode {
             | Self::DisplayDataNotProjected
             | Self::FreeGeometryBlankStatusNotStated
             | Self::DrawingPropertyAmbiguous
-            | Self::BodyNameAmbiguous
+            | Self::BodyNameLowestDirectoryAssumed
             | Self::LineWeightScaleUnavailable
             | Self::RuledDevelopabilityRecovered
             | Self::RuledDevelopabilityNotTransferred
@@ -280,7 +280,7 @@ impl IgesLossCode {
                 LossTaxonomy::MaterialNotTransferred
             }
             Self::DrawingPropertyAmbiguous
-            | Self::BodyNameAmbiguous
+            | Self::BodyNameLowestDirectoryAssumed
             | Self::FreeGeometryBlankStatusNotStated
             | Self::RuledDevelopabilityNotTransferred
             | Self::SplineHeaderNotTransferred
@@ -406,7 +406,7 @@ mod tests {
                 "presentation.display-data-not-projected",
                 "presentation.free-geometry-blank-status-not-stated",
                 "presentation.drawing-property-ambiguous",
-                "presentation.body-name-ambiguous",
+                "presentation.body-name-lowest-directory-assumed",
                 "presentation.line-weight-scale-unavailable",
                 "geometry.ruled-developability-recovered",
                 "geometry.ruled-developability-not-transferred",
