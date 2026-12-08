@@ -141,7 +141,8 @@ fn a_one_sided_circular_pattern_leaves_out_its_suppressed_instances() {
 }
 
 #[test]
-fn a_symmetric_circular_pattern_keeps_and_charges_its_suppressed_instances() {
+fn a_symmetric_circular_pattern_leaves_out_its_suppressed_instances() {
+    // Keys 2 and 5 of five instances name the steps -1 and 2 from the seed.
     let (ir, codes) = decoded(include_bytes!(
         "../../../../corpus/f3d/circular_suppressed_symmetric.f3d"
     ));
@@ -158,15 +159,19 @@ fn a_symmetric_circular_pattern_keeps_and_charges_its_suppressed_instances() {
     let pattern = circular_pattern(&ir);
     let (count, _, symmetric) = angular(&ir, pattern);
     assert_eq!((count, symmetric), (5.0, true), "{pattern}");
+    let skipped = rows(&pattern["instances"]["value"])
+        .iter()
+        .map(|instance| instance["index"].clone())
+        .collect::<Vec<_>>();
     assert_eq!(
-        pattern["instances"],
-        cadmpeg_core::json!({"kind": "implicit", "value": []})
+        cadmpeg_core::json!(skipped),
+        cadmpeg_core::json!([[-1], [2]])
     );
-    assert_eq!(feature(&ir, "C-Pattern1")["unstated"], "members");
+    assert!(feature(&ir, "C-Pattern1")["unstated"].is_null());
     assert!(
         codes
             .iter()
-            .any(|code| code == "feature.design-operand-omitted"),
+            .any(|code| code == "feature.circular-pattern-controls-assumed"),
         "{codes:?}"
     );
 }

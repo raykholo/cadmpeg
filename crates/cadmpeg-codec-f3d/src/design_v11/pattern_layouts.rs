@@ -243,6 +243,13 @@ pub(super) fn mirror(
     ))
 }
 
+/// The signed step from the seed of the instance that suppressed-instance key
+/// `key` names in a symmetric pattern: keys 2, 3, 4, 5 name steps -1, 1, -2, 2.
+fn symmetric_instance(key: u32) -> Option<i32> {
+    let step = i32::try_from(key.checked_sub(1)?.div_ceil(2)).ok()?;
+    (key > 1).then(|| if key % 2 == 0 { -step } else { step })
+}
+
 fn circle(
     stored: &DesignCircularPatternConstruction,
     instances: &mut Vec<InstanceOverride>,
@@ -278,16 +285,32 @@ fn circle(
         }
     };
     if let Some(suppressed) = &stored.suppressed {
-        let one_sided = symmetric == Some(false) && stored.axis_separator_flag_offset.is_none();
+        let reads_travel = stored.axis_separator_flag_offset.is_none();
+        let mut assumed = false;
         for key in &suppressed.value {
-            let index = key.checked_sub(1).and_then(|key| i32::try_from(key).ok());
-            match index.filter(|_| one_sided) {
+            let index = match symmetric {
+                Some(false) if reads_travel => {
+                    key.checked_sub(1).and_then(|key| i32::try_from(key).ok())
+                }
+                Some(true) if reads_travel && stored.count.get() % 2 == 1 => {
+                    assumed = true;
+                    symmetric_instance(*key)
+                }
+                _ => None,
+            };
+            match index {
                 Some(index) => instances.push(InstanceOverride {
                     index: InstanceIndex(vec![index]),
                     change: InstanceChange::Skipped,
                 }),
                 None => source.unstated("a suppressed instance"),
             }
+        }
+        if assumed {
+            source.assume(
+                F3dLossCode::FeatureCircularPatternControlsAssumed,
+                "the suppressed-instance keys of a symmetric pattern alternate between the negative and the positive side of the seed, starting on the negative side (DR-925)",
+            );
         }
     }
     let (inputs, resolved) = match &stored.axis {
@@ -590,3 +613,6 @@ pub(super) fn path(
     };
     Some(pattern(seeds, layout, Vec::new(), native_options))
 }
+
+#[cfg(test)]
+mod tests;

@@ -3098,9 +3098,9 @@ DR-481 tracks a Chamfer group with two bounded-face members and a nonempty trans
 
 **Question.** Which instance does each suppressed-instance key name in a symmetric circular pattern?
 
-**Known.** `f3d.md` §3.1 "A Design circular-pattern scope stores one seed operand group" gives the key `k + 1` of instance `k` of a one-sided pattern. In a symmetric pattern of five instances over a partial turn, key `2` names the instance one step from the seed in the negative sense, and key `5` names the instance two steps in the positive sense. The decoder projects a symmetric pattern with suppressed instances with all its instances and charges `feature.design-operand-omitted`.
+**Known.** `f3d.md` §3.1 "A Design circular-pattern scope stores one seed operand group" gives the key `k + 1` of instance `k` of a one-sided pattern. In a symmetric pattern of five instances over a partial turn, key `2` names the instance one step from the seed in the negative sense, and key `5` names the instance two steps in the positive sense. Keys 3 and 4 have no save. The decoder reads the keys of a symmetric pattern of an odd count as alternating from the negative side, with keys 2, 3, 4, 5 as the steps -1, 1, -2, 2, and charges `feature.circular-pattern-controls-assumed`. It projects a symmetric pattern of an even count, or with a separator byte in its axis record, with all its instances and charges `feature.design-operand-omitted`.
 
-**Need.** Symmetric patterns with other counts, over a partial and a full turn, with suppressed instances on both sides of the seed.
+**Need.** Symmetric patterns with other counts, over a partial and a full turn, with keys 3 and 4 suppressed on their own.
 
 ### DR-644. Atomic regions with holes
 
