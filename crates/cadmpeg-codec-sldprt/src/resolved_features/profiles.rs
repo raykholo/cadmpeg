@@ -3634,14 +3634,27 @@ fn id_key(id: &str) -> &str {
     id.rsplit_once('#').map_or(id, |(_, key)| key)
 }
 
+/// The uniform scale of `transform`, where it is a proper rigid motion scaled by a positive factor.
+fn sketch_block_scale(transform: Transform) -> Option<f64> {
+    let mut rows = transform.affine_rows();
+    let scale = rows[0][0].hypot(rows[1][0]).hypot(rows[2][0]);
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+    for row in &mut rows {
+        for value in &mut row[..3] {
+            *value /= scale;
+        }
+    }
+    Transform::affine(rows)?.is_proper_rigid().then_some(scale)
+}
+
 fn sketch_block_assembly_frame(
     instances: &[SketchBlockInstancePlacement],
 ) -> Option<(SketchBlockAssemblyFrame, Vec<f64>)> {
     const TOLERANCE: f64 = 1.0e-8;
     let first = instances.first().map(|instance| instance.transform)?;
-    if !first.is_proper_rigid() {
-        return None;
-    }
+    sketch_block_scale(first)?;
     let (frame, v_axis) = (|| {
         let origin = first.apply_point(Point3::new(0.0, 0.0, 0.0))?.get();
         let u_axis = first.apply_vector(Vector3::new(1.0, 0.0, 0.0))?.unit()?;
@@ -3665,9 +3678,7 @@ fn sketch_block_assembly_frame(
     let mut rotations = Vec::new();
     for instance in instances {
         let placement = instance.transform;
-        if !placement.is_proper_rigid() {
-            return None;
-        }
+        sketch_block_scale(placement)?;
         let rotation = (|| {
             let instance_origin = placement.apply_point(Point3::new(0.0, 0.0, 0.0))?.get();
             let origin_delta = instance_origin.vector_from(origin);
@@ -3709,6 +3720,11 @@ fn transform_sketch_block_geometry(
     frame: SketchBlockAssemblyFrame,
     rotation: f64,
 ) -> Option<SketchGeometry> {
+    let scale = sketch_block_scale(transform)?;
+    let unscaled = (scale - 1.0).abs() <= 1.0e-12;
+    let length = |value: cadmpeg_ir::scalar::PositiveLength| {
+        cadmpeg_ir::scalar::PositiveLength::new(value.get() * scale)
+    };
     let point = |point| transform_sketch_block_point(point, transform, frame);
     let finite_point =
         |value| transform_sketch_block_point(value, transform, frame).and_then(FinitePoint2::new);
@@ -3738,7 +3754,7 @@ fn transform_sketch_block_geometry(
             placement,
             horizontal_alignment,
             vertical_alignment,
-        } => {
+        } if unscaled => {
             let prepared = (|| {
                 Some((match placement {
                     Some(placement) => Some(cadmpeg_ir::sketches::TextPlacement {
@@ -3789,7 +3805,7 @@ fn transform_sketch_block_geometry(
             SketchGeometryDefinition::Circle { center, radius } => {
                 SketchGeometry::from_parts(SketchGeometryDefinition::Circle {
                     center: finite_point(center.get())?,
-                    radius: *radius,
+                    radius: length(*radius)?,
                 })
                 .ok()?
             }
@@ -3800,7 +3816,7 @@ fn transform_sketch_block_geometry(
                 end_angle,
             } => SketchGeometry::from_parts(SketchGeometryDefinition::Arc {
                 center: finite_point(center.get())?,
-                radius: *radius,
+                radius: length(*radius)?,
                 start_angle: angle(*start_angle)?,
                 end_angle: angle(*end_angle)?,
             })
@@ -3814,8 +3830,8 @@ fn transform_sketch_block_geometry(
                 center: finite_point(center.get())?,
                 major_angle: angle(*major_angle)?,
                 radii: cadmpeg_ir::sketches::EllipseRadii {
-                    major_radius: radii.major(),
-                    minor_radius: radii.minor(),
+                    major_radius: length(radii.major())?,
+                    minor_radius: length(radii.minor())?,
                 },
                 bounds: match bounds {
                     Some([start, end]) => Some([angle(*start)?, angle(*end)?]),
@@ -3829,7 +3845,7 @@ fn transform_sketch_block_geometry(
                 major_radius,
                 minor_radius,
                 bounds,
-            } => SketchGeometry::from_parts(SketchGeometryDefinition::Hyperbola {
+            } if unscaled => SketchGeometry::from_parts(SketchGeometryDefinition::Hyperbola {
                 center: finite_point(center.get())?,
                 major_angle: angle(*major_angle)?,
                 major_radius: *major_radius,
@@ -3842,14 +3858,16 @@ fn transform_sketch_block_geometry(
                 axis_angle,
                 focal_length,
                 bounds,
-            } => SketchGeometry::from_parts(SketchGeometryDefinition::Parabola {
+            } if unscaled => SketchGeometry::from_parts(SketchGeometryDefinition::Parabola {
                 vertex: finite_point(vertex.get())?,
                 axis_angle: angle(*axis_angle)?,
                 focal_length: *focal_length,
                 bounds: *bounds,
             })
             .ok()?,
-            SketchGeometryDefinition::Nurbs { .. }
+            SketchGeometryDefinition::Hyperbola { .. }
+            | SketchGeometryDefinition::Parabola { .. }
+            | SketchGeometryDefinition::Nurbs { .. }
             | SketchGeometryDefinition::Text { .. }
             | SketchGeometryDefinition::ExternalReference { .. }
             | SketchGeometryDefinition::Native { .. } => return None,
@@ -4512,6 +4530,30 @@ mod detached_legacy_sketch_tests {
             profiles: cadmpeg_ir::sketches::SketchProfiles::default(),
             native_ref: Some("lane".into()),
         }
+    }
+
+    #[test]
+    fn block_assembly_accepts_uniform_scale_and_rejects_shear() {
+        let scaled = Transform::affine([
+            [0.0, -2.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0, 20.0],
+            [0.0, 0.0, 2.0, 0.0],
+        ])
+        .unwrap();
+        assert_eq!(super::sketch_block_scale(scaled), Some(2.0));
+        let instances = [super::SketchBlockInstancePlacement {
+            feature_id: "synthetic:instance#scaled".to_owned(),
+            block_source: 1,
+            transform: scaled,
+        }];
+        assert!(super::sketch_block_assembly_frame(&instances).is_some());
+        let shear = Transform::affine([
+            [1.0, 1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ])
+        .unwrap();
+        assert!(super::sketch_block_scale(shear).is_none());
     }
 
     #[test]
