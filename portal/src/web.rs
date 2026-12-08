@@ -12403,6 +12403,561 @@ mod tests {
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
+    async fn link_post(st: &Arc<AppState>, path: &str, ctype: &str, accept: Option<&str>) -> Response {
+        use tower::ServiceExt;
+        let mut req = axum::http::Request::post(path).header(header::CONTENT_TYPE, ctype);
+        if let Some(a) = accept {
+            req = req.header(header::ACCEPT, a);
+        }
+        router(st.clone())
+            .oneshot(req.body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+    fn link_rows(st: &AppState, table: &str) -> i64 {
+        st.conn()
+            .unwrap()
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn upload_links_hostile_tokens_never_open_a_link() {
+        let st = pair_state();
+        let path = upload_link_path(&st).await;
+        let token = path.strip_prefix("/u/").unwrap().to_string();
+        // The digest stored in the database is not a credential either.
+        let stored: Vec<u8> = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT token_hash FROM upload_links", [], |r| r.get(0))
+            .unwrap();
+        let hex: String = stored.iter().map(|b| format!("{b:02x}")).collect();
+        let long = "a".repeat(5000);
+        let hostile = [
+            "..%2f..%2fetc%2fpasswd".to_string(),
+            "%2e%2e".into(),
+            "%2e%2e%2f%2e%2e".into(),
+            "..%5c..%5cwindows".into(),
+            "javascript:alert(1)".into(),
+            "JaVaScRiPt%3Aalert%281%29".into(),
+            "https:%2F%2Fevil.example%2Fu%2Fx".into(),
+            "%2F%2Fevil.example".into(),
+            "%00".into(),
+            format!("{token}%00"),
+            "%F0%9F%94%91".into(),
+            "%20".into(),
+            long.clone(),
+            hex,
+            token.to_uppercase(),
+            token.to_lowercase().replace(&token[..1], "_"),
+            format!("{token}%20"),
+            format!("%20{token}"),
+            format!("{token}x"),
+            token[..token.len() - 1].to_string(),
+            token[1..].to_string(),
+            format!("{token}{token}"),
+            format!("{token}%2f..%2f{token}"),
+        ];
+        for bad_token in &hostile {
+            let p = format!("/u/{bad_token}");
+            for json in [None, Some("application/json")] {
+                let r = bot_call(&st, &p, None, None).await;
+                assert_ne!(r.status(), StatusCode::OK, "GET {p}");
+                assert!(
+                    matches!(r.status(), StatusCode::GONE | StatusCode::NOT_FOUND),
+                    "GET {p}: {}",
+                    r.status()
+                );
+                for suffix in ["files", "bundle", "volunteer"] {
+                    let r = link_post(&st, &format!("{p}/{suffix}"), "multipart/form-data; boundary=pairs-boundary", json).await;
+                    assert!(
+                        matches!(r.status(), StatusCode::GONE | StatusCode::NOT_FOUND),
+                        "POST {p}/{suffix}: {}",
+                        r.status()
+                    );
+                }
+            }
+        }
+        // A real token only opens as the exact string, and only with no trailing segment.
+        for ok_suffix in ["", "/"] {
+            let r = bot_call(&st, &format!("{path}{ok_suffix}"), None, None).await;
+            assert!(r.status() == StatusCode::OK || r.status() == StatusCode::NOT_FOUND);
+        }
+        assert_eq!(bot_call(&st, &path, None, None).await.status(), StatusCode::OK);
+        for extra in ["/extra", "/files/x", "/../x"] {
+            assert_eq!(
+                bot_call(&st, &format!("{path}{extra}"), None, None).await.status(),
+                StatusCode::NOT_FOUND,
+                "{extra}"
+            );
+        }
+        // Nothing above reserved a slot, charged bytes, or made a request or receipt.
+        for table in ["upload_link_uploads", "upload_receipts", "volunteer_requests", "pairs"] {
+            assert_eq!(link_rows(&st, table), 0, "{table}");
+        }
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT uploads_used+bytes_used FROM upload_links", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_minting_refuses_malformed_requests() {
+        let st = pair_state();
+        let id = "12345678901234567";
+        let big = format!(r#"{{"discord_user_id":"{id}","username":"{}"}}"#, "a".repeat(3000));
+        let mut bodies: Vec<(&str, String)> = vec![
+            ("/api/bot/upload-links", "not json".into()),
+            ("/api/bot/upload-links", String::new()),
+            ("/api/bot/upload-links", "{}".into()),
+            ("/api/bot/upload-links", "[]".into()),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"x","extra":1}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"x","new":"yes"}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}"}}"#)),
+            ("/api/bot/upload-links", big.clone()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":"123","username":"x"}"#.into()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":"1234567890123456a","username":"x"}"#.into()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":"123456789012345678901","username":"x"}"#.into()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":"../../1234567890","username":"x"}"#.into()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":"12345678901234567 ","username":"x"}"#.into()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":null,"username":"x"}"#.into()),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":""}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"   "}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"a\nb"}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"a\u0000b"}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"{}"}}"#, "x".repeat(101))),
+        ];
+        for report in ["", "../etc/passwd", "a b", "a/b", "é", "a%2fb", "<script>", &"r".repeat(65)] {
+            bodies.push((
+                "/api/bot/report-links",
+                serde_json::json!({"discord_user_id":id,"username":"x","report_id":report}).to_string(),
+            ));
+        }
+        bodies.push(("/api/bot/report-links", format!(r#"{{"discord_user_id":"{id}","username":"x"}}"#)));
+        bodies.push(("/api/bot/report-links", format!(r#"{{"discord_user_id":"{id}","username":"x","report_id":"r","new":true}}"#)));
+        bodies.push(("/api/bot/report-links", r#"{"discord_user_id":"1","username":"x","report_id":"r"}"#.into()));
+        for (route, body) in &bodies {
+            let r = bot_call(&st, route, Some("bot-secret"), Some(body)).await;
+            assert!(
+                r.status().is_client_error() && r.status() != StatusCode::NOT_FOUND,
+                "{route} {body:.80}: {}",
+                r.status()
+            );
+            assert!(!r.headers().contains_key(header::LOCATION));
+        }
+        assert_eq!(link_rows(&st, "upload_links"), 0);
+        assert_eq!(link_rows(&st, "upload_link_replacements"), 0);
+        // The longest accepted values still work, and the token never appears in a refusal.
+        let ok = bot_call(
+            &st,
+            "/api/bot/report-links",
+            Some("bot-secret"),
+            Some(&serde_json::json!({"discord_user_id":"12345678901234567890","username":"x".repeat(100),"report_id":"A-b_c.9".repeat(9) + "a"}).to_string()),
+        )
+        .await;
+        assert_eq!(ok.status(), StatusCode::CREATED);
+        // Without the bot secret the mint routes do not exist for the caller.
+        for token in [None, Some("wrong"), Some("")] {
+            for route in ["/api/bot/upload-links", "/api/bot/report-links"] {
+                let r = bot_call(&st, route, token, Some(&format!(r#"{{"discord_user_id":"{id}","username":"x","report_id":"r"}}"#))).await;
+                assert_eq!(r.status(), StatusCode::NOT_FOUND, "{route} {token:?}");
+            }
+            for route in ["/api/bot/upload-receipts", "/api/bot/volunteer-requests"] {
+                assert_eq!(bot_call(&st, route, token, None).await.status(), StatusCode::NOT_FOUND);
+            }
+        }
+        assert_eq!(link_rows(&st, "upload_links"), 1);
+        for query in ["limit=0", "limit=101", "limit=-1", "limit=x", "after=x", "after=99999999999999999999"] {
+            for route in ["/api/bot/upload-receipts", "/api/bot/volunteer-requests"] {
+                let r = bot_call(&st, &format!("{route}?{query}"), Some("bot-secret"), None).await;
+                assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{route}?{query}");
+            }
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_belong_to_one_member_and_never_cross() {
+        let st = pair_state();
+        let (a, b) = ("12345678901234567", "22345678901234567");
+        let url = |v: &serde_json::Value| v["url"].as_str().unwrap().to_string();
+        let path_of = |u: &str| u[u.find("/u/").unwrap()..].to_string();
+        let a1 = pair_json(upload_link_create(&st, a).await).await;
+        let b1 = pair_json(upload_link_create(&st, b).await).await;
+        assert_ne!(url(&a1), url(&b1));
+        // Asking again returns your own link, never the other member's.
+        assert_eq!(url(&pair_json(upload_link_create(&st, a).await).await), url(&a1));
+        assert_eq!(url(&pair_json(upload_link_create(&st, b).await).await), url(&b1));
+        let (pa, pb) = (path_of(&url(&a1)), path_of(&url(&b1)));
+        // A file sent through A's link is credited to A and invisible on B's page.
+        let r = upload_link_files(
+            &st,
+            &pa,
+            &[("native", "member-a-secret.prt", r#"{"format":"creo","version":"1"}"#)],
+            &[],
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let page_a = upload_link_html(bot_call(&st, &pa, None, None).await).await;
+        let page_b = upload_link_html(bot_call(&st, &pb, None, None).await).await;
+        assert!(page_a.contains("member-a-secret.prt"));
+        assert!(!page_b.contains("member-a-secret"));
+        assert!(page_b.contains("Nothing sent yet"));
+        let owners: Vec<String> = st
+            .conn()
+            .unwrap()
+            .prepare("SELECT discord_user_id FROM upload_receipts")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(owners, vec![a.to_string()]);
+        // Quota is per member: A's charge leaves B's counters untouched.
+        let used: Vec<(String, i64)> = st
+            .conn()
+            .unwrap()
+            .prepare("SELECT discord_user_id,uploads_used FROM upload_links ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(used, vec![(a.to_string(), 1), (b.to_string(), 0)]);
+        // B asking to volunteer files the request under B only.
+        let r = link_post(&st, &format!("{pb}/volunteer"), "application/json", Some("application/json")).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let who: Vec<String> = st
+            .conn()
+            .unwrap()
+            .prepare("SELECT discord_user_id FROM volunteer_requests")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(who, vec![b.to_string()]);
+        // Replacing B's link revokes B's old one and leaves A's working.
+        let b2 = pair_json(upload_link_replace(&st, b).await).await;
+        assert_ne!(url(&b2), url(&b1));
+        assert_eq!(bot_call(&st, &pb, None, None).await.status(), StatusCode::GONE);
+        assert_eq!(bot_call(&st, &pa, None, None).await.status(), StatusCode::OK);
+        assert_eq!(bot_call(&st, &path_of(&url(&b2)), None, None).await.status(), StatusCode::OK);
+        // Report links: the same report id for two members stays separate, and minting
+        // one never revokes the other's or a member's standing link.
+        let ra = pair_json(report_link_create(&st, "same-report").await).await;
+        let rb = pair_json(
+            bot_call(
+                &st,
+                "/api/bot/report-links",
+                Some("bot-secret"),
+                Some(&serde_json::json!({"discord_user_id":b,"username":"b","report_id":"same-report"}).to_string()),
+            )
+            .await,
+        )
+        .await;
+        let (ra, rb) = (path_of(&url(&ra)), path_of(&url(&rb)));
+        assert_ne!(ra, rb);
+        for p in [&pa, &ra, &rb, &path_of(&url(&b2))] {
+            assert_eq!(bot_call(&st, p, None, None).await.status(), StatusCode::OK, "{p}");
+        }
+        // A report link is not a standing link: it cannot ask to volunteer.
+        let r = link_post(&st, &format!("{ra}/volunteer"), "application/json", Some("application/json")).await;
+        assert_eq!(r.status(), StatusCode::GONE);
+        assert_eq!(link_rows(&st, "volunteer_requests"), 1);
+        // No upload-link token works as a bot or volunteer credential.
+        let token = pa.strip_prefix("/u/").unwrap();
+        for route in ["/api/bot/upload-receipts", "/api/bot/volunteer-requests", "/api/bot/upload-links"] {
+            assert_eq!(bot_call(&st, route, Some(token), None).await.status(), StatusCode::NOT_FOUND);
+        }
+        upload_links_no_volunteer(&st);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_open_refuses_forged_cookies_hosts_and_bad_sign_ins() {
+        use crate::pairs::open::*;
+        use axum::http::HeaderMap;
+        use tower::ServiceExt;
+        let st = pair_state();
+        let now = db::now();
+        for token in ["", "!!!", "AAAA", "AAAAAAAAAAAAAAAAAAAA", "a=b", "%00"] {
+            assert!(unseal(&st, "session", token, now).is_none(), "{token}");
+        }
+        assert!(unseal(&st, "session", &"A".repeat(4097), now).is_none());
+        assert!(unseal(&st, "session", &"A".repeat(4096), now).is_none());
+        let user = serde_json::json!({"id":"12345678901234567","username":"designer"});
+        let good = seal(&st, "session", user.clone(), now + 600);
+        assert!(unseal(&st, "session", &good, now).is_some());
+        // Tampering with any byte, or a different server key, breaks it.
+        let mut flipped = good.clone().into_bytes();
+        let last = flipped.len() - 2;
+        flipped[last] = if flipped[last] == b'A' { b'B' } else { b'A' };
+        assert!(unseal(&st, "session", &String::from_utf8(flipped).unwrap(), now).is_none());
+        let mut other = pair_state();
+        Arc::get_mut(&mut other).unwrap().admin_token = "another-server-key-another-server-key".into();
+        assert!(unseal(&other, "session", &good, now).is_none());
+        assert!(!valid_state(&st, "", "", now));
+        let state = seal(&st, "state", serde_json::json!("nonce"), now + 600);
+        assert!(!valid_state(&st, &state, "", now));
+        assert!(!valid_state(&st, &state, "nonc", now));
+        assert!(!valid_state(&st, &state, "nonce2", now));
+        assert!(!valid_state(&st, &seal(&st, "state", serde_json::json!(5), now + 600), "5", now));
+        // Which cookie signs you in: only the exact name, with a good seal.
+        let conf = Config {
+            client_id: "client".into(),
+            secret: Some("secret".into()),
+            token_url: String::new(),
+            user_url: String::new(),
+        };
+        let signed_in = |cookies: &[String]| {
+            let mut h = HeaderMap::new();
+            for c in cookies {
+                h.append(header::COOKIE, c.parse().unwrap());
+            }
+            let body = page_with(&st, h, &conf);
+            async move { upload_link_html(body).await.contains(r#"action="/upload""#) }
+        };
+        assert!(signed_in(&[format!("__Host-fx_upload={good}")]).await);
+        assert!(signed_in(&[format!("a=b; __Host-fx_upload={good}; c=d")]).await);
+        assert!(signed_in(&["x=y".into(), format!("__Host-fx_upload={good}")]).await);
+        for bad_cookie in [
+            String::new(),
+            "__Host-fx_upload=".into(),
+            "__Host-fx_upload=garbage".into(),
+            format!("x__Host-fx_upload={good}"),
+            format!("__Host-fx_upload_state={good}"),
+            format!("fx_upload={good}"),
+            format!("__Host-fx_upload {good}"),
+            format!("__Host-fx_upload={state}"),
+            format!("__Host-fx_upload={}", seal(&st, "session", user.clone(), now - 1)),
+            format!("__Host-fx_upload={}", seal(&st, "session", serde_json::json!({"id":5}), now + 600)),
+            format!("__Host-fx_upload={}", seal(&st, "session", serde_json::json!("12345678901234567"), now + 600)),
+            format!("__Host-fx_upload={}", seal(&st, "session", user.clone(), now + 600).replace('A', "")[..4].to_string()),
+        ] {
+            assert!(!signed_in(&[bad_cookie.clone()]).await, "{bad_cookie}");
+        }
+        // The first cookie of a name wins, so a planted second one cannot replace a bad first.
+        assert!(!signed_in(&["__Host-fx_upload=garbage".into(), format!("__Host-fx_upload={good}")]).await);
+        // Uploads: wrong site, no session, forged session; none stores anything.
+        let conf = Arc::new(conf);
+        let (handler_st, handler_conf) = (st.clone(), conf.clone());
+        let app = axum::Router::new()
+            .route(
+                "/upload",
+                axum::routing::post(
+                    move |headers: HeaderMap,
+                          mp: Result<
+                        axum::extract::Multipart,
+                        axum::extract::multipart::MultipartRejection,
+                    >| {
+                        let (st, conf) = (handler_st.clone(), handler_conf.clone());
+                        async move { upload_with(&st, headers, mp, &conf).await }
+                    },
+                ),
+            )
+            .layer(axum::extract::DefaultBodyLimit::max(crate::pairs::MAX_PAIR_BYTES));
+        let send = |cookie: Option<String>, origin: Option<&str>| {
+            let mut req = axum::http::Request::post("/upload").header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            );
+            if let Some(c) = cookie {
+                req = req.header(header::COOKIE, c);
+            }
+            if let Some(o) = origin {
+                req = req.header(header::ORIGIN, o);
+            }
+            let body = pair_body(&[("native", "part.prt", r#"{"format":"creo","version":"1"}"#)], &[]);
+            let app = app.clone();
+            async move {
+                app.oneshot(req.body(axum::body::Body::from(body)).unwrap())
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        };
+        let cookie = Some(format!("__Host-fx_upload={good}"));
+        for origin in [
+            "https://evil.example",
+            "null",
+            "http://fixtures.dutchmancad.xyz",
+            "https://fixtures.dutchmancad.xyz.evil.example",
+            "https://fixtures.dutchmancad.xyz:8443",
+            "https://FIXTURES.dutchmancad.xyz.",
+            "",
+        ] {
+            assert_eq!(send(cookie.clone(), Some(origin)).await, StatusCode::FORBIDDEN, "{origin}");
+        }
+        assert_eq!(send(None, Some("https://fixtures.dutchmancad.xyz")).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(send(Some("__Host-fx_upload=garbage".into()), None).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(send(Some(format!("__Host-fx_upload_state={good}")), None).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(link_rows(&st, "pairs"), 0);
+        assert_eq!(link_rows(&st, "open_upload_attempts"), 0);
+        assert_eq!(send(cookie, Some("https://fixtures.dutchmancad.xyz")).await, StatusCode::OK);
+        assert_eq!(link_rows(&st, "pairs"), 1);
+        // The configuration, not the cookie, decides whether the page is open at all.
+        let closed = Config { client_id: String::new(), secret: Some("s".into()), ..Config { client_id: String::new(), secret: None, token_url: String::new(), user_url: String::new() } };
+        assert!(!closed.open());
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, format!("__Host-fx_upload={good}").parse().unwrap());
+        let body = upload_link_html(page_with(&st, h, &closed)).await;
+        assert!(body.contains("not open yet") && !body.contains("<form"));
+        let blank = Config::read(&st.data_dir.join("none"), String::new());
+        assert!(!blank.open());
+        let path = st.data_dir.join("secret");
+        for contents in ["", "  \n\t\n"] {
+            std::fs::write(&path, contents).unwrap();
+            assert!(!Config::read(&path, "client".into()).open());
+        }
+        std::fs::write(&path, "  spaced-secret \n").unwrap();
+        assert_eq!(Config::read(&path, "c".into()).secret.as_deref(), Some("spaced-secret"));
+        assert!(!Config::read(&path, String::new()).open());
+        assert_eq!(Config::read(&path, "c".into()).token_url, "https://discord.com/api/oauth2/token");
+        // A directory or binary file as the secret path is a closed page, not a crash.
+        assert!(!Config::read(&st.data_dir, "c".into()).open());
+        std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+        assert!(!Config::read(&path, "c".into()).open());
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_open_callback_and_state_store_refuse_hostile_input() {
+        use crate::pairs::open::*;
+        use axum::http::HeaderMap;
+        let st = pair_state();
+        let now = db::now();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = axum::Router::new()
+            .route("/token-ok", axum::routing::post(|| async { axum::Json(serde_json::json!({"access_token":"t"})) }))
+            .route("/token-none", axum::routing::post(|| async { axum::Json(serde_json::json!({"nope":1})) }))
+            .route("/token-403", axum::routing::post(|| async { StatusCode::FORBIDDEN }))
+            .route("/token-junk", axum::routing::post(|| async { "not json" }))
+            .route("/user-bad-id", axum::routing::get(|| async { axum::Json(serde_json::json!({"id":"../1","username":"x"})) }))
+            .route("/user-bad-name", axum::routing::get(|| async { axum::Json(serde_json::json!({"id":"12345678901234567","username":"a\nb"})) }))
+            .route("/user-empty-name", axum::routing::get(|| async { axum::Json(serde_json::json!({"id":"12345678901234567","username":"  "})) }))
+            .route("/user-shape", axum::routing::get(|| async { axum::Json(serde_json::json!({"id":12345678901234567u64})) }))
+            .route("/user-500", axum::routing::get(|| async { StatusCode::INTERNAL_SERVER_ERROR }));
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let conf = |token: &str, user: &str| Config {
+            client_id: "client".into(),
+            secret: Some("secret".into()),
+            token_url: format!("http://{addr}/{token}"),
+            user_url: format!("http://{addr}/{user}"),
+        };
+        for (token, user) in [
+            ("token-none", "user-500"),
+            ("token-403", "user-500"),
+            ("token-junk", "user-500"),
+            ("token-ok", "user-500"),
+            ("token-ok", "user-bad-id"),
+            ("token-ok", "user-bad-name"),
+            ("token-ok", "user-empty-name"),
+            ("token-ok", "user-shape"),
+            ("token-ok", "missing"),
+        ] {
+            let r = exchange(&conf(token, user), "code").await;
+            assert!(r.is_err(), "{token} {user}");
+            assert!(r.err().unwrap().0.is_client_error());
+        }
+        let dead = Config { token_url: "http://127.0.0.1:1/token".into(), ..conf("token-ok", "user-500") };
+        assert!(exchange(&dead, "code").await.is_err());
+        // Callback: every refusal happens before the Discord call and sets no session.
+        let state = seal(&st, "state", serde_json::json!("nonce"), now + 600);
+        let with = |cookie: Option<String>| {
+            let mut h = HeaderMap::new();
+            if let Some(c) = cookie {
+                h.insert(header::COOKIE, c.parse().unwrap());
+            }
+            h
+        };
+        let conf_ok = conf("token-none", "user-500");
+        let long = "s".repeat(129);
+        let big = "c".repeat(4097);
+        for (cookie, code, st_arg) in [
+            (Some(format!("__Host-fx_upload_state={state}")), None, Some("nonce")),
+            (Some(format!("__Host-fx_upload_state={state}")), Some(""), Some("nonce")),
+            (Some(format!("__Host-fx_upload_state={state}")), Some(big.as_str()), Some("nonce")),
+            (Some(format!("__Host-fx_upload_state={state}")), Some("code"), None),
+            (Some(format!("__Host-fx_upload_state={state}")), Some("code"), Some(long.as_str())),
+            (Some(format!("__Host-fx_upload_state={state}")), Some("code"), Some("other")),
+            (Some(format!("__Host-fx_upload_state={state}")), Some("code"), Some("")),
+            (None, Some("code"), Some("nonce")),
+            (Some("__Host-fx_upload_state=junk".into()), Some("code"), Some("nonce")),
+            (Some(format!("__Host-fx_upload={state}")), Some("code"), Some("nonce")),
+            // Valid cookie but the server never issued this state (or it expired).
+            (Some(format!("__Host-fx_upload_state={state}")), Some("code"), Some("nonce")),
+        ] {
+            let r = callback_with(
+                &st,
+                with(cookie.clone()),
+                Callback { code: code.map(Into::into), state: st_arg.map(Into::into) },
+                &conf_ok,
+            )
+            .await;
+            let err = r.expect_err(&format!("{cookie:?} {code:?} {st_arg:?}"));
+            assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        }
+        // A closed page answers without touching the state or the network.
+        let closed = Config { client_id: String::new(), ..conf("token-ok", "user-500") };
+        let r = callback_with(&st, with(None), Callback { code: None, state: None }, &closed).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        assert!(!r.headers().contains_key(header::SET_COOKIE));
+        // A stored state is single use, and an expired one is refused.
+        st.conn().unwrap().execute_batch("CREATE TABLE IF NOT EXISTS upload_oauth_states(state TEXT PRIMARY KEY, expires INTEGER NOT NULL)").unwrap();
+        st.conn().unwrap().execute("INSERT INTO upload_oauth_states VALUES('nonce',?1)", [now - 1]).unwrap();
+        let r = callback_with(
+            &st,
+            with(Some(format!("__Host-fx_upload_state={state}"))),
+            Callback { code: Some("code".into()), state: Some("nonce".into()) },
+            &conf_ok,
+        )
+        .await;
+        assert_eq!(r.expect_err("expired").0, StatusCode::BAD_REQUEST);
+        server.abort();
+        // State store: expired rows are swept, the table is capped, a repeat state is refused.
+        let c = st.conn().unwrap();
+        c.execute("DELETE FROM upload_oauth_states", []).unwrap();
+        drop(c);
+        reserve_state(&st, "old", now - 700).unwrap();
+        reserve_state(&st, "fresh", now).unwrap();
+        assert_eq!(link_rows(&st, "upload_oauth_states"), 1, "the expired state is swept");
+        assert!(reserve_state(&st, "fresh", now).is_err());
+        {
+            let c = st.conn().unwrap();
+            let mut insert = c.prepare("INSERT INTO upload_oauth_states VALUES(?1,?2)").unwrap();
+            for i in 0..1999 {
+                insert.execute(rusqlite::params![format!("s{i}"), now + 600]).unwrap();
+            }
+        }
+        assert_eq!(reserve_state(&st, "one-too-many", now).unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(link_rows(&st, "upload_oauth_states"), 2000);
+        // Attempt limits count per account, hostile account strings included.
+        for account in ["", "x' OR '1'='1", "../../x", &"a".repeat(10_000)] {
+            for _ in 0..5 {
+                claim(&st, account, 50_000).unwrap();
+            }
+            assert_eq!(claim(&st, account, 50_000).unwrap_err().0, StatusCode::TOO_MANY_REQUESTS);
+        }
+        claim(&st, "unrelated", 50_000).unwrap();
+        // Extensions are matched exactly, so look-alikes and paths are refused.
+        for ext in ["", "Zip", "step ", ".step", "step.exe", "zip\0", "../zip", "exe", "html", "svg"] {
+            assert!(!allowed(ext), "{ext:?}");
+        }
+        for ext in ["step", "stp", "zip", "ipt", "f3d", "prt"] {
+            assert!(allowed(ext), "{ext}");
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     #[tokio::test]
     async fn upload_links_open_submission_is_private_and_credited_to_discord() {
         use crate::pairs::open::*;
