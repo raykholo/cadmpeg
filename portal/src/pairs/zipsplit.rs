@@ -408,3 +408,233 @@ pub(super) fn mark_unlisted(c: &Connection, now: i64) -> Result<usize, Error> {
 }
 /// How long a zip may wait for the checker before it is marked, in seconds.
 const ZIP_GRACE: i64 = 3600;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    struct Fixture {
+        st: AppState,
+        dir: Temporary,
+    }
+    impl Fixture {
+        fn new() -> Self {
+            let dir = Temporary(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+                "../.lane/zipsplit-{:032x}", rand::random::<u128>()
+            )));
+            std::fs::create_dir_all(&dir.0).unwrap();
+            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+            let booklet_path = root.join("recipes.html");
+            let expect_path = root.join("expect.json");
+            let st = AppState {
+                db: std::sync::Mutex::new(db::open(&dir.0.join("test.db")).unwrap()),
+                content: std::sync::RwLock::new(Arc::new(crate::web::load_content(&booklet_path, &expect_path).unwrap())),
+                booklet_path, expect_path, data_dir: dir.0.clone(),
+                tools: crate::check::Tools { cadmpeg_inventor: "unused".into(), cadmpeg_f3d: "unused".into(), solidcraft_cli: "unused".into(), timeout_secs: 1 },
+                ai: None, bot: None, check_token: None, large_check_token: None,
+                owner_logins: vec![], pair_inspector: Some(crate::pairs::fixture_inspect),
+                admin_token: String::new(), checks: tokio::sync::Semaphore::new(1),
+                wake_cmd: None, last_wake: Default::default(), report_reads: Default::default(),
+            };
+            Self { st, dir }
+        }
+        fn archive(&self, files: &[(&str, &[u8])]) -> PathBuf {
+            let path = self.dir.0.join("input.zip");
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            for (name, bytes) in files {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+                zip.write_all(bytes).unwrap();
+            }
+            zip.finish().unwrap();
+            path
+        }
+        fn clean(&self) {
+            assert_eq!(std::fs::read_dir(self.dir.0.join("pairs")).unwrap().count(), 0);
+        }
+        fn rejected(&self, path: &std::path::Path, budget: u64, reason: &str) {
+            match plan(&self.st, path, budget) {
+                Plan::Unusable(actual) => assert_eq!(actual, reason),
+                _ => panic!("expected unusable archive: {reason}"),
+            }
+            self.clean();
+        }
+    }
+    const UNSAFE: &str = "The zip was not split into designs: Unsafe ZIP path or symlink rejected; the original zip is kept.";
+    const LIMIT: &str = "The zip was not split into designs: Unpacked ZIP exceeds 4 GB or your remaining 5 GB storage limit.";
+    const NO_END: &str = "The zip was not split into designs: ZIP end directory is missing.";
+
+    #[test]
+    fn normal_split_contents_accounting_and_lifetime() {
+        let f = Fixture::new();
+        let path = f.archive(&[("one.sldprt", b"part one"), ("two.sldprt", b"part two"), ("readme.txt", b"note")]);
+        let p = plan(&f.st, &path, 20);
+        assert_eq!(p.designs(), 2);
+        assert_eq!(p.bytes(), 16);
+        let Plan::Many { entries, designs, .. } = &p else { panic!("expected split") };
+        assert_eq!(entries.len(), 2);
+        for (i, expected) in [b"part one", b"part two"].iter().enumerate() {
+            assert_eq!(std::fs::read(&entries[i].file.path).unwrap(), *expected);
+            assert_eq!(designs[i].program, "SolidWorks");
+            assert!(designs[i].step_ok);
+        }
+        drop(p);
+        f.clean();
+        assert!(path.is_file());
+    }
+
+    #[test]
+    fn empty_single_and_non_design_entries() {
+        let f = Fixture::new();
+        for (files, count) in [(vec![], 0), (vec![("empty.sldprt", &b""[..])], 1), (vec![("note.txt", &b"text"[..])], 1)] {
+            let path = f.archive(&files);
+            f.rejected(&path, 100, &format!("The zip holds no CAD design we can make a pair of ({count} file{} inside), so it was not split.", if count == 1 { "" } else { "s" }));
+        }
+        let path = f.archive(&[("one.sldprt", b"part")]);
+        let p = plan(&f.st, &path, 4);
+        assert!(matches!(p, Plan::Whole));
+        assert_eq!(p.bytes(), 0);
+        assert_eq!(p.designs(), 0);
+        f.clean();
+    }
+
+    #[test]
+    fn exact_and_insufficient_budgets() {
+        let f = Fixture::new();
+        let path = f.archive(&[("a.sldprt", b"aaaa"), ("b.sldprt", b"bbbb")]);
+        for budget in [0, 3, 4, 7] { f.rejected(&path, budget, LIMIT); }
+        for budget in [8, 9, u64::MAX] {
+            let p = plan(&f.st, &path, budget);
+            assert_eq!(p.designs(), 2);
+            assert_eq!(p.bytes(), 8);
+            drop(p);
+            f.clean();
+        }
+    }
+
+    #[test]
+    fn hostile_paths_reject_even_after_valid_entry() {
+        let f = Fixture::new();
+        for name in ["../escape.sldprt", "/absolute.sldprt", "dir/../../escape.sldprt", "dir\\escape.sldprt", "C:/escape.sldprt"] {
+            let path = f.archive(&[("good.sldprt", b"good"), (name, b"bad")]);
+            f.rejected(&path, 100, UNSAFE);
+            assert!(!f.dir.0.join("escape.sldprt").exists());
+        }
+    }
+
+    // Patch headers rather than relying on ZipWriter to emit invalid or duplicate members.
+    fn patch(path: &std::path::Path, signature: &[u8], offset: usize, value: &[u8]) {
+        let mut bytes = std::fs::read(path).unwrap();
+        let positions: Vec<_> = bytes.windows(signature.len()).enumerate().filter_map(|(i, b)| (b == signature).then_some(i)).collect();
+        assert!(!positions.is_empty());
+        for i in positions { bytes[i + offset..i + offset + value.len()].copy_from_slice(value); }
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn huge_declared_sizes_are_rejected_without_allocating_them() {
+        let f = Fixture::new();
+        let path = f.archive(&[("a.sldprt", b"part")]);
+        patch(&path, b"PK\x01\x02", 24, &(u32::MAX - 1).to_le_bytes());
+        f.rejected(&path, 100, LIMIT);
+    }
+
+    #[test]
+    fn corrupt_and_truncated_directories() {
+        let f = Fixture::new();
+        for bytes in [&b""[..], &b"not a zip"[..], &b"PK\x03\x04"[..]] {
+            let path = f.dir.0.join("bad.zip");
+            std::fs::write(&path, bytes).unwrap();
+            f.rejected(&path, 100, NO_END);
+        }
+        let path = f.archive(&[("a.sldprt", b"part")]);
+        let original = std::fs::read(&path).unwrap();
+        for cut in [1, 10, 22] {
+            std::fs::write(&path, &original[..original.len() - cut]).unwrap();
+            f.rejected(&path, 100, NO_END);
+        }
+    }
+
+    #[test]
+    fn duplicate_names_do_not_overwrite_staged_contents() {
+        let f = Fixture::new();
+        let path = f.archive(&[("a.sldprt", b"first"), ("b.sldprt", b"second")]);
+        patch(&path, b"PK\x01\x02", 46, b"a.sldprt");
+        patch(&path, b"PK\x03\x04", 30, b"a.sldprt");
+        // The zip reader resolves identical names to one member, so this remains one design.
+        assert!(matches!(plan(&f.st, &path, 100), Plan::Whole));
+        f.clean();
+    }
+
+    #[test]
+    fn corrupt_payload_and_unsupported_compression() {
+        let f = Fixture::new();
+        let path = f.archive(&[("a.sldprt", b"part")]);
+        patch(&path, b"PK\x01\x02", 16, &0u32.to_le_bytes());
+        patch(&path, b"PK\x03\x04", 14, &0u32.to_le_bytes());
+        f.rejected(&path, 100, "The zip was not split into designs: Could not read the ZIP entry header.");
+        let path = f.archive(&[("a.sldprt", b"part")]);
+        patch(&path, b"PK\x01\x02", 10, &99u16.to_le_bytes());
+        patch(&path, b"PK\x03\x04", 8, &99u16.to_le_bytes());
+        f.rejected(&path, 100, "The zip was not split into designs: The ZIP is damaged, encrypted, or uses unsupported compression. The original zip is kept.");
+    }
+
+    #[test]
+    fn symlink_member_is_rejected() {
+        let f = Fixture::new();
+        let path = f.archive(&[("link.sldprt", b"target")]);
+        // Mark the central directory as Unix with a symlink file type.
+        patch(&path, b"PK\x01\x02", 5, &[3]);
+        patch(&path, b"PK\x01\x02", 38, &(0o120777u32 << 16).to_le_bytes());
+        f.rejected(&path, 100, UNSAFE);
+    }
+
+    #[test]
+    fn same_basename_in_separate_folders_keeps_both_designs() {
+        let f = Fixture::new();
+        let path = f.archive(&[("left/part.sldprt", b"left"), ("right/part.sldprt", b"right")]);
+        let p = plan(&f.st, &path, 9);
+        assert_eq!(p.designs(), 2);
+        assert_eq!(p.bytes(), 9);
+        let Plan::Many { entries, designs, .. } = &p else { panic!("expected split") };
+        let contents: Vec<_> = designs.iter().map(|d| std::fs::read(&entries[d.set.native].file.path).unwrap()).collect();
+        assert_eq!(contents, vec![b"left".to_vec(), b"right".to_vec()]);
+        drop(p);
+        f.clean();
+    }
+
+    #[test]
+    fn excessive_entry_count_is_rejected_before_extraction() {
+        let f = Fixture::new();
+        let path = f.archive(&[]);
+        patch(&path, b"PK\x05\x06", 8, &5001u16.to_le_bytes());
+        patch(&path, b"PK\x05\x06", 10, &5001u16.to_le_bytes());
+        f.rejected(&path, u64::MAX, "The zip was not split into designs: A bundle may contain at most 5000 entries.");
+    }
+
+    #[test]
+    fn admin_retry_reports_missing_non_zip_and_missing_storage() {
+        let f = Fixture::new();
+        assert_eq!(expand_existing(&f.st, 123, true), Err("pair #123 does not exist".into()));
+        let c = f.st.conn().unwrap();
+        c.execute("INSERT INTO pairs(source,program,native_ext,native_sha256,native_size,native_name,created,updated) VALUES('discord','SolidWorks','sldprt','hash',1,'part.sldprt',1,1)", []).unwrap();
+        let id = c.last_insert_rowid();
+        drop(c);
+        assert_eq!(expand_existing(&f.st, id, true), Err(format!("pair #{id} is not a zip upload")));
+        f.st.conn().unwrap().execute("UPDATE pairs SET native_ext='zip' WHERE id=?1", [id]).unwrap();
+        assert_eq!(expand_existing(&f.st, id, false), Err(format!("pair #{id} has no stored zip")));
+    }
+
+    #[test]
+    fn terminal_truncates_unicode_reason_and_sets_status() {
+        let f = Fixture::new();
+        let c = f.st.conn().unwrap();
+        c.execute("INSERT INTO pairs(source,program,native_ext,native_sha256,native_size,native_name,created,updated) VALUES('discord','SolidWorks','zip','hash',1,'input.zip',1,1)", []).unwrap();
+        let id = c.last_insert_rowid();
+        terminal(&c, id, &"界".repeat(301)).unwrap();
+        let (status, reason, checked): (String, String, Option<i64>) = c.query_row("SELECT status,reason,checked_at FROM pairs WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        assert_eq!(status, "unknown");
+        assert_eq!(reason, "界".repeat(300));
+        assert!(checked.is_some());
+    }
+}
