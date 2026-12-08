@@ -583,3 +583,11 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 **Known.** The plate stores an attachment control in slot 4. The 15-property form stores its result body in slot 6. No record of the plate, its bend, or its face record names the joined edge. The generator array of the selector of a later plate's joined edge can name this plate record.
 
 **Need.** A design whose plate without a stored attachment joins an edge, with the stored records that select that edge.
+
+### DE-35. Rectangular-pattern direction controls
+
+**Question.** Does direction control 0 select Flip, and which controls select Midplane and the spacing type for each direction?
+
+**Known.** The rectangular-pattern property vector has direction-slot base 12 through segment major version 20 and base 18 from version 21. Direction `i` uses count at `base + i`, spacing at `base + 2 + i`, selection at `base + 4 + i`, and Boolean controls at `base + 6/8/10/12 + i`. A null second count omits direction 1. The decoder reads true control 0 as direction reversal and charges `feature.rectangular-pattern-reversal-assumed`. Controls 1 through 3 must be false for transfer.
+
+**Need.** Save a rectangular pattern with one direction, then two directions. Change Flip, Midplane, and each spacing type separately for each direction. Compare the four direction controls, direction selections, counts, spacing parameters, and instance displacements.

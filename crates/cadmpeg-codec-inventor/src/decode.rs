@@ -1343,6 +1343,11 @@ fn decode_container<'a>(
             &ir.model.features,
         ));
         if delivered >= DecodeDepth::Design {
+            losses.extend(crate::feature::pattern::reversal_losses(
+                feature_inventory.pattern_features.iter(),
+                &feature_inventory.properties,
+                &ir.model.features,
+            ));
             losses.extend(crate::feature::pattern::native_losses(
                 feature_inventory.pattern_features.iter(),
                 &ir.model.features,

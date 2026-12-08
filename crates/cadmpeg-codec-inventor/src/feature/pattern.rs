@@ -713,8 +713,11 @@ fn axis(
         index,
     )?)
     .ok()?;
-    let direction = direction(source, base + 4 + axis, index, operands)?;
-    if [6, 8, 10, 12]
+    let mut direction = direction(source, base + 4 + axis, index, operands)?;
+    if bool_at(source, base + 6 + axis, index)? {
+        direction = direction.reversed();
+    }
+    if [8, 10, 12]
         .into_iter()
         .any(|offset| bool_at(source, base + offset + axis, index) != Some(false))
     {
@@ -1205,6 +1208,52 @@ pub(crate) fn matches_source(
     };
     feature_results.next().is_none()
         && result.native_ref.as_deref() == Some(collection.id().as_str())
+}
+
+pub(crate) fn reversal_losses<'a>(
+    sources: impl Iterator<Item = &'a PmDcPatternFeature>,
+    properties: &[PmDcFeatureProperty],
+    features: &[Feature],
+) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    let projected = features
+        .iter()
+        .filter(|feature| is_linear_pattern(feature))
+        .filter_map(|feature| feature.native_ref.as_deref())
+        .collect::<HashSet<_>>();
+    let mut losses = Vec::new();
+    for source in sources.filter(|source| projected.contains(source.id().as_str())) {
+        let base = if source.save_version_major >= 21 {
+            18
+        } else {
+            12
+        };
+        for axis in 0..2 {
+            if axis == 1 && slot(source, base + 1).is_none_or(|reference| reference.index() == 0) {
+                continue;
+            }
+            let Some(ordinal) =
+                slot(source, base + 6 + axis).and_then(|reference| reference.record_ordinal())
+            else {
+                continue;
+            };
+            let mut matches = properties.iter().filter(|property| {
+                property.identity.segment_token == source.identity.segment_token
+                    && property.identity.record_ordinal == ordinal
+            });
+            let reversed = matches.next().is_some_and(|property| {
+                matches!(
+                    property.kind,
+                    PmDcFeaturePropertyKind::Boolean { value: true, .. }
+                )
+            }) && matches.next().is_none();
+            if reversed {
+                losses.push(crate::loss::InventorLossCode::FeatureRectangularPatternReversalAssumed.note(
+                    format!("Rectangular pattern {} direction {axis}: control 0 is read as direction reversal pending a control set.", source.id())
+                ));
+            }
+        }
+    }
+    losses
 }
 
 pub(crate) fn native_losses<'a>(

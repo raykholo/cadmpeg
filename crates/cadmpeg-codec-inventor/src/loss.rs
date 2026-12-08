@@ -139,6 +139,7 @@ pub(crate) enum InventorLossCode {
     FeatureExtrusionTargetFaceNative,
     /// Rectangular patterns retain construction operands outside the fixed-spacing feature form.
     FeatureRectangularPatternOperandsNative,
+    FeatureRectangularPatternReversalAssumed,
     /// Thread annotations retain class, handedness, termination, and unresolved sizing operands natively.
     FeatureThreadDefinitionPartial,
     /// Thicken selections, construction controls, or thickness side remain native.
@@ -397,6 +398,9 @@ impl InventorLossCode {
             Self::SketchMidpointCurveNative => "sketch.midpoint-curve-native",
             Self::FeatureProfileBodyUndecoded => "feature.profile-body-undecoded",
             Self::FeatureLabelNameReplaced => "feature.label-name-replaced",
+            Self::FeatureRectangularPatternReversalAssumed => {
+                "feature.rectangular-pattern-reversal-assumed"
+            }
             Self::FeatureRectangularPatternOperandsNative => {
                 "feature.rectangular-pattern-operands-native"
             }
@@ -617,6 +621,7 @@ impl InventorLossCode {
             | Self::FeatureSurfaceExtrusionPolarityAssumed
             | Self::FeatureSurfaceExtrusionSolidBoundAssumed
             | Self::FeatureExtrusionTargetFaceNative
+            | Self::FeatureRectangularPatternReversalAssumed
             | Self::FeatureRectangularPatternOperandsNative
             | Self::FeatureThreadDefinitionPartial
             | Self::FeatureThickenOperandsNative
@@ -835,6 +840,7 @@ mod tests {
                 "feature.surface-extrusion-solid-bound-assumed",
                 "feature.extrusion-target-face-native",
                 "feature.rectangular-pattern-operands-native",
+                "feature.rectangular-pattern-reversal-assumed",
                 "feature.thread-definition-partial",
                 "feature.thicken-operands-native",
                 "feature.thicken-construction-native",

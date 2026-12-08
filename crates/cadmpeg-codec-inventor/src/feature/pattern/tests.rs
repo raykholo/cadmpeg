@@ -873,6 +873,27 @@ fn project_fixture_with_spacings(
     }
 
     assert!(native_losses(std::iter::once(source), std::slice::from_ref(&feature)).is_empty());
+    let base = if source.save_version_major >= 21 {
+        18
+    } else {
+        12
+    };
+    let expected = (0..2)
+        .filter(|axis| {
+            (*axis == 0 || slot(source, base + 1).expect("count slot").index() != 0)
+                && bool_at(source, base + 6 + axis, &index) == Some(true)
+        })
+        .count();
+    let losses = reversal_losses(
+        std::iter::once(source),
+        &properties,
+        std::slice::from_ref(&feature),
+    );
+    assert_eq!(losses.len(), expected);
+    assert!(losses
+        .iter()
+        .all(|loss| loss.code.local_code() == "feature.rectangular-pattern-reversal-assumed"));
+
     for number in 0..source.property_slots.len() {
         let mut payload = (**source).clone();
         payload.property_slots[number] =
@@ -1436,7 +1457,7 @@ fn rectangular_pattern_direction_controls_keep_unsettled_modes_native() {
     for version in [19, 25] {
         let base = if version >= 21 { 18 } else { 12 };
         for axis in 0..2 {
-            for offset in [6, 8, 10, 12] {
+            for offset in [8, 10, 12] {
                 let source = pattern(version, true);
                 let mut payload = (*source).clone();
                 payload.property_slots[base + offset + axis] = reference(99);
@@ -1937,3 +1958,51 @@ fn pattern_seeds_require_their_exact_record_family() {
 mod body_seeds;
 mod line_chains;
 mod omissions;
+
+#[test]
+fn rectangular_pattern_control_zero_reverses_each_present_direction() {
+    for version in [19, 25] {
+        for second in [false, true] {
+            for axis in 0..if second { 2 } else { 1 } {
+                let source = pattern(version, second);
+                let mut payload = (*source).clone();
+                let base = if version >= 21 { 18 } else { 12 };
+                payload.property_slots[base + 6 + axis] = reference(99);
+                let source = Located::new(payload, source.identity.type_id.clone(), segment(), 20);
+                let feature = project_fixture(&source, |_, _, properties| {
+                    properties.push(test_property(
+                        98,
+                        PmDcFeaturePropertyKind::Boolean {
+                            name: String::new(),
+                            name_value: 0,
+                            value: true,
+                        },
+                    ));
+                })
+                .expect("reversed pattern");
+                let FeatureDefinition::Operation(FeatureOperation::Pattern { pattern, .. }) =
+                    feature.evaluation.definition()
+                else {
+                    panic!("pattern");
+                };
+                let PatternTransform::Linear {
+                    direction, second, ..
+                } = pattern.definition()
+                else {
+                    panic!("linear");
+                };
+                let actual = if axis == 0 {
+                    direction.expect("first direction")
+                } else {
+                    second.as_ref().expect("second direction").direction
+                };
+                let expected = if axis == 0 {
+                    Vector3::new(-1.0, 0.0, 0.0)
+                } else {
+                    Vector3::new(0.0, 1.0, 0.0)
+                };
+                assert_eq!(actual, expected);
+            }
+        }
+    }
+}
