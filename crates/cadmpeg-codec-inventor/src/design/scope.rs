@@ -7,7 +7,7 @@
 //! document model names the `PmBrepSegmentType` segment and the flat-pattern
 //! model names the `MbBrepSegmentType` segment.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
@@ -130,6 +130,7 @@ struct TableScope {
     scope: ParameterScope,
     /// Parameter names keyed by the record ordinal the name map references.
     names: HashMap<u32, String>,
+    unnamed_members: HashSet<u32>,
 }
 
 /// Parameter scopes keyed by segment token and parameter-table record ordinal.
@@ -143,7 +144,8 @@ impl ParameterScopes {
     /// whose context reference is `context` in the segment `token`.
     ///
     /// The parameter has a scope only when its table has an established owner
-    /// and the table's name map lists the parameter under its own name. `None`
+    /// and the table lists it under its own name or has an empty name map
+    /// and lists it as a member. `None`
     /// means the owner is not established.
     pub(crate) fn of(
         &self,
@@ -153,7 +155,8 @@ impl ParameterScopes {
         name: &str,
     ) -> Option<&ParameterScope> {
         let table = self.tables.get(token)?.get(&context.record_ordinal()?)?;
-        (table.names.get(&parameter_ordinal).map(String::as_str) == Some(name))
+        (table.names.get(&parameter_ordinal).map(String::as_str) == Some(name)
+            || table.unnamed_members.contains(&parameter_ordinal))
             .then_some(&table.scope)
     }
 
@@ -163,7 +166,16 @@ impl ParameterScopes {
         table_ordinal: u32,
         scope: ParameterScope,
         named: &[PmDcNamedReference],
+        members: &[PmDcReference],
     ) {
+        let unnamed_members = if named.is_empty() {
+            members
+                .iter()
+                .filter_map(|reference| reference.record_ordinal())
+                .collect()
+        } else {
+            HashSet::new()
+        };
         let names = named
             .iter()
             .filter_map(|entry| {
@@ -174,7 +186,14 @@ impl ParameterScopes {
         self.tables
             .entry(token.to_owned())
             .or_default()
-            .insert(table_ordinal, TableScope { scope, names });
+            .insert(
+                table_ordinal,
+                TableScope {
+                    scope,
+                    names,
+                    unnamed_members,
+                },
+            );
     }
 
     /// Scopes in which the one table `table_ordinal` of segment `token` holds
@@ -186,7 +205,7 @@ impl ParameterScopes {
         named: &[PmDcNamedReference],
     ) -> Self {
         let mut scopes = Self::default();
-        scopes.insert(token, table_ordinal, ParameterScope::Document, named);
+        scopes.insert(token, table_ordinal, ParameterScope::Document, named, &[]);
         scopes
     }
 }
@@ -361,7 +380,13 @@ pub(crate) fn resolve_scopes(
                 ParameterScope::FlatPattern(model_feature_id(root)?)
             }
         };
-        scopes.insert(token, table.identity.record_ordinal, scope, &table.names);
+        scopes.insert(
+            token,
+            table.identity.record_ordinal,
+            scope,
+            &table.names,
+            table.members.references(),
+        );
     }
     Ok(scopes)
 }

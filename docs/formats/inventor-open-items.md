@@ -226,7 +226,7 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Question.** What do the model-root flags, the model-root values other than values 3 and 9, the model-root `scale` and `terminal_value`, the parameter-table member list, and the parameter-table suffix encode?
 
-**Known.** Value 3 references the root's parameter table and value 9 is null or repeats it. Value 12 is 1 in document model roots and 7 in flat-pattern model roots. The member list and the name map contain every parameter of the table and also other records. The suffix is retained by length.
+**Known.** Value 3 references the root's parameter table and value 9 is null or repeats it. Value 12 is 1 in document model roots and 7 in flat-pattern model roots. The member list contains parameters and other records. A table with flags `0x10e0`, a context reference to the document model root, and an empty name map owns the parameters whose context selects it and whose records its member list references. The suffix is retained by length.
 
 **Need.** The model graph, the flat-pattern definition operands, and the table membership rule must be exact before the flat-pattern model can transfer more than its parameter scope.
 

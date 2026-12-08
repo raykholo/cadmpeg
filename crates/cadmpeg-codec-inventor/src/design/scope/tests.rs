@@ -241,3 +241,29 @@ fn tables_take_the_scope_of_the_model_root_that_owns_them() {
             .is_empty());
     });
 }
+
+#[test]
+fn empty_name_map_uses_members_of_an_owned_table() {
+    let roots = vec![root(0, 0x8000_0003, DOCUMENT_SEGMENT)];
+    let mut owned = table(11, 0x8000_0001);
+    owned.edit(|payload| payload.names.clear());
+    let mut unowned = table(20, 0);
+    unowned.edit(|payload| payload.names.clear());
+    let scopes = resolve_scopes(&roots, &[owned, unowned], &segments()).expect("scopes resolve");
+    assert_eq!(
+        scopes.of("segment", PmDcReference::from_packed(12), 15, "d0"),
+        Some(&ParameterScope::Document)
+    );
+    assert_eq!(
+        scopes.of("segment", PmDcReference::from_packed(12), 16, "d0"),
+        None
+    );
+    assert_eq!(
+        scopes.of("segment", PmDcReference::from_packed(21), 15, "d0"),
+        None
+    );
+    assert_eq!(
+        scopes.of("other", PmDcReference::from_packed(12), 15, "d0"),
+        None
+    );
+}
