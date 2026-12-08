@@ -221,12 +221,24 @@ fn type_scalars_from_archive(
     let Some(version) =
         crate::carchive::walk_version(crate::container::declared_sw_version(scan), config)
     else {
-        return Ok((Vec::new(), configuration, Vec::new(), Vec::new(), Vec::new()));
+        return Ok((
+            Vec::new(),
+            configuration,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        ));
     };
     let Some(mut walk) =
         crate::carchive::walk_configuration(ctx, &map, resolved, Some(version), &lane.names)?
     else {
-        return Ok((Vec::new(), configuration, Vec::new(), Vec::new(), Vec::new()));
+        return Ok((
+            Vec::new(),
+            configuration,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        ));
     };
     let bodies = std::mem::take(&mut walk.base_bodies);
     if !walk.native_body_lists.is_empty() {
