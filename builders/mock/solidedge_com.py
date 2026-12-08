@@ -1101,7 +1101,7 @@ def draft_dimension_values(d):
     values=[]
     for sheet in d['draft']['sheets']:
         for dim in sheet['dimensions']:
-            values.append(135.0 if dim['type']=='angle' else float(dim['value']))
+            values.append(float(dim['value']) if dim['type']=='angle' and dim.get('edges') and 'value' in dim else 135.0 if dim['type']=='angle' else float(dim['value']))
     return values
 
 
@@ -1141,6 +1141,8 @@ def draft_run(d, app, folder, row):
                 app.record('DimInitData.SetNumberOfParents',1)
                 app.record('DimInitData.SetParentByIndex',0,'view circle Reference',False,False,False,False,0.0,0.0,0.0)
                 app.record('Dimensions.AddDimension','radial')
+            if dim['type']=='diameter':app.record('Dimensions.AddCircularDiameter','view circle Reference')
+            if dim['type']=='angle' and dim.get('edges') and 'value' in dim:app.record('Dimensions.AddAngleBetweenObjects','named edges',dim['value'])
             app.record('Dimensions.'+dim['type'],n,dim.get('value'))
         if sheet.get('note'):app.record('DVObject.Reference');app.record('Balloons.Add',n,sheet['note']['text']);app.record('Balloon.SetTerminator')
         if sheet.get('parts_list'):app.record('PartsLists.Add',n,len(sheet.get('balloons') or []))
