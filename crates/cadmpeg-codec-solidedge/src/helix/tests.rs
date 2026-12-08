@@ -407,11 +407,11 @@ fn end_pitch_and_delta_pitch_keep_the_axial_law() {
     for (options, expected) in [
         (
             [0.011, 0.0],
-            "z(t) = 7*t/(1 - 0*t/2) + (11 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
+            "z(t) = 7*t + 0*t^2/2 + (11 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
         ),
         (
             [0.0, 0.001],
-            "z(t) = 7*t/(1 - 0.001*t/2) + (7 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
+            "z(t) = 7*t + 0.007014*t^2/2 + (7 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
         ),
     ] {
         let result = helix(&HelixSpec {
@@ -552,4 +552,19 @@ fn combined_pitch_options_select_constant_pitch() {
     assert!((pitch.get() - 5.0).abs() <= EPS_VALUE);
     assert!((height.get() - 20.0).abs() <= EPS_VALUE);
     assert!(!codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
+}
+
+#[test]
+fn pitch_ratio_matches_quadratic_axial_positions() {
+    for (ratio, positions) in [
+        (0.005, [5.0126, 10.0505, 15.1136, 20.2020]),
+        (0.0005, [5.0013, 10.0050, 15.0113, 20.0200]),
+    ] {
+        let increment = super::pitch_increment(5.0, ratio);
+        for (index, expected) in positions.into_iter().enumerate() {
+            let turns = (index + 1) as f64;
+            let actual = 5.0 * turns + increment * turns * turns / 2.0;
+            assert!((actual - expected).abs() <= 1e-4);
+        }
+    }
 }

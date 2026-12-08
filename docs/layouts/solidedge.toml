@@ -1396,7 +1396,7 @@ offset = 436
 type = "u32"
 source = "spec"
 anchor = "| 436 | `Double Value Object`"
-note = "DeltaPitch is stored in metres; the API value is in millimetres. The leading axial increment is start_pitch * DeltaPitch * turns^2 / 2."
+note = "DeltaPitch is a dimensionless pitch ratio per turn. Axial distance is quadratic in turns."
 
 [[record.gap]]
 offset = 440

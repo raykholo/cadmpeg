@@ -495,8 +495,8 @@ For axial distance `z` and turns `t`, end pitch selects
 `e` is end pitch and `N` is the revolution count. Zero end pitch
 selects `e = p`. The total height is `(p+e)*N/2`.
 The native law retains the expression and the stored height remains
-`stored_height`. DeltaPitch is a dimensionless pitch ratio per turn. Its exact axial law
-remains in DR-1103. Nonzero end pitch with nonzero DeltaPitch selects
+`stored_height`. DeltaPitch is a dimensionless pitch ratio per turn. Its axial law is quadratic in turns: `z(t) = p*t + a*t²/2`.
+The coefficient form remains in DR-1103. Nonzero end pitch with nonzero DeltaPitch selects
 constant start pitch; the height is start pitch times revolution count.
 
 The `HelixProtrusions` add-method arguments write these slots:

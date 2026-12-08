@@ -38,6 +38,10 @@ use crate::features::{feature_id, function_span, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
+fn pitch_increment(pitch: f64, ratio: f64) -> f64 {
+    pitch * ratio * (1.0 + 2.0 * ratio)
+}
+
 /// The function of a helical protrusion.
 const HELIX_FUNCTION: &str = "JMHelixProtrusionFunction";
 
@@ -282,9 +286,9 @@ fn helix(
     let law = if !combined_pitch && (end_pitch != 0.0 || delta_pitch != 0.0) {
         HelixLaw::Native(
             NonBlankString::new(format!(
-                "z(t) = {}*t/(1 - {}*t/2) + ({} - {})*t^2/(2*{}) mm; 0 <= t <= {}",
+                "z(t) = {}*t + {}*t^2/2 + ({} - {})*t^2/(2*{}) mm; 0 <= t <= {}",
                 pitch * MM_PER_M,
-                delta_pitch,
+                pitch_increment(pitch * MM_PER_M, delta_pitch),
                 if end_pitch == 0.0 { pitch } else { end_pitch } * MM_PER_M,
                 pitch * MM_PER_M,
                 turns,
@@ -470,7 +474,7 @@ pub(crate) fn project(
                         });
                 if variable_pitch {
                     losses.push(SolidEdgeLossCode::FeatureHelixPitchAssumed.note(
-                        "The native helix law assumes z = p*t/(1-d*t/2) for DeltaPitch d; higher terms remain open. stored_height, end_pitch and delta_pitch retain the stored values.",
+                        "The native helix law uses z = p*t + a*t^2/2 and assumes a = p*r*(1+2*r) for DeltaPitch ratio r; the coefficient form is assumed. stored_height, end_pitch and delta_pitch retain the stored values.",
                     ));
                 }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
