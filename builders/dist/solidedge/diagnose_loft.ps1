@@ -30,7 +30,7 @@ Imports System.Collections.Generic
 Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
-    Public Const BuilderVersion As String = "2026.12.07.3"
+    Public Const BuilderVersion As String = "2026.12.07.4"
     Public RunFolder As String
     ' "k/n" when this run is part k of n (the run folder and every results row say so); "" for a whole run.
     Public PartLabel As String = ""
@@ -17096,6 +17096,32 @@ Public Module SolidEdgeFixtureHost
         Next
         Return "(?i)(?<![a-z0-9])(?:" & String.Join("|", escaped.ToArray()) & ")(?![a-z0-9])"
     End Function
+    ' The byte scan's pattern for the private words, the shared rule of builders/gen/privacy_runtime.py (privacy_patterns): an
+    ' ASCII name of 4 or more characters is a whole word anywhere; a shorter one counts only with printable text around it, since
+    ' three letters inside compressed or binary data are not a name (measured on Solid Edge 2026: D01e.pdf's FlateDecode stream
+    ' held a 3-letter user name by chance on every export, between binary bytes); a name with other characters is matched as it
+    ' is written. Logs and messages keep NamePattern, which hides a short name next to anything.
+    Public Const ShortNameRule As String = "(?<=[\x20-\x7e]{3})(?<![a-z0-9])NAME(?![a-z0-9])(?=[\x20-\x7e\x00\r\n])"
+    Public Function BytesNamePattern() As String
+        Dim words As String() = PrivateWords()
+        If words.Length = 0 Then Return ""
+        Dim parts As New List(Of String)()
+        For Each w As String In words
+            Dim e As String = System.Text.RegularExpressions.Regex.Escape(w)
+            Dim ascii As Boolean = True
+            For Each c As Char In w
+                If AscW(c) > 127 Then ascii = False
+            Next
+            If Not ascii Then
+                parts.Add(e)
+            ElseIf w.Length >= 4 Then
+                parts.Add("(?<![a-z0-9])" & e & "(?![a-z0-9])")
+            Else
+                parts.Add(ShortNameRule.Replace("NAME", e))
+            End If
+        Next
+        Return "(?i)(?:" & String.Join("|", parts.ToArray()) & ")"
+    End Function
     ' A user folder becomes %USERPROFILE% and a \\server\share \\<server>\<share>, each with the rest of its path up to the end
     ' of the line, a quote or <>| ('...\Dropbox (Acme Corp). next', '...\My Part.x'). The private words become <private> inside
     ' any other path, and in JSON string values (never keys); outside JSON, everywhere.
@@ -17247,7 +17273,7 @@ Public Module SolidEdgeFixtureHost
                 If ext = ".par" OrElse ext = ".psm" OrElse ext = ".asm" OrElse ext = ".dft" OrElse ext = ".pwd" Then
                     hit = SolidEdgeFixtureBuilder.PrivateInBytes(bytes, "")
                 Else
-                    hit = SolidEdgeFixtureBuilder.PrivateInBytes(bytes, NamePattern())
+                    hit = SolidEdgeFixtureBuilder.PrivateInBytes(bytes, BytesNamePattern())
                 End If
                 If hit <> "" Then Throw New Exception("it holds " & hit)
             Catch ex As Exception
