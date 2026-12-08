@@ -481,6 +481,11 @@ subassembly definition by document, element, microversion, and configuration.
 `subAssemblies` holds the corresponding definition records and their direct
 `instances`. `parts` holds part identities and names.
 
+Assembly Part Studio geometry uses the `partstudios/<id>/features.json`,
+`bodydetails/index.json`, indexed body-detail responses, and `export.step`
+members from section 2. A Part instance selects that prefix with its
+`elementId`; its `partId` selects a part within that studio.
+
 `rootAssembly.occurrences` stores placements. `path` is the ordered array of
 instance IDs from the root. `transform` holds 16 row-major coefficients. The
 matrix maps prototype coordinates to root assembly coordinates. Translation
@@ -652,10 +657,13 @@ is a separate query list.
 the angle. `makeCopy` leaves the selected bodies and adds one transformed
 copy.
 
-`mirror` stores `patternType` as `PART` or `FACE`. The seed query is
+`mirror` stores `patternType` as `PART`, `FACE`, or `FEATURE`. The seed query is
 `entities` for parts and `faces` for faces. `mirrorPlane` selects the
 reflection plane. A part mirror with `operationType=NEW` creates separate
-bodies.
+bodies. FEATURE mirrors select preceding typed, unsuppressed features through
+`instanceFunction` and create one reflected instance about `mirrorPlane`.
+The feature seeds use the identical pattern method. `reapplyFeatures=true`
+requires an instance evaluation order and remains unresolved.
 
 `thicken` stores its surface query in `entities`. With `midplane=true`,
 `thickness` is the total symmetric thickness. Otherwise `thickness1`
