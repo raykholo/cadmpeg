@@ -227,8 +227,8 @@ fn a_feature_without_a_profile_is_unread() {
 }
 
 #[test]
-fn taper_angle_reduces_radius() {
-    for angle in [0.12, 0.24] {
+fn taper_angle_sign_sets_radius_direction() {
+    for angle in [-0.24, -0.12, 0.12, 0.24] {
         let result = helix(&HelixSpec {
             taper_angle: angle,
             ..HelixSpec::default()

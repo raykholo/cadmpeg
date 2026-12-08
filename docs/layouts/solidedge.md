@@ -525,6 +525,14 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `axis` | `u32` | little | spec | \| 68 \| `CLSID_JMRefAxis` helix axis (§6.4) \| |
+| 96 | 4 | `start_end` | `u32` | little | spec | \| 96 \| `Double Value Object` start-end \| |
+| 128 | 4 | `profile` | `u32` | little | spec | \| 128 \| the profile (§5.3) \| |
+| 156 | 4 | `extent_kind` | `u32` | little | spec | \| 156 \| `Double Value Object` extent kind \| |
+| 184 | 4 | `height` | `u32` | little | spec | \| 184 \| `Double Value Object` height \| |
+| 212 | 4 | `pitch` | `u32` | little | spec | \| 212 \| `Double Value Object` pitch \| |
+| 240 | 4 | `turns` | `u32` | little | spec | \| 240 \| `Double Value Object` revolution count \| |
+| 268 | 4 | `hand` | `u32` | little | spec | \| 268 \| `Double Value Object` hand \| |
 | 296 | 4 | `first_limit` | `u32` | little | spec | \| 296 \| `ReferencePlaneObject` first limit \| |
 | 324 | 4 | `second_limit` | `u32` | little | spec | \| 324 \| `ReferencePlaneObject` second limit \| |
 | 352 | 4 | `taper_angle` | `u32` | little | spec | \| 352 \| `Double Value Object` |
@@ -537,7 +545,15 @@ Parsed by:
 
 Unstated regions:
 
-- `0..296` (296 B): Other feature fields.
+- `0..68` (68 B): Other feature fields.
+- `72..96` (24 B): Other feature fields.
+- `100..128` (28 B): Other feature fields.
+- `132..156` (24 B): Other feature fields.
+- `160..184` (24 B): Other feature fields.
+- `188..212` (24 B): Other feature fields.
+- `216..240` (24 B): Other feature fields.
+- `244..268` (24 B): Other feature fields.
+- `272..296` (24 B): Other feature fields.
 - `300..324` (24 B): Other feature fields.
 - `328..352` (24 B): Other feature fields.
 - `356..380` (24 B): Other feature fields.

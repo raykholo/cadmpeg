@@ -482,6 +482,7 @@ these object identifiers after the end of its function name (§4.2):
 | 520 | `Double Value Object`, `1` |
 
 A positive taper angle decreases the radius along the advance direction.
+A negative taper angle increases the radius along that direction.
 The angle is in radians. At axial distance `z`, the radius decreases by
 `z*tan(angle)`. A radius taper stores its start and end radii in
 metres and varies the radius linearly along the advance. Zero radii select
@@ -518,7 +519,9 @@ The helix starts at the profile and turns about the axis. The profile
 frame stores the start rotation through its plane normal (§5.1). The
 radial direction from the axis to the profile centre sets the helix
 frame x axis. The scalar at 520 is `1` in a 52-byte object.
-Changing `ProfileSide` leaves this scalar and the taper geometry unchanged. The profile is
+The scalar remains `1` for either hand, either start-end value, and
+height with pitch and revolution count. `ProfileSide` leaves the option
+scalars unchanged. The profile is
 the swept section. The start-end value `29` advances the helix along the axis
 direction and `30` advances it against the axis direction. The hand is `1` for
 a left-hand helix and `2` for a right-hand helix. The height is the

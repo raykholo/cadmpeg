@@ -42,13 +42,13 @@ use crate::psm::{Cluster, Object, TypeTable};
 const HELIX_FUNCTION: &str = "JMHelixProtrusionFunction";
 
 /// Bytes from the end of the function name to each slot (§6.5).
-const AXIS_AFTER_NAME: usize = 68;
-const FROM_AFTER_NAME: usize = 96;
-const KIND_AFTER_NAME: usize = 156;
-const HEIGHT_AFTER_NAME: usize = 184;
-const PITCH_AFTER_NAME: usize = 212;
-const TURNS_AFTER_NAME: usize = 240;
-const HAND_AFTER_NAME: usize = 268;
+const AXIS_AFTER_NAME: usize = crate::layout::helix_options::AXIS;
+const FROM_AFTER_NAME: usize = crate::layout::helix_options::START_END;
+const KIND_AFTER_NAME: usize = crate::layout::helix_options::EXTENT_KIND;
+const HEIGHT_AFTER_NAME: usize = crate::layout::helix_options::HEIGHT;
+const PITCH_AFTER_NAME: usize = crate::layout::helix_options::PITCH;
+const TURNS_AFTER_NAME: usize = crate::layout::helix_options::TURNS;
+const HAND_AFTER_NAME: usize = crate::layout::helix_options::HAND;
 /// The additional stored options (§6.5).
 const OPTION_SLOTS: [(usize, &str); 6] = [
     (crate::layout::helix_options::TAPER_ANGLE, "taper_angle"),

@@ -427,6 +427,20 @@ pub(crate) mod parts_lite_body_entry {
 /// Offsets are relative to the end of the function name.
 /// ```
 pub(crate) mod helix_options {
+    /// Offset of `axis` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const AXIS: usize = 68;
+    /// Offset of `start_end` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const START_END: usize = 96;
+    /// Offset of `extent_kind` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const EXTENT_KIND: usize = 156;
+    /// Offset of `height` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const HEIGHT: usize = 184;
+    /// Offset of `pitch` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const PITCH: usize = 212;
+    /// Offset of `turns` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const TURNS: usize = 240;
+    /// Offset of `hand` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const HAND: usize = 268;
     /// Offset of `first_limit` (`u32`, little-endian). Spec §6.5.
     pub(crate) const FIRST_LIMIT: usize = 296;
     /// Offset of `second_limit` (`u32`, little-endian). Spec §6.5.
