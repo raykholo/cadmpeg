@@ -205,6 +205,14 @@ of a curved boundary arc is positive and at most one turn. A `TANGENT`
 constraint between two sketch entities states one contact point of their
 carriers, at the single position where the carriers touch.
 
+A `HORIZONTAL` or `VERTICAL` constraint uses `localFirst` for one
+line, including a construction line. With `localSecond`, both operands
+select points. Stored start, end and centre IDs select defining points of
+their curves. A second point can also be the origin selected by
+`externalSecond`. A line and a point, two lines, or one point retain
+their stored operands as a native constraint with
+`onshape/sketch.constraint-not-supported`.
+
 A `BTMIndividualSketchRegionQuery-140` whose `queryString` is
 `query = qSketchRegion(id + "<featureId>", <filterInnerLoops>);` selects
 the regions of that sketch named by the query string; its

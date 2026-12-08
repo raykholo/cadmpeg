@@ -332,6 +332,14 @@ pub(in crate::reader) enum LocusKind {
     Center,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::reader) enum Aligned {
+    /// A point of the sketch.
+    Locus(Locus),
+    /// The model origin.
+    Origin,
+}
+
 /// What one relation of a solved sketch states.
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::reader) enum Relation {
@@ -339,10 +347,12 @@ pub(in crate::reader) enum Relation {
         of: SketchEntityId,
     },
     Horizontal {
-        of: SketchEntityId,
+        of: Locus,
+        with: Option<Aligned>,
     },
     Vertical {
-        of: SketchEntityId,
+        of: Locus,
+        with: Option<Aligned>,
     },
     Parallel {
         first: SketchEntityId,
