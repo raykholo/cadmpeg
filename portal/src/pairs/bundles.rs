@@ -1361,3 +1361,854 @@ pub(super) async fn download(
     )
         .into_response())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::extract::FromRequest;
+
+    fn temp() -> Temporary {
+        let t = Temporary(
+            std::env::temp_dir().join(format!("bundles-test-{:032x}", rand::random::<u128>())),
+        );
+        std::fs::create_dir(&t.0).unwrap();
+        t
+    }
+    fn zip_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, data) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+    fn put(dir: &FsPath, bytes: &[u8]) -> PathBuf {
+        let path = dir.join("in.zip");
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+    /// A bare end-of-directory record, with an optional comment.
+    fn eocd(count: u16, size: u32, offset: u32, comment: &[u8]) -> Vec<u8> {
+        let mut v = b"PK\x05\x06\0\0\0\0".to_vec();
+        v.extend(count.to_le_bytes());
+        v.extend(count.to_le_bytes());
+        v.extend(size.to_le_bytes());
+        v.extend(offset.to_le_bytes());
+        v.extend((comment.len() as u16).to_le_bytes());
+        v.extend(comment);
+        v
+    }
+    /// ZIP64 end record, locator and a classic record that defers to them.
+    fn zip64(count: u64, metadata: u64) -> Vec<u8> {
+        let mut v = b"PK\x06\x06".to_vec();
+        v.extend(44u64.to_le_bytes());
+        v.extend([0u8; 12]); // versions and disk numbers
+        v.extend(count.to_le_bytes()); // this disk
+        v.extend(count.to_le_bytes()); // total (offset 32)
+        v.extend(metadata.to_le_bytes()); // size (offset 40)
+        v.extend(0u64.to_le_bytes());
+        assert_eq!(v.len(), 56);
+        v.extend(b"PK\x06\x07\0\0\0\0");
+        v.extend(0u64.to_le_bytes());
+        v.extend(1u32.to_le_bytes());
+        v.extend(eocd(u16::MAX, 0, 0, b""));
+        v
+    }
+    fn message<T>(r: Result<T, Error>) -> String {
+        r.err().expect("expected an error").1
+    }
+    fn entry(original: &str, blocked: bool) -> Entry {
+        let name = original.rsplit('/').next().unwrap().to_string();
+        Entry {
+            original: original.into(),
+            blocked,
+            reason: None,
+            file: File {
+                ext: extension(&name),
+                name,
+                path: PathBuf::new(),
+                hash: String::new(),
+                size: 1,
+                step_schema: None,
+                head: vec![],
+            },
+        }
+    }
+    fn entries(names: &[&str]) -> Vec<Entry> {
+        names.iter().map(|n| entry(n, false)).collect()
+    }
+
+    #[test]
+    fn zip_signature_accepts_only_the_three_markers() {
+        for ok in [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"] {
+            assert!(zip_signature(ok));
+        }
+        assert!(!zip_signature(b""));
+        assert!(!zip_signature(b"PK"));
+        assert!(!zip_signature(b"PK\x03"));
+        assert!(!zip_signature(b"PK\x03\x04\x00"));
+        assert!(!zip_signature(b"PK\x01\x02"));
+        assert!(!zip_signature(b"MZ\x90\x00"));
+        assert!(!zip_signature(b"pk\x03\x04"));
+    }
+
+    #[test]
+    fn copy_entry_counts_real_bytes_and_hashes_them() {
+        let mut out = Vec::new();
+        let (size, hash, head) = copy_entry(&mut &b"abc"[..], &mut out, 3, 3).unwrap();
+        assert_eq!((size, out.as_slice(), head.as_slice()), (3, &b"abc"[..], &b"abc"[..]));
+        assert_eq!(
+            hash,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        // Empty entry with budget 0 is fine.
+        assert_eq!(copy_entry(&mut &b""[..], &mut Vec::new(), 0, 0).unwrap().0, 0);
+        // The head is capped at 64 KiB while every byte is still copied.
+        let big = vec![7u8; 70_000];
+        let mut out = Vec::new();
+        let (size, _, head) = copy_entry(&mut &big[..], &mut out, 70_000, 70_000).unwrap();
+        assert_eq!((size, out.len(), head.len()), (70_000, 70_000, 65_536));
+    }
+
+    #[test]
+    fn copy_entry_refuses_lies_and_failing_streams() {
+        let mismatch = |declared, actual: &[u8]| {
+            message(copy_entry(&mut &actual[..], &mut Vec::new(), declared, 100))
+        };
+        // Declares more than it delivers, and less than it delivers.
+        assert!(mismatch(9, b"abc").contains("does not match"));
+        assert!(mismatch(2, b"abc").contains("size limit"));
+        // The remaining budget and the 4 GB cap both stop it, even with a matching declaration.
+        assert!(message(copy_entry(&mut &b"abc"[..], &mut Vec::new(), 3, 2)).contains("size limit"));
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("boom"))
+            }
+        }
+        assert!(message(copy_entry(&mut Broken, &mut Vec::new(), 1, 1)).contains("damaged"));
+        struct Full;
+        impl Write for Full {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("disk full"))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        assert!(copy_entry(&mut &b"abc"[..], &mut Full, 3, 3).is_err());
+    }
+
+    #[test]
+    fn unpack_refuses_files_that_are_not_zips() {
+        let dir = temp();
+        let bad_inputs: Vec<(&str, Vec<u8>)> = vec![
+            ("empty", vec![]),
+            ("short", b"PK\x05".to_vec()),
+            ("text", b"not a zip at all".repeat(10)),
+            ("trailing junk", {
+                let mut z = zip_bytes(&[("a.prt", b"x")]);
+                z.extend(b"junk");
+                z
+            }),
+            ("comment length lies", {
+                let mut z = eocd(0, 0, 0, b"");
+                z[20] = 5;
+                z
+            }),
+        ];
+        for (label, bytes) in bad_inputs {
+            let path = put(&dir.0, &bytes);
+            let msg = message(unpack(&path, &dir.0.join(label), 1000));
+            assert!(msg.contains("end directory"), "{label}: {msg}");
+            assert!(!dir.0.join(label).exists(), "{label} left a folder");
+        }
+        // A missing input is an error, not a panic.
+        assert!(unpack(&dir.0.join("nope.zip"), &dir.0.join("o"), 10).is_err());
+    }
+
+    #[test]
+    fn unpack_bounds_the_directory_before_reading_it() {
+        let dir = temp();
+        let check = |label: &str, bytes: Vec<u8>, want: &str| {
+            let path = put(&dir.0, &bytes);
+            let msg = message(unpack(&path, &dir.0.join(label), 1000));
+            assert!(msg.contains(want), "{label}: {msg}");
+        };
+        check("count", eocd(5001, 0, 0, b""), "5000");
+        check("metadata", eocd(1, 40_000_000, 0, b""), "32 MB");
+        // The directory points nowhere: damaged, not a crash or an allocation.
+        check("offset", eocd(1, 46, 0, b""), "damaged");
+        // ZIP64 markers without a locator, with a wrong locator, and with oversized values.
+        check("zip64 alone", eocd(u16::MAX, 0, 0, b""), "ZIP64");
+        let mut wrong = vec![0u8; 20];
+        wrong.extend(eocd(u16::MAX, 0, 0, b""));
+        check("zip64 locator", wrong, "ZIP64 locator");
+        check("zip64 count", zip64(6000, 0), "5000");
+        check("zip64 metadata", zip64(1, 1 << 40), "32 MB");
+        let mut no_end = zip64(1, 0);
+        no_end[..4].copy_from_slice(b"XXXX");
+        check("zip64 end", no_end, "ZIP64 directory");
+        // A well-formed empty archive is fine and yields nothing.
+        let path = put(&dir.0, &eocd(0, 0, 0, b""));
+        assert!(unpack(&path, &dir.0.join("empty"), 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn unpack_refuses_unsafe_names_but_receipts_record_them() {
+        let dir = temp();
+        for name in ["../evil.prt", "a/../../evil.prt", "/abs.prt", "a\\b.prt", "C:evil.prt"] {
+            let path = put(&dir.0, &zip_bytes(&[("ok.prt", b"fine"), (name, b"evil")]));
+            let out = dir.0.join(format!("o{:x}", rand::random::<u32>()));
+            assert!(message(unpack(&path, &out, 1000)).contains("Unsafe"), "{name}");
+            // Receipts mode keeps the safe member and names the refused one.
+            let out = dir.0.join(format!("r{:x}", rand::random::<u32>()));
+            let got = unpack_receipts(&path, &out, 1000).unwrap();
+            assert_eq!(got.len(), 2, "{name}");
+            assert!(!got[0].blocked);
+            assert!(got[1].blocked && got[1].reason.as_deref().unwrap().contains("Unsafe"));
+            assert_eq!(got[1].original, name);
+            assert_eq!(got[1].file.size, 0);
+            assert!(!got[1].file.path.exists());
+        }
+        assert!(!dir.0.parent().unwrap().join("evil.prt").exists());
+    }
+
+    #[test]
+    fn unpack_drops_metadata_and_directories_but_receipts_keep_metadata() {
+        let dir = temp();
+        let path = put(
+            &dir.0,
+            &zip_bytes(&[
+                ("sub/", b""),
+                ("sub/Part.prt", b"data"),
+                ("__MACOSX/sub/._Part.prt", b"junk"),
+                ("sub/.DS_Store", b"junk"),
+                ("sub/Thumbs.db", b"junk"),
+            ]),
+        );
+        let plain = unpack(&path, &dir.0.join("a"), 1000).unwrap();
+        assert_eq!(plain.len(), 1);
+        assert_eq!(plain[0].original, "sub/Part.prt");
+        assert_eq!(plain[0].file.name, "Part.prt");
+        assert_eq!(std::fs::read(&plain[0].file.path).unwrap(), b"data");
+        let receipts = unpack_receipts(&path, &dir.0.join("b"), 1000).unwrap();
+        assert_eq!(receipts.len(), 4);
+    }
+
+    #[test]
+    fn unpack_blocks_programs_by_name_or_content_and_never_writes_them() {
+        let dir = temp();
+        let path = put(
+            &dir.0,
+            &zip_bytes(&[
+                ("tool.exe", b"MZ\x90"),
+                ("innocent.txt", b"#!/bin/sh\nrm"),
+                ("elf.prt", b"\x7fELF...."),
+                ("run.PY", b"print(1)"),
+                ("Part.prt", b"design"),
+            ]),
+        );
+        let got = unpack(&path, &dir.0.join("o"), 1000).unwrap();
+        assert_eq!(got.len(), 5);
+        for e in &got[..4] {
+            assert!(e.blocked, "{}", e.original);
+            assert_eq!((e.file.size, e.file.hash.as_str()), (0, ""));
+            assert!(!e.file.path.exists());
+        }
+        assert!(!got[4].blocked && got[4].file.path.exists());
+        // Blocked content is not counted against the budget.
+        assert!(unpack(&path, &dir.0.join("tight"), 6).is_ok());
+        assert!(unpack(&path, &dir.0.join("tighter"), 5).is_err());
+    }
+
+    #[test]
+    fn unpack_only_lets_a_bin_through_beside_a_clean_gltf() {
+        let dir = temp();
+        let run = |name: &str, files: &[(&str, &[u8])]| {
+            let path = put(&dir.0, &zip_bytes(files));
+            unpack(&path, &dir.0.join(name), 1000).unwrap()
+        };
+        let ok = run("ok", &[("m.gltf", b"{}"), ("m.bin", b"\0\0")]);
+        assert!(ok.iter().all(|e| !e.blocked));
+        let lone = run("lone", &[("m.bin", b"\0\0")]);
+        assert!(lone[0].blocked);
+        let other = run("other", &[("m.gltf", b"{}"), ("n.bin", b"\0\0")]);
+        assert!(!other[0].blocked && other[1].blocked);
+        // A renamed program does not authorize the buffer.
+        let fake = run("fake", &[("m.gltf", b"MZ\x90\0"), ("m.bin", b"\0\0")]);
+        assert!(fake.iter().all(|e| e.blocked));
+        let nested = run("nested", &[("a/m.gltf", b"{}"), ("b/m.bin", b"\0")]);
+        assert!(nested[1].blocked);
+    }
+
+    #[test]
+    fn unpack_enforces_the_extraction_budget_exactly() {
+        let dir = temp();
+        let path = put(&dir.0, &zip_bytes(&[("a.prt", b"12345"), ("b.prt", b"67890")]));
+        assert!(message(unpack(&path, &dir.0.join("nine"), 9)).contains("exceeds"));
+        let got = unpack(&path, &dir.0.join("ten"), 10).unwrap();
+        assert_eq!(got.iter().map(|e| e.file.size).sum::<i64>(), 10);
+        // A zero budget still allows empty members.
+        let path = put(&dir.0, &zip_bytes(&[("a.prt", b"")]));
+        assert_eq!(unpack(&path, &dir.0.join("zero"), 0).unwrap().len(), 1);
+        let path = put(&dir.0, &zip_bytes(&[("a.prt", b"1")]));
+        assert!(unpack(&path, &dir.0.join("zero1"), 0).is_err());
+    }
+
+    #[test]
+    fn unpack_keeps_same_named_members_apart() {
+        let dir = temp();
+        let path = put(
+            &dir.0,
+            &zip_bytes(&[("a/Part.prt", b"one"), ("b/Part.prt", b"two"), ("a/part.PRT", b"three")]),
+        );
+        let got = unpack(&path, &dir.0.join("o"), 100).unwrap();
+        let bodies: Vec<_> = got
+            .iter()
+            .map(|e| std::fs::read(&e.file.path).unwrap())
+            .collect();
+        assert_eq!(bodies, [b"one".to_vec(), b"two".to_vec(), b"three".to_vec()]);
+        let paths: std::collections::BTreeSet<_> = got.iter().map(|e| e.file.path.clone()).collect();
+        assert_eq!(paths.len(), 3);
+        assert_eq!(got[2].file.ext, "prt");
+        // Two designs of one name in one folder are never silently paired.
+        let groups = groups(&got);
+        assert!(groups
+            .iter()
+            .any(|g| g.len() >= 2 && classify(&got, g).is_err()));
+    }
+
+    #[test]
+    fn unpack_refuses_to_reuse_an_existing_destination_and_damaged_data() {
+        let dir = temp();
+        let path = put(&dir.0, &zip_bytes(&[("a.prt", b"x")]));
+        let out = dir.0.join("exists");
+        std::fs::create_dir(&out).unwrap();
+        assert!(unpack(&path, &out, 10).is_err());
+        // Flip a stored byte: the checksum no longer matches.
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file(
+            "a.prt",
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+        zip.write_all(b"AAAAAAAAAA").unwrap();
+        let mut bytes = zip.finish().unwrap().into_inner();
+        let at = bytes.windows(10).position(|w| w == b"AAAAAAAAAA").unwrap();
+        bytes[at + 3] = b'B';
+        let path = put(&dir.0, &bytes);
+        assert!(message(unpack(&path, &dir.0.join("crc"), 100)).contains("ZIP entry"));
+    }
+
+    #[test]
+    fn stem_strips_export_suffixes_and_sheet_numbers() {
+        let stem_of = |name: &str| stem(&entry(name, false));
+        assert_eq!(stem_of("Bracket.f3d"), "bracket");
+        assert_eq!(stem_of("Bracket.ipt.step"), "bracket");
+        assert_eq!(stem_of("Bracket.step.zip"), "bracket");
+        assert_eq!(stem_of("Pin.prt.3"), "pin");
+        assert_eq!(stem_of("noext"), "noext");
+        assert_eq!(stem_of(".prt"), "");
+        assert_eq!(stem_of("My.Part.v2.prt"), "my.part.v2");
+        assert_eq!(stem_of("Base-Sheet1.dxf"), "base");
+        assert_eq!(stem_of("Base_Sheet 12.pdf"), "base");
+        assert_eq!(stem_of("Base-3.dxf"), "base");
+        // Sheet numbers are only removed from sheets.
+        assert_eq!(stem_of("Base-3.prt"), "base-3");
+        assert_eq!(stem_of("Éé.PRT"), "éé");
+    }
+
+    #[test]
+    fn classify_pairs_a_design_with_its_step_and_a_gltf_with_its_buffer() {
+        let e = entries(&["a.prt", "a.step"]);
+        let set = classify(&e, &[0, 1]).unwrap();
+        assert_eq!((set.native, set.step), (0, Some(1)));
+        let e = entries(&["a.gltf", "a.bin"]);
+        let set = classify(&e, &[0, 1]).unwrap();
+        assert_eq!((set.native, set.models.clone()), (0, vec![1]));
+        assert!(set.step.is_none() && set.sheets.is_empty() && set.pdf.is_none());
+        // Order does not matter.
+        let set = classify(&e, &[1, 0]).unwrap();
+        assert_eq!(set.native, 0);
+        // Two buffers, two glTFs, or a lone one are not a set.
+        let e = entries(&["a.gltf", "a.bin", "b.bin"]);
+        assert!(classify(&e, &[0, 1, 2]).is_err());
+        assert!(classify(&e, &[1, 2]).is_err());
+    }
+
+    #[test]
+    fn classify_rejects_empty_single_and_ambiguous_sets() {
+        let e = entries(&["a.prt", "b.prt", "a.step", "b.step", "c.xyz"]);
+        assert!(classify(&e, &[]).is_err());
+        assert_eq!(classify(&e, &[0]).err(), Some("single file or unknown type"));
+        assert!(classify(&e, &[0, 1]).is_err());
+        assert!(classify(&e, &[0, 2, 3]).is_err());
+        assert!(classify(&e, &[2, 3]).is_err());
+        assert!(classify(&e, &[0, 1, 2, 3]).is_err());
+    }
+
+    #[test]
+    fn classify_drawing_sets_enforce_their_limits() {
+        let e = entries(&["d.idw", "d.ipt", "d-sheet1.dxf", "d.pdf"]);
+        let set = classify(&e, &[0, 1, 2, 3]).unwrap();
+        assert_eq!((set.native, set.models, set.sheets, set.pdf), (0, vec![1], vec![2], Some(3)));
+        // Missing sheets, missing model, or a STEP in the mix are not a drawing set.
+        assert!(classify(&e, &[0, 1]).is_err());
+        assert!(classify(&e, &[0, 2]).is_err());
+        let with_step = entries(&["d.idw", "d.ipt", "d.dxf", "d.step"]);
+        assert!(classify(&with_step, &[0, 1, 2, 3]).is_err());
+        // Two PDFs.
+        let pdfs = entries(&["d.idw", "d.ipt", "d.dxf", "a.pdf", "b.pdf"]);
+        assert!(classify(&pdfs, &[0, 1, 2, 3, 4]).is_err());
+        // A model that cannot be shown by a drawing.
+        let odd = entries(&["d.idw", "d.xyz", "d.dxf"]);
+        assert!(classify(&odd, &[0, 1, 2]).is_err());
+        // Too many models, too many sheets.
+        let mut names = vec!["d.idw".to_string(), "s.dxf".to_string()];
+        names.extend((0..=MAX_MODELS).map(|i| format!("m{i}.ipt")));
+        let many: Vec<Entry> = names.iter().map(|n| entry(n, false)).collect();
+        let ids: Vec<usize> = (0..many.len()).collect();
+        assert!(classify(&many, &ids).is_err());
+        assert!(classify(&many, &ids[..ids.len() - 1]).is_ok());
+        let mut names = vec!["d.idw".to_string(), "m.ipt".to_string()];
+        names.extend((0..=MAX_SHEETS).map(|i| format!("s{i}.dxf")));
+        let sheets: Vec<Entry> = names.iter().map(|n| entry(n, false)).collect();
+        let ids: Vec<usize> = (0..sheets.len()).collect();
+        assert!(classify(&sheets, &ids).is_err());
+        assert!(classify(&sheets, &ids[..ids.len() - 1]).is_ok());
+    }
+
+    #[test]
+    fn classify_fusion_archives_and_sheet_zips() {
+        // One .f3z with sheets is the drawing; two are ambiguous.
+        let e = entries(&["p.f3z", "p.dxf"]);
+        assert_eq!(classify(&e, &[0, 1]).unwrap().native, 0);
+        let two = entries(&["a.f3z", "b.f3z", "p.dxf"]);
+        assert_eq!(classify(&two, &[0, 1, 2]).err(), Some("ambiguous Fusion drawing archives"));
+        // A sheet zip is accepted once, but not beside loose DXF sheets.
+        let z = entries(&["p.f3z", "p.zip"]);
+        assert_eq!(classify(&z, &[0, 1]).unwrap().sheets, vec![1]);
+        let both = entries(&["p.f3z", "p.zip", "p.dxf"]);
+        assert_eq!(classify(&both, &[0, 1, 2]).err(), Some("ambiguous DXF files and sheet zip"));
+    }
+
+    #[test]
+    fn classify_final_takes_a_lone_file_and_nothing_else_new() {
+        let e = entries(&["a.prt", "b.prt", "c.xyz"]);
+        assert_eq!(classify_final(&e, &[2]).unwrap().native, 2);
+        assert!(classify_final(&e, &[]).is_err());
+        assert!(classify_final(&e, &[0, 1]).is_err());
+        // A real set still wins.
+        let s = entries(&["a.prt", "a.step"]);
+        assert_eq!(classify_final(&s, &[0, 1]).unwrap().step, Some(1));
+    }
+
+    #[test]
+    fn groups_skip_blocked_files_and_pair_across_folders() {
+        let mut e = entries(&["x/a.prt", "y/a.step", "z/run.exe", "z/lone.xyz"]);
+        e[2].blocked = true;
+        let g = groups(&e);
+        assert!(g.iter().flatten().all(|i| *i != 2));
+        // Cross-folder design and STEP share a stem, so they end up together.
+        assert!(g.iter().any(|ids| {
+            let mut ids = ids.clone();
+            ids.sort();
+            ids == [0, 1] && classify(&e, &ids).is_ok()
+        }));
+        assert!(g.iter().any(|ids| ids == &[3]));
+        assert!(groups(&[]).is_empty());
+        // Everything blocked: nothing to group.
+        let all = vec![entry("a.exe", true)];
+        assert!(groups(&all).is_empty());
+    }
+
+    // ---- database-backed paths ----
+
+    fn state() -> Arc<AppState> {
+        let dir = std::env::temp_dir().join(format!("bundles-st-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir(&dir).unwrap();
+        let st = crate::app_state(
+            db::open(FsPath::new(":memory:")).unwrap(),
+            dir,
+            "a".repeat(64),
+        )
+        .unwrap();
+        Arc::new(st)
+    }
+    fn volunteer(st: &AppState, handle: &str) -> db::Volunteer {
+        let c = st.conn().unwrap();
+        db::create_volunteer(&c, handle, &format!("{handle:0>64}")).unwrap();
+        db::volunteer_by_handle(&c, handle).unwrap().unwrap()
+    }
+    type Part<'a> = (&'a str, Option<&'a str>, Vec<u8>);
+    async fn multipart(parts: &[Part<'_>]) -> Multipart {
+        let mut body = Vec::new();
+        for (name, file, data) in parts {
+            body.extend(format!("--b\r\nContent-Disposition: form-data; name=\"{name}\"").bytes());
+            if let Some(file) = file {
+                body.extend(format!("; filename=\"{file}\"").bytes());
+            }
+            body.extend(b"\r\n\r\n");
+            body.extend(data);
+            body.extend(b"\r\n");
+        }
+        body.extend(b"--b--\r\n");
+        let req = axum::http::Request::post("/")
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=b")
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        Multipart::from_request(req, &()).await.unwrap()
+    }
+    fn zip_part(name: &str) -> Part<'_> {
+        ("bundle", Some(name), zip_bytes(&[("a.prt", b"design")]))
+    }
+    fn count(st: &AppState) -> i64 {
+        st.conn()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM bundles", [], |r| r.get(0))
+            .unwrap()
+    }
+    fn leftovers(st: &AppState) -> Vec<String> {
+        let Ok(dir) = std::fs::read_dir(st.data_dir.join("bundles")) else {
+            return vec![];
+        };
+        dir.map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with(".incoming"))
+            .collect()
+    }
+    async fn refused(st: &AppState, parts: &[Part<'_>], vid: Option<i64>, cap: usize) -> Error {
+        let err = receive(st, multipart(parts).await, vid, cap).await.err().unwrap();
+        assert_eq!(count(st), 0, "{}", err.1);
+        assert!(leftovers(st).is_empty());
+        err
+    }
+    fn cleanup(st: &AppState) {
+        let _ = std::fs::remove_dir_all(&st.data_dir);
+    }
+
+    #[tokio::test]
+    async fn receive_stores_one_bundle_and_cleans_its_staging_folder() {
+        let st = state();
+        let v = volunteer(&st, "tester");
+        let zip = zip_bytes(&[("a.prt", b"design")]);
+        let parts: Vec<Part> = vec![
+            ("bundle", Some("../../dir/training.zip"), zip.clone()),
+            ("note", None, b"hello\x07 there".to_vec()),
+            ("consent", None, b"cc0".to_vec()),
+        ];
+        let id = receive(&st, multipart(&parts).await, Some(v.id), MAX_BUNDLE_BYTES)
+            .await
+            .unwrap();
+        let (name, size, sha, status, note, consent): (String, i64, String, String, String, String) = st
+            .conn()
+            .unwrap()
+            .query_row(
+                "SELECT original_name,size,sha256,status,note,consent FROM bundles WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            )
+            .unwrap();
+        assert_eq!(name, "training.zip");
+        assert_eq!(size, zip.len() as i64);
+        assert_eq!(sha, format!("{:x}", Sha256::digest(&zip)));
+        assert_eq!((status.as_str(), note.as_str(), consent.as_str()), ("unpacking", "hello there", "cc0"));
+        assert_eq!(std::fs::read(root(&st, id).join("bundle.zip")).unwrap(), zip);
+        assert!(leftovers(&st).is_empty());
+        // Consent defaults to private.
+        let id = receive(&st, multipart(&[zip_part("b.zip")]).await, Some(v.id), MAX_BUNDLE_BYTES)
+            .await
+            .unwrap();
+        let consent: String = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT consent FROM bundles WHERE id=?1", [id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(consent, "private");
+        cleanup(&st);
+    }
+
+    #[tokio::test]
+    async fn receive_refuses_bad_files_and_leaves_nothing_behind() {
+        let st = state();
+        let v = Some(volunteer(&st, "tester").id);
+        let zip = zip_bytes(&[("a.prt", b"design")]);
+        let cases: Vec<(&str, Vec<Part>, &str)> = vec![
+            ("wrong field", vec![("file", Some("a.zip"), zip.clone())], "one .zip"),
+            ("not a zip name", vec![("bundle", Some("a.prt"), zip.clone())], "one .zip"),
+            ("no extension", vec![("bundle", Some("zip"), zip.clone())], "one .zip"),
+            ("two bundles", vec![zip_part("a.zip"), zip_part("b.zip")], "one .zip"),
+            ("program name", vec![("bundle", Some("setup.exe"), zip.clone())], "Programs"),
+            ("program inside a zip name", vec![("bundle", Some("run.sh.zip"), b"MZ\x90\0".to_vec())], "Programs"),
+            ("fake zip", vec![("bundle", Some("a.zip"), b"hello world".to_vec())], "PK signature"),
+            ("tiny", vec![("bundle", Some("a.zip"), b"PK".to_vec())], "PK signature"),
+            ("empty", vec![("bundle", Some("a.zip"), vec![])], "PK signature"),
+            ("no bundle", vec![("note", None, b"x".to_vec())], "one .zip"),
+            ("unknown field", vec![zip_part("a.zip"), ("evil", None, b"x".to_vec())], "Unexpected"),
+            ("repeated note", vec![("note", None, b"a".to_vec()), ("note", None, b"b".to_vec()), zip_part("a.zip")], "Unexpected"),
+            ("portal discord id", vec![zip_part("a.zip"), ("discord_user_id", None, b"12345678901234567".to_vec())], "Unexpected"),
+            ("long note", vec![zip_part("a.zip"), ("note", None, vec![b'n'; 201])], "at most 200"),
+            ("huge note", vec![zip_part("a.zip"), ("note", None, vec![b'n'; 3000])], "too long"),
+            ("binary note", vec![zip_part("a.zip"), ("note", None, vec![0xff, 0xfe])], "plain text"),
+            ("bad consent", vec![zip_part("a.zip"), ("consent", None, b"public".to_vec())], "private or CC0"),
+        ];
+        for (label, parts, want) in cases {
+            let err = refused(&st, &parts, v, MAX_BUNDLE_BYTES).await;
+            assert_eq!(err.0, StatusCode::BAD_REQUEST, "{label}");
+            assert!(err.1.contains(want), "{label}: {}", err.1);
+        }
+        cleanup(&st);
+    }
+
+    #[tokio::test]
+    async fn receive_enforces_the_size_cap_while_streaming() {
+        let st = state();
+        let v = Some(volunteer(&st, "tester").id);
+        let zip = zip_bytes(&[("a.prt", &[b'x'; 5000])]);
+        let err = refused(&st, &[("bundle", Some("a.zip"), zip.clone())], v, zip.len() - 1).await;
+        assert_eq!(err.0, StatusCode::PAYLOAD_TOO_LARGE);
+        // Exactly the cap is fine.
+        receive(&st, multipart(&[("bundle", Some("a.zip"), zip.clone())]).await, v, zip.len())
+            .await
+            .unwrap();
+        cleanup(&st);
+    }
+
+    #[tokio::test]
+    async fn receive_for_the_bot_needs_a_known_discord_owner() {
+        let st = state();
+        let v = volunteer(&st, "tester");
+        st.conn()
+            .unwrap()
+            .execute("UPDATE volunteers SET discord_user_id='12345678901234567' WHERE id=?1", [v.id])
+            .unwrap();
+        let id = |s: &str| ("discord_user_id", None, s.as_bytes().to_vec());
+        for (label, extra, want) in [
+            ("missing", vec![], "Invalid Discord user id"),
+            ("short", vec![id("123")], "Invalid Discord user id"),
+            ("letters", vec![id("1234567890123456a")], "Invalid Discord user id"),
+            ("repeat", vec![id("12345678901234567"), id("12345678901234567")], "Unexpected"),
+            ("unknown", vec![id("99999999999999999")], "Match this Discord user"),
+        ] {
+            let mut parts = vec![zip_part("a.zip")];
+            parts.extend(extra);
+            let err = refused(&st, &parts, None, MAX_BUNDLE_BYTES).await;
+            assert!(err.1.contains(want), "{label}: {}", err.1);
+        }
+        let mut parts = vec![zip_part("a.zip"), id("12345678901234567")];
+        let stored = receive(&st, multipart(&parts).await, None, MAX_BUNDLE_BYTES).await.unwrap();
+        let owner: i64 = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT volunteer_id FROM bundles WHERE id=?1", [stored], |r| r.get(0))
+            .unwrap();
+        assert_eq!(owner, v.id);
+        // The id may come before the file, too.
+        parts.reverse();
+        receive(&st, multipart(&parts).await, None, MAX_BUNDLE_BYTES).await.unwrap();
+        cleanup(&st);
+    }
+
+    #[tokio::test]
+    async fn pace_upload_delivers_the_whole_body() {
+        use tower::ServiceExt;
+        let app = Router::new()
+            .route("/", post(|b: axum::body::Bytes| async move { b.len().to_string() }))
+            .layer(axum::middleware::from_fn(pace_upload));
+        let chunks: Vec<Result<Vec<u8>, std::io::Error>> =
+            (0..40).map(|_| Ok(vec![1u8; 1000])).collect();
+        let req = axum::http::Request::post("/")
+            .body(axum::body::Body::from_stream(futures_util::stream::iter(chunks)))
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&body[..], b"40000");
+    }
+
+    #[tokio::test]
+    async fn bundle_routes_refuse_bad_tokens_and_hostile_bodies() {
+        use tower::ServiceExt;
+        let st = state();
+        let v = volunteer(&st, "tester");
+        let send = |path: String, ctype: &str, body: Vec<u8>| {
+            let req = axum::http::Request::post(path)
+                .header(header::CONTENT_TYPE, ctype.to_string())
+                .body(axum::body::Body::from(body))
+                .unwrap();
+            crate::web::router(st.clone()).oneshot(req)
+        };
+        let mut body = b"--b\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"a.zip\"\r\n\r\n".to_vec();
+        body.extend(zip_bytes(&[("a.prt", b"x")]));
+        body.extend(b"\r\n--b--\r\n");
+        let multi = "multipart/form-data; boundary=b";
+        let path = format!("/v/{}/files/bundle", v.token);
+        let unknown = send("/v/nobody/files/bundle".into(), multi, body.clone()).await.unwrap();
+        assert!(!unknown.status().is_success() && !unknown.status().is_redirection());
+        let plain = send(path.clone(), "text/plain", body.clone()).await.unwrap();
+        assert_eq!(plain.status(), StatusCode::BAD_REQUEST);
+        let junk = send(path.clone(), multi, b"not multipart".to_vec()).await.unwrap();
+        assert_eq!(junk.status(), StatusCode::BAD_REQUEST);
+        let exe = send(path, multi, String::from_utf8_lossy(&body).replace("a.zip", "a.exe").into_bytes()).await.unwrap();
+        assert_eq!(exe.status(), StatusCode::BAD_REQUEST);
+        // The bot route is closed without its token.
+        let bot = send("/api/bot/pairs/bundle".into(), multi, body).await.unwrap();
+        assert!(!bot.status().is_success());
+        assert_eq!(count(&st), 0);
+        cleanup(&st);
+    }
+
+    fn insert_bundle(st: &AppState, vid: i64, id: i64, name: &str, summary: &str, status: &str) {
+        st.conn().unwrap().execute(
+            "INSERT INTO bundles(id,volunteer_id,original_name,size,sha256,created,status,summary,note) VALUES(?1,?2,?3,1,'x',?4,?5,?6,'<script>n</script>')",
+            rusqlite::params![id, vid, name, db::now(), status, summary],
+        ).unwrap();
+        std::fs::create_dir_all(root(st, id).join("files")).unwrap();
+    }
+    async fn fetch(st: &AppState, id: i64, file: &str, v: Option<&db::Volunteer>) -> Result<(StatusCode, HeaderMap, Vec<u8>), StatusCode> {
+        match download(st, id, file, v).await {
+            Ok(res) => {
+                let (parts, body) = res.into_parts();
+                Ok((parts.status, parts.headers, axum::body::to_bytes(body, usize::MAX).await.unwrap().to_vec()))
+            }
+            Err(e) => Err(e.0),
+        }
+    }
+
+    #[tokio::test]
+    async fn download_serves_only_what_the_caller_owns_and_the_summary_lists() {
+        let st = state();
+        let (a, b) = (volunteer(&st, "owner"), volunteer(&st, "other"));
+        let summary = r#"{"files":[{"name":"dir\\evil name<1>.prt","reason":"kept"},{"name":"run.exe","reason":"blocked: program or script"},{"name":"gone.prt","reason":"kept"}]}"#;
+        insert_bundle(&st, a.id, 1, "my \"zip\"\r\n.zip", summary, "done");
+        std::fs::write(root(&st, 1).join("bundle.zip"), b"ZIPBYTES").unwrap();
+        std::fs::write(root(&st, 1).join("files/0"), b"member").unwrap();
+        std::fs::write(root(&st, 1).join("files/1"), b"MZ").unwrap();
+        let (status, headers, body) = fetch(&st, 1, "zip", Some(&a)).await.unwrap();
+        assert_eq!((status, body.as_slice()), (StatusCode::OK, &b"ZIPBYTES"[..]));
+        let disposition = headers[header::CONTENT_DISPOSITION].to_str().unwrap();
+        assert_eq!(disposition, "attachment; filename=\"bundle-1-my__zip___.zip\"");
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        let (_, headers, body) = fetch(&st, 1, "0", None).await.unwrap();
+        assert_eq!(body, b"member");
+        assert_eq!(
+            headers[header::CONTENT_DISPOSITION].to_str().unwrap(),
+            "attachment; filename=\"bundle-1-evil_name_1_.prt\""
+        );
+        // Someone else's bundle, unknown ids, bad indexes, blocked and missing members: all 404.
+        for (id, file, who) in [
+            (1, "zip", Some(&b)),
+            (1, "0", Some(&b)),
+            (2, "zip", None),
+            (-1, "zip", None),
+            (1, "abc", None),
+            (1, "-1", None),
+            (1, "", None),
+            (1, "../zip", None),
+            (1, "0/../1", None),
+            (1, "99999999999999999999999", None),
+            (1, "3", None),
+            (1, "1", None),
+            (1, "2", None),
+            (1, "ZIP", None),
+        ] {
+            assert_eq!(fetch(&st, id, file, who).await.err(), Some(StatusCode::NOT_FOUND), "{id} {file}");
+        }
+        // A damaged summary hides members but not the original zip.
+        insert_bundle(&st, a.id, 3, "x.zip", "not json", "failed");
+        std::fs::write(root(&st, 3).join("bundle.zip"), b"Z").unwrap();
+        assert_eq!(fetch(&st, 3, "0", None).await.err(), Some(StatusCode::NOT_FOUND));
+        assert!(fetch(&st, 3, "zip", None).await.is_ok());
+        cleanup(&st);
+    }
+
+    #[test]
+    fn html_escapes_names_and_lists_only_the_viewers_bundles() {
+        let st = state();
+        let (a, b) = (volunteer(&st, "owner"), volunteer(&st, "other"));
+        let summary = r#"{"error":"<b>bad</b>","paired":[{"pair_id":5,"files":["<i>x</i>"]}],"files":[{"name":"<img src=x onerror=1>.prt","reason":"<u>r</u>"}]}"#;
+        insert_bundle(&st, a.id, 1, "<script>alert(1)</script>.zip", summary, "failed");
+        let c = st.conn().unwrap();
+        let all = html(&st, &c, None).unwrap();
+        for raw in ["<script>", "<img", "<b>", "<i>", "<u>"] {
+            assert!(!all.contains(raw), "{raw} in {all}");
+        }
+        assert!(all.contains("&lt;script&gt;"));
+        assert!(all.contains("Paired sets: 1"));
+        assert!(html(&st, &c, Some(&a)).unwrap().contains("Bundle 1"));
+        assert!(!html(&st, &c, Some(&b)).unwrap().contains("Bundle 1"));
+        c.execute("UPDATE bundles SET summary='garbage'", []).unwrap();
+        assert!(html(&st, &c, None).unwrap().contains("Bundle 1"));
+        drop(c);
+        cleanup(&st);
+    }
+
+    #[test]
+    fn process_fails_a_damaged_zip_cleanly_and_keeps_the_original() {
+        let st = state();
+        let v = volunteer(&st, "owner");
+        insert_bundle(&st, v.id, 1, "bad.zip", "{}", "unpacking");
+        std::fs::write(root(&st, 1).join("bundle.zip"), b"PK\x03\x04 garbage").unwrap();
+        assert!(process(&st, 1).is_err());
+        let (status, extracted, summary, claimed): (String, i64, String, Option<i64>) = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT status,extracted_size,summary,claimed_at FROM bundles WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap();
+        assert_eq!((status.as_str(), extracted, claimed), ("failed", 0, None));
+        let summary: Value = serde_json::from_str(&summary).unwrap();
+        assert!(summary["error"].as_str().unwrap().contains("end directory"));
+        assert_eq!(std::fs::read(root(&st, 1).join("bundle.zip")).unwrap(), b"PK\x03\x04 garbage");
+        // A finished bundle is not touched again.
+        assert!(process(&st, 1).is_ok());
+        assert_eq!(count(&st), 1);
+        // A bundle whose folder is gone is an error, not a panic.
+        assert!(process(&st, 77).is_err());
+        cleanup(&st);
+    }
+
+    #[test]
+    fn process_refuses_an_unsafe_zip_and_releases_the_reservation() {
+        let st = state();
+        let v = volunteer(&st, "owner");
+        insert_bundle(&st, v.id, 1, "evil.zip", "{}", "unpacking");
+        std::fs::write(root(&st, 1).join("bundle.zip"), zip_bytes(&[("../evil.prt", b"x")])).unwrap();
+        let err = process(&st, 1).err().unwrap();
+        assert!(err.1.contains("Unsafe"), "{}", err.1);
+        let (status, extracted): (String, i64) = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT status,extracted_size FROM bundles WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!((status.as_str(), extracted), ("failed", 0));
+        assert!(!root(&st, 1).join("files").exists());
+        cleanup(&st);
+    }
+
+    #[tokio::test]
+    async fn recover_restarts_stale_unpacking_bundles_only() {
+        let st = state();
+        let v = volunteer(&st, "owner");
+        insert_bundle(&st, v.id, 1, "stale.zip", "{}", "unpacking");
+        insert_bundle(&st, v.id, 2, "done.zip", "{}", "done");
+        for id in [1, 2] {
+            std::fs::write(root(&st, id).join("bundle.zip"), b"PK\x03\x04 junk").unwrap();
+        }
+        st.conn().unwrap().execute("UPDATE bundles SET claimed_at=?1 WHERE id=1", [db::now() - LEASE_SECONDS - 5]).unwrap();
+        recover(st.clone()).unwrap();
+        for _ in 0..500 {
+            let s: String = st.conn().unwrap().query_row("SELECT status FROM bundles WHERE id=1", [], |r| r.get(0)).unwrap();
+            if s != "unpacking" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let status = |id: i64| -> String {
+            st.conn().unwrap().query_row("SELECT status FROM bundles WHERE id=?1", [id], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(status(1), "failed");
+        assert_eq!(status(2), "done");
+        cleanup(&st);
+    }
+}
