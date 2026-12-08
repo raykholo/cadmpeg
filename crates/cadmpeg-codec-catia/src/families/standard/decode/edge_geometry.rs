@@ -166,7 +166,19 @@ pub(super) fn standard_pcurve_geometry(
     }
 
     let direction = Point2::new(uv[1].u - uv[0].u, uv[1].v - uv[0].v);
-    let midpoint_uv = Point2::new(uv[0].u + 0.5 * direction.u, uv[0].v + 0.5 * direction.v);
+    let Ok(line) = cadmpeg_ir::geometry::pcurve::LinePcurve::try_new(uv[0], direction) else {
+        return Ok(None);
+    };
+    let geometry =
+        spherical_circle_pcurve(surface, edge_curve, uv).unwrap_or(PcurveGeometry::Line(line));
+    let Some(midpoint_uv) =
+        cadmpeg_ir::eval::finite_or_refusal(cadmpeg_ir::eval::decode::outer_refusal(
+            cadmpeg_ir::eval::decode::pcurve_uv(ctx, &geometry, 0.5),
+        )?)?
+    else {
+        return Ok(None);
+    };
+    let midpoint_uv = midpoint_uv.get();
     let Some(midpoint) =
         cadmpeg_ir::eval::finite_or_refusal(cadmpeg_ir::eval::decode::outer_refusal(
             cadmpeg_ir::eval::decode::surface_point(ctx, surface, midpoint_uv.u, midpoint_uv.v),
@@ -211,10 +223,43 @@ pub(super) fn standard_pcurve_geometry(
             _ => false,
         },
     };
-    let Ok(line) = cadmpeg_ir::geometry::pcurve::LinePcurve::try_new(uv[0], direction) else {
-        return Ok(None);
+    Ok(on_curve.then_some((geometry, [0.0, 1.0])))
+}
+
+fn spherical_circle_pcurve(
+    surface: &SurfaceGeometry,
+    curve: Option<&CurveGeometry>,
+    uv: [Point2; 2],
+) -> Option<PcurveGeometry> {
+    let SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(sphere)) = surface else {
+        return None;
     };
-    Ok(on_curve.then_some((PcurveGeometry::Line(line), [0.0, 1.0])))
+    let Some(CurveGeometry::Solved(SolvedCurveGeometry::Circle(circle))) = curve else {
+        return None;
+    };
+    if sphere.center().get().distance(circle.center().get()) > EPS_STANDARD_DECODE_GEOMETRY
+        || (sphere.radius().get() - circle.radius().get()).abs() > EPS_STANDARD_DECODE_GEOMETRY
+    {
+        return None;
+    }
+    let normal = *circle.frame().axis().as_raw();
+    let axis = *sphere.frame().axis().as_raw();
+    let reference = *sphere.frame().reference().as_raw();
+    let axial = normal.dot(axis);
+    if axial.abs() <= EPS_STANDARD_DECODE_GEOMETRY {
+        return None;
+    }
+    let x = -normal.dot(reference) / axial;
+    let y = -normal.dot(axis.cross(reference)) / axial;
+    Some(PcurveGeometry::SphericalGreatCircle(
+        cadmpeg_ir::geometry::pcurve::SphericalGreatCirclePcurve::try_new(
+            uv[0].u,
+            uv[1].u - uv[0].u,
+            y.atan2(x),
+            x.hypot(y),
+        )
+        .ok()?,
+    ))
 }
 
 pub(super) fn witness_arc_end(start: f64, short_end: f64, witness: f64) -> Option<f64> {
@@ -2580,5 +2625,112 @@ mod incidence_tests {
         super::snap_sphere_pole_azimuths(&sphere, near_pole, nonsingular, &mut uv_nonsingular);
         assert!((uv_nonsingular[0].u - 0.0).abs() < 1.0e-12);
         assert!((uv_nonsingular[1].u - 1.1).abs() < 1.0e-12);
+    }
+}
+
+#[cfg(test)]
+mod spherical_pcurve_tests {
+    use super::*;
+
+    fn check_arc(center: Point3, normal: Vector3, radius: f64, uv: [Point2; 2]) {
+        crate::test_support::with_service_context(|ctx| {
+            let surface = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(
+                cadmpeg_ir::geometry::analytic::SphereSurface::try_new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Vector3::new(0.0, 0.0, 1.0),
+                    Vector3::new(1.0, 0.0, 0.0),
+                    1.0,
+                )
+                .expect("sphere"),
+            ));
+            let lift = |uv: Point2| {
+                cadmpeg_ir::eval::decode::surface_point(ctx, &surface, uv.u, uv.v)
+                    .expect("surface point")
+                    .get()
+            };
+            let start = lift(uv[0]);
+            let end = lift(uv[1]);
+            let curve = CurveGeometry::Solved(SolvedCurveGeometry::Circle(
+                cadmpeg_ir::geometry::analytic::CircleCurve::try_new(
+                    center,
+                    normal,
+                    start.vector_from(center),
+                    radius,
+                )
+                .expect("circle"),
+            ));
+            let support = crate::families::standard::records::StandardCurveSupport {
+                pos: 0,
+                tag: 1,
+                faces: [0, 1],
+                geometry: crate::families::standard::records::StandardCurveGeometry::Circle {
+                    center: FinitePoint3::new(center).expect("center"),
+                    radius: PositiveLength::new(radius).expect("radius"),
+                },
+            };
+            let mut refusal = crate::nurbs::LaneRefusals::new();
+            let (geometry, range) = standard_pcurve_geometry(
+                ctx,
+                &surface,
+                &support,
+                (start, end),
+                None,
+                Some(&curve),
+                &mut refusal,
+            )
+            .expect("decode")
+            .expect("pcurve");
+            assert_eq!(range, [0.0, 1.0]);
+            for index in 0..=16 {
+                let parameter = f64::from(index) / 16.0;
+                let uv = cadmpeg_ir::eval::decode::pcurve_uv(ctx, &geometry, parameter)
+                    .expect("pcurve point")
+                    .get();
+                let point = lift(uv);
+                assert!(normal.dot(point.vector_from(center)).abs() < 1.0e-9);
+                assert!((point.distance(center) - radius).abs() < 1.0e-9);
+                if index == 0 {
+                    assert!(point.distance(start) < 1.0e-9);
+                }
+                if index == 16 {
+                    assert!(point.distance(end) < 1.0e-9);
+                }
+            }
+            assert!(refusal.take_notes().is_empty());
+        });
+    }
+
+    #[test]
+    fn circle_of_latitude() {
+        check_arc(
+            Point3::new(0.0, 0.0, 0.5),
+            Vector3::new(0.0, 0.0, 1.0),
+            0.75_f64.sqrt(),
+            [
+                Point2::new(0.0, 0.5_f64.asin()),
+                Point2::new(1.0, 0.5_f64.asin()),
+            ],
+        );
+    }
+
+    #[test]
+    fn meridian_arc() {
+        check_arc(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            1.0,
+            [Point2::new(0.0, -0.5), Point2::new(0.0, 0.5)],
+        );
+    }
+
+    #[test]
+    fn tilted_arc_crosses_u_seam() {
+        let latitude = (-0.5 * 3.0_f64.cos()).atan();
+        check_arc(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.5, 0.0, 1.0),
+            1.0,
+            [Point2::new(3.0, latitude), Point2::new(-3.0, latitude)],
+        );
     }
 }
