@@ -206,6 +206,16 @@ pub(crate) fn assembly_document_with_structure(
     sites: &[SiteSpec<'_>],
     structure: Option<Vec<u8>>,
 ) -> Vec<u8> {
+    assembly_with_group(listed, occurrences, sites, structure, None)
+}
+
+pub(crate) fn assembly_with_group(
+    listed: &[u32],
+    occurrences: &[OccurrenceSpec],
+    sites: &[SiteSpec<'_>],
+    structure: Option<Vec<u8>>,
+    copy: Option<Option<u32>>,
+) -> Vec<u8> {
     let mut collection = vec![0_u8; 12];
     put_words(&mut collection, 16, &[u32::try_from(listed.len()).unwrap()]);
     collection.resize(12 + listed.len().div_ceil(8), 0);
@@ -241,15 +251,30 @@ pub(crate) fn assembly_document_with_structure(
             ));
         }
     }
+    if let Some(copy) = copy {
+        let mut body = vec![0; crate::layout::asm_mirror_group::LEN - 8];
+        if let Some(copy) = copy {
+            put_words(&mut body, crate::layout::asm_mirror_group::COPY, &[copy]);
+        } else {
+            body.clear();
+        }
+        objects.push(Object {
+            id: 99,
+            form: 3,
+            flags: 0,
+            body,
+        });
+    }
+    let mut classes = ASSEMBLY_CLASSES.to_vec();
+    if copy.is_some() {
+        classes.push("CLSID_JAsmGroup");
+    }
     objects.sort_by_key(|object| object.id);
     let (cluster, map) = cluster_and_map(&objects);
     let mut files = vec![
         ("PSMcluster0".to_owned(), cluster),
         ("PSMspacemap/0x00000000".to_owned(), map),
-        (
-            "PSMtypetable".to_owned(),
-            type_table(&ASSEMBLY_CLASSES, &[]),
-        ),
+        ("PSMtypetable".to_owned(), type_table(&classes, &[])),
     ];
     files.extend(streams);
     if let Some(structure) = structure {

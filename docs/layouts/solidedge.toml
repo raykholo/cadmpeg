@@ -1294,3 +1294,23 @@ offset = 28
 type = "u32"
 source = "spec"
 anchor = "| 28 | `u32` name count `n` |"
+
+[[record]]
+name = "asm_mirror_group"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly.rs"
+section = "9.6"
+anchor = "stores the identifier of that occurrence as a `u32` at object offset 17."
+size = 21
+
+[[record.gap]]
+offset = 0
+size = 17
+note = "§9.6 states no field before the copy identifier."
+
+[[record.field]]
+name = "copy"
+offset = 17
+type = "u32"
+source = "spec"
+anchor = "stores the identifier of that occurrence as a `u32` at object offset 17."

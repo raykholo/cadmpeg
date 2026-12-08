@@ -739,7 +739,8 @@ stores the identifier of that occurrence as a `u32` at object offset 17.
 The copy names the same document site as its seed. Its placement stores the
 proper rotation and translation of the copy independently of the seed.
 A change of mirror plane changes the copy placement. The group link
-continues to name the copy occurrence.
+continues to name the copy occurrence. The copy link identifies an independent
+occurrence; it does not identify a seed, plane or reversal field.
 
 ## 10. Kernel stream map
 

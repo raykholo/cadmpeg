@@ -432,3 +432,14 @@ pub(crate) mod parts_lite_body_entry {
     /// Offset of `name_count` (`u32`, little-endian). Spec §12.2.
     pub(crate) const NAME_COUNT: usize = 28;
 }
+
+/// Byte offsets for the `asm_mirror_group` record.
+///
+/// Spec §9.6. Record length 21 B.
+pub(crate) mod asm_mirror_group {
+    /// Record length in bytes. Spec §9.6.
+    #[cfg(test)]
+    pub(crate) const LEN: usize = 21;
+    /// Offset of `copy` (`u32`, little-endian). Spec §9.6.
+    pub(crate) const COPY: usize = 17;
+}

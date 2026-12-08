@@ -38,9 +38,9 @@ use cadmpeg_ir::transform::Transform;
 
 use crate::extents::MM_PER_M;
 use crate::layout::{
-    assembly_reference, file_moniker, file_moniker_extension, occurrence_structure_entry,
-    occurrence_structure_header, occurrence_structure_node, occurrence_structure_property,
-    references_collection,
+    asm_mirror_group, assembly_reference, file_moniker, file_moniker_extension,
+    occurrence_structure_entry, occurrence_structure_header, occurrence_structure_node,
+    occurrence_structure_property, references_collection,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
@@ -466,6 +466,16 @@ pub(crate) fn project<'a>(
     let Some(cluster) = Cluster::parse(cluster.window(), &map) else {
         return Ok(());
     };
+    for object in cluster.objects() {
+        if types.class_name(object.form, object.flags) == Some("CLSID_JAsmGroup") {
+            let copy = View::u32_le_at(object.bytes, asm_mirror_group::COPY);
+            let detail = match copy {
+                Some(copy) => format!("assembly group links copy {copy:#x}; its associative mirror definition is not transferred"),
+                None => "assembly group copy link is unreadable; its associative mirror definition is not transferred".to_owned(),
+            };
+            losses.push(SolidEdgeLossCode::AssemblyMirrorDefinitionUnread.note(detail));
+        }
+    }
     let Some(listing) = listing(&cluster, &types) else {
         return Ok(());
     };

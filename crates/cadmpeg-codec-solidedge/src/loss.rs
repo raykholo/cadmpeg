@@ -31,6 +31,7 @@ pub(crate) enum SolidEdgeLossCode {
     AssemblyReferenceUnread,
     AssemblyVisibilityUnread,
     AssemblyPatternUnread,
+    AssemblyMirrorDefinitionUnread,
     PartitionIncomplete,
     PrimaryStateAssumed,
     SurfaceUnsupported,
@@ -108,6 +109,10 @@ impl SolidEdgeLossCode {
             Self::AssemblyVisibilityUnread => (
                 "assembly.visibility-unread",
                 LossTaxonomy::MetadataNotTransferred,
+            ),
+            Self::AssemblyMirrorDefinitionUnread => (
+                "assembly.mirror-definition-unread",
+                LossTaxonomy::RecordNotTyped,
             ),
             Self::AssemblyPatternUnread => {
                 ("assembly.pattern-unread", LossTaxonomy::RecordNotTyped)

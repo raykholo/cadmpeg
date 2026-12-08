@@ -477,3 +477,25 @@ fn mirrored_occurrences_keep_proper_placements_about_each_axis() {
         assert_eq!(path(&result, occurrence), Some(ABSOLUTE));
     }
 }
+
+#[test]
+fn mirror_definition_loss_keeps_the_independent_occurrence() {
+    for copy in [None, Some(20), Some(200)] {
+        let result = decode(crate::test_support::assembly_with_group(
+            &[20],
+            &[OccurrenceSpec::at_identity(20, SITE)],
+            &[SiteSpec {
+                id: SITE,
+                links: Some([ABSOLUTE, RELATIVE]),
+                long: [None, None],
+            }],
+            None,
+            Some(copy),
+        ));
+        let occurrence = occurrences(&result).first().expect("copy occurrence");
+        assert!(near(place(occurrence, [3.0, 2.0, 5.0]), [3.0, 2.0, 5.0]));
+        assert_eq!(path(&result, occurrence), Some(ABSOLUTE));
+        assert_eq!(count(&result, "assembly.mirror-definition-unread"), 1);
+        assert_eq!(count(&result, "assembly.occurrence-unread"), 0);
+    }
+}
