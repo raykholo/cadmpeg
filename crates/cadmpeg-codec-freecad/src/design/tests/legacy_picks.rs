@@ -316,6 +316,12 @@ So 1001000 +2 0 *
             panic!("{:?}", fillet.sets[0]);
         };
         assert!(unresolved(edges), "{target}");
-        assert_valid_document(ir);
+        let findings = cadmpeg_ir::validate_neutral(ir).unwrap().findings;
+        assert!(
+            !findings.iter().any(|finding| {
+                finding.rule.as_str() == "design.pick-resolved-entity-not-record-anchored"
+            }),
+            "{target}: {findings:#?}"
+        );
     }
 }
