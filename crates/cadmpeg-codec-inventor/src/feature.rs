@@ -4216,47 +4216,47 @@ fn project_shell(
             .as_ref()?;
         overrides.push((FaceRead::Native(collection.id()), value, raw.id()));
     }
-    let dimensions_read = if slots[5].index() == 0 {
-        false
-    } else {
-        let dimensions = references(
-            source,
-            5,
-            PmDcFeatureReferenceFamily::FeatureDimensions,
-            index,
-        )?;
-        for reference in dimensions.references() {
-            let dimension = index
-                .dimensions
-                .get(&(
-                    source.identity.segment_token.as_str(),
-                    reference.record_ordinal()?,
-                ))?
-                .as_ref()?;
-            index
-                .parameters
-                .get(&(
-                    source.identity.segment_token.as_str(),
-                    dimension.parameter.record_ordinal()?,
-                ))?
-                .as_ref()?;
-        }
-        true
-    };
-    let approximation_tolerance_parameter = if slots[6].index() == 0 {
-        None
-    } else {
-        Some(
-            index
-                .parameters
-                .get(&(
-                    source.identity.segment_token.as_str(),
-                    slots[6].record_ordinal()?,
-                ))?
-                .as_ref()?
-                .id(),
-        )
-    };
+    let dimensions_read = slots[5].index() != 0
+        && (|| -> Option<()> {
+            let dimensions = references(
+                source,
+                5,
+                PmDcFeatureReferenceFamily::FeatureDimensions,
+                index,
+            )?;
+            for reference in dimensions.references() {
+                let dimension = index
+                    .dimensions
+                    .get(&(
+                        source.identity.segment_token.as_str(),
+                        reference.record_ordinal()?,
+                    ))?
+                    .as_ref()?;
+                index
+                    .parameters
+                    .get(&(
+                        source.identity.segment_token.as_str(),
+                        dimension.parameter.record_ordinal()?,
+                    ))?
+                    .as_ref()?;
+            }
+            Some(())
+        })()
+        .is_some();
+    let approximation_tolerance_parameter = (slots[6].index() != 0)
+        .then(|| {
+            Some(
+                index
+                    .parameters
+                    .get(&(
+                        source.identity.segment_token.as_str(),
+                        slots[6].record_ordinal()?,
+                    ))?
+                    .as_ref()?
+                    .id(),
+            )
+        })
+        .flatten();
     let enumeration = |slot: usize| -> Option<(i16, u16)> {
         match slot_property(source, slot, index)?.kind {
             PmDcFeaturePropertyKind::Enumeration {
