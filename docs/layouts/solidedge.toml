@@ -1112,6 +1112,7 @@ anchor = "| 28 | `u32` name count `n` |"
 [[record]]
 name = "part_owner_body"
 kind = "byte"
+parsed_by = "zread/read9.sh"
 section = "12.3"
 anchor = "A record whose byte 3 is `0x84` has this"
 note = "The size covers the prefix; the first-record locator, count grammar and complete record length are unresolved."

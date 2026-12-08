@@ -474,6 +474,9 @@ Spec §12.3 · layout: byte offsets · size: 41 B
 
 The size covers the prefix; the first-record locator, count grammar and complete record length are unresolved.
 
+Parsed by:
+- `zread/read9.sh`
+
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 1 | `display` | `u8` | little | spec | \| 0 \| `u8` display: |
