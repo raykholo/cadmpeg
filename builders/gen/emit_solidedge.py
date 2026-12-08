@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.07.4'
+BUILDER_VERSION = '2026.12.07.5'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -40,7 +40,7 @@ def check_version_date(version=None, today=None, last_published=None):
 # is emitted; a design Solid Edge cannot express exactly is listed in NOT_EXPRESSIBLE with a plain reason and is
 # reported as not scripted. The answer keys come with the definition unchanged.
 COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08 X09 X10 X11 X12 X13 X14 X15 E01 E02 E03 D04 D05 D06 D07'.split()] +
-                      [(r, 'fusion') for r in 'F01 F04 F10 F42 D01 D02 D03 D08 D09 D10 D19'.split()] +
+                      [(r, 'fusion') for r in 'F01 F04 F10 F42 D01 D02 D03 D08 D09 D10 D19 D20'.split()] +
                       [(r, 'inventor') for r in 'D11 D12 D13 D14 D15 D16 D17 D18'.split()] +
                       [(r, 'inventor') for r in 'S08 S09 S10 S11 S12 S14 S15'.split()])
 
@@ -4427,7 +4427,12 @@ __DRAFT_VB__
                         If nativeSuffix=".asm" Then
                             stepName="privacy/initial assembly save"
                             BlankProperties(doc)
-                            doc.SaveAs(Path.Combine(RunFolder,id & nativeSuffix))
+                            ' Measured on Solid Edge 2026 (z87, 2026-12-07, A08a/A08b): an assembly saved again in place keeps a stale
+                            ' record in its slack after a family of assemblies is made: a cut-off path (drive, Users, one letter, then binary), which
+                            ' the privacy scan rightly cannot tell from a user folder; every in-place Save keeps it, and a SaveAs to a new
+                            ' file writes the assembly without it (3 of 3 probe saves each way). So the first
+                            ' save goes to a scratch name and the final SaveAs below makes the real file; the scratch file is removed.
+                            doc.SaveAs(Path.Combine(RunFolder,id & ".initial" & nativeSuffix))
                         End If
                         BuildDesign(doc, id)
                         If nativeSuffix=".asm" Then row("measured")=New Dictionary(Of String,Object) From {{"components",CInt(doc.Occurrences.Count)},{"relationships",CInt(doc.Relations3d.Count)},{"joints",jointRecords.ToArray()}}
@@ -4449,6 +4454,7 @@ __DRAFT_VB__
                         BlankProperties(doc)
                         stepName = "SaveAs/native"
                         doc.SaveAs(Path.Combine(RunFolder, id & nativeSuffix))
+                        If nativeSuffix=".asm" Then File.Delete(Path.Combine(RunFolder,id & ".initial" & nativeSuffix))
                         stepName = "privacy/STEP"
                         BlankProperties(doc)
                         stepName = "SaveAs/STEP"

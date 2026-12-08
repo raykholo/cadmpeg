@@ -267,6 +267,18 @@
             init.SetParentByIndex(0, DRef(circles.Item(1)), False, False, False, False, 0.0, 0.0, 0.0)
             d = sh.Dimensions.AddDimension(init)
             If CInt(d.DimensionType) <> 2 Then Throw New Exception("the created dimension is not radial")
+        ElseIf kind = "diameter" Then
+            For Each candidate As Object In views
+                If CInt(candidate.DVCircles2d.Count) > 0 Then view = candidate
+            Next
+            Dim circles As Object = view.DVCircles2d
+            If CInt(circles.Count) < 1 Then Throw New Exception("the view shows no circle for a diameter dimension")
+            ' Measured on Solid Edge 2026 (z87, 2026-12-07): Dimensions.AddCircularDiameter on the circle's Reference draws the
+            ' diameter on the view and reads the circle's diameter (10 for a 10 mm circle); given the view's DVCircle2d itself it
+            ' raises member-not-found.
+            d = sh.Dimensions.AddCircularDiameter(DRef(circles.Item(1)))
+        ElseIf kind = "angle" AndAlso DHas(spec, "edges") AndAlso DHas(spec, "value") Then
+            d = DAngleBetweenEdges(sh, view, spec, want)
         ElseIf kind = "angle" Then
             Dim all As List(Of Double()) = DLines(view)
             Dim topIdx As Integer = 0, slopeIdx As Integer = 0
@@ -372,7 +384,12 @@
             record("unit") = "mm"
         End If
         Dim wantCmp As Double = want
-        If kind = "angle" Then
+        If kind = "angle" AndAlso DHas(spec, "edges") AndAlso DHas(spec, "value") Then
+            ' two named edges: the recipe's angle, or its supplement (the other side of the corner)
+            Dim g As Double = CDbl(record("got"))
+            record("want") = want
+            If Math.Abs(g - want) > 0.05 AndAlso Math.Abs(g - (180.0 - want)) > 0.05 Then Throw New Exception("angle dimension reads " & CStr(Math.Round(g, 4)) & " degrees, expected " & CStr(want))
+        ElseIf kind = "angle" Then
             ' between the top edge and the sloped edge of the plate: 135 degrees inside the part (45 as the supplement)
             Dim g As Double = CDbl(record("got"))
             record("want") = 135.0
@@ -383,6 +400,65 @@
         Return record
     End Function
 
+    ' An angle between two edges the recipe names by their end points ((x, y) in the Top view, mm). Measured on Solid Edge 2026: a
+    ' view's 2D coordinates are the model's own, centered on its bounding box; the Top view may turn the model, so each named edge
+    ' is found by its length and its direction (along x or along y in the view, or sloped), and the two picked edges must share a
+    ' corner, as the named ones do. AddAngleBetweenObjects turns from the first object to the second, so both orders are tried and
+    ' the first that reads the recipe's angle (or its supplement) stays.
+    Private Function DAngleBetweenEdges(ByVal sh As Object, ByVal view As Object, ByVal spec As Dictionary(Of String, Object), ByVal want As Double) As Object
+        Dim edges As Object() = DList(spec("edges"))
+        If edges.Length <> 2 Then Throw New Exception("an angle names " & CStr(edges.Length) & " edges, expected 2")
+        Dim all As List(Of Double()) = DLines(view)
+        Dim picks As New List(Of List(Of Integer))()
+        For Each e As Object In edges
+            Dim pts As Object() = DList(e)
+            Dim a As Object() = DList(pts(0)), b As Object() = DList(pts(1))
+            Dim len As Double = Math.Sqrt((DNum(b(0)) - DNum(a(0))) ^ 2 + (DNum(b(1)) - DNum(a(1))) ^ 2) / 1000
+            Dim found As New List(Of Integer)()
+            For i As Integer = 0 To all.Count - 1
+                Dim l As Double() = all(i)
+                If Math.Abs(Math.Sqrt((l(2) - l(0)) ^ 2 + (l(3) - l(1)) ^ 2) - len) < 0.00001 Then found.Add(i)
+            Next
+            If found.Count = 0 Then Throw New Exception("the view shows no edge of " & CStr(Math.Round(len * 1000, 3)) & " mm for the angle; view edges " & DDump(view))
+            picks.Add(found)
+        Next
+        Dim near As Func(Of Double, Double, Double, Double, Boolean) = Function(x1, y1, x2, y2) Math.Abs(x1 - x2) < 0.000001 AndAlso Math.Abs(y1 - y2) < 0.000001
+        Dim readings As New List(Of String)()
+        For Each i As Integer In picks(0)
+            For Each j As Integer In picks(1)
+                If i = j Then Continue For
+                Dim p As Double() = all(i), q As Double() = all(j)
+                ' the shared corner, then each edge picked at its end away from it
+                Dim cx As Double = Double.NaN, cy As Double = Double.NaN
+                For Each pe As Double() In New Double()() {New Double() {p(0), p(1)}, New Double() {p(2), p(3)}}
+                    For Each qe As Double() In New Double()() {New Double() {q(0), q(1)}, New Double() {q(2), q(3)}}
+                        If near(pe(0), pe(1), qe(0), qe(1)) Then
+                            cx = pe(0)
+                            cy = pe(1)
+                        End If
+                    Next
+                Next
+                If Double.IsNaN(cx) Then Continue For
+                Dim pf As Double() = If(near(p(0), p(1), cx, cy), New Double() {p(2), p(3)}, New Double() {p(0), p(1)})
+                Dim qf As Double() = If(near(q(0), q(1), cx, cy), New Double() {q(2), q(3)}, New Double() {q(0), q(1)})
+                Dim ps As Double() = DOnSheet(view, (pf(0) + cx) / 2, (pf(1) + cy) / 2), qs As Double() = DOnSheet(view, (qf(0) + cx) / 2, (qf(1) + cy) / 2)
+                Dim eP As Object = view.DVLines2d.Item(i + 1), eQ As Object = view.DVLines2d.Item(j + 1)
+                For Each firstP As Boolean In New Boolean() {True, False}
+                    Dim d As Object
+                    If firstP Then
+                        d = sh.Dimensions.AddAngleBetweenObjects(DRef(eP), ps(0), ps(1), 0, False, DRef(eQ), qs(0), qs(1), 0, False)
+                    Else
+                        d = sh.Dimensions.AddAngleBetweenObjects(DRef(eQ), qs(0), qs(1), 0, False, DRef(eP), ps(0), ps(1), 0, False)
+                    End If
+                    Dim deg As Double = DDimValue(d) * 180.0 / Math.PI
+                    readings.Add(CStr(Math.Round(deg, 2)))
+                    If Math.Abs(deg - want) <= 0.05 OrElse Math.Abs(deg - (180.0 - want)) <= 0.05 Then Return d
+                    d.Delete()
+                Next
+            Next
+        Next
+        Throw New Exception("no pair of the named edges sharing a corner reads " & CStr(want) & " degrees (read: " & String.Join(", ", readings.ToArray()) & "); view edges " & DDump(view))
+    End Function
     ' A dimension between two model points that are not an edge of the bounding box (a hole center, an inner wall), placed by
     ' position. Measured on Solid Edge 2026 (our Solid Edge test PC, 2026-11-26): a view's 2D coordinates (metres) are the model's own, centered on its
     ' bounding box, so a model point maps into a view by dropping one axis. Each point picks the circle centered on it, or else the
