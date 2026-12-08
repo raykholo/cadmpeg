@@ -23,6 +23,7 @@ mod loss;
 mod partition;
 mod parts_lite;
 mod psm;
+mod scale;
 mod settings;
 mod sketches;
 mod sp_curve;

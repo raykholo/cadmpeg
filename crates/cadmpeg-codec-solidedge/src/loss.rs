@@ -21,6 +21,8 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureFolderUnread,
     SketchUnread,
     SketchRelationsUnread,
+    FeatureScaleUnread,
+    FeatureScaleSelectionUnread,
     FeatureExtentUnread,
     FeatureDressupUnread,
     FeatureThreadUnread,
@@ -83,6 +85,11 @@ impl SolidEdgeLossCode {
             Self::SketchRelationsUnread => {
                 ("sketch.relations-unread", LossTaxonomy::RecordNotTyped)
             }
+            Self::FeatureScaleUnread => ("feature.scale-unread", LossTaxonomy::RecordNotTyped),
+            Self::FeatureScaleSelectionUnread => (
+                "feature.scale-selection-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
             Self::FeatureExtentUnread => ("feature.extent-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureDressupUnread => ("feature.dressup-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureThreadUnread => ("feature.thread-unread", LossTaxonomy::RecordNotTyped),

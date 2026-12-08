@@ -283,3 +283,17 @@ pub(crate) mod parts_lite_body_entry {
     /// Offset of `name_count` (`u32`, little-endian). Spec §10.2.
     pub(crate) const NAME_COUNT: usize = 28;
 }
+
+/// Byte offsets for the `scale_feature` record.
+///
+/// Spec §6.3. Record length 407 B.
+pub(crate) mod scale_feature {
+    /// Offset of `function_name` (`bytes[20]`). Spec §6.3.
+    pub(crate) const FUNCTION_NAME: usize = 183;
+    /// Offset of `x_factor` (`u32`, little-endian). Spec §6.3.
+    pub(crate) const X_FACTOR: usize = 363;
+    /// Offset of `y_factor` (`u32`, little-endian). Spec §6.3.
+    pub(crate) const Y_FACTOR: usize = 383;
+    /// Offset of `z_factor` (`u32`, little-endian). Spec §6.3.
+    pub(crate) const Z_FACTOR: usize = 403;
+}

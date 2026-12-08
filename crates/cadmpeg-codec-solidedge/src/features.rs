@@ -263,6 +263,7 @@ fn function_family(function: &str) -> Option<OperationFamily> {
         "JMMultiSweepProtrusionFunction" => OperationFamily::Sweep,
         "JMLoftedProtrusionFunction" => OperationFamily::Loft,
         "JMHoleFunction" => OperationFamily::Hole,
+        "JMScaleBodyFunction" => OperationFamily::TransformBodies,
         "JMRoundFunction" => OperationFamily::Fillet,
         "JMChamferFunction" => OperationFamily::Chamfer,
         "JMThinwallAssocFunctionNew" => OperationFamily::Shell,
@@ -463,6 +464,7 @@ pub(crate) fn project<'a>(
     crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
     crate::extents::project(&cluster, &types, &listed, ir, losses);
     crate::dressup::project(&cluster, &types, &listed, ir, losses);
+    crate::scale::project(&cluster, &types, &listed, ir, losses);
     crate::sketches::name_untyped_profiles(&listed, ir);
     let pending = ir
         .design

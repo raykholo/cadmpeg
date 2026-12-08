@@ -300,6 +300,7 @@ byte. The function names are:
 | `JMMultiSweepProtrusionFunction` | swept protrusion |
 | `JMLoftedProtrusionFunction` | lofted protrusion |
 | `JMHoleFunction` | hole |
+| `JMScaleBodyFunction` | body scale |
 | `JMRoundFunction` | round |
 | `JMChamferFunction` | chamfer |
 | `JMThinwallAssocFunctionNew` | thin wall |
@@ -744,3 +745,16 @@ identifier hold the same state.
 The root streams `Versions`, `DocVersion2`, and `BuildVersions` carry document
 version declarations. These declarations and the kernel schema token occupy
 separate streams. The kernel token declares the embedded node grammar.
+
+
+### 6.3 Body scale
+
+`JMScaleBodyFunction` selects a body-scale operation. In the fixed header
+form, the counted block has 43 bytes and the counted name has 20 bytes.
+The name starts at object offset 183.
+The x, y, and z factor references are `u32` object identifiers at object
+offsets 363, 383, and 403. Each references a `Double Value Object`, whose
+`f64` value at offset 8 is a dimensionless factor. The scalar slots at
+423 and 443 store zero. Result geometry shares the feature object with
+the operands. A source-size change can change this geometry while the
+three factor values stay fixed.

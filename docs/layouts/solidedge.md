@@ -349,3 +349,24 @@ Parsed by:
 | 20 | 4 | `body_id` | `u32` | little | spec | \| 20 \| `u32` body identifier \| |
 | 24 | 4 | `ordinal` | `u32` | little | spec | \| 24 \| `u32` entry ordinal \| |
 | 28 | 4 | `name_count` | `u32` | little | spec | \| 28 \| `u32` name count `n` \| |
+
+## `scale_feature`
+
+Spec §6.3 · layout: byte offsets · size: 407 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/scale.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 183 | 20 | `function_name` | `bytes[20]` | little | spec | counted name has 20 bytes. |
+| 363 | 4 | `x_factor` | `u32` | little | spec | offsets 363, 383, and 403. |
+| 383 | 4 | `y_factor` | `u32` | little | spec | offsets 363, 383, and 403. |
+| 403 | 4 | `z_factor` | `u32` | little | spec | offsets 363, 383, and 403. |
+
+Unstated regions:
+
+- `0..183` (183 B): Feature header before the function name.
+- `203..363` (160 B): Bytes before the factor references.
+- `367..383` (16 B): Bytes between factor references.
+- `387..403` (16 B): Bytes between factor references.

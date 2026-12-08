@@ -862,3 +862,60 @@ offset = 28
 type = "u32"
 source = "spec"
 anchor = "| 28 | `u32` name count `n` |"
+
+
+[[record]]
+name = "scale_feature"
+kind = "byte"
+size = 407
+section = "6.3"
+anchor = "The x, y, and z factor references"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/scale.rs"
+
+[[record.gap]]
+offset = 0
+size = 183
+note = "Feature header before the function name."
+
+[[record.field]]
+name = "function_name"
+offset = 183
+type = "bytes[20]"
+source = "spec"
+anchor = "counted name has 20 bytes."
+
+[[record.gap]]
+offset = 203
+size = 160
+note = "Bytes before the factor references."
+
+[[record.field]]
+name = "x_factor"
+offset = 363
+type = "u32"
+source = "spec"
+anchor = "offsets 363, 383, and 403."
+
+[[record.gap]]
+offset = 367
+size = 16
+note = "Bytes between factor references."
+
+[[record.field]]
+name = "y_factor"
+offset = 383
+type = "u32"
+source = "spec"
+anchor = "offsets 363, 383, and 403."
+
+[[record.gap]]
+offset = 387
+size = 16
+note = "Bytes between factor references."
+
+[[record.field]]
+name = "z_factor"
+offset = 403
+type = "u32"
+source = "spec"
+anchor = "offsets 363, 383, and 403."
