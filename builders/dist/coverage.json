@@ -5,9 +5,9 @@
     "not_yet": 66
   },
   "fusion": {
-    "designs": 430,
+    "designs": 433,
     "scripted": 356,
-    "not_yet": 74
+    "not_yet": 77
   },
   "inventor": {
     "designs": 229,
@@ -21,8 +21,8 @@
   },
   "onshape": {
     "designs": 221,
-    "scripted": 200,
-    "not_yet": 21
+    "scripted": 202,
+    "not_yet": 19
   },
   "solidedge": {
     "designs": 262,
@@ -35,9 +35,9 @@
     "not_yet": 21
   },
   "freecad": {
-    "designs": 308,
+    "designs": 311,
     "scripted": 0,
-    "not_yet": 308
+    "not_yet": 311
   },
   "creo": {
     "designs": 148,

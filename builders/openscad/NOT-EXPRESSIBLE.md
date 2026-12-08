@@ -97,6 +97,9 @@ These exclusions concern the required native feature semantics or unspecified ke
 - D17a: drawings: native sheets, projected views and annotations are unavailable.
 - D18a: drawings: native sheets, projected views and annotations are unavailable.
 - D19a: drawings: native sheets, projected views and annotations are unavailable.
+- D20a: drawings: native sheets, projected views and annotations are unavailable.
+- D20b: drawings: native sheets, projected views and annotations are unavailable.
+- D20c: drawings: native sheets, projected views and annotations are unavailable.
 - E02a: history-only: overlapping independent bodies must retain separate volumes; OpenSCAD STL unions the overlap.
 - E03a: history-only: native Split Solid/Split Face or a zero-thickness surface tool is the distinguishing feature; STL discards that topology.
 - E03d: history-only: native Split Solid/Split Face or a zero-thickness surface tool is the distinguishing feature; STL discards that topology.

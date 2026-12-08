@@ -136,13 +136,20 @@ View `type`: `base`, `projected`, `section`, `detail` and `iso`.
   x (mm) on the Front view, `direction: "vertical"`.
 - `detail`: `center`, `diameter`, `scale`.
 
-Dimension `type`: `linear`, `aligned`, `radius`, `angle`. A linear dimension may carry `between: [[x, y, z], [x, y, z]]`
+Dimension `type`: `linear`, `aligned`, `diameter`, `radius`, `angle`. A `diameter` or `radius` dimension is given by its `value` alone and goes on the first view's circle of that size; an `angle` names its two `edges` (two point pairs, model x and y). A linear dimension may carry `between: [[x, y, z], [x, y, z]]`
 (two model points, world mm, on a straight edge or between two vertices or circle centers shown by a view) and `value`, the
 reading the builder checks (mm). A companion dimension also repeats the value as `expect`; the two are equal (a test holds
 them to it) and `value` is the key the builders read.
 
 `export`: `{format: "DXF", pdf: true, version: [2018, 2000], scale: "1:1", text: "not_exploded", all_sheets?}`. The PDF of a sheet is
 always written; `pdf: true` states that the recipe asks for it.
+
+### One dimension of each kind (D20)
+
+D20 shows `F04a` in one Top base view (the hole is a circle there) with exactly one dimension, and its variants change only
+that dimension: `a` a `diameter` of the hole (5), `b` a `radius` of the hole (2.5), `c` an `angle` of 90 between the
+block's front and left edges. A converter that reads dimension kinds gets a controlled set: the same sheet and view, one
+dimension that differs. It is not a companion: it has no title-block fields and no linear dimensions.
 
 ### Drawing companions
 
