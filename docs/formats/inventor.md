@@ -85,6 +85,22 @@ The reader gives up a carrier that it cannot read. When the record envelope does
 
 Root streams that contain an OLE Property Set self-identify through their byte-order marker, section directory, and FMTID. The name of an OLE property-set stream starts with U+0005. Section offsets bound each property. Code-page properties select LPSTR decoding. LPWSTR values contain UTF-16LE code units. Scalar, vector, FILETIME, BLOB, and clipboard values retain their type code. A clipboard preview is emitted only when its payload has a recognized image signature.
 
+The embedded property-set name at property id 255 identifies the built-in name table when its FMTID matches. `Inventor Summary Information` has FMTID `{3D38DE39-0588-4C14-BB37-18F4D5DD31C7}`. Its property ids use the Summary Information property names:
+
+| Id | Name |
+| --- | --- |
+| 7 | Template |
+| 10 | Total Editing Time |
+| 11 | Last Printed |
+| 13 | Last Save Time |
+| 14 | Number of Pages |
+| 15 | Number of Words |
+| 16 | Number of Characters |
+| 18 | Application Name |
+| 19 | Security |
+
+`Inventor User Defined Properties` stores property names in the section dictionary. User-defined property ids select dictionary entries; an id alone does not define a property name.
+
 ## 7. Protein package
 
 The root `Protein` stream starts with a u32 payload length. Zero length is the complete four-byte empty form. A nonzero length equals the exact remaining byte count, and the remaining bytes are one ZIP archive. ZIP entry names are unique and do not contain absolute, parent, current-directory, empty, NUL, or backslash path components.

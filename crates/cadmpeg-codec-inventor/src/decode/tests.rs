@@ -44,6 +44,39 @@ fn built_in_properties_are_selected_by_embedded_set_identity() {
 }
 
 #[test]
+fn summary_information_names_preserve_scalar_metadata() {
+    let set = "Inventor Summary Information";
+    let fmtid = known_property_set_fmtid(set).expect("summary FMTID");
+    let mut projection = MetadataProjection::default();
+    for (id, name) in [
+        (7, "Template"),
+        (10, "Total Editing Time"),
+        (11, "Last Printed"),
+        (13, "Last Save Time"),
+        (14, "Number of Pages"),
+        (15, "Number of Words"),
+        (16, "Number of Characters"),
+        (18, "Application Name"),
+        (19, "Security"),
+    ] {
+        let resolved = built_in_property_name(set, id);
+        assert_eq!(resolved, Some(name));
+        projection.consider(&fmtid, id, resolved, Some("value"), "native-id");
+        assert_eq!(
+            projection.bom_properties.get(name).map(String::as_str),
+            Some("value")
+        );
+    }
+    assert_eq!(projection.unmapped, 0);
+    assert!(!projection.bom_properties.contains_key("native-id"));
+    assert!(built_in_property_name(set, 99).is_none());
+    assert!(built_in_property_name("Inventor User Defined Properties", 7).is_none());
+    projection.consider(&fmtid, 99, None, Some("unknown"), "unknown-id");
+    assert_eq!(projection.unmapped, 1);
+    assert!(!projection.bom_properties.contains_key("unknown-id"));
+}
+
+#[test]
 fn metadata_projection_maps_stable_fields_without_overwriting_conflicts() {
     let mut projection = MetadataProjection::default();
     projection.consider(&[0; 16], 5, Some("Part Number"), Some("P-1"), "first");
