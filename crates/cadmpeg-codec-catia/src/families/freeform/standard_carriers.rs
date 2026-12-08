@@ -3364,6 +3364,24 @@ fn validate_counted_5f_carrier<'a>(
     Some(carrier)
 }
 
+fn compact_5f_carrier<'a>(
+    journal: &AllocationJournal<'a>,
+    face_index: usize,
+    payload: &[u8],
+) -> Option<&'a ConsolidatedRecord> {
+    if payload.first() != Some(&0x82) {
+        return None;
+    }
+    let mut at = 1;
+    let reference = allocation_reference(payload, &mut at)?;
+    if payload.get(at..) != Some(&[0x03, 0x05]) {
+        return None;
+    }
+    let carrier = resolve_ref(journal, face_index, reference)?;
+    (carrier.family() == ConsolidatedFamily::A && carrier.class() == 0x34)
+        .then_some(carrier)
+}
+
 fn unique_5f_carriers<'a>(
     data: &[u8],
     sources: &[Vec<SourceExtent>],
@@ -3379,23 +3397,22 @@ fn unique_5f_carriers<'a>(
         let Some(face_tag) = journal.absolute_address(face_index) else {
             continue;
         };
-        if crate::families::b2::records::b2_face_nodes_5f_from_records(
-            data,
-            std::slice::from_ref(record),
-        )
-        .next()
-        .is_some()
-        {
-            rejected_tags.insert(face_tag);
-            continue;
-        }
         let Some(payload) = record.payload_bytes(data, sources) else {
             rejected_tags.insert(face_tag);
             continue;
         };
-        let Some(carrier) =
+        let compact = crate::families::b2::records::b2_face_nodes_5f_from_records(
+            data,
+            std::slice::from_ref(record),
+        )
+        .next()
+        .is_some();
+        let carrier = if compact {
+            compact_5f_carrier(journal, face_index, &payload)
+        } else {
             validate_counted_5f_carrier(data, sources, journal, face_index, &payload)
-        else {
+        };
+        let Some(carrier) = carrier else {
             rejected_tags.insert(face_tag);
             continue;
         };
@@ -4281,6 +4298,30 @@ mod tests {
             out.extend_from_slice(&v.to_le_bytes());
         }
         out
+    }
+
+    #[test]
+    fn compact_face_carrier_resolves_surface_reference_and_bounds_terminal() {
+        let stream = [
+            vec![0xa5, 0x03, 0x34, 0, 0, 0, 0, 0x05],
+            b2_frame(0x5f, 0x05, &[0x82, 0x08, 1, 0, 0x03, 0x05]),
+        ]
+        .concat();
+        let records = crate::wire::records::consolidated_records(&stream);
+        let journal = AllocationJournal::with_sources(&stream, &[], &records);
+        let payload = [0x82, 0x08, 1, 0, 0x03, 0x05];
+        assert_eq!(compact_5f_carrier(&journal, 1, &payload), Some(&records[0]));
+        for invalid in [
+            &[0x82, 0x08, 1, 0, 0x03][..],
+            &[0x82, 0x08, 1, 0, 0x03, 0x03],
+            &[0x82, 0x08, 1, 0, 0x03, 0x05, 0],
+            &[0x82, 0x08, 0, 0, 0x03, 0x05],
+        ] {
+            assert!(compact_5f_carrier(&journal, 1, invalid).is_none());
+        }
+        let result = unique_5f_carriers(&stream, &[], &records, &journal);
+        assert!(result.carriers.contains_key(&2));
+        assert!(result.rejected_tags.is_empty());
     }
 
     #[test]

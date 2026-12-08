@@ -455,7 +455,7 @@ The two groups match a tessellation chord tolerance that differs between documen
 
 **Question.** What is the semantic difference between terminal controls `03` and `05` in a `b5 03 5f` face?
 
-**Known.** `catia.md` §6.7 "`b5 03 5f` (per-face node)" defines both terminal forms and retains them independently of loop location and face orientation. On outer loops with complete line-only pcurves, the terminal can contradict a direct terminal-to-winding assignment, and the exterior loop control agrees with every measured winding. The terminal value can also differ from a referenced loop's primary control. These are different control fields.
+**Known.** `catia.md` §6.7 "`b5 03 5f` (per-face node)" defines both terminal forms and retains them independently of loop location and face orientation. On outer loops with complete line-only pcurves, the terminal can contradict a direct terminal-to-winding assignment, and the exterior loop control agrees with every measured winding. The terminal value can also differ from a referenced loop's primary control. These are different control fields. A compact B-family payload `82 08 <distance:u16le> 03 05` selects an A-family class-`34` surface by backward allocation distance. Its two terminal bytes exhaust the payload and supply no independent orientation rule.
 
 **Need.** Establish the terminal's writer-level meaning and selection rule through an independent source relation. Shared byte encodings alone do not assign allocation-addressing semantics.
 

@@ -5164,3 +5164,38 @@ area = "`u32le`-headed class-`0x20`/`0x21`/`0x16`/`0x32` carriers, bitmask plane
 reason = "Each record begins with variable-width `allocation_reference` tokens, variable-length knot/pole lanes, or omitted-coordinate bitmasks that shift every subsequent offset."
 section = "6.3"
 anchor = "Class-`0x21` (`A_21` and `B_21`) `u32le`-headed 2D B-spline pcurves store"
+
+[[record]]
+name = "compact_face_surface_reference"
+kind = "byte"
+section = "6.3"
+anchor = "A compact B-family class-`5f` face"
+size = 6
+parsed_by = "crates/cadmpeg-codec-catia/src/families/freeform/standard_carriers.rs"
+
+[[record.field]]
+name = "marker"
+offset = 0
+type = "u8"
+value = 130
+source = "spec"
+
+[[record.field]]
+name = "reference_width"
+offset = 1
+type = "u8"
+value = 8
+source = "spec"
+
+[[record.field]]
+name = "distance"
+offset = 2
+type = "u16"
+source = "spec"
+
+[[record.field]]
+name = "terminal"
+offset = 4
+type = "bytes[2]"
+value = [3, 5]
+source = "spec"
