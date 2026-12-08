@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / 'gen'))
 sys.path.insert(0, str(ROOT / 'mock'))
 
 from emit_onshape import designs, assembly_key  # noqa: E402
-from onshape_com import Application  # noqa: E402
+from onshape_com import Application, compose, IDENTITY_16  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location('build_onshape_assemblies', ROOT / 'dist' / 'onshape' / 'build_onshape.py')
 runtime = importlib.util.module_from_spec(_spec)
@@ -266,6 +266,26 @@ class SpecTest(unittest.TestCase):
         self.assertNotEqual(row['status'], 'ok')
         self.assertFalse(any(len(a['instances']) > 1 for a in client.assemblies.values()))
 
+    def test_generic_assembly_feature_types_are_rejected(self):
+        for rid, kind in [('A06a', 'geometryMate'), ('A07a', 'pattern')]:
+            with self.subTest(recipe=rid):
+                client = mock_for([rid])
+                call = client.call
+
+                def generic_feature(method, path, query=None, body=None):
+                    if (method == 'POST' and path.endswith('/features')
+                            and body['feature'].get('featureType') == kind):
+                        body = dict(body, feature=dict(body['feature'], btType='BTMFeature-134'))
+                        result = call(method, path, query, body)
+                        self.assertEqual(result, (400, {'message': 'Feature has invalid type'}))
+                        return result
+                    return call(method, path, query, body)
+
+                with mock.patch.object(client, 'call', side_effect=generic_feature):
+                    row, _, _ = build(rid, client)
+                self.assertNotEqual(row['status'], 'ok')
+                self.assertIn('Feature has invalid type', row['error'])
+
     def test_tangent_and_pattern_payloads(self):
         for rid in ('A06a', 'A06b', 'A07a', 'A07b'):
             row, client, _ = build(rid)
@@ -285,11 +305,11 @@ class SpecTest(unittest.TestCase):
                 'parameterId': pid, 'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-811',
                 'path': ['occurrence'], 'deterministicIds': ids}]}
             if rid.startswith('A06'):
-                expected = {'btType': 'BTMFeature-134', 'featureType': 'geometryMate', 'name': 'tangent 1',
+                expected = {'btType': 'BTMGeometryMate-1260', 'featureType': 'geometryMate', 'name': 'tangent 1',
                     'parameters': [occurrence('firstEntityQuery', ['entity']), occurrence('secondEntityQuery', ['entity']),
                         runtime.boolean('autoExtend', True), runtime.boolean('flipAlignment', rid == 'A06b')]}
             else:
-                expected = {'btType': 'BTMFeature-134', 'featureType': 'pattern', 'name': 'Component pattern',
+                expected = {'btType': 'BTMAssemblyPatternFeature-2241', 'featureType': 'pattern', 'name': 'Component pattern',
                     'parameters': [runtime.enum('patternType', 'Pattern type', 'LINEAR'),
                         occurrence('seeds', []), occurrence('direction', ['entity']),
                         runtime.qty('distance', '70.0 mm'), runtime.qty('instanceCount', '3' if rid == 'A07a' else '4'),
@@ -339,7 +359,7 @@ class SpecTest(unittest.TestCase):
                             'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-811',
                                          'path': path, 'deterministicIds': ids}]}
                 self.assertEqual(pinned, {
-                    'btType': 'BTMFeature-134', 'featureType': 'pattern', 'name': 'Component pattern',
+                    'btType': 'BTMAssemblyPatternFeature-2241', 'featureType': 'pattern', 'name': 'Component pattern',
                     'parameters': [runtime.enum('patternType', 'Pattern type', 'LINEAR'),
                         occurrence('seeds', ['seed'], []),
                         occurrence('direction', ['seed', 'block'], ['face']),
@@ -609,6 +629,43 @@ class PlacementTest(unittest.TestCase):
         self.assertEqual(row['placements'], 'pass (6 read back, 0 not compared)')
         top = top_instances(client)
         self.assertEqual([i['type'] for i in top], ['Assembly', 'Assembly'])
+
+    def test_nested_leaf_offsets_survive_relative_parent_placement(self):
+        for design_id in ('A12a', 'A12c', 'A13b'):
+            with self.subTest(design=design_id):
+                leaves = {}
+                verify = runtime.AssemblyRun.verify
+
+                def capture(run, info, key):
+                    leaves.update(info.leaves)
+                    return verify(run, info, key)
+
+                with mock.patch.object(runtime.AssemblyRun, 'verify', capture):
+                    row, client, _ = build(design_id)
+                self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+                moves = bodies(client, 'transforms')
+                self.assertTrue(moves)
+                self.assertTrue(all(move['isRelative'] for move in moves))
+                got = {}
+                for path, ids in leaves.items():
+                    instances = {inst['id']: inst for inst in top_instances(client)}
+                    world = IDENTITY_16
+                    for index, iid in enumerate(ids):
+                        inst = instances[iid]
+                        world = compose(world, inst['transform'])
+                        if index < len(ids) - 1:
+                            instances = client.assemblies[inst['elementId']]['instances']
+                    got[path] = runtime.transform_parts(world)
+
+                want = {item['path']: item for item in KEYS[design_id]['instances']}
+                self.assertEqual(sorted(got), sorted(want), design_id)
+                for path, item in want.items():
+                    rot, translation = got[path]
+                    self.assertLess(max(abs(a - b) for a, b in zip(translation, item['t'])),
+                                    1e-5, (design_id, path))
+                    if item.get('R_scored', True):
+                        diff = max(abs(rot[i][j] - item['R'][i][j]) for i in range(3) for j in range(3))
+                        self.assertLess(diff, 1e-5, (design_id, path))
 
     def test_state_of_the_instances(self):
         def flags(design_id, field):
