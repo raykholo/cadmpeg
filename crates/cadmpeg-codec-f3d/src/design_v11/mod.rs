@@ -46,6 +46,7 @@ mod hole;
 mod image;
 pub(crate) mod joint;
 mod loft;
+mod move_faces;
 mod native_values;
 mod operation;
 pub(crate) mod parameters;
@@ -57,6 +58,7 @@ mod primitive;
 mod read;
 pub(crate) mod records;
 mod revolve;
+mod rib;
 mod selections;
 mod sheet_metal;
 mod sketch;
@@ -174,12 +176,13 @@ pub(crate) fn project(
     let scope_records = records.design_parameter_scopes.as_slice();
     let ordinals = features::ordinals(scope_records, timelines);
     // The decode of each document raises the losses of this read.
-    let stored = features::read(
+    let mut stored = features::read(
         scope_records,
         &ordinals,
         &records.design_sketch_placements,
         &mut Vec::new(),
     );
+    joint::motion_suppression(&mut stored, &records.design_joint_motions, losses);
     let merged;
     let sketches = match sources {
         Some(sources) => sources.sketches,
@@ -401,6 +404,7 @@ pub(crate) fn project(
             &ir.geometry.subds,
             &ir.geometry.procedural_surfaces,
         ),
+        &ir.design.features,
     );
     let inserted = sources.is_none().then(|| combine_tools::Inserted {
         references: &records.xref_references,
@@ -417,6 +421,7 @@ pub(crate) fn project(
     });
     let mut root = None;
     let mut unwalked = Vec::new();
+    let mut projected_features = Vec::new();
     for (prefix, (definition, mut projected)) in scopes {
         let Span {
             definitions: spanned,
@@ -565,7 +570,7 @@ pub(crate) fn project(
         });
         let first_container = ir.design.containers.len();
         ir.design.containers.extend(projected.containers);
-        ir.design.features.extend(projected.features);
+        projected_features.extend(projected.features);
         if records.stored_histories {
             unwalked.push((
                 definition,
@@ -575,6 +580,7 @@ pub(crate) fn project(
             ));
         }
     }
+    ir.design.features.extend(projected_features);
     losses.extend(joint::unbound(scope_joints, &ir.design.features));
     ctx.charge_entities(
         u64::try_from(scoped_parameters.len() + scoped_configurations.records.len())
