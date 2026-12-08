@@ -669,6 +669,160 @@ fn combine_names_its_body_records_and_the_tools_it_keeps() {
     assert_eq!(combine.tools_after, Some(ToolDisposition::Kept));
 }
 
+/// A Combine of `form` that stores `operation`, targets record 20 and names
+/// the tool records 21 and 22.
+fn stored_combine(
+    form: crate::records::feature::combine::DesignCombineForm,
+    operation: BooleanKind,
+    keep_tools: bool,
+    destination: crate::records::feature::combine::DesignCombineDestination,
+) -> DesignParameterScope {
+    use crate::records::feature::combine::{
+        DesignCombineBodySelection, DesignCombineOperation, DesignCombineTools,
+    };
+    let selection = |record_index| DesignCombineBodySelection {
+        record_index,
+        external_identity: None,
+        legacy_external_identity: None,
+        body_node: None,
+    };
+    let mut scope = scope(DesignFeatureKind::Combine);
+    let DesignScopePayloadMut::Combine(slot) = scope.payload_mut() else {
+        panic!("combine scope")
+    };
+    slot.operation = Some(DesignCombineOperation {
+        form,
+        operation,
+        operation_offset: 0,
+        keep_tools,
+        keep_tools_offset: 0,
+        target_record_index: 20,
+        target_body_node: None,
+        tools: DesignCombineTools {
+            first: selection(21),
+            additional: vec![selection(22)],
+        },
+        destination,
+        created_body_nodes: Vec::new(),
+        consumed_body_nodes: Vec::new(),
+    });
+    scope
+}
+
+#[test]
+fn combine_projects_the_operation_of_every_prologue_form() {
+    use crate::records::feature::combine::{DesignCombineDestination, DesignCombineForm};
+    for form in [
+        DesignCombineForm::Standard,
+        DesignCombineForm::Compact,
+        DesignCombineForm::ExtendedReference,
+        DesignCombineForm::OperandLists,
+    ] {
+        for (stored, expected) in [
+            (BooleanKind::Join, BooleanOp::Join),
+            (BooleanKind::Cut, BooleanOp::Cut),
+            (BooleanKind::Intersect, BooleanOp::Intersect),
+        ] {
+            let scope = stored_combine(form, stored, false, DesignCombineDestination::default());
+            let stated = Document::new([scope]).stated();
+            let FeatureOperation::Combine(combine) = &stated.operation else {
+                panic!("expected a combine")
+            };
+            assert_eq!(combine.op, Some(expected), "{form:?} {stored:?}");
+            assert!(
+                !stated.noted(F3dLossCode::FeatureCombineKeptToolsCutAssumed)
+                    && !stated.noted(F3dLossCode::FeatureCombineKeptToolsJoinAssumed),
+                "{form:?} {stored:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn combine_projects_its_target_group_and_its_tool_group_in_order() {
+    use crate::records::feature::combine::{DesignCombineDestination, DesignCombineForm};
+    let scope = stored_combine(
+        DesignCombineForm::Standard,
+        BooleanKind::Cut,
+        false,
+        DesignCombineDestination::default(),
+    );
+    let stated = Document::new([scope]).stated();
+    let FeatureOperation::Combine(combine) = &stated.operation else {
+        panic!("expected a combine")
+    };
+    assert_eq!(names(combine.target.as_ref().unwrap()), [20]);
+    assert_eq!(names(&combine.tools), [21, 22]);
+    assert!(stated.complete());
+    assert!(stated.noted(F3dLossCode::FeatureDesignOperandNative));
+}
+
+#[test]
+fn combine_projects_the_keep_tools_choice_of_every_form() {
+    use crate::records::feature::combine::{DesignCombineDestination, DesignCombineForm};
+    for form in [
+        DesignCombineForm::Standard,
+        DesignCombineForm::Compact,
+        DesignCombineForm::ExtendedReference,
+        DesignCombineForm::OperandLists,
+    ] {
+        for (keep_tools, expected) in [
+            (true, ToolDisposition::Kept),
+            (false, ToolDisposition::Consumed),
+        ] {
+            let scope = stored_combine(
+                form,
+                BooleanKind::Cut,
+                keep_tools,
+                DesignCombineDestination::default(),
+            );
+            let FeatureOperation::Combine(combine) = Document::new([scope]).stated().operation
+            else {
+                panic!("expected a combine")
+            };
+            assert_eq!(combine.tools_after, Some(expected), "{form:?}");
+            assert_eq!(combine.op, Some(BooleanOp::Cut), "{form:?}");
+        }
+    }
+}
+
+#[test]
+fn combine_into_a_new_component_stays_a_native_option() {
+    use crate::records::feature::combine::{DesignCombineDestination, DesignCombineForm};
+    let key = cadmpeg_ir::codec_name!("f3d:combine_new_component");
+    for (destination, stated_option) in [
+        (DesignCombineDestination::TargetComponent, false),
+        (
+            DesignCombineDestination::NewComponent {
+                browser_node_record_index: None,
+            },
+            true,
+        ),
+        (
+            DesignCombineDestination::NewComponent {
+                browser_node_record_index: Some(30),
+            },
+            true,
+        ),
+    ] {
+        let scope = stored_combine(
+            DesignCombineForm::OperandLists,
+            BooleanKind::Join,
+            false,
+            destination,
+        );
+        let FeatureOperation::Combine(combine) = Document::new([scope]).stated().operation else {
+            panic!("expected a combine")
+        };
+        assert!(combine.new_component.is_none(), "{destination:?}");
+        assert_eq!(
+            combine.native_options.get(&key),
+            stated_option.then_some(&NativeOption::Bool(Dimension::Literal(true))),
+            "{destination:?}"
+        );
+    }
+}
+
 #[test]
 fn only_the_operand_list_form_keeps_a_stored_join_with_kept_tools() {
     use crate::records::feature::combine::{
