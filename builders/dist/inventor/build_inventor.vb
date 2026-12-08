@@ -89,11 +89,20 @@ Private opIndex As Integer
 Private surfaceNames As New List(Of String)()
 Private openPathSketches As New List(Of Integer)()
 Private smThickness As Double = 0
+Private assemblyPoses As New Dictionary(Of String,Object)()
+Private assemblyParts As New Dictionary(Of String,String)()
+Private assemblySubs As New Dictionary(Of String,String)()
+Private assemblyLayouts As New Dictionary(Of String,Object)()
+Private assemblyNotes As New List(Of String)()
+Private assemblyWritten As New HashSet(Of String)()
+Private assemblyFiles As New List(Of String)()
+Private allDesigns As Object
+Private ipartRows As New Dictionary(Of String, Object)()
 Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.12.06.2"
+Private Const BuilderVersion As String = "2026.12.07.1"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
@@ -261,6 +270,7 @@ Sub RunRecipes(major As Integer, output As String)
 "le"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""},{""id"":""D17a"",""ops"":[{""type"":""drawing"",""model"":""P06a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P06a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":0,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":20,""expect"":20,""between"":[[-10,-15,10],[10,-15,10]]},{""type"":""linear"",""value"":30,""expect"":30,""between"":[[-10,-15,10],[-10,15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[10,-15,0],[10,-15,10]]},{""type"":""linear"",""value"":1.5,""expect"":1.5,""between"":[[-10,0,10],[-8.5,0,10]]},{""type"":""linear"",""value"":1.5,""expect"":1.5,""between"":[[0,-15,10]",
 ",[0,-13.5,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""},{""id"":""D18a"",""ops"":[{""type"":""drawing"",""model"":""P06b"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P06b drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":0,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":20,""expect"":20,""between"":[[-10,-15,10],[10,-15,10]]},{""type"":""linear"",""value"":30,""expect"":30,""between"":[[-10,-15,10],[-10,15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[10,-15,0],[10,-15,10]]},{""type"":""linear"",""value"":2,""expect"":2,""between"":[[-10,0,10],[-",
 "8,0,10]]},{""type"":""linear"",""value"":2,""expect"":2,""between"":[[0,-15,10],[0,-13,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""}]"}))
+    allDesigns = designs
     Dim version As String = CStr(app.SoftwareVersion.DisplayVersion)
     Dim build As String = CStr(app.SoftwareVersion.BuildIdentifier)
     Dim folderName As String = "Inventor-" & Token(version) & "-" & Token(build)
@@ -394,6 +404,11 @@ Sub RunRecipes(major As Integer, output As String)
             Next
             tg = app.TransientGeometry
             cd = doc.ComponentDefinition
+            assemblyPoses = New Dictionary(Of String,Object)()
+            assemblyParts = New Dictionary(Of String,String)()
+            assemblySubs = New Dictionary(Of String,String)()
+            assemblyNotes = New List(Of String)()
+            assemblyFiles = New List(Of String)()
             refs = New Dictionary(Of String, Object)()
             smThickness = 0
             last = Nothing
@@ -434,10 +449,16 @@ Sub RunRecipes(major As Integer, output As String)
             Dim stepFile As String = CStr(design("id")) & ".step"
             doc.SaveAs(System.IO.Path.Combine(root, native), False)
             ExportStep(doc, System.IO.Path.Combine(root, stepFile))
-            row("files") = New String() {native, stepFile}
-            archiveFiles.Add(native)
-            archiveFiles.Add(stepFile)
+            Dim madeFiles As New List(Of String)() From {native, stepFile}
+            For Each extra As String In assemblyFiles
+                If Not madeFiles.Contains(extra) Then madeFiles.Add(extra)
+            Next
+            row("files") = madeFiles.ToArray()
+            For Each fileName As String In madeFiles
+                If Not archiveFiles.Contains(fileName) Then archiveFiles.Add(fileName)
+            Next
             row("status") = "ok"
+            templateNotes.AddRange(assemblyNotes)
             If templateNotes.Count > 0 Then
                 row("notes") = templateNotes.ToArray()
             End If
@@ -1095,19 +1116,6 @@ Sub Preflight(o As Object)
         If CStr(G(parameters, "save_state", "folded")) <> "folded" Then
             Throw New NotSupportedException("sheetmetal flat pattern saved state: native adapter not implemented")
         End If
-    End If
-    If CStr(o("type")) = "assembly" Then
-        For Each pythonOnly As String In New String() {"place", "subassembly", "motion", "mirror", "suppress_constraint", "flexible", "move_child", "edit_source", "ipart"}
-            If o.ContainsKey(pythonOnly) Then
-                Throw New NotSupportedException("assembly " & pythonOnly & ": run from the Python builder (build_inventor.py)")
-            End If
-        Next
-        If o.ContainsKey("pattern") AndAlso o("pattern").ContainsKey("circular") Then
-            Throw New NotSupportedException("assembly circular pattern: run from the Python builder (build_inventor.py)")
-        End If
-    End If
-    If CStr(o("type")) = "assembly" AndAlso Not (o.ContainsKey("insert") OrElse o.ContainsKey("constraint") OrElse o.ContainsKey("pattern") OrElse o.ContainsKey("component")) Then
-        Throw New NotSupportedException("assembly action: native adapter not implemented")
     End If
     If CStr(o("type")) = "sketch" Then
         For Each entity As Object In o("entities")
@@ -1895,7 +1903,7 @@ Function SelectorWhy(kind As String, query As Object) As String
     Return why
 End Function
 
-Function SelectGeometry(selector As Object) As Object
+Function SelectGeometry(selector As Object, Optional localOnly As Boolean = False) As Object
     If CInt(app.SoftwareVersion.Major) < 22 Then
         If Not cd.Document.Update2(False) Then
             ' Inventor 2016 answers False while a profile sketch waits to be used (S09); a second plain Update decides.
@@ -1919,7 +1927,7 @@ Function SelectGeometry(selector As Object) As Object
     Dim bodies As Object = Nothing
     If selector.ContainsKey("component") Then
         occurrence = Reference(selector("component"))
-        bodies = occurrence.Definition.SurfaceBodies
+        bodies = If(localOnly, occurrence.Definition.SurfaceBodies, occurrence.SurfaceBodies)
     Else
         bodies = cd.SurfaceBodies
     End If
@@ -2014,10 +2022,13 @@ Function SelectGeometry(selector As Object) As Object
         ' Faces of one plane (a flat pattern keeps the top of the sheet in several pieces) name the same sketch plane.
         matches = New List(Of Object)() From {matches(0)}
     End If
+    If matches.Count = 0 AndAlso occurrence IsNot Nothing AndAlso Not localOnly Then
+        Return SelectGeometry(selector, True)
+    End If
     If matches.Count <> 1 Then
         Throw New Exception("Geometric selector matched " & matches.Count & " entities; expected exactly one (" & kind & " at (" & CStr(location(0)) & ", " & CStr(location(1)) & ", " & CStr(location(2)) & ") mm" & SelectorWhy(kind, query) & "; " & tested & " " & kind & "(s) tested, nearest " & Math.Round(nearest*10, 4) & " mm away)")
     End If
-    If occurrence IsNot Nothing Then
+    If occurrence IsNot Nothing AndAlso localOnly Then
         Dim proxy As Object = Nothing
         If TypeOf occurrence Is ComProxy Then
             proxy = LegacyGeometryProxy(occurrence, matches(0))
@@ -2178,7 +2189,7 @@ Function BodiesVolume() As Double
     Return total
 End Function
 
-Function InteropCall(typeName As String, target As Object, method As String, args As Object()) As Object
+Function InteropCall(typeName As String, target As Object, method As String, args As Object(), Optional readProperty As Boolean = False) As Object
     ' Calls a member through the Inventor interop assembly's own type (a vtable call with typed arguments). The late-bound
     ' IDispatch route is refused with E_FAIL by some members on Inventor 2016.
     Dim interop As System.Reflection.Assembly = Nothing
@@ -2195,7 +2206,7 @@ Function InteropCall(typeName As String, target As Object, method As String, arg
         raw(i) = ComProxy.Unwrap(args(i))
     Next
     Try
-        Return ComProxy.Wrap(kind.InvokeMember(method, System.Reflection.BindingFlags.InvokeMethod, Nothing, ComProxy.Unwrap(target), raw))
+        Return ComProxy.Wrap(kind.InvokeMember(method, If(readProperty, System.Reflection.BindingFlags.GetProperty, System.Reflection.BindingFlags.InvokeMethod), Nothing, ComProxy.Unwrap(target), raw))
     Catch ex As System.Reflection.TargetInvocationException
         Throw ex.InnerException
     End Try
@@ -2690,7 +2701,628 @@ Function BuildSheetMetal(o As Object) As Object
     Return cd.FlatPattern
 End Function
 
+Function PoseRead(matrix As Object) As Double(,)
+    Dim result(3,3) As Double
+    For r As Integer = 0 To 3
+        For c As Integer = 0 To 3
+            result(r,c) = CDbl(matrix.Cell(r+1,c+1))
+        Next
+    Next
+    Return result
+End Function
+
+Function PoseMatrix(pose As Double(,)) As Object
+    Dim result As Object = tg.CreateMatrix()
+    For r As Integer = 0 To 3
+        For c As Integer = 0 To 3
+            result.Cell(r+1,c+1) = pose(r,c)
+        Next
+    Next
+    Return result
+End Function
+
+Function PoseProduct(a As Double(,), b As Double(,)) As Double(,)
+    Dim result(3,3) As Double
+    For r As Integer = 0 To 3
+        For c As Integer = 0 To 3
+            For k As Integer = 0 To 3
+                result(r,c) += a(r,k)*b(k,c)
+            Next
+        Next
+    Next
+    Return result
+End Function
+
+Function PoseSame(a As Double(,), b As Double(,), Optional rotationOnly As Boolean = False) As Boolean
+    For r As Integer = 0 To 2
+        For c As Integer = 0 To If(rotationOnly, 2, 3)
+            If Math.Abs(a(r,c)-b(r,c)) > If(c=3, 0.0005, 0.00001) Then Return False
+        Next
+    Next
+    Return True
+End Function
+
+Function TurnPose(axisName As String, degrees As Double, Optional centre As Object = Nothing) As Double(,)
+    Dim index As Integer = "XYZ".IndexOf(axisName)
+    Dim matrix As Object = tg.CreateMatrix()
+    Dim point As Object = If(centre Is Nothing, tg.CreatePoint(0,0,0), P3(centre))
+    matrix.SetToRotation(degrees*Math.PI/180, tg.CreateVector(If(index=0,1,0), If(index=1,1,0), If(index=2,1,0)), point)
+    Return PoseRead(matrix)
+End Function
+
+Function AssemblyMirror(value As Object, axisIndex As Integer, Optional key As String = "") As Object
+    If TypeOf value Is Dictionary(Of String, Object) Then
+        Dim result As New Dictionary(Of String, Object)()
+        For Each entry As KeyValuePair(Of String, Object) In CType(value, Dictionary(Of String, Object))
+            result(entry.Key) = AssemblyMirror(entry.Value, axisIndex, entry.Key)
+        Next
+        Return result
+    End If
+    If TypeOf value Is Object() Then
+        Dim input As Object() = CType(value, Object())
+        Dim result(input.Length-1) As Object
+        Dim pointKeys As String() = {"c", "p", "p1", "p2", "a", "b", "through", "contains", "at", "pick", "tangent", "ends"}
+        Dim isPoint As Boolean = input.Length = 3 AndAlso Array.IndexOf(pointKeys, key) >= 0
+        For Each item As Object In input
+            If Not (TypeOf item Is Integer OrElse TypeOf item Is Double OrElse TypeOf item Is Decimal) Then isPoint = False
+        Next
+        For index As Integer = 0 To input.Length-1
+            result(index) = If(isPoint AndAlso index=axisIndex, -CDbl(If(isPoint, input(index), 0)), AssemblyMirror(input(index), axisIndex, key))
+        Next
+        Return result
+    End If
+    If TypeOf value Is String AndAlso key="normal" Then
+        Dim normal As String = CStr(value)
+        If normal.Length=2 AndAlso normal.EndsWith("XYZ".Substring(axisIndex,1)) AndAlso (normal.StartsWith("+") OrElse normal.StartsWith("-")) Then
+            Return If(normal.StartsWith("+"), "-", "+") & normal.Substring(1)
+        End If
+    End If
+    Return value
+End Function
+
+Function JointFace(occurrence As Object, axisName As String, at As Object, Optional extreme As Double = Double.NaN) As Object
+    Dim index As Integer = "XYZ".IndexOf(axisName)
+    Dim found As Object = Nothing
+    Dim best As Double = Double.MaxValue
+    For bodyIndex As Integer = 1 To occurrence.SurfaceBodies.Count
+        Dim body As Object = occurrence.SurfaceBodies.Item(bodyIndex)
+        For faceIndex As Integer = 1 To body.Faces.Count
+            Dim face As Object = body.Faces.Item(faceIndex)
+            Dim normal As Object = Nothing
+            Dim root As Object = Nothing
+            Try
+                normal = face.Geometry.Normal
+                root = face.Geometry.RootPoint
+            Catch ex As Exception
+                Continue For
+            End Try
+            Dim n As Double() = {normal.X,normal.Y,normal.Z}
+            Dim p As Double() = {root.X,root.Y,root.Z}
+            If Math.Abs(Math.Abs(n(index))-1)>0.000001 Then Continue For
+            Dim distance As Double = Math.Abs(p(index)*10-CDbl(at(index)))
+            If Not Double.IsNaN(extreme) Then distance = Math.Abs(p(index)*10-extreme)
+            If Double.IsNaN(extreme) AndAlso distance>0.001 Then Continue For
+            If distance<best Then
+                found=face
+                best=distance
+            End If
+        Next
+    Next
+    If found Is Nothing Then Throw New Exception("no planar joint face normal to " & axisName)
+    Return found
+End Function
+
+Function JointNormal(face As Object) As Double()
+    Dim n As Object = face.Geometry.Normal
+    Dim sign As Integer = If(CBool(face.IsParamReversed), -1, 1)
+    Return New Double() {sign*n.X, sign*n.Y, sign*n.Z}
+End Function
+
+Function JointScalar(value As Object) As Double
+    Try
+        Return CDbl(value.Value)
+    Catch ex As Exception
+        Return CDbl(value)
+    End Try
+End Function
+
+Function JointAttempt(m As Object, movingFace As Object, fixedFace As Object, direction As Integer, flipOrigin As Boolean, flipAlign As Boolean, offset As Double()) As Object
+    Dim kinds As String() = {"rigid","revolute","slider","cylindrical","planar","ball"}
+    Dim kind As String = CStr(m("kind"))
+    Dim point As Object = P3(m("at"))
+    Dim definition As Object = cd.Joints.CreateAssemblyJointDefinition(102401+Array.IndexOf(kinds,kind), cd.CreateGeometryIntent(movingFace,point), cd.CreateGeometryIntent(fixedFace,point))
+    If flipOrigin Then definition.FlipOriginDirection=True
+    If flipAlign Then definition.FlipAlignmentDirection=True
+    If offset IsNot Nothing Then definition.SetOriginTwoAsOffset(offset(0),offset(1))
+    Dim limits As Object = G(m,"limits",New Dictionary(Of String,Object)())
+    Dim pose As Object = G(m,"pose",New Dictionary(Of String,Object)())
+    Dim checks As New Dictionary(Of String,Double)()
+    If kind="revolute" OrElse kind="cylindrical" Then
+        If limits.ContainsKey("rotation_deg") Then
+            Dim lo As Double = Math.Min(direction*CDbl(limits("rotation_deg")(0)),direction*CDbl(limits("rotation_deg")(1)))
+            Dim hi As Double = Math.Max(direction*CDbl(limits("rotation_deg")(0)),direction*CDbl(limits("rotation_deg")(1)))
+            definition.HasAngularPositionLimits=True
+            definition.AngularPositionStartLimit=lo.ToString(System.Globalization.CultureInfo.InvariantCulture) & " deg"
+            definition.AngularPositionEndLimit=hi.ToString(System.Globalization.CultureInfo.InvariantCulture) & " deg"
+            checks("angular start")=lo*Math.PI/180
+            checks("angular end")=hi*Math.PI/180
+        End If
+        Dim angle As Double = direction*CDbl(G(pose,"angle_deg",0))
+        definition.AngularPosition=angle.ToString(System.Globalization.CultureInfo.InvariantCulture) & " deg"
+        checks("angle")=angle*Math.PI/180
+    End If
+    If kind="slider" OrElse kind="cylindrical" Then
+        If limits.ContainsKey("travel_mm") Then
+            Dim lo As Double = Math.Min(direction*CDbl(limits("travel_mm")(0)),direction*CDbl(limits("travel_mm")(1)))
+            Dim hi As Double = Math.Max(direction*CDbl(limits("travel_mm")(0)),direction*CDbl(limits("travel_mm")(1)))
+            definition.HasLinearPositionStartLimit=True
+            definition.HasLinearPositionEndLimit=True
+            definition.LinearPositionStartLimit=lo.ToString(System.Globalization.CultureInfo.InvariantCulture) & " mm"
+            definition.LinearPositionEndLimit=hi.ToString(System.Globalization.CultureInfo.InvariantCulture) & " mm"
+            checks("linear start")=lo/10
+            checks("linear end")=hi/10
+        End If
+        Dim travel As Double = direction*CDbl(G(pose,"travel_mm",0))
+        definition.LinearPosition=travel.ToString(System.Globalization.CultureInfo.InvariantCulture) & " mm"
+        checks("travel")=travel/10
+    End If
+    Dim joint As Object = cd.Joints.Add(definition)
+    For Each check As KeyValuePair(Of String,Double) In checks
+        Dim value As Object = Nothing
+        Select Case check.Key
+            Case "angular start"
+                value=joint.Definition.AngularPositionStartLimit
+            Case "angular end"
+                value=joint.Definition.AngularPositionEndLimit
+            Case "angle"
+                value=joint.Definition.AngularPosition
+            Case "linear start"
+                value=joint.Definition.LinearPositionStartLimit
+            Case "linear end"
+                value=joint.Definition.LinearPositionEndLimit
+            Case "travel"
+                value=joint.Definition.LinearPosition
+        End Select
+        If Math.Abs(JointScalar(value)-check.Value)>0.000001 Then Throw New Exception("joint " & check.Key & " did not retain the recipe value")
+    Next
+    AssemblySolve()
+    Return joint
+End Function
+
+Sub AssemblySolve()
+    Try
+        cd.Document.Update()
+    Catch ex As Exception
+    End Try
+    cd.Document.Update2(False)
+End Sub
+
+Sub JointDiscard(joint As Object, moving As Object, home As Double(,))
+    joint.Delete()
+    moving.SetTransformWithoutConstraints(PoseMatrix(home))
+    AssemblySolve()
+End Sub
+
+Function OffsetAxes(base As Double(,), probed As Double(,)) As Double(,)
+    Dim axes(1,2) As Double
+    Dim found As Boolean() = {False,False}
+    For index As Integer = 0 To 2
+        Dim moved As Double = probed(index,3)-base(index,3)
+        Dim slot As Integer = -1
+        If Math.Abs(Math.Abs(moved)-1)<0.02 Then slot=0
+        If Math.Abs(Math.Abs(moved)-2)<0.02 Then slot=1
+        If slot>=0 Then
+            axes(slot,index)=If(moved>0,1,-1)
+            found(slot)=True
+        ElseIf Math.Abs(moved)>0.02 Then
+            Throw New Exception("joint origin offset axes could not be measured")
+        End If
+    Next
+    If Not found(0) OrElse Not found(1) Then Throw New Exception("joint origin offset axes could not be measured")
+    Return axes
+End Function
+
+Sub JointHealth(joint As Object)
+    If Not CBool(cd.Document.Update2(False)) Then Throw New Exception("assembly update reported a joint conflict")
+    If CBool(joint.Suppressed) Then Throw New Exception("joint is suppressed after setting its pose")
+    Dim exists As Boolean = False
+    For index As Integer = 1 To cd.Joints.Count
+        If CStr(cd.Joints.Item(index).Name)=CStr(joint.Name) Then exists=True
+    Next
+    If Not exists Then Throw New Exception("joint disappeared after setting its pose")
+    Dim healthy As Integer = -1
+    For Each loaded As System.Reflection.Assembly In AppDomain.CurrentDomain.GetAssemblies()
+        Dim enumType As Type = loaded.GetType("Inventor.HealthStatusEnum",False)
+        If enumType IsNot Nothing Then healthy=CInt([Enum].Parse(enumType,"kUpToDateHealth"))
+    Next
+    If healthy<0 Then
+        assemblyNotes.Add("joint and constraint health NOT checked: kUpToDateHealth could not be read from Inventor's type library")
+        Return
+    End If
+    For index As Integer = 1 To cd.Joints.Count
+        If CInt(cd.Joints.Item(index).HealthStatus)<>healthy Then Throw New Exception("joint is not up to date")
+    Next
+    For index As Integer = 1 To cd.Constraints.Count
+        Dim constraint As Object = cd.Constraints.Item(index)
+        If Not CBool(constraint.Suppressed) AndAlso CInt(constraint.HealthStatus)<>healthy Then Throw New Exception("constraint is not up to date")
+    Next
+End Sub
+
+Function BuildMotion(m As Object) As Object
+    Dim kind As String = CStr(m("kind"))
+    Dim axisName As String = CStr(m("axis"))
+    Dim axisIndex As Integer = "XYZ".IndexOf(axisName)
+    Dim moving As Object = Reference(m("moving"))
+    Dim fixed As Object = Reference(m("fixed"))
+    Dim home As Double(,) = CType(assemblyPoses(CStr(m("moving"))),Double(,))
+    Dim want As Double(,) = CType(home.Clone(),Double(,))
+    Dim pose As Object = G(m,"pose",New Dictionary(Of String,Object)())
+    If kind="revolute" OrElse kind="cylindrical" Then want=PoseProduct(TurnPose(axisName,CDbl(G(pose,"angle_deg",0)),m("at")),home)
+    If kind="slider" OrElse kind="cylindrical" Then want(axisIndex,3)+=CDbl(G(pose,"travel_mm",0))/10
+    If kind="planar" Then
+        want=PoseProduct(TurnPose("Z",CDbl(G(pose,"angle_deg",0))),home)
+        For index As Integer = 0 To 2
+            want(index,3)=home(index,3)
+        Next
+        want(0,3)+=CDbl(G(pose,"u_mm",0))/10
+        want(1,3)+=CDbl(G(pose,"v_mm",0))/10
+    End If
+    If kind="ball" AndAlso pose.Count>0 Then want=PoseProduct(TurnPose(CStr(pose("tilt_axis")),CDbl(pose("tilt_deg")),m("at")),home)
+    Dim faceAxis As String = If(kind="slider",If(axisName="Z","X","Z"),axisName)
+    Dim movingFace As Object = JointFace(moving,faceAxis,m("at"))
+    Dim fixedFace As Object = JointFace(fixed,faceAxis,m("at"))
+    Dim nm As Double() = JointNormal(movingFace)
+    Dim nf As Double() = JointNormal(fixedFace)
+    Dim opposed As Boolean = nm(0)*nf(0)+nm(1)*nf(1)+nm(2)*nf(2)<0
+    Dim direction As Integer = If(kind="slider" OrElse nf(axisIndex)>=0,1,-1)
+    If (kind="planar" OrElse kind="ball") AndAlso m.ContainsKey("limits") Then assemblyNotes.Add(kind & " limits not stored: Inventor 2016 refuses the joint's limit and position properties")
+    If kind="slider" Then
+        Dim trial As Object = JointAttempt(m,movingFace,fixedFace,direction,opposed,False,Nothing)
+        Dim base As Double(,) = PoseRead(moving.Transformation)
+        JointDiscard(trial,moving,home)
+        trial=JointAttempt(m,movingFace,fixedFace,direction,opposed,False,New Double() {1,2})
+        Dim axes As Double(,) = OffsetAxes(base,PoseRead(moving.Transformation))
+        JointDiscard(trial,moving,home)
+        If Math.Abs(Math.Abs(axes(0,axisIndex))-1)>0.000001 Then Throw New Exception("slider travel axis differs from the recipe")
+        direction=If(axes(0,axisIndex)>0,1,-1)
+    End If
+    Dim joint As Object = Nothing
+    Dim got As Double(,) = Nothing
+    Dim flipOrigin As Boolean = False
+    Dim flipAlign As Boolean = False
+    For attempt As Integer = 0 To If(kind="planar" OrElse kind="ball",0,3)
+        flipOrigin=If(attempt<2,opposed,Not opposed)
+        flipAlign=(attempt Mod 2)=1
+        If kind="planar" OrElse kind="ball" Then flipOrigin=False
+        joint=JointAttempt(m,movingFace,fixedFace,direction,flipOrigin,flipAlign,Nothing)
+        got=PoseRead(moving.Transformation)
+        If PoseSame(got,want,True) OrElse attempt=3 OrElse kind="planar" OrElse kind="ball" Then Exit For
+        JointDiscard(joint,moving,home)
+    Next
+    If kind<>"planar" AndAlso kind<>"ball" AndAlso PoseSame(got,want,True) AndAlso Not PoseSame(got,want) Then
+        Dim base As Double(,) = got
+        JointDiscard(joint,moving,home)
+        Dim trial As Object = JointAttempt(m,movingFace,fixedFace,direction,flipOrigin,flipAlign,New Double() {1,2})
+        Dim axes As Double(,) = OffsetAxes(base,PoseRead(moving.Transformation))
+        JointDiscard(trial,moving,home)
+        Dim offset As Double() = {0,0}
+        For row As Integer = 0 To 1
+            For index As Integer = 0 To 2
+                offset(row)+=(want(index,3)-base(index,3))*axes(row,index)
+            Next
+        Next
+        joint=JointAttempt(m,movingFace,fixedFace,direction,flipOrigin,flipAlign,offset)
+        got=PoseRead(moving.Transformation)
+    End If
+    If Not PoseSame(got,want) Then
+        If kind="planar" OrElse kind="ball" Then
+            moving.SetTransformWithoutConstraints(PoseMatrix(want))
+            JointHealth(joint)
+            assemblyNotes.Add(kind & " pose set with SetTransformWithoutConstraints; pose and joint health checked, solver reachability NOT proven")
+        ElseIf kind="rigid" AndAlso Not PoseSame(home,PoseRead(tg.CreateMatrix()),True) Then
+            joint.Delete()
+            moving.SetTransformWithoutConstraints(PoseMatrix(want))
+            AssemblySolve()
+            cd.Constraints.AddMateConstraint(JointFace(moving,axisName,m("at")),JointFace(fixed,axisName,m("at")),0.0)
+            For Each side As String In New String() {"X","Y"}
+                Dim extreme As Double = JointExtreme(fixed,side)
+                cd.Constraints.AddFlushConstraint(JointFace(moving,side,m("at"),extreme),JointFace(fixed,side,m("at"),extreme),0.0)
+            Next
+            AssemblySolve()
+            assemblyNotes.Add("rigid joint un-turned the part; held by one Mate and two Flush constraints")
+        Else
+            Throw New Exception("joint solved to a pose different from the recipe")
+        End If
+    End If
+    If Not PoseSame(PoseRead(moving.Transformation),want) Then Throw New Exception("moving occurrence did not hold the recipe pose")
+    assemblyPoses(CStr(m("moving")))=want
+    Return joint
+End Function
+
+Function JointExtreme(occurrence As Object, axisName As String) As Double
+    Dim index As Integer = "XYZ".IndexOf(axisName)
+    Dim top As Double = Double.MinValue
+    For bi As Integer = 1 To occurrence.SurfaceBodies.Count
+        Dim body As Object = occurrence.SurfaceBodies.Item(bi)
+        For fi As Integer = 1 To body.Faces.Count
+            Dim face As Object = body.Faces.Item(fi)
+            Try
+                Dim normal As Object = face.Geometry.Normal
+                Dim root As Object = face.Geometry.RootPoint
+                Dim ns As Double() = {normal.X,normal.Y,normal.Z}
+                Dim ps As Double() = {root.X,root.Y,root.Z}
+                If Math.Abs(Math.Abs(ns(index))-1)<0.000001 Then top=Math.Max(top,ps(index)*10)
+            Catch ex As Exception
+            End Try
+        Next
+    Next
+    If top=Double.MinValue Then Throw New Exception("no planar face for rigid constraints")
+    Return top
+End Function
+
+Function BuildNestedAssemblyFile(name As String, operations As Object, kind As Integer, Optional factorySpec As Object = Nothing) As Object
+    Dim target As String = System.IO.Path.Combine(outputRoot, name & If(kind = 12291, ".iam", ".ipt"))
+    assemblyFiles.Add(name & If(kind = 12291, ".iam", ".ipt"))
+    If assemblyWritten.Contains(target) AndAlso System.IO.File.Exists(target) Then Return target
+    ' Every run writes into a new folder, and the rule deletes only through RemoveFile: refuse rather than delete.
+    If System.IO.File.Exists(target) Then Throw New Exception("nested assembly file already exists in this run folder: " & System.IO.Path.GetFileName(target))
+    If factorySpec IsNot Nothing AndAlso Directory.Exists(System.IO.Path.Combine(outputRoot, name)) Then
+        Throw New Exception("iPart factory folder already exists in this run folder: " & name)
+    End If
+    ' Each nested document owns its references and sketch state; always restore the parent's state.
+    Dim parentPoses = assemblyPoses
+    Dim parentParts = assemblyParts
+    Dim parentSubs = assemblySubs
+    Dim parentCd As Object = cd
+    Dim parentRefs = refs
+    Dim parentPlanes = planes
+    Dim parentLast As Object = last
+    Dim parentProfile As Object = lastProfile
+    Dim parentSketch As Object = sk
+    Dim parentIndex As Integer = opIndex
+    Dim parentJoints = joints
+    Dim parentProjected = projected
+    Dim parentSurfaceNames = surfaceNames
+    Dim parentOpenPaths = openPathSketches
+    Dim parentThickness As Double = smThickness
+    Dim child As Object = AddTemplateDocument(kind, New List(Of String)())
+    Try
+        assemblyPoses = New Dictionary(Of String,Object)()
+        assemblyParts = New Dictionary(Of String,String)()
+        assemblySubs = New Dictionary(Of String,String)()
+        cd = child.ComponentDefinition
+        refs = New Dictionary(Of String, Object)()
+        planes = New Dictionary(Of String, Object)()
+        joints = New List(Of Object)()
+        projected = New List(Of Object)()
+        last = Nothing
+        lastProfile = Nothing
+        sk = Nothing
+        opIndex = 0
+        smThickness = 0
+        surfaceNames = New List(Of String)()
+        openPathSketches = New List(Of Integer)()
+        If kind = 12291 Then ActivateMasterLod(child, CInt(app.SoftwareVersion.Major))
+        For Each inner As Object In operations
+            Preflight(inner)
+            BuildOp(inner)
+        Next
+        If factorySpec IsNot Nothing Then
+            Dim extent As Object = cd.Features.ExtrudeFeatures.Item(1).Definition.Extent
+            Dim distance As Object = InteropCall("DistanceExtent", extent, "Distance", New Object() {}, True)
+            distance.Name = CStr(factorySpec("parameter"))
+            Dim factory As Object = cd.CreateFactory()
+            Dim sheet As Object = factory.ExcelWorkSheet
+            Dim book As Object = sheet.Parent
+            Try
+                sheet.Cells(1, 1).Value = "Member<defaultRow>1</defaultRow><filename></filename>"
+                sheet.Cells(1, 2).Value = "Part Number [Project]"
+                sheet.Cells(1, 3).Value = CStr(factorySpec("parameter"))
+                Dim row As Integer = 1
+                For Each member As Object In factorySpec("members")
+                    Dim filename As String = name & "-" & row.ToString("00")
+                    sheet.Cells(row + 1, 1).Value = filename
+                    sheet.Cells(row + 1, 2).Value = filename
+                    sheet.Cells(row + 1, 3).Value = CDbl(member("value")).ToString(System.Globalization.CultureInfo.InvariantCulture) & " mm"
+                    row += 1
+                Next
+                book.Save()
+                book.Close(True)
+            Catch ex As Exception
+                Try
+                    book.Close(False)
+                Catch closeError As Exception
+                End Try
+                Throw
+            End Try
+            If CInt(factory.TableRows.Count) <> CType(factorySpec("members"), System.Collections.ICollection).Count OrElse CInt(factory.TableColumns.Count) <> 3 Then
+                Throw New Exception("iPart table dimensions differ from the recipe")
+            End If
+        End If
+        If Not child.Update2(False) Then Throw New Exception("Inventor document update failed")
+        BlankProperties(child)
+        If kind = 12291 Then ActivateMasterLod(child, CInt(app.SoftwareVersion.Major))
+        child.SaveAs(target, False)
+        assemblyWritten.Add(target)
+        Return target
+    Finally
+        Try
+            child.Close(True)
+        Finally
+            assemblyPoses = parentPoses
+            assemblyParts = parentParts
+            assemblySubs = parentSubs
+            cd = parentCd
+            refs = parentRefs
+            planes = parentPlanes
+            last = parentLast
+            lastProfile = parentProfile
+            sk = parentSketch
+            opIndex = parentIndex
+            joints = parentJoints
+            projected = parentProjected
+            smThickness = parentThickness
+            surfaceNames = parentSurfaceNames
+            openPathSketches = parentOpenPaths
+        End Try
+    End Try
+End Function
+
 Function BuildAssembly(o As Object) As Object
+    If o.ContainsKey("motion") Then Return BuildMotion(o("motion"))
+    If o.ContainsKey("suppress_constraint") Then
+        Dim constraint As Object = Reference(o("suppress_constraint"))
+        constraint.Suppressed=True
+        If Not CBool(constraint.Suppressed) Then Throw New Exception("constraint did not retain its suppressed state")
+        Return constraint
+    End If
+    If o.ContainsKey("flexible") Then
+        Dim spec As Object = o("flexible")
+        Dim occurrence As Object = Reference(spec("component"))
+        occurrence.Flexible=CBool(spec("on"))
+        If CBool(occurrence.Flexible)<>CBool(spec("on")) Then Throw New Exception("subassembly did not retain its flexible state")
+        Return occurrence
+    End If
+    If o.ContainsKey("move_child") Then
+        Dim spec As Object = o("move_child")
+        Dim occurrence As Object = Reference(spec("component"))
+        If Not CBool(occurrence.Flexible) Then Throw New Exception("subassembly must be flexible before moving a child")
+        Dim layout As Object = assemblyLayouts(assemblySubs(CStr(spec("component"))))
+        Dim want As Double(,) = CType(CType(layout(CStr(spec("child"))),Double(,)).Clone(),Double(,))
+        For index As Integer = 0 To 2
+            want(index,3)+=CDbl(spec("by")(index))/10
+        Next
+        For index As Integer = 1 To occurrence.SubOccurrences.Count
+            Dim child As Object = occurrence.SubOccurrences.Item(index)
+            If CStr(child.Name).Split(":"c)(0)=CStr(spec("child")) Then
+                child.SetTransformWithoutConstraints(PoseMatrix(want))
+                AssemblySolve()
+                Dim got As Double(,) = PoseRead(child.Transformation)
+                Dim top As Double(,) = PoseProduct(CType(assemblyPoses(CStr(spec("component"))),Double(,)),want)
+                If Not PoseSame(got,want) AndAlso Not PoseSame(got,top) Then Throw New Exception("flexible child did not retain the recipe pose")
+                Return child
+            End If
+        Next
+        Throw New Exception("child occurrence unavailable in flexible subassembly")
+    End If
+    If o.ContainsKey("edit_source") Then
+        Dim spec As Object = o("edit_source")
+        Dim occurrence As Object = Reference(spec("component"))
+        Dim source As Object = occurrence.Definition.Document
+        Dim sourceCd As Object = InteropCall("PartDocument", source, "ComponentDefinition", New Object() {}, True)
+        Dim extent As Object = sourceCd.Features.ExtrudeFeatures.Item(1).Definition.Extent
+        Dim distance As Object = InteropCall("DistanceExtent", extent, "Distance", New Object() {}, True)
+        distance.Expression=CDbl(spec("height")).ToString(System.Globalization.CultureInfo.InvariantCulture) & " mm"
+        source.Update()
+        BlankProperties(source)
+        source.Save()
+        AssemblySolve()
+        Dim home As Double(,) = CType(assemblyPoses(CStr(spec("component"))),Double(,))
+        If Math.Abs(CDbl(occurrence.RangeBox.MaxPoint.Z)*10-home(2,3)*10-CDbl(spec("height")))>0.01 Then Throw New Exception("source edit did not produce the recipe height")
+        Return source
+    End If
+    If o.ContainsKey("mirror") Then
+        Dim spec As Object = o("mirror")
+        Dim sourceName As String = assemblyParts(CStr(spec("component")))
+        Dim planeNames As String() = {"YZ","XZ","XY"}
+        For Each design As Object In allDesigns
+            If CStr(design("id"))=sourceName Then
+                BuildNestedAssemblyFile(CStr(spec("part_name")),AssemblyMirror(design("ops"),Array.IndexOf(planeNames,CStr(spec("plane")("base")))),12290)
+                Return BuildAssembly(New Dictionary(Of String,Object) From {{"place",New Dictionary(Of String,Object) From {{"part",spec("part_name")},{"name",spec("name")},{"at",spec("at")},{"grounded",False}}}})
+            End If
+        Next
+        Throw New NotSupportedException("assembly mirror: source recipe unavailable")
+    End If
+    If o.ContainsKey("subassembly") Then
+        Dim subSpec As Object = o("subassembly")
+        Dim layout As New Dictionary(Of String,Object)()
+        For Each inner As Object In subSpec("ops")
+            If inner.ContainsKey("place") Then
+                Dim placed As Object = inner("place")
+                Dim matrix As Object = tg.CreateMatrix()
+                If placed.ContainsKey("turn") Then
+                    For Each turn As Object In placed("turn")
+                        matrix = PoseMatrix(TurnPose(CStr(turn(0)),CDbl(turn(1))))
+                    Next
+                End If
+                matrix.SetTranslation(tg.CreateVector(CDbl(placed("at")(0))/10,CDbl(placed("at")(1))/10,CDbl(placed("at")(2))/10),False)
+                layout(CStr(placed("name")))=PoseRead(matrix)
+            End If
+        Next
+        assemblyLayouts(CStr(subSpec("name")))=layout
+        Return BuildNestedAssemblyFile(CStr(subSpec("name")), subSpec("ops"), 12291)
+    End If
+    If o.ContainsKey("ipart") Then
+        Dim spec As Object = o("ipart")
+        Dim rows As New Dictionary(Of String, Object)()
+        Dim position As Integer = 1
+        For Each member As Object In spec("members")
+            rows(CStr(member("name"))) = position
+            position += 1
+        Next
+        ipartRows(CStr(spec("name"))) = rows
+        For Each design As Object In allDesigns
+            If CStr(design("id")) = CStr(spec("from")) Then
+                Return BuildNestedAssemblyFile(CStr(spec("name")), design("ops"), 12290, spec)
+            End If
+        Next
+        Throw New NotSupportedException("assembly ipart: source recipe unavailable")
+    End If
+    If o.ContainsKey("place") Then
+        Dim p As Object = o("place")
+        Dim matrix As Object = tg.CreateMatrix()
+        If p.ContainsKey("turn") Then
+            For Each turn As Object In p("turn")
+                Dim axisIndex As Integer = "XYZ".IndexOf(CStr(turn(0)))
+                matrix.SetToRotation(CDbl(turn(1))*Math.PI/180, tg.CreateVector(If(axisIndex=0,1,0), If(axisIndex=1,1,0), If(axisIndex=2,1,0)), tg.CreatePoint(0,0,0))
+            Next
+        End If
+        Dim at As Object = p("at")
+        matrix.SetTranslation(tg.CreateVector(CDbl(at(0))/10, CDbl(at(1))/10, CDbl(at(2))/10), False)
+        Dim occurrence As Object
+        If p.ContainsKey("ipart") Then
+            Dim factoryName As String = CStr(p("ipart"))
+            If Not ipartRows.ContainsKey(factoryName) OrElse Not ipartRows(factoryName).ContainsKey(CStr(p("member"))) Then
+                Throw New NotSupportedException("assembly place: iPart member unavailable")
+            End If
+            occurrence = cd.Occurrences.AddiPartMember(System.IO.Path.Combine(outputRoot, factoryName & ".ipt"), matrix, ipartRows(factoryName)(CStr(p("member"))))
+        Else
+            Dim target As String = System.IO.Path.Combine(outputRoot, CStr(If(p.ContainsKey("sub"), G(p,"sub",""), G(p,"part",""))) & If(p.ContainsKey("sub"), ".iam", ".ipt"))
+            If Not System.IO.File.Exists(target) Then Throw New NotSupportedException("assembly dependency unavailable: " & System.IO.Path.GetFileName(target))
+            If p.ContainsKey("copy_as") Then
+                Dim privateTarget As String = System.IO.Path.Combine(outputRoot, CStr(p("copy_as")) & ".ipt")
+                If Not assemblyWritten.Contains(privateTarget) Then
+                    System.IO.File.Copy(target, privateTarget, True)
+                    assemblyWritten.Add(privateTarget)
+                End If
+                assemblyFiles.Add(CStr(p("copy_as")) & ".ipt")
+                target = privateTarget
+            End If
+            occurrence = cd.Occurrences.Add(target, matrix)
+        End If
+        If p.ContainsKey("ipart") Then
+            Dim memberFolder As String = System.IO.Path.Combine(outputRoot, CStr(p("ipart")))
+            If Not Directory.Exists(memberFolder) Then Throw New Exception("AddiPartMember wrote no member folder")
+            Dim memberFiles As String() = Directory.GetFiles(memberFolder, "*.ipt")
+            If memberFiles.Length=0 Then Throw New Exception("AddiPartMember wrote no member files")
+            For Each memberFile As String In memberFiles
+                Dim relative As String = CStr(p("ipart")) & "/" & System.IO.Path.GetFileName(memberFile)
+                If Not assemblyFiles.Contains(relative) Then assemblyFiles.Add(relative)
+            Next
+        End If
+        occurrence.Grounded = CBool(G(p, "grounded", False))
+        Try
+            occurrence.Name = CStr(p("name"))
+        Catch ex As Exception
+            assemblyNotes.Add("occurrence " & CStr(p("name")) & " keeps Inventor's own name")
+        End Try
+        refs(CStr(p("name"))) = occurrence
+        assemblyPoses(CStr(p("name")))=PoseRead(matrix)
+        assemblyParts(CStr(p("name")))=CStr(G(p,"part",G(p,"sub",G(p,"ipart",""))))
+        If p.ContainsKey("sub") Then assemblySubs(CStr(p("name")))=CStr(p("sub"))
+        If Not PoseSame(PoseRead(occurrence.Transformation),PoseRead(matrix)) Then Throw New Exception("placement differs from the recipe pose")
+        Return occurrence
+    End If
     If o.ContainsKey("insert") Then
         Dim insert As Object = o("insert")
         If insert.ContainsKey("file") Then
@@ -2737,6 +3369,35 @@ Function BuildAssembly(o As Object) As Object
     End If
     If o.ContainsKey("pattern") Then
         Dim pattern As Object = o("pattern")
+        If pattern.ContainsKey("circular") Then
+            Dim spec As Object = pattern("circular")
+            Dim parent As Object = Reference(pattern("component"))
+            Dim stepAngle As Double = CDbl(spec("total_deg"))/CInt(spec("count"))
+            Dim made As Object = cd.OccurrencePatterns.AddCircularPattern(Collection(New Object() {parent}),Axis(CStr(spec("axis"))),True,stepAngle.ToString(System.Globalization.CultureInfo.InvariantCulture) & " deg",CStr(spec("count")))
+            Dim found As New List(Of Double(,))() From {PoseRead(parent.Transformation)}
+            For elementIndex As Integer = 1 To made.OccurrencePatternElements.Count
+                Dim element As Object = made.OccurrencePatternElements.Item(elementIndex)
+                For occurrenceIndex As Integer = 1 To element.Occurrences.Count
+                    Dim pose As Double(,) = PoseRead(element.Occurrences.Item(occurrenceIndex).Transformation)
+                    Dim duplicate As Boolean = False
+                    For Each earlier As Double(,) In found
+                        If PoseSame(earlier,pose) Then duplicate=True
+                    Next
+                    If Not duplicate Then found.Add(pose)
+                Next
+            Next
+            If found.Count<>CInt(spec("count")) Then Throw New Exception("circular pattern occurrence count differs from the recipe")
+            Dim home As Double(,) = CType(assemblyPoses(CStr(pattern("component"))),Double(,))
+            For index As Integer = 0 To CInt(spec("count"))-1
+                Dim wanted As Double(,) = PoseProduct(TurnPose(CStr(spec("axis")),stepAngle*index),home)
+                Dim matches As Boolean = False
+                For Each pose As Double(,) In found
+                    If PoseSame(pose,wanted) Then matches=True
+                Next
+                If Not matches Then Throw New Exception("circular pattern pose differs from the recipe")
+            Next
+            Return made
+        End If
         Dim d1 As Object = pattern("dir1")
         If pattern.ContainsKey("dir2") Then
             Dim d2 As Object = pattern("dir2")

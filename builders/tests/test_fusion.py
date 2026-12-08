@@ -165,6 +165,13 @@ class FusionTests(unittest.TestCase):
         # F51 records supported All extents and empty participants; mock success
         # checks API scripting, while real Join refusals have a separate test.
         expected.update(('F51a', 'F51b', 'F51c', 'F51d'))
+        # F50 r2 adds two scripted extrudes from named sketches (variants a and b).
+        expected.update(('F50a', 'F50b'))
+        # F44a/b (sheet-metal Face, material side) and F47a-c (one Assemble > Constraint set with 1-3 rows),
+        # mapped from the calls verified on a real Fusion (2707.1.23).
+        expected.update(('F44a', 'F44b', 'F47a', 'F47b', 'F47c'))
+        # F46a–c are scripted body attribute designs (appearance, material, name after Hole).
+        expected.update(('F46a', 'F46b', 'F46c'))
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
         self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
         self.assertIn(('hole_depth', '6 mm', '118 deg'), log)
@@ -191,6 +198,9 @@ class FusionTests(unittest.TestCase):
                     result.extend(native_sequence(feature['recipe']['features']))
                 elif feature['type'] == 'Split':
                     result.append('splitBody' if feature['method'] in ('solid', 'trim') else 'splitFace')
+                elif feature['type'] == 'AssemblyConstraintFeature':
+                    # F47 builds each component's block with one native Extrude before the constraint set.
+                    result.extend(['extrude'] * len(feature['params']['components']))
                 elif feature['type'] in api_names:
                     result.append(api_names[feature['type']])
             return result
@@ -342,7 +352,7 @@ class FusionTests(unittest.TestCase):
     def test_drawing_recipes_are_not_scripted_in_the_spec(self):
         spec = json.loads(SPEC.read_text())
         drawings = [r for r in spec['recipes'] if r['id'].startswith('D')]
-        self.assertEqual(sorted(r['id'] for r in drawings), ['D01', 'D02', 'D03', 'D08', 'D09', 'D10', 'D19'])
+        self.assertEqual(sorted(r['id'] for r in drawings), ['D01', 'D02', 'D03', 'D08', 'D09', 'D10', 'D19', 'D20'])
         for r in drawings:
             self.assertFalse(r['scripted'], r['id'])
         self.assertIn('no section-view call', next(r for r in drawings if r['id'] == 'D03')['why_not'])

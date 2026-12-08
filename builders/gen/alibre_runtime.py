@@ -368,23 +368,115 @@ void SetNeedlesAndScan() {
 }
 '''
 
-SCANNER = {'script': None, 'cs': None}
+SCANNER = {'script': None, 'cs': None, 'mode': '', 'direct': None, 'cs_why': ''}
+PRIVACY_CLASS_END = '\nSetNeedlesAndScan();'   # PRIVACY_CS up to here is the FixturePrivacy class alone
 
 
-def scanner_ready():
-    """Compile the scanner once in Alibre's own process. Returns '' or the reason it could not."""
-    if SCANNER['script'] is not None:
-        return ''
+def csharp_scanner():
+    """AlibreScript's own CSharp class: compile, then one real run with nothing to scan. Returns '' or the reason it could not."""
     try:
         cs = SCANNER['cs'] or globals().get('HOST_CSHARP')   # HOST_CSHARP: a test host's own CSharp object (the real Script window needs none)
         if cs is None:
             from AlibreScript.API import CSharp
             cs = CSharp()
         SCANNER['cs'] = cs
-        SCANNER['script'] = cs.Compile(PRIVACY_CS)
+        if SCANNER['script'] is None:
+            SCANNER['script'] = cs.Compile(PRIVACY_CS)
+        r = cs.Run(SCANNER['script'], {'roots': [], 'words': [], 'names': [], 'paths': []})
+        list(r['name_hits'])
+        list(r['path_hits'])
         return ''
     except Exception as e:
-        return exc_text(e)
+        return exc_text(e) or e.__class__.__name__
+
+
+class DirectScanner(object):
+    """The FixturePrivacy class compiled in memory by Roslyn (the compiler AlibreScript itself uses) and called from here: no CSharp.Run, so no
+    Script-window context is needed (Alibre Design 29.1's Script window refused CSharp.Run). Nothing is written to disk and no program is started."""
+
+    def __init__(self, t):
+        self.t = t
+
+    def call(self, name, *args):
+        return self.t.GetMethod(name).Invoke(None, System.Array[System.Object](list(args)))
+
+    def set_needles(self, roots, words):
+        self.call('SetNeedles', System.Array[System.String](list(roots)), System.Array[System.String](list(words)))
+
+    def check_name(self, n):
+        return text(self.call('CheckName', n) or '')
+
+    def scan(self, path):
+        try:
+            return text(self.call('Scan', path) or '')
+        except Exception as e:
+            x = getattr(e, 'clsException', e)
+            while getattr(x, 'InnerException', None) is not None:
+                x = x.InnerException
+            kind = x.GetType().Name if hasattr(x, 'GetType') else x.__class__.__name__
+            return 'something that could not be read (%s)' % kind   # the same text as FixturePrivacy.Err: a file that cannot be read is a hit
+
+
+def roslyn_scanner():
+    """Compile the FixturePrivacy class with Roslyn in this process. Returns a DirectScanner; raises with the reason when it cannot."""
+    clr.AddReference('Microsoft.CodeAnalysis')
+    clr.AddReference('Microsoft.CodeAnalysis.CSharp')
+    clr.AddReference('System.Collections.Immutable')
+    from Microsoft.CodeAnalysis import MetadataReference, MetadataReferenceProperties, OutputKind, SyntaxTree, DiagnosticSeverity
+    from System.Collections.Immutable import ImmutableArray
+    from Microsoft.CodeAnalysis.CSharp import CSharpCompilation, CSharpSyntaxTree, CSharpCompilationOptions
+    from System.Collections.Generic import List
+    refs, seen, skipped = List[MetadataReference](), set(), []
+    for a in System.AppDomain.CurrentDomain.GetAssemblies():   # the framework's own assemblies only, one of each name
+        try:
+            n = a.GetName().Name
+            if a.IsDynamic or not a.Location or n in seen or not (n in ('mscorlib', 'netstandard') or n.startswith('System')):
+                continue
+            seen.add(n)
+            refs.Add(MetadataReference.CreateFromFile(a.Location, MetadataReferenceProperties.Assembly, None))
+        except Exception as e:
+            skipped.append(exc_text(e))
+            continue
+    if not refs.Count:
+        raise RuntimeError('no framework assembly to compile against' + (' (%s)' % skipped[0] if skipped else ''))
+    tok = System.Threading.CancellationToken()   # IronPython does not fill a struct default argument (a token, an ImmutableArray, reference properties): pass each one
+    tree = CSharpSyntaxTree.ParseText(PRIVACY_CS[:PRIVACY_CS.index(PRIVACY_CLASS_END)], cancellationToken=tok)
+    comp = CSharpCompilation.Create('FixturePrivacy%d' % int(time.time() * 1000), System.Array[SyntaxTree]([tree]), refs,
+                                    CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, cryptoPublicKey=ImmutableArray[System.Byte].Empty))
+    ms = System.IO.MemoryStream()
+    res = comp.Emit(ms, cancellationToken=tok)
+    if not res.Success:
+        errs = [text(d) for d in res.Diagnostics if d.Severity == DiagnosticSeverity.Error]
+        raise RuntimeError('compile: ' + ('; '.join(errs[:2]) or 'failed'))
+    t = System.Reflection.Assembly.Load(ms.ToArray()).GetType('FixturePrivacy')
+    if t is None:
+        raise RuntimeError('compiled, but FixturePrivacy is missing')
+    return DirectScanner(t)
+
+
+def scanner_ready():
+    """Make the privacy scanner ready once: AlibreScript's CSharp class, else the same C# compiled here (DirectScanner). Returns '' or the
+    reasons neither could start."""
+    if SCANNER['mode']:
+        return ''
+    why = csharp_scanner()
+    if not why:
+        SCANNER['mode'] = 'csharp'
+        return ''
+    SCANNER['cs_why'] = why
+    try:
+        SCANNER['direct'] = globals().get('HOST_DIRECT') or roslyn_scanner()   # HOST_DIRECT: a test host's own scanner
+        SCANNER['mode'] = 'direct'
+        return ''
+    except Exception as e:
+        return 'CSharp.Run: %s; in-process compile: %s' % (why, exc_text(e) or e.__class__.__name__)
+
+
+def scanner_note():
+    """One line for the log: which scanner runs, and why the first choice could not."""
+    if SCANNER['mode'] == 'direct':
+        return 'privacy scanner: compiled in-process (AlibreScript CSharp.Run failed: %s)' % SCANNER['cs_why']
+    return 'privacy scanner: AlibreScript CSharp'
 
 
 def scan_files(paths, names=()):
@@ -392,6 +484,10 @@ def scan_files(paths, names=()):
     why = scanner_ready()
     if why:
         raise RuntimeError('the privacy scanner could not start: ' + why)
+    if SCANNER['mode'] == 'direct':
+        s = SCANNER['direct']
+        s.set_needles(PRIV['roots'], PRIV['words'])
+        return [s.check_name(n) for n in names], [s.scan(p) for p in paths]
     d = {'roots': list(PRIV['roots']), 'words': list(PRIV['words']), 'names': list(names), 'paths': list(paths)}
     r = SCANNER['cs'].Run(SCANNER['script'], d)   # a Python dict is IronPython's PythonDictionary
     return [str(x) for x in r['name_hits']], [str(x) for x in r['path_hits']]
@@ -2427,6 +2523,14 @@ def folder_ok():
         return exc_text(e)
 
 
+def open_documents():
+    """How many documents Alibre has open, or -1 when that cannot be read."""
+    try:
+        return int(root().Sessions.Count)
+    except Exception:
+        return -1
+
+
 def check_preconditions(designs):
     """One check before recipe 1: a broken precondition stops here with one clear box, instead of the same failure on every recipe. Checked:
     Alibre's own Script window (an open document and the engine), the output folder, no open document of the person's with a recipe's name, a blank
@@ -2434,11 +2538,16 @@ def check_preconditions(designs):
     why = scanner_ready()
     if not why:
         try:
-            scan_files([])   # one real run of the scanner: it needs a document open in Alibre
+            scan_files([])   # one real run of the scanner
         except Exception as e:
             why = exc_text(e)
     if why:
-        raise Stop('Alibre Script needs a part or assembly open to run.\n\nIn Alibre, open any part (or start a new one), then run build_alibre.py again.\n\nNothing was built.')
+        n = open_documents()
+        details = '\n\nDetails: %s\nBuilder %s, documents open: %s.' % (scrub(why), BUILDER_VERSION, n if n >= 0 else 'unknown')
+        if n == 0:
+            raise Stop('Alibre Script needs a part or assembly open to run.\n\nIn Alibre, open any part (or start a new one), then run build_alibre.py again.\n\nNothing was built.' + details)
+        raise Stop('Alibre Script could not start the builder\'s file check on this Alibre version.\n\nPlease send us a screenshot of this box, with your Alibre version (Help > About).\n\nNothing was built.' + details)
+    say(scanner_note())
     why = folder_ok()
     if why:
         raise Stop('The output folder %s cannot be written (%s).\n\nCheck that this folder exists and that your account may write to it, then run again.\n\nNothing was built.' % (OUT_ROOT, scrub(why)))

@@ -449,7 +449,9 @@ class InventorSilentRunTests(unittest.TestCase):
             self.assertIn(fragment, vb)
         self.assertLess(vb.index('app.SilentOperation = True'), vb.index('RunRecipes(major, output)'))
         self.assertLess(vb.index('Finally\n        If silentChanged'), vb.index('app.SilentOperation = previousSilent'))
-        self.assertNotRegex(vb, r'\.Close\((?!True)')
+        # Inventor documents close without a save prompt. An Excel workbook (the iPart table) is not an Inventor document:
+        # Close(False) there discards an unsaved table after an error, which is what we want.
+        self.assertNotRegex(vb, r'(?<!book)\.Close\((?!True)')
 
 
 class Inventor2016Round3Tests(unittest.TestCase):

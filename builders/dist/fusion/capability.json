@@ -387,6 +387,18 @@
   "scripted": false,
   "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no projected or isometric view call, no parts-list call and no dimension between two chosen points."
  },
+ "D20a": {
+  "scripted": false,
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing."
+ },
+ "D20b": {
+  "scripted": false,
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing."
+ },
+ "D20c": {
+  "scripted": false,
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing."
+ },
  "E01a": {
   "scripted": true,
   "why_not": ""
@@ -1016,12 +1028,12 @@
   "why_not": "Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs. ExportManager.createFusionArchiveExportOptions exports .f3d and does not support external references; it cannot produce the required nested .f3z. Build P01a with the builder, then save, insert three times and export .f3z manually as in F43."
  },
  "F44a": {
-  "scripted": false,
-  "why_not": "Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. The existing FlangeFeatures.createBaseFlangeInput path creates a base flange and does not map a Face command or its material-side choice; we cannot preserve the requested Face history with that path."
+  "scripted": true,
+  "why_not": ""
  },
  "F44b": {
-  "scripted": false,
-  "why_not": "Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. The existing FlangeFeatures.createBaseFlangeInput path creates a base flange and does not map a Face command or its material-side choice; we cannot preserve the requested Face history with that path."
+  "scripted": true,
+  "why_not": ""
  },
  "F45a": {
   "scripted": true,
@@ -1031,23 +1043,43 @@
   "scripted": true,
   "why_not": ""
  },
+ "F46a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F46b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F46c": {
+  "scripted": true,
+  "why_not": ""
+ },
  "F47a": {
-  "scripted": false,
-  "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required."
+  "scripted": true,
+  "why_not": ""
  },
  "F47b": {
-  "scripted": false,
-  "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required."
+  "scripted": true,
+  "why_not": ""
  },
  "F47c": {
-  "scripted": false,
-  "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required."
+  "scripted": true,
+  "why_not": ""
  },
  "F48a": {
   "scripted": true,
   "why_not": ""
  },
  "F49a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F50a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F50b": {
   "scripted": true,
   "why_not": ""
  },
