@@ -24,6 +24,7 @@ class FusionBatchFixTests(unittest.TestCase):
         api, _, design, _ = base.mock.make_api()
         obj = design.rootComponent.jointOrigins.add(design.rootComponent.jointOrigins.createInput(None))
         self.assertFalse(hasattr(obj,'healthState'))
+        self.assertIs(design.timeline.items[obj.timelineObject.index], obj)
         _, rows, log, _, _ = self.execute(self.recipes('F18a','F18b','F18c','F18d','F18e'))
         self.assertTrue(all(r['status']=='ok' for r in rows), rows)
         self.assertEqual(sum(c==('feature','jointOrigin') for c in log),5)

@@ -136,13 +136,20 @@ View `type`: `base`, `projected`, `section`, `detail` and `iso`.
   x (mm) on the Front view, `direction: "vertical"`.
 - `detail`: `center`, `diameter`, `scale`.
 
-Dimension `type`: `linear`, `aligned`, `radius`, `angle`. A linear dimension may carry `between: [[x, y, z], [x, y, z]]`
+Dimension `type`: `linear`, `aligned`, `diameter`, `radius`, `angle`. A `diameter` or `radius` dimension is given by its `value` alone and goes on the first view's circle of that size; an `angle` names its two `edges` (two point pairs, model x and y). A linear dimension may carry `between: [[x, y, z], [x, y, z]]`
 (two model points, world mm, on a straight edge or between two vertices or circle centers shown by a view) and `value`, the
 reading the builder checks (mm). A companion dimension also repeats the value as `expect`; the two are equal (a test holds
 them to it) and `value` is the key the builders read.
 
 `export`: `{format: "DXF", pdf: true, version: [2018, 2000], scale: "1:1", text: "not_exploded", all_sheets?}`. The PDF of a sheet is
 always written; `pdf: true` states that the recipe asks for it.
+
+### One dimension of each kind (D20)
+
+D20 shows `F04a` in one Top base view (the hole is a circle there) with exactly one dimension, and its variants change only
+that dimension: `a` a `diameter` of the hole (5), `b` a `radius` of the hole (2.5), `c` an `angle` of 90 between the
+block's front and left edges. A converter that reads dimension kinds gets a controlled set: the same sheet and view, one
+dimension that differs. It is not a companion: it has no title-block fields and no linear dimensions.
 
 ### Drawing companions
 
@@ -166,6 +173,21 @@ A companion is in the spec of the programs whose spec has the model recipe: Inve
 (D12, of D06a, only Inventor), Fusion for F04a and F10a. FreeCAD and Solid Edge have no spec of their own for these: FreeCAD
 takes the rows of the Inventor and Fusion specs, and Solid Edge lists them in `COMMON_RECIPES` (emit_solidedge.py), as for D01 to D09.
 
+Fusion F46 uses `app_specific {app: "fusion", op: "body_attribute", params: {kind, value}}`
+after Extrude, Fillet and Hole. `kind` is `appearance` (value `red`), `material`
+(value `Steel`) or `name` (value `F46 Body`). Each twin resolves to exactly one
+final attribute assignment; it adds no geometry or timeline feature. Other builders
+report this Fusion property mapping as not yet supported.
+
+Fusion `app_specific` action `timeline_marker` takes exactly `params: {before: <earlier named feature>}`
+or `{end: true}`. It sets the marker before that feature's current timeline index or after all items,
+respectively. Operations remain in creation order in the spec; a sketch created while rolled back
+is inserted at the marker, so final timeline order can differ. F50 exercises this distinction.
+
+Fusion `app_specific` action `design_type` takes exactly `params: {mode: "direct"}`
+or `{mode: "parametric"}`. F50b switches to direct before creating its XY sketch
+and back to parametric before extruding that existing sketch's named profile.
+The sketch has no timeline entry; the subsequent Extrude does.
 P20 uses `extrude.body_scope`: `all` cuts both solids; `second` cuts only
  the positive-X solid created by the named `second` extrude. This field is
 supported for the P20 two-body through-all cut. SolidWorks selects that

@@ -2,7 +2,7 @@
 import math
 import unittest
 from unittest import mock
-from test_onshape import Recorder, build, design, params, runtime, SPECS
+from test_onshape import Recorder, build, design, params, runtime, SPECS, output_scratch
 import onshape_com
 
 
@@ -126,64 +126,22 @@ class SplineTest(unittest.TestCase):
         # The cached helix spec has no flat path mode, so X10f is drawn as a fit-point spline instead.
         self.assertEqual(SPECS['helix']['pathType']['options'], ['TURNS', 'PITCH', 'TURNS_PITCH'])
         self.assertEqual(SPECS['helix']['endType']['options'], ['HEIGHT', 'END_POINT'])
-        self.assertNotIn('not_scripted', design('X10f'))
+        self.assertIn('no flat spiral mode', design('X10f')['not_scripted'])
 
 
 class FlatSpiralTest(unittest.TestCase):
     """X10f: an Archimedean spiral r = 10 + 5 t / 2pi over 4 turns about +Y, on XZ, swept with the XY circle."""
 
-    @classmethod
-    def setUpClass(cls):
-        row, cls.client = build('X10f')
-        assert row['status'] == 'ok', row['error']
+    def test_flat_spiral_is_explicitly_not_scripted(self):
+        row, client = build('X10f')
+        self.assertEqual(row['status'], 'not_scripted')
+        self.assertEqual(client.features, [])
 
-    def test_the_profile_sketch_is_only_the_circle(self):
-        sketch = self.client.features[0]
-        self.assertEqual(sketch['featureType'], 'newSketch')
-        self.assertEqual([e['entityId'] for e in sketch['entities']], ['e1'])
-        self.assertEqual(sketch['entities'][0]['geometry']['btType'], 'BTCurveGeometryCircle-115')
-
-    def test_the_spiral_is_513_fit_points_on_xz(self):
-        sketch = self.client.features[1]
-        self.assertEqual(sketch['name'], 'Spiral sketch 2')
-        self.assertEqual(params(sketch)['sketchPlane']['queries'], [runtime.ids_query(runtime.PLANE_IDS['XZ'])])
-        entity, = sketch['entities']
-        g = entity['geometry']
-        self.assertEqual((entity['btType'], g['btType'], g['isPeriodic']),
-                         ('BTMSketchCurve-4', 'BTCurveGeometryInterpolatedSpline-116', False))
-        pts = g['interpolationPoints']
-        self.assertEqual(len(pts), 2 * 513)  # 128 a turn over 4 turns, plus the end point
-        # Front plane sketch coordinates (x, z) in meters: start at the circle center (10, 0, 0), end 4 pitches out.
-        self.assertEqual(pts[:2], [0.01, 0.0])
-        self.assertAlmostEqual(pts[-2], 0.03, places=12)
-        self.assertAlmostEqual(pts[-1], 0.0, places=12)
-        # Right-handed about +Y: from +X toward -Z first, and a quarter turn in at (0, 0, -11.25).
-        self.assertLess(pts[3], 0.0)
-        self.assertAlmostEqual(pts[2 * 32], 0.0, places=12)
-        self.assertAlmostEqual(pts[2 * 32 + 1], -0.01125, places=12)
-
-    def test_every_chord_stays_within_a_hundredth_of_the_spiral(self):
-        pts, plane, bound = runtime.flat_spiral([10, 0, 0], design('X10f')['ops'][1]['params'])
-        self.assertEqual((len(pts), plane), (513, 'XZ'))
-        self.assertLess(bound, runtime.SPIRAL_CHORD_MM)
-        self.assertAlmostEqual(bound, 0.00904, places=5)
-        # The polyline through the fit points is within 0.06 mm of the spiral's length, 503.0917 mm.
-        length = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
-        self.assertAlmostEqual(length, 503.04, places=2)
-
-    def test_the_circle_is_swept_along_the_spline(self):
-        sweep = self.client.features[2]
-        self.assertEqual(sweep['featureType'], 'sweep')
-        p = params(sweep)
-        self.assertEqual(p['profiles']['queries'], [runtime.region('F1')])
-        self.assertEqual(p['path']['queries'][0]['queryString'], 'query=sketchEntityQuery(makeId("F2"), EntityType.EDGE, "e1");')
-        self.assertEqual((p['bodyType']['value'], p['operationType']['value']), ('SOLID', 'NEW'))
-        self.assertNotIn('profileControl', p)
-
-    def test_no_helix_feature_is_posted(self):
-        self.assertEqual([f['featureType'] for f in self.client.features], ['newSketch', 'newSketch', 'sweep'])
-
-    def test_other_x10_rows_keep_the_helix(self):
-        for i in 'abcdeg':
-            _, client = build('X10' + i)
-            self.assertEqual([f['featureType'] for f in client.features], ['newSketch', 'helix', 'sweep'], i)
+    def test_old_spline_fallback_is_rejected(self):
+        import copy
+        d = copy.deepcopy(design('X10f'))
+        d.pop('not_scripted', None)
+        client = Recorder(d)
+        with output_scratch() as out:
+            row, = runtime.run(client, out, designs=[d])
+        self.assertEqual(row['status'], 'failed')

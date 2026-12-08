@@ -820,10 +820,8 @@ def analyse(ops, components=None):
             elif kind == "coil":
                 if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height", "spiral"):
                     raise NotScripted("coil size type %s is not scripted for Onshape yet" % params.get("size_type"))
-                if params.get("size_type") == "spiral" and (not isinstance(params.get("axis"), str) or params.get("direction") != "+"):
-                    # The cached helix feature spec has no flat mode (PathType TURNS/PITCH/TURNS_PITCH, EndType
-                    # HEIGHT/END_POINT), so the builder draws the spiral as a fit-point spline about a world axis.
-                    raise NotScripted("the builder draws a flat spiral coil only about a world axis in its default direction")
+                if params.get("size_type") == "spiral":
+                    raise NotScripted("cached helix pathType supports only TURNS, PITCH, TURNS_PITCH and endType HEIGHT, END_POINT; no flat spiral mode; the spline fallback starts oblique to the XY profile")
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -1053,8 +1051,8 @@ class Builder:
                 row["plane"] = {"origin": list(point), "normal": normal, "x": [v / length for v in x]}
             else:
                 origin, direction = sel
-                expression = "qNthElement(qCoaxial(qGeometry(%s, GeometryType.CIRCLE), line(%s * millimeter, %s)), 0)" % (
-                    owned("EDGE"), vec(origin), vec(direction))
+                expression = "qNthElement(qCoaxial(qGeometry(%s, GeometryType.CYLINDER), line(%s * millimeter, %s)), 0)" % (
+                    owned("FACE"), vec(origin), vec(direction))
             row["ids"] = [query_string(expression)]
             return row
         return None
@@ -1174,8 +1172,8 @@ class Builder:
                       qty("offset", mm(abs(signed))), boolean("oppositeDirection", signed < 0)]
             fid = self.add(feature("cPlane", name or "Plane %d" % (self.features + 1), params))
             # An OFFSET plane's frame follows directly from its defining feature.
-            # Onshape chooses a perpendicular x axis for construction planes.
-            x = cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
+            # XY offset planes retain the Top plane sketch axes.
+            x = list(DEFAULT_PLANES[base][2]) if base == "XY" else cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
             length = math.sqrt(dot(x, x))
             plane = {"origin": [v * signed for v in normal], "normal": list(normal),
                      "x": [v / length for v in x]}
@@ -4066,7 +4064,7 @@ def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
     """A mate connector on an entity of an instance (face or circular edge: its centroid; origin: the Part Studio origin), moved
     by `offset` (along the connector's axes; for an origin connector the part's) and turned about its Z. All names: sitting."""
     params = [enum("originType", "Origin type", CONNECTOR_ORIGIN),
-              {"btType": "BTMParameterQueryList-148", "parameterId": "originQuery", "queries": [
+              {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": "originQuery", "queries": [
                   {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
                    **occurrence_selection(ids)}]},
               boolean("flipPrimary", bool(flip))]
@@ -4084,10 +4082,11 @@ def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
 
 
 def mate_feature(name, mate_type, connectors, suppressed, limits=None, kind=None):
-    """A mate between two connector features, as the entities they created. All names: sitting."""
-    queries = [{"btType": "BTMIndividualQuery-138", "queryString": 'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % fid}
+    """A mate referencing two assembly connector feature ids. All names: sitting."""
+    queries = [{"btType": "BTMFeatureQueryWithOccurrence-157", "featureId": fid, "path": [], "queryData": ""}
                for fid in connectors]
-    params = [{"btType": "BTMParameterQueryList-148", "parameterId": "matedEntities", "queries": queries}]
+    params = [enum("mateType", "Mate type", mate_type),
+              {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": "mateConnectorsQuery", "queries": queries}]
     if limits:
         params.append(boolean("limitsEnabled", True))
         for key, value in limits.items():
@@ -4096,8 +4095,7 @@ def mate_feature(name, mate_type, connectors, suppressed, limits=None, kind=None
             for pid, v in zip((low, high), pair):
                 if pid and v is not None:
                     params.append(qty(pid, mm(v) if unit == "mm" else "%r deg" % float(v)))
-    return {"btType": "BTMMate-64", "featureType": "mate", "name": name, "suppressed": bool(suppressed), "mateType": mate_type,
-            "parameters": params}
+    return {"btType": "BTMMate-64", "featureType": "mate", "name": name, "suppressed": bool(suppressed), "parameters": params}
 
 
 class AsmInfo:
@@ -4198,15 +4196,15 @@ class AssemblyRun:
             info.ids[n]: {"value": str(bool(value)).lower()} for n in names}},
             "setting suppression on %s" % ", ".join(names))
 
-    def move(self, info, placements, force=False):
-        """Absolute transforms, one call per distinct transform; an identity placement is where an instance starts."""
+    def move(self, info, placements, force=False, relative_names=()):
+        """Place instances, grouping by transform and mode; new subassemblies move relative to their inserted pose."""
         groups = {}
         for name, (rot, t) in placements.items():
             if force or not is_identity(rot, t):
-                groups.setdefault(tuple(transform_16(rot, t)), []).append(name)
-        for flat, names in groups.items():
+                groups.setdefault((name in relative_names, tuple(transform_16(rot, t))), []).append(name)
+        for (relative, flat), names in groups.items():
             self.post(info, ASM_TRANSFORMS, {"occurrences": [{"path": [info.ids[n]]} for n in names], "transform": list(flat),
-                                             "isRelative": False}, "placing %s" % ", ".join(names))
+                                             "isRelative": relative}, "placing %s" % ", ".join(names))
 
     def new_instance_id(self, info, out, before, name):
         """The id of the instance an insert just made: from the insert's answer, else the one new rootAssembly.instances id."""
@@ -4352,7 +4350,8 @@ class AssemblyRun:
             linked.version_id = updated
             measured, _ = linked.measure()
             check_expect(self.components[edit["becomes"]].get("expect"), measured)
-        self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"] if i["name"] not in placed})
+        self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"] if i["name"] not in placed},
+                  relative_names={i["name"] for i in plan["inserts"] if i["kind"] != "part"})
         for mirror in plan["mirrors"]:
             comp = mirror["component"]
             axis = "XYZ".index(mirror["plane"]["normal"])
@@ -4448,7 +4447,7 @@ class AssemblyRun:
                               occurrence_parameter("direction", path, row["ids"]),
                               qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
                               boolean("equalSpacing", False), boolean("flipPrimary", False)]
-            self.feature(info, {"btType": "BTMFeature-134", "featureType": "pattern", "name": "Component pattern",
+            self.feature(info, {"btType": "BTMAssemblyPatternFeature-2241", "featureType": "pattern", "name": "Component pattern",
                                "parameters": parameters})
             if info.recipes[comp] is not None:
                 # Part patterns retain the existing unnumbered seed placement check.
@@ -4476,7 +4475,7 @@ class AssemblyRun:
                     comp = m[side]["component"]
                     row = self.studios[info.recipes[comp]][0].resolve([("face", m[side]["face"])])[0]
                     queries.append(occurrence_parameter(pid, [info.ids[comp]], row["ids"]))
-                self.feature(info, {"btType": "BTMFeature-134", "featureType": "geometryMate", "name": m["name"],
+                self.feature(info, {"btType": "BTMGeometryMate-1260", "featureType": "geometryMate", "name": m["name"],
                                     "parameters": queries + [boolean("autoExtend", True),
                                                             boolean("flipAlignment", m["solution"] == "inside")]})
                 continue

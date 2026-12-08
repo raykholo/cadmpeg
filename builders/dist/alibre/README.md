@@ -25,7 +25,7 @@ Environment variables, set before Alibre starts: `FIXTURE_ONLY=A12a,A15b` builds
 
 One check runs once, before recipe 1, and stops with one clear box instead of the same failure on every recipe:
 
-- the script is running in Alibre's Script window, a document is open there, and the compiled privacy scanner runs (the box says: open any part, then run again);
+- the script is running in Alibre's Script window and the compiled privacy scanner runs: through Alibre Script's own C# runner, or, where that runner refuses (Alibre Design 29.1), the same scanner compiled in memory inside Alibre (no file, no other program). If neither starts, the box gives the reason, the builder version and how many documents are open: with none open it says to open any part and run again, otherwise it asks for a screenshot and your Alibre version;
 - the output folder `C:\Users\Public\FixtureOut` can be created and written;
 - none of your own open documents has the name of a recipe (the box names it; save and close it);
 - Alibre makes a blank part, sketches and extrudes in it, makes a 3D sketch, saves it and exports its STEP file, and makes a blank assembly (the checks are made in documents of its own, closed and deleted at once). If the 3D sketch alone is missing in your edition, the recipes that need one are skipped with one line in the log; any other failure stops the run, with the Alibre message and the menu to repair or modify the installation.
@@ -113,6 +113,7 @@ Every other design appears in `results.json` as `not_scripted` with its reason, 
 - P07a, P07b, P08a, P08b, P18a: the API has no pattern call.
 - P09a, P09b: the API has no mirror-feature call.
 - P15b: a face color cannot be set (`IADFace.Color` is read-only); only the part and a whole feature can be colored.
+- P17a to P17f: no confirmed public AlibreX standard-table Thread creation member is mapped. A helical cut cannot substitute for the requested thread feature, designation, handedness and extent read-back. These remain excluded until that creation member and its read-back members are confirmed.
 - S01a to S13d, all 36 sheet-metal recipes: Alibre can create a sheet-metal part (`CreateEmptyPartEx(name, true, ...)`, saved as `.AD_SMP`) but the API has no call that makes a base flange, edge flange, hem, corner relief or flat pattern, and an extrude in a sheet-metal part is a plain extrusion with no thickness or K-factor.
 - A07a, A07b: no component-pattern call.
 - A08a, A08b: configurations exist, but a component's suppression is not stored per configuration, whichever of the 12 configuration locks (`IADConfiguration.Locks`) is set on either configuration.
@@ -123,7 +124,9 @@ Every other design appears in `results.json` as `not_scripted` with its reason, 
 
 ### Gap audit
 
-We retain 82 scripted booklet designs and 60 exclusions: 36 sheet-metal designs and 24 other designs. The public calls and measured failures recorded above do not establish an exact implementation for any of those 24 remaining designs. We keep the recipe operations unchanged rather than substitute separate holes for a feature pattern, whole-feature color for one face, or a new part file for an embedded component.
+The 2026-12-06 coverage review used the API evidence recorded in this repository; it did not run Alibre or discover a newly confirmed public member. No additional recipe meets both the build and read-back requirement. The six P17 thread recipes are included in the exclusion count below.
+
+We retain 82 scripted booklet designs and 66 exclusions: 36 sheet-metal designs and 30 other designs. The public calls and measured failures recorded above do not establish an exact implementation for any of those 30 remaining designs. We keep the recipe operations unchanged rather than substitute separate holes for a feature pattern, whole-feature color for one face, or a new part file for an embedded component.
 
 The sheet-metal prerequisite is reported before later pattern or mirror operations, including S13b, S13c and S13d. This keeps all 36 sheet-metal gaps together rather than hiding three under the pattern group. None of these gaps has been promoted to scripted or assigned an unverified API call.
 
@@ -131,7 +134,7 @@ For A08a and A08b, adding a configuration alone is insufficient: `ring` must be 
 
 For A24a, `pair2/pin` must move by (6, 0, 0) mm relative to the saved subassembly pose while `pair1` stays rigid. A24b additionally requires `pair1/pin` to move by (-6, 0, 0) mm while both instances are flexible. The recorded transform and solver failures block both twins; setting `IsFlexible` alone does not prove either displacement. The result reason now lists every requested child displacement, including both instances in b.
 
-The regression checks enumerate all 23 exclusions outside sheet metal and require the API blocker for each group, so an unverified operation cannot silently become scripted.
+The regression checks enumerate all 30 exclusions outside sheet metal and require the API blocker for each group, so an unverified operation cannot silently become scripted.
 
 ## Privacy
 

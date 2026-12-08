@@ -7236,8 +7236,7 @@
           "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side Two."
         }
       },
-      "scripted": false,
-      "why_not": "Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. The existing FlangeFeatures.createBaseFlangeInput path creates a base flange and does not map a Face command or its material-side choice; we cannot preserve the requested Face history with that path.",
+      "scripted": true,
       "variants": {
         "a": {
           "ops": [
@@ -7296,6 +7295,179 @@
           "source_text": "from a: Save As F44b; edit only the Face material side to Side Two (−Z), keeping the sketch and rule. One solid, volume 4800 mm³, 6 planar faces, bounding box (0, 0, −2)…(60, 40, 0) mm"
         }
       }
+    },
+    {
+      "id": "F46",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Body attributes after three geometry features",
+      "base": null,
+      "source_text": "Fusion onlyNew design with history on: fully dimension a 20 × 30 rectangle centered at the origin on XY; Extrude 10 mm along +Z, New Body. Fillet only the vertical edge at x = 10, y = 15, R2. Hole, Simple, Ø4 mm, Through All, at the top-face center (0, 0, 10). These are the three geometry features, in order: Extrude, Fillet, Hole. As the final action, set the body appearance to Paint - Enamel Glossy (Red). Make no geometry changes after Hole. Attribute assignments do not add a geometry feature to the timeline. One solid, 8 faces, bounding box (−10, −15, 0) to (10, 15, 10) mm; volume 6000 − 40 + 10π − 40π = 5960 − 30π ≈ 5865.752220 mm³ for every twin.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      10,
+                      15,
+                      5
+                    ],
+                    "dir": "Z"
+                  }
+                }
+              ],
+              "r": 2
+            },
+            {
+              "type": "hole",
+              "at": [
+                0,
+                0,
+                10
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 4,
+              "through_all": true
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "body_attribute",
+              "params": {
+                "kind": "appearance",
+                "value": "red"
+              }
+            }
+          ],
+          "source_text": "Fusion onlyNew design with history on: fully dimension a 20 × 30 rectangle centered at the origin on XY; Extrude 10 mm along +Z, New Body. Fillet only the vertical edge at x = 10, y = 15, R2. Hole, Simple, Ø4 mm, Through All, at the top-face center (0, 0, 10). These are the three geometry features, in order: Extrude, Fillet, Hole. As the final action, set the body appearance to Paint - Enamel Glossy (Red). Make no geometry changes after Hole. Attribute assignments do not add a geometry feature to the timeline. One solid, 8 faces, bounding box (−10, −15, 0) to (10, 15, 10) mm; volume 6000 − 40 + 10π − 40π = 5960 − 30π ≈ 5865.752220 mm³ for every twin."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 4,
+              "replace": {
+                "type": "app_specific",
+                "app": "fusion",
+                "op": "body_attribute",
+                "params": {
+                  "kind": "material",
+                  "value": "Steel"
+                }
+              }
+            }
+          ],
+          "source_text": "Start fresh with the same three geometry features; as the final action only, set the body physical material to Steel (not an appearance override)."
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 4,
+              "replace": {
+                "type": "app_specific",
+                "app": "fusion",
+                "op": "body_attribute",
+                "params": {
+                  "kind": "name",
+                  "value": "F46 Body"
+                }
+              }
+            }
+          ],
+          "source_text": "Start fresh with the same three geometry features; as the final action only, rename the body F46 Body (not the component or document)."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 5865.75222,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 8
+        },
+        "b": {
+          "volume": 5865.75222,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 8
+        },
+        "c": {
+          "volume": 5865.75222,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 8
+        }
+      },
+      "scripted": true
     },
     {
       "id": "F47",
@@ -7622,8 +7794,7 @@
           "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 3 constraints; no joints. Moving origin (0, 5, 10)."
         }
       },
-      "scripted": false,
-      "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required.",
+      "scripted": true,
       "source_text": "Fusion onlyTwo internal components, each with one 20 × 30 × 10 mm block body. We use Assemble → Constraint on existing occurrences, with all constraints in ONE feature. Local block bounds in each component: x −10…10, y −15…15, z 0…10. Fixed block at (0, 0, 0), grounded; moving block initially at (0, 0, 10), axes parallel to world axes. F47a has one plane mate: moving bottom to fixed top, opposing normals, separation 0. Saved bounds: (−10, −15, 0)…(10, 15, 20). Each block has volume 6000 mm³ and 6 planar faces; total 12000 mm³, 12 faces, 2 solids in every variant.How: New design, millimeters, timeline on. Create each block in its own New Component using a fully dimensioned centered XY rectangle 20 × 30 and an Extrude 10, New Body. Return to the root. Ground the fixed occurrence and position the moving occurrence 10 along +Z, with no rotation. Make a construction axis through each block’s straight Y edge at local x = −10: the fixed top edge (z = 10), and the moving bottom edge (z = 0). These axes coincide at the initial pose. Assemble → Constraint: select the existing occurrences and add the plane mate above; accept once and save F47a.f3d. Use the newer Constraint command, not Joint or As-Built Joint. If unavailable, skip F47 and report that on the card. For b and c, reopen F47a and Save As the named file, then edit that same Constraint feature, adding rows before accepting. Inspect its dialog before saving: exactly 1, 2 or 3 constraints, respectively. Do not add separate constraint features or fix the moving component."
     },
     {
@@ -8268,6 +8439,212 @@
       },
       "scripted": true,
       "source_text": "High priorityFusion onlyOn XZ (world coordinates in mm, y = 0), two closed rectangular loops: A x 20–30, z 0–40; B x 30–36, z 10–30. They share the segment x = 30, z 10–30. Add that segment only once; split A’s right edge at z = 10 and 30. Add a construction line from (40, 0, 0) to (40, 0, 40). Fully dimension every endpoint from the origin. Revolve only region A (area 400 mm², centroid (25, 0, 20)), 360° about that sketch line, New Body. Leave B unselected. Expected: one solid, four faces (two cylinders and two annular planes), volume 12000π mm³ ≈ 37699.11 mm³, bounding box (20, −20, 0) to (60, 20, 40).How: New design with history on. Sketch on XZ, draw the shared-edge loops with Lines and dimension them. Finish Sketch. Create → Revolve: select only the interior of A at (25, 0, 20); Axis the construction sketch line; Type Full (360°), New Body. Check only one region is highlighted, then save as F48a."
+    },
+    {
+      "id": "F50",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Extrudes from sketches with and without timeline entries",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "block"
+            },
+            {
+              "type": "fillet",
+              "name": "corner",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      10,
+                      15,
+                      5
+                    ],
+                    "dir": "Z"
+                  }
+                }
+              ],
+              "r": 2
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "timeline_marker",
+              "params": {
+                "before": "corner"
+              }
+            },
+            {
+              "type": "sketch",
+              "name": "boss_profile",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "w": 8,
+                  "h": 6
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "timeline_marker",
+              "params": {
+                "end": true
+              }
+            },
+            {
+              "type": "extrude",
+              "profile": {
+                "sketch": "boss_profile",
+                "pick": [
+                  0,
+                  0,
+                  10
+                ]
+              },
+              "distance": 5,
+              "direction": "+",
+              "op": "join",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "An Extrude from a sketch made at Current after rolling the timeline back. Block x −10…10, y −15…15, z 0…10; one R2 fillet on the vertical edge at (10, 15). Create the boss sketch after creating the fillet, but insert it before the fillet in the timeline. The boss spans x −4…4, y −3…3, z 10…15. How: New design, units mm, Capture Design History on. Sketch on XY: Center Rectangle 20 × 30 at the origin, fully dimensioned; Finish Sketch, Extrude 10 up, New Body. Fillet the vertical edge at x = 10, y = 15, R2, Tangent Chain off. Drag the timeline marker immediately before Fillet1 (after Extrude1). Create Sketch on the top face z = 10, at Current if asked; do not move the marker to the end. Center Rectangle 8 × 6 at world (0, 0, 10), fully dimensioned from the origin. Finish Sketch. Move the marker to the end, after Fillet1. Show the new sketch and Extrude its rectangle 5 up, Join. Save as F50a.f3d. Check the timeline order: Sketch1, Extrude1, Sketch2, Fillet1, Extrude2, although Sketch2 was created after Fillet1. We expect one solid, 12 faces, volume 6200 + 10π = 6231.4159265 mm³, bounding box (−10, −15, 0) to (10, 15, 15)."
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "design_type",
+              "params": {
+                "mode": "direct"
+              }
+            },
+            {
+              "type": "sketch",
+              "name": "direct_profile",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "design_type",
+              "params": {
+                "mode": "parametric"
+              }
+            },
+            {
+              "type": "extrude",
+              "profile": {
+                "sketch": "direct_profile",
+                "pick": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "b: start from a new, empty design, units mm. Right-click the root component and choose Do Not Capture Design History; accept the warning if shown. Create Sketch on XY: Center Rectangle 20 × 30 at (0, 0, 0), with x −10…10 and y −15…15, fully dimensioned from the origin. Finish Sketch. Right-click the root component and turn Capture Design History on. Show the existing sketch and Extrude its rectangle 10 along +Z, New Body. Save as F50b.f3d. We expect one solid, 6 faces, volume 20 × 30 × 10 = 6000 mm³, bounding box (−10, −15, 0) to (10, 15, 10). The sketch remains in the browser but has NO timeline entry; the Extrude has a timeline entry. Do not redraw the sketch after enabling history."
+        }
+      },
+      "source_text": "High priorityFusion onlya: An Extrude from a sketch made at Current after rolling the timeline back. Block x −10…10, y −15…15, z 0…10; one R2 fillet on the vertical edge at (10, 15). Create the boss sketch after creating the fillet, but insert it before the fillet in the timeline. The boss spans x −4…4, y −3…3, z 10…15.How: New design, units mm, Capture Design History on. Sketch on XY: Center Rectangle 20 × 30 at the origin, fully dimensioned; Finish Sketch, Extrude 10 up, New Body. Fillet the vertical edge at x = 10, y = 15, R2, Tangent Chain off. Drag the timeline marker immediately before Fillet1 (after Extrude1). Create Sketch on the top face z = 10, at Current if asked; do not move the marker to the end. Center Rectangle 8 × 6 at world (0, 0, 10), fully dimensioned from the origin. Finish Sketch. Move the marker to the end, after Fillet1. Show the new sketch and Extrude its rectangle 5 up, Join. Save as F50a.f3d. Check the timeline order: Sketch1, Extrude1, Sketch2, Fillet1, Extrude2, although Sketch2 was created after Fillet1. Sketch2 DOES have a timeline entry. We expect one solid, 12 faces, volume 6200 + 10π = 6231.4159265 mm³, bounding box (−10, −15, 0) to (10, 15, 15).",
+      "expect": {
+        "a": {
+          "volume": 6231.415926535898,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              15
+            ]
+          ],
+          "manual": "We expect one solid and 12 faces. Volume = 6000 − (2² − π·2²/4)·10 + 8·6·5 = 6200 + 10π mm³. Check that Sketch2 precedes Fillet1 in the timeline despite being created later; Extrude2 uses Sketch2."
+        },
+        "b": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "manual": "We expect one solid and 6 faces. Volume = 20 × 30 × 10 = 6000 mm³. The XY sketch made with history off has no timeline entry; the Extrude made after enabling history does have one."
+        }
+      },
+      "scripted": true
     },
     {
       "id": "F51",
@@ -9138,6 +9515,113 @@
       "expect": {},
       "scripted": false,
       "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no projected or isometric view call, no parts-list call and no dimension between two chosen points."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": "default",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1"
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "diameter",
+                  "value": 5
+                }
+              ],
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Fusion, FreeCAD and Solid Edge onlyOne dimension of each kind, for drawings converters: a drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimeters, default title block, with one Top base view at 1:1 (the hole shows as a circle) and exactly one dimension: a diameter dimension on the hole, reading Ø5. Saved with a PDF and a DXF of the sheet.How: Open F04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape, the default title block. Base View, Top, scale 1:1, and no other view. Add a Diameter dimension on the hole's circle (it reads Ø5) and no other dimension. Save the drawing as D20a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "dimensions": [
+                  {
+                    "type": "radius",
+                    "value": 2.5
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "the same drawing with a Radius dimension on the hole's circle instead (it reads R2.5), and no other dimension"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "dimensions": [
+                  {
+                    "type": "angle",
+                    "value": 90,
+                    "edges": [
+                      [
+                        [
+                          -10,
+                          -15
+                        ],
+                        [
+                          10,
+                          -15
+                        ]
+                      ],
+                      [
+                        [
+                          -10,
+                          -15
+                        ],
+                        [
+                          -10,
+                          15
+                        ]
+                      ]
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "the same drawing with an Angle dimension between the block's front edge and its left edge instead (it reads 90°), and no other dimension"
+        }
+      },
+      "id": "D20",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Fusion, FreeCAD and Solid Edge onlyOne dimension of each kind, for drawings converters: a drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimeters, default title block, with one Top base view at 1:1 (the hole shows as a circle) and exactly one dimension: a diameter dimension on the hole, reading Ø5. Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Fusion, FreeCAD and Solid Edge onlyOne dimension of each kind, for drawings converters: a drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimeters, default title block, with one Top base view at 1:1 (the hole shows as a circle) and exactly one dimension: a diameter dimension on the hole, reading Ø5. Saved with a PDF and a DXF of the sheet.How: Open F04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape, the default title block. Base View, Top, scale 1:1, and no other view. Add a Diameter dimension on the hole's circle (it reads Ø5) and no other dimension. Save the drawing as D20a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": false,
+      "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing."
     },
     {
       "base": null,

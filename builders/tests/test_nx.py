@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import tempfile
+import types
 import unittest
 import zipfile
 from pathlib import Path
@@ -17,7 +18,14 @@ import emit_nx
 import nx_api
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTED = [d['id'] for d in emit_nx.designs(core.load_spec('nx')) if not d.get('not_scripted')]
+# Explicit coverage pin: a recipe silently dropped by the classifier must fail this test.
+SCRIPTED = [
+    'P01a', 'P01b', 'P02a', 'P02b', 'P04a', 'P04b', 'P04c',
+    'P05a', 'P05b', 'P05c', 'P06a', 'P06b', 'P10a', 'P10b',
+    'P11a', 'P11b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a',
+    'P15b', 'P16a', 'A01a', 'A11a', 'A11b', 'A11c', 'A12a',
+    'A12c', 'A13a', 'A13b', 'A20a', 'A20b', 'A23a',
+]
 TMP = os.environ.get('TMPDIR')
 
 
@@ -321,3 +329,22 @@ class PrivacyTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class NxDoubleArgumentsTest(unittest.TestCase):
+    """NX 2512 refused every recipe: its Python binding wants doubles, and the journal passed int coordinates
+    ("First parameter is invalid. Expecting double type, found int" at Planes.CreatePlane)."""
+
+    def test_the_mock_refuses_ints_like_nx(self):
+        with self.assertRaises(TypeError):
+            nx_api.Point3d(0, 0, 0)
+        nx_api.Point3d(0.0, 0.0, 0.0)
+
+    def test_points_and_vectors_from_int_recipe_values_are_doubles(self):
+        nx = types.SimpleNamespace(Point3d=nx_api.Point3d, Vector3d=nx_api.Vector3d)
+        journal = load()
+        p = journal['p3'](nx, (0, 10, 20))
+        v = journal['v3'](nx, [0, 0, 1])
+        self.assertEqual((p.X, p.Y, p.Z), (0.0, 10.0, 20.0))
+        self.assertTrue(all(type(c) is float for c in (p.X, p.Y, p.Z, v.X, v.Y, v.Z)))
+        self.assertTrue(all(type(c) is float for row in journal['rotation'](None) for c in row))

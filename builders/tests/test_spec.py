@@ -402,7 +402,8 @@ class SpecTests(unittest.TestCase):
 
     def test_the_booklet_lists_each_companion_after_d09_with_its_marks(self):
         rows = {rid: (text, twins) for section, rid, rev, text, twins in self.booklet_rows_of('drawings')}
-        self.assertEqual(list(rows)[-10:], list(self.COMPANIONS))
+        ids = list(rows)
+        self.assertEqual(ids[ids.index('D10'):ids.index('D19') + 1], list(self.COMPANIONS))
         for rid, model in self.COMPANIONS.items():
             text, twins = rows[rid]
             self.assertIn('companion drawing of ' + model + ' ', text)
@@ -424,3 +425,24 @@ class SpecTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DimensionKindsTest(unittest.TestCase):
+    """D20 is a controlled set for converters that read dimension kinds: the same sheet and Top view of F04a, one dimension each."""
+
+    def test_d20_variants_differ_only_in_their_one_dimension(self):
+        spec = core.load_specs()['fusion']
+        recipe = next(r for r in spec['recipes'] if r['id'] == 'D20')
+        a = recipe['variants']['a']['ops'][0]
+        self.assertEqual(a['model'], 'F04a')
+        self.assertEqual(a['views'], [{'type': 'base', 'orientation': 'Top', 'scale': '1:1'}])
+        self.assertEqual(a['dimensions'], [{'type': 'diameter', 'value': 5}])
+        self.assertEqual(recipe['variants']['b']['edit'], [{'index': 0, 'set': {'dimensions': [{'type': 'radius', 'value': 2.5}]}}])
+        (c,) = recipe['variants']['c']['edit'][0]['set']['dimensions']
+        self.assertEqual((c['type'], c['value']), ('angle', 90))
+        (p, q), (r, s) = c['edges']
+        # Both edges are edges of F04a's 20 x 30 footprint and meet at a corner at a right angle.
+        self.assertEqual(q if q in (r, s) else p, r if r in (p, q) else s)
+        self.assertEqual((q[0] - p[0]) * (s[0] - r[0]) + (q[1] - p[1]) * (s[1] - r[1]), 0)
+        for x, y in (p, q, r, s):
+            self.assertTrue(abs(x) <= 10 and abs(y) <= 15 and (abs(x) == 10 or abs(y) == 15), (x, y))

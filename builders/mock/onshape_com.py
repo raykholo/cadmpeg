@@ -754,11 +754,18 @@ class Application:
             if any(asm["instances"][occ["path"][0]].get("fixed") for occ in body["occurrences"]):
                 return 400, {"message": "Attempt to transform a fixed instance(s) failed.", "code": 9999, "status": 400}
             for occ in body["occurrences"]:
-                asm["instances"][occ["path"][0]]["transform"] = list(body["transform"])
+                inst = asm["instances"][occ["path"][0]]
+                inst["transform"] = (compose(body["transform"], inst["transform"]) if body.get("isRelative")
+                                     else list(body["transform"]))
             return 200, ""
         if suffix == "/features":
             assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = dict(body["feature"], featureId=self.next_id("M"))
+            assembly_types = {"geometryMate": "BTMGeometryMate-1260",
+                              "pattern": "BTMAssemblyPatternFeature-2241"}
+            expected_type = assembly_types.get(feat["featureType"])
+            if expected_type and feat.get("btType") != expected_type:
+                return 400, {"message": "Feature has invalid type"}
             name = "connector" if feat["featureType"] == "mateConnector" else "mate"
             self.asm_log.append((name, body))
             failed = self.trip(name)
@@ -779,9 +786,21 @@ class Application:
                 if not path or path[0] not in asm["instances"]:
                     return 404, {"message": "connector on no instance %s" % path}
             elif feat["featureType"] == "mate":
-                for q in feat["parameters"][0]["queries"]:
-                    if not any('makeId("%s")' % fid in q["queryString"] for fid, f in asm["features"].items() if f["featureType"] == "mateConnector"):
-                        return 400, {"message": "mate names no connector: %s" % q["queryString"]}
+                params = {p["parameterId"]: p for p in feat["parameters"]}
+                if "mateType" in feat or params.get("mateType", {}).get("btType") != "BTMParameterEnum-145":
+                    return 400, {"message": "mate type is a BTMParameterEnum-145 parameter"}
+                connectors = params.get("mateConnectorsQuery", {})
+                if connectors.get("btType") != "BTMParameterQueryWithOccurrenceList-67":
+                    return 400, {"message": "mate requires mateConnectorsQuery"}
+                queries = connectors.get("queries", [])
+                if len(queries) != 2:
+                    return 400, {"message": "mate requires two connector queries"}
+                for q in queries:
+                    connector = asm["features"].get(q.get("featureId"), {})
+                    if (q.get("btType") != "BTMFeatureQueryWithOccurrence-157"
+                            or q.get("path") != [] or q.get("queryData") != ""
+                            or "queryString" in q or connector.get("featureType") != "mateConnector"):
+                        return 400, {"message": "mate requires an assembly connector feature query"}
             if feat["featureType"] == "assemblyMirror":
                 params = {p["parameterId"]: p for p in feat["parameters"]}
                 strategy = {p["parameterId"]: p for p in params["actionTypeArray"]["items"][0]["parameters"]}
@@ -884,6 +903,25 @@ class Application:
             entities = (self.sketches.get(fid) or {}).get("entities") or []
             if any(is_fit_spline(e) for e in entities) and not has_closed_loop(entities):
                 return "ERROR"
+        if feat.get("featureType") == "sweep":
+            q = {x["parameterId"]: x for x in feat["parameters"]}
+            path = str(q.get("path", {}))
+            profiles = region_sketches(feat)
+            for fid, sketch in self.sketches.items():
+                if 'makeId("%s")' % fid not in path:
+                    continue
+                for entity in sketch["entities"]:
+                    if not is_fit_spline(entity):
+                        continue
+                    pts = entity["geometry"]["interpolationPoints"]
+                    for profile in profiles:
+                        posted = self.rest_features.get(profile, {})
+                        plane = str(posted.get("parameters", []))
+                        # XZ spline at a circle on XY: radial growth makes its
+                        # initial tangent oblique to the profile normal (+Z).
+                        path_plane = str(self.rest_features.get(fid, {}).get("parameters", []))
+                        if ('JDC' in plane or '"Top"' in plane) and ('JCC' in path_plane or '"Front"' in path_plane) and len(pts) > 4 and abs(pts[2] - pts[0]) > 1e-9:
+                            return "ERROR"
         if feat.get("featureType") == "fillet":
             q = {x["parameterId"]: x for x in feat["parameters"]}
             if q.get("isVariable", {}).get("value"):
@@ -895,6 +933,9 @@ class Application:
                 return "ERROR"  # a RADIUS fillet, variable or not, regenerates with an error without its edge radius
         if feat.get("featureType") == "circularPattern":
             q = {x["parameterId"]: x for x in feat["parameters"]}
+            axis = q["axis"]["queries"][0].get("queryString", "")
+            if "qCoaxial(" in axis and "GeometryType.CIRCLE" in axis:
+                return "ERROR"  # qCoaxial filters cylindrical faces, not circular edges
             ids = q["instanceFunction"]["featureIds"]
             if any(self.feature_types.get(i) == "hole" for i in ids) and not q.get("fullFeaturePattern", {}).get("value"):
                 return "ERROR"  # a hole is made again at each instance ("Reapply features")
@@ -932,7 +973,7 @@ class Application:
         p = {x["parameterId"]: x for x in feat["parameters"]}
         base = self.plane_normals[p["entities"]["queries"][0]["deterministicIds"][0]]
         offset = float(p["offset"]["expression"].split()[0]) * (-1 if p["oppositeDirection"]["value"] else 1)
-        self.cplanes[feat["featureId"]] = {"origin": [c * offset for c in base], "x": perpendicular(base), "normal": list(base)}
+        self.cplanes[feat["featureId"]] = {"origin": [c * offset for c in base], "x": [1, 0, 0] if list(base) == [0, 0, 1] else perpendicular(base), "normal": list(base)}
 
     def measure(self):
         expect = self.model.get("expect") or {}
@@ -941,7 +982,41 @@ class Application:
         lo, hi = free(lo), free(hi)
         if self.thicken and self.thicken["down"]:
             lo, hi = [lo[0], lo[1], -self.thicken["t"]], [hi[0], hi[1], 0.0]
-        return {"volume": expect.get("volume") or 0, "min": lo, "max": hi}
+        volume = expect.get("volume") or 0
+        if self.model.get("id") in ("P20a", "P20b"):
+            volume = self.rectangular_extrude_volume()
+        return {"volume": volume, "min": lo, "max": hi}
+
+    def rectangular_extrude_volume(self):
+        """Integrate posted rectangular prisms and scoped cuts, independently of the key."""
+        bodies = []
+        for feat in getattr(self, "rest_features", {}).values():
+            if feat.get("featureType") != "extrude":
+                continue
+            p = {v["parameterId"]: v for v in feat["parameters"]}
+            fid, = region_sketches(feat)
+            sketch = self.sketches[fid]
+            plane = sketch["plane"] or {"origin": [0, 0, 0], "x": [1, 0, 0], "normal": [0, 0, 1]}
+            x, n = plane["x"], plane["normal"]
+            y = [n[1]*x[2]-n[2]*x[1], n[2]*x[0]-n[0]*x[2], n[0]*x[1]-n[1]*x[0]]
+            points = []
+            for entity in sketch["entities"]:
+                for u, v in curve_ends(entity):
+                    points.append([plane["origin"][i] + 1000*(u*x[i]+v*y[i]) for i in range(3)])
+            low = [min(pt[i] for pt in points) for i in range(3)]
+            high = [max(pt[i] for pt in points) for i in range(3)]
+            sign = -1 if p["oppositeDirection"]["value"] else 1
+            depth = float(p["depth"]["expression"].split()[0]) if p["endBound"]["value"] == "BLIND" else 1e6
+            end = low[2] + sign*depth
+            low[2], high[2] = min(low[2], end), max(high[2], end)
+            if p["operationType"]["value"] == "NEW":
+                bodies.append([feat["featureId"], low, high, 0])
+            else:
+                scope = repr(p.get("booleanScope", {}))
+                for body in bodies:
+                    if p["defaultScope"]["value"] or body[0] in scope:
+                        body[3] += math.prod(max(0, min(high[i], body[2][i])-max(low[i], body[1][i])) for i in range(3))
+        return sum(math.prod(hi[i]-lo[i] for i in range(3))-removed for _, lo, hi, removed in bodies)
 
 
 def prepare_design(application, design, directory, module=None):
