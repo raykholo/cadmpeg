@@ -4379,7 +4379,7 @@ In the leading-flag form, a placement set when the occurrence is created is its 
 
 **Conflict.** None.
 
-**Note.** The F3Z reader follows the derive to the source member and does not pair elements. The link states no source selection of bodies.
+**Note.** The F3Z reader follows the derive to the source member and does not pair elements. The link names the source bodies and Sketch elements as picks; it does not pair them with the result entities.
 
 ### DR-1181. Derive update state
 

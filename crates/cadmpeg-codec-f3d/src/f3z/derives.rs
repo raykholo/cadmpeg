@@ -458,34 +458,7 @@ pub(super) fn apply(
                     feature.native_ref.as_ref().map(Identity::as_str) == Some(native_ref.as_str())
                 });
                 let prefix = feature.map(|feature| format!("feature {}:", feature.id));
-                *losses = losses
-                    .drain(..)
-                    .filter_map(|loss| {
-                        if loss.code != F3dLossCode::FeatureDesignOperandOmitted.kind() {
-                            return Some(loss);
-                        }
-                        if prefix
-                            .as_ref()
-                            .is_some_and(|prefix| loss.message.starts_with(prefix))
-                        {
-                            if loss.message.ends_with("the source of the derived bodies.") {
-                                return None;
-                            }
-                            if loss
-                                .message
-                                .contains("the source and the frame of the derived bodies")
-                            {
-                                return Some(F3dLossCode::FeatureDesignOperandOmitted.note(
-                                    loss.message.replace(
-                                        "the source and the frame of the derived bodies",
-                                        "the frame of the derived bodies",
-                                    ),
-                                ));
-                            }
-                        }
-                        (!loss.message.contains(native_ref.as_str())).then_some(loss)
-                    })
-                    .collect();
+                retain_unlinked_source_losses(losses, prefix.as_deref(), native_ref);
             }
             notes.push(format!(
                 "derive record {} ({}) of {from} follows member {to} ({}): {} result entit(ies), {} source element(s), {} stored feature(s) linked, source {}",
@@ -508,3 +481,38 @@ pub(super) fn apply(
 
 #[cfg(test)]
 mod tests;
+
+/// Remove the source omission of the derive feature that `prefix` names, and
+/// narrow its source-and-frame omission to the frame. A merged member prefixes
+/// its losses with its `xref` label, so the prefix can stand after it.
+fn retain_unlinked_source_losses(
+    losses: &mut Vec<LossNote>,
+    prefix: Option<&str>,
+    native_ref: &str,
+) {
+    *losses = losses
+        .drain(..)
+        .filter_map(|loss| {
+            if loss.code != F3dLossCode::FeatureDesignOperandOmitted.kind() {
+                return Some(loss);
+            }
+            if prefix.is_some_and(|prefix| loss.message.contains(prefix)) {
+                if loss.message.ends_with("the source of the derived bodies.") {
+                    return None;
+                }
+                if loss
+                    .message
+                    .contains("the source and the frame of the derived bodies")
+                {
+                    return Some(F3dLossCode::FeatureDesignOperandOmitted.note(
+                        loss.message.replace(
+                            "the source and the frame of the derived bodies",
+                            "the frame of the derived bodies",
+                        ),
+                    ));
+                }
+            }
+            (!loss.message.contains(native_ref)).then_some(loss)
+        })
+        .collect();
+}

@@ -296,3 +296,30 @@ fn the_timeline_item_of_a_sketch_only_derive_becomes_its_link() {
     assert_eq!(link.source.as_ref(), Some(&selection));
     assert!(!link_timeline_item(&mut features, 999, &selection));
 }
+
+#[test]
+fn a_linked_derive_drops_its_source_omission_also_under_a_member_prefix() {
+    let omitted = |message: &str| F3dLossCode::FeatureDesignOperandOmitted.note(message);
+    let prefix = "feature f3d:derive-0@model:feature#4:";
+    let mut losses = vec![
+        omitted(&format!(
+            "xref inner.f3d: {prefix} the design operation does not state the source of the derived bodies."
+        )),
+        omitted(&format!(
+            "{prefix} the design operation does not state the source and the frame of the derived bodies."
+        )),
+        omitted("feature f3d:model:feature#9: the design operation does not state the source of the derived bodies."),
+    ];
+    super::retain_unlinked_source_losses(&mut losses, Some(prefix), "f3d:stream:record#4");
+    let messages = losses
+        .iter()
+        .map(|loss| loss.message.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        messages,
+        [
+            format!("{prefix} the design operation does not state the frame of the derived bodies.").as_str(),
+            "feature f3d:model:feature#9: the design operation does not state the source of the derived bodies.",
+        ]
+    );
+}
