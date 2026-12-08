@@ -443,7 +443,13 @@ pub(crate) fn project_with_states(
             &|scope| read.swept_profile(scope),
             losses,
         );
-        swept::participant_targets(&mut projected.features, &ir.model, scope_records, &read);
+        swept::participant_targets(
+            &mut projected.features,
+            &ir.model,
+            scope_records,
+            &read,
+            losses,
+        );
         body::project(
             ctx,
             &mut projected.features,

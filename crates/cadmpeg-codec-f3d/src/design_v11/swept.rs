@@ -930,6 +930,7 @@ pub(super) fn participant_targets<'a>(
     model: &cadmpeg_ir::document::Model,
     scopes: &'a [DesignParameterScope],
     read: &super::read::Read<'a>,
+    losses: &mut Vec<LossNote>,
 ) {
     for feature in features {
         let Some(scope) = model
@@ -941,12 +942,11 @@ pub(super) fn participant_targets<'a>(
         else {
             continue;
         };
-        if !crate::design::decode::operands::extrude_roles::through_all_cut(scope) {
+        if !scope.extrude_prologue().is_some_and(|prologue| {
+            prologue.operation() == crate::records::feature::extrude::DesignExtrudeOperation::Cut
+        }) {
             continue;
         }
-        let FeatureOperation::Extrude(value) = &mut feature.definition.operation else {
-            continue;
-        };
         let records = crate::design::decode::operands::extrude_roles::participant_records(
             read.groups(scope).iter().copied(),
         );
@@ -958,12 +958,57 @@ pub(super) fn participant_targets<'a>(
             .map(|record| read.pick(scope, record))
             .collect();
         if let Ok(selection) = selections::selection(picks) {
-            value.output.boolean = Some(Boolean::Apply {
-                op: BooleanOp::Cut,
-                targets: Some(Targets::Selected(selection)),
-            });
+            selected_cut(feature, scope, read.swept_profile(scope), selection, losses);
         }
     }
+}
+
+fn selected_cut(
+    feature: &mut Feature,
+    scope: &DesignParameterScope,
+    profile: Option<OrderedSelection>,
+    selection: cadmpeg_ir::design::selection::SetSelection,
+    losses: &mut Vec<LossNote>,
+) {
+    if !matches!(feature.definition.operation, FeatureOperation::Extrude(_)) {
+        let profile = profile.unwrap_or_else(selections::unread_empty);
+        feature.definition.operation = FeatureOperation::Extrude(Box::new(Extrude {
+            profile,
+            loops: None,
+            direction: scope
+                .extrude_prologue()
+                .map(|p| ExtrudeDirection::ProfileNormal {
+                    reversed: Some(Dimension::Literal(p.direction_reversed())),
+                }),
+            origin: scope.extrude_prologue().and_then(|p| {
+                (p.start() == crate::records::feature::extrude::DesignExtrudeStart::ProfilePlane)
+                    .then_some(ExtrudeOrigin::ProfilePlane)
+            }),
+            span: None,
+            draft: None,
+            fit: None,
+            outside: None,
+            sheet_cut: None,
+            output: output(
+                OldBoolean::Cut,
+                scope.extrude_prologue().map(|p| p.solid_operation()),
+            ),
+            native_options: BTreeMap::new(),
+            source_settings: BTreeMap::new(),
+        }));
+        feature.unstated = Some(Unstated::Members);
+        losses.push(F3dLossCode::FeatureSweptDesignOperandOmitted.note(format!(
+                    "feature {}: the partial Cut does not fully state its profile, start, extent, and draft.",
+                    feature.id
+                )));
+    }
+    let FeatureOperation::Extrude(value) = &mut feature.definition.operation else {
+        return;
+    };
+    value.output.boolean = Some(Boolean::Apply {
+        op: BooleanOp::Cut,
+        targets: Some(Targets::Selected(selection)),
+    });
 }
 
 #[cfg(test)]
@@ -974,6 +1019,58 @@ mod tests {
     use cadmpeg_ir::features::extents::ExtrudeSide;
     use cadmpeg_ir::features::selections::DistinctMembers;
     use cadmpeg_ir::scalar::{FiniteReal, NonZeroLength};
+
+    #[test]
+    fn a_partial_blind_cut_keeps_its_selected_body_target() {
+        use crate::records::feature::scope::{DesignExtrudeScope, DesignScopePayload};
+        use cadmpeg_ir::design::feature::{FeatureDefinition, OperationFamily};
+        use cadmpeg_ir::design::selection::PickTarget;
+        let scope = DesignParameterScope::empty(
+            "f3d:Design/BulkStream.dat:design-parameter-scope#1",
+            DesignScopePayload::Extrude(Some(DesignExtrudeScope {
+                extrude_prologue: Some(crate::records::feature::extrude::DesignExtrudePrologue::legacy_class_330_blind_cut(0, false)),
+                ..Default::default()
+            })),
+            1,
+        );
+        let mut feature = Feature {
+            id: FeatureId::mint("f3d:model:feature#cut").unwrap(),
+            name: None,
+            suppressed: None,
+            unstated: None,
+            definition: FeatureDefinition {
+                operation: FeatureOperation::unresolved(OperationFamily::Extrude),
+                assembly: None,
+                refine: None,
+                fuzzy_tolerance: None,
+            },
+            placement: None,
+            component: None,
+            driven_by: None,
+            native_ref: None,
+        };
+        let target = FeatureId::mint("f3d:model:feature#body").unwrap();
+        let selection =
+            selections::selection(vec![selections::picked(PickTarget::FeatureResult(target))])
+                .unwrap();
+        let mut losses = Vec::new();
+        selected_cut(&mut feature, &scope, None, selection.clone(), &mut losses);
+        let FeatureOperation::Extrude(value) = &feature.definition.operation else {
+            panic!("expected Cut")
+        };
+        assert_eq!(
+            value.output.boolean,
+            Some(Boolean::Apply {
+                op: BooleanOp::Cut,
+                targets: Some(Targets::Selected(selection)),
+            })
+        );
+        assert_eq!(losses.len(), 1);
+        assert_eq!(
+            losses[0].code,
+            F3dLossCode::FeatureSweptDesignOperandOmitted.kind()
+        );
+    }
 
     fn parameter(feature: &FeatureId, role: &str, value: f64) -> DesignParameter {
         DesignParameter {
