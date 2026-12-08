@@ -36,3 +36,9 @@ crates/cadmpeg-fuzz/artifacts/
 *.pyc
 # Merge conflict backups
 *.premerge
+
+# Keep the standalone history probe; exclude local diagnostic inputs.
+!zread/
+zread/*
+!zread/probe_hist.py
+!LANE-REPORT.md
