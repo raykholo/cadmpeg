@@ -29,6 +29,7 @@ mod surface;
 mod sweep;
 mod thin_scope;
 mod thin_wall;
+mod undriven_variable;
 mod up_to_next;
 
 mod sketch_region_safety;
