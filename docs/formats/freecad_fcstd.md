@@ -585,6 +585,15 @@ locus from the sketch root point. The persisted endpoint-one selector of an isol
 to the point entity, not to a nonexistent curve endpoint. Negative indices resolve through the
 ordered external-reference entities. Invalid indices, unresolved operands, and future family codes
 remain explicit native relations rather than being guessed.
+Type 10 with nonzero endpoint positions states pointwise perpendicularity.
+The two-endpoint form selects the first curve's start or end and the second
+curve's start or end. Its `Value` retains the pointwise angle in radians.
+The unused third geometry index is -2000 with position zero.
+CADIR decision: this form remains a native `fcstd:perpendicular` relation
+with ordered endpoint operands and the stored angle. `Perpendicular` states
+two line directions and has no curve-contact field. It cannot state the
+arc-to-line endpoint form.
+
 CADIR decision: a missing or malformed `Type` is retained as a native constraint with kind
 `missing_type` or `malformed_type`; a numeric code outside the known family range is retained as
 `unknown_future_constraint`. None of these cases is projected as `Disabled`.

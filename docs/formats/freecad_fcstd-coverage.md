@@ -310,3 +310,9 @@ continues to fail the boundary-order check. Native records retain the non-bounda
 
 A synthetic text BRep test covers a face with no wire on a plane. The face is partial with no
 loop, and `topology.face-boundary-unstated` names it.
+
+
+Pointwise perpendicularity (Type 10 with endpoint positions) remains native.
+The arc-start to line-end form retains both endpoint operands and its angle,
+with `fcstd/design.sketch-relation-native`. The sketch grammar has no
+perpendicular curve-contact relation. This is a neutral projection limit.

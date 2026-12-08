@@ -1699,3 +1699,46 @@ fn a_missing_support_object_keeps_its_stored_name() {
         matches!(&selection.picks, Picks::Named(picks) if matches!(&picks.as_slice()[0].native.as_ref().unwrap().value, NativeNameValue::Text(name) if name.as_str() == "Missing.Face1"))
     );
 }
+
+#[test]
+fn pointwise_perpendicularity_keeps_its_endpoints_and_angle_native() {
+    const EPS_ANGLE: f64 = 1.0e-12;
+    for extra in ["", r#" ElementIds="0 1 -2000" ElementPositions="1 2 0""#] {
+        let document = BODY_SKETCH
+            .replace(
+                r#"<Geometry type="Part::GeomLineSegment"><LineSegment StartX="0" StartY="0" EndX="10" EndY="0"/>"#,
+                r#"<Geometry type="Part::GeomArcOfCircle"><ArcOfCircle CenterX="0" CenterY="2.5" Radius="2.5" StartAngle="4.7123889803846897" EndAngle="6.2831853071795862"/>"#,
+            )
+            .replace(r#"<ConstraintList count="7">"#, r#"<ConstraintList count="8">"#)
+            .replace(
+                "</ConstraintList>",
+                &format!(r#"<Constrain Name="" Type="10" First="0" FirstPos="1" Second="1" SecondPos="2" Third="-2000" ThirdPos="0" Value="4.7123889803846897" IsDriving="1" IsActive="1"{extra}/></ConstraintList>"#),
+            );
+        assert!(charges(
+            &document,
+            crate::loss::FreecadLossCode::DesignSketchRelationNative,
+            "pointwise perpendicularity"
+        ));
+        let ir = decode(&document);
+        let constraint = ir.design.sketch_constraints.last().unwrap();
+        let SketchRelation::Native {
+            kind,
+            operands,
+            values,
+        } = &constraint.relation
+        else {
+            panic!("{:?}", constraint.relation);
+        };
+        assert_eq!(kind.as_str(), "fcstd:perpendicular");
+        assert_eq!(
+            operands,
+            &vec![
+                Operand::Entity(entity_id("0:start")),
+                Operand::Entity(entity_id("1:end")),
+            ]
+        );
+        assert!(matches!(values.as_slice(),
+            [cadmpeg_ir::design::construction::ScalarDimension::Angle(Dimension::Literal(value))]
+            if (value.get() - 3.0 * FRAC_PI_2).abs() < EPS_ANGLE));
+    }
+}

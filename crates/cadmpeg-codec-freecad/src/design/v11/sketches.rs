@@ -438,6 +438,13 @@ fn sketch(
                     && constraint.parameter.is_none()
                 {
                     "stores no readable Value"
+                } else if constraint.code == Some(10)
+                    && constraint
+                        .operands
+                        .iter()
+                        .any(|operand| operand.position != 0)
+                {
+                    "stores pointwise perpendicularity, which has no typed contact relation"
                 } else {
                     "has no typed relation of its stored operands"
                 };
