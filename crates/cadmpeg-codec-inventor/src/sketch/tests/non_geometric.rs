@@ -95,6 +95,7 @@ fn polygon_controls_keep_edge_lines_and_native_relation_losses() {
     assert_eq!(projected.unresolved_constraints, 1);
     assert!(projected.reads.constraints.is_empty());
     let graph_loss = super::super::graph_loss(
+        &inventory,
         projected.unresolved_sketches,
         projected.unresolved_entities,
         projected.unresolved_constraints,
@@ -296,9 +297,10 @@ fn unknown_grammar_and_duplicate_members_keep_the_sketch_unresolved() {
 
 #[test]
 fn graph_losses_count_each_native_category() {
-    assert!(super::super::graph_loss(0, 0, 0).is_none());
+    let (inventory, _) = closed_square_inventory();
+    assert!(super::super::graph_loss(&inventory, 0, 0, 0).is_none());
     for (sketches, entities, constraints) in [(1, 0, 0), (0, 1, 0), (0, 0, 1)] {
-        let loss = super::super::graph_loss(sketches, entities, constraints)
+        let loss = super::super::graph_loss(&inventory, sketches, entities, constraints)
             .expect("native category loss");
         assert_eq!(loss.code.local_code(), "sketch.graph-open");
         assert!(loss.message.contains(&format!("{sketches} Inventor sketch record(s), {entities} sketch-entity record(s), and {constraints} sketch-constraint record(s)")));
@@ -348,6 +350,7 @@ fn decoded_relations_to_block_members_stay_native_without_removing_the_sketch() 
         assert_eq!(projected.unresolved_constraints, 2);
         assert_eq!(projected.unresolved_sketches, 0);
         let loss = super::super::graph_loss(
+            &inventory,
             projected.unresolved_sketches,
             projected.unresolved_entities,
             projected.unresolved_constraints,

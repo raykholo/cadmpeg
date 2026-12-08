@@ -3835,14 +3835,14 @@ use cadmpeg_core::serde_erase::json as json_wire;
 pub(crate) mod tests {
     pub(crate) mod repeated_blocks;
     use super::{
-        block_curve_offsets, block_definition_curves, distinct_operand_keys, entity_endpoint_refs,
-        inventory, json_wire, parse_constraint, parse_direction, parse_entity, parse_sketch,
-        parse_transform, placed_endpoint_refs, read_placed_geometry, solver_hint, BlockPlacement,
-        PmDcSketchConstraint, PmDcSketchConstraintKind, PmDcSketchEntity, PmDcSketchEntityKind,
-        PmDcSketchEntityPayload, PmDcSketchPayload, PmDcTransformPayload, PointTail,
-        SketchConstraintTag, SketchEntityTag, SketchInventory, BLOCK_INSTANCE_TYPE, CIRCLE_TYPE,
-        COINCIDENT_TYPE, DIRECTION_TYPE, HORIZONTAL_TYPE, LINE_TYPE, MIDPOINT_TYPE, POINT_TYPE,
-        SKETCH_TYPE, TRANSFORM_TYPE,
+        block_curve_offsets, block_definition_curves, curve, distinct_operand_keys,
+        entity_endpoint_refs, inventory, json_wire, parse_constraint, parse_direction,
+        parse_entity, parse_sketch, parse_transform, placed_endpoint_refs, read_placed_geometry,
+        solver_hint, BlockPlacement, PmDcSketchConstraint, PmDcSketchConstraintKind,
+        PmDcSketchEntity, PmDcSketchEntityKind, PmDcSketchEntityPayload, PmDcSketchPayload,
+        PmDcTransformPayload, PointTail, SketchConstraintTag, SketchEntityTag, SketchInventory,
+        BLOCK_INSTANCE_TYPE, BLOCK_MEMBER_TYPE, CIRCLE_TYPE, COINCIDENT_TYPE, DIRECTION_TYPE,
+        HORIZONTAL_TYPE, LINE_TYPE, MIDPOINT_TYPE, POINT_TYPE, SKETCH_TYPE, TRANSFORM_TYPE,
     };
     use crate::container::InventorContainer;
     use crate::pmdc::{PmDcReference, PmDcReferenceList};
