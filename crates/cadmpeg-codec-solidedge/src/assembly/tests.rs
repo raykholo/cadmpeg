@@ -503,7 +503,7 @@ fn mirror_definition_loss_keeps_the_independent_occurrence() {
             .iter()
             .find(|loss| loss.code.local_code() == "assembly.mirror-definition-unread")
             .expect("mirror definition loss");
-        for field in ["seed", "plane", "local reversal"] {
+        for field in ["seed", "plane", "equal option", "local reversal"] {
             assert!(loss.message.contains(field));
         }
         assert_eq!(count(&result, "assembly.occurrence-unread"), 0);

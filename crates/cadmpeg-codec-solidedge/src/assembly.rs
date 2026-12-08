@@ -470,8 +470,8 @@ pub(crate) fn project<'a>(
         if types.class_name(object.form, object.flags) == Some("CLSID_JAsmGroup") {
             let copy = View::u32_le_at(object.bytes, asm_mirror_group::COPY);
             let detail = match copy {
-                Some(copy) => format!("assembly group links copy {copy:#x}; its associative mirror seed, plane and local reversal are unread"),
-                None => "assembly group copy link is unreadable; its associative mirror seed, plane and local reversal are unread".to_owned(),
+                Some(copy) => format!("assembly group links copy {copy:#x}; its associative mirror seed, plane, equal option and local reversal are unread"),
+                None => "assembly group copy link is unreadable; its associative mirror seed, plane, equal option and local reversal are unread".to_owned(),
             };
             losses.push(SolidEdgeLossCode::AssemblyMirrorDefinitionUnread.note(detail));
         }

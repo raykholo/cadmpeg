@@ -741,7 +741,7 @@ proper rotation and translation of the copy independently of the seed.
 A change of mirror plane changes the copy placement. The group link
 continues to name the copy occurrence. The copy link identifies an independent
 occurrence. Decode its placement from the linked occurrence record (§9.2).
-The copy identifier alone supplies no seed, plane or local reversal.
+The copy identifier alone supplies no seed, plane, equal option or local reversal.
 
 ## 10. Kernel stream map
 
