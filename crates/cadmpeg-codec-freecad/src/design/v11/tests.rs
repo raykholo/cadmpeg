@@ -1489,3 +1489,38 @@ fn missing_unreadable_and_empty_tip_have_distinct_rollback() {
         }
     }
 }
+
+#[test]
+fn a_nested_local_link_states_its_composed_parent_placement() {
+    let document = r#"<Document SchemaVersion="4" FileVersion="1">
+<Objects Count="3">
+<Object type="Part::Feature" name="Prototype" id="1"/>
+<Object type="App::Link" name="First" id="2"/>
+<Object type="App::Link" name="Instance" id="3"/>
+</Objects><ObjectData Count="3">
+<Object name="Prototype"><Properties Count="0"/></Object>
+<Object name="First"><Properties Count="3">
+<Property name="LinkedObject" type="App::PropertyLink"><Link value="Prototype"/></Property>
+<Property name="Placement" type="App::PropertyPlacement"><PropertyPlacement Px="3" Py="0" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/></Property>
+<Property name="LinkTransform" type="App::PropertyBool"><Bool value="true"/></Property>
+</Properties></Object>
+<Object name="Instance"><Properties Count="3">
+<Property name="LinkedObject" type="App::PropertyLink"><Link value="First"/></Property>
+<Property name="Placement" type="App::PropertyPlacement"><PropertyPlacement Px="0" Py="20" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/></Property>
+<Property name="LinkTransform" type="App::PropertyBool"><Bool value="true"/></Property>
+</Properties></Object></ObjectData></Document>"#;
+    let ir = decode(&archive(document), DecodeDepth::Design);
+    let place = instance_place(&ir);
+    assert_eq!(place.base, Some(PlacementBase::Parent));
+    let origin = place
+        .placement
+        .as_ref()
+        .unwrap()
+        .resolved
+        .as_ref()
+        .unwrap()
+        .origin
+        .get();
+    assert_eq!([origin.x, origin.y, origin.z], [3.0, 20.0, 0.0]);
+    assert_eq!(place.scale, None);
+}

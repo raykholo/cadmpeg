@@ -104,3 +104,15 @@ that identify the side of the travel.
 **Conflict.** Both paths can identify the same constraint; their precedence is not established.
 
 **Note.** The neutral projection reports a conflict and retains both native records.
+
+## ATT-01. Attachment to a member after the Body Tip
+
+**Question.** Which evaluation state supplies a primitive attachment reference when its support is a later member of the same Body?
+
+**Known.** An additive primitive is the Body Tip and has an empty BaseFeature. Its Support or AttachmentSupport links Vertex1 of a sketch or datum-point object listed after the primitive in Group. Its ExpressionEngine is empty. The stored primitive Placement gives the evaluated frame. Group order puts the support outside the primitive input state.
+
+**Need.** Save the same attachment with the support before and after the primitive in Group, and compare support geometry, Tip, and primitive Placement after a support edit and recompute.
+
+**Conflict.** Stored Group order and attachment dependency order differ.
+
+**Note.** The neutral attachment keeps its native reference and `feature.operand-not-transferred`; the stored evaluated frame remains available.

@@ -516,7 +516,22 @@ fn places(
                             .any(|occurrence| occurrence.id.as_str() == own)
                     })
                 });
-                FeatureOperation::Place(Box::new(place(link, occurrence, own, losses)))
+                FeatureOperation::Place(Box::new(place(
+                    link,
+                    occurrence,
+                    own,
+                    source
+                        .property(&link.object, "LinkedObject")
+                        .is_some_and(|property| {
+                            property.links().iter().flatten().any(|target| {
+                                target.document().is_none()
+                                    && target.object().is_some_and(|object| {
+                                        nodes.records.iter().any(|node| node.object == object)
+                                    })
+                            })
+                        }),
+                    losses,
+                )))
             }
             several => FeatureOperation::PlaceSet(Box::new(PlaceSet {
                 occurrences: several
@@ -589,21 +604,30 @@ fn unresolved_places(source: &Source<'_>, unresolved: &[UnresolvedLink]) -> Vec<
 /// that is no array states its `Placement` and its scale (§6.7): under its
 /// parent where `LinkTransform` is false, and after the linked object's own
 /// occurrence where it is true and the scope holds that occurrence (`own`).
-/// Where it is true and the scope holds no such occurrence, the `Place`
-/// states neither, with a design loss where the product occurrence
-/// already states a transform. The identity is absent under `Parent` with no
+/// A local link with no own occurrence uses its resolved rigid occurrence
+/// transform under the parent. An unresolved composition retains its loss. The identity is absent under `Parent` with no
 /// scale (§2.4).
 fn place(
     link: &ProductNodeRecord,
     occurrence: &Occurrence,
     own: bool,
+    local_target: bool,
     losses: &mut Vec<LossNote>,
 ) -> Place {
     let scalar = link.element_count().unwrap_or(0) == 0
         && link.element_objects().is_empty()
         && link.element_transforms().is_empty()
         && link.element_scales().is_empty();
-    let base = if link.link_transform() == Some(true) {
+    let composed = (scalar && !own && local_target && link.link_transform() == Some(true))
+        .then(|| {
+            occurrence
+                .transform
+                .and_then(|transform| FiniteFrame::try_from(transform.rows()).ok())
+        })
+        .flatten();
+    let base = if composed.is_some() {
+        Some(PlacementBase::Parent)
+    } else if link.link_transform() == Some(true) {
         own.then_some(PlacementBase::OwnOccurrence)
     } else {
         Some(PlacementBase::Parent)
@@ -618,9 +642,13 @@ fn place(
             )),
         );
     }
-    let scale = link.scale().and_then(scale_factors);
-    let placement = link
-        .local_transform()
+    let scale = if composed.is_some() {
+        None
+    } else {
+        link.scale().and_then(scale_factors)
+    };
+    let placement = composed
+        .or_else(|| link.local_transform())
         .filter(|frame| {
             scalar
                 && base.is_some()

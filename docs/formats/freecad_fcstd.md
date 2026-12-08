@@ -889,11 +889,14 @@ Prototype cycles are invalid in both the native and neutral product graphs. The 
 omits the followed prototype edges of a cycle the decoder gives up, then checks the remaining
 graph for cycles.
 
-CADIR decision: a scalar link whose `LinkTransform` is true and whose linked object has no own
-occurrence in the document's scope emits `feature.link-placement-unresolved`; its v11 `Place`
-states no placement. The occurrence's transform holds the link's placement and scale composed
-after the linked object's placement where the document holds that object, and the link's
-placement and scale alone where the object is in a document that was not read.
+CADIR decision: a scalar link with `LinkTransform=true` uses `OwnOccurrence` when
+the linked definition has an own occurrence in the scope. Otherwise, a local target
+with a resolved rigid occurrence transform states that composed transform as a fixed
+`Parent` placement. This includes each nested link placement once. Scale is already
+included in the composition; a composed non-rigid transform remains unresolved.
+An external target whose document was not read retains
+`feature.link-placement-unresolved`: its stored local placement does not establish
+the linked object's placement.
 
 Component identity keeps the stable source object name separately from its user-visible label,
 description, part number, and additional named BOM fields. Generated BOM spreadsheets remain
