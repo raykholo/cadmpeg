@@ -174,19 +174,15 @@ fn compose(
         &mut report.losses,
     )?;
     report.losses.append(&mut outer_losses);
-    session
-        .archive
-        .with_member_scan(scan, &model_root, |root_scan| {
-            finalize_result(
-                ctx,
-                ir,
-                source,
-                report,
-                fidelity,
-                stated,
-                Some((root_scan, &history, session)),
-            )
-        })
+    finalize_result(
+        ctx,
+        ir,
+        source,
+        report,
+        fidelity,
+        stated,
+        Some((session, &history)),
+    )
 }
 
 /// Gives each given-up part in `stream` that keeps only a digest a copy of
@@ -243,11 +239,7 @@ fn finalize_result(
     mut body: DecodeBody,
     mut source_fidelity: cadmpeg_ir::SourceFidelity,
     stated: merge::Stated,
-    history: Option<(
-        &ContainerScan<'_>,
-        &session::HistorySources,
-        &F3zSession<'_>,
-    )>,
+    history: Option<(&F3zSession<'_>, &session::HistorySources)>,
 ) -> Result<Decoded, CodecError> {
     let merge::Stated {
         instance_scopes,
@@ -290,39 +282,54 @@ fn finalize_result(
         .map(|namespace| crate::design_v11::records::Records::load(ctx, namespace))
         .transpose()?
         .unwrap_or_default();
-    if let Some((_, history, _)) = history {
-        records.body_states.clone_from(&history.body_states);
-    }
-    let sketches = crate::design::sketches::Sketches::default();
-    let sources = history.map(|(scan, history, _)| crate::design_v11::Sources {
-        records: &records,
-        sketches: &sketches,
-        parameters: &[],
-        scan,
-        scope_histories: &history.scopes,
-        history_owners: &history.owners,
-        fidelity: &source_fidelity,
+    let mut project = |local: &DecodeContext<'_>, walk: Option<&crate::design_v11::Walk<'_>>| {
+        cadmpeg_ir::design::projection::project_layer(
+            local,
+            "f3d",
+            &mut ir,
+            &mut body.losses,
+            |ir, losses| {
+                projected = crate::design_v11::project(
+                    local,
+                    ir,
+                    depth,
+                    &joints,
+                    &linear_tolerances,
+                    crate::design_v11::Reads {
+                        document: None,
+                        walk,
+                    },
+                    losses,
+                )?;
+                Ok(())
+            },
+        )
+    };
+    let walked = history.map(|(session, history)| {
+        session.archive.with_charged_member_scan(
+            ctx,
+            &session.scan,
+            &session.model_root,
+            |local, scan| {
+                Ok(project(
+                    local,
+                    Some(&crate::design_v11::Walk {
+                        scan,
+                        scope_histories: &history.scopes,
+                        history_owners: &history.owners,
+                        fidelity: &source_fidelity,
+                    }),
+                ))
+            },
+        )
     });
-    cadmpeg_ir::design::projection::project_layer(
-        ctx,
-        "f3d",
-        &mut ir,
-        &mut body.losses,
-        |ir, losses| {
-            projected = crate::design_v11::project_with_states(
-                ctx,
-                ir,
-                depth,
-                &joints,
-                &linear_tolerances,
-                (None, sources.as_ref(), true),
-                losses,
-            )?;
-            Ok(())
-        },
-    )?;
+    match walked {
+        Some(Ok(projection)) => projection?,
+        Some(Err(error @ CodecError::ResourceLimit(_))) => return Err(error),
+        Some(Err(_)) | None => project(ctx, None)?,
+    }
 
-    if let Some((_, _, session)) = history {
+    if let Some((session, _)) = history {
         for (prefix, scope) in &projected.member_scopes {
             if !histories
                 .keys()
@@ -381,13 +388,12 @@ fn finalize_result(
                 if scope_prefix != &prefix {
                     continue;
                 }
-                let result = session
-                    .archive
-                    .with_member_scan(&session.scan, &path, |scan| {
-                        let sources = crate::design_v11::Sources {
-                            records: &records,
-                            sketches: &sketches,
-                            parameters: &[],
+                let result = session.archive.with_charged_member_scan(
+                    ctx,
+                    &session.scan,
+                    &path,
+                    |local, scan| {
+                        let walk = crate::design_v11::Walk {
                             scan,
                             scope_histories: &scopes,
                             history_owners: &owners,
@@ -395,14 +401,16 @@ fn finalize_result(
                         };
                         let tails = crate::design_v11::state_tails(&records, Some(&scopes));
                         crate::design_v11::states::project(
-                            ctx,
+                            local,
                             &mut ir,
-                            &sources,
+                            &records,
+                            &walk,
                             scope,
                             &tails,
                             &mut body.losses,
                         )
-                    });
+                    },
+                );
                 match result {
                     Ok((carried, projected_ends)) => {
                         projected.carried.extend(carried);

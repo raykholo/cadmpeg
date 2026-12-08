@@ -106,7 +106,11 @@ pub(crate) struct Sources<'a> {
     pub(crate) sketches: &'a crate::design::sketches::Sketches,
     /// Parameters already read while decoding this document.
     pub(crate) parameters: &'a [crate::design::parameters::Parameter],
-    /// The archive of the document.
+}
+
+/// What the walk of the stored states of the root document reads.
+pub(crate) struct Walk<'a> {
+    /// The archive of the root document.
     pub(crate) scan: &'a ContainerScan<'a>,
     /// The ASM history of each parameter scope that binds one, by scope id.
     pub(crate) scope_histories: &'a HashMap<String, String>,
@@ -115,6 +119,16 @@ pub(crate) struct Sources<'a> {
     pub(crate) history_owners: &'a HashMap<String, crate::design::components::HistoryPairOwner>,
     /// The retained source records of the document.
     pub(crate) fidelity: &'a SourceFidelity,
+}
+
+/// What the projection reads beside the native records of the document.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Reads<'a> {
+    /// What the decode of a single document keeps, which the projection
+    /// reads in place of the native records.
+    pub(crate) document: Option<&'a Sources<'a>>,
+    /// What the walk of the stored states of the root document reads.
+    pub(crate) walk: Option<&'a Walk<'a>>,
 }
 
 /// What the projection states beside the design.
@@ -131,7 +145,7 @@ pub(crate) struct Projected {
 /// Project the design of a decoded Fusion document into `ir.design`, and push
 /// what it leaves unstated to `losses`. The root
 /// definition is already stated. The stored states of the root scope's
-/// timeline are read from `sources`. `linear_tolerances` holds the linear
+/// timeline are read from `reads`. `linear_tolerances` holds the linear
 /// tolerance of each archive member by its identity prefix, in millimetres.
 pub(crate) fn project(
     ctx: &DecodeContext<'_>,
@@ -139,30 +153,14 @@ pub(crate) fn project(
     depth: DecodeDepth,
     scope_joints: &[ScopeJoint],
     linear_tolerances: &HashMap<String, f64>,
-    sources: Option<&Sources<'_>>,
+    reads: Reads<'_>,
     losses: &mut Vec<LossNote>,
 ) -> Result<Projected, CodecError> {
-    project_with_states(
-        ctx,
-        ir,
-        depth,
-        scope_joints,
-        linear_tolerances,
-        (sources, sources, false),
-        losses,
-    )
-}
-
-pub(crate) fn project_with_states(
-    ctx: &DecodeContext<'_>,
-    ir: &mut CadIr,
-    depth: DecodeDepth,
-    scope_joints: &[ScopeJoint],
-    linear_tolerances: &HashMap<String, f64>,
-    source_options: (Option<&Sources<'_>>, Option<&Sources<'_>>, bool),
-    losses: &mut Vec<LossNote>,
-) -> Result<Projected, CodecError> {
-    let (sources, state_sources, retain_member_scopes) = source_options;
+    let Reads {
+        document: sources,
+        walk,
+    } = reads;
+    let retain_member_scopes = sources.is_none();
     let mut marks = Vec::new();
     let mut incomplete = BTreeSet::new();
     if depth < DecodeDepth::Design {
@@ -181,12 +179,13 @@ pub(crate) fn project_with_states(
     let scope_records = records.design_parameter_scopes.as_slice();
     let ordinals = features::ordinals(scope_records, timelines);
     // The decode of each document raises the losses of this read.
-    let stored = features::read(
+    let mut stored = features::read(
         scope_records,
         &ordinals,
         &records.design_sketch_placements,
         &mut Vec::new(),
     );
+    joint::motion_suppression(&mut stored, &records.design_joint_motions, losses);
     let merged;
     let sketches = match sources {
         Some(sources) => sources.sketches,
@@ -255,10 +254,7 @@ pub(crate) fn project_with_states(
         &records.design_types,
         losses,
     )?;
-    let tails = state_tails(
-        records,
-        state_sources.map(|sources| sources.scope_histories),
-    );
+    let tails = state_tails(records, walk.map(|walk| walk.scope_histories));
     let listing = documents.keys().cloned().collect::<BTreeSet<_>>();
     let mut scopes = BTreeMap::new();
     let mut hosted = Vec::new();
@@ -389,8 +385,12 @@ pub(crate) fn project_with_states(
     let index = read::Index::new(
         records,
         &ir.model.assets,
-        state_sources.map(|sources| sources.scope_histories),
-        (&ir.geometry.bodies, &ir.geometry.subds),
+        walk.map(|walk| walk.scope_histories),
+        (
+            &ir.geometry.bodies,
+            &ir.geometry.subds,
+            &ir.geometry.procedural_surfaces,
+        ),
     );
     let inserted = sources.is_none().then(|| combine_tools::Inserted {
         references: &records.xref_references,
@@ -645,13 +645,14 @@ pub(crate) fn project_with_states(
     }
     let mut carried = Vec::new();
     let mut projected_ends = 0;
-    match (root, state_sources) {
-        (Some(root), Some(sources)) => {
-            (carried, projected_ends) = states::project(ctx, ir, sources, &root, &tails, losses)?;
+    match (root, walk) {
+        (Some(root), Some(walk)) => {
+            (carried, projected_ends) =
+                states::project(ctx, ir, records, walk, &root, &tails, losses)?;
         }
         (Some(root), None) if records.stored_histories => {
             losses.push(F3dLossCode::HistoryStatesUnread.note(format!(
-                "scope {}: the states after its timeline items are not stated: the ASM histories of an archive member are not read.",
+                "scope {}: the states after its timeline items are not stated: the ASM histories of the root document are not read.",
                 root.definition
             )));
         }
