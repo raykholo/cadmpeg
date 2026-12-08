@@ -361,3 +361,67 @@ fn shell_projects_override_parameters_from_the_active_list() {
         assert!(overrides.iter().all(|(_, value, _)| value.get() == 2.0));
     }
 }
+
+#[test]
+fn shell_reads_dimension_collection_and_retains_approximation_controls() {
+    let (operation, _) = generated_shell_with(
+        &[],
+        &[],
+        2.0,
+        10,
+        DecodePolicy::service(),
+        |source, properties, _| {
+            properties.push(test_property(
+                6,
+                PmDcFeaturePropertyKind::References {
+                    family: PmDcFeatureReferenceFamily::FeatureDimensions,
+                    items: reference_list(&[]),
+                },
+            ));
+            for (ordinal, value) in [(7, 1), (8, 2)] {
+                properties.push(test_property(
+                    ordinal,
+                    PmDcFeaturePropertyKind::Enumeration {
+                        family: PmDcFeatureEnumFamily::Auxiliary,
+                        type_value: 1,
+                        value,
+                    },
+                ));
+            }
+            *source = test_feature(
+                100,
+                10,
+                &[
+                    (1, 1),
+                    (2, 2),
+                    (3, 10),
+                    (5, 6),
+                    (6, 10),
+                    (7, 7),
+                    (8, 8),
+                    (9, 3),
+                ],
+            );
+        },
+    )
+    .expect("shell")
+    .expect("projection");
+    let Operation::Shell {
+        dimensions_read,
+        approximation_tolerance_parameter,
+        thickness_bound_enumeration,
+        tolerance_type_enumeration,
+        ..
+    } = &operation
+    else {
+        panic!("shell")
+    };
+    assert!(*dimensions_read);
+    assert!(approximation_tolerance_parameter.is_some());
+    assert_eq!(*thickness_bound_enumeration, Some((1, 1)));
+    assert_eq!(*tolerance_type_enumeration, Some((1, 2)));
+    let options =
+        super::super::source_options::controls(&operation, &test_feature(100, 10, &[]), |_| None);
+    assert_eq!(options.len(), 3);
+    assert!(operation.marks_unstated());
+}

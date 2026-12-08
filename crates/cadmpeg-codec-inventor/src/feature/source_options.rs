@@ -72,5 +72,34 @@ pub(crate) fn controls<'a>(
             ))),
         );
     }
+    if let Operation::Shell {
+        approximation_tolerance_parameter,
+        thickness_bound_enumeration,
+        tolerance_type_enumeration,
+        ..
+    } = operation
+    {
+        for (name, value) in [
+            (
+                "shell_approximation_tolerance_parameter",
+                approximation_tolerance_parameter.clone(),
+            ),
+            (
+                "shell_thickness_bound_enumeration",
+                thickness_bound_enumeration.map(|(kind, value)| format!("{kind}:{value}")),
+            ),
+            (
+                "shell_tolerance_type_enumeration",
+                tolerance_type_enumeration.map(|(kind, value)| format!("{kind}:{value}")),
+            ),
+        ] {
+            if let (Some(key), Some(value)) = (
+                CodecName::new(&cadmpeg_core::codec_id!("inventor"), name),
+                value.and_then(NonBlankString::new),
+            ) {
+                options.insert(key, NativeOption::Text(Dimension::Literal(value)));
+            }
+        }
+    }
     options
 }

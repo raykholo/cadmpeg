@@ -249,6 +249,10 @@ pub(crate) enum Operation {
         flip: bool,
     },
     Shell {
+        approximation_tolerance_parameter: Option<String>,
+        thickness_bound_enumeration: Option<(i16, u16)>,
+        tolerance_type_enumeration: Option<(i16, u16)>,
+        dimensions_read: bool,
         direction: Option<u16>,
         overrides: Vec<(FaceRead, PositiveLength, String)>,
         removed: FaceRead,
@@ -507,7 +511,26 @@ impl Operation {
                 unread_control: true,
                 ..
             } | Self::Contour { .. }
-                | Self::Shell { .. }
+                | Self::Shell {
+                    dimensions_read: false,
+                    ..
+                }
+                | Self::Shell {
+                    direction: None,
+                    ..
+                }
+                | Self::Shell {
+                    approximation_tolerance_parameter: None,
+                    ..
+                }
+                | Self::Shell {
+                    thickness_bound_enumeration: None,
+                    ..
+                }
+                | Self::Shell {
+                    tolerance_type_enumeration: None,
+                    ..
+                }
                 | Self::Thicken { .. }
                 | Self::Thread { .. }
                 | Self::Unfold { .. }

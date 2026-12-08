@@ -829,10 +829,16 @@ Feature-label class identifier `12963cb8d1118a2860008bb801f31bb0` identifies a S
 | 1 | Removed-face collection |
 | 2 | Unequal-thickness selection list |
 | 3 | Wall-thickness length parameter, with units and parameter ownership as defined in section 11 |
-| 4 | Reference |
+| 4 | Null |
+| 5 | Feature-dimension collection |
+| 6 | Approximation tolerance parameter |
+| 7 | Thickness-bound enumeration |
+| 8 | Tolerance-type enumeration |
 | 9 | Result object collection |
 
 Shell direction uses enumeration type 2: value 0 selects inside, value 1 selects outside, and value 2 selects both sides. The wall thickness is total for both sides. Each side receives half of this thickness. Slot 2 contains one selection wrapper per unequal-thickness face set. Each wrapper contains a face-collection reference and a length-parameter reference in that order, with the selection grammar used by Thicken. Each override uses the default Shell side. The active selection list defines the overrides. The wall parameter and each override parameter use the expression bindings in section 11.
+
+Slot 5 dimensions identify their numeric parameters. Slot 6 holds the approximation tolerance parameter. Slots 7 and 8 hold the thickness-bound and tolerance-type enumerations.
 
 An empty removed-face collection removes no face. Collection members are non-null and distinct by record index. The removed-face operands use the face-selection join defined above. The result object collection identifies the output bodies.
 

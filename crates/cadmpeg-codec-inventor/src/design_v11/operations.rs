@@ -220,6 +220,11 @@ pub(super) fn project(
             }
         }
         target.definition = definition;
+        if partial && matches!(recorded, Operation::Shell { .. }) {
+            losses.push(InventorLossCode::FeatureDesignOperationNative.note(format!(
+                "Feature {} retains unstated Shell direction or slots 5 through 8 whose typed joins are absent.", node.id
+            )));
+        }
         if partial {
             target.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
         }

@@ -476,6 +476,10 @@ fn unequal_two_distance_chamfer_names_its_support_face() {
 #[test]
 fn shell_keeps_empty_removed_faces_and_unknown_side() {
     let (FeatureOperation::Shell(value), None) = marked(&operation::Operation::Shell {
+        approximation_tolerance_parameter: None,
+        thickness_bound_enumeration: None,
+        tolerance_type_enumeration: None,
+        dimensions_read: false,
         direction: None,
         overrides: Vec::new(),
         removed: operands::FaceRead::Empty,
@@ -890,6 +894,10 @@ fn shell_wall_and_thicken_bind_their_thickness() {
         stated
     };
     let shell = operation::Operation::Shell {
+        approximation_tolerance_parameter: None,
+        thickness_bound_enumeration: None,
+        tolerance_type_enumeration: None,
+        dimensions_read: false,
         direction: None,
         overrides: Vec::new(),
         removed: operands::FaceRead::Empty,
@@ -1971,6 +1979,10 @@ fn shell_projects_direction_and_override_dimensions() {
     let faces = operands::FaceRead::Native("inventor:faces#override".into());
     for direction in 0..=2 {
         let (FeatureOperation::Shell(shell), None) = marked(&operation::Operation::Shell {
+            approximation_tolerance_parameter: None,
+            thickness_bound_enumeration: None,
+            tolerance_type_enumeration: None,
+            dimensions_read: false,
             direction: Some(direction),
             overrides: vec![(faces.clone(), positive(7.0), String::new())],
             removed: operands::FaceRead::Empty,

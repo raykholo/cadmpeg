@@ -4216,7 +4216,62 @@ fn project_shell(
             .as_ref()?;
         overrides.push((FaceRead::Native(collection.id()), value, raw.id()));
     }
+    let dimensions_read = if slots[5].index() == 0 {
+        false
+    } else {
+        let dimensions = references(
+            source,
+            5,
+            PmDcFeatureReferenceFamily::FeatureDimensions,
+            index,
+        )?;
+        for reference in dimensions.references() {
+            let dimension = index
+                .dimensions
+                .get(&(
+                    source.identity.segment_token.as_str(),
+                    reference.record_ordinal()?,
+                ))?
+                .as_ref()?;
+            index
+                .parameters
+                .get(&(
+                    source.identity.segment_token.as_str(),
+                    dimension.parameter.record_ordinal()?,
+                ))?
+                .as_ref()?;
+        }
+        true
+    };
+    let approximation_tolerance_parameter = if slots[6].index() == 0 {
+        None
+    } else {
+        Some(
+            index
+                .parameters
+                .get(&(
+                    source.identity.segment_token.as_str(),
+                    slots[6].record_ordinal()?,
+                ))?
+                .as_ref()?
+                .id(),
+        )
+    };
+    let enumeration = |slot: usize| -> Option<(i16, u16)> {
+        match slot_property(source, slot, index)?.kind {
+            PmDcFeaturePropertyKind::Enumeration {
+                type_value, value, ..
+            } => Some((type_value, value)),
+            _ => None,
+        }
+    };
+    let thickness_bound_enumeration = enumeration(7);
+    let tolerance_type_enumeration = enumeration(8);
     let operation = Operation::Shell {
+        approximation_tolerance_parameter,
+        thickness_bound_enumeration,
+        tolerance_type_enumeration,
+        dimensions_read,
         direction,
         overrides,
         removed: if items.references().is_empty() {

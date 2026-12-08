@@ -830,6 +830,10 @@ fn retarget(feature: &mut Feature, _tag: &str, operation: Operation) {
 }
 fn shell(native: String) -> Operation {
     Operation::Shell {
+        approximation_tolerance_parameter: None,
+        thickness_bound_enumeration: None,
+        tolerance_type_enumeration: None,
+        dimensions_read: false,
         direction: None,
         overrides: Vec::new(),
         removed: FaceRead::Native(native),

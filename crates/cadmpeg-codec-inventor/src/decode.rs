@@ -1322,6 +1322,9 @@ fn decode_container<'a>(
             .filter(|operation| matches!(operation, Operation::Shell { .. }))
             .count();
         if partial_shells != 0 {
+            losses.push(InventorLossCode::FeatureShellApproximationNative.note(
+                "Shell approximation tolerance parameter, thickness-bound enumeration, and tolerance-type enumeration remain native; CADIR has no Shell approximation field.".to_owned()
+            ));
             losses.push(InventorLossCode::FeatureShellDefinitionPartial.note(format!(
                 "Transferred {partial_shells} Inventor shell operation(s) with wall thickness, direction where read, removed-face selections, and unequal face thicknesses; corner and intersection controls remain native."
             )));

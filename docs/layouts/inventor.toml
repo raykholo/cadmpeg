@@ -6142,3 +6142,45 @@ name = "slot_2"
 type = "subrecord"
 source = "spec"
 anchor = "| 2 | Unequal-thickness selection list |"
+
+[[record.field]]
+name = "slot_3"
+type = "subrecord"
+source = "spec"
+anchor = "| 3 | Wall-thickness length parameter, with units and parameter ownership as defined in section 11 |"
+
+[[record.field]]
+name = "slot_4"
+type = "subrecord"
+source = "spec"
+anchor = "| 4 | Null |"
+
+[[record.field]]
+name = "slot_5"
+type = "subrecord"
+source = "spec"
+anchor = "| 5 | Feature-dimension collection |"
+
+[[record.field]]
+name = "slot_6"
+type = "subrecord"
+source = "spec"
+anchor = "| 6 | Approximation tolerance parameter |"
+
+[[record.field]]
+name = "slot_7"
+type = "subrecord"
+source = "spec"
+anchor = "| 7 | Thickness-bound enumeration |"
+
+[[record.field]]
+name = "slot_8"
+type = "subrecord"
+source = "spec"
+anchor = "| 8 | Tolerance-type enumeration |"
+
+[[record.field]]
+name = "slot_9"
+type = "subrecord"
+source = "spec"
+anchor = "| 9 | Result object collection |"
