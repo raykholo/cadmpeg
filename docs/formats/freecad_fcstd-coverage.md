@@ -199,6 +199,10 @@ free surface.
 
 ## Topology appearance association
 
+A whole-body appearance of a native feature `Shape` binds to the design feature.
+Subelement appearances outside the current geometry remain native and emit
+`appearance.state-not-transferred`.
+
 Face materials and face, edge, and vertex colors bind through the saved shape's ordered topology
 indices. The mapping does not require an element map and does not use the number of persistent
 names as the topology count. Each index can target all neutral occurrences of that source

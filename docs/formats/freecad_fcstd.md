@@ -1123,6 +1123,10 @@ payload record. A persistent element name binds a record of the current geometry
 selection of an intermediate shape's sub-element keeps its source property. A free feature
 outside a body retains the GUI visibility of its own `Shape`.
 
+CADIR decision: a whole-body appearance of a feature's `Shape` retained in its native
+payload binds to the design feature through an appearance `Record` target in the `features`
+arena. Indexed face, edge, and vertex appearances retain their subelement ownership.
+
 An axis link to an `App::Line` resolves to the local X axis of the line's placement, which is the line's base direction (1, 0, 0). The origin lines X_Axis, Y_Axis, and Z_Axis carry the identity placement and the 120-degree rotations about (1, 1, 1) and (1, -1, 1) that carry X onto Y and Z. A `PartDesign::Line` resolves to the local Z axis of its placement.
 Revolution and groove operations retain their linked profile, explicit base point and axis,
 one-angle or two-angle extent, and additive or subtractive effect. Fillet operations retain a

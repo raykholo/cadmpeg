@@ -1402,6 +1402,21 @@ fn restate_references(
         })
         .is_some()
     };
+    for binding in &mut ir.model.appearance_bindings {
+        let AppearanceTarget::Body(body) = &binding.target.entity else {
+            continue;
+        };
+        let Some(key) = payload_of(body.as_str(), |key| native.contains(key)) else {
+            continue;
+        };
+        let Some((_, payload)) = homes.get(key) else {
+            continue;
+        };
+        let Some(feature) = design.and_then(|design| design.feature_of.get(payload.owner)) else {
+            continue;
+        };
+        transfer_feature_appearance(&mut binding.target.entity, payload.property, feature)?;
+    }
     let before = ir.model.appearance_bindings.len();
     ir.model.appearance_bindings.retain(|binding| {
         let entity = match &binding.target.entity {
@@ -1483,6 +1498,20 @@ fn restate_references(
         }
         restated.dedup();
         *named = restated;
+    }
+    Ok(())
+}
+
+fn transfer_feature_appearance(
+    target: &mut AppearanceTarget,
+    property: &str,
+    feature: &FeatureId,
+) -> Result<(), CodecError> {
+    if property == "Shape" && matches!(target, AppearanceTarget::Body(_)) {
+        *target = AppearanceTarget::Record {
+            arena: mint("features".to_owned())?,
+            id: mint(feature.as_str().to_owned())?,
+        };
     }
     Ok(())
 }

@@ -406,3 +406,24 @@ fn the_appearance_of_a_shape_outside_the_current_geometry_is_a_loss() {
         }
     }
 }
+
+#[test]
+fn native_shape_appearance_keeps_feature_ownership() {
+    use cadmpeg_ir::appearance::AppearanceTarget;
+    let feature = cadmpeg_ir::design::ids::FeatureId::mint("test:design:feature#pad").unwrap();
+    let body = AppearanceTarget::Body("test:model:body#pad".try_into().unwrap());
+    let mut target = body.clone();
+    super::transfer_feature_appearance(&mut target, "Shape", &feature).unwrap();
+    let AppearanceTarget::Record { arena, id } = target else {
+        panic!("feature appearance target");
+    };
+    assert_eq!(arena.as_str(), "features");
+    assert_eq!(id.as_str(), feature.as_str());
+    let mut tool = body.clone();
+    super::transfer_feature_appearance(&mut tool, "AddSubShape", &feature).unwrap();
+    assert_eq!(tool, body);
+    let mut face = AppearanceTarget::Face("test:model:face#pad".try_into().unwrap());
+    let original = face.clone();
+    super::transfer_feature_appearance(&mut face, "Shape", &feature).unwrap();
+    assert_eq!(face, original);
+}

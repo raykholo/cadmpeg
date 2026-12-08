@@ -13,7 +13,8 @@ Each item has an identifier and these fields:
 
 When an item is resolved, delete it in the same change that writes the answer into
 the specification. Do not keep a Resolved part. Neutral projection limits are
-listed in [the coverage document](freecad_fcstd-coverage.md).
+listed in [the coverage document](freecad_fcstd-coverage.md). The topology appearance association
+section records the remaining subelement projection limit for native feature shapes.
 
 ## TD-01. Three-point angle selector without custom labels
 
