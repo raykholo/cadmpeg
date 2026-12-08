@@ -881,18 +881,18 @@ fn project_fixture_with_spacings(
     let expected = (0..2)
         .filter(|axis| {
             (*axis == 0 || slot(source, base + 1).expect("count slot").index() != 0)
-                && bool_at(source, base + 6 + axis, &index) == Some(true)
+                && source.save_version_major != 19
         })
         .count();
-    let losses = reversal_losses(
+    let losses = control_losses(
         std::iter::once(source),
         &properties,
         std::slice::from_ref(&feature),
     );
     assert_eq!(losses.len(), expected);
-    assert!(losses
-        .iter()
-        .all(|loss| loss.code.local_code() == "feature.rectangular-pattern-reversal-assumed"));
+    assert!(losses.iter().all(
+        |loss| loss.code.local_code() == "feature.rectangular-pattern-controls-version-assumed"
+    ));
 
     for number in 0..source.property_slots.len() {
         let mut payload = (**source).clone();
@@ -1457,7 +1457,7 @@ fn rectangular_pattern_direction_controls_keep_unsettled_modes_native() {
     for version in [19, 25] {
         let base = if version >= 21 { 18 } else { 12 };
         for axis in 0..2 {
-            for offset in [8, 10, 12] {
+            for offset in [8, 10] {
                 let source = pattern(version, true);
                 let mut payload = (*source).clone();
                 payload.property_slots[base + offset + axis] = reference(99);
@@ -1960,49 +1960,134 @@ mod line_chains;
 mod omissions;
 
 #[test]
-fn rectangular_pattern_control_zero_reverses_each_present_direction() {
+fn rectangular_pattern_direction_controls() {
     for version in [19, 25] {
-        for second in [false, true] {
-            for axis in 0..if second { 2 } else { 1 } {
-                let source = pattern(version, second);
-                let mut payload = (*source).clone();
-                let base = if version >= 21 { 18 } else { 12 };
-                payload.property_slots[base + 6 + axis] = reference(99);
-                let source = Located::new(payload, source.identity.type_id.clone(), segment(), 20);
-                let feature = project_fixture(&source, |_, _, properties| {
-                    properties.push(test_property(
-                        98,
-                        PmDcFeaturePropertyKind::Boolean {
-                            name: String::new(),
-                            name_value: 0,
-                            value: true,
-                        },
-                    ));
-                })
-                .expect("reversed pattern");
-                let FeatureDefinition::Operation(FeatureOperation::Pattern { pattern, .. }) =
-                    feature.evaluation.definition()
-                else {
-                    panic!("pattern");
-                };
-                let PatternTransform::Linear {
-                    direction, second, ..
-                } = pattern.definition()
-                else {
-                    panic!("linear");
-                };
-                let actual = if axis == 0 {
-                    direction.expect("first direction")
-                } else {
-                    second.as_ref().expect("second direction").direction
-                };
-                let expected = if axis == 0 {
-                    Vector3::new(-1.0, 0.0, 0.0)
-                } else {
-                    Vector3::new(0.0, 1.0, 0.0)
-                };
-                assert_eq!(actual, expected);
+        for second_present in [false, true] {
+            for axis in 0..if second_present { 2 } else { 1 } {
+                for (controls, admitted, fitted, symmetric) in [
+                    ([false, false, false, false], true, false, false),
+                    ([true, false, false, false], true, true, false),
+                    ([false, false, false, true], true, false, true),
+                    ([true, true, false, false], false, false, false),
+                    ([false, false, true, false], false, false, false),
+                    ([false, true, false, false], false, false, false),
+                    ([true, false, false, true], false, false, false),
+                ] {
+                    let source = pattern(version, second_present);
+                    let mut payload = (*source).clone();
+                    let base = if version >= 21 { 18 } else { 12 };
+                    for (offset, value) in [6, 8, 10, 12].into_iter().zip(controls) {
+                        if value {
+                            payload.property_slots[base + offset + axis] = reference(99);
+                        }
+                    }
+                    let source =
+                        Located::new(payload, source.identity.type_id.clone(), segment(), 20);
+                    let feature = project_fixture(&source, |_, _, properties| {
+                        properties.push(test_property(
+                            98,
+                            PmDcFeaturePropertyKind::Boolean {
+                                name: String::new(),
+                                name_value: 0,
+                                value: true,
+                            },
+                        ));
+                        let losses = control_losses(std::iter::once(&source), properties, &[]);
+                        if controls[2] {
+                            assert!(losses.iter().any(|loss| loss.code.local_code()
+                                == "feature.rectangular-pattern-control-two-native"));
+                        } else if controls[0] && controls[1] {
+                            assert!(losses.iter().any(|loss| loss.code.local_code()
+                                == "feature.rectangular-pattern-path-length-native"));
+                        }
+                    });
+                    assert_eq!(feature.is_some(), admitted);
+                    if !admitted {
+                        continue;
+                    }
+                    let feature = feature.expect("admitted controls");
+                    let FeatureDefinition::Operation(FeatureOperation::Pattern { pattern, .. }) =
+                        feature.evaluation.definition()
+                    else {
+                        panic!("pattern");
+                    };
+                    let PatternTransform::Linear {
+                        direction,
+                        spacing,
+                        count,
+                        second,
+                        symmetric: first_symmetric,
+                        ..
+                    } = pattern.definition()
+                    else {
+                        panic!("linear");
+                    };
+                    let (actual_direction, actual_spacing, actual_count, actual_symmetric) =
+                        if axis == 0 {
+                            (
+                                direction.expect("first direction"),
+                                *spacing,
+                                *count,
+                                *first_symmetric,
+                            )
+                        } else {
+                            let second = second.as_ref().expect("second direction");
+                            (
+                                second.direction,
+                                second.spacing,
+                                second.count,
+                                second.symmetric,
+                            )
+                        };
+                    let extent = if axis == 0 { 6.0 } else { 4.0 };
+                    let expected = if fitted {
+                        extent / f64::from(actual_count - 1)
+                    } else {
+                        extent
+                    };
+                    assert!((actual_spacing.get() - expected).abs() < 1e-12);
+                    assert_eq!(actual_symmetric, symmetric);
+                    assert_eq!(
+                        actual_direction,
+                        if axis == 0 {
+                            Vector3::new(1.0, 0.0, 0.0)
+                        } else {
+                            Vector3::new(0.0, -1.0, 0.0)
+                        }
+                    );
+                }
             }
         }
     }
+}
+
+#[test]
+fn rectangular_pattern_fitted_single_count_refuses() {
+    let source = pattern(19, true);
+    let mut payload = (*source).clone();
+    payload.property_slots[18] = reference(99);
+    let source = Located::new(payload, source.identity.type_id.clone(), segment(), 20);
+    assert!(project_fixture(&source, |_, _, properties| {
+        properties.push(test_property(
+            98,
+            PmDcFeaturePropertyKind::Boolean {
+                name: String::new(),
+                name_value: 0,
+                value: true,
+            },
+        ));
+        for property in properties {
+            if property.identity.record_ordinal == 86 {
+                property.edit(|property| {
+                    property.kind = PmDcFeaturePropertyKind::RdxVariable {
+                        name: String::new(),
+                        name_value: 0,
+                        nominal_value: 1,
+                        model_value: 1,
+                    }
+                });
+            }
+        }
+    })
+    .is_none());
 }

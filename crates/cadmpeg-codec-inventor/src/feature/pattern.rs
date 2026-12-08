@@ -713,21 +713,22 @@ fn axis(
         index,
     )?)
     .ok()?;
-    let mut direction = direction(source, base + 4 + axis, index, operands)?;
-    if bool_at(source, base + 6 + axis, index)? {
-        direction = direction.reversed();
-    }
-    if [8, 10, 12]
-        .into_iter()
-        .any(|offset| bool_at(source, base + offset + axis, index) != Some(false))
-    {
-        return None;
-    }
+    let direction = direction(source, base + 4 + axis, index, operands)?;
+    let controls = [6, 8, 10, 12].map(|offset| bool_at(source, base + offset + axis, index));
+    let (spacing, symmetric) = match controls {
+        [Some(false), Some(false), Some(false), Some(false)] => (spacing, false),
+        [Some(true), Some(false), Some(false), Some(false)] if count >= 2 => (
+            PositiveLength::new(spacing.get() / f64::from(count - 1)).ok()?,
+            false,
+        ),
+        [Some(false), Some(false), Some(false), Some(true)] => (spacing, true),
+        _ => return None,
+    };
     Some(LinearPatternDirection {
         direction,
         spacing,
         count,
-        symmetric: false,
+        symmetric,
     })
 }
 
@@ -869,7 +870,7 @@ impl LinearConstruction<'_> {
             count: self.first.count,
             second: self.second,
             omitted_instances,
-            symmetric: false,
+            symmetric: self.first.symmetric,
         })
         .ok())
     }
@@ -886,7 +887,7 @@ impl LinearConstruction<'_> {
         else {
             return false;
         };
-        !*symmetric
+        *symmetric == self.first.symmetric
             && direction.as_ref() == Some(&self.first.direction)
             && spacing == &self.first.spacing
             && count == &self.first.count
@@ -1210,46 +1211,64 @@ pub(crate) fn matches_source(
         && result.native_ref.as_deref() == Some(collection.id().as_str())
 }
 
-pub(crate) fn reversal_losses<'a>(
+pub(crate) fn control_losses<'a>(
     sources: impl Iterator<Item = &'a PmDcPatternFeature>,
     properties: &[PmDcFeatureProperty],
     features: &[Feature],
 ) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    use crate::loss::InventorLossCode;
     let projected = features
         .iter()
         .filter(|feature| is_linear_pattern(feature))
         .filter_map(|feature| feature.native_ref.as_deref())
         .collect::<HashSet<_>>();
     let mut losses = Vec::new();
-    for source in sources.filter(|source| projected.contains(source.id().as_str())) {
+    for source in sources.filter(|source| source.family == PmDcPatternFamily::Rectangular) {
         let base = if source.save_version_major >= 21 {
             18
         } else {
             12
         };
-        for axis in 0..2 {
-            if axis == 1 && slot(source, base + 1).is_none_or(|reference| reference.index() == 0) {
-                continue;
-            }
-            let Some(ordinal) =
-                slot(source, base + 6 + axis).and_then(|reference| reference.record_ordinal())
-            else {
-                continue;
-            };
+        let boolean = |number| {
+            let ordinal = slot(source, number)?.record_ordinal()?;
             let mut matches = properties.iter().filter(|property| {
                 property.identity.segment_token == source.identity.segment_token
                     && property.identity.record_ordinal == ordinal
             });
-            let reversed = matches.next().is_some_and(|property| {
-                matches!(
-                    property.kind,
-                    PmDcFeaturePropertyKind::Boolean { value: true, .. }
-                )
-            }) && matches.next().is_none();
-            if reversed {
-                losses.push(crate::loss::InventorLossCode::FeatureRectangularPatternReversalAssumed.note(
-                    format!("Rectangular pattern {} direction {axis}: control 0 is read as direction reversal pending a control set.", source.id())
-                ));
+            let property = matches.next()?;
+            if matches.next().is_some() {
+                return None;
+            }
+            match property.kind {
+                PmDcFeaturePropertyKind::Boolean { value, .. } => Some(value),
+                _ => None,
+            }
+        };
+        for axis in 0..2 {
+            if axis == 1 && slot(source, base + 1).is_none_or(|reference| reference.index() == 0) {
+                continue;
+            }
+            let code = if boolean(base + 10 + axis) == Some(true) {
+                Some(InventorLossCode::FeatureRectangularPatternControlTwoNative)
+            } else if boolean(base + 6 + axis) == Some(true)
+                && boolean(base + 8 + axis) == Some(true)
+            {
+                Some(InventorLossCode::FeatureRectangularPatternPathLengthNative)
+            } else if projected.contains(source.id().as_str()) && source.save_version_major != 19 {
+                Some(InventorLossCode::FeatureRectangularPatternControlsVersionAssumed)
+            } else {
+                None
+            };
+            if let Some(code) = code {
+                let reason = match code {
+                    InventorLossCode::FeatureRectangularPatternControlTwoNative => "control 2 has no decoded construction meaning",
+                    InventorLossCode::FeatureRectangularPatternPathLengthNative => "fit to path length has no decoded path direction",
+                    _ => "direction controls assume the segment-major-19 encoding in this version family",
+                };
+                losses.push(code.note(format!(
+                    "Rectangular pattern {} direction {axis}: {reason}.",
+                    source.id()
+                )));
             }
         }
     }
