@@ -1388,3 +1388,35 @@ fn techdraw_cosmetic_vertex_and_blank_title_field_have_losses() {
             .any(|loss| loss.code.local_code() == code));
     }
 }
+
+#[test]
+fn section_parallel_axes_keep_the_stored_axis_as_an_option() {
+    let document = r#"<Document SchemaVersion="4" FileVersion="1">
+<Objects Count="1"><Object type="TechDraw::DrawViewSection" name="Section" id="1"/></Objects>
+<ObjectData Count="1"><Object name="Section"><Properties Count="5">
+<Property name="Direction" type="App::PropertyVector"><PropertyVector valueX="1" valueY="0" valueZ="0"/></Property>
+<Property name="XDirection" type="App::PropertyVector"><PropertyVector valueX="1" valueY="0" valueZ="0"/></Property>
+<Property name="SectionNormal" type="App::PropertyVector"><PropertyVector valueX="1" valueY="0" valueZ="0"/></Property>
+<Property name="Scale" type="App::PropertyFloatConstraint"><Float value="1"/></Property>
+<Property name="Rotation" type="App::PropertyAngle"><Float value="0"/></Property>
+</Properties></Object></ObjectData></Document>"#;
+    let result = FcstdCodec
+        .decode(
+            &mut Cursor::new(archive(document)),
+            &DecodeOptions::default(),
+        )
+        .expect("section with parallel stored axes");
+    assert_valid_document(result.ir());
+    let view = definition(&result, "Section");
+    assert!(!view["direction"].is_null());
+    assert!(view["x_direction"].is_null());
+    assert!(drawing(&result, "Section")
+        .native_options
+        .keys()
+        .any(|key| key.to_string() == "fcstd:XDirection"));
+    assert!(has_loss(
+        &result,
+        FreecadLossCode::DrawingViewAxisNotTransferred,
+        "Section: XDirection is parallel to Direction"
+    ));
+}

@@ -1760,7 +1760,10 @@ profile and states no plane. A detail's mark is `Reference`, its radius `Radius`
 item's `ScaleType` is not read and is a source setting. A view or a group states its `Scale` where
 that scale is in force. A `Page` scale is the page's, and a group item's the group's: the `Scale`
 such a record stores is then a source setting. `XDirection` parallel to `Direction` states no axis,
-stays an option, and reports `drawing.view-axis-not-transferred`. `ProjectionType` is the projection angle;
+stays an option, and reports `drawing.view-axis-not-transferred`. A section can store
+`Direction`, `XDirection`, and `SectionNormal` all equal to `(1,0,0)`, with
+`Rotation=0`, `Scale=1`, and no `RotationVector`. These properties state no
+independent in-plane axis; see TD-07 in the open items. `ProjectionType` is the projection angle;
 `Default` on a group is the page's. `Perspective` true makes `Focus` over the scale in force the view's
 perspective distance, since the application projects the scaled shape from an eye at `Focus`;
 without such a scale both properties stay under their own names. The application centres a view on

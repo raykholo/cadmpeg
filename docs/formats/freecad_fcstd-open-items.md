@@ -104,3 +104,22 @@ that identify the side of the travel.
 **Conflict.** Both paths can identify the same constraint; their precedence is not established.
 
 **Note.** The neutral projection reports a conflict and retains both native records.
+
+## TD-07. Section view with parallel stored axes
+
+**Question.** Which in-plane axis applies to a section view whose `Direction` and
+`XDirection` are parallel?
+
+**Known.** A `TechDraw::DrawViewSection` stores `Direction`, `XDirection`, and
+`SectionNormal` as `App::PropertyVector`, each with value `(1,0,0)`. Its `Rotation`
+is zero, its `Scale` is one, and its `Source` links to the cut object. It has no
+`RotationVector`. The three vectors establish the viewing and cutting normals,
+but give no nonzero component in the view plane.
+
+**Need.** Save a section with an independently changed in-plane orientation and
+compare its stored axes and projected geometry with the parallel-axis form.
+
+**Conflict.** None.
+
+**Note.** The neutral view retains its direction and the stored `XDirection` option.
+The missing in-plane axis retains `drawing.view-axis-not-transferred`.
