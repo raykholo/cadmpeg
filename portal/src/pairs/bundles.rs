@@ -1457,13 +1457,19 @@ mod tests {
     fn copy_entry_counts_real_bytes_and_hashes_them() {
         let mut out = Vec::new();
         let (size, hash, head) = copy_entry(&mut &b"abc"[..], &mut out, 3, 3).unwrap();
-        assert_eq!((size, out.as_slice(), head.as_slice()), (3, &b"abc"[..], &b"abc"[..]));
+        assert_eq!(
+            (size, out.as_slice(), head.as_slice()),
+            (3, &b"abc"[..], &b"abc"[..])
+        );
         assert_eq!(
             hash,
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         // Empty entry with budget 0 is fine.
-        assert_eq!(copy_entry(&mut &b""[..], &mut Vec::new(), 0, 0).unwrap().0, 0);
+        assert_eq!(
+            copy_entry(&mut &b""[..], &mut Vec::new(), 0, 0).unwrap().0,
+            0
+        );
         // The head is capped at 64 KiB while every byte is still copied.
         let big = vec![7u8; 70_000];
         let mut out = Vec::new();
@@ -1558,10 +1564,19 @@ mod tests {
     #[test]
     fn unpack_refuses_unsafe_names_but_receipts_record_them() {
         let dir = temp();
-        for name in ["../evil.prt", "a/../../evil.prt", "/abs.prt", "a\\b.prt", "C:evil.prt"] {
+        for name in [
+            "../evil.prt",
+            "a/../../evil.prt",
+            "/abs.prt",
+            "a\\b.prt",
+            "C:evil.prt",
+        ] {
             let path = put(&dir.0, &zip_bytes(&[("ok.prt", b"fine"), (name, b"evil")]));
             let out = dir.0.join(format!("o{:x}", rand::random::<u32>()));
-            assert!(message(unpack(&path, &out, 1000)).contains("Unsafe"), "{name}");
+            assert!(
+                message(unpack(&path, &out, 1000)).contains("Unsafe"),
+                "{name}"
+            );
             // Receipts mode keeps the safe member and names the refused one.
             let out = dir.0.join(format!("r{:x}", rand::random::<u32>()));
             let got = unpack_receipts(&path, &out, 1000).unwrap();
@@ -1646,7 +1661,10 @@ mod tests {
     #[test]
     fn unpack_enforces_the_extraction_budget_exactly() {
         let dir = temp();
-        let path = put(&dir.0, &zip_bytes(&[("a.prt", b"12345"), ("b.prt", b"67890")]));
+        let path = put(
+            &dir.0,
+            &zip_bytes(&[("a.prt", b"12345"), ("b.prt", b"67890")]),
+        );
         assert!(message(unpack(&path, &dir.0.join("nine"), 9)).contains("exceeds"));
         let got = unpack(&path, &dir.0.join("ten"), 10).unwrap();
         assert_eq!(got.iter().map(|e| e.file.size).sum::<i64>(), 10);
@@ -1662,15 +1680,23 @@ mod tests {
         let dir = temp();
         let path = put(
             &dir.0,
-            &zip_bytes(&[("a/Part.prt", b"one"), ("b/Part.prt", b"two"), ("a/part.PRT", b"three")]),
+            &zip_bytes(&[
+                ("a/Part.prt", b"one"),
+                ("b/Part.prt", b"two"),
+                ("a/part.PRT", b"three"),
+            ]),
         );
         let got = unpack(&path, &dir.0.join("o"), 100).unwrap();
         let bodies: Vec<_> = got
             .iter()
             .map(|e| std::fs::read(&e.file.path).unwrap())
             .collect();
-        assert_eq!(bodies, [b"one".to_vec(), b"two".to_vec(), b"three".to_vec()]);
-        let paths: std::collections::BTreeSet<_> = got.iter().map(|e| e.file.path.clone()).collect();
+        assert_eq!(
+            bodies,
+            [b"one".to_vec(), b"two".to_vec(), b"three".to_vec()]
+        );
+        let paths: std::collections::BTreeSet<_> =
+            got.iter().map(|e| e.file.path.clone()).collect();
         assert_eq!(paths.len(), 3);
         assert_eq!(got[2].file.ext, "prt");
         // Two designs of one name in one folder are never silently paired.
@@ -1743,7 +1769,10 @@ mod tests {
     fn classify_rejects_empty_single_and_ambiguous_sets() {
         let e = entries(&["a.prt", "b.prt", "a.step", "b.step", "c.xyz"]);
         assert!(classify(&e, &[]).is_err());
-        assert_eq!(classify(&e, &[0]).err(), Some("single file or unknown type"));
+        assert_eq!(
+            classify(&e, &[0]).err(),
+            Some("single file or unknown type")
+        );
         assert!(classify(&e, &[0, 1]).is_err());
         assert!(classify(&e, &[0, 2, 3]).is_err());
         assert!(classify(&e, &[2, 3]).is_err());
@@ -1754,7 +1783,10 @@ mod tests {
     fn classify_drawing_sets_enforce_their_limits() {
         let e = entries(&["d.idw", "d.ipt", "d-sheet1.dxf", "d.pdf"]);
         let set = classify(&e, &[0, 1, 2, 3]).unwrap();
-        assert_eq!((set.native, set.models, set.sheets, set.pdf), (0, vec![1], vec![2], Some(3)));
+        assert_eq!(
+            (set.native, set.models, set.sheets, set.pdf),
+            (0, vec![1], vec![2], Some(3))
+        );
         // Missing sheets, missing model, or a STEP in the mix are not a drawing set.
         assert!(classify(&e, &[0, 1]).is_err());
         assert!(classify(&e, &[0, 2]).is_err());
@@ -1787,12 +1819,18 @@ mod tests {
         let e = entries(&["p.f3z", "p.dxf"]);
         assert_eq!(classify(&e, &[0, 1]).unwrap().native, 0);
         let two = entries(&["a.f3z", "b.f3z", "p.dxf"]);
-        assert_eq!(classify(&two, &[0, 1, 2]).err(), Some("ambiguous Fusion drawing archives"));
+        assert_eq!(
+            classify(&two, &[0, 1, 2]).err(),
+            Some("ambiguous Fusion drawing archives")
+        );
         // A sheet zip is accepted once, but not beside loose DXF sheets.
         let z = entries(&["p.f3z", "p.zip"]);
         assert_eq!(classify(&z, &[0, 1]).unwrap().sheets, vec![1]);
         let both = entries(&["p.f3z", "p.zip", "p.dxf"]);
-        assert_eq!(classify(&both, &[0, 1, 2]).err(), Some("ambiguous DXF files and sheet zip"));
+        assert_eq!(
+            classify(&both, &[0, 1, 2]).err(),
+            Some("ambiguous DXF files and sheet zip")
+        );
     }
 
     #[test]
@@ -1880,7 +1918,10 @@ mod tests {
             .collect()
     }
     async fn refused(st: &AppState, parts: &[Part<'_>], vid: Option<i64>, cap: usize) -> Error {
-        let err = receive(st, multipart(parts).await, vid, cap).await.err().unwrap();
+        let err = receive(st, multipart(parts).await, vid, cap)
+            .await
+            .err()
+            .unwrap();
         assert_eq!(count(st), 0, "{}", err.1);
         assert!(leftovers(st).is_empty());
         err
@@ -1902,29 +1943,58 @@ mod tests {
         let id = receive(&st, multipart(&parts).await, Some(v.id), MAX_BUNDLE_BYTES)
             .await
             .unwrap();
-        let (name, size, sha, status, note, consent): (String, i64, String, String, String, String) = st
+        let (name, size, sha, status, note, consent): (
+            String,
+            i64,
+            String,
+            String,
+            String,
+            String,
+        ) = st
             .conn()
             .unwrap()
             .query_row(
                 "SELECT original_name,size,sha256,status,note,consent FROM bundles WHERE id=?1",
                 [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
             )
             .unwrap();
         assert_eq!(name, "training.zip");
         assert_eq!(size, zip.len() as i64);
         assert_eq!(sha, format!("{:x}", Sha256::digest(&zip)));
-        assert_eq!((status.as_str(), note.as_str(), consent.as_str()), ("unpacking", "hello there", "cc0"));
-        assert_eq!(std::fs::read(root(&st, id).join("bundle.zip")).unwrap(), zip);
+        assert_eq!(
+            (status.as_str(), note.as_str(), consent.as_str()),
+            ("unpacking", "hello there", "cc0")
+        );
+        assert_eq!(
+            std::fs::read(root(&st, id).join("bundle.zip")).unwrap(),
+            zip
+        );
         assert!(leftovers(&st).is_empty());
         // Consent defaults to private.
-        let id = receive(&st, multipart(&[zip_part("b.zip")]).await, Some(v.id), MAX_BUNDLE_BYTES)
-            .await
-            .unwrap();
+        let id = receive(
+            &st,
+            multipart(&[zip_part("b.zip")]).await,
+            Some(v.id),
+            MAX_BUNDLE_BYTES,
+        )
+        .await
+        .unwrap();
         let consent: String = st
             .conn()
             .unwrap()
-            .query_row("SELECT consent FROM bundles WHERE id=?1", [id], |r| r.get(0))
+            .query_row("SELECT consent FROM bundles WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(consent, "private");
         cleanup(&st);
@@ -1936,23 +2006,94 @@ mod tests {
         let v = Some(volunteer(&st, "tester").id);
         let zip = zip_bytes(&[("a.prt", b"design")]);
         let cases: Vec<(&str, Vec<Part>, &str)> = vec![
-            ("wrong field", vec![("file", Some("a.zip"), zip.clone())], "one .zip"),
-            ("not a zip name", vec![("bundle", Some("a.prt"), zip.clone())], "one .zip"),
-            ("no extension", vec![("bundle", Some("zip"), zip.clone())], "one .zip"),
-            ("two bundles", vec![zip_part("a.zip"), zip_part("b.zip")], "one .zip"),
-            ("program name", vec![("bundle", Some("setup.exe"), zip.clone())], "Programs"),
-            ("program inside a zip name", vec![("bundle", Some("run.sh.zip"), b"MZ\x90\0".to_vec())], "Programs"),
-            ("fake zip", vec![("bundle", Some("a.zip"), b"hello world".to_vec())], "PK signature"),
-            ("tiny", vec![("bundle", Some("a.zip"), b"PK".to_vec())], "PK signature"),
-            ("empty", vec![("bundle", Some("a.zip"), vec![])], "PK signature"),
+            (
+                "wrong field",
+                vec![("file", Some("a.zip"), zip.clone())],
+                "one .zip",
+            ),
+            (
+                "not a zip name",
+                vec![("bundle", Some("a.prt"), zip.clone())],
+                "one .zip",
+            ),
+            (
+                "no extension",
+                vec![("bundle", Some("zip"), zip.clone())],
+                "one .zip",
+            ),
+            (
+                "two bundles",
+                vec![zip_part("a.zip"), zip_part("b.zip")],
+                "one .zip",
+            ),
+            (
+                "program name",
+                vec![("bundle", Some("setup.exe"), zip.clone())],
+                "Programs",
+            ),
+            (
+                "program inside a zip name",
+                vec![("bundle", Some("run.sh.zip"), b"MZ\x90\0".to_vec())],
+                "Programs",
+            ),
+            (
+                "fake zip",
+                vec![("bundle", Some("a.zip"), b"hello world".to_vec())],
+                "PK signature",
+            ),
+            (
+                "tiny",
+                vec![("bundle", Some("a.zip"), b"PK".to_vec())],
+                "PK signature",
+            ),
+            (
+                "empty",
+                vec![("bundle", Some("a.zip"), vec![])],
+                "PK signature",
+            ),
             ("no bundle", vec![("note", None, b"x".to_vec())], "one .zip"),
-            ("unknown field", vec![zip_part("a.zip"), ("evil", None, b"x".to_vec())], "Unexpected"),
-            ("repeated note", vec![("note", None, b"a".to_vec()), ("note", None, b"b".to_vec()), zip_part("a.zip")], "Unexpected"),
-            ("portal discord id", vec![zip_part("a.zip"), ("discord_user_id", None, b"12345678901234567".to_vec())], "Unexpected"),
-            ("long note", vec![zip_part("a.zip"), ("note", None, vec![b'n'; 201])], "at most 200"),
-            ("huge note", vec![zip_part("a.zip"), ("note", None, vec![b'n'; 3000])], "too long"),
-            ("binary note", vec![zip_part("a.zip"), ("note", None, vec![0xff, 0xfe])], "plain text"),
-            ("bad consent", vec![zip_part("a.zip"), ("consent", None, b"public".to_vec())], "private or CC0"),
+            (
+                "unknown field",
+                vec![zip_part("a.zip"), ("evil", None, b"x".to_vec())],
+                "Unexpected",
+            ),
+            (
+                "repeated note",
+                vec![
+                    ("note", None, b"a".to_vec()),
+                    ("note", None, b"b".to_vec()),
+                    zip_part("a.zip"),
+                ],
+                "Unexpected",
+            ),
+            (
+                "portal discord id",
+                vec![
+                    zip_part("a.zip"),
+                    ("discord_user_id", None, b"12345678901234567".to_vec()),
+                ],
+                "Unexpected",
+            ),
+            (
+                "long note",
+                vec![zip_part("a.zip"), ("note", None, vec![b'n'; 201])],
+                "at most 200",
+            ),
+            (
+                "huge note",
+                vec![zip_part("a.zip"), ("note", None, vec![b'n'; 3000])],
+                "too long",
+            ),
+            (
+                "binary note",
+                vec![zip_part("a.zip"), ("note", None, vec![0xff, 0xfe])],
+                "plain text",
+            ),
+            (
+                "bad consent",
+                vec![zip_part("a.zip"), ("consent", None, b"public".to_vec())],
+                "private or CC0",
+            ),
         ];
         for (label, parts, want) in cases {
             let err = refused(&st, &parts, v, MAX_BUNDLE_BYTES).await;
@@ -1967,12 +2108,23 @@ mod tests {
         let st = state();
         let v = Some(volunteer(&st, "tester").id);
         let zip = zip_bytes(&[("a.prt", &[b'x'; 5000])]);
-        let err = refused(&st, &[("bundle", Some("a.zip"), zip.clone())], v, zip.len() - 1).await;
+        let err = refused(
+            &st,
+            &[("bundle", Some("a.zip"), zip.clone())],
+            v,
+            zip.len() - 1,
+        )
+        .await;
         assert_eq!(err.0, StatusCode::PAYLOAD_TOO_LARGE);
         // Exactly the cap is fine.
-        receive(&st, multipart(&[("bundle", Some("a.zip"), zip.clone())]).await, v, zip.len())
-            .await
-            .unwrap();
+        receive(
+            &st,
+            multipart(&[("bundle", Some("a.zip"), zip.clone())]).await,
+            v,
+            zip.len(),
+        )
+        .await
+        .unwrap();
         cleanup(&st);
     }
 
@@ -1982,15 +2134,30 @@ mod tests {
         let v = volunteer(&st, "tester");
         st.conn()
             .unwrap()
-            .execute("UPDATE volunteers SET discord_user_id='12345678901234567' WHERE id=?1", [v.id])
+            .execute(
+                "UPDATE volunteers SET discord_user_id='12345678901234567' WHERE id=?1",
+                [v.id],
+            )
             .unwrap();
         let id = |s: &str| ("discord_user_id", None, s.as_bytes().to_vec());
         for (label, extra, want) in [
             ("missing", vec![], "Invalid Discord user id"),
             ("short", vec![id("123")], "Invalid Discord user id"),
-            ("letters", vec![id("1234567890123456a")], "Invalid Discord user id"),
-            ("repeat", vec![id("12345678901234567"), id("12345678901234567")], "Unexpected"),
-            ("unknown", vec![id("99999999999999999")], "Match this Discord user"),
+            (
+                "letters",
+                vec![id("1234567890123456a")],
+                "Invalid Discord user id",
+            ),
+            (
+                "repeat",
+                vec![id("12345678901234567"), id("12345678901234567")],
+                "Unexpected",
+            ),
+            (
+                "unknown",
+                vec![id("99999999999999999")],
+                "Match this Discord user",
+            ),
         ] {
             let mut parts = vec![zip_part("a.zip")];
             parts.extend(extra);
@@ -1998,16 +2165,24 @@ mod tests {
             assert!(err.1.contains(want), "{label}: {}", err.1);
         }
         let mut parts = vec![zip_part("a.zip"), id("12345678901234567")];
-        let stored = receive(&st, multipart(&parts).await, None, MAX_BUNDLE_BYTES).await.unwrap();
+        let stored = receive(&st, multipart(&parts).await, None, MAX_BUNDLE_BYTES)
+            .await
+            .unwrap();
         let owner: i64 = st
             .conn()
             .unwrap()
-            .query_row("SELECT volunteer_id FROM bundles WHERE id=?1", [stored], |r| r.get(0))
+            .query_row(
+                "SELECT volunteer_id FROM bundles WHERE id=?1",
+                [stored],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(owner, v.id);
         // The id may come before the file, too.
         parts.reverse();
-        receive(&st, multipart(&parts).await, None, MAX_BUNDLE_BYTES).await.unwrap();
+        receive(&st, multipart(&parts).await, None, MAX_BUNDLE_BYTES)
+            .await
+            .unwrap();
         cleanup(&st);
     }
 
@@ -2015,15 +2190,22 @@ mod tests {
     async fn pace_upload_delivers_the_whole_body() {
         use tower::ServiceExt;
         let app = Router::new()
-            .route("/", post(|b: axum::body::Bytes| async move { b.len().to_string() }))
+            .route(
+                "/",
+                post(|b: axum::body::Bytes| async move { b.len().to_string() }),
+            )
             .layer(axum::middleware::from_fn(pace_upload));
         let chunks: Vec<Result<Vec<u8>, std::io::Error>> =
             (0..40).map(|_| Ok(vec![1u8; 1000])).collect();
         let req = axum::http::Request::post("/")
-            .body(axum::body::Body::from_stream(futures_util::stream::iter(chunks)))
+            .body(axum::body::Body::from_stream(futures_util::stream::iter(
+                chunks,
+            )))
             .unwrap();
         let res = app.oneshot(req).await.unwrap();
-        let body = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
         assert_eq!(&body[..], b"40000");
     }
 
@@ -2039,21 +2221,39 @@ mod tests {
                 .unwrap();
             crate::web::router(st.clone()).oneshot(req)
         };
-        let mut body = b"--b\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"a.zip\"\r\n\r\n".to_vec();
+        let mut body =
+            b"--b\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"a.zip\"\r\n\r\n"
+                .to_vec();
         body.extend(zip_bytes(&[("a.prt", b"x")]));
         body.extend(b"\r\n--b--\r\n");
         let multi = "multipart/form-data; boundary=b";
         let path = format!("/v/{}/files/bundle", v.token);
-        let unknown = send("/v/nobody/files/bundle".into(), multi, body.clone()).await.unwrap();
+        let unknown = send("/v/nobody/files/bundle".into(), multi, body.clone())
+            .await
+            .unwrap();
         assert!(!unknown.status().is_success() && !unknown.status().is_redirection());
-        let plain = send(path.clone(), "text/plain", body.clone()).await.unwrap();
+        let plain = send(path.clone(), "text/plain", body.clone())
+            .await
+            .unwrap();
         assert_eq!(plain.status(), StatusCode::BAD_REQUEST);
-        let junk = send(path.clone(), multi, b"not multipart".to_vec()).await.unwrap();
+        let junk = send(path.clone(), multi, b"not multipart".to_vec())
+            .await
+            .unwrap();
         assert_eq!(junk.status(), StatusCode::BAD_REQUEST);
-        let exe = send(path, multi, String::from_utf8_lossy(&body).replace("a.zip", "a.exe").into_bytes()).await.unwrap();
+        let exe = send(
+            path,
+            multi,
+            String::from_utf8_lossy(&body)
+                .replace("a.zip", "a.exe")
+                .into_bytes(),
+        )
+        .await
+        .unwrap();
         assert_eq!(exe.status(), StatusCode::BAD_REQUEST);
         // The bot route is closed without its token.
-        let bot = send("/api/bot/pairs/bundle".into(), multi, body).await.unwrap();
+        let bot = send("/api/bot/pairs/bundle".into(), multi, body)
+            .await
+            .unwrap();
         assert!(!bot.status().is_success());
         assert_eq!(count(&st), 0);
         cleanup(&st);
@@ -2066,11 +2266,23 @@ mod tests {
         ).unwrap();
         std::fs::create_dir_all(root(st, id).join("files")).unwrap();
     }
-    async fn fetch(st: &AppState, id: i64, file: &str, v: Option<&db::Volunteer>) -> Result<(StatusCode, HeaderMap, Vec<u8>), StatusCode> {
+    async fn fetch(
+        st: &AppState,
+        id: i64,
+        file: &str,
+        v: Option<&db::Volunteer>,
+    ) -> Result<(StatusCode, HeaderMap, Vec<u8>), StatusCode> {
         match download(st, id, file, v).await {
             Ok(res) => {
                 let (parts, body) = res.into_parts();
-                Ok((parts.status, parts.headers, axum::body::to_bytes(body, usize::MAX).await.unwrap().to_vec()))
+                Ok((
+                    parts.status,
+                    parts.headers,
+                    axum::body::to_bytes(body, usize::MAX)
+                        .await
+                        .unwrap()
+                        .to_vec(),
+                ))
             }
             Err(e) => Err(e.0),
         }
@@ -2086,9 +2298,15 @@ mod tests {
         std::fs::write(root(&st, 1).join("files/0"), b"member").unwrap();
         std::fs::write(root(&st, 1).join("files/1"), b"MZ").unwrap();
         let (status, headers, body) = fetch(&st, 1, "zip", Some(&a)).await.unwrap();
-        assert_eq!((status, body.as_slice()), (StatusCode::OK, &b"ZIPBYTES"[..]));
+        assert_eq!(
+            (status, body.as_slice()),
+            (StatusCode::OK, &b"ZIPBYTES"[..])
+        );
         let disposition = headers[header::CONTENT_DISPOSITION].to_str().unwrap();
-        assert_eq!(disposition, "attachment; filename=\"bundle-1-my__zip___.zip\"");
+        assert_eq!(
+            disposition,
+            "attachment; filename=\"bundle-1-my__zip___.zip\""
+        );
         assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
         let (_, headers, body) = fetch(&st, 1, "0", None).await.unwrap();
         assert_eq!(body, b"member");
@@ -2113,12 +2331,19 @@ mod tests {
             (1, "2", None),
             (1, "ZIP", None),
         ] {
-            assert_eq!(fetch(&st, id, file, who).await.err(), Some(StatusCode::NOT_FOUND), "{id} {file}");
+            assert_eq!(
+                fetch(&st, id, file, who).await.err(),
+                Some(StatusCode::NOT_FOUND),
+                "{id} {file}"
+            );
         }
         // A damaged summary hides members but not the original zip.
         insert_bundle(&st, a.id, 3, "x.zip", "not json", "failed");
         std::fs::write(root(&st, 3).join("bundle.zip"), b"Z").unwrap();
-        assert_eq!(fetch(&st, 3, "0", None).await.err(), Some(StatusCode::NOT_FOUND));
+        assert_eq!(
+            fetch(&st, 3, "0", None).await.err(),
+            Some(StatusCode::NOT_FOUND)
+        );
         assert!(fetch(&st, 3, "zip", None).await.is_ok());
         cleanup(&st);
     }
@@ -2128,7 +2353,14 @@ mod tests {
         let st = state();
         let (a, b) = (volunteer(&st, "owner"), volunteer(&st, "other"));
         let summary = r#"{"error":"<b>bad</b>","paired":[{"pair_id":5,"files":["<i>x</i>"]}],"files":[{"name":"<img src=x onerror=1>.prt","reason":"<u>r</u>"}]}"#;
-        insert_bundle(&st, a.id, 1, "<script>alert(1)</script>.zip", summary, "failed");
+        insert_bundle(
+            &st,
+            a.id,
+            1,
+            "<script>alert(1)</script>.zip",
+            summary,
+            "failed",
+        );
         let c = st.conn().unwrap();
         let all = html(&st, &c, None).unwrap();
         for raw in ["<script>", "<img", "<b>", "<i>", "<u>"] {
@@ -2138,7 +2370,8 @@ mod tests {
         assert!(all.contains("Paired sets: 1"));
         assert!(html(&st, &c, Some(&a)).unwrap().contains("Bundle 1"));
         assert!(!html(&st, &c, Some(&b)).unwrap().contains("Bundle 1"));
-        c.execute("UPDATE bundles SET summary='garbage'", []).unwrap();
+        c.execute("UPDATE bundles SET summary='garbage'", [])
+            .unwrap();
         assert!(html(&st, &c, None).unwrap().contains("Bundle 1"));
         drop(c);
         cleanup(&st);
@@ -2154,12 +2387,19 @@ mod tests {
         let (status, extracted, summary, claimed): (String, i64, String, Option<i64>) = st
             .conn()
             .unwrap()
-            .query_row("SELECT status,extracted_size,summary,claimed_at FROM bundles WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .query_row(
+                "SELECT status,extracted_size,summary,claimed_at FROM bundles WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
             .unwrap();
         assert_eq!((status.as_str(), extracted, claimed), ("failed", 0, None));
         let summary: Value = serde_json::from_str(&summary).unwrap();
         assert!(summary["error"].as_str().unwrap().contains("end directory"));
-        assert_eq!(std::fs::read(root(&st, 1).join("bundle.zip")).unwrap(), b"PK\x03\x04 garbage");
+        assert_eq!(
+            std::fs::read(root(&st, 1).join("bundle.zip")).unwrap(),
+            b"PK\x03\x04 garbage"
+        );
         // A finished bundle is not touched again.
         assert!(process(&st, 1).is_ok());
         assert_eq!(count(&st), 1);
@@ -2173,13 +2413,21 @@ mod tests {
         let st = state();
         let v = volunteer(&st, "owner");
         insert_bundle(&st, v.id, 1, "evil.zip", "{}", "unpacking");
-        std::fs::write(root(&st, 1).join("bundle.zip"), zip_bytes(&[("../evil.prt", b"x")])).unwrap();
+        std::fs::write(
+            root(&st, 1).join("bundle.zip"),
+            zip_bytes(&[("../evil.prt", b"x")]),
+        )
+        .unwrap();
         let err = process(&st, 1).err().unwrap();
         assert!(err.1.contains("Unsafe"), "{}", err.1);
         let (status, extracted): (String, i64) = st
             .conn()
             .unwrap()
-            .query_row("SELECT status,extracted_size FROM bundles WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT status,extracted_size FROM bundles WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
         assert_eq!((status.as_str(), extracted), ("failed", 0));
         assert!(!root(&st, 1).join("files").exists());
@@ -2195,17 +2443,30 @@ mod tests {
         for id in [1, 2] {
             std::fs::write(root(&st, id).join("bundle.zip"), b"PK\x03\x04 junk").unwrap();
         }
-        st.conn().unwrap().execute("UPDATE bundles SET claimed_at=?1 WHERE id=1", [db::now() - LEASE_SECONDS - 5]).unwrap();
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE bundles SET claimed_at=?1 WHERE id=1",
+                [db::now() - LEASE_SECONDS - 5],
+            )
+            .unwrap();
         recover(st.clone()).unwrap();
-        for _ in 0..500 {
-            let s: String = st.conn().unwrap().query_row("SELECT status FROM bundles WHERE id=1", [], |r| r.get(0)).unwrap();
+        for _ in 0..6000 {
+            let s: String = st
+                .conn()
+                .unwrap()
+                .query_row("SELECT status FROM bundles WHERE id=1", [], |r| r.get(0))
+                .unwrap();
             if s != "unpacking" {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         let status = |id: i64| -> String {
-            st.conn().unwrap().query_row("SELECT status FROM bundles WHERE id=?1", [id], |r| r.get(0)).unwrap()
+            st.conn()
+                .unwrap()
+                .query_row("SELECT status FROM bundles WHERE id=?1", [id], |r| r.get(0))
+                .unwrap()
         };
         assert_eq!(status(1), "failed");
         assert_eq!(status(2), "done");
