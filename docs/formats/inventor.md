@@ -85,6 +85,8 @@ The reader gives up a carrier that it cannot read. When the record envelope does
 
 Root streams that contain an OLE Property Set self-identify through their byte-order marker, section directory, and FMTID. The name of an OLE property-set stream starts with U+0005. Section offsets bound each property. Code-page properties select LPSTR decoding. LPWSTR values contain UTF-16LE code units. Scalar, vector, FILETIME, BLOB, and clipboard values retain their type code. A clipboard preview is emitted only when its payload has a recognized image signature.
 
+Property id `0x80000000` is the reserved Locale property (`PID_LOCALE`) defined by MS-OLEPS. It stores a `VT_UI4` locale identifier in every property set, independent of the FMTID and embedded set name. Its scalar value maps to the CADIR BOM property `Locale`. Unnamed scalar values with no published property name remain native and charge `metadata.property-unmapped`.
+
 The embedded property-set name at property id 255 identifies the built-in name table when its FMTID matches. `Inventor Summary Information` has FMTID `{3D38DE39-0588-4C14-BB37-18F4D5DD31C7}`. Its property ids use the Summary Information property names:
 
 | Id | Name |

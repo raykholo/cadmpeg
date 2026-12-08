@@ -178,6 +178,9 @@ fn decode_container<'a>(
                     for property in &section.properties {
                         admit_native_items(ctx, 1)?;
                         let property_name = property.name.clone().or_else(|| {
+                            if let Some(name) = reserved_property_name(property.id) {
+                                return Some(name.to_owned());
+                            }
                             identity_matches
                                 .then_some(set_name.as_deref())
                                 .flatten()
@@ -3168,6 +3171,13 @@ fn known_property_set_fmtid(set_name: &str) -> Option<[u8; 16]> {
             0x90, 0x69, 0x58, 0xbb, 0x3e, 0xaf, 0xd3, 0x11, 0x95, 0xa9, 0x00, 0xa0, 0xc9, 0xb6,
             0xe3, 0x7a,
         ]),
+        _ => None,
+    }
+}
+
+fn reserved_property_name(id: u32) -> Option<&'static str> {
+    match id {
+        0x8000_0000 => Some("Locale"),
         _ => None,
     }
 }

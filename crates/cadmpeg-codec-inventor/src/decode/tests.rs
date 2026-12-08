@@ -790,3 +790,23 @@ fn each_history_state_with_assumed_helix_axes_is_charged() {
         loss.message
     );
 }
+
+#[test]
+fn reserved_locale_property_maps_without_a_set_name() {
+    let mut projection = MetadataProjection::default();
+    let name = super::reserved_property_name(0x8000_0000);
+    assert_eq!(name, Some("Locale"));
+    for fmtid in [[0; 16], [0xff; 16]] {
+        projection.consider(&fmtid, 0x8000_0000, name, Some("1033"), "locale");
+    }
+    assert_eq!(
+        projection.bom_properties.get("Locale").map(String::as_str),
+        Some("1033")
+    );
+    assert_eq!(projection.unmapped, 0);
+    for id in [18, 21, 0x8000_0001] {
+        assert_eq!(super::reserved_property_name(id), None);
+        projection.consider(&[0; 16], id, None, Some("value"), "unknown");
+    }
+    assert_eq!(projection.unmapped, 3);
+}
