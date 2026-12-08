@@ -175,6 +175,16 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual([src.index(t) for t in order],sorted(src.index(t) for t in order))
         self.assertNotIn('doc.SaveAs(Path.Combine(RunFolder,id & nativeSuffix))',src)
 
+    def test_views_that_do_not_fit_are_packed_before_the_fit_check(self):
+        # Full run on Solid Edge 2026 (z87, 2026-12-07): D15a and D16a took 277 x 134 and 284 x 143 mm on A4 (the section view made
+        # over the side view, the isometric view at three quarters of the width) and failed the fit check. They are packed first.
+        source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
+        self.assertIn('If Not DViewsFit(viewObjs, w, h) Then DPackViews(app, sh, viewObjs, viewTypes, w, h, notes)\n                DFitViews(viewObjs, w, h)',source)
+        pack=source[source.index('Private Sub DPackViews('):source.index('    End Sub',source.index('Private Sub DPackViews('))]
+        for piece in ('sh.DrawingViews.Unalign()','DMoveView(views(baseIdx), 0.001, 0)','If group.Contains(k) Then Continue For','colX = colRight + gap'):
+            self.assertIn(piece,pack)
+        self.assertIn('Throw New Exception("the views take "',source)          # still too big after packing: the run says so
+
     def test_d20_makes_one_dimension_of_each_kind(self):
         # D20 (booklet cfr #653): one Top view of F04a, one dimension a variant: diameter 5, radius 2.5, angle 90 between named edges
         for vid,kind,value in (('D20a','diameter',5),('D20b','radius',2.5),('D20c','angle',90)):

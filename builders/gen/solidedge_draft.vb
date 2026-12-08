@@ -168,6 +168,78 @@
         o.Range(x0, y0, x1, y1)
         Return New Double() {x0, y0, x1, y1}
     End Function
+    Private Function DViewsFit(ByVal views As List(Of Object), ByVal w As Double, ByVal h As Double) As Boolean
+        If views.Count = 0 Then Return True
+        Dim u As Double() = DRange(views(0))
+        For Each vw As Object In views
+            Dim r As Double() = DRange(vw)
+            u = New Double() {Math.Min(u(0), r(0)), Math.Min(u(1), r(1)), Math.Max(u(2), r(2)), Math.Max(u(3), r(3))}
+        Next
+        Return u(2) - u(0) <= w - 0.024 AndAlso u(3) - u(1) <= h - 0.024
+    End Function
+    Private Sub DMoveView(ByVal vw As Object, ByVal dx As Double, ByVal dy As Double)
+        Dim ox, oy As Double
+        vw.GetOrigin(ox, oy)
+        vw.SetOrigin(ox + dx, oy + dy)
+    End Sub
+    ' When the recipe's layout does not fit the sheet (D15a, D16a on A4: the section view was made over the side view and the
+    ' isometric view sits at three quarters of the width), the views are packed: the base view and the views folded from it stay
+    ' together at the top left (moving the base view moves the views aligned with it; which views those are is read back, not
+    ' assumed), and every other view (isometric, section, detail, a rescaled side view) is freed from its alignment
+    ' (DrawingViews.Unalign, as for D07a) and stacked in columns to the right, top down, 8 mm apart. The fit check follows.
+    Private Sub DPackViews(ByVal app As Object, ByVal sh As Object, ByVal views As List(Of Object), ByVal types As List(Of String), ByVal w As Double, ByVal h As Double, ByVal notes As List(Of String))
+        Const margin As Double = 0.012, gap As Double = 0.008
+        Dim baseIdx As Integer = Math.Max(0, types.IndexOf("base"))
+        For k As Integer = 0 To views.Count - 1
+            If types(k) = "section" OrElse types(k) = "detail" Then
+                Try
+                    app.ActiveSelectSet.RemoveAll()
+                    app.ActiveSelectSet.Add(views(k))
+                    sh.DrawingViews.Unalign()
+                    app.ActiveSelectSet.RemoveAll()
+                Catch ex As Exception
+                    notes.Add("pack: " & types(k) & " view not unaligned: " & ex.Message)
+                End Try
+            End If
+        Next
+        ' which views move with the base view
+        Dim before As New List(Of Double())()
+        For Each vw As Object In views
+            before.Add(DRange(vw))
+        Next
+        DMoveView(views(baseIdx), 0.001, 0)
+        Dim group As New List(Of Integer)()
+        For k As Integer = 0 To views.Count - 1
+            If Math.Abs(DRange(views(k))(0) - before(k)(0) - 0.001) < 0.0000001 Then group.Add(k)
+        Next
+        If Not group.Contains(baseIdx) Then group.Add(baseIdx)
+        Dim union As Func(Of List(Of Integer), Double()) = Function(ix As List(Of Integer))
+                                                               Dim u As Double() = DRange(views(ix(0)))
+                                                               For Each k As Integer In ix
+                                                                   Dim r As Double() = DRange(views(k))
+                                                                   u = New Double() {Math.Min(u(0), r(0)), Math.Min(u(1), r(1)), Math.Max(u(2), r(2)), Math.Max(u(3), r(3))}
+                                                               Next
+                                                               Return u
+                                                           End Function
+        Dim g As Double() = union(group)
+        DMoveView(views(baseIdx), margin - g(0), h - margin - g(3))
+        g = union(group)
+        Dim colX As Double = g(2) + gap, colTop As Double = h - margin, colRight As Double = colX, y As Double = colTop
+        For k As Integer = 0 To views.Count - 1
+            If group.Contains(k) Then Continue For
+            Dim r As Double() = DRange(views(k))
+            Dim vh As Double = r(3) - r(1)
+            If y - vh < margin AndAlso y < colTop Then
+                colX = colRight + gap
+                y = colTop
+            End If
+            DMoveView(views(k), colX - r(0), y - r(3))
+            Dim moved As Double() = DRange(views(k))
+            colRight = Math.Max(colRight, moved(2))
+            y = moved(1) - gap
+        Next
+        notes.Add("views packed to fit the sheet: " & CStr(group.Count) & " aligned with the base view, " & CStr(views.Count - group.Count) & " stacked beside them")
+    End Sub
     ' Views placed from the recipe's layout can spill past the sheet (a first-angle side view goes left of the base view). When the
     ' views together fit inside the sheet less a margin, every view is moved by the same amount so they do; their arrangement is kept.
     Private Sub DFitViews(ByVal views As List(Of Object), ByVal w As Double, ByVal h As Double)
@@ -620,6 +692,7 @@
                 Dim ml As Object = links(modelPath)
                 Dim isAssembly As Boolean = (CStr(model("kind")) = "assembly")
                 Dim viewObjs As New List(Of Object)()
+                Dim viewTypes As New List(Of String)()
                 Dim baseView As Object = Nothing
                 Dim baseScale As Double = 1.0
                 Dim bw As Double = 0, bh As Double = 0
@@ -718,6 +791,7 @@
                         Throw New Exception("view type " & t)
                     End If
                     viewObjs.Add(dv)
+                    viewTypes.Add(t)
                     If DHas(v, "labels") AndAlso CBool(v("labels")) Then
                         Try
                             dv.DisplayCaption = True
@@ -728,6 +802,7 @@
                 Next
                 viewCounts.Add(viewObjs.Count)
                 stepName = "sheet " & CStr(number) & " fit the views on the sheet"
+                If Not DViewsFit(viewObjs, w, h) Then DPackViews(app, sh, viewObjs, viewTypes, w, h, notes)
                 DFitViews(viewObjs, w, h)
                 Try
                     dft.UpdateAll(True)
