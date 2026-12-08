@@ -198,6 +198,23 @@ fn a_timeline_whose_items_are_all_read_and_built_ends_after_its_last_item() {
 }
 
 #[test]
+fn an_unread_item_before_a_built_item_is_built_and_leaves_no_marker_loss() {
+    let (rollback, _, losses) = rollback_of(&[10, 20, 30], &[(20, false), (30, false)]);
+    assert_eq!(rollback, Rollback::End);
+    assert!(losses.is_empty(), "{losses:?}");
+}
+
+#[test]
+fn an_unread_item_after_the_last_built_item_leaves_the_marker_unread() {
+    let (rollback, _, losses) = rollback_of(&[10, 20, 30], &[(10, false), (20, false)]);
+    assert_eq!(rollback, Rollback::End);
+    assert_eq!(
+        losses,
+        [crate::loss::F3dLossCode::HistoryRollbackUnread.kind()]
+    );
+}
+
+#[test]
 fn a_built_item_after_a_rolled_back_item_leaves_the_marker_unread() {
     let (rollback, _, losses) = rollback_of(&[10, 20], &[(10, true), (20, false)]);
     assert_eq!(rollback, Rollback::End);

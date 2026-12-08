@@ -151,8 +151,11 @@ pub(super) fn project(
 /// The rollback marker of the timeline `id` from the rolled-back flag of each
 /// of its `members` (`None` where the flags are unread): before the first
 /// rolled-back item when no later item is read as built, else after the last
-/// item. A loss names a marker the flags leave open: an unread item before the
-/// first rolled-back item, or after it.
+/// item. The rolled-back items are a suffix of the timeline, so an unread item
+/// before an item read as built is built. A loss names a marker the flags leave
+/// open: an unread item after the last item read as built when no item is read
+/// as rolled back, an unread item before the first rolled-back item, or after
+/// it.
 fn rollback(
     id: &ContainerId,
     members: &[Member],
@@ -160,7 +163,11 @@ fn rollback(
     losses: &mut Vec<LossNote>,
 ) -> Rollback {
     let Some(first) = rolled_back.iter().position(|flag| *flag == Some(true)) else {
-        if rolled_back.contains(&None) {
+        let built = rolled_back
+            .iter()
+            .rposition(|flag| *flag == Some(false))
+            .map_or(0, |last| last + 1);
+        if rolled_back.iter().skip(built).any(Option::is_none) {
             losses.push(F3dLossCode::HistoryRollbackUnread.note(format!(
                 "timeline {id}: rollback marker not read; stated built through its last item"
             )));
