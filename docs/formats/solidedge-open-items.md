@@ -96,9 +96,9 @@
 
 **Question.** Which objects store the plane, seed link and local reversal of an associative assembly mirror?
 
-**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17. The group link and document site remain equal when the mirror plane or seed changes. The copy placement changes with those controls. These fields state the independent copy (§9.6).
+**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17. The group link and document site remain equal when the mirror plane or seed changes. The copy placement changes with those controls. These fields state the independent copy (§9.6). Stream counts distinguish three settings forms: two have 46 streams each; the action-change form has 48. All three have equal root-stream and type-table lengths. The cluster length increases by 28 bytes for the action change and by 16 bytes for the plane-setting change. These length differences do not locate definition fields.
 
-**Need.** Save an associative assembly mirror with its feature definition retained. Change only the plane, then only the seed, then the reversal control. Compare the mirror definition objects and their links. Use the assembly mirror feature API rather than the occurrence copy API.
+**Need.** Save an associative assembly mirror with its feature definition retained through the assembly-copy mirror route. Confirm the definition after reopen with a typed definition call. Repeat the unchanged save to isolate save identities. Change only the plane, then only the seed, then the reversal control. Compare common-stream differing spans and object links, including the three settings forms. Require two independent pairs to agree before assigning a fixed field. The available stream counts do not supply the unchanged, plane-selection or seed-selection pairs.
 
 ### DR-1101. Declaration link word
 
