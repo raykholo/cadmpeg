@@ -128,7 +128,11 @@ A swept surface (type 67) is the linear extrusion of its `section` curve
 along its unit `sweep` direction. The surface does not store the extent along
 the sweep; the face loops bound it. A null `scale` makes the sweep parameter
 the distance along the direction. Open item DR-1053 holds the role of a
-stated `scale`.
+stated `scale`. The reader solves only the null `scale`. A stated `scale`
+charges `surface.sweep-scale-unread`, a section that has no curve carrier
+charges `surface.sweep-section-unsupported`, and a zero-length or non-finite
+sweep vector charges `surface.sweep-vector-degenerate`. In each case the face
+keeps an unknown carrier.
 
 An intersection record references two support surfaces, a chart, and start
 and end limits. A chart carries a counted array of model-space points, a

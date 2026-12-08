@@ -1200,17 +1200,40 @@ fn swept_ring_direction(scale: f64) -> f64 {
     direction.z
 }
 
-#[test]
-fn swept_surface_with_a_stated_scale_keeps_an_unsupported_carrier() {
-    let bytes = test_support::with_partitions(&[test_support::swept_ring_partition(0.01)]);
-    let result = SolidEdgeCodec
-        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
-        .unwrap();
+fn assert_unsolved_sweep(bytes: Vec<u8>, code: crate::loss::SolidEdgeLossCode) {
+    let result = decode_partition(bytes);
     assert!(result.ir().geometry.procedural_surfaces.is_empty());
-    assert!(result.report().losses.iter().any(|loss| loss.code
-        == crate::loss::SolidEdgeLossCode::SurfaceUnsupported
-            .note("")
-            .code));
+    let named = code.note("").code;
+    let generic = crate::loss::SolidEdgeLossCode::SurfaceUnsupported
+        .note("")
+        .code;
+    let losses = &result.report().losses;
+    assert!(losses.iter().any(|loss| loss.code == named), "{losses:#?}");
+    assert!(losses.iter().all(|loss| loss.code != generic));
+}
+
+#[test]
+fn swept_surface_with_a_stated_scale_names_the_unread_scale() {
+    assert_unsolved_sweep(
+        test_support::swept_ring_partition(0.01),
+        crate::loss::SolidEdgeLossCode::SurfaceSweepScaleUnread,
+    );
+}
+
+#[test]
+fn swept_surface_without_a_section_carrier_names_the_section() {
+    assert_unsolved_sweep(
+        test_support::swept_ring_without_section_carrier_partition(NULL_REAL),
+        crate::loss::SolidEdgeLossCode::SurfaceSweepSectionUnsupported,
+    );
+}
+
+#[test]
+fn swept_surface_with_a_zero_sweep_vector_names_the_vector() {
+    assert_unsolved_sweep(
+        test_support::swept_ring_with_zero_direction_partition(NULL_REAL),
+        crate::loss::SolidEdgeLossCode::SurfaceSweepVectorDegenerate,
+    );
 }
 
 #[test]

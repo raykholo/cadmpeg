@@ -808,13 +808,17 @@ pub(crate) fn project(
             });
             continue;
         };
-        if node.kind() == kind::SWEPT_SURF
-            && swept_surface(&nodes, &mut ir, &mut emitted, stream, surface, node)?
-        {
-            continue;
+        let mut unsolved = None;
+        if node.kind() == kind::SWEPT_SURF {
+            match swept_surface(&nodes, &mut ir, &mut emitted, stream, surface, node)? {
+                SweptSurface::Solved => continue,
+                SweptSurface::Unsolved(code) => unsolved = Some(code),
+                SweptSurface::Unread => {}
+            }
         }
         let geometry = geometry::surface(&nodes, node).unwrap_or_else(|| {
-            losses.push(SolidEdgeLossCode::SurfaceUnsupported.note(format!(
+            let code = unsolved.unwrap_or(SolidEdgeLossCode::SurfaceUnsupported);
+            losses.push(code.note(format!(
                 "surface node type {} has an unsupported carrier",
                 node.kind()
             )));
@@ -1335,11 +1339,22 @@ fn drop_unused_surfaces(
     }
 }
 
+/// The outcome of reading a `SWEPT_SURF`.
+enum SweptSurface {
+    /// The surface is a linear sweep in the model.
+    Solved,
+    /// The surface stays unsolved for the named case.
+    Unsolved(SolidEdgeLossCode),
+    /// The node does not state a section and a sweep vector, or the model
+    /// refuses the construction; the generic carrier loss applies.
+    Unread,
+}
+
 /// A `SWEPT_SURF` with a null scale as the linear sweep of its section curve
 /// along its unit direction, at unit parameter speed. The section curve joins
 /// the model when no edge has introduced it yet. A stated scale, a section
 /// that has no curve carrier, or a degenerate sweep vector leaves the surface
-/// unsolved.
+/// unsolved and names the case.
 fn swept_surface(
     nodes: &Nodes<'_>,
     ir: &mut CadIr,
@@ -1347,42 +1362,52 @@ fn swept_surface(
     stream: u32,
     index: u32,
     node: Node<'_>,
-) -> Result<bool, CodecError> {
+) -> Result<SweptSurface, CodecError> {
     let (Some(section), Some(direction)) = (ptr(node, "section"), node.vector("sweep")) else {
-        return Ok(false);
+        return Ok(SweptSurface::Unread);
     };
     // A null scale leaves the sweep parameter equal to the distance along the
-    // unit direction. The role of a stated scale is open (DR-1053), so such a
-    // surface keeps an unsupported carrier.
+    // unit direction. The role of a stated scale is open (DR-1053).
     if node.is_null("scale") != Some(true) {
-        return Ok(false);
+        return Ok(SweptSurface::Unsolved(
+            SolidEdgeLossCode::SurfaceSweepScaleUnread,
+        ));
     }
     let curve = curve_id(stream, section);
-    if !emitted.curves.contains_key(&curve) {
+    let section_geometry = if emitted.curves.contains_key(&curve) {
+        None
+    } else {
         let Some(geometry) = nodes
             .get(&section)
             .and_then(|section| geometry::curve(nodes, *section))
         else {
-            return Ok(false);
+            return Ok(SweptSurface::Unsolved(
+                SolidEdgeLossCode::SurfaceSweepSectionUnsupported,
+            ));
         };
+        Some(geometry)
+    };
+    let Ok(definition) =
+        cadmpeg_ir::geometry::surface_payloads::LinearSweepSurfaceConstruction::try_new(
+            curve.clone(),
+            cadmpeg_ir::math::Vector3::new(direction[0], direction[1], direction[2]),
+        )
+    else {
+        return Ok(SweptSurface::Unsolved(
+            SolidEdgeLossCode::SurfaceSweepVectorDegenerate,
+        ));
+    };
+    if let Some(geometry) = section_geometry {
         emitted.push_curve(
             ir,
             Curve {
-                id: curve.clone(),
+                id: curve,
                 geometry,
                 parameter_range: None,
                 source_object: None,
             },
         );
     }
-    let Ok(definition) =
-        cadmpeg_ir::geometry::surface_payloads::LinearSweepSurfaceConstruction::try_new(
-            curve,
-            cadmpeg_ir::math::Vector3::new(direction[0], direction[1], direction[2]),
-        )
-    else {
-        return Ok(false);
-    };
     let owner = surface_id(stream, index);
     let construction = cadmpeg_ir::ids::ProceduralSurfaceId::compose(
         &cadmpeg_ir::identity_namespace!("solidedge", "brep", "surface-construction"),
@@ -1412,9 +1437,9 @@ fn swept_surface(
     if admitted.is_err() {
         // The surface keeps an unsupported carrier.
         ir.geometry.surfaces.pop();
-        return Ok(false);
+        return Ok(SweptSurface::Unread);
     }
-    Ok(true)
+    Ok(SweptSurface::Solved)
 }
 
 /// The vertex that bounds a vertexless ring edge. Parasolid states a closed
