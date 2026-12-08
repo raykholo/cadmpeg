@@ -487,14 +487,14 @@ The angle is in radians. At axial distance `z`, the radius decreases by
 `z*tan(angle)`. A radius taper stores its start and end radii in
 metres and varies the radius linearly along the advance. Zero radii select
 the angle taper; a zero angle gives a constant radius. The end pitch is a length in metres. The pitch increment is the
-dimensionless `DeltaPitch` argument of `Models.AddFiniteBaseHelix`.
-For axial distance `z` and turns `t`, the most likely pitch law is
-`z(t) = p*t + (e-p)*t²/(2*N) + p*d*t²/2`, where `p` is start pitch,
-`e` is end pitch, `N` is the revolution count and `d` is `DeltaPitch`.
-Zero end pitch selects `e = p`. The end-pitch term gives total height
-`(p+e)*N/2`; the DeltaPitch term gives a quadratic height increment.
-This reading carries `feature.helix-pitch-assumed`. The native law retains
-the expression and the stored height remains `stored_height`.
+`DeltaPitch` argument of `Models.AddFiniteBaseHelix`.
+For axial distance `z` and turns `t`, end pitch selects
+`z(t) = p*t + (e-p)*t²/(2*N)`, where `p` is start pitch,
+`e` is end pitch and `N` is the revolution count. Zero end pitch
+selects `e = p`. The total height is `(p+e)*N/2`.
+The native law retains the expression and the stored height remains
+`stored_height`. DeltaPitch is stored in metres; the API value is converted
+from millimetres. Its axial law remains in DR-1103.
 
 The `HelixProtrusions` add-method arguments write these slots:
 `TaperAngle` the object at 352, `TaperSide` the object at 380, `EndPitch`

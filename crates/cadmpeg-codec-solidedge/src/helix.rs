@@ -269,13 +269,12 @@ fn helix(
         );
         HelixLaw::Native(
             NonBlankString::new(format!(
-                "z(t) = {}*t + ({} - {})*t^2/(2*{}) + {}*{}*t^2/2 mm; 0 <= t <= {}",
+                "z(t) = {}*t/(1 - {}*t/2) + ({} - {})*t^2/(2*{}) mm; 0 <= t <= {}",
                 pitch * MM_PER_M,
+                delta_pitch,
                 if end_pitch == 0.0 { pitch } else { end_pitch } * MM_PER_M,
                 pitch * MM_PER_M,
                 turns,
-                pitch * MM_PER_M,
-                delta_pitch,
                 turns
             ))
             .ok_or_else(|| "the pitch law is empty".to_owned())?,
@@ -424,13 +423,15 @@ pub(crate) fn project(
                         )));
                     }
                 }
-                let variable_pitch = [408, 436].into_iter().any(|after| {
-                    double_slot(cluster, types, &object, end, after, "pitch option")
-                        .is_ok_and(|value| value != 0.0)
-                });
+                let variable_pitch = [crate::layout::helix_options::PITCH_INCREMENT]
+                    .into_iter()
+                    .any(|after| {
+                        double_slot(cluster, types, &object, end, after, "pitch option")
+                            .is_ok_and(|value| value != 0.0)
+                    });
                 if variable_pitch {
                     losses.push(SolidEdgeLossCode::FeatureHelixPitchAssumed.note(
-                        "The native helix law assumes pitch linear in turns for end pitch and a quadratic axial term p*DeltaPitch*t^2/2; stored_height, end_pitch and delta_pitch retain the stored values.",
+                        "The native helix law assumes z = p*t/(1-d*t/2) for DeltaPitch d; higher terms and combination with end pitch remain open. stored_height, end_pitch and delta_pitch retain the stored values.",
                     ));
                 }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {

@@ -269,8 +269,8 @@ fn radius_taper_converts_metres_to_millimetres() {
 }
 
 #[test]
-fn variable_pitch_keeps_the_assumed_native_law() {
-    for pitch_options in [[0.009, 0.0], [0.0, 0.0008]] {
+fn delta_pitch_keeps_the_assumed_native_law() {
+    for pitch_options in [[0.0, 0.0008], [0.0, 0.0005]] {
         let result = helix(&HelixSpec {
             pitch_options,
             ..HelixSpec::default()
@@ -392,11 +392,11 @@ fn end_pitch_and_delta_pitch_keep_the_axial_law() {
     for (options, expected) in [
         (
             [0.011, 0.0],
-            "z(t) = 7*t + (11 - 7)*t^2/(2*5) + 7*0*t^2/2 mm; 0 <= t <= 5",
+            "z(t) = 7*t/(1 - 0*t/2) + (11 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
         ),
         (
             [0.0, 0.001],
-            "z(t) = 7*t + (7 - 7)*t^2/(2*5) + 7*0.001*t^2/2 mm; 0 <= t <= 5",
+            "z(t) = 7*t/(1 - 0.001*t/2) + (7 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
         ),
     ] {
         let result = helix(&HelixSpec {
@@ -414,7 +414,10 @@ fn end_pitch_and_delta_pitch_keep_the_axial_law() {
             panic!("native pitch law")
         };
         assert_eq!(law.as_str(), expected);
-        assert!(codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
+        assert_eq!(
+            codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()),
+            options[1] != 0.0
+        );
         assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
     }
 }
@@ -437,5 +440,49 @@ fn profile_rotation_sets_the_radial_start_direction() {
         let frame = sweep_of(&result).helix.placement.resolved.as_ref().unwrap();
         let x = cadmpeg_ir::math::Vector3::from(frame.x_axis);
         assert_vector([x.x, x.y, x.z], [angle.cos(), angle.sin(), 0.0]);
+    }
+}
+
+#[test]
+fn axial_laws_match_angular_positions() {
+    for (turns, end_positions, delta_positions) in [
+        (
+            2.0,
+            [2.625, 5.500005, 12.0],
+            [2.500313, 5.001251, 10.005003],
+        ),
+        (
+            3.0,
+            [2.583335, 5.333334, 18.0],
+            [2.500312, 5.001251, 15.011258],
+        ),
+        (5.0, [2.55, 5.2, 30.0], [2.500318, 5.001246, 25.031289]),
+    ] {
+        for ((t, end), delta) in [0.5, 1.0, turns]
+            .into_iter()
+            .zip(end_positions)
+            .zip(delta_positions)
+        {
+            assert!((5.0 * t + t * t / turns - end).abs() < 0.000022);
+            assert!((5.0 * t / (1.0 - 0.0005 * t / 2.0) - delta).abs() < 0.000022);
+        }
+        let result = helix(&HelixSpec {
+            turns,
+            height: 0.006 * turns,
+            pitch_options: [0.007, 0.0],
+            ..HelixSpec::default()
+        });
+        assert!(!codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
+        let HelixShape::Helix {
+            law: Some(HelixLaw::Native(law)),
+            ..
+        } = &sweep_of(&result).helix.shape
+        else {
+            panic!("native end-pitch law");
+        };
+        assert_eq!(
+            law.as_str(),
+            format!("z(t) = 5*t/(1 - 0*t/2) + (7 - 5)*t^2/(2*{turns}) mm; 0 <= t <= {turns}")
+        );
     }
 }
