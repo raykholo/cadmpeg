@@ -40,6 +40,66 @@ class DailyTest(SmokeTest):
             allrun.main()
         self.run.assert_called_once_with(['A11a'], max_requests=100)
 
+    def drawing_day(self, available, required=165):
+        self.stack.enter_context(patch.object(allrun, 'smoke_result', return_value={'status': 'passed'}))
+        self.stack.enter_context(patch.object(allrun, 'recipe_ids', return_value=(['D16a', 'P01a'], 'v1')))
+        self.stack.enter_context(patch.object(allrun, 'drawing_ids', return_value={'D16a'}))
+        self.stack.enter_context(patch.object(allrun, 'drawing_requests', return_value=required))
+        self.stack.enter_context(patch.object(allrun, 'requests_last_day', return_value=allrun.DAILY_BUDGET - available))
+
+    def test_drawing_gets_reserve_above_sitting_split(self):
+        self.drawing_day(300, required=260)
+        self.run.side_effect = StopLoop
+        with self.assertRaises(StopLoop):
+            allrun.main()
+        self.run.assert_called_once_with(['D16a'], max_requests=260)
+        self.assertLessEqual(self.run.call_args.kwargs['max_requests'], 300)
+
+    def test_first_sitting_runs_drawing_with_reserve(self):
+        self.drawing_day(165)
+        self.run.side_effect = StopLoop
+        with self.assertRaises(StopLoop):
+            allrun.main()
+        self.run.assert_called_once_with(['D16a', 'P01a'], max_requests=165)
+
+    def test_insufficient_day_defers_without_failure(self):
+        self.drawing_day(100)
+        self.run.return_value = ('s', {'status': 'done', 'results': []})
+        self.sleep.side_effect = StopLoop
+        with self.assertRaises(StopLoop):
+            allrun.main()
+        self.run.assert_called_once_with(['P01a'], max_requests=100)
+        self.assertIn('sitting: P01a; drawing deferred to next day: D16a', allrun.LOG.read_text())
+        self.assertFalse(allrun.SKIP.exists())
+
+    def test_rolling_allowance_bounds_successive_sittings(self):
+        self.drawing_day(300)
+        used = allrun.DAILY_BUDGET - 300
+        def spent():
+            return used
+        self.stack.enter_context(patch.object(allrun, 'requests_last_day', side_effect=spent))
+        def sitting(ids, max_requests):
+            nonlocal used
+            self.assertLessEqual(used + max_requests, allrun.DAILY_BUDGET)
+            used += max_requests
+            return 's', {'status': 'done', 'results': []}
+        self.run.side_effect = sitting
+        def sleep(seconds):
+            if used == allrun.DAILY_BUDGET:
+                raise StopLoop
+        self.sleep.side_effect = sleep
+        with self.assertRaises(StopLoop):
+            allrun.main()
+        self.assertEqual(used, allrun.DAILY_BUDGET)
+        self.assertEqual(self.run.call_count, 2)
+
+    def test_other_recipes_get_next_sitting(self):
+        self.drawing_day(480, required=260)
+        self.run.side_effect = [('s', {'status': 'done', 'results': []}), StopLoop()]
+        with self.assertRaises(StopLoop):
+            allrun.main()
+        self.assertEqual([call.args[0] for call in self.run.call_args_list], [['D16a'], ['P01a']])
+
 
 class AccountingTest(unittest.TestCase):
     def test_expiry_leaves_enough_room_and_smoke_counts(self):
