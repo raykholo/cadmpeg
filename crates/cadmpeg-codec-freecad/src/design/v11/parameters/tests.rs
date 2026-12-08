@@ -1042,3 +1042,28 @@ fn a_spreadsheet_path_through_a_local_link_takes_the_stored_property_kind() {
         missing
     ));
 }
+
+#[test]
+fn property_bag_lengths_bind_constraint_expressions_by_label() {
+    let document = r#"<Document SchemaVersion="4" FileVersion="1">
+<Objects Count="2"><Object name="Sketch" type="Sketcher::SketchObject"/><Object name="PropertyBag" type="App::FeaturePython"/></Objects>
+<ObjectData Count="2">
+<Object name="PropertyBag"><Properties Count="2">
+<Property name="Label" type="App::PropertyString"><String value="Attributes"/></Property>
+<Property name="Diameter" type="App::PropertyLength"><Float value="5"/></Property>
+</Properties></Object>
+<Object name="Sketch"><Properties Count="3">
+<Property name="Geometry" type="Part::PropertyGeometryList"><GeometryList count="1"><Geometry type="Part::GeomLineSegment"><LineSegment StartX="0" StartY="0" EndX="5" EndY="0"/></Geometry></GeometryList></Property>
+<Property name="Constraints" type="Sketcher::PropertyConstraintList"><ConstraintList count="1"><Constrain Type="6" First="0" FirstPos="1" Second="0" SecondPos="2" Value="5"/></ConstraintList></Property>
+<Property name="ExpressionEngine" type="App::PropertyExpressionEngine"><ExpressionEngine count="1"><Expression path="Constraints[0]" expression="&lt;&lt;Attributes&gt;&gt;.Diameter"/></ExpressionEngine></Property>
+</Properties></Object></ObjectData></Document>"#;
+    let ir = decode(&archive(document));
+    let id = "fcstd:design:parameter#PropertyBag:Diameter";
+    let diameter = parameter(&ir, id);
+    assert_eq!(diameter.owner, None);
+    assert_eq!(neutral(diameter), ("5[mm]".to_owned(), Vec::new()));
+    assert_eq!(
+        neutral(parameter(&ir, "fcstd:design:parameter#Sketch:constraint:1")),
+        ("$0".to_owned(), vec![id.to_owned()])
+    );
+}

@@ -208,6 +208,11 @@ are millimetres. Angles retain whether the native value is radians or degrees. P
 placements, orientation, tolerance values, and display-unit settings are distinct fields; display
 units do not rescale model geometry.
 
+An `App::FeaturePython` property bag stores length and angle properties as
+`Float` values. `App::PropertyLength` and `App::PropertyDistance` use millimetres; `App::PropertyAngle` uses
+degrees. `Label` supplies the object label used by `<<label>>.property`
+expression paths. The property name selects the value within that object.
+
 ## 6. Byte accounting
 
 The physical archive and every decompressed logical entry each have an independent byte ledger.

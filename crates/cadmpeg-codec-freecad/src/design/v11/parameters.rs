@@ -96,9 +96,57 @@ pub(super) fn project(
         .map(|feature| &feature.id)
         .collect::<BTreeSet<_>>();
     let [model, minted] = parameters;
-    let all = || model.iter().chain(minted);
+    let mut bags = Vec::new();
+    for object in objects
+        .iter()
+        .filter(|object| object.type_name == "App::FeaturePython")
+    {
+        for property in properties.iter().filter(|property| {
+            property.owner == *object.id()
+                && matches!(
+                    property.type_name.as_str(),
+                    "App::PropertyLength" | "App::PropertyDistance" | "App::PropertyAngle"
+                )
+        }) {
+            let value = property
+                .values()
+                .iter()
+                .find(|value| value.tag == "Float")
+                .and_then(|value| value.attributes.get("value"))
+                .and_then(|text| text.parse::<f64>().ok())
+                .and_then(FiniteReal::new);
+            let Some(value) = value else { continue };
+            let Ok(owner) = crate::design::feature_id(object) else {
+                continue;
+            };
+            let expression = crate::design::expression_binding(
+                &properties
+                    .iter()
+                    .filter(|p| p.owner == *object.id())
+                    .collect::<Vec<_>>(),
+                &property.name,
+            );
+            let (engine, text) = expression
+                .map_or((None, value.get().to_string()), |(engine, text)| {
+                    (Some(engine), text)
+                });
+            if let Ok(parameter) =
+                crate::design::property_parameter(object, owner, property, value, text, engine)
+            {
+                bags.push(parameter);
+            }
+        }
+    }
+    let bag_ids = bags
+        .iter()
+        .map(|parameter| &parameter.id)
+        .collect::<BTreeSet<_>>();
+    let all = || model.iter().chain(minted).chain(&bags);
     let owners = all()
         .filter_map(|parameter| {
+            if bag_ids.contains(&parameter.id) {
+                return Some((&parameter.id, None));
+            }
             let owner = parameter.owner.as_ref()?;
             let owner = containers.get(owner).map_or_else(
                 || {
@@ -108,7 +156,7 @@ pub(super) fn project(
                 },
                 |container| Some(ParameterOwner::Container(container.clone())),
             )?;
-            Some((&parameter.id, owner))
+            Some((&parameter.id, Some(owner)))
         })
         .collect::<BTreeMap<_, _>>();
     let stage_objects = super::multi_transform_stages(objects, properties);
@@ -181,7 +229,9 @@ pub(super) fn project(
             .as_ref()
             .and_then(|owner| lists.get(owner))
             .is_some_and(|kinds| kinds.len() == 1);
-        let position = (one_list && listed.contains(&parameter.id)).then_some(parameter.position);
+        let position =
+            (one_list && listed.contains(&parameter.id) && !bag_ids.contains(&parameter.id))
+                .then_some(parameter.position);
         let sheet = carrier == Some(SHEET);
         let context = Context {
             catalog: &catalog,
@@ -226,10 +276,21 @@ pub(super) fn project(
                 BTreeMap::default(),
             )
         };
+        let name = if bag_ids.contains(&parameter.id) {
+            parameter
+                .owner
+                .as_ref()
+                .and_then(|owner| catalog.objects.get(owner))
+                .and_then(|object| {
+                    NonBlankString::new(format!("{}.{}", object.name(), parameter.name))
+                })
+        } else {
+            name
+        };
         projected.push(DesignParameter {
             id: parameter.id.clone(),
             scope: definition.clone(),
-            owner: Some(owner.clone()),
+            owner: owner.clone(),
             position,
             name,
             kind,
