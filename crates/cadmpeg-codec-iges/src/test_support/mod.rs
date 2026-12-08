@@ -3,6 +3,7 @@
 
 use cadmpeg_core::serde_erase::json;
 
+pub(crate) mod edge_recovery;
 pub(crate) mod test_cards;
 pub(crate) mod test_closed_cylinder;
 pub(crate) mod test_curves_and_surfaces;

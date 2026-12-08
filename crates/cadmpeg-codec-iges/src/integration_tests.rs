@@ -1052,3 +1052,5 @@ fn writer_replay_of_degraded_decode_output_writes_the_empty_file() {
         "{losses:#?}"
     );
 }
+
+mod edge_recovery;

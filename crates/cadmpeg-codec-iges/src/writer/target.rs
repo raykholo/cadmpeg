@@ -86,18 +86,7 @@ fn synthesized_body(
     let recovered = cadmpeg_ir::codec::write::edge_recovery::recover_edge_curves(input.ir, ctx)?;
     let (synthesis, native) = synthesis_and_dispositions(ctx, &recovered.document, version)?;
     losses.extend(synthesis.losses.clone());
-    if !recovered.sampled_agreements.is_empty() {
-        losses.push(IgesLossCode::EdgePcurveAgreementSampled.note(format!(
-            "{} recovered edge(s) have coedge curves compared at five parameters; agreement between samples is not established",
-            recovered.sampled_agreements.len()
-        )));
-    }
-    if !recovered.sampled_fits.is_empty() {
-        losses.push(IgesLossCode::EdgePcurveSampledToBspline.note(format!(
-            "{} recovered edge(s) were fitted as B-splines with sampled residual at most {} model length units",
-            recovered.sampled_fits.len(), recovered.residual_limit
-        )));
-    }
+    losses.extend(recovery_losses(&recovered));
     Ok(super::body(
         synthesis.bytes,
         WritePath::Synthesized { consumption },
@@ -107,6 +96,40 @@ fn synthesized_body(
         "IGES Fixed ASCII container regenerated from supported neutral geometry",
         synthesis.counts,
     ))
+}
+
+fn recovery_losses(
+    recovered: &cadmpeg_ir::codec::write::edge_recovery::EdgeRecovery<'_>,
+) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    let mut losses = Vec::new();
+    for id in &recovered.sampled_agreements {
+        let ir = &recovered.document;
+        let mut tolerance = ir.tolerances.linear.get();
+        if let Some(edge) = ir.geometry.edges.iter().find(|edge| &edge.id == id) {
+            if let Some(value) = edge.tolerance {
+                tolerance = tolerance.max(value.get());
+            }
+            if let Some(ends) = &edge.ends {
+                for vertex in &ir.geometry.vertices {
+                    if vertex.id == ends.start || vertex.id == ends.end {
+                        if let Some(value) = vertex.tolerance {
+                            tolerance = tolerance.max(value.get());
+                        }
+                    }
+                }
+            }
+        }
+        losses.push(IgesLossCode::EdgePcurveAgreementSampled.note(format!(
+            "recovered edge {id}: coedge curves agree within {tolerance} model length units at normalized parameters 0, 0.25, 0.5, 0.75, 1; the limit is the maximum of document, edge, and endpoint tolerances; agreement between samples is assumed"
+        )));
+    }
+    if !recovered.sampled_fits.is_empty() {
+        losses.push(IgesLossCode::EdgePcurveSampledToBspline.note(format!(
+            "{} recovered edge(s) were fitted as B-splines with sampled residual at most {} model length units (one quarter of the document linear tolerance); probes are 0, 0.125, 0.5, 0.875, 1 per refined patch; the residual bound between probes is assumed",
+            recovered.sampled_fits.len(), recovered.residual_limit
+        )));
+    }
+    losses
 }
 
 /// The file synthesized from `document` with the losses of the body names,

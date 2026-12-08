@@ -131,14 +131,6 @@ from a conformant file.
 
 **Need.** Neutral documents with procedural definitions must establish the reduction boundary.
 
-### EDG-01. Sampled edge agreement and fitting
-
-**Question.** What sample count and residual bound establish recovered edge agreement and B-spline fits?
-
-**Known.** The writer compares recovered coedge curves at five parameters and charges `iges/geometry.edge-pcurve-agreement-sampled` for the sampled comparison (`writer/target.rs:90`). It fits recovered edges as B-splines and charges `iges/geometry.edge-pcurve-sampled-to-bspline` with a sampled residual bound (`writer/target.rs:96`).
-
-**Need.** A tolerance basis must establish the sample count and the residual limit.
-
 ### SRC-01. Unavailable preserved source image
 
 **Question.** What disposition applies when the preserved source image for byte-exact replay is unavailable?
