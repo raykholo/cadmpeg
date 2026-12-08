@@ -111,6 +111,16 @@ struct BodyStates {
     tip: Option<usize>,
 }
 
+/// The edge and face records of each Body member's state, and the member
+/// whose state each Body member enters.
+#[derive(Debug, Default)]
+pub(crate) struct StateSelections {
+    /// Each member's source topology ids to their ids in its state.
+    pub(crate) states: HashMap<FeatureId, HashMap<String, String>>,
+    /// Each member after the first to the member before it.
+    pub(crate) entering: HashMap<FeatureId, FeatureId>,
+}
+
 /// What the design states about the document's Bodies.
 struct Design {
     scope: ProductDefinitionId,
@@ -201,7 +211,7 @@ pub(crate) fn state(
     objects: &[ObjectRecord],
     properties: &[PropertyRecord],
     losses: &mut Vec<LossNote>,
-    state_ids: &mut HashMap<String, String>,
+    state_ids: &mut StateSelections,
 ) -> Result<(), CodecError> {
     if intermediate.is_empty() {
         return Ok(());
@@ -316,6 +326,9 @@ pub(crate) fn state(
                 current_base(ir)?
             };
             for (member, feature) in body.members.iter().enumerate() {
+                if let Some(before) = member.checked_sub(1).and_then(|at| body.members.get(at)) {
+                    state_ids.entering.insert(feature.clone(), before.clone());
+                }
                 if body.tip == Some(member) {
                     base = current_base(ir)?;
                 }
@@ -336,7 +349,11 @@ pub(crate) fn state(
                 let snapshot = snapshot(ctx, topology, resolved)?;
                 let of = Evaluated::State(Position::After(Member::Feature(feature.clone())));
                 let id = evaluation_id(key)?;
-                state_ids.extend(snapshot.selection_ids);
+                state_ids
+                    .states
+                    .entry(feature.clone())
+                    .or_default()
+                    .extend(snapshot.selection_ids);
                 moved.extend(snapshot.renamed);
                 payload_states.insert((*key).to_owned());
                 evaluations.push(Evaluation {

@@ -1200,7 +1200,7 @@ impl CodecBackend for FcstdCodec {
             );
             design_beyond_depth |=
                 ctx.depth() < DecodeDepth::Design && drawing::targets_feature(&ir, &graph.objects);
-            let mut state_ids = std::collections::HashMap::new();
+            let mut state_ids = design::v11::states::StateSelections::default();
             design::v11::states::state(
                 ctx,
                 &mut ir,

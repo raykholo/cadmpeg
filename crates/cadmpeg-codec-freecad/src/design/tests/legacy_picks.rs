@@ -216,3 +216,106 @@ So 1001000 +2 0 *
         }
     }
 }
+
+#[test]
+fn legacy_picks_of_a_later_member_or_another_body_keep_their_source_property() {
+    let brep = b"CASCADE Topology V1, (c) Matra-Datavision
+Locations 0
+Curve2ds 2
+1 0 0 1 0
+1 1 0 -1 0
+Curves 2
+1 0 0 0 1 0 0
+1 1 0 0 -1 0 0
+Polygon3D 0
+PolygonOnTriangulations 0
+Surfaces 1
+1 0 0 0 0 0 1 1 0 0 0 1 0
+Triangulations 0
+TShapes 8
+Ve 0.001 0 0 0 0 0 1001000 *
+Ve 0.001 1 0 0 0 0 1001000 *
+Ed 0.001 1 1 0 1 1 0 0 1 2 1 1 0 0 1 0 1001000 +8 0 -7 0 *
+Ed 0.001 1 1 0 1 2 0 0 1 2 2 1 0 0 1 0 1001000 +7 0 -8 0 *
+Wi 1001000 +6 0 +5 0 *
+Fa 0 0.001 1 0 1001000 +4 0 *
+Sh 1001000 +3 0 *
+So 1001000 +2 0 *
++1 0 *";
+    for target in ["Later", "Other"] {
+        let document = format!(
+            r#"<Document SchemaVersion="4" FileVersion="1">
+<Objects Count="6">
+ <Object type="PartDesign::Body" name="Body" id="1"/>
+ <Object type="PartDesign::Pad" name="Pad" id="2"/>
+ <Object type="PartDesign::Fillet" name="Fillet" id="3"/>
+ <Object type="PartDesign::Pad" name="Later" id="4"/>
+ <Object type="PartDesign::Body" name="Body001" id="5"/>
+ <Object type="PartDesign::Pad" name="Other" id="6"/>
+</Objects>
+<ObjectData Count="6">
+ <Object name="Body"><Properties Count="3">
+  <Property name="Group" type="App::PropertyLinkList"><LinkList count="3"><Link value="Pad"/><Link value="Fillet"/><Link value="Later"/></LinkList></Property>
+  <Property name="Tip" type="App::PropertyLink"><Link value="Later"/></Property>
+  <Property name="Shape" type="Part::PropertyPartShape"><Part file="Body.Shape.brp"/></Property>
+ </Properties></Object>
+ <Object name="Pad"><Properties Count="2">
+  <Property name="BaseFeature" type="App::PropertyLink"><Link value=""/></Property>
+  <Property name="Shape" type="Part::PropertyPartShape"><Part file="Pad.Shape.brp"/></Property>
+ </Properties></Object>
+ <Object name="Fillet"><Properties Count="4">
+  <Property name="BaseFeature" type="App::PropertyLink"><Link value="Pad"/></Property>
+  <Property name="Base" type="App::PropertyLinkSub"><LinkSub value="{target}" count="1"><Sub value="Edge2"/></LinkSub></Property>
+  <Property name="Radius" type="App::PropertyLength"><Float value="1"/></Property>
+  <Property name="Shape" type="Part::PropertyPartShape"><Part file="Fillet.Shape.brp"/></Property>
+ </Properties></Object>
+ <Object name="Later"><Properties Count="2">
+  <Property name="BaseFeature" type="App::PropertyLink"><Link value="Fillet"/></Property>
+  <Property name="Shape" type="Part::PropertyPartShape"><Part file="Later.Shape.brp"/></Property>
+ </Properties></Object>
+ <Object name="Body001"><Properties Count="3">
+  <Property name="Group" type="App::PropertyLinkList"><LinkList count="1"><Link value="Other"/></LinkList></Property>
+  <Property name="Tip" type="App::PropertyLink"><Link value="Other"/></Property>
+  <Property name="Shape" type="Part::PropertyPartShape"><Part file="Body001.Shape.brp"/></Property>
+ </Properties></Object>
+ <Object name="Other"><Properties Count="2">
+  <Property name="BaseFeature" type="App::PropertyLink"><Link value=""/></Property>
+  <Property name="Shape" type="Part::PropertyPartShape"><Part file="Other.Shape.brp"/></Property>
+ </Properties></Object>
+</ObjectData></Document>"#
+        );
+        let bytes = archive_entries(&[
+            ("Document.xml", document.as_bytes()),
+            ("Pad.Shape.brp", brep),
+            ("Fillet.Shape.brp", brep),
+            ("Later.Shape.brp", brep),
+            ("Body.Shape.brp", brep),
+            ("Other.Shape.brp", brep),
+            ("Body001.Shape.brp", brep),
+        ]);
+        let result = FcstdCodec
+            .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+            .unwrap();
+        let ir = result.ir();
+        let feature = ir
+            .design
+            .features
+            .iter()
+            .find(|feature| {
+                feature
+                    .native_ref
+                    .as_ref()
+                    .map(cadmpeg_ir::ids::Identity::as_str)
+                    == Some("fcstd:native:object#Fillet")
+            })
+            .unwrap();
+        let FeatureOperation::Fillet(fillet) = &feature.definition.operation else {
+            panic!("{:?}", feature.definition.operation);
+        };
+        let FilletSet::Edges { edges, .. } = &fillet.sets[0] else {
+            panic!("{:?}", fillet.sets[0]);
+        };
+        assert!(unresolved(edges), "{target}");
+        assert_valid_document(ir);
+    }
+}

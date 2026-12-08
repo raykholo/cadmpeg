@@ -304,11 +304,11 @@ pub(crate) fn resolve_state_picks(
     ir: &mut CadIr,
     properties: &[PropertyRecord],
     occurrences: &[TopologyOccurrence],
-    state_ids: &HashMap<String, String>,
+    state_ids: &crate::design::v11::states::StateSelections,
 ) -> Result<(), cadmpeg_core::CodecError> {
     use cadmpeg_ir::design::feature::FeatureOperation;
     use cadmpeg_ir::design::ops::dressup::FilletSet;
-    if state_ids.is_empty() {
+    if state_ids.states.is_empty() {
         return Ok(());
     }
     let owners = ir
@@ -324,26 +324,33 @@ pub(crate) fn resolve_state_picks(
         .collect::<HashMap<_, _>>();
     let index = index_occurrences(occurrences);
     for feature in &mut ir.design.features {
+        let Some(entered) = state_ids
+            .entering
+            .get(&feature.id)
+            .and_then(|before| Some((before, state_ids.states.get(before)?)))
+        else {
+            continue;
+        };
         match &mut feature.definition.operation {
             FeatureOperation::Fillet(fillet) => {
                 for set in &mut fillet.sets {
                     if let FilletSet::Edges { edges, .. } = set {
-                        state_selection(edges, &owners, properties, &index, state_ids)?;
+                        state_selection(edges, &owners, properties, &index, entered)?;
                     }
                 }
             }
             FeatureOperation::Chamfer(chamfer) => {
                 for set in &mut chamfer.sets {
-                    state_selection(&mut set.edges, &owners, properties, &index, state_ids)?;
+                    state_selection(&mut set.edges, &owners, properties, &index, entered)?;
                 }
             }
             FeatureOperation::Shell(shell) => {
-                state_selection(&mut shell.removed, &owners, properties, &index, state_ids)?;
+                state_selection(&mut shell.removed, &owners, properties, &index, entered)?;
             }
             FeatureOperation::Draft(draft) => {
                 for set in &mut draft.sets {
                     if let Some(faces) = &mut set.faces {
-                        state_selection(faces, &owners, properties, &index, state_ids)?;
+                        state_selection(faces, &owners, properties, &index, entered)?;
                     }
                 }
             }
@@ -358,7 +365,10 @@ fn state_selection<O: cadmpeg_ir::design::selection::MemberOrder>(
     owners: &HashMap<cadmpeg_ir::design::ids::FeatureId, String>,
     properties: &[PropertyRecord],
     occurrences: &HashMap<(&str, &str, usize), Option<&str>>,
-    state_ids: &HashMap<String, String>,
+    (entered, state_ids): (
+        &cadmpeg_ir::design::ids::FeatureId,
+        &HashMap<String, String>,
+    ),
 ) -> Result<(), cadmpeg_core::CodecError> {
     use cadmpeg_ir::design::names::NativeNameValue;
     use cadmpeg_ir::design::refs::EntityRef;
@@ -380,6 +390,9 @@ fn state_selection<O: cadmpeg_ir::design::selection::MemberOrder>(
         else {
             continue;
         };
+        if owner != entered {
+            continue;
+        }
         let Some(object) = owners.get(owner) else {
             continue;
         };
