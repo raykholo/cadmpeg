@@ -893,8 +893,8 @@ state. The state is the same for a construction body and for a design body.
 ### 12.3 Body records of CLSID_JMPartOwner
 
 A `CLSID_JMPartOwner` object that owns bodies holds a `u32` count `c`, then `c`
-body records of 41 bytes each. A record whose byte 3 is `0x84` has this
-layout. All integers are little-endian.
+body records. A record whose byte 3 is `0x84` has this
+41-byte prefix layout. All integers are little-endian.
 
 | Offset | Field |
 | ---: | --- |

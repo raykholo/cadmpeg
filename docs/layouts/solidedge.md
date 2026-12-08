@@ -472,6 +472,8 @@ Parsed by:
 
 Spec §12.3 · layout: byte offsets · size: 41 B
 
+The size covers the prefix; the complete record length is unresolved.
+
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 1 | `display` | `u8` | little | spec | \| 0 \| `u8` display: |

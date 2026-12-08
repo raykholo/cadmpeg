@@ -40,6 +40,19 @@ pub(crate) fn display_states(bytes: &[u8]) -> BTreeMap<u32, bool> {
     states
 }
 
+pub(crate) fn project_display_states(
+    bytes: &[u8],
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
+) -> BTreeMap<u32, bool> {
+    let states = display_states(bytes);
+    if !states.is_empty() {
+        losses.push(crate::loss::SolidEdgeLossCode::BodySelectionUnread.note(
+            "body entry selection flags, owner framing, owner trailing word and body type are unresolved; active body selection is not transferred",
+        ));
+    }
+    states
+}
+
 /// The start of the first entry marker at or after `from`.
 fn next_entry(bytes: &[u8], from: usize, marker: [u8; 8]) -> Option<usize> {
     let tail = bytes.get(from..)?;
@@ -69,8 +82,26 @@ fn body_entry(bytes: &[u8], start: usize) -> Option<(u32, bool, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use super::display_states;
+    use super::{display_states, project_display_states};
     use crate::test_support::body_entry;
+
+    #[test]
+    fn selection_words_do_not_establish_active_body_or_change_display() {
+        for selection in [0x14_u32, 0x16] {
+            let mut bytes = body_entry(0x0010_183b, 1, 1, "Body");
+            bytes[crate::layout::parts_lite_body_entry::WORD_A..][..4]
+                .copy_from_slice(&selection.to_le_bytes());
+            let mut losses = Vec::new();
+            assert_eq!(
+                project_display_states(&bytes, &mut losses).get(&1),
+                Some(&true)
+            );
+            assert_eq!(losses.len(), 1);
+        }
+        let mut losses = Vec::new();
+        assert!(project_display_states(&[], &mut losses).is_empty());
+        assert!(losses.is_empty());
+    }
 
     #[test]
     fn flag_bit_states_the_display_of_a_design_and_a_construction_body() {

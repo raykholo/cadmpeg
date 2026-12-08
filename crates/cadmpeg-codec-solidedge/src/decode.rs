@@ -86,7 +86,7 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
         }
         let displays = match snapshot.stream(parts_lite::STREAM) {
             Some(entry) => match snapshot.open(ctx, entry) {
-                Ok(stream) => parts_lite::display_states(stream.window()),
+                Ok(stream) => parts_lite::project_display_states(stream.window(), &mut body.losses),
                 Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
                 Err(_) => std::collections::BTreeMap::new(),
             },

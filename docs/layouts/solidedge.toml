@@ -1114,6 +1114,7 @@ name = "part_owner_body"
 kind = "byte"
 section = "12.3"
 anchor = "A record whose byte 3 is `0x84` has this"
+note = "The size covers the prefix; the complete record length is unresolved."
 size = 41
 
 [[record.field]]
