@@ -1052,3 +1052,29 @@ fn writer_replay_of_degraded_decode_output_writes_the_empty_file() {
         "{losses:#?}"
     );
 }
+
+#[test]
+fn out_of_domain_parameter_preference_recovers_model_boundary() {
+    use crate::test_support::test_drawing_and_trimming::subrange_nurbs_surface_boundary_file;
+    for preference in [0, 1, 2, 3] {
+        let decoded = IgesCodec
+            .decode(
+                &mut std::io::Cursor::new(subrange_nurbs_surface_boundary_file(preference)),
+                &cadmpeg_ir::codec::DecodeOptions::default(),
+            )
+            .expect("synthetic boundary decodes");
+        let ir = decoded.ir();
+        assert!(ir
+            .geometry
+            .faces
+            .iter()
+            .any(|face| face.id.as_str() == "iges:model:face#D9"));
+        let coedge = ir
+            .geometry
+            .coedges
+            .iter()
+            .find(|coedge| coedge.id.as_str() == "iges:model:coedge#D9:0:0")
+            .expect("model-space boundary retained");
+        assert!(coedge.pcurves.is_empty());
+    }
+}

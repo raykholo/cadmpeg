@@ -51,6 +51,7 @@ cadmpeg_ir::loss_codes! {
     /// Redundant spline claims disagreed with the serialized carrier mathematics.
     SplineClaimRecovered => "geometry.spline-claim-recovered",
     /// A boundary pcurve leaves the finite parameter domain of its support surface.
+    BoundaryModelCurveAssumed => "topology.boundary-model-curve-assumed",
     BoundaryPcurveOutsideSupportDomain => "topology.boundary-pcurve-outside-support-domain",
     /// An alternate boundary pcurve does not compose its model-space curve.
     BoundaryPcurveDisagrees => "topology.boundary-pcurve-disagrees",
@@ -195,6 +196,7 @@ impl IgesLossCode {
             | Self::GeometryNotProjected
             | Self::ParameterLiteralUnusable
             | Self::SplineClaimRecovered
+            | Self::BoundaryModelCurveAssumed
             | Self::BoundaryPcurveOutsideSupportDomain
             | Self::BoundaryPcurveDisagrees
             | Self::BoundaryWindingUnresolved
@@ -269,9 +271,9 @@ impl IgesLossCode {
             Self::EntityRetainedUnprojected
             | Self::EntityOutsideEnvelope
             | Self::EntityNotProjected => LossTaxonomy::RecordNotTyped,
-            Self::BoundaryPcurveOutsideSupportDomain | Self::BoundaryPcurveDisagrees => {
-                LossTaxonomy::SourceTopologyInvalid
-            }
+            Self::BoundaryModelCurveAssumed
+            | Self::BoundaryPcurveOutsideSupportDomain
+            | Self::BoundaryPcurveDisagrees => LossTaxonomy::SourceTopologyInvalid,
             Self::BoundaryWindingUnresolved => LossTaxonomy::TopologyGaugeSubstituted,
             Self::TopologyFaceBoundaryUnstated => LossTaxonomy::TopologyNotTransferred,
             Self::PointerUnresolved => LossTaxonomy::ReferenceGraphNotClosed,
@@ -393,6 +395,7 @@ mod tests {
                 "geometry.not-projected",
                 "parameter.literal-unusable",
                 "geometry.spline-claim-recovered",
+                "topology.boundary-model-curve-assumed",
                 "topology.boundary-pcurve-outside-support-domain",
                 "topology.boundary-pcurve-disagrees",
                 "topology.boundary-winding-unresolved",

@@ -71,14 +71,6 @@ from a conformant file.
 
 ## 5. Surfaces and topology
 
-### BND-01. Boundary pcurve outside support domain
-
-**Question.** What disposition applies when a boundary parameter curve leaves the finite parameter domain of its support surface?
-
-**Known.** The decoder charges `iges/topology.boundary-pcurve-outside-support-domain` on both paths (`trimming.rs:2644,2657`). An authoritative pcurve outside the declared support bounds fails the boundary. An alternate pcurve outside the bounds retains the model-space curve.
-
-**Need.** Producer files with out-of-domain pcurves must establish the correct disposition for each path.
-
 ### NUR-01. Non-finite NURBS transform result
 
 **Question.** What disposition applies when a NURBS coordinate or parameter transformation produces a non-finite value?

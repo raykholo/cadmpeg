@@ -62,6 +62,7 @@ struct BoundaryDefinition {
 
 struct BoundaryItem<'a> {
     segment: &'a BoundarySegment,
+    parameter_curves_authoritative: bool,
     model_curve: CurveId,
     source_edge: Edge,
     start: FinitePoint3,
@@ -1075,14 +1076,9 @@ fn linear_boundary_geometry(
         return Ok(None);
     };
     if surface_kind == BoundarySurfaceKind::Trimmed
-        && items
-            .iter()
-            .any(|item| item.segment.parameter_curves_authoritative)
+        && items.iter().any(|item| item.parameter_curves_authoritative)
     {
-        if !items
-            .iter()
-            .all(|item| item.segment.parameter_curves_authoritative)
-        {
+        if !items.iter().all(|item| item.parameter_curves_authoritative) {
             return Ok(None);
         }
         let mut parameter_points = Vec::new();
@@ -2665,29 +2661,18 @@ pub(super) fn project(
                     pcurves.clear();
                 }
                 if pcurve_outside_support {
-                    if segment.parameter_curves_authoritative {
-                        super::push_given_up_loss(
-                            &mut losses,
-                            entry,
-                            IgesLossCode::BoundaryPcurveOutsideSupportDomain,
-                            Cause::Undecoded,
-                            format_args!(
-                                "IGES entity type {} form {}: boundary parameter curve leaves the \
-                                 declared support parameter bounds",
-                                entry.entity_type, entry.form
-                            ),
-                        );
-                        valid = false;
-                        break;
-                    }
                     super::push_attributed_loss(
                         &mut losses,
                         entry,
-                        IgesLossCode::BoundaryPcurveOutsideSupportDomain,
+                        if segment.parameter_curves_authoritative {
+                            IgesLossCode::BoundaryModelCurveAssumed
+                        } else {
+                            IgesLossCode::BoundaryPcurveOutsideSupportDomain
+                        },
                         format_args!(
                             concat!(
-                                "IGES entity type {} form {}: alternate boundary parameter curve ",
-                                "leaves the declared support parameter bounds; model-space curve retained",
+                                "IGES entity type {} form {}: boundary parameter curve ",
+                                "leaves the declared support parameter bounds; assume the model-space curve defines the boundary",
                             ),
                             entry.entity_type,
                             entry.form,
@@ -2703,7 +2688,8 @@ pub(super) fn project(
                         pcurves: &pcurves,
                         sense: segment.sense,
                         tolerance: carrier_agreement_tolerance,
-                        parameter_curves_authoritative: segment.parameter_curves_authoritative,
+                        parameter_curves_authoritative: segment.parameter_curves_authoritative
+                            && !pcurve_outside_support,
                     },
                     ctx,
                 ) {
@@ -2773,6 +2759,8 @@ pub(super) fn project(
                     pcurves.clear();
                 }
                 items.push(BoundaryItem {
+                    parameter_curves_authoritative: segment.parameter_curves_authoritative
+                        && !pcurve_outside_support,
                     segment,
                     model_curve: model_curve_id,
                     source_edge,

@@ -501,21 +501,21 @@ fn decode_reports_an_out_of_domain_alternate_for_model_preferred_type_142() {
 }
 
 #[test]
-fn decode_rejects_an_out_of_domain_parameter_preferred_type_142() {
+fn decode_recovers_an_out_of_domain_parameter_preferred_type_142() {
     let result = IgesCodec
         .decode(
             &mut Cursor::new(subrange_nurbs_surface_boundary_file(3)),
             &DecodeOptions::default(),
         )
         .unwrap();
-    assert!(!result
+    assert!(result
         .ir()
         .geometry
         .faces
         .iter()
         .any(|face| face.id.as_str() == "iges:model:face#D9"));
     assert!(result.report().losses.iter().any(|loss| {
-        crate::test_support::reports(loss, IgesLossCode::BoundaryPcurveOutsideSupportDomain)
+        crate::test_support::reports(loss, IgesLossCode::BoundaryModelCurveAssumed)
     }));
 }
 
