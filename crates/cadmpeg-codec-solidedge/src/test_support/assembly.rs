@@ -206,7 +206,15 @@ pub(crate) fn assembly_document_with_structure(
     sites: &[SiteSpec<'_>],
     structure: Option<Vec<u8>>,
 ) -> Vec<u8> {
-    assembly_with_group(listed, occurrences, sites, structure, None)
+    assembly_with_group(listed, occurrences, sites, structure, MirrorGroup::Absent)
+}
+
+/// The assembly-group object a synthetic assembly carries.
+#[derive(Clone, Copy)]
+pub(crate) enum MirrorGroup {
+    Absent,
+    Empty,
+    Copy(u32),
 }
 
 pub(crate) fn assembly_with_group(
@@ -214,7 +222,7 @@ pub(crate) fn assembly_with_group(
     occurrences: &[OccurrenceSpec],
     sites: &[SiteSpec<'_>],
     structure: Option<Vec<u8>>,
-    copy: Option<Option<u32>>,
+    group: MirrorGroup,
 ) -> Vec<u8> {
     let mut collection = vec![0_u8; 12];
     put_words(&mut collection, 16, &[u32::try_from(listed.len()).unwrap()]);
@@ -251,9 +259,9 @@ pub(crate) fn assembly_with_group(
             ));
         }
     }
-    if let Some(copy) = copy {
+    if !matches!(group, MirrorGroup::Absent) {
         let mut body = vec![0; crate::layout::asm_mirror_group::LEN - 8];
-        if let Some(copy) = copy {
+        if let MirrorGroup::Copy(copy) = group {
             put_words(&mut body, crate::layout::asm_mirror_group::COPY, &[copy]);
         } else {
             body.clear();
@@ -266,7 +274,7 @@ pub(crate) fn assembly_with_group(
         });
     }
     let mut classes = ASSEMBLY_CLASSES.to_vec();
-    if copy.is_some() {
+    if !matches!(group, MirrorGroup::Absent) {
         classes.push("CLSID_JAsmGroup");
     }
     objects.sort_by_key(|object| object.id);

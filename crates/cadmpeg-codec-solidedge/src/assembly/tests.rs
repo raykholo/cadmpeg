@@ -480,7 +480,11 @@ fn mirrored_occurrences_keep_proper_placements_about_each_axis() {
 
 #[test]
 fn mirror_definition_loss_keeps_the_independent_occurrence() {
-    for copy in [None, Some(20), Some(200)] {
+    for group in [
+        crate::test_support::MirrorGroup::Empty,
+        crate::test_support::MirrorGroup::Copy(20),
+        crate::test_support::MirrorGroup::Copy(200),
+    ] {
         let result = decode(crate::test_support::assembly_with_group(
             &[20],
             &[OccurrenceSpec::at_identity(20, SITE)],
@@ -490,7 +494,7 @@ fn mirror_definition_loss_keeps_the_independent_occurrence() {
                 long: [None, None],
             }],
             None,
-            Some(copy),
+            group,
         ));
         let occurrence = occurrences(&result).first().expect("copy occurrence");
         assert!(near(place(occurrence, [3.0, 2.0, 5.0]), [3.0, 2.0, 5.0]));
@@ -503,9 +507,11 @@ fn mirror_definition_loss_keeps_the_independent_occurrence() {
             .iter()
             .find(|loss| loss.code.local_code() == "assembly.mirror-definition-unread")
             .expect("mirror definition loss");
-        match copy {
-            Some(copy) => assert!(loss.message.contains(&format!("links copy {copy:#x};"))),
-            None => assert!(loss.message.contains("copy link is unreadable")),
+        match group {
+            crate::test_support::MirrorGroup::Copy(copy) => {
+                assert!(loss.message.contains(&format!("links copy {copy:#x};")))
+            }
+            _ => assert!(loss.message.contains("copy link is unreadable")),
         }
         for field in ["seed", "plane", "equal option", "local reversal"] {
             assert!(loss.message.contains(field));
