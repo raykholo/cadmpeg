@@ -3537,8 +3537,20 @@ fn short_favourite(r: &Reader<'_>) -> bool {
             || r.pu32(r.p + FAV_SHORT_BLOCK).is_ok_and(|word| word != 0))
 }
 
-/// `moFavoriteHandle_c`.
+/// The bytes a stream of top-level objects ends with after a last
+/// `moFavoriteHandle_c`: i32 `-1` and u32 `0`.
+const FAV_STREAM_END: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
+
+/// `moFavoriteHandle_c`, and the stream-end bytes when it is the last object.
 pub(crate) fn favhandle(r: &mut Reader<'_>) -> Res<V> {
+    let handle = favhandle_body(r)?;
+    if r.len().saturating_sub(r.p) == FAV_STREAM_END.len() && r.eq(r.p, &FAV_STREAM_END) {
+        r.skip(FAV_STREAM_END.len());
+    }
+    Ok(handle)
+}
+
+fn favhandle_body(r: &mut Reader<'_>) -> Res<V> {
     r.skip(206);
     let mut s = Vec::new();
     for _ in 0..4 {

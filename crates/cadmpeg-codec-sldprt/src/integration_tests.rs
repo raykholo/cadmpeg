@@ -6,6 +6,7 @@ mod scan;
 mod encode_sets;
 mod extrude_direction;
 mod extrusion_block_74;
+mod favourite_handle_stream_end;
 mod mesh_bodies;
 mod native_skeleton;
 mod part_tolerances;
