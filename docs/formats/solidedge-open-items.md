@@ -34,7 +34,7 @@
 
 **Note.** Body-scale operands are a separate question. The body-scale reference tables contain eight direct references per feature. The pair field tables contain zero rows. The sweep inventory has no partition-coverage notes. These tables do not establish the absence of swept surfaces.
 
-### DR-1252. Body-scale source and origin references
+### DR-1253. Body-scale source and origin references
 
 **Question.** Which topology-proxy fields select the source body and scale origin?
 
