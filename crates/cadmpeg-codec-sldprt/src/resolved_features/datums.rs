@@ -70,7 +70,17 @@ pub(crate) struct Plane {
     /// Whether `frame` is the 121-byte matrix reading of a plane-data object
     /// written as a class token, whose bytes the 97-byte fixed form reads as
     /// another frame.
-    pub(crate) matrix_form_assumed: bool,
+    pub(crate) form_assumption: PlaneFormAssumption,
+}
+
+/// Which assumed layout, if any, gave a plane its frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PlaneFormAssumption {
+    /// The frame comes from a layout the object states.
+    #[default]
+    None,
+    /// The frame is the 121-byte matrix reading of a token-written object.
+    Matrix,
 }
 
 /// A face that the object of a reference plane names, in the lane `lane` at
@@ -186,7 +196,7 @@ impl Datums {
         let mut planes = self
             .planes
             .iter()
-            .filter(|(_, plane)| plane.matrix_form_assumed)
+            .filter(|(_, plane)| plane.form_assumption == PlaneFormAssumption::Matrix)
             .map(|(id, _)| id.as_str())
             .collect::<Vec<_>>();
         if planes.is_empty() {

@@ -3,7 +3,8 @@
 use super::compact_reference_planes::principal_sketch_frame;
 use super::curves::SketchPlaneUAxisSource;
 use super::datums::{
-    plane_distance, AxesFrame, Axis, Plane, PlaneFace, PlaneFaceIdentity, PlaneFrame,
+    plane_distance, AxesFrame, Axis, Plane, PlaneFace, PlaneFaceIdentity, PlaneFormAssumption,
+    PlaneFrame,
 };
 use super::scalars::FeatureObjectNames;
 use super::selections::{
@@ -553,7 +554,11 @@ pub(super) fn reference_planes(
             plane.constructed = plane.frame.is_some()
                 && unique_u_axis_sources.get(&key)
                     == Some(&SketchPlaneUAxisSource::ConstructedMidPlane);
-            plane.matrix_form_assumed = plane.frame.is_some() && matrix_assumed.contains(&key);
+            plane.form_assumption = if plane.frame.is_some() && matrix_assumed.contains(&key) {
+                PlaneFormAssumption::Matrix
+            } else {
+                PlaneFormAssumption::None
+            };
         }
     }
     Ok(planes)

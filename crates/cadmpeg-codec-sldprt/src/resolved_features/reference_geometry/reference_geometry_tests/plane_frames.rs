@@ -1,6 +1,6 @@
 //! Tests for the `reference_geometry` module's plane-frame pairs.
 
-use super::super::super::datums::{Datums, Plane, PlaneFrame};
+use super::super::super::datums::{Datums, Plane, PlaneFormAssumption, PlaneFrame};
 use super::super::super::{CLASS_MARKER, NAME_MARKER};
 use super::super::{
     constraint_reference_plane_frame, minimal_reference_plane_frame,
@@ -390,10 +390,10 @@ fn a_plane_whose_tagged_frame_takes_the_matrix_form_charges_the_assumption() {
             Vector3::new(0.0, -1.0, 0.0),
         ))
     );
-    assert!(assumed.matrix_form_assumed);
+    assert_eq!(assumed.form_assumption, PlaneFormAssumption::Matrix);
     let agreed = plane(&[plane_lane("lane", ambiguous_tagged_plane())]);
     assert!(agreed.frame.is_some());
-    assert!(!agreed.matrix_form_assumed);
+    assert_eq!(agreed.form_assumption, PlaneFormAssumption::None);
 
     let mut datums = Datums::default();
     datums.planes.insert("plane".into(), assumed);
