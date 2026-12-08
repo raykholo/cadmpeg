@@ -9104,6 +9104,495 @@
       "app_notes": "SolidWorks 2026; default part template, mm, XY base plane. Common offset plane and X/Z reference axes in every member."
     },
     {
+      "id": "W03",
+      "base": "P01a",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Chamfer forms on the block of P01a",
+      "source_text": "SolidWorks onlyChamfer forms on the block of P01a (sketch on XY, rectangle 20 × 30 centered on the origin, extrude 10 up, so x −10 to 10, y −15 to 15, z 0 to 10). a: chamfer the top edge along X at y = +15, z = 10, Distance 1. Every other twin changes one thing and says what it starts from. How: Chamfer command; Distance, Distance Distance and Angle Distance for the edge forms, Vertex for the corner form.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "chamfer",
+              "edge": {
+                "edge": {
+                  "through": [
+                    0,
+                    15,
+                    10
+                  ],
+                  "dir": "X"
+                }
+              },
+              "mode": "distance",
+              "d1": 1,
+              "flip": false
+            }
+          ],
+          "source_text": "Chamfer the top edge along X at y = +15, z = 10, Distance 1: Chamfer command, Distance mode, select one edge."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "mode": "two_distances",
+                "d1": 1,
+                "d2": 2
+              }
+            }
+          ],
+          "source_text": "from a, edit the chamfer to Distance Distance on the same edge: Distance 1 = 1, Distance 2 = 2. Leave the sides as your app puts them (don't press Flip) and change nothing else. Write on the card which face got the 2: the top face or the +Y end face"
+        },
+        "c": {
+          "from": "b",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "flip": true
+              }
+            }
+          ],
+          "source_text": "from b, edit the chamfer and press Flip once, so the 1 and the 2 swap faces, OK. Change nothing else, and write on the card which face got the 2"
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "mode": "distance_angle",
+                "d1": 2,
+                "angle": 30,
+                "ref_face": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the chamfer to Angle Distance on the same edge: Distance 2, Angle 30°. If your app asks for a face, pick the top face (z = 10). Leave the sides as they come (don't press Flip) and change nothing else. Write on the card which face the 2 runs along: the top face or the +Y end face"
+        },
+        "e": {
+          "from": "d",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "flip": true
+              }
+            }
+          ],
+          "source_text": "from d, edit the chamfer and press Flip once (or, if there is no Flip, pick the +Y end face instead of the top face), so the 2 runs along the other face. Change nothing else, and write on the card which face the 2 runs along"
+        },
+        "f": {
+          "from": "d",
+          "edit": [
+            {
+              "index": 2,
+              "replace": {
+                "type": "chamfer",
+                "edges": [
+                  {
+                    "edge": {
+                      "through": [
+                        0,
+                        15,
+                        10
+                      ],
+                      "dir": "X"
+                    }
+                  },
+                  {
+                    "edge": {
+                      "through": [
+                        10,
+                        0,
+                        10
+                      ],
+                      "dir": "Y"
+                    }
+                  }
+                ],
+                "mode": "distance_angle",
+                "d1": 2,
+                "angle": 30,
+                "flip": false
+              }
+            }
+          ],
+          "source_text": "from d, add the top edge along Y at x = +10 to the same Angle Distance chamfer (Distance 2, Angle 30°), so one chamfer takes both top edges that meet at the corner (10, 15, 10). Leave the sides as they come and change nothing else. Write on the card which face the 2 runs along on each of the two edges"
+        },
+        "g": {
+          "base": "P01a",
+          "ops": [
+            {
+              "type": "chamfer",
+              "edge": {
+                "vertex": [
+                  10,
+                  15,
+                  10
+                ]
+              },
+              "mode": "vertex",
+              "d1": 1,
+              "d2": 1,
+              "d3": 1
+            }
+          ],
+          "source_text": "from the block again, not from a: a Vertex chamfer on the corner (10, 15, 10) with Distance 1 on each of its three edges (1, 1, 1), and no edge chamfer"
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 5990,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7
+        },
+        "b": {
+          "volume": 5980,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7
+        },
+        "c": {
+          "volume": 5980,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7,
+          "manual": "Flip swaps the 1 and the 2 between the faces, so its numbers match your W03b on purpose; we check by hand that the 2 is on the other face. W03c must not be the same as W03b."
+        },
+        "d": {
+          "volume": 5976.91,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7
+        },
+        "e": {
+          "volume": 5976.91,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7,
+          "manual": "Flip moves the 2 to the other face, so its numbers match your W03d on purpose; we check by hand that the 2 runs along the other face. W03e must not be the same as W03d."
+        },
+        "f": {
+          "volume": null,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "manual": "Which face the 2 runs along can differ between the two edges, and the corner where the two chamfer faces meet is the app's, so no volume is checked. We check by hand that there are two chamfer faces (8 faces in all) and which face the 2 runs along on each edge. If the 2 is on the top face for both edges and the two chamfer faces meet in a mitre, the volume is 6000 − (146/3)·(2/√3) = 5943.80 mm³."
+        },
+        "g": {
+          "volume": 5999.83,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7
+        }
+      },
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "id": "W04",
+      "base": "P01a",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Wrap: a 10 × 10 sketch wrapped onto a face",
+      "source_text": "SolidWorks onlyThe Wrap feature: a 10 × 10 rectangle sketch wrapped onto a face. a: on the block of P01a (sketch on XY, rectangle 20 × 30 centered on the origin, extrude 10 up), sketch a 10 × 10 rectangle centered on the top face (z = 10) and wrap it, Wrap type Emboss, depth 2. How: Sketch on the top face, Center Point Rectangle at (0, 0), dimension 10 and 10, exit the sketch. Insert → Features → Wrap: Emboss, Source Sketch the rectangle, Face for Wrap Sketch the top face, Thickness 2.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "w": 10,
+                  "h": 10
+                }
+              ],
+              "dims": true,
+              "name": "wrap_sketch",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "wrap",
+              "params": {
+                "name": "Wrap1",
+                "sketch": "wrap_sketch",
+                "face": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                },
+                "type": "emboss",
+                "depth": 2
+              }
+            }
+          ],
+          "source_text": "The block, a 10 × 10 rectangle sketched on the top face, and a Wrap of it: Emboss, depth 2."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "params": {
+                  "name": "Wrap1",
+                  "sketch": "wrap_sketch",
+                  "face": {
+                    "face": {
+                      "contains": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "normal": "+Z"
+                    }
+                  },
+                  "type": "deboss",
+                  "depth": 2
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the Wrap to Deboss, depth 2, so it cuts 2 into the top face; change nothing else"
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 15
+                }
+              ],
+              "dims": true,
+              "name": "cylinder_sketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "cylinder_sketch",
+              "distance": 40,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "YZ",
+                "offset": 15
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    15,
+                    0,
+                    20
+                  ],
+                  "w": 10,
+                  "h": 10
+                }
+              ],
+              "dims": true,
+              "name": "wrap_sketch"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "wrap",
+              "params": {
+                "name": "Wrap1",
+                "sketch": "wrap_sketch",
+                "face": {
+                  "face": {
+                    "contains": [
+                      15,
+                      0,
+                      20
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "type": "emboss",
+                "depth": 1,
+                "cylindrical": true
+              }
+            }
+          ],
+          "source_text": "a new part, not the block: a cylinder Ø30 × 40 (circle Ø30 on the XY plane centered on the origin, extruded 40 up). Sketch a 10 × 10 rectangle centered at (15, 0, 20) on a plane tangent to the cylinder (the Right plane offset 15, so it touches the cylinder along x = +15), and wrap it Emboss, depth 1, onto the round face"
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 6200,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              12
+            ]
+          ],
+          "solids": 1,
+          "faces": 11
+        },
+        "b": {
+          "volume": 5800,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "solids": 1,
+          "faces": 11
+        },
+        "c": {
+          "volume": null,
+          "bbox": [
+            [
+              -15,
+              -15,
+              0
+            ],
+            [
+              16,
+              15,
+              40
+            ]
+          ],
+          "solids": 1,
+          "manual": "No volume is checked: how far around the cylinder the 10 wide sketch reaches, measured on the round face, is the app's. We check by hand that there is one solid and that the boss stands 1 outside the cylinder at x = +16."
+        }
+      },
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
       "base": null,
       "variants": {
         "a": {
