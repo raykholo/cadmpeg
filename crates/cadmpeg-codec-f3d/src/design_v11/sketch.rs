@@ -232,17 +232,6 @@ pub(super) fn hold(
     into: &mut timeline::Projected,
     losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
-    let (synthesized, owners): (Vec<_>, Vec<_>) = owners.into_iter().partition(|owner| {
-        !into
-            .containers
-            .iter()
-            .any(|container| matches!(container, Container::Ordered { .. }))
-            || owner
-                .native_ref
-                .as_deref()
-                .and_then(|id| scopes.get(id))
-                .is_none()
-    });
     let items = &into.items;
     if let Some(Container::Ordered { members, .. }) = into
         .containers
@@ -271,30 +260,18 @@ pub(super) fn hold(
         ordered.extend(before.into_values().flatten());
         *members = ordered;
         into.features.extend(owners);
-    } else {
-        into.features.extend(owners);
-    }
-    if synthesized.is_empty() {
         return Ok(());
     }
-    let owners = synthesized;
     let group = group_id(prefix)?;
     ctx.charge_entities(1, "project F3D v11 sketch group")?;
     into.containers.push(Container::Unordered {
-        id: group.clone(),
+        id: group,
         kind: UnorderedKind::Group,
         members: owners
             .iter()
             .map(|owner| Member::Feature(owner.id.clone()))
             .collect(),
     });
-    if let Some(Container::Ordered { members, .. }) = into
-        .containers
-        .iter_mut()
-        .find(|container| matches!(container, Container::Ordered { .. }))
-    {
-        members.insert(0, Member::Container(group));
-    }
     into.features.extend(owners);
     Ok(())
 }

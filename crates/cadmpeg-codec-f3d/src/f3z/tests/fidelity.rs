@@ -108,23 +108,3 @@ fn merged_archive_keeps_each_component_unknown_record_image_and_owner() {
         .retained_record(crate::ids::FILE_SOURCE_IMAGE_ID)
         .is_none());
 }
-
-#[test]
-fn a_two_member_archive_reads_the_root_history() {
-    let root = crate::test_support::zip_fixture::f3d_with_smbh_and_protein(
-        &crate::test_support::smbh_geometry_fixture::synthetic_geometry_with_history_smbh(),
-    );
-    let other = f3d_without_brep("assembly-design", "other.f3d", &[]);
-    let archive = f3z_archive("root.f3d", &[("root.f3d", &root), ("other.f3d", &other)]);
-    let options = DecodeOptions::default();
-    let standalone = EditableDecodeResult::from(
-        crate::test_support::archive_session::decode(&mut Cursor::new(root), &options).unwrap(),
-    );
-    let composed = EditableDecodeResult::from(
-        crate::test_support::archive_session::decode(&mut Cursor::new(archive), &options).unwrap(),
-    );
-    assert_eq!(
-        composed.ir().design.evaluations,
-        standalone.ir().design.evaluations
-    );
-}

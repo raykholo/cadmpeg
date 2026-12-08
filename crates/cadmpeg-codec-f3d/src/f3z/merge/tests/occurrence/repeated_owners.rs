@@ -149,7 +149,6 @@ fn check_repeated_owners(placements: usize) {
         component_path_tables: Vec::new(),
         instance_scopes: &mut instance_scopes,
         joint_roots: crate::design_v11::joint::RootOperands::new(),
-        histories: std::collections::BTreeMap::new(),
     }
     .merge(&mut ir, &mut report, &mut fidelity, &table)
     .unwrap();

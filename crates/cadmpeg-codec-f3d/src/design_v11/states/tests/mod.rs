@@ -1793,23 +1793,3 @@ fn a_current_body_in_no_history_is_inherited_by_every_state_with_a_loss() {
     );
     assert!(inherited_bodies(&definition, &BTreeSet::new()).is_none());
 }
-
-#[test]
-fn stored_history_prefix_uses_the_member_document() {
-    assert_eq!(
-        super::history_prefix("f3d:model:product-definition#root"),
-        ""
-    );
-    assert_eq!(
-        super::history_prefix("f3d:xref:product-definition#part.f3d"),
-        "part.f3d@"
-    );
-    assert_eq!(
-        super::history_prefix("f3d:outer.f3d@xref:product-definition#inner.f3d"),
-        "inner.f3d@"
-    );
-    assert_eq!(
-        super::history_prefix("f3d:part.f3d@model:component#child"),
-        "part.f3d@"
-    );
-}

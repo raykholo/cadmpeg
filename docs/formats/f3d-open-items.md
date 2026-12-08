@@ -4340,11 +4340,3 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 **Need.** A bundle whose referencing member stores an earlier version URN than the version URN that the design object of the referenced member states, with the `RedirectionsStream.dat` of a Fusion-written archive of the same designs for comparison.
 
 **Conflict.** None.
-
-### DR-1194. Straight edge parameter retention after vertex changes
-
-**Question.** Which writer operation retains a straight edge's stored parameters when an endpoint vertex moves along its carrier?
-
-**Known.** A straight edge stores ordered start and end vertex references, one explicit double parameter for each end, a curve reference, and a sense Boolean. A vertex stores a point reference. The straight carrier stores a base position and an unnormalized direction. The vertex projection bounds the neutral edge when its stored parameter disagrees and its point lies on the line within the tolerance in force.
-
-**Need.** Create a line-bounded body, split it, and move a split vertex along the same line. Save before and after each operation. Compare the edge parameters, vertex point references, point positions, and carrier directions across the state revisions.

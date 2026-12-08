@@ -17,8 +17,7 @@
 //! it (§6.1). A sketch whose owner has no item of a listing timeline
 //! takes a place in the history order of the first timeline from the state
 //! that its scope tail stores, else the first place with a loss, or is a
-//! member of one root unordered `Group` where the document has no timeline; synthesized
-//! owners form a group at the first place of the first timeline, or a scope root; a document whose streams list no item
+//! member of one root unordered `Group` where the document has no timeline; a document whose streams list no item
 //! and hold such a sketch, or a construction plane, axis, or point, has a scope whose
 //! roots are that group, with its sketches and construction features as
 //! members, and whose bodies are unproduced (§5.2, §5.5). A document with
@@ -50,7 +49,7 @@ mod selections;
 mod sheet_metal;
 mod sketch;
 mod split;
-pub(crate) mod states;
+mod states;
 mod sweep;
 mod swept;
 #[cfg(test)]
@@ -96,17 +95,8 @@ pub(crate) struct Sources<'a> {
     pub(crate) fidelity: &'a SourceFidelity,
 }
 
-/// What the projection states beside the design.
-#[derive(Default)]
-pub(crate) struct Projected {
-    /// The native records that the evaluations reference and the document does
-    /// not hold.
-    pub(crate) carried: Vec<UnknownRecord>,
-    pub(crate) member_scopes: Vec<(String, states::Scope)>,
-}
-
-/// Project the design of a decoded Fusion document into `ir.design`, and push
-/// what it leaves unstated to `losses`. The root
+/// Project the design of a decoded Fusion document into `ir.design`, beside
+/// its v10 records, and push what it leaves unstated to `losses`. The root
 /// definition is already stated. The stored states of the root scope's
 /// timeline are read from `sources`. Returns the native records that the
 /// evaluations reference and the document does not hold.
@@ -118,28 +108,8 @@ pub(crate) fn project(
     sources: Option<&Sources<'_>>,
     losses: &mut Vec<LossNote>,
 ) -> Result<Vec<UnknownRecord>, CodecError> {
-    project_with_states(
-        ctx,
-        ir,
-        depth,
-        joint_roots,
-        (sources, sources, false),
-        losses,
-    )
-    .map(|projected| projected.carried)
-}
-
-pub(crate) fn project_with_states(
-    ctx: &DecodeContext<'_>,
-    ir: &mut CadIr,
-    depth: DecodeDepth,
-    joint_roots: &joint::RootOperands,
-    source_options: (Option<&Sources<'_>>, Option<&Sources<'_>>, bool),
-    losses: &mut Vec<LossNote>,
-) -> Result<Projected, CodecError> {
-    let (sources, state_sources, retain_member_scopes) = source_options;
     if depth < DecodeDepth::Design {
-        return Ok(Projected::default());
+        return Ok(Vec::new());
     }
     let merged;
     let records = match (sources, ir.native.namespace("f3d")) {
@@ -148,7 +118,7 @@ pub(crate) fn project_with_states(
             merged = Records::load(ctx, namespace)?;
             &merged
         }
-        (None, None) => return Ok(Projected::default()),
+        (None, None) => return Ok(Vec::new()),
     };
     let timelines = &records.design_feature_timelines;
     if ir.model.sketches.is_empty()
@@ -162,7 +132,7 @@ pub(crate) fn project_with_states(
             .iter()
             .any(|feature| sketch::construction(feature.evaluation.definition().operation()))
     {
-        return Ok(Projected::default());
+        return Ok(Vec::new());
     }
     let scope_records = records.design_parameter_scopes.as_slice();
     let tail_flags: timeline::TailFlags<'_> = scope_records
@@ -208,7 +178,7 @@ pub(crate) fn project_with_states(
                     state: scope.history_state_id(),
                     previous: scope.previous_history_state_id(),
                     flags: tail_flags.get(&key).copied(),
-                    history: state_sources
+                    history: sources
                         .and_then(|sources| sources.scope_histories.get(&scope.id))
                         .map(String::as_str),
                 },
@@ -327,11 +297,7 @@ pub(crate) fn project_with_states(
     }
     let incidence =
         sketch::Incidence::from_records(&records.sketch_curve_identities, &records.sketch_points);
-    let mut spans = if retain_member_scopes {
-        archive_span(ir, &scopes)
-    } else {
-        span(&ir.model.product_definitions, &placers, &scopes)
-    };
+    let mut spans = span(&ir.model.product_definitions, &placers, &scopes);
     restrict_group_spans(ir, &scopes, &mut spans, losses);
     let mut sketches = sketch::Sketches::default();
     let owners = ir
@@ -347,7 +313,6 @@ pub(crate) fn project_with_states(
         .then(|| joint_inputs(records, &ir.model).with_roots(joint_roots));
     let mut restated = Vec::new();
     let mut root = None;
-    let mut member_scopes = Vec::new();
     let mut unwalked = Vec::new();
     for (prefix, (definition, mut projected)) in scopes {
         let Span { bodies, .. } = spans.remove(&prefix).unwrap_or_default();
@@ -368,21 +333,16 @@ pub(crate) fn project_with_states(
                 ..
             }) => {
                 let at = rollback_position(id, members, rollback.as_ref());
-                if !bodiless || (retain_member_scopes && !prefix.is_empty()) {
-                    let scope = states::Scope {
+                if prefix.is_empty() && !bodiless {
+                    root = Some(states::Scope {
                         definition: definition.clone(),
                         at: at.clone(),
                         bodies: bodies.clone(),
                         members: members.clone(),
                         items: std::mem::take(&mut projected.items),
-                    };
-                    if prefix.is_empty() {
-                        root = Some(scope);
-                    } else if retain_member_scopes {
-                        member_scopes.push((prefix.clone(), scope));
-                    }
+                    });
                 }
-                let current = (!bodiless || (retain_member_scopes && !prefix.is_empty()))
+                let current = (!bodiless)
                     .then(|| CurrentState {
                         at,
                         bodies: bodies.into_iter().collect(),
@@ -466,7 +426,11 @@ pub(crate) fn project_with_states(
         ir.design.scopes.push(DesignScope {
             active_configuration: scoped_configurations.active.get(&definition).cloned(),
             definition: definition.clone(),
-            roots: projected.roots(),
+            roots: projected
+                .containers
+                .iter()
+                .map(|container| container.id().clone())
+                .collect(),
             active_arrangements: BTreeSet::new(),
             occurrences: BTreeMap::new(),
             current,
@@ -546,21 +510,6 @@ pub(crate) fn project_with_states(
         losses,
     );
     for (definition, prefix, bodiless, range) in unwalked {
-        if retain_member_scopes
-            && member_scopes
-                .iter()
-                .any(|(_, scope)| scope.definition == definition)
-        {
-            unread_scope(
-                ir,
-                &definition,
-                "",
-                false,
-                &ir.design.containers[range],
-                losses,
-            );
-            continue;
-        }
         unread_scope(
             ir,
             &definition,
@@ -570,10 +519,9 @@ pub(crate) fn project_with_states(
             losses,
         );
     }
-    let mut carried = Vec::new();
-    match (root, state_sources) {
+    match (root, sources) {
         (Some(root), Some(sources)) => {
-            carried = states::project(ctx, ir, sources, &root, &tails, losses)?;
+            return states::project(ctx, ir, sources, &root, &tails, losses);
         }
         (Some(root), None) if records.stored_histories => {
             losses.push(F3dLossCode::HistoryStatesUnread.note(format!(
@@ -583,96 +531,7 @@ pub(crate) fn project_with_states(
         }
         _ => {}
     }
-    if !retain_member_scopes {
-        mark_incomplete_scopes(ir, losses);
-    }
-    Ok(Projected {
-        carried,
-        member_scopes,
-    })
-}
-
-/// Marks scopes whose final span contains bodies with no projected state.
-pub(crate) fn mark_incomplete_scopes(ir: &mut CadIr, losses: &mut Vec<LossNote>) {
-    let incomplete = ir
-        .design
-        .scopes
-        .iter()
-        .enumerate()
-        .filter(|(_, scope)| scope.unstated.is_none())
-        .filter_map(|(index, scope)| {
-            let span = ir.spanned_definitions(&scope.definition);
-            let listed = scope
-                .current
-                .iter()
-                .flat_map(|state| &state.bodies)
-                .chain(&scope.unproduced)
-                .map(BodyId::as_str)
-                .collect::<BTreeSet<_>>();
-            let required = ir
-                .model
-                .product_definitions
-                .iter()
-                .filter(|definition| span.contains(definition.id.as_str()))
-                .filter(|definition| {
-                    definition.id == scope.definition
-                        || matches!(definition.storage, Storage::Embedded)
-                })
-                .flat_map(|definition| {
-                    definition.bodies.iter().chain(
-                        definition
-                            .instance_bodies
-                            .iter()
-                            .flat_map(|entry| &entry.bodies),
-                    )
-                })
-                .map(BodyId::as_str)
-                .collect::<BTreeSet<_>>();
-            let missing = required
-                .difference(&listed)
-                .map(|body| (*body).to_owned())
-                .collect::<BTreeSet<_>>();
-            (!missing.is_empty()).then_some((index, missing))
-        })
-        .collect::<Vec<_>>();
-    for (index, missing) in incomplete {
-        let scope = &mut ir.design.scopes[index];
-        scope.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
-        losses.push(F3dLossCode::HistoryStatesUnread.note(format!(
-            "scope {}: the stored states do not establish production of bodies {}.",
-            scope.definition,
-            missing.into_iter().collect::<Vec<_>>().join(", ")
-        )));
-    }
-}
-
-/// The stored history tail of each design scope record, keyed by its stream
-/// and record index, with the ASM history bound to the scope in `histories`.
-pub(crate) fn state_tails<'a>(
-    records: &'a Records,
-    histories: Option<&'a HashMap<String, String>>,
-) -> states::Tails<'a> {
-    records
-        .design_parameter_scopes
-        .iter()
-        .filter_map(|scope| {
-            let key = (
-                crate::ids::native_stream(&scope.id)?,
-                u64::from(scope.record_index),
-            );
-            Some((
-                key,
-                states::Tail {
-                    state: scope.history_state_id(),
-                    previous: scope.previous_history_state_id(),
-                    flags: scope.tail_flags,
-                    history: histories
-                        .and_then(|histories| histories.get(&scope.id))
-                        .map(String::as_str),
-                },
-            ))
-        })
-        .collect()
+    Ok(Vec::new())
 }
 
 /// Reports built state-changing features outside the stored-state walk.
@@ -879,7 +738,11 @@ fn settle_projected_components(
         ));
         ir.design.scopes.push(DesignScope {
             definition: definition.clone(),
-            roots: projected.roots(),
+            roots: projected
+                .containers
+                .iter()
+                .map(|container| container.id().clone())
+                .collect(),
             active_configuration: None,
             active_arrangements: BTreeSet::new(),
             occurrences: BTreeMap::new(),
@@ -1074,72 +937,6 @@ fn root_definition(definitions: &[ProductDefinition]) -> ProductDefinitionId {
 struct Span {
     definitions: BTreeSet<ProductDefinitionId>,
     bodies: BTreeSet<BodyId>,
-}
-
-/// The definitions and owned bodies reached by each scope's occurrence walk.
-fn archive_span(
-    ir: &mut CadIr,
-    scopes: &BTreeMap<String, (ProductDefinitionId, timeline::Projected)>,
-) -> BTreeMap<String, Span> {
-    let first_scope = ir.design.scopes.len();
-    let first_feature = ir.design.features.len();
-    let first_container = ir.design.containers.len();
-    for (definition, projected) in scopes.values() {
-        ir.design
-            .features
-            .extend(projected.features.iter().cloned());
-        ir.design
-            .containers
-            .extend(projected.containers.iter().cloned());
-        ir.design.scopes.push(DesignScope {
-            definition: definition.clone(),
-            roots: projected.roots(),
-            active_configuration: None,
-            active_arrangements: BTreeSet::new(),
-            occurrences: BTreeMap::new(),
-            current: Vec::new(),
-            unproduced: BTreeSet::new(),
-            unstated: None,
-        });
-    }
-    let mut spans = ir.spanned_definitions_of_scopes();
-    ir.design.scopes.truncate(first_scope);
-    ir.design.features.truncate(first_feature);
-    ir.design.containers.truncate(first_container);
-    scopes
-        .iter()
-        .map(|(prefix, (definition, _))| {
-            let definitions = spans.remove(definition.as_str()).unwrap_or_default();
-            let bodies = ir
-                .model
-                .product_definitions
-                .iter()
-                .filter(|definition| definitions.contains(definition.id.as_str()))
-                .flat_map(|definition| {
-                    definition.bodies.iter().chain(
-                        definition
-                            .instance_bodies
-                            .iter()
-                            .flat_map(|entry| &entry.bodies),
-                    )
-                })
-                .cloned()
-                .collect();
-            (
-                prefix.clone(),
-                Span {
-                    definitions: ir
-                        .model
-                        .product_definitions
-                        .iter()
-                        .filter(|definition| definitions.contains(definition.id.as_str()))
-                        .map(|definition| definition.id.clone())
-                        .collect(),
-                    bodies,
-                },
-            )
-        })
-        .collect()
 }
 
 /// What each scope spans, keyed by document prefix: its own definition and

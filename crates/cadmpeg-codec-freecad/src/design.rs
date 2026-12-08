@@ -5744,13 +5744,6 @@ fn parametric_helix_definition(
     )))
 }
 
-/// The state payloads a selection may resolve against: the intermediate
-/// payload keys, and the state record id that replaces each current record id.
-pub(crate) struct StatePayloads<'a> {
-    pub(crate) intermediate: &'a HashSet<&'a str>,
-    pub(crate) state_ids: &'a HashMap<String, String>,
-}
-
 pub(crate) fn resolve_operation_selections(
     ctx: &DecodeContext<'_>,
     ir: &mut cadmpeg_ir::CadIr,
@@ -5758,12 +5751,8 @@ pub(crate) fn resolve_operation_selections(
     entries: &[EntryRecord],
     occurrences: &[crate::topology_transfer::TopologyOccurrence],
     cycle_affected: &BTreeSet<String>,
-    states: &StatePayloads<'_>,
+    intermediate: &HashSet<&str>,
 ) -> Result<(), CodecError> {
-    let StatePayloads {
-        intermediate,
-        state_ids,
-    } = *states;
     let mut dress_up_bases = HashSet::new();
     let mut face_selection = false;
     let mut body_selection = false;
@@ -5913,17 +5902,22 @@ pub(crate) fn resolve_operation_selections(
                 // A mapped name ends with its indexed name after the last `.`.
                 let indexed = subelement.rsplit('.').next()?;
                 let index = indexed.strip_prefix(indexed_name)?.parse::<usize>().ok()?;
-                let id = occurrence_index
-                    .get(&(shape.id.as_str(), indexed_name, index))?
-                    .as_ref()?;
-                ids.push(state_ids.get(*id).map_or(*id, String::as_str).to_owned());
+                ids.push(
+                    occurrence_index
+                        .get(&(shape.id.as_str(), indexed_name, index))?
+                        .as_ref()?
+                        .to_string(),
+                );
             }
         }
         (!ids.is_empty()).then_some(ids)
     };
+    // A selection resolves only into the current model: the records of an
+    // intermediate payload belong to a state of its Body or to the object's
+    // native record, not to the geometry (§5.4, §5.5).
     let current =
         |id: &str| crate::native::payload_of(id, |key| intermediate.contains(key)).is_none();
-    let mut face_ids = ir
+    let face_ids = ir
         .geometry
         .faces
         .iter()
@@ -5931,7 +5925,7 @@ pub(crate) fn resolve_operation_selections(
         .filter(|id| current(id))
         .map(str::to_owned)
         .collect::<HashSet<_>>();
-    let mut edge_ids = ir
+    let edge_ids = ir
         .geometry
         .edges
         .iter()
@@ -5939,14 +5933,6 @@ pub(crate) fn resolve_operation_selections(
         .filter(|id| current(id))
         .map(str::to_owned)
         .collect::<HashSet<_>>();
-    let current_edge_ids = edge_ids.clone();
-    for id in state_ids.values() {
-        if id.starts_with("fcstd:model:face#") {
-            face_ids.insert(id.clone());
-        } else if id.starts_with("fcstd:model:edge#") {
-            edge_ids.insert(id.clone());
-        }
-    }
     let faces = |selection: &mut cadmpeg_ir::features::selections::FaceSelection| {
         let cadmpeg_ir::features::selections::FaceSelection::Native(native) = selection else {
             return;
@@ -6069,7 +6055,7 @@ pub(crate) fn resolve_operation_selections(
             return;
         };
         let Some(edges) = resolve(native, "Edge")
-            .filter(|ids| ids.iter().all(|id| current_edge_ids.contains(id)))
+            .filter(|ids| ids.iter().all(|id| edge_ids.contains(id)))
             .and_then(|ids| {
                 ids.into_iter()
                     .map(|id| cadmpeg_ir::ids::EdgeId::mint(id).ok())
@@ -7808,7 +7794,7 @@ fn hole_definition(
     })))
 }
 
-pub(super) fn freecad_program_version(value: &str) -> Option<(u64, u64)> {
+fn freecad_program_version(value: &str) -> Option<(u64, u64)> {
     value
         .split(|character: char| !character.is_ascii_digit() && character != '.')
         .filter(|part| part.contains('.'))

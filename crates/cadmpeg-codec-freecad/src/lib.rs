@@ -1051,7 +1051,6 @@ impl CodecBackend for FcstdCodec {
                 parameters: Vec::new(),
                 sheets: Vec::new(),
             };
-            let mut selection_cycles = std::collections::BTreeSet::new();
             if ctx.depth() >= DecodeDepth::Design {
                 let design::Transfer {
                     cycle_affected,
@@ -1085,15 +1084,11 @@ impl CodecBackend for FcstdCodec {
                     &entry_records,
                     &topology_occurrences,
                     &cycle_affected,
-                    &design::StatePayloads {
-                        intermediate: &intermediate
-                            .iter()
-                            .map(|intermediate| crate::native::id_key(&intermediate.payload.id))
-                            .collect(),
-                        state_ids: &std::collections::HashMap::new(),
-                    },
+                    &intermediate
+                        .iter()
+                        .map(|intermediate| crate::native::id_key(&intermediate.payload.id))
+                        .collect(),
                 )?;
-                selection_cycles = cycle_affected;
             }
             transfer_losses.extend(drawing_content::transfer(
                 ctx,
@@ -1212,7 +1207,6 @@ impl CodecBackend for FcstdCodec {
                     &mut transfer_losses,
                 )?;
             }
-            let mut state_ids = std::collections::HashMap::new();
             design::v11::states::state(
                 ctx,
                 &mut ir,
@@ -1220,31 +1214,7 @@ impl CodecBackend for FcstdCodec {
                 &graph.objects,
                 &graph.properties,
                 &mut transfer_losses,
-                &mut state_ids,
             )?;
-            if !state_ids.is_empty()
-                && document
-                    .program_version
-                    .as_deref()
-                    .and_then(design::freecad_program_version)
-                    .is_none_or(|version| version < (1, 1))
-            {
-                design::resolve_operation_selections(
-                    ctx,
-                    &mut ir,
-                    &graph.properties,
-                    &entry_records,
-                    &topology_occurrences,
-                    &selection_cycles,
-                    &design::StatePayloads {
-                        intermediate: &intermediate
-                            .iter()
-                            .map(|item| crate::native::id_key(&item.payload.id))
-                            .collect(),
-                        state_ids: &state_ids,
-                    },
-                )?;
-            }
             // A persistent name binds the record of the current model it names;
             // the records of other states are not bound.
             let stated = design::v11::states::record_ids(&ir.geometry)

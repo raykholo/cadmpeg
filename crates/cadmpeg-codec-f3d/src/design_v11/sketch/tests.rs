@@ -312,18 +312,12 @@ fn unlisted_owners_precede_timeline_items_or_stay_in_a_root_group() {
         placement: None,
     });
     hold(&mut beside);
-    assert_eq!(
-        group(&beside),
-        Some((UnorderedKind::Group, BTreeSet::from([owner])))
-    );
+    assert_eq!(group(&beside), None);
     let Container::Ordered { members, .. } = &beside.containers[0] else {
         panic!("expected timeline")
     };
-    assert_eq!(
-        members,
-        &[Member::Container(ContainerId::mint(GROUP).unwrap())]
-    );
-    assert_eq!(beside.containers.len(), 2);
+    assert_eq!(members, &[owner]);
+    assert_eq!(beside.containers.len(), 1);
     assert!(matches!(beside.containers[0], Container::Ordered { .. }));
 }
 
@@ -1421,15 +1415,8 @@ fn an_unlisted_sketch_owner_precedes_an_extrude_profile_pick() {
         super::hold(
             ctx,
             "",
-            vec![{
-                let mut owner = unresolved_sketch(OWNER);
-                owner.native_ref = Some(OWNER_SCOPE.to_owned());
-                owner
-            }],
-            (
-                &ScopeKeys::from([(OWNER_SCOPE, (STREAM, 20))]),
-                &Tails::new(),
-            ),
+            vec![unresolved_sketch(OWNER)],
+            (&ScopeKeys::new(), &Tails::new()),
             &mut projected,
             &mut Vec::new(),
         )

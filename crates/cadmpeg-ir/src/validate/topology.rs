@@ -2842,97 +2842,6 @@ pub(super) fn check_references_with<'ir>(
     Ok(())
 }
 
-pub(super) fn dependency_selection_ids(
-    ctx: &cadmpeg_core::decode::DecodeContext<'_>,
-    ir: &CadIr,
-    feature: &crate::features::Feature,
-) -> (
-    std::collections::HashSet<String>,
-    std::collections::HashSet<String>,
-) {
-    use crate::features::selections::{EdgeSelection, FaceSelection};
-    use crate::features::FeatureOperation;
-
-    let mut state_edges = std::collections::HashSet::new();
-    let mut state_faces = std::collections::HashSet::new();
-    for evaluation in &ir.design.evaluations {
-        let crate::design::refs::Evaluated::State(crate::design::refs::Position::After(
-            crate::design::refs::Member::Feature(owner),
-        )) = &evaluation.of
-        else {
-            continue;
-        };
-        let Some(owner) = ir.design.features.iter().find(|item| &item.id == owner) else {
-            continue;
-        };
-        if !ir.model.features.iter().any(|item| {
-            owner.native_ref.is_some()
-                && item.native_ref == owner.native_ref
-                && feature.dependencies.contains(&item.id)
-        }) {
-            continue;
-        }
-        if let Ok(state) = ir.resolved_evaluation_state(&evaluation.id, &ctx.policy().limits) {
-            state_edges.extend(
-                state
-                    .records()
-                    .edges
-                    .iter()
-                    .map(|edge| edge.id.as_str().to_owned()),
-            );
-            state_faces.extend(
-                state
-                    .records()
-                    .faces
-                    .iter()
-                    .map(|face| face.id.as_str().to_owned()),
-            );
-        }
-    }
-    let mut edges = std::collections::HashSet::new();
-    let mut faces = std::collections::HashSet::new();
-    match feature.evaluation.definition().operation() {
-        FeatureOperation::Fillet { groups, .. } => {
-            for group in groups {
-                if let EdgeSelection::Resolved {
-                    edges: selected, ..
-                } = &group.edges
-                {
-                    edges.extend(selected.iter().map(|id| id.as_str().to_owned()));
-                }
-            }
-        }
-        FeatureOperation::Chamfer { groups, .. } => {
-            for group in groups {
-                if let EdgeSelection::Resolved {
-                    edges: selected, ..
-                } = &group.edges
-                {
-                    edges.extend(selected.iter().map(|id| id.as_str().to_owned()));
-                }
-            }
-        }
-        FeatureOperation::Shell {
-            removed_faces: selection,
-            ..
-        }
-        | FeatureOperation::Draft {
-            faces: selection, ..
-        } => {
-            if let FaceSelection::Resolved {
-                faces: selected, ..
-            } = selection
-            {
-                faces.extend(selected.iter().map(|id| id.as_str().to_owned()));
-            }
-        }
-        _ => {}
-    }
-    edges.retain(|id| state_edges.contains(id));
-    faces.retain(|id| state_faces.contains(id));
-    (edges, faces)
-}
-
 fn check_feature_references(
     ctx: &DecodeContext<'_>,
     ir: &CadIr,
@@ -3399,7 +3308,6 @@ fn check_feature_references(
     let file_keys = crate::validate::products::decode_set::file_keys(ir);
     let mut feature_ordinals = std::collections::BTreeSet::new();
     for feature in &ir.model.features {
-        let (state_edges, state_faces) = dependency_selection_ids(ctx, ir, feature);
         if !feature_ordinals.insert(feature.ordinal) {
             super::record_finding(
                 findings,
@@ -4943,11 +4851,7 @@ fn check_feature_references(
                     feature.id.as_str(),
                     "selected edge",
                     edges.iter().map(super::super::ids::EdgeId::as_str),
-                    |identity| {
-                        ids.edges(identity, crate::index::StandardIndex).is_some()
-                            || (matches!(selection, EdgeSelection::Resolved { .. })
-                                && state_edges.contains(identity))
-                    },
+                    |identity| ids.edges(identity, crate::index::StandardIndex).is_some(),
                 ),
                 EdgeSelection::Historical { .. } | EdgeSelection::HistoricalPartial { .. } => {}
                 EdgeSelection::Generated { edges, .. } => {
@@ -5010,11 +4914,7 @@ fn check_feature_references(
                     feature.id.as_str(),
                     "selected face",
                     faces.iter().map(super::super::ids::FaceId::as_str),
-                    |identity| {
-                        ids.faces(identity, crate::index::StandardIndex).is_some()
-                            || (matches!(selection, FaceSelection::Resolved { .. })
-                                && state_faces.contains(identity))
-                    },
+                    |identity| ids.faces(identity, crate::index::StandardIndex).is_some(),
                 ),
                 FaceSelection::Historical { .. } | FaceSelection::HistoricalPartial { .. } => {}
                 FaceSelection::Generated { faces, .. } => {
