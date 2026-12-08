@@ -38,8 +38,8 @@ use crate::features::{feature_id, function_span, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
-fn pitch_increment(pitch: f64, ratio: f64) -> f64 {
-    pitch * ratio / (1.0 - 2.0 * ratio)
+fn pitch_increment(pitch: f64, ratio: f64, turns: f64) -> f64 {
+    pitch * ratio / (1.0 - ratio * turns / 2.0)
 }
 
 /// The function of a helical protrusion.
@@ -219,8 +219,11 @@ fn helix(
         "delta pitch",
     )
     .unwrap_or(0.0);
-    if delta_pitch >= 0.5 {
-        return Err("the DeltaPitch ratio must be less than 0.5".to_owned());
+    if delta_pitch * turns / 2.0 >= 1.0 {
+        return Err(
+            "the DeltaPitch ratio times the revolution count divided by two must be less than one"
+                .to_owned(),
+        );
     }
     if end_pitch == 0.0 && delta_pitch == 0.0 && (pitch * turns - height).abs() > EPS_LAW * height {
         return Err("the pitch times the revolutions is not the height".to_owned());
@@ -330,7 +333,7 @@ fn helix(
             NonBlankString::new(format!(
                 "z(t) = {}*t + {}*t^2/2 + ({} - {})*t^2/(2*{}) mm; 0 <= t <= {}",
                 pitch * MM_PER_M,
-                pitch_increment(pitch * MM_PER_M, delta_pitch),
+                pitch_increment(pitch * MM_PER_M, delta_pitch, turns),
                 if end_pitch == 0.0 { pitch } else { end_pitch } * MM_PER_M,
                 pitch * MM_PER_M,
                 turns,
@@ -506,27 +509,6 @@ pub(crate) fn project(
                         "Helix thin-wall enabled, end caps, remove-inside, thickness and side remain native; the helical sweep has no thin-wall fields.",
                     ));
                 }
-                let has_end_pitch = double_slot(
-                    cluster,
-                    types,
-                    &object,
-                    end,
-                    crate::layout::helix_options::END_PITCH,
-                    "end pitch",
-                )
-                .is_ok_and(|value| value != 0.0);
-                let variable_pitch = !has_end_pitch
-                    && [crate::layout::helix_options::PITCH_INCREMENT]
-                        .into_iter()
-                        .any(|after| {
-                            double_slot(cluster, types, &object, end, after, "pitch option")
-                                .is_ok_and(|value| value != 0.0)
-                        });
-                if variable_pitch {
-                    losses.push(SolidEdgeLossCode::FeatureHelixPitchAssumed.note(
-                        "The DeltaPitch coefficient dependence on turn count is unverified; the law applies a = p*r/(1-2*r) at every turn count.",
-                    ));
-                }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = operation;
                 }
@@ -540,8 +522,17 @@ pub(crate) fn project(
                     crate::layout::helix_options::PITCH_INCREMENT,
                     "delta pitch",
                 )
-                .is_ok_and(|ratio| ratio >= 0.5)
-                {
+                .is_ok_and(|ratio| {
+                    double_slot(
+                        cluster,
+                        types,
+                        &object,
+                        end,
+                        TURNS_AFTER_NAME,
+                        "revolutions",
+                    )
+                    .is_ok_and(|turns| ratio * turns / 2.0 >= 1.0)
+                }) {
                     SolidEdgeLossCode::FeatureHelixPitchInvalid
                 } else {
                     SolidEdgeLossCode::FeatureExtentUnread

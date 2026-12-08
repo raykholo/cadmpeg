@@ -91,11 +91,3 @@
 **Known.** The `Double Value Object` slots at offsets 268, 352 and 460 of §10.3, the constants that follow the relief type, and the zero-valued `CLSID_JDim` that follows them hold the same value in every stored flange. The field that selects the 8-byte header extension of a 563-byte edge proxy (§7.6) is not established.
 
 **Need.** A flange with each offset type, the dimension side, the corner relief option, and a flange of each kind created by the Flange command.
-
-### DR-1103. Helix turn dependence and dimension read-back
-
-**Question.** Does the DeltaPitch coefficient depend on total turn count, and what dimensions does read-back return?
-
-**Known.** End pitch and DeltaPitch occupy slots 408 and 436. For start pitch `p`, ratio `r` and turns `t`, the axial law is `z = p*t + a*t²/2`. At four total turns, `a = p*r/(1-2*r)` reproduces ratios 0.0005, 0.005, 0.05, 0.10 and 0.20 within 0.000023 mm. Total turn count is fixed in these series. The decoder applies this coefficient at all turn counts and charges `feature.helix-pitch-assumed` for unverified turn dependence. Ratios at least 0.5 give `feature.helix-pitch-invalid`. Nonzero end pitch with nonzero DeltaPitch selects constant start pitch.
-
-**Need.** Build helices at two and six turns with start pitch 5 mm and the same nonzero ratios. Read axial positions at each full turn and compare the pitch fields. Read back height, pitch, end pitch, DeltaPitch and revolution count for finite and From/To extents, and compare their dimension records.

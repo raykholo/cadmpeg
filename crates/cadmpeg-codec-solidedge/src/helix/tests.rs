@@ -284,13 +284,13 @@ fn radius_taper_converts_metres_to_millimetres() {
 }
 
 #[test]
-fn delta_pitch_keeps_the_assumed_native_law() {
+fn delta_pitch_keeps_the_native_law() {
     for pitch_options in [[0.0, 0.0008], [0.0, 0.0005]] {
         let result = helix(&HelixSpec {
             pitch_options,
             ..HelixSpec::default()
         });
-        assert!(codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
+        assert!(!codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
         let sweep = sweep_of(&result);
         for name in ["end_pitch", "delta_pitch"] {
             let expected = format!("solidedge:{name}");
@@ -410,8 +410,8 @@ fn end_pitch_and_delta_pitch_keep_the_axial_law() {
             "z(t) = 7*t + 0*t^2/2 + (11 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
         ),
         (
-            [0.0, 0.1],
-            "z(t) = 7*t + 0.875*t^2/2 + (7 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
+            [0.0, 0.2],
+            "z(t) = 7*t + 2.8000000000000003*t^2/2 + (7 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
         ),
     ] {
         let result = helix(&HelixSpec {
@@ -429,10 +429,7 @@ fn end_pitch_and_delta_pitch_keep_the_axial_law() {
             panic!("native pitch law")
         };
         assert_eq!(law.as_str(), expected);
-        assert_eq!(
-            codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()),
-            options[1] != 0.0
-        );
+        assert!(!codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
         assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
     }
 }
@@ -557,14 +554,22 @@ fn combined_pitch_options_select_constant_pitch() {
 #[test]
 fn pitch_ratio_matches_quadratic_axial_positions() {
     for (ratio, positions) in [
-        (0.05, [5.138888, 10.555560, 16.249999, 22.222222]),
-        (0.10, [5.312506, 11.250000, 17.812502, 25.000000]),
-        (0.20, [5.833356, 13.333345, 22.500005, 33.333333]),
-        (0.005, [5.0126, 10.0505, 15.1136, 20.2020]),
-        (0.0005, [5.0013, 10.0050, 15.0113, 20.0200]),
+        (0.10, &[5.277782, 11.111111][..]),
+        (
+            0.10,
+            &[
+                5.357143, 11.428574, 18.214288, 25.714317, 33.928574, 42.857143,
+            ][..],
+        ),
+        (0.05, &[5.138888, 10.555560, 16.249999, 22.222222][..]),
+        (0.10, &[5.312506, 11.250000, 17.812502, 25.000000][..]),
+        (0.20, &[5.833356, 13.333345, 22.500005, 33.333333][..]),
+        (0.005, &[5.0126, 10.0505, 15.1136, 20.2020][..]),
+        (0.0005, &[5.0013, 10.0050, 15.0113, 20.0200][..]),
     ] {
         let result = helix(&HelixSpec {
             pitch_options: [0.0, ratio],
+            turns: positions.len() as f64,
             ..HelixSpec::default()
         });
         let HelixShape::Helix {
@@ -584,8 +589,8 @@ fn pitch_ratio_matches_quadratic_axial_positions() {
             .expect("quadratic coefficient")
             .parse()
             .expect("finite coefficient");
-        assert!(codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
-        for (index, expected) in positions.into_iter().enumerate() {
+        assert!(!codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
+        for (index, expected) in positions.iter().copied().enumerate() {
             let turns = (index + 1) as f64;
             let actual = 5.0 * turns + increment * turns * turns / 2.0;
             assert!((actual - expected).abs() <= 1e-4);
@@ -636,9 +641,10 @@ fn thin_wall_controls_remain_native_with_a_named_loss() {
 
 #[test]
 fn singular_or_larger_pitch_ratios_are_invalid() {
-    for ratio in [0.5, 0.6, 1.0] {
+    for (ratio, turns) in [(0.5, 4.0), (0.6, 4.0), (1.0, 4.0), (0.25, 8.0)] {
         let result = helix(&HelixSpec {
             pitch_options: [0.0, ratio],
+            turns,
             ..HelixSpec::default()
         });
         assert!(codes(&result).contains(&"feature.helix-pitch-invalid".to_owned()));

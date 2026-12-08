@@ -501,8 +501,14 @@ For axial distance `z` and turns `t`, end pitch selects
 selects `e = p`. The total height is `(p+e)*N/2`.
 The native law retains the expression and the stored height remains
 `stored_height`. DeltaPitch is a dimensionless pitch ratio per turn. Its axial law is quadratic in turns: `z(t) = p*t + a*t²/2`.
-For four turns, `a = p*r/(1-2*r)`, where `r` is the stored ratio and `r < 0.5`. Nonzero end pitch with nonzero DeltaPitch selects
+`a = p*r/(1-r*N/2)`, where `r` is the stored ratio and `N` is the
+stored revolution count. The ratio is valid when `r*N/2 < 1`.
+Start pitch is `p`, mean pitch is `p/(1-r*N/2)`, and end pitch is
+`p*(1+r*N/2)/(1-r*N/2)`. Nonzero end pitch with nonzero DeltaPitch selects
 constant start pitch; the height is start pitch times revolution count.
+
+The source API exposes the thin-wall thickness dimension. Pitch, turns,
+height, taper and DeltaPitch field meanings follow the body controls.
 
 The `HelixProtrusions` add-method arguments write these slots:
 `TaperAngle` the object at 352, `TaperSide` the object at 380, `EndPitch`
