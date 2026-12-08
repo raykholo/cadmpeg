@@ -1,6 +1,6 @@
 //! Synthetic byte-level tests for the archive reader, the walk, and dispatch.
 
-use super::reader::{Reader, Stop};
+use super::reader::{Reader, Stop, Trace};
 use super::Status;
 use crate::test_support::carchive::{
     config_object_stream, integer_parameter_body, named_feature_object, real_parameter_body,
@@ -190,6 +190,34 @@ fn a_refused_body_names_the_innermost_object_and_the_check() {
     );
     assert!(
         description.contains("unknown class index 9"),
+        "{description}"
+    );
+}
+
+#[test]
+fn a_stop_description_ends_with_the_last_classes_read() {
+    let mut bytes = folder_stream(true);
+    let name_tag = 6 + 6 + "moDocsFolder_c".len();
+    bytes[name_tag..name_tag + 2].copy_from_slice(&0x8009_u16.to_le_bytes());
+    let mut walk = walk_version(&bytes, 10000);
+    let description = walk.stop_description().expect("the walk stopped");
+    assert!(
+        description.ends_with("; last classes read: moDocsFolder_c at 6"),
+        "{description}"
+    );
+    let template = walk.trace[0].clone();
+    walk.trace = (0..5)
+        .map(|index| Trace {
+            at: 10 * index,
+            ..template.clone()
+        })
+        .collect();
+    let description = walk.stop_description().expect("the walk stopped");
+    let names = "moDocsFolder_c";
+    assert!(
+        description.ends_with(&format!(
+            "; last classes read: {names} at 20, {names} at 30, {names} at 40"
+        )),
         "{description}"
     );
 }

@@ -60,10 +60,14 @@ pub(crate) struct Walk {
     pub(crate) stop_at: usize,
 }
 
+/// The number of classes a stop description names from the walk's trace.
+const RECENT_CLASSES: usize = 3;
+
 impl Walk {
     /// What stopped the walk: the object's class (or its raw tag where the
     /// tag names no class), its offset in the stream, and the check that
-    /// refused it. `None` for a walk that reached the end.
+    /// refused it, then the last three classes the walk opened with their
+    /// start offsets. `None` for a walk that reached the end.
     pub(crate) fn stop_description(&self) -> Option<String> {
         let Status::Stop(stop) = &self.status else {
             return None;
@@ -84,7 +88,16 @@ impl Walk {
             reader::Stop::End(at) => format!("a read ran past the end of the stream at +{at}"),
             reader::Stop::Refused(_) => "the decode limits refused it".to_owned(),
         };
-        Some(format!("{object} at offset {at}: {reason}"))
+        let recent = &self.trace[self.trace.len().saturating_sub(RECENT_CLASSES)..];
+        let mut description = format!("{object} at offset {at}: {reason}");
+        if !recent.is_empty() {
+            let classes: Vec<String> = recent
+                .iter()
+                .map(|trace| format!("{} at {}", trace.class, trace.at))
+                .collect();
+            description.push_str(&format!("; last classes read: {}", classes.join(", ")));
+        }
+        Some(description)
     }
 }
 

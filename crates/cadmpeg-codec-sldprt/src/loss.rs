@@ -209,7 +209,8 @@ pub(crate) enum SldprtLossCode {
     /// A solid-body transmit remains in its native feature-input or stock-body section.
     FeatureInputSolidBodyRetained,
     /// The archive walk of a feature-input lane stopped before the stream's
-    /// end, so the lane scalars keep no archive parameter class.
+    /// end, so the lane scalars keep no archive parameter class. The message
+    /// names the stop object and the last three classes the walk read.
     FeatureInputArchiveWalkStopped,
     FeatureBoundingBoxBodyListNative,
     FeatureDetailCabinetTailUnresolved,

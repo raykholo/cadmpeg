@@ -52,3 +52,32 @@ fn walks_past_the_extrusion_block(parts: &[&str]) {
         );
     }
 }
+
+/// A stopped walk names the last classes it read, so a maintainer reads the
+/// stop site without the file.
+#[test]
+fn a_stopped_walk_message_names_the_last_classes_read() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../");
+    let part = "corpus/nist-pmi/sldprt/nist_ftc_06_asme1_rd_sw1802.SLDPRT";
+    let decoded = decode(std::fs::read(format!("{root}{part}")).unwrap());
+    let code = SldprtLossCode::FeatureInputArchiveWalkStopped.kind();
+    let stopped: Vec<&str> = decoded
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code == code)
+        .map(|loss| loss.message.as_str())
+        .collect();
+    assert!(!stopped.is_empty());
+    for message in stopped {
+        let (_, recent) = message
+            .split_once("; last classes read: ")
+            .unwrap_or_else(|| panic!("{message}"));
+        let classes: Vec<&str> = recent.split(", ").collect();
+        assert!((1..=3).contains(&classes.len()), "{message}");
+        assert!(
+            classes.iter().all(|class| class.contains(" at ")),
+            "{message}"
+        );
+    }
+}
