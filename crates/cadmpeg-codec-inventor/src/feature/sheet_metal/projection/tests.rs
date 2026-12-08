@@ -1030,16 +1030,21 @@ fn a_pattern_feature_generates_a_historical_attachment_edge() {
     let pattern = pattern_record(91, None);
     let feature = crate::test_support::sheet_metal::feature(90, &[]);
     let mut plate = attached(&fixture);
-    if let Some(Operation::AttachedPlate { attachment, .. }) = &mut plate.operation {
-        *attachment = EdgeRead::Historical {
-            edges: vec![InputEdge {
-                id: historical::edge_id("fixture", 61).expect("edge"),
-                selector: 61,
-                sample: crate::test_support::records::sample(),
-            }],
-            native: "inventor:pmdc:feature-property#fixture-10".to_owned(),
+    plate.evaluation.edit(|definition, _| {
+        let FeatureDefinition::Operation(FeatureOperation::SheetMetalAttachedPlate {
+            attachment,
+            ..
+        }) = definition
+        else {
+            panic!("attached plate");
         };
-    }
+        *attachment = EdgeSelection::historical(
+            historical::state_id(&fixture.plate).expect("state"),
+            vec![historical::edge_id("fixture", 61).expect("edge")],
+            "inventor:pmdc:feature-property#fixture-10".to_owned(),
+        )
+        .expect("historical");
+    });
     let mut inventory = FeatureInventory {
         features: vec![fixture.plate.clone(), feature.clone()],
         pattern_features: vec![pattern.clone()],
@@ -1052,7 +1057,7 @@ fn a_pattern_feature_generates_a_historical_attachment_edge() {
         vec![pattern.header.source_index],
     );
     assert_eq!(
-        historical_producers(&node(&plate), &inventory).expect("producers"),
+        historical_producers(&plate, &inventory).expect("producers"),
         Some(vec![
             crate::feature::history_feature_id(&pattern.identity).expect("id")
         ])
@@ -1065,7 +1070,7 @@ fn a_pattern_feature_generates_a_historical_attachment_edge() {
     );
     inventory.pattern_features = vec![pattern_record(91, Some(feature.header.source_index))];
     assert_eq!(
-        historical_producers(&node(&plate), &inventory).expect("producers"),
+        historical_producers(&plate, &inventory).expect("producers"),
         None
     );
 }
@@ -1105,7 +1110,7 @@ fn a_seventeen_property_plate_selects_its_joined_edge_through_slot_five() {
     index
         .edge_names
         .insert(("fixture".to_owned(), 61), Some(named_edge()));
-    let EdgeRead::Generated { edges, native } = refusal(attachment(
+    let EdgeSelection::Generated { edges, native } = refusal(attachment(
         &fixture.plate,
         &index,
         &FeatureInventory::default(),
@@ -1115,8 +1120,8 @@ fn a_seventeen_property_plate_selects_its_joined_edge_through_slot_five() {
     };
     let edge = named_edge();
     assert_eq!(
-        edges,
-        vec![GeneratedEdge {
+        edges.as_slice(),
+        [GeneratedEdgeRef {
             feature: edge.feature,
             local_id: edge.local_id
         }]
@@ -1143,13 +1148,13 @@ fn a_seventeen_property_plate_selects_its_joined_edge_through_slot_five() {
         .edge_inputs
         .historical
         .insert(key, stored_edge(52));
-    let EdgeRead::Historical { edges, native, .. } =
+    let EdgeSelection::Historical { edges, native, .. } =
         refusal(attachment(&fixture.plate, &index, &inventory)).expect("historical")
     else {
         panic!("historical selection");
     };
     assert_eq!(
-        edges.iter().map(|edge| edge.id.clone()).collect::<Vec<_>>(),
+        edges.iter().cloned().collect::<Vec<_>>(),
         [historical::edge_id("fixture", 61).expect("edge")]
     );
     assert_eq!(native.as_str(), "inventor:pmdc:feature-property#fixture-51");
@@ -1296,15 +1301,15 @@ fn a_fifteen_property_plate_stores_no_attachment_selection() {
     );
     // The loss names the missing selection, not a refused check.
     let mut native = attached(&fixture);
-    native.operation = None;
+    native.evaluation = FeatureEvaluation::from_definition(FeatureDefinition::Operation(
+        FeatureOperation::Native {
+            kind: cadmpeg_ir::features::NativeFeatureKind::Other("plate".into()),
+            parameters: BTreeMap::default(),
+        },
+    ));
     let mut refusals = Refusals::default();
     refusals.insert(fixture.plate.id(), PlateRefusal::AttachmentNotStored);
-    let wire = serde_json::to_string(&plate_notes(
-        &refusals,
-        &[node(&native)],
-        &records(&[native]),
-    ))
-    .expect("notes");
+    let wire = json::to_string(&refusals.losses(&[native])).expect("notes");
     assert!(wire.contains("feature.sheet-metal-plate-attachment-not-stored"));
     assert!(!wire.contains("feature.sheet-metal-plate-refused"));
 }

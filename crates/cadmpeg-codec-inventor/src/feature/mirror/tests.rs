@@ -995,11 +995,13 @@ fn sheet_metal_parent_seeds_stand_for_their_ordered_child_features() {
         let resolved = index
             .resolve(&source, &fixture.label, seed)
             .expect("parent mirror");
-        let Operation::Pattern { seeds, .. } = resolved.operation else {
+        let FeatureDefinition::Operation(FeatureOperation::Pattern { seeds, .. }) =
+            resolved.definition
+        else {
             panic!("pattern")
         };
         assert!(
-            matches!(&seeds[..], [Seed::Feature(first), Seed::Feature(second)]
+            matches!(&seeds[..], [PatternSeed::Feature(first), PatternSeed::Feature(second)]
             if *first == seed(4).expect("seed") && *second == seed(2).expect("seed"))
         );
     }
