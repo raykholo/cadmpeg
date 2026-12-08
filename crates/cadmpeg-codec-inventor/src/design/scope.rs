@@ -157,7 +157,7 @@ impl ParameterScopes {
         let table = self.tables.get(token)?.get(&context.record_ordinal()?)?;
         (table.names.get(&parameter_ordinal).map(String::as_str) == Some(name)
             || table.unnamed_members.contains(&parameter_ordinal))
-            .then_some(&table.scope)
+        .then_some(&table.scope)
     }
 
     fn insert(
@@ -183,17 +183,14 @@ impl ParameterScopes {
                 Some((ordinal, entry.name.clone()))
             })
             .collect();
-        self.tables
-            .entry(token.to_owned())
-            .or_default()
-            .insert(
-                table_ordinal,
-                TableScope {
-                    scope,
-                    names,
-                    unnamed_members,
-                },
-            );
+        self.tables.entry(token.to_owned()).or_default().insert(
+            table_ordinal,
+            TableScope {
+                scope,
+                names,
+                unnamed_members,
+            },
+        );
     }
 
     /// Scopes in which the one table `table_ordinal` of segment `token` holds
