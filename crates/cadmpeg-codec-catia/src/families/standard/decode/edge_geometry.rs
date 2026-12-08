@@ -2633,6 +2633,7 @@ mod spherical_pcurve_tests {
     use super::*;
 
     fn check_arc(center: Point3, normal: Vector3, radius: f64, uv: [Point2; 2]) {
+        let normal = normal.unit().expect("nonzero normal");
         crate::test_support::with_service_context(|ctx| {
             let surface = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(
                 cadmpeg_ir::geometry::analytic::SphereSurface::try_new(
@@ -2654,7 +2655,7 @@ mod spherical_pcurve_tests {
                 cadmpeg_ir::geometry::analytic::CircleCurve::try_new(
                     center,
                     normal,
-                    start.vector_from(center),
+                    start.vector_from(center).unit().expect("reference"),
                     radius,
                 )
                 .expect("circle"),
