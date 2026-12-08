@@ -90,7 +90,17 @@ pub(crate) fn helix_document(
         {
             let id = 950 + u32::try_from(index).expect("thin-wall option index");
             body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
-            extra.push(slot_object(id, Slot::Double(value)).expect("thin-wall scalar"));
+            extra.push(
+                slot_object(
+                    id,
+                    if after == 696 && values[0] != 0.0 {
+                        Slot::Dim(value)
+                    } else {
+                        Slot::Double(value)
+                    },
+                )
+                .expect("thin-wall scalar"),
+            );
         }
     }
     let table = [

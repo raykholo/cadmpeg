@@ -31,8 +31,8 @@ use cadmpeg_ir::design::names::CodecName;
 
 use crate::construction;
 use crate::extents::{
-    axis_at, double_slot, is, named, output, profile_of, profile_selection, real_at, slot, Profile,
-    KIND_FINITE, MM_PER_M, PART_CLASS,
+    axis_at, double_slot, is, measure_slot, named, output, profile_of, profile_selection, real_at,
+    slot, Profile, KIND_FINITE, MM_PER_M, PART_CLASS,
 };
 use crate::features::{feature_id, function_span, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
@@ -65,24 +65,24 @@ const OPTION_SLOTS: [(usize, &str); 6] = [
 
 const THIN_WALL_SLOTS: [(usize, &str); 5] = [
     (
-        crate::layout::helix_options::THIN_WALL_OPTION_1,
-        "thin_wall_option_1",
+        crate::layout::helix_options::THIN_WALL_ENABLED,
+        "thin_wall_enabled",
     ),
     (
-        crate::layout::helix_options::THIN_WALL_OPTION_2,
-        "thin_wall_option_2",
+        crate::layout::helix_options::THIN_WALL_END_CAPS,
+        "thin_wall_end_caps",
     ),
     (
-        crate::layout::helix_options::THIN_WALL_OPTION_3,
-        "thin_wall_option_3",
+        crate::layout::helix_options::THIN_WALL_REMOVE_INSIDE,
+        "thin_wall_remove_inside",
     ),
     (
-        crate::layout::helix_options::THIN_WALL_OPTION_4,
-        "thin_wall_option_4",
+        crate::layout::helix_options::THIN_WALL_THICKNESS,
+        "thin_wall_thickness",
     ),
     (
-        crate::layout::helix_options::THIN_WALL_OPTION_5,
-        "thin_wall_option_5",
+        crate::layout::helix_options::THIN_WALL_SIDE,
+        "thin_wall_side",
     ),
 ];
 
@@ -229,7 +229,7 @@ fn helix(
         "revolutions",
         NativeOption::Real(Dimension::Literal(revolutions)),
     );
-    for (after, name) in OPTION_SLOTS.into_iter().chain(THIN_WALL_SLOTS) {
+    for (after, name) in OPTION_SLOTS {
         // A slot that holds no number states nothing.
         if let Ok(value) = double_slot(cluster, types, object, end, after, "unsettled slot") {
             if let Some(value) = FiniteReal::new(value) {
@@ -238,6 +238,19 @@ fn helix(
                     name,
                     NativeOption::Real(Dimension::Literal(value)),
                 );
+            }
+        }
+    }
+    for (after, name) in THIN_WALL_SLOTS {
+        if let Ok(value) = measure_slot(cluster, types, object, end, after, name) {
+            let value = if after == crate::layout::helix_options::THIN_WALL_THICKNESS {
+                Length::new(value * MM_PER_M)
+                    .map(|value| NativeOption::Length(Dimension::Literal(value)))
+            } else {
+                FiniteReal::new(value).map(|value| NativeOption::Real(Dimension::Literal(value)))
+            };
+            if let Some(value) = value {
+                insert(&mut native_options, name, value);
             }
         }
     }
@@ -484,7 +497,7 @@ pub(crate) fn project(
                     .any(|(after, _)| slot(&object, end, after).is_ok_and(|id| id != 0))
                 {
                     losses.push(SolidEdgeLossCode::FeatureHelixThinWallNative.note(
-                        "Helix thin-wall options remain native; their control meanings are unresolved.",
+                        "Helix thin-wall enabled, end caps, remove-inside, thickness and side remain native; the helical sweep has no thin-wall fields.",
                     ));
                 }
                 let has_end_pitch = double_slot(

@@ -542,11 +542,11 @@ Parsed by:
 | 464 | 4 | `start_radius` | `u32` | little | spec | \| 464 \| `Double Value Object` |
 | 492 | 4 | `end_radius` | `u32` | little | spec | \| 492 \| `Double Value Object` |
 | 520 | 4 | `option_selector` | `u32` | little | spec | \| 520 \| `Double Value Object` |
-| 636 | 4 | `thin_wall_option_1` | `u32` | little | spec | \| 636 \| thin-wall option object 1 \| |
-| 656 | 4 | `thin_wall_option_2` | `u32` | little | spec | \| 656 \| thin-wall option object 2 \| |
-| 676 | 4 | `thin_wall_option_3` | `u32` | little | spec | \| 676 \| thin-wall option object 3 \| |
-| 696 | 4 | `thin_wall_option_4` | `u32` | little | spec | \| 696 \| thin-wall option object 4 \| |
-| 716 | 4 | `thin_wall_option_5` | `u32` | little | spec | \| 716 \| thin-wall option object 5 \| |
+| 636 | 4 | `thin_wall_enabled` | `u32` | little | spec | \| 636 \| thin-wall enabled object \| |
+| 656 | 4 | `thin_wall_end_caps` | `u32` | little | spec | \| 656 \| thin-wall end-cap object \| |
+| 676 | 4 | `thin_wall_remove_inside` | `u32` | little | spec | \| 676 \| thin-wall remove-inside object \| |
+| 696 | 4 | `thin_wall_thickness` | `u32` | little | spec | \| 696 \| thin-wall thickness object \| |
+| 716 | 4 | `thin_wall_side` | `u32` | little | spec | \| 716 \| thin-wall side object \| |
 
 Unstated regions:
 

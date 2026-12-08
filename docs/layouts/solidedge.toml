@@ -1440,11 +1440,11 @@ size = 112
 note = "Other feature fields."
 
 [[record.field]]
-name = "thin_wall_option_1"
+name = "thin_wall_enabled"
 offset = 636
 type = "u32"
 source = "spec"
-anchor = "| 636 | thin-wall option object 1 |"
+anchor = "| 636 | thin-wall enabled object |"
 
 [[record.gap]]
 offset = 640
@@ -1452,11 +1452,11 @@ size = 16
 note = "Other feature fields."
 
 [[record.field]]
-name = "thin_wall_option_2"
+name = "thin_wall_end_caps"
 offset = 656
 type = "u32"
 source = "spec"
-anchor = "| 656 | thin-wall option object 2 |"
+anchor = "| 656 | thin-wall end-cap object |"
 
 [[record.gap]]
 offset = 660
@@ -1464,11 +1464,11 @@ size = 16
 note = "Other feature fields."
 
 [[record.field]]
-name = "thin_wall_option_3"
+name = "thin_wall_remove_inside"
 offset = 676
 type = "u32"
 source = "spec"
-anchor = "| 676 | thin-wall option object 3 |"
+anchor = "| 676 | thin-wall remove-inside object |"
 
 [[record.gap]]
 offset = 680
@@ -1476,11 +1476,11 @@ size = 16
 note = "Other feature fields."
 
 [[record.field]]
-name = "thin_wall_option_4"
+name = "thin_wall_thickness"
 offset = 696
 type = "u32"
 source = "spec"
-anchor = "| 696 | thin-wall option object 4 |"
+anchor = "| 696 | thin-wall thickness object |"
 
 [[record.gap]]
 offset = 700
@@ -1488,11 +1488,11 @@ size = 16
 note = "Other feature fields."
 
 [[record.field]]
-name = "thin_wall_option_5"
+name = "thin_wall_side"
 offset = 716
 type = "u32"
 source = "spec"
-anchor = "| 716 | thin-wall option object 5 |"
+anchor = "| 716 | thin-wall side object |"
 
 [[record]]
 name = "helix_first_limit"

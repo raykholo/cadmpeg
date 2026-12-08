@@ -480,11 +480,11 @@ these object identifiers after the end of its function name (§4.2):
 | 464 | `Double Value Object` start radius |
 | 492 | `Double Value Object` end radius |
 | 520 | `Double Value Object`, `1` |
-| 636 | thin-wall option object 1 |
-| 656 | thin-wall option object 2 |
-| 676 | thin-wall option object 3 |
-| 696 | thin-wall option object 4 |
-| 716 | thin-wall option object 5 |
+| 636 | thin-wall enabled object |
+| 656 | thin-wall end-cap object |
+| 676 | thin-wall remove-inside object |
+| 696 | thin-wall thickness object |
+| 716 | thin-wall side object |
 
 Taper side `4` and an absent side apply the angle inward. Side `5`
 applies the angle outward. A positive inward angle decreases the radius
@@ -522,6 +522,17 @@ metres, negated. Offset 21 is the second coordinate of the plane point that
 §8.2 states. A displaced plane also changes its object in five runs at a
 24-byte stride in `[102, 221)`. Both limit objects change at 924,
 `[926, 928)` and 966 also when only the first plane moves.
+
+The thin-wall enabled, end-cap and remove-inside objects store scalar flags:
+`0` clears the control and `1` sets it. The thickness object is a `CLSID_JDim`
+with a length in metres when enabled, and a zero `Double Value Object` when
+disabled. The side object stores `1` or `2` for the thickness side; the disabled
+value is `4`. Side `2` and remove-inside `1` give the same body as side `1`
+and remove-inside `0` for the rectangular section. The side codes retain the
+source selection. Thin wall changes the profile length from 790 to 796 bytes.
+For the rectangular section, the solid has volume 3015.42 mm³ and six faces.
+Thickness 0.5 mm gives 1510.59 mm³ and ten faces; end caps give 1516.38 mm³
+and twelve faces. Thickness 1 mm gives 2516.13 mm³.
 
 The helix starts at the profile and turns about the axis. The profile
 frame stores the start rotation through its plane normal (§5.1). The

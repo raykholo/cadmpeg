@@ -459,16 +459,16 @@ pub(crate) mod helix_options {
     pub(crate) const END_RADIUS: usize = 492;
     /// Offset of `option_selector` (`u32`, little-endian). Spec §6.5.
     pub(crate) const OPTION_SELECTOR: usize = 520;
-    /// Offset of `thin_wall_option_1` (`u32`, little-endian). Spec §6.5.
-    pub(crate) const THIN_WALL_OPTION_1: usize = 636;
-    /// Offset of `thin_wall_option_2` (`u32`, little-endian). Spec §6.5.
-    pub(crate) const THIN_WALL_OPTION_2: usize = 656;
-    /// Offset of `thin_wall_option_3` (`u32`, little-endian). Spec §6.5.
-    pub(crate) const THIN_WALL_OPTION_3: usize = 676;
-    /// Offset of `thin_wall_option_4` (`u32`, little-endian). Spec §6.5.
-    pub(crate) const THIN_WALL_OPTION_4: usize = 696;
-    /// Offset of `thin_wall_option_5` (`u32`, little-endian). Spec §6.5.
-    pub(crate) const THIN_WALL_OPTION_5: usize = 716;
+    /// Offset of `thin_wall_enabled` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const THIN_WALL_ENABLED: usize = 636;
+    /// Offset of `thin_wall_end_caps` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const THIN_WALL_END_CAPS: usize = 656;
+    /// Offset of `thin_wall_remove_inside` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const THIN_WALL_REMOVE_INSIDE: usize = 676;
+    /// Offset of `thin_wall_thickness` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const THIN_WALL_THICKNESS: usize = 696;
+    /// Offset of `thin_wall_side` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const THIN_WALL_SIDE: usize = 716;
 }
 
 /// Byte offsets for the `helix_first_limit` record.
