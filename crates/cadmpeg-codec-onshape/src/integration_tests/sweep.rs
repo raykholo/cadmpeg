@@ -465,3 +465,52 @@ fn an_active_end_trim_or_twist_leaves_the_sweep_stated_in_part() {
         review::validate(result);
     }
 }
+
+#[test]
+fn a_scaled_sweep_names_the_assumed_scale_interpolation_and_an_unscaled_sweep_does_not() {
+    const CODE: &str = "onshape/sweep.scale-interpolation-assumed";
+    for (scale, assumed) in [(None, false), (Some(false), false), (Some(true), true)] {
+        let bytes = review::edit(&sweep_bundle("NEW", Some("NONE")), |path, source| {
+            if path.ends_with("/features.json") {
+                let feature = source["features"]
+                    .as_array_mut()
+                    .unwrap()
+                    .last_mut()
+                    .unwrap();
+                feature["name"] = json!("Scaled sweep");
+                if let Some(active) = scale {
+                    feature["parameters"].as_array_mut().unwrap().extend([
+                        json!({"parameterId":"hasScale","value":active}),
+                        json!({"parameterId":"scaleFactor","expression":"1.5","value":1.5}),
+                    ]);
+                }
+            }
+        });
+        let result = review::decode(&bytes);
+        let operation = review::design_operation(result.ir(), "swept-body");
+        assert_eq!(operation["kind"], "sweep", "{scale:?}");
+        assert_eq!(
+            operation["value"]["controls"].get("scaling").is_some(),
+            assumed,
+            "{scale:?}"
+        );
+        let losses: Vec<_> = result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| loss.code.to_string() == CODE)
+            .collect();
+        if assumed {
+            assert_eq!(losses.len(), 1, "{losses:?}");
+            assert!(OnshapeLossCode::SweepScaleAssumed.matches(losses[0]));
+            assert!(
+                losses[0].message.ends_with("subject: Scaled sweep"),
+                "{}",
+                losses[0].message
+            );
+        } else {
+            assert!(losses.is_empty(), "{scale:?}: {losses:?}");
+        }
+        review::validate(result);
+    }
+}
