@@ -24245,4 +24245,231 @@ esac
         }
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
+
+    async fn route_get(
+        st: &Arc<AppState>,
+        method: &str,
+        path: &str,
+        accept: Option<&str>,
+    ) -> Response {
+        use tower::ServiceExt;
+        let mut req = axum::http::Request::builder().method(method).uri(path);
+        if let Some(accept) = accept {
+            req = req.header(header::ACCEPT, accept);
+        }
+        router(st.clone())
+            .oneshot(req.body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    fn insert_bundle(st: &AppState, vid: i64, status: &str, summary: &str) -> i64 {
+        let c = st.conn().unwrap();
+        c.execute(
+            "INSERT INTO bundles(volunteer_id,original_name,size,sha256,created,status,summary) VALUES(?1,'x.zip',1,'00',0,?2,?3)",
+            rusqlite::params![vid, status, summary],
+        )
+        .unwrap();
+        c.last_insert_rowid()
+    }
+
+    #[tokio::test]
+    async fn static_cam_guides_are_served_verbatim_with_their_types() {
+        let st = pair_state();
+        let r = route_get(&st, "GET", "/cam-recipes.json", None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "application/json");
+        let body = owner_text(r).await;
+        assert_eq!(body, include_str!("../cam-recipes.json"));
+        assert!(serde_json::from_str::<serde_json::Value>(&body).is_ok());
+        let r = route_get(&st, "GET", "/agents.txt", None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "text/plain; charset=utf-8");
+        assert_eq!(owner_text(r).await, include_str!("../agents.txt"));
+        for path in ["/cam-recipes.json", "/agents.txt"] {
+            let r = route_get(&st, "POST", path, None).await;
+            assert_eq!(r.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn bulk_receipt_belongs_to_its_volunteer_and_only_when_a_finished_cam_batch() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "fusion-helper", None, "fusion");
+        let other = bot_volunteer(&st, "other-helper", None, "fusion");
+        let cam = serde_json::json!({"kind":"cam","batch":1,"summary":"Stored 0 of 0 files.","files":[]}).to_string();
+        let done = insert_bundle(&st, v.id, "done", &cam);
+        let unfinished = insert_bundle(&st, v.id, "unpacking", &cam);
+        let failed = insert_bundle(&st, v.id, "failed", &cam);
+        let generic = insert_bundle(&st, v.id, "done", r#"{"kind":"pairs"}"#);
+        let broken = insert_bundle(&st, v.id, "done", "not json");
+        let ok = route_get(&st, "GET", &format!("/v/{}/bulk/{done}", v.token), Some("application/json")).await;
+        assert_eq!(ok.status(), StatusCode::OK);
+        assert_eq!(ok.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(ok.headers()[header::CONTENT_TYPE], "application/json");
+        assert_eq!(pair_json(ok).await["summary"], "Stored 0 of 0 files.");
+        let denied = [
+            (other.token.as_str(), done),
+            (v.token.as_str(), unfinished),
+            (v.token.as_str(), failed),
+            (v.token.as_str(), generic),
+            (v.token.as_str(), 0),
+            (v.token.as_str(), -1),
+            (v.token.as_str(), i64::MAX),
+            ("short", done),
+        ];
+        for (token, id) in denied {
+            let r = route_get(&st, "GET", &format!("/v/{token}/bulk/{id}"), Some("application/json")).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{token} {id}");
+            assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+            let e = pair_json(r).await;
+            assert_eq!(e["error"], "not_found");
+            assert_eq!(e["fix_url"], "/agents.txt");
+        }
+        // A summary that is not JSON never matches a CAM receipt: 404, not a parse error.
+        let r = route_get(&st, "GET", &format!("/v/{}/bulk/{broken}", v.token), Some("application/json")).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        assert_eq!(pair_json(r).await["error"], "not_found");
+        // Ids that are not whole numbers are rejected before the handler.
+        for id in ["abc", "1.5", "9223372036854775808", "%00", "1%20OR%201"] {
+            let r = route_get(&st, "GET", &format!("/v/{}/bulk/{id}", v.token), Some("application/json")).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{id}");
+            assert_eq!(pair_json(r).await["error"], "request_rejected");
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn bulk_receipt_html_escapes_hostile_names_and_errors_are_plain_without_json() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "fusion-helper", None, "fusion");
+        let evil = "<script>alert(1)</script>\"'&.f3d";
+        let value = serde_json::json!({"kind":"cam","batch":7,"summary":"<b>Stored</b>",
+            "files":[{"name":evil,"step":null,"stored":false,"verdict":null,"summary":"Not stored.","reason":"<img src=x onerror=1>"}]});
+        let id = insert_bundle(&st, v.id, "done", &value.to_string());
+        let r = route_get(&st, "GET", &format!("/v/{}/bulk/{id}", v.token), None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(r.headers()[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/html"));
+        let html = owner_text(r).await;
+        assert!(html.contains("<h1>Batch 7</h1>"));
+        for raw in ["<script>alert", "<img src=x", "<b>Stored"] {
+            assert!(!html.contains(raw), "{raw}");
+        }
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert_eq!(html.matches("<tr>").count(), 2);
+        // Without a JSON Accept header a failure is the portal's ordinary error page.
+        let r = route_get(&st, "GET", &format!("/v/{}/bulk/999", v.token), None).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(!r.headers()[header::CONTENT_TYPE].to_str().unwrap().starts_with("application/json"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn bulk_upload_refuses_the_wrong_user_and_stores_hostile_names_as_rejected_rows() {
+        let st = pair_state();
+        let mut v = bot_volunteer(&st, "fusion-helper", None, "fusion");
+        v.card = Some(serde_json::json!({"checked":{"fusion":db::now()}}).to_string());
+        db::set_card(&st.conn().unwrap(), v.id, v.card.as_deref().unwrap()).unwrap();
+        let nofusion = bot_volunteer(&st, "inventor-helper", None, "inventor-2025");
+        let r = cam_batch(&st, &nofusion.token, &[("M01a.f3d", b"dummy")]).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        let e = pair_json(r).await;
+        assert_eq!(e["error"], "fusion_required");
+        assert_eq!(e["message"], "Choose Fusion on your card first.");
+        assert_eq!(e["fix_url"], format!("/v/{}/apps", nofusion.token));
+        assert!(db::uploads_for(&st.conn().unwrap(), nofusion.id).unwrap().is_empty());
+        let r = cam_batch(&st, "0".repeat(64).as_str(), &[("M01a.f3d", b"dummy")]).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        let hostile = "<script>alert(1)</script>.f3d";
+        let files: Vec<(&str, &[u8])> = vec![
+            (hostile, b"x"),
+            ("../M01a.f3d", b"x"),
+            ("/etc/passwd", b"x"),
+            ("posts/..%2f..%2fx.cps", b"x"),
+            ("M01a.f3d\u{0}.exe", b"x"),
+            ("M01a.f3d", b"dummy"),
+        ];
+        let r = cam_batch(&st, &v.token, &files).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let receipt = pair_json(r).await;
+        let rows = receipt["files"].as_array().unwrap();
+        assert!(rows.iter().filter(|r| r["stored"] == true).count() <= 1);
+        for row in rows.iter().filter(|r| r["name"] != "M01a.f3d") {
+            assert_eq!(row["stored"], false, "{row}");
+            assert!(row["reason"].is_string(), "{row}");
+        }
+        assert_eq!(db::uploads_for(&st.conn().unwrap(), v.id).unwrap().len(), 1);
+        // Nothing escaped the batch directory.
+        assert!(!st.data_dir.join("passwd").exists() && !st.data_dir.join("M01a.f3d").exists());
+        // The stored receipt renders for its owner with the hostile name escaped.
+        let batch = receipt["batch"].as_i64().unwrap();
+        let html = owner_text(route_get(&st, "GET", &format!("/v/{}/bulk/{batch}", v.token), None).await).await;
+        assert!(!html.contains("<script>alert"));
+        // Not a multipart body, a missing field, wrong methods.
+        for (method, ct, status) in [
+            ("POST", "application/json", 400),
+            ("POST", "text/plain", 400),
+            ("GET", "text/plain", 405),
+            ("DELETE", "text/plain", 405),
+        ] {
+            use tower::ServiceExt;
+            let r = router(st.clone())
+                .oneshot(axum::http::Request::builder().method(method).uri(format!("/v/{}/bulk", v.token))
+                    .header(header::CONTENT_TYPE, ct).header(header::ACCEPT, "application/json")
+                    .body(axum::body::Body::from("{}")).unwrap())
+                .await.unwrap();
+            assert_eq!(r.status().as_u16(), status, "{method} {ct}");
+            assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn recipe_routes_answer_with_exact_status_and_body_for_every_kind_of_id() {
+        let st = recipes_state();
+        for path in ["/recipes", "/recipes/"] {
+            let r = route_get(&st, "GET", path, None).await;
+            assert_eq!(r.status(), StatusCode::OK, "{path}");
+            assert!(r.headers()[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/html"));
+            assert!(!r.headers().contains_key(header::SET_COOKIE));
+            assert!(owner_text(r).await.contains("<h1>Recipes</h1>"));
+        }
+        let r = route_get(&st, "GET", "/recipes/P04", None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert!(owner_text(r).await.contains("P04"));
+        for hostile in [
+            "%3Cscript%3Ealert(1)%3C%2Fscript%3E",
+            "P04%00",
+            "P04%0d%0aSet-Cookie:x=1",
+            "%F0%9F%92%A9",
+            "P04'%20OR%201=1--",
+            "P04%2520",
+            "..",
+            "%2e%2e",
+        ] {
+            let r = route_get(&st, "GET", &format!("/recipes/{hostile}"), None).await;
+            assert!(
+                r.status() == StatusCode::NOT_FOUND || r.status() == StatusCode::BAD_REQUEST,
+                "{hostile}: {}",
+                r.status()
+            );
+            assert!(!r.headers().contains_key(header::SET_COOKIE), "{hostile}");
+            let body = owner_text(r).await;
+            assert!(!body.contains("<script>alert"), "{hostile}");
+        }
+        let long = "P".repeat(5000);
+        let r = route_get(&st, "GET", &format!("/recipes/{long}"), None).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        let r = route_get(&st, "GET", "/recipes/Z99", None).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        assert!(owner_text(r).await.contains("There is no recipe with that ID."));
+        for path in ["/recipes", "/recipes/P04"] {
+            let r = route_get(&st, "POST", path, None).await;
+            assert_eq!(r.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
 }
