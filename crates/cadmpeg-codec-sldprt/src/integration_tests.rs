@@ -3,6 +3,7 @@
 
 mod scan;
 
+mod detail_folder_note;
 mod encode_sets;
 mod extrude_direction;
 mod extrusion_block_74;

@@ -475,7 +475,7 @@ pub(crate) fn block(reader: &mut Reader<'_>, class: &str, endtag: bool) -> Res<V
         BLOCK_END
     };
     let mut selected = None;
-    for length in [preferred, 60, 64, 68] {
+    for length in [preferred, DETAIL_NOTE_BLOCK_END, 60, 64, 68] {
         reader.p = kind + length;
         let supports = if class == "moDetailCabinet_c" {
             let snapshot = reader.snapshot();
@@ -501,6 +501,9 @@ pub(crate) fn block(reader: &mut Reader<'_>, class: &str, endtag: bool) -> Res<V
     reader.p = kind + length;
     Ok(V::from(kids))
 }
+
+/// Tail length of a folder block whose first child is a note declared in place.
+const DETAIL_NOTE_BLOCK_END: usize = 66;
 
 /// `OWNB`.
 fn ownb(c: &str) -> Option<&'static [u8]> {
