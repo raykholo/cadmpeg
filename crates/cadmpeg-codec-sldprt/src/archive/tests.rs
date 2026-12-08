@@ -279,3 +279,313 @@ fn a_reference_site_does_not_move_a_class_the_feature_stream_holds_at_its_index(
     held.push((13, opening));
     assert_eq!(end_with_features(&stream, &features_with(&held)), 15);
 }
+
+fn map_of(entries: &[(u32, &str)]) -> std::collections::BTreeMap<u32, String> {
+    entries
+        .iter()
+        .map(|&(index, name)| (index, name.to_owned()))
+        .collect()
+}
+
+fn class_map(
+    payload: &[u8],
+    count: u32,
+    features: &[u8],
+) -> Option<std::collections::BTreeMap<u32, String>> {
+    class_index_map(payload, count, features, &test_context()).unwrap()
+}
+
+const OPENING: [u8; 6] = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66];
+
+/// `named_part` and `moThing_c`, declared at 7 with the opening `OPENING`.
+fn thing_declared() -> Vec<u8> {
+    let mut stream = named_part();
+    stream.extend(declaration("moThing_c"));
+    stream.extend_from_slice(&OPENING);
+    stream
+}
+
+#[test]
+fn the_map_holds_each_declared_class_at_its_first_index() {
+    let expected = [(2, "moPart_c"), (4, "moNodeName_c")];
+    assert_eq!(class_map(&named_part(), 7, &[]), map_of(&expected));
+    assert_eq!(class_map(&named_part(), 6, &[]), None);
+    assert_eq!(class_map(&named_part(), 8, &[]), None);
+    let walked = walk(&named_part(), Some(7), &[], &test_context()).unwrap();
+    assert_eq!(walked.declarations, 2);
+    assert!(walked.consistent);
+    assert!(walked.reconciles(7));
+}
+
+#[test]
+fn a_declaration_without_name_tags_or_name_class_starts_at_the_fallback_index() {
+    let stream = declaration("moPart_c");
+    assert_eq!(end_count(&stream, None), 4);
+    assert_eq!(class_map(&stream, 4, &[]), Some(map_of(&[(2, "moPart_c")])));
+}
+
+#[test]
+fn recurrences_that_name_a_higher_index_move_the_declaration() {
+    // Three tags of 10 follow the opening of `moThing_c`: the declaration, which the
+    // counter puts at 7, lies at 10, and each tag opens an object.
+    let mut stream = thing_declared();
+    for _ in 0..3 {
+        stream.extend_from_slice(&tag(10));
+        stream.extend_from_slice(&OPENING);
+    }
+    assert_eq!(end_count(&stream, None), 15);
+    assert_eq!(
+        class_map(&stream, 15, &[]),
+        Some(map_of(&[
+            (2, "moPart_c"),
+            (4, "moNodeName_c"),
+            (10, "moThing_c")
+        ]))
+    );
+}
+
+#[test]
+fn recurrences_that_name_the_counter_confirm_the_declaration() {
+    let mut stream = thing_declared();
+    for _ in 0..3 {
+        stream.extend_from_slice(&tag(7));
+        stream.extend_from_slice(&OPENING);
+    }
+    assert_eq!(
+        class_map(&stream, 12, &[]),
+        Some(map_of(&[
+            (2, "moPart_c"),
+            (4, "moNodeName_c"),
+            (7, "moThing_c")
+        ]))
+    );
+}
+
+#[test]
+fn a_shift_needs_support_and_a_clear_lead() {
+    let shifts = |pairs: &[(i64, usize)]| dominant_shift(&pairs.iter().copied().collect());
+    assert_eq!(shifts(&[]), None);
+    assert_eq!(shifts(&[(3, 2)]), None);
+    assert_eq!(shifts(&[(3, 3)]), Some(3));
+    assert_eq!(shifts(&[(3, 3), (5, 2)]), None);
+    assert_eq!(shifts(&[(3, 4), (5, 2)]), Some(3));
+    assert_eq!(shifts(&[(-2, 6), (0, 1)]), Some(-2));
+}
+
+#[test]
+fn a_held_class_tag_followed_by_data_opens_no_object_without_an_anchor() {
+    // `moSmall_c` opens with a small word. Its first tag is followed by data and no event
+    // lies at an anchor: no object. Its second tag is followed by a small word: an object.
+    let mut stream = named_part();
+    stream.extend(declaration("moSmall_c"));
+    stream.extend_from_slice(&[0x01, 0, 0, 0, 0, 0]);
+    stream.extend_from_slice(&tag(7));
+    stream.extend_from_slice(&[0x22, 0x33, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(end_count(&stream, None), 9);
+    stream.extend_from_slice(&tag(7));
+    stream.extend_from_slice(&[0x01, 0, 0, 0, 0, 0]);
+    assert_eq!(end_count(&stream, None), 10);
+    assert_eq!(
+        class_map(&stream, 10, &[]),
+        Some(map_of(&[
+            (2, "moPart_c"),
+            (4, "moNodeName_c"),
+            (7, "moSmall_c")
+        ]))
+    );
+}
+
+#[test]
+fn a_reference_site_moves_the_class_to_the_index_it_names() {
+    // The tag of 9 before the first site opens an object the walk passed.
+    let mut stream = thing_declared();
+    stream.extend_from_slice(&tag(9));
+    stream.extend_from_slice(&[1, 0]);
+    for _ in 0..2 {
+        stream.extend_from_slice(&tag(9));
+        stream.extend_from_slice(&OPENING);
+    }
+    assert_eq!(
+        class_map(&stream, 14, &[]),
+        Some(map_of(&[
+            (2, "moPart_c"),
+            (4, "moNodeName_c"),
+            (9, "moThing_c")
+        ]))
+    );
+}
+
+#[test]
+fn a_tag_at_or_above_the_resolved_count_is_no_reference_site() {
+    let mut stream = thing_declared();
+    for _ in 0..2 {
+        stream.extend_from_slice(&tag(9));
+        stream.extend_from_slice(&OPENING);
+    }
+    assert_eq!(
+        class_map(&stream, 9, &[]),
+        Some(map_of(&[
+            (2, "moPart_c"),
+            (4, "moNodeName_c"),
+            (7, "moThing_c")
+        ]))
+    );
+    assert_eq!(
+        class_map(&stream, 13, &[]),
+        Some(map_of(&[
+            (2, "moPart_c"),
+            (4, "moNodeName_c"),
+            (9, "moThing_c")
+        ]))
+    );
+}
+
+#[test]
+fn one_occurrence_is_no_reference_site() {
+    let mut stream = thing_declared();
+    stream.extend_from_slice(&tag(9));
+    stream.extend_from_slice(&OPENING);
+    assert_eq!(end_count(&stream, None), 9);
+    assert_eq!(
+        class_map(&stream, 9, &[]),
+        Some(map_of(&[
+            (2, "moPart_c"),
+            (4, "moNodeName_c"),
+            (7, "moThing_c")
+        ]))
+    );
+}
+
+#[test]
+fn feature_objects_at_the_declared_index_refuse_a_reference_site() {
+    let mut stream = thing_declared();
+    for _ in 0..2 {
+        stream.extend_from_slice(&tag(9));
+        stream.extend_from_slice(&OPENING);
+    }
+    let held = features_with(&[(7, OPENING)]);
+    assert_eq!(
+        class_map(&stream, 9, &held),
+        Some(map_of(&[
+            (2, "moPart_c"),
+            (4, "moNodeName_c"),
+            (7, "moThing_c")
+        ]))
+    );
+    assert_eq!(class_map(&stream, 13, &held), None);
+}
+
+#[test]
+fn a_site_that_moves_a_class_below_the_declaration_order_leaves_the_map_inconsistent() {
+    // `moFirst_c` takes 7 and `moThing_c` 9; the sites move `moThing_c` to 8.
+    let mut stream = named_part();
+    stream.extend(declaration("moFirst_c"));
+    stream.extend(declaration("moThing_c"));
+    stream.extend_from_slice(&OPENING);
+    for _ in 0..2 {
+        stream.extend_from_slice(&tag(8));
+        stream.extend_from_slice(&OPENING);
+    }
+    let walked = walk(&stream, Some(12), &[], &test_context()).unwrap();
+    assert_eq!(walked.end, 12);
+    assert_eq!(walked.declarations, 4);
+    assert!(!walked.consistent);
+    assert!(!walked.reconciles(12));
+}
+
+#[test]
+fn the_fallback_first_index_replaces_a_walk_that_misses_the_count() {
+    // The name tag `30 80` is above the name tag range, so the map starts from the
+    // name class's declaration at 0x2e. That walk ends at 0x33; the fallback index 2
+    // ends at 6.
+    let stream = part_named_at(0x30);
+    assert_eq!(
+        class_map(&stream, 0x33, &[]),
+        Some(map_of(&[(0x2e, "moPart_c"), (0x30, "moNodeName_c")]))
+    );
+    assert_eq!(
+        class_map(&stream, 6, &[]),
+        Some(map_of(&[(2, "moPart_c"), (4, "moNodeName_c")]))
+    );
+    assert_eq!(class_map(&stream, 9, &[]), None);
+    assert_eq!(
+        walk(&stream, Some(9), &[], &test_context()).unwrap().end,
+        0x33
+    );
+}
+
+/// Every corpus part whose class map does not reconcile with its stream's count:
+/// the part, the configuration stream, the counter the walk reaches, and the count that
+/// the `ResolvedFeatures` stream states.
+const UNRECONCILED: [(&str, &str, i64, u32); 1] = [(
+    "nist-pmi/sldprt/nist_ftc_08_asme1_rc_sw1802.SLDPRT",
+    "contents/config-0",
+    256,
+    257,
+)];
+
+fn corpus_parts(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    let mut entries = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            corpus_parts(&path, found);
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("sldprt"))
+        {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+fn corpus_class_maps_reconcile_except_the_listed() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    let mut parts = Vec::new();
+    corpus_parts(&root, &mut parts);
+    assert!(!parts.is_empty());
+    let mut unreconciled = Vec::new();
+    let mut walked = 0;
+    for part in &parts {
+        let bytes = std::fs::read(part).unwrap();
+        let container = scan(&bytes);
+        let streams = container
+            .sections()
+            .filter_map(|section| {
+                let name = section.name()?.replace('\\', "/").to_ascii_lowercase();
+                Some((name, section.payload()))
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for (name, payload) in &streams {
+            if !is_configuration_object_stream(name) {
+                continue;
+            }
+            let Some(features) = streams.get(&format!("{name}-resolvedfeatures")).copied() else {
+                continue;
+            };
+            let Some(count) = resolved_count(features) else {
+                continue;
+            };
+            walked += 1;
+            let map = walk(payload, Some(count), features, &test_context()).unwrap();
+            if !map.reconciles(count) {
+                let label = part
+                    .strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                unreconciled.push((label, name.clone(), map.end, count));
+            }
+        }
+    }
+    assert!(walked > 0);
+    let listed = UNRECONCILED
+        .iter()
+        .map(|&(part, name, end, count)| (part.to_owned(), name.to_owned(), end, count))
+        .collect::<Vec<_>>();
+    assert_eq!(unreconciled, listed, "walked {walked} configurations");
+}
