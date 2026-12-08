@@ -300,9 +300,23 @@ fn valid_png(bytes: &[u8]) -> bool {
     }
     let mut decoder = png::Decoder::new(bytes);
     decoder.set_limits(png::Limits { bytes: MAX_ENTRY });
-    decoder
-        .read_header_info()
-        .is_ok_and(|info| (1..=4096).contains(&info.width) && (1..=4096).contains(&info.height))
+    let Ok(mut reader) = decoder.read_info() else {
+        return false;
+    };
+    let info = reader.info();
+    if !(1..=4096).contains(&info.width) || !(1..=4096).contains(&info.height) {
+        return false;
+    }
+    // Decode row by row (small memory) so a body that is truncated or corrupt is refused too,
+    // not just one whose header is fine.
+    loop {
+        match reader.next_row() {
+            Ok(Some(_)) => {}
+            Ok(None) => break,
+            Err(_) => return false,
+        }
+    }
+    reader.finish().is_ok()
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
@@ -477,4 +491,450 @@ pub(crate) fn fixture_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
         zip.write_all(bytes).unwrap();
     }
     zip.finish().unwrap().into_inner()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp() -> Temporary {
+        let t = Temporary(
+            std::env::temp_dir().join(format!("thumb-test-{:032x}", rand::random::<u128>())),
+        );
+        std::fs::create_dir(&t.0).unwrap();
+        t
+    }
+
+    /// Runs `run` on a pair directory holding `native.<ext>`; returns the saved preview, if any,
+    /// and the diagnostic line.
+    fn case(ext: &str, native: &[u8]) -> (Option<Vec<u8>>, String) {
+        let dir = temp();
+        std::fs::write(dir.0.join(format!("native.{ext}")), native).unwrap();
+        run(&dir.0, ext);
+        let status = std::fs::read_to_string(dir.0.join("embedded-preview.txt")).unwrap();
+        // The staging directory never outlives the job.
+        let leftovers = std::fs::read_dir(&dir.0)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".embedded-"))
+            .count();
+        assert_eq!(leftovers, 0);
+        (std::fs::read(dir.0.join("preview.png")).ok(), status)
+    }
+
+    fn found(ext: &str, native: &[u8]) -> Option<Vec<u8>> {
+        case(ext, native).0
+    }
+
+    /// Incompressible RGB noise, so the PNG is bigger than the 2 MiB preview cap.
+    fn noisy_png(side: u32) -> Vec<u8> {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let pixels: Vec<u8> = (0..side as usize * side as usize * 3)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 32) as u8
+            })
+            .collect();
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, side, side);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_compression(png::Compression::Fast);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&pixels)
+                .unwrap();
+        }
+        bytes
+    }
+
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &b in data {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+
+    /// A PNG whose IHDR claims these dimensions, with a correct header checksum.
+    fn claiming(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = fixture_png(1, 1);
+        bytes[16..20].copy_from_slice(&width.to_be_bytes());
+        bytes[20..24].copy_from_slice(&height.to_be_bytes());
+        let crc = crc32(&bytes[12..29]);
+        bytes[29..33].copy_from_slice(&crc.to_be_bytes());
+        bytes
+    }
+
+    fn ole(name: &str, bytes: &[u8]) -> Vec<u8> {
+        let mut ole = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+        ole.create_stream(name).unwrap().write_all(bytes).unwrap();
+        ole.into_inner().into_inner()
+    }
+
+    /// A SummaryInformation stream holding one thumbnail property.
+    fn summary(vt: u32, format: u32, payload: &[u8]) -> Vec<u8> {
+        let mut bytes = vec![0; 48];
+        bytes[..2].copy_from_slice(&0xfffeu16.to_le_bytes());
+        bytes[24..28].copy_from_slice(&1u32.to_le_bytes());
+        bytes[28..44].copy_from_slice(&[
+            0xe0, 0x85, 0x9f, 0xf2, 0xf9, 0x4f, 0x68, 0x10, 0xab, 0x91, 0x08, 0x00, 0x2b, 0x27,
+            0xb3, 0xd9,
+        ]);
+        bytes[44..48].copy_from_slice(&48u32.to_le_bytes());
+        for n in [
+            32 + payload.len() as u32,
+            1,
+            17,
+            16,
+            vt,
+            8 + payload.len() as u32,
+            u32::MAX,
+            format,
+        ] {
+            bytes.extend(n.to_le_bytes());
+        }
+        bytes.extend(payload);
+        bytes
+    }
+
+    /// A 40-byte BITMAPINFOHEADER followed by `tail` (palette, then pixels).
+    fn dib(width: i32, height: i32, bits: u16, used: u32, tail: &[u8]) -> Vec<u8> {
+        let mut bytes = vec![0; 40];
+        bytes[..4].copy_from_slice(&40u32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&width.to_le_bytes());
+        bytes[8..12].copy_from_slice(&height.to_le_bytes());
+        bytes[12..14].copy_from_slice(&1u16.to_le_bytes());
+        bytes[14..16].copy_from_slice(&bits.to_le_bytes());
+        bytes[32..36].copy_from_slice(&used.to_le_bytes());
+        bytes.extend(tail);
+        bytes
+    }
+
+    fn pixels_of(png_bytes: &[u8]) -> ((u32, u32), Vec<u8>) {
+        let mut reader = png::Decoder::new(png_bytes).read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        ((info.width, info.height), pixels)
+    }
+
+    #[test]
+    fn png_check_enforces_signature_dimensions_and_size() {
+        assert!(valid_png(&fixture_png(1, 1)));
+        assert!(valid_png(&fixture_png(4096, 1)));
+        assert!(valid_png(&fixture_png(1, 4096)));
+        assert!(!valid_png(&fixture_png(4097, 1)));
+        assert!(!valid_png(&fixture_png(1, 4097)));
+        assert!(!valid_png(&claiming(u32::MAX >> 1, 1)));
+        assert!(!valid_png(&claiming(1, u32::MAX >> 1)));
+        assert!(!valid_png(&claiming(0, 1)));
+        assert!(!valid_png(&claiming(1, 0)));
+        assert!(!valid_png(b""));
+        assert!(!valid_png(b"\x89PNG\r\n\x1a\n"));
+        assert!(!valid_png(b"GIF89a not a png at all, but long enough"));
+        let png = fixture_png(2, 2);
+        for end in [4, 8, 16, 24, 32] {
+            assert!(!valid_png(&png[..end]), "{end}");
+        }
+        // A good header over a body that is cut short or damaged is not a picture.
+        let big = noisy_png(40);
+        for end in [big.len() - 1, big.len() - 13, big.len() / 2, 60] {
+            assert!(!valid_png(&big[..end]), "{end}");
+        }
+        let mut damaged = big.clone();
+        let middle = damaged.len() / 2;
+        damaged[middle] ^= 0xff;
+        assert!(!valid_png(&damaged));
+        assert!(valid_png(&big));
+        let mut bad_crc = png.clone();
+        bad_crc[29] ^= 1;
+        assert!(!valid_png(&bad_crc));
+        // Bytes over the preview cap are refused even though the picture is small.
+        let noisy = noisy_png(1000);
+        assert!(noisy.len() > MAX_PREVIEW_BYTES);
+        assert!(!valid_png(&noisy));
+        let mut padded = png;
+        padded.resize(MAX_PREVIEW_BYTES, 0);
+        assert!(valid_png(&padded));
+        padded.push(0);
+        assert!(!valid_png(&padded));
+    }
+
+    #[test]
+    fn run_saves_one_preview_and_records_the_outcome() {
+        let png = fixture_png(3, 2);
+        let zip = fixture_zip(&[("thumbnails/Thumbnail.png", &png)]);
+        let (preview, status) = case("fcstd", &zip);
+        assert_eq!(preview, Some(png));
+        assert_eq!(status, "embedded thumbnail saved\n");
+        let (preview, status) = case("fcstd", b"not a zip");
+        assert!(preview.is_none());
+        assert_eq!(status, "no embedded thumbnail\n");
+    }
+
+    #[test]
+    fn run_skips_finished_pairs_missing_files_and_unknown_formats() {
+        let png = fixture_png(2, 2);
+        let zip = fixture_zip(&[("preview.png", &png)]);
+        // An outcome already recorded means the job ran before: nothing is touched.
+        let dir = temp();
+        std::fs::write(dir.0.join("native.f3d"), &zip).unwrap();
+        std::fs::write(dir.0.join("embedded-preview.txt"), "earlier\n").unwrap();
+        run(&dir.0, "f3d");
+        assert!(!dir.0.join("preview.png").exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("embedded-preview.txt")).unwrap(),
+            "earlier\n"
+        );
+        // A second run after a saved preview leaves the first one alone.
+        let dir = temp();
+        std::fs::write(dir.0.join("native.f3d"), &zip).unwrap();
+        run(&dir.0, "f3d");
+        let saved = std::fs::read(dir.0.join("preview.png")).unwrap();
+        run(&dir.0, "f3d");
+        assert_eq!(std::fs::read(dir.0.join("preview.png")).unwrap(), saved);
+        // No native file at all.
+        let dir = temp();
+        run(&dir.0, "f3d");
+        assert!(!dir.0.join("preview.png").exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("embedded-preview.txt")).unwrap(),
+            "no embedded thumbnail\n"
+        );
+        // A pair directory that is gone: no panic, nothing created.
+        let gone = temp();
+        let missing = gone.0.join("nope");
+        run(&missing, "f3d");
+        assert!(!missing.exists());
+        // Formats with no embedded picture to read.
+        for ext in ["step", "stp", "dxf", "pdf", "", "F3D"] {
+            assert!(found(ext, &zip).is_none(), "{ext}");
+        }
+    }
+
+    #[test]
+    fn schedule_without_a_runtime_runs_in_place() {
+        let data = temp();
+        let dir = data.0.join("pairs").join("7");
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = fixture_png(2, 2);
+        std::fs::write(
+            dir.join("native.fcstd"),
+            fixture_zip(&[("thumbnails/thumbnail.png", &png)]),
+        )
+        .unwrap();
+        schedule(data.0.clone(), 7, "fcstd".into());
+        assert_eq!(std::fs::read(dir.join("preview.png")).unwrap(), png);
+    }
+
+    #[test]
+    fn freecad_takes_only_its_own_thumbnail_entry() {
+        let png = fixture_png(2, 2);
+        let named = |name: &str| fixture_zip(&[(name, &png)]);
+        assert_eq!(found("fcstd", &named("Thumbnails/THUMBNAIL.PNG")), Some(png.clone()));
+        for name in [
+            "preview.png",
+            "thumbnails/thumbnail.png.bak",
+            "other/thumbnails/thumbnail.png",
+            "thumbnails/thumbnail.jpg",
+        ] {
+            assert!(found("fcstd", &named(name)).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn fusion_picks_the_largest_matching_png() {
+        let small = noisy_png(4);
+        let medium = noisy_png(16);
+        let large = noisy_png(40);
+        assert!(small.len() < medium.len() && medium.len() < large.len());
+        let zip = fixture_zip(&[
+            ("a/Thumb_small.png", &small),
+            ("b/preview_big.png", &large),
+            ("c/thumbnail.png", &medium),
+            // Not candidates: wrong extension, or no thumb/preview in the name.
+            ("d/thumb.jpg", &fixture_png(64, 64)),
+            ("e/picture.png", &fixture_png(64, 64)),
+            ("notes.txt", &fixture_png(64, 64)),
+        ]);
+        assert_eq!(found("f3d", &zip), Some(large.clone()));
+        assert!(found("f3d", &fixture_zip(&[("notes.txt", b"hello")])).is_none());
+    }
+
+    #[test]
+    fn fusion_archive_prefers_the_bigger_of_outer_and_nested() {
+        let small = noisy_png(4);
+        let large = noisy_png(40);
+        let inner_large = fixture_zip(&[("preview.png", &large)]);
+        let inner_small = fixture_zip(&[("preview.png", &small)]);
+        let outer = |outer_png: &[u8], inner: &[u8]| {
+            fixture_zip(&[("thumbnail.png", outer_png), ("Design.F3D", inner)])
+        };
+        assert_eq!(found("f3z", &outer(&small, &inner_large)), Some(large.clone()));
+        assert_eq!(found("f3z", &outer(&large, &inner_small)), Some(large.clone()));
+        // A design with no thumbnails inside still yields the outer one.
+        let bare = fixture_zip(&[("model.dat", b"x")]);
+        assert_eq!(found("f3z", &outer(&small, &bare)), Some(small));
+    }
+
+    #[test]
+    fn corrupt_oversized_and_truncated_archives_leave_no_preview() {
+        let png = fixture_png(2, 2);
+        let zip = fixture_zip(&[("preview.png", &png)]);
+        // Every truncation of a good archive is skipped without a panic.
+        for end in 0..zip.len() {
+            assert!(found("f3d", &zip[..end]).is_none(), "{end}");
+        }
+        // Garbage in front of, or after, the archive is not interpreted.
+        let mut trailing = zip.clone();
+        trailing.extend(b"junk");
+        assert!(found("f3d", &trailing).is_none());
+        let mut leading = b"junk".to_vec();
+        leading.extend(&zip);
+        assert!(found("f3d", &leading).is_none());
+        // A second end-of-directory record hidden in a comment.
+        let mut comment = zip.clone();
+        let end = comment.len() - 2;
+        comment[end..].copy_from_slice(&22u16.to_le_bytes());
+        comment.extend(&zip[zip.len() - 22..]);
+        assert!(found("f3d", &comment).is_none());
+        // Dimensions beyond the limit, and bytes beyond the cap, inside a real entry.
+        for bytes in [claiming(5000, 5000), claiming(u32::MAX >> 1, u32::MAX >> 1), noisy_png(1000)] {
+            assert!(found("f3d", &fixture_zip(&[("preview.png", &bytes)])).is_none());
+        }
+        // An empty file and an empty archive.
+        assert!(found("f3d", b"").is_none());
+        assert!(found("f3d", &fixture_zip(&[])).is_none());
+    }
+
+    #[test]
+    fn ole_documents_must_be_sane_and_hold_a_png() {
+        let png = fixture_png(2, 2);
+        let good = ole("/PreviewPNG", &png);
+        assert_eq!(found("sldprt", &good), Some(png.clone()));
+        // No such stream, or a stream that is not a picture.
+        assert!(found("sldprt", &ole("/Other", &png)).is_none());
+        assert!(found("sldprt", &ole("/PreviewPNG", b"not a png")).is_none());
+        assert!(found("sldprt", &ole("/PreviewPNG", &claiming(5000, 5000))).is_none());
+        // Bad sector size, bad table counts, truncation and noise.
+        let mut sector = good.clone();
+        sector[30] = 10;
+        assert!(found("sldprt", &sector).is_none());
+        for offset in [40, 44, 64, 72] {
+            let mut forged = good.clone();
+            forged[offset..offset + 4].fill(255);
+            assert!(found("sldprt", &forged).is_none(), "{offset}");
+        }
+        assert!(found("sldprt", &good[..31]).is_none());
+        assert!(found("sldprt", &vec![0xd0; 4096]).is_none());
+        // Over the OLE size cap: skipped, not read.
+        let mut huge = good;
+        huge.resize(MAX_OLE + 1, 0);
+        assert!(found("sldprt", &huge).is_none());
+    }
+
+    #[test]
+    fn inventor_summary_thumbnails() {
+        let png = fixture_png(2, 2);
+        let wrap = |bytes: &[u8]| ole("/\u{5}SummaryInformation", bytes);
+        for ext in ["ipt", "iam", "idw"] {
+            assert_eq!(found(ext, &wrap(&summary(71, 0xc001, &png))), Some(png.clone()));
+        }
+        // Right property, wrong type; or a payload that is neither PNG nor a DIB.
+        assert!(found("ipt", &wrap(&summary(30, 0xc001, &png))).is_none());
+        assert!(found("ipt", &wrap(&summary(71, 0xc001, b"GIF89a"))).is_none());
+        assert!(found("ipt", &wrap(&summary(71, 0xc001, b""))).is_none());
+        let mut bad_bom = summary(71, 0xc001, &png);
+        bad_bom[0] ^= 1;
+        assert!(found("ipt", &wrap(&bad_bom)).is_none());
+        let mut many_sets = summary(71, 0xc001, &png);
+        many_sets[24..28].copy_from_slice(&17u32.to_le_bytes());
+        assert!(found("ipt", &wrap(&many_sets)).is_none());
+        // Property sizes that point past the end of the stream.
+        let mut section = summary(71, 0xc001, &png);
+        section[48..52].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(found("ipt", &wrap(&section)).is_none());
+        let mut long = summary(71, 0xc001, &png);
+        long[64..68].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(found("ipt", &wrap(&long)).is_none());
+        assert!(summary_thumbnail(&[]).is_none());
+        assert!(summary_thumbnail(&[0xfe, 0xff]).is_none());
+        // A Solidworks-style name is not read for Inventor and the reverse.
+        assert!(found("ipt", &ole("/PreviewPNG", &png)).is_none());
+        assert!(found("sldprt", &wrap(&summary(71, 0xc001, &png))).is_none());
+    }
+
+    #[test]
+    fn dib_conversion_handles_each_depth_and_row_order() {
+        // 24-bit, 1 pixel wide, two rows padded to 4 bytes: BGR on disk.
+        let rows = [1, 2, 3, 0, 4, 5, 6, 0];
+        let (size, pixels) = pixels_of(&dib_png(&dib(1, 2, 24, 0, &rows)).unwrap());
+        assert_eq!(size, (1, 2));
+        assert_eq!(pixels, [6, 5, 4, 3, 2, 1], "bottom-up");
+        let (_, pixels) = pixels_of(&dib_png(&dib(1, -2, 24, 0, &rows)).unwrap());
+        assert_eq!(pixels, [3, 2, 1, 6, 5, 4], "top-down");
+        // 32-bit BGRX.
+        let (_, pixels) = pixels_of(&dib_png(&dib(1, 1, 32, 0, &[10, 20, 30, 255])).unwrap());
+        assert_eq!(pixels, [30, 20, 10]);
+        // 1-bit with a two-colour palette: black, then red (BGRA).
+        let mut tail = vec![0, 0, 0, 0, 0, 0, 255, 0];
+        tail.extend([0b1010_0000, 0, 0, 0]);
+        let (size, pixels) = pixels_of(&dib_png(&dib(3, 1, 1, 2, &tail)).unwrap());
+        assert_eq!(size, (3, 1));
+        assert_eq!(pixels, [255, 0, 0, 0, 0, 0, 255, 0, 0]);
+        // 4-bit and 8-bit indexed.
+        let mut tail = vec![0, 0, 255, 0, 255, 0, 0, 0];
+        tail.extend([0x01, 0, 0, 0]);
+        let (_, pixels) = pixels_of(&dib_png(&dib(2, 1, 4, 2, &tail)).unwrap());
+        assert_eq!(pixels, [255, 0, 0, 0, 0, 255]);
+        let mut tail = vec![1, 2, 3, 0];
+        tail.extend([0, 0, 0, 0]);
+        let (_, pixels) = pixels_of(&dib_png(&dib(1, 1, 8, 1, &tail)).unwrap());
+        assert_eq!(pixels, [3, 2, 1]);
+    }
+
+    #[test]
+    fn dib_conversion_refuses_malformed_headers_and_sizes() {
+        let good = dib(1, 1, 24, 0, &[1, 2, 3, 0]);
+        assert!(dib_png(&good).is_some());
+        let patched = |at: usize, bytes: &[u8]| {
+            let mut d = good.clone();
+            d[at..at + bytes.len()].copy_from_slice(bytes);
+            d
+        };
+        for (name, bad) in [
+            ("header size", patched(0, &12u32.to_le_bytes())),
+            ("planes", patched(12, &2u16.to_le_bytes())),
+            ("compressed", patched(16, &1u32.to_le_bytes())),
+            ("16-bit", patched(14, &16u16.to_le_bytes())),
+            ("zero bits", patched(14, &0u16.to_le_bytes())),
+            ("zero width", patched(4, &0i32.to_le_bytes())),
+            ("negative width", patched(4, &(-1i32).to_le_bytes())),
+            ("wide", patched(4, &4097i32.to_le_bytes())),
+            ("tall", patched(8, &4097i32.to_le_bytes())),
+            ("zero height", patched(8, &0i32.to_le_bytes())),
+            ("min height", patched(8, &i32::MIN.to_le_bytes())),
+            ("huge palette", patched(32, &u32::MAX.to_le_bytes())),
+            ("short pixels", good[..good.len() - 1].to_vec()),
+        ] {
+            assert!(dib_png(&bad).is_none(), "{name}");
+        }
+        // Palette count beyond the depth, a palette that is cut off, and an index outside it.
+        assert!(dib_png(&dib(1, 1, 4, 17, &vec![0; 17 * 4 + 4])).is_none());
+        assert!(dib_png(&dib(1, 1, 8, 257, &vec![0; 257 * 4 + 4])).is_none());
+        assert!(dib_png(&dib(1, 1, 8, 2, &[0, 0, 0])).is_none());
+        assert!(dib_png(&dib(1, 1, 8, 1, &[1, 2, 3, 0, 9, 0, 0, 0])).is_none());
+        // The biggest allowed picture converts.
+        let big = dib(4096, 4096, 24, 0, &vec![7; 4096 * 4096 * 3]);
+        assert!(dib_png(&big).is_some());
+        assert!(dib_png(&[]).is_none());
+        assert!(dib_png(&[40, 0, 0, 0]).is_none());
+    }
 }

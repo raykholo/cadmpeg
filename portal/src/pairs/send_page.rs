@@ -41,6 +41,7 @@ pub(super) fn bundle_success(c: &Connection, id: i64) -> Result<Response, Error>
     Ok(success(&name, size, None))
 }
 
+#[cfg_attr(test, derive(Clone))]
 pub(super) struct Received {
     pub(super) name: String,
     pub(super) program: Option<String>,
@@ -389,4 +390,376 @@ fn render_inner(
         ),
         volunteer,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Breaks out of an attribute, then out of the element, then runs script.
+    const HOSTILE: &str = "\"><script>alert(1)</script>'&";
+    const HOSTILE_ESCAPED: &str = "&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;&#39;&amp;";
+
+    fn item() -> Received {
+        Received {
+            name: "Bracket.ipt".into(),
+            program: None,
+            progress_token: None,
+            size: 2048,
+            created: 1_700_000_000,
+            consent: "private".into(),
+            status: "pass".into(),
+            reason: None,
+            left_out: 0,
+            held: 0,
+        }
+    }
+
+    fn page(received: &[Received]) -> String {
+        render("/files", "/bundle", false, received, None, "")
+    }
+
+    /// The page's own script is allowed; an injected one is not.
+    fn assert_inert(html: &str) {
+        assert!(!html.contains("<script>alert(1)"), "unescaped script");
+        assert!(!html.contains("\"><script"), "attribute break-out");
+    }
+
+    fn headers(accept: &str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert(header::ACCEPT, accept.parse().unwrap());
+        h
+    }
+
+    #[test]
+    fn json_is_wanted_only_when_the_accept_header_lists_it() {
+        assert!(wants_json(&headers("application/json")));
+        assert!(wants_json(&headers("text/html, application/json;q=0.9")));
+        assert!(wants_json(&headers("application/json ; charset=utf-8")));
+        assert!(!wants_json(&headers("text/html")));
+        assert!(!wants_json(&headers("*/*")));
+        assert!(!wants_json(&headers("application/jsonx")));
+        assert!(!wants_json(&headers("")));
+        assert!(!wants_json(&HeaderMap::new()));
+        let mut binary = HeaderMap::new();
+        binary.insert(header::ACCEPT, header::HeaderValue::from_bytes(b"\xff\xfe").unwrap());
+        assert!(!wants_json(&binary));
+    }
+
+    #[tokio::test]
+    async fn success_body_carries_name_size_and_optional_note() {
+        async fn body(r: Response) -> Value {
+            let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        }
+        assert_eq!(
+            body(success("a.ipt", 5, None)).await,
+            json!({"ok":true,"name":"a.ipt","size":5})
+        );
+        // Control characters and quotes are JSON-escaped by the encoder, not interpolated.
+        let sent = body(success(HOSTILE, -1, Some("kept\n\"private\""))).await;
+        assert_eq!(sent["name"], HOSTILE);
+        assert_eq!(sent["note"], "kept\n\"private\"");
+    }
+
+    #[test]
+    fn mb_never_reads_zero_and_survives_extremes() {
+        assert_eq!(mb(0), "1 KB");
+        assert_eq!(mb(-5), "1 KB");
+        assert_eq!(mb(1), "1 KB");
+        assert_eq!(mb(1536), "2 KB");
+        assert_eq!(mb(1024 * 1024 / 10 - 1), "102 KB");
+        assert_eq!(mb(1024 * 1024 / 10), "0.1 MB");
+        assert_eq!(mb(1024 * 1024), "1.0 MB");
+        assert_eq!(mb(500 * 1024 * 1024), "500.0 MB");
+        assert!(mb(i64::MAX).ends_with(" MB"));
+        assert_eq!(mb(i64::MIN), "1 KB");
+    }
+
+    #[test]
+    fn status_pills_map_every_state_and_escape_unknown_ones() {
+        for (status, tone, label) in [
+            ("pass", "success", "✓ pass"),
+            ("checked", "success", "✓ checked"),
+            ("Done", "success", "✓ Done"),
+            ("fail", "danger", "fail"),
+            ("Failed", "danger", "Failed"),
+            ("checking", "accent", "checking"),
+            ("large", "accent", "checking"),
+            ("public", "accent", "checking"),
+            ("unpacking", "accent", "unpacking"),
+            ("partial", "warning", "partial"),
+            ("new", "neutral", "new"),
+            ("", "neutral", ""),
+        ] {
+            assert_eq!(
+                status_pill(status),
+                format!("<span class=\"pill {tone}\">{label}</span>"),
+                "{status}"
+            );
+        }
+        let pill = status_pill(HOSTILE);
+        assert_eq!(pill, format!("<span class=\"pill neutral\">{HOSTILE_ESCAPED}</span>"));
+    }
+
+    #[test]
+    fn pair_pill_flags_only_an_incomplete_reference_on_a_pass() {
+        let incomplete = json!({"status":"pass","metrics":{"reference_incomplete":1.0}});
+        assert!(pair_status_pill(&incomplete).contains("Pass, reference incomplete"));
+        for pair in [
+            json!({"status":"pass","metrics":{"reference_incomplete":0.0}}),
+            json!({"status":"pass","metrics":{"reference_incomplete":"1"}}),
+            json!({"status":"pass"}),
+        ] {
+            assert_eq!(pair_status_pill(&pair), status_pill("pass"));
+        }
+        let failed = json!({"status":"fail","metrics":{"reference_incomplete":1.0}});
+        assert_eq!(pair_status_pill(&failed), status_pill("fail"));
+        assert_eq!(pair_status_pill(&json!({})), status_pill("new"));
+        assert_eq!(pair_status_pill(&json!({"status":7})), status_pill("new"));
+        let hostile = json!({"status":HOSTILE});
+        assert!(!pair_status_pill(&hostile).contains("<script"));
+        assert!(pair_status_pill(&hostile).contains(HOSTILE_ESCAPED));
+    }
+
+    #[test]
+    fn times_are_escaped_and_an_empty_time_is_a_dash() {
+        assert_eq!(time_html("", true), "—");
+        let html = time_html("2026-12-07T10:00:00Z", false);
+        assert!(html.contains("datetime=\"2026-12-07T10:00:00Z\""));
+        assert!(html.contains("data-relative=\"false\""));
+        assert!(html.contains(">2026-12-07</time>"));
+        let hostile = time_html(HOSTILE, true);
+        assert!(!hostile.contains("<script"));
+        assert!(!hostile.contains("\"><"));
+        assert_eq!(hostile.matches(HOSTILE_ESCAPED).count(), 3);
+    }
+
+    #[test]
+    fn received_list_is_empty_or_one_row_per_item() {
+        assert!(page(&[]).contains("Nothing sent yet"));
+        let html = page(&[item(), item()]);
+        assert_eq!(html.matches("<li>").count(), 2);
+        assert!(html.contains("2 KB"));
+        assert!(html.contains("2023-11-14T22:13:20Z"));
+    }
+
+    #[test]
+    fn every_received_field_is_escaped() {
+        let mut hostile = item();
+        hostile.name = HOSTILE.into();
+        hostile.program = Some(HOSTILE.into());
+        hostile.progress_token = Some(HOSTILE.into());
+        hostile.reason = Some(HOSTILE.into());
+        hostile.status = HOSTILE.into();
+        hostile.consent = HOSTILE.into();
+        hostile.held = 1;
+        let html = page(&[hostile]);
+        assert_inert(&html);
+        // name, program, token (in the link), reason.
+        assert!(html.matches(HOSTILE_ESCAPED).count() >= 4);
+        assert!(html.contains("data-consent=\"private\""));
+        // An unknown status is shown as "checked", never echoed.
+        assert!(html.contains("class=\"pill success\">✓ checked"));
+    }
+
+    #[test]
+    fn received_row_shows_consent_status_and_notes() {
+        let mut open = item();
+        open.consent = "cc0".into();
+        assert!(page(&[open.clone()]).contains("data-consent=\"cc0\">Public (CC0)"));
+        // A file held by the privacy scan is never shown as public.
+        let mut held = open.clone();
+        held.held = 1;
+        let html = page(&[held]);
+        assert!(html.contains("data-consent=\"private\">Private"));
+        assert!(html.contains(&esc(crate::web::privacy_note(Some(1)))));
+        let mut capped = open.clone();
+        capped.held = 2;
+        assert!(page(&[capped]).contains(&esc(crate::web::privacy_note(Some(2)))));
+        assert!(!page(&[open.clone()]).contains("privacy-note"));
+        for (status, label) in [
+            ("new", "received"),
+            ("received", "received"),
+            ("unknown", "received"),
+            ("queued", "checking"),
+            ("processing", "checking"),
+            ("large", "checking"),
+            ("fail", "failed"),
+            ("failed", "failed"),
+            ("pass", "checked"),
+            ("partial", "checked"),
+        ] {
+            let mut row = item();
+            row.status = status.into();
+            assert!(page(&[row]).contains(&status_pill(label)), "{status}");
+        }
+        let mut left = item();
+        left.left_out = 1;
+        assert!(page(&[left.clone()]).contains("1 file left out"));
+        left.left_out = 3;
+        assert!(page(&[left]).contains("3 files left out"));
+        let mut linked = item();
+        linked.program = Some("Inventor".into());
+        linked.progress_token = Some("abc123".into());
+        let html = page(&[linked]);
+        assert!(html.contains("Inventor · "));
+        assert!(html.contains("/s/abc123\">View progress</a>"));
+    }
+
+    #[test]
+    fn received_times_survive_extreme_timestamps() {
+        for created in [0, -1, i64::MIN, i64::MAX, 253_402_300_800] {
+            let mut row = item();
+            row.created = created;
+            row.size = i64::MIN;
+            let html = page(&[row]);
+            assert!(html.contains("<time datetime=\""), "{created}");
+        }
+        assert!(page(&[Received { created: 0, ..item() }]).contains("1970-01-01T00:00:00Z"));
+        assert!(page(&[Received { created: -1, ..item() }]).contains("1969-12-31T23:59:59Z"));
+    }
+
+    #[test]
+    fn page_escapes_message_and_both_action_urls() {
+        let html = render(HOSTILE, HOSTILE, false, &[], Some(HOSTILE), "");
+        assert_inert(&html);
+        assert!(html.contains(&format!("<p role=\"status\">{HOSTILE_ESCAPED}</p>")));
+        assert!(html.contains(&format!("data-files=\"{HOSTILE_ESCAPED}\"")));
+        assert!(html.contains(&format!("data-bundle=\"{HOSTILE_ESCAPED}\"")));
+        assert!(html.contains(&format!("action=\"{HOSTILE_ESCAPED}\"")));
+        let plain = render("/f", "/b", false, &[], None, "");
+        assert!(!plain.contains("<p role=\"status\">"));
+    }
+
+    #[test]
+    fn page_differs_for_bearer_links_volunteers_and_one_time_reports() {
+        let link = render("/f", "/b", false, &[], None, "<i id=\"offer\"></i>");
+        assert!(link.contains("Send a design our way"));
+        assert!(link.contains("data-drawings=\"false\""));
+        assert!(link.contains("data-private-only=\"false\""));
+        assert!(link.contains("This link is yours; keep it private."));
+        assert!(link.contains("id=\"offer\""));
+        assert!(link.contains("name=\"consent\" value=\"cc0\""));
+        assert!(link.contains("<section id=\"received\">"));
+        assert!(!link.contains("Booklet (PDF)"));
+        assert!(!link.contains("name=\"model\""));
+        let volunteer = render("/f", "/b", true, &[], None, "<i id=\"offer\"></i>");
+        assert!(volunteer.contains("Your own files"));
+        assert!(volunteer.contains("data-drawings=\"true\""));
+        assert!(volunteer.contains("Booklet (PDF)"));
+        assert!(volunteer.contains("/me/signout"));
+        assert!(volunteer.contains("name=\"model\""));
+        assert!(volunteer.contains(DXF_SETTINGS));
+        assert!(!volunteer.contains("This link is yours"));
+        assert!(!volunteer.contains("id=\"offer\""));
+        // 1_700_000_000 is 2023-11-14 22:13:20 UTC.
+        let report = render_report("/f", "/b", 1_700_000_000);
+        assert!(report.contains("data-private-only=\"true\""));
+        assert!(report.contains("It expires 2023-11-14 at 22:13 UTC."));
+        assert!(report.contains("<input type=\"hidden\" name=\"consent\" value=\"private\">"));
+        assert!(!report.contains("value=\"cc0\""));
+        assert!(!report.contains("<section id=\"received\">"));
+        assert!(!report.contains("This link is yours"));
+        assert!(!report.contains("Booklet (PDF)"));
+        // Out-of-range expiry still renders.
+        for expires in [i64::MIN, -1, i64::MAX] {
+            assert!(render_report("/f", "/b", expires).contains("It expires"));
+        }
+    }
+
+    #[test]
+    fn page_shell_title_and_offers_are_escaped() {
+        let html = design_page(HOSTILE, "<nav></nav>", "<p>body</p>", "", false);
+        assert_inert(&html);
+        assert!(html.contains(&format!("<title>Dutchman CAD · {HOSTILE_ESCAPED}</title>")));
+        assert!(html.contains("<main class=\"send-page\">"));
+        assert!(html.contains("<nav></nav><"));
+        assert!(design_page("x", "", "", "", true).contains("<main class=\"owner-page\">"));
+        let gone = inactive(HOSTILE);
+        assert_inert(&gone);
+        assert!(gone.contains(&format!("<p>{HOSTILE_ESCAPED}</p>")));
+        assert!(!gone.contains("Booklet (PDF)"));
+        let offer = offer_html(HOSTILE, OfferState::Invite);
+        assert_inert(&offer);
+        assert!(offer.contains(&format!("action=\"{HOSTILE_ESCAPED}\"")));
+        assert!(offer.contains("Become a fixture volunteer</button>"));
+        for state in [OfferState::Requested, OfferState::Member] {
+            let offer = offer_html("/volunteer", state);
+            assert!(!offer.contains("<form"));
+            assert!(offer.contains(&esc(state.message())));
+        }
+    }
+
+    #[test]
+    fn summary_adds_every_part_of_an_intake() {
+        let part = |name: &str, size: i64| crate::pairs::File {
+            name: name.into(),
+            path: PathBuf::new(),
+            ext: "ipt".into(),
+            hash: String::new(),
+            size,
+            step_schema: None,
+            head: Vec::new(),
+        };
+        let input = Intake {
+            native: part("a.ipt", 1),
+            step: Some(part("a.step", 10)),
+            models: vec![part("m1", 100), part("m2", 1000)],
+            sheets: vec![part("s", 10_000)],
+            pdf: Some(part("a.pdf", 100_000)),
+            companions: vec![part("c", 1_000_000)],
+            force_private: false,
+            report_id: None,
+            temp: Temporary(PathBuf::from("/nonexistent/send-page-summary")),
+            step_dropped: false,
+            consent: "private".into(),
+            note: String::new(),
+            source_program: None,
+            discord: None,
+            discord_username: None,
+            discord_display_name: None,
+            operator: false,
+        };
+        assert_eq!(summary(&input), ("a.ipt".into(), 1_111_111));
+    }
+
+    #[test]
+    fn receipts_report_current_status_and_reason_for_each_link_upload() {
+        let dir = std::env::temp_dir().join(format!("send-page-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir(&dir).unwrap();
+        let _cleanup = Temporary(dir.clone());
+        let c = db::open(&dir.join("pairs.db")).unwrap();
+        c.execute_batch(
+            "INSERT INTO upload_links(id,token_hash,discord_user_id,username,created,expires)
+                VALUES(1,x'01','1','u',1,9999999999),(2,x'02','2','v',1,9999999999);
+            INSERT INTO upload_receipts(link_id,discord_user_id,file_name,size,kind,consent,created) VALUES
+                (1,'11111111111111111','<b>x</b>.ipt',10,'file','cc0',100),
+                (1,'11111111111111111','waiting.ipt',20,'file','private',200),
+                (1,'11111111111111111','all.zip',30,'bundle','private',300),
+                (2,'22222222222222222','other.ipt',40,'file','private',400);
+            INSERT INTO pairs(link_id,discord_user_id,source,program,native_ext,native_sha256,native_size,native_name,created,updated,status,reason)
+                VALUES(1,'11111111111111111','discord','Inventor','ipt','h',10,'<b>x</b>.ipt',100,100,'fail','bad <i>');",
+        )
+        .unwrap();
+        let rows = received(&c, None, Some(1)).unwrap();
+        let names: Vec<_> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["all.zip", "waiting.ipt", "<b>x</b>.ipt"]);
+        assert_eq!(rows[0].status, "received");
+        assert_eq!(rows[1].status, "received");
+        assert_eq!(rows[2].status, "fail");
+        assert_eq!(rows[2].reason.as_deref(), Some("bad <i>"));
+        assert_eq!(rows[2].consent, "cc0");
+        assert_eq!(rows[2].size, 10);
+        assert!(rows.iter().all(|r| r.held == 0 && r.left_out == 0));
+        // Stored text is escaped when it reaches the page.
+        let html = page(&rows);
+        assert!(!html.contains("<b>x</b>"));
+        assert!(html.contains("&lt;b&gt;x&lt;/b&gt;.ipt"));
+        assert!(html.contains("bad &lt;i&gt;"));
+        // Another link sees only its own receipts; an unknown one sees none.
+        assert_eq!(received(&c, None, Some(2)).unwrap().len(), 1);
+        assert!(received(&c, None, Some(99)).unwrap().is_empty());
+        assert!(received(&c, Some(99), None).unwrap().is_empty());
+    }
 }
