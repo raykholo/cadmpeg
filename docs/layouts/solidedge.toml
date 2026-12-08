@@ -1387,3 +1387,35 @@ offset = 28
 type = "u32"
 source = "spec"
 anchor = "`u32` excluded component count"
+
+[[record]]
+name = "assembly_copy_external_reference"
+kind = "byte"
+size = 176
+section = "9.6"
+anchor = "The assembly-copy external reference stores an action word and a local-plane selector."
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly_copy.rs"
+
+[[record.gap]]
+offset = 0
+size = 56
+note = "Unassigned external-reference bytes."
+
+[[record.field]]
+name = "action"
+offset = 56
+type = "u32"
+source = "spec"
+anchor = "`u32` action word: `5` or `13` for Rotate, `9` for Mirror"
+
+[[record.gap]]
+offset = 60
+size = 115
+note = "Unassigned external-reference bytes."
+
+[[record.field]]
+name = "local_plane"
+offset = 175
+type = "u8"
+source = "spec"
+anchor = "`u8` local-plane selector: `3` for default, `1` for YZ, `2` for ZX"

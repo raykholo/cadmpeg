@@ -94,11 +94,11 @@
 
 ### DR-1100. Associative assembly mirror definition
 
-**Question.** Which records store per-component Mirror or Rotate action and local plane?
+**Question.** How does each assembly-copy external reference bind to its seed and copy feature, and what do the remaining action bits and default plane state?
 
-**Known.** The copy feature stores IsFrozen, IncludeAssemblyFeatures, AddNewComponentsOnUpdate, the mirror plane link, excluded occurrence links and seed occurrence links (§9.6). Each option change has four overlapping changed word windows above a one-row repeat-save noise floor. The plane changes have 53 and 59 rows. The seed and exclusion changes have 499 and 430 rows. Mirror versus Rotate has 95 rows, and the two local-plane changes have 70 and 69 rows. These action and local-plane changes alter occurrence placement words but leave the four copy-definition classes unchanged. Two equivalent Mirror controls differ by one row. The decoder retains native copy values and independent occurrences with `assembly.mirror-definition-unread` for action, local plane and unassigned definition data.
+**Known.** A 421-byte `CLSID_JExtRefObject` stores action word `5`, `13` or `9` at offset 56 and local-plane selector `3`, `1` or `2` at offset 175. Rotate uses `5` with default and `13` with YZ or ZX. Mirror uses `9` and ZX. Subtraction of 463 repeat-save word keys leaves 32 external-reference rows for each default-to-explicit-plane change. YZ-to-ZX changes the selector. The two Mirror controls change no action or plane word. Native copy options retain cluster external-reference values by object identifier. The descriptor-to-seed relation and the default plane frame remain unassigned; `assembly.mirror-definition-unread` records this limit.
 
-**Need.** Save one assembly copy with one selected seed for each Mirror and Rotate action, then each Rotate local plane. Keep seed, global plane and options fixed. Read complete records linked from the copy feature and occurrence, including records outside the four copy-definition classes. Compare the stored action and local-plane values against an unchanged repeat. Repeat with two selected seeds and change only the second component to locate each component's descriptor.
+**Need.** Save a copy with two seeds, change only the second component between Mirror and Rotate, then change only its Rotate local plane. Keep the global plane and copy options fixed. Compare external-reference links and descriptor counts against an unchanged repeat. Rotate the seed frame while keeping the default local-plane control selected to establish the default frame.
 
 ### DR-1101. Declaration link word
 

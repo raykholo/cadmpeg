@@ -9,7 +9,10 @@ use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 
-use crate::layout::{assembly_copy_header as header, assembly_copy_options as options};
+use crate::layout::{
+    assembly_copy_external_reference as external, assembly_copy_header as header,
+    assembly_copy_options as options,
+};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, TypeTable};
 
@@ -83,6 +86,20 @@ fn read(bytes: &[u8], values: &mut NativeOptions) -> Option<()> {
     references(tail, &mut at, "seed-occurrence", values)
 }
 
+fn external_reference(bytes: &[u8], id: u32, values: &mut NativeOptions) -> Option<()> {
+    let prefix = format!("cluster-external-reference-{id}");
+    integer(
+        values,
+        &format!("{prefix}-action-word"),
+        View::u32_le_at(bytes, external::ACTION)?,
+    )?;
+    integer(
+        values,
+        &format!("{prefix}-local-plane"),
+        u32::from(*bytes.get(external::LOCAL_PLANE)?),
+    )
+}
+
 pub(crate) fn project(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -110,7 +127,16 @@ pub(crate) fn project(
                 "assembly copy definition is incomplete; readable native values are retained",
             ));
         }
-        losses.push(SolidEdgeLossCode::AssemblyMirrorDefinitionUnread.note("assembly copy links and options are native; per-component action, local plane and remaining definition data are unread"));
+        for reference in cluster.objects().filter(|reference| {
+            types.class_name(reference.form, reference.flags) == Some("CLSID_JExtRefObject")
+        }) {
+            if external_reference(reference.bytes, reference.id, native_options).is_none() {
+                losses.push(SolidEdgeLossCode::AssemblyCopyExternalReferenceUnread.note(
+                    "cluster external-reference fields are incomplete; readable native values are retained",
+                ));
+            }
+        }
+        losses.push(SolidEdgeLossCode::AssemblyMirrorDefinitionUnread.note("assembly copy links, options and cluster external-reference action and plane values are native; descriptor-to-seed links, default plane frame and remaining definition data are unread"));
     }
 }
 
@@ -125,6 +151,42 @@ mod tests {
         let end = header::LEN + name_count * 2;
         bytes[end + options::PLANE..][..4].copy_from_slice(&37_u32.to_le_bytes());
         bytes
+    }
+
+    #[test]
+    fn external_reference_retains_action_and_plane_values() {
+        for (action, plane) in [(5_u32, 3_u8), (13, 1), (13, 2), (9, 2), (255, 255)] {
+            let mut bytes = vec![0; external::LEN];
+            bytes[external::ACTION..][..4].copy_from_slice(&action.to_le_bytes());
+            bytes[external::LOCAL_PLANE] = plane;
+            let mut values = NativeOptions::new();
+            external_reference(&bytes, 42, &mut values).expect("external reference");
+            let mut expected = NativeOptions::new();
+            integer(
+                &mut expected,
+                "cluster-external-reference-42-action-word",
+                action,
+            )
+            .expect("key");
+            integer(
+                &mut expected,
+                "cluster-external-reference-42-local-plane",
+                u32::from(plane),
+            )
+            .expect("key");
+            assert_eq!(values, expected);
+            bytes.truncate(external::LOCAL_PLANE);
+            let mut partial = NativeOptions::new();
+            assert!(external_reference(&bytes, 42, &mut partial).is_none());
+            expected = NativeOptions::new();
+            integer(
+                &mut expected,
+                "cluster-external-reference-42-action-word",
+                action,
+            )
+            .expect("key");
+            assert_eq!(partial, expected);
+        }
     }
 
     #[test]

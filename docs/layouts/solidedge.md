@@ -607,3 +607,20 @@ Unstated regions:
 
 - `0..8` (8 B): Unassigned definition bytes.
 - `12..26` (14 B): Unassigned definition bytes.
+
+## `assembly_copy_external_reference`
+
+Spec §9.6 · layout: byte offsets · size: 176 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly_copy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 56 | 4 | `action` | `u32` | little | spec | `u32` action word: `5` or `13` for Rotate, `9` for Mirror |
+| 175 | 1 | `local_plane` | `u8` | little | spec | `u8` local-plane selector: `3` for default, `1` for YZ, `2` for ZX |
+
+Unstated regions:
+
+- `0..56` (56 B): Unassigned external-reference bytes.
+- `60..175` (115 B): Unassigned external-reference bytes.

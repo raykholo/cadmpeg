@@ -472,3 +472,16 @@ pub(crate) mod assembly_copy_options {
     /// Offset of `excluded_count` (`u32`, little-endian). Spec §9.6.
     pub(crate) const EXCLUDED_COUNT: usize = 28;
 }
+
+/// Byte offsets for the `assembly_copy_external_reference` record.
+///
+/// Spec §9.6. Record length 176 B.
+pub(crate) mod assembly_copy_external_reference {
+    /// Record length in bytes. Spec §9.6.
+    #[cfg(test)]
+    pub(crate) const LEN: usize = 176;
+    /// Offset of `action` (`u32`, little-endian). Spec §9.6.
+    pub(crate) const ACTION: usize = 56;
+    /// Offset of `local_plane` (`u8`). Spec §9.6.
+    pub(crate) const LOCAL_PLANE: usize = 175;
+}

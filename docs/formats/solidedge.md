@@ -771,8 +771,20 @@ seed count and seed reference descriptors. Replacing the selected seed exchanges
 its occurrence identifier with the excluded occurrence identifier. Exclusion
 moves the selected occurrence into the excluded list and removes its output.
 The plane link selects the assembly reference plane. The decoder retains
-these links and options as native feature values. Per-component action and
-local plane remain unassigned; occurrence placements retain their results.
+these links and options as native feature values. The assembly-copy external reference stores an action word and a local-plane selector.
+The class is `CLSID_JExtRefObject`. The
+[external-reference layout](../layouts/solidedge.md#assembly_copy_external_reference)
+states the fields in its prefix.
+
+| Object offset | Field |
+| ---: | --- |
+| 56 | `u32` action word: `5` or `13` for Rotate, `9` for Mirror |
+| 175 | `u8` local-plane selector: `3` for default, `1` for YZ, `2` for ZX |
+
+Rotate with the default plane stores action word `5`. Rotate with YZ or ZX
+stores `13`. Mirror stores `9` and selects ZX. Native copy values retain each
+cluster external reference under its object identifier, with separate action
+word and local-plane selector keys. Occurrence placements retain the copy results.
 
 ## 10. Kernel stream map
 
