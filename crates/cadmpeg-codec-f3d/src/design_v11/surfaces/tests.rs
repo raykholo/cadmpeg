@@ -581,3 +581,105 @@ fn a_body_copy_extracts_the_bodies_that_its_relation_names() {
     let stated = Document::new([scope(DesignFeatureKind::CopyPasteBodies)]).stated();
     assert!(stated.lost("the copied bodies"));
 }
+
+#[test]
+fn an_untrim_reads_a_negative_extension_as_signed_and_notes_it() {
+    let stored = DesignSurfaceUntrimOperation {
+        extension: Some(real(-0.5)),
+        ..untrimming(DesignSurfaceUntrimLoops::External)
+    };
+    let stated = untrimmed(Some(stored));
+    assert!(stated.noted(F3dLossCode::SurfaceUntrimNegativeExtensionAssumed));
+    assert!(stated.complete());
+    let FeatureOperation::Extend(extend) = &stated.operation else {
+        panic!("expected an extension")
+    };
+    assert_eq!(
+        extend.native_options[&cadmpeg_ir::codec_name!("f3d:untrim_extension")],
+        NativeOption::Length(Dimension::Literal(Length::new(-5.0).unwrap()))
+    );
+    let positive = untrimmed(Some(untrimming(DesignSurfaceUntrimLoops::External)));
+    assert!(!positive.noted(F3dLossCode::SurfaceUntrimNegativeExtensionAssumed));
+}
+
+#[test]
+fn an_untrim_notes_loop_groups_that_its_stored_choice_of_loops_does_not_use() {
+    let stored = DesignSurfaceUntrimOperation {
+        loop_group_record_indices: vec![110],
+        ..untrimming(DesignSurfaceUntrimLoops::Internal)
+    };
+    let stated = untrimmed(Some(stored));
+    assert!(stated.noted(F3dLossCode::SurfaceUntrimStoredLoopGroupsAssumed));
+    let stated = untrimmed(Some(untrimming(DesignSurfaceUntrimLoops::Internal)));
+    assert!(!stated.noted(F3dLossCode::SurfaceUntrimStoredLoopGroupsAssumed));
+}
+
+#[test]
+fn a_ruled_surface_with_a_rounded_corner_states_a_round_transition() {
+    let stored = DesignRuledSurfaceOperation {
+        corner: DesignRuledSurfaceCorner::Rounded,
+        ..ruling(DesignRuledSurfaceMethod::Tangent, false)
+    };
+    let stated = ruled_surface(stored, true);
+    assert!(stated.complete());
+    let FeatureOperation::ImplicitSweep(sweep) = &stated.operation else {
+        panic!("expected an implicit sweep")
+    };
+    assert_eq!(sweep.corner, Some(CornerTransition::Round));
+}
+
+#[test]
+fn a_trim_without_a_tool_group_or_a_body_group_marks_what_it_does_not_state() {
+    let mut one = Document::new([scope(DesignFeatureKind::SurfaceTrim)]).groups([group(
+        0,
+        100,
+        &[101],
+        BODIES,
+    )]);
+    one.records
+        .design_surface_trim_operations
+        .push(cells(&[1], 4));
+    let stated = one.stated();
+    assert!(stated.lost("the trimming tools") && stated.marked);
+
+    let stated = Document::new([scope(DesignFeatureKind::SurfaceTrim)])
+        .groups([group(0, 100, &[101], EDGES), group(2, 110, &[111], EDGES)])
+        .stated();
+    assert!(stated.marked);
+    let omitted = F3dLossCode::FeatureDesignOperandOmitted.kind();
+    for operand in ["the trimmed bodies", "the trimming tools"] {
+        assert!(stated
+            .losses
+            .iter()
+            .any(|loss| loss.code == omitted && loss.message.contains(operand)));
+    }
+}
+
+#[test]
+fn a_silhouette_split_without_a_stored_direction_does_not_state_its_vector() {
+    let mut split = referring(
+        scope(DesignFeatureKind::SilhouetteSplit),
+        &[120, 121, 100, 101],
+    );
+    if let DesignScopePayloadMut::SilhouetteSplit(stored) = split.payload_mut() {
+        *stored = Some(DesignSilhouetteSplit {
+            mode_word: 0,
+            carrier: None,
+        });
+    }
+    let stated = Document::new([split])
+        .groups([group(2, 100, &[101], BODIES)])
+        .stated();
+    assert!(stated.lost("the vector of the direction") && stated.marked);
+    let FeatureOperation::Split(split) = &stated.operation else {
+        panic!("expected a split")
+    };
+    let SplitMode::ByTools {
+        tools: SplitTool::Silhouette(direction),
+        ..
+    } = &split.mode
+    else {
+        panic!("expected a silhouette tool")
+    };
+    assert_eq!(direction.resolved, None);
+}
