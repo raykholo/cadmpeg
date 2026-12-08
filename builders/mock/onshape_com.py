@@ -745,6 +745,11 @@ class Application:
         if suffix == "/features":
             assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = dict(body["feature"], featureId=self.next_id("M"))
+            assembly_types = {"geometryMate": "BTMGeometryMate-1260",
+                              "pattern": "BTMAssemblyPatternFeature-2241"}
+            expected_type = assembly_types.get(feat["featureType"])
+            if expected_type and feat.get("btType") != expected_type:
+                return 400, {"message": "Feature has invalid type"}
             name = "connector" if feat["featureType"] == "mateConnector" else "mate"
             self.asm_log.append((name, body))
             failed = self.trip(name)

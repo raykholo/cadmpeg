@@ -4444,7 +4444,7 @@ class AssemblyRun:
                               occurrence_parameter("direction", path, row["ids"]),
                               qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
                               boolean("equalSpacing", False), boolean("flipPrimary", False)]
-            self.feature(info, {"btType": "BTMFeature-134", "featureType": "pattern", "name": "Component pattern",
+            self.feature(info, {"btType": "BTMAssemblyPatternFeature-2241", "featureType": "pattern", "name": "Component pattern",
                                "parameters": parameters})
             if info.recipes[comp] is not None:
                 # Part patterns retain the existing unnumbered seed placement check.
@@ -4472,7 +4472,7 @@ class AssemblyRun:
                     comp = m[side]["component"]
                     row = self.studios[info.recipes[comp]][0].resolve([("face", m[side]["face"])])[0]
                     queries.append(occurrence_parameter(pid, [info.ids[comp]], row["ids"]))
-                self.feature(info, {"btType": "BTMFeature-134", "featureType": "geometryMate", "name": m["name"],
+                self.feature(info, {"btType": "BTMGeometryMate-1260", "featureType": "geometryMate", "name": m["name"],
                                     "parameters": queries + [boolean("autoExtend", True),
                                                             boolean("flipAlignment", m["solution"] == "inside")]})
                 continue
