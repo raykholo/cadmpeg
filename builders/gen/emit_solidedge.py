@@ -1446,15 +1446,29 @@ Public Module SolidEdgeFixtureBuilder
             Throw
         End Try
     End Sub
+    Private unusableLibraries As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
     Private Function ApiType(ByVal name As String) As Type
         Try
         If apiTypes.ContainsKey(name) Then Return apiTypes(name)
-        ' Additional Solid Edge libraries are discovered under this running install.
+        ' Additional Solid Edge libraries are discovered under this running install. Some cannot be imported (measured on Solid
+        ' Edge 2026: DotNetEdge.tlb was exported from a .NET assembly, and it sorts before draft.tlb); they are skipped once and
+        ' named only when no library has the type.
+        Dim skipped As New List(Of String)()
         For Each filename As String In Directory.GetFiles(programFolder, "*.tlb")
-            ImportLibrary(filename)
+            If unusableLibraries.Contains(filename) Then
+                skipped.Add(Path.GetFileName(filename))
+                Continue For
+            End If
+            Try
+                ImportLibrary(filename)
+            Catch ex As Exception
+                unusableLibraries.Add(filename)
+                skipped.Add(Path.GetFileName(filename))
+                Continue For
+            End Try
             If apiTypes.ContainsKey(name) Then Return apiTypes(name)
         Next
-        Throw New Exception("Installed type libraries have no type " & name)
+        Throw New Exception("Installed type libraries have no type " & name & If(skipped.Count > 0, " (not importable: " & String.Join(", ", skipped.ToArray()) & ")", ""))
         Catch ex As Exception
             If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
@@ -4342,6 +4356,10 @@ __DRAFT_VB__
     Public Sub Run(ByVal output As String, ByVal payload As String)
         Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
         Dim oldAlerts As Boolean = CBool(app.DisplayAlerts)
+        ' Measured on Solid Edge 2026 (z87): the first drawing of a run failed its readback with RPC_E_CALL_REJECTED (Solid
+        ' Edge still busy); the same recipe passed in other runs. A message filter retries a call Solid Edge rejects as busy.
+        Dim oldFilter As IOleMessageFilter = Nothing
+        Dim filtered As Boolean = (BusyRetryFilter.Register(oldFilter) = 0)
         Dim serializer As New JavaScriptSerializer()
         serializer.MaxJsonLength = Integer.MaxValue
         Dim rows As New List(Of Object)()
@@ -4574,6 +4592,7 @@ __DRAFT_VB__
             Next
         Finally
             app.DisplayAlerts = oldAlerts
+            If filtered Then BusyRetryFilter.Restore(oldFilter)
         End Try
     End Sub
 
@@ -4596,6 +4615,38 @@ __CASES__
         End Try
     End Sub
 End Module
+' COM's IMessageFilter: on a single-threaded apartment (the console host and the exe both run STA) a call the server rejects
+' as busy (SERVERCALL_RETRYLATER) is retried every 100 ms for up to 60 s instead of failing at once with RPC_E_CALL_REJECTED.
+<System.Runtime.InteropServices.ComImport(), System.Runtime.InteropServices.Guid("00000016-0000-0000-C000-000000000046"), System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)>
+Public Interface IOleMessageFilter
+    <System.Runtime.InteropServices.PreserveSig()> Function HandleInComingCall(ByVal dwCallType As Integer, ByVal hTaskCaller As IntPtr, ByVal dwTickCount As Integer, ByVal lpInterfaceInfo As IntPtr) As Integer
+    <System.Runtime.InteropServices.PreserveSig()> Function RetryRejectedCall(ByVal hTaskCallee As IntPtr, ByVal dwTickCount As Integer, ByVal dwRejectType As Integer) As Integer
+    <System.Runtime.InteropServices.PreserveSig()> Function MessagePending(ByVal hTaskCallee As IntPtr, ByVal dwTickCount As Integer, ByVal dwPendingType As Integer) As Integer
+End Interface
+Public Class BusyRetryFilter
+    Implements IOleMessageFilter
+    <System.Runtime.InteropServices.DllImport("ole32.dll")>
+    Private Shared Function CoRegisterMessageFilter(ByVal newFilter As IOleMessageFilter, ByRef oldFilter As IOleMessageFilter) As Integer
+    End Function
+    ' 0 when the filter is in place (an STA thread); the caller keeps the previous filter and gives it to Restore.
+    Public Shared Function Register(ByRef oldFilter As IOleMessageFilter) As Integer
+        Return CoRegisterMessageFilter(New BusyRetryFilter(), oldFilter)
+    End Function
+    Public Shared Sub Restore(ByVal oldFilter As IOleMessageFilter)
+        Dim ignored As IOleMessageFilter = Nothing
+        CoRegisterMessageFilter(oldFilter, ignored)
+    End Sub
+    Public Function HandleInComingCall(ByVal dwCallType As Integer, ByVal hTaskCaller As IntPtr, ByVal dwTickCount As Integer, ByVal lpInterfaceInfo As IntPtr) As Integer Implements IOleMessageFilter.HandleInComingCall
+        Return 0                                                ' SERVERCALL_ISHANDLED
+    End Function
+    Public Function RetryRejectedCall(ByVal hTaskCallee As IntPtr, ByVal dwTickCount As Integer, ByVal dwRejectType As Integer) As Integer Implements IOleMessageFilter.RetryRejectedCall
+        If dwRejectType = 2 AndAlso dwTickCount < 60000 Then Return 100   ' SERVERCALL_RETRYLATER: try again in 100 ms
+        Return -1                                               ' give up: the call fails as before
+    End Function
+    Public Function MessagePending(ByVal hTaskCallee As IntPtr, ByVal dwTickCount As Integer, ByVal dwPendingType As Integer) As Integer Implements IOleMessageFilter.MessagePending
+        Return 2                                                ' PENDINGMSG_WAITDEFPROCESS
+    End Function
+End Class
 Public Class InteropSink
     Implements System.Runtime.InteropServices.ITypeLibImporterNotifySink
     Public Shared Cache As New Dictionary(Of String, System.Reflection.Assembly)()

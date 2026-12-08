@@ -129,6 +129,43 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(row['status'],'ok',row)
         self.assertEqual([c for c in app.calls if c[0]=='DrawingViews.Unalign'],[('DrawingViews.Unalign',)]*4)   # 1:2 and 2:1 on both sheets
 
+    def test_dimensions_and_notes_sit_on_their_views_and_the_sheet_holds_everything(self):
+        # Measured on Solid Edge 2026: a dimension or balloon given a view's DVLine2d / DVCircle2d is drawn at the view's own 2D
+        # coordinates taken as sheet coordinates (off the page, value still right); the object's Reference with points mapped by
+        # ViewToSheet puts it on the view. SheetSizeOption keeps the template's A2 background; views can spill past the sheet.
+        source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
+        for call in re.findall(r'sh\.(?:Dimensions\.Add(?:Length|DistanceBetweenObjects|AngleBetweenObjects))\(([^\n]*)\)',source):
+            with self.subTest(call=call):
+                self.assertTrue(call.startswith('DRef('),call)
+                self.assertNotRegex(call,r',\s*(?!DRef\()[a-z]\w*,\s*\w+,\s*\w+,\s*0,')   # every object argument is a Reference
+        self.assertIn('init.SetParentByIndex(0, DRef(',source)
+        self.assertIn('bal.SetTerminator(DRef(tl), tmid(0), tmid(1), 0, True)',source)   # the note's leader ends on the view's top edge
+        self.assertIn('"igDimBalloonRectangleMatchTextWidth"',source)
+        self.assertIn('view.ViewToSheet(x, y, sx, sy)',source)
+        self.assertIn('DMatchBackground(dft, sh)',source)
+        self.assertIn('ApiType("Sheet").GetProperty("Background").SetValue(sh, bs, Nothing)',source)   # late-bound set: member not found
+        self.assertNotIn('sh.Background = ',source)
+        self.assertIn('" title block still prints a date: "',source)   # fixtures carry no dates
+        host=(ROOT/'builders/gen/emit_solidedge.py').read_text()
+        self.assertIn('If dwRejectType = 2 AndAlso dwTickCount < 60000 Then Return 100',host)   # busy Solid Edge is retried, not failed
+        self.assertIn('If filtered Then BusyRetryFilter.Restore(oldFilter)',host)
+        self.assertIn('unusableLibraries.Add(filename)',host)   # DotNetEdge.tlb cannot be imported and sorts before draft.tlb
+        self.assertIn('DFitViews(viewObjs, w, h)',source)
+        self.assertIn('" lies off the sheet: "',source)
+        self.assertIn('" is not the sheet\'s size"',source)
+        for rid in ('D07a','D11a','D01g'):
+            with self.subTest(recipe=rid):
+                app=Application()
+                row=run([self.by_id[rid]],app,self.tmp.name)[0]
+                self.assertEqual(row['status'],'ok',row)
+                self.assertIn(('DVObject.Reference',),app.calls)
+                self.assertTrue(any(c[0]=='Sheet.Background' for c in app.calls))
+        app=Application()
+        app.readback_override['off_sheet']=lambda n:['dimension 1']
+        row=run([self.by_id['D07a']],app,self.tmp.name)[0]
+        self.assertEqual(row['status'],'fail')
+        self.assertIn('lies off the sheet',row['error'])
+
     def test_radius_uses_generic_radial_initializer_and_rejects_diameter_readback(self):
         d=self.by_id['D07a']
         self.assertTrue(d['scripted'], d['why_not'])

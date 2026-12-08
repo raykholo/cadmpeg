@@ -1122,22 +1122,27 @@ def draft_run(d, app, folder, row):
     for n,sheet in enumerate(data['sheets'],1):
         app.record('Sheets.Add' if n>1 else 'Sheets.ActiveSheet',n)
         app.record('SheetSetup.SheetSizeOption',sheet['size'],sheet['orientation'])
+        # DMatchBackground: the template's background of the sheet's size, else none
+        app.record('Sheet.Background',sheet['size'] if sheet['orientation'].startswith('landscape') and sheet['size'].startswith('A') else None)
         base_scale=None
         for view in sheet['views']:
             app.record('DrawingViews.'+{'base':'AddPartView','projected':'AddByFold','section':'CuttingPlane.CreateView','detail':'AddDetailView','iso':'AddPartView'}[view['type']],n,view.get('scale'))
             if view['type']=='base' and base_scale is None:base_scale=view.get('scale') or '1:1'
             if view['type']=='projected' and view.get('direction') and view.get('scale') and view['scale']!=base_scale:
                 app.record('ActiveSelectSet.Add','folded view');app.record('DrawingViews.Unalign');app.record('DrawingView.ScaleFactor',view['scale'])
+        app.record('DFitViews',n,len(sheet['views']))
         for dim in sheet['dimensions']:
+            # every dimension is built from the view objects' Reference, at points mapped with ViewToSheet
+            app.record('DVObject.Reference');app.record('DrawingView.ViewToSheet')
             if dim['type']=='radius':
                 app.record('Dimensions.DimInitData')
                 app.record('DimInitData.ClearCreationData')
                 app.record('DimInitData.SetType',2)
                 app.record('DimInitData.SetNumberOfParents',1)
-                app.record('DimInitData.SetParentByIndex',0,'view circle',False,False,False,False,0.0,0.0,0.0)
+                app.record('DimInitData.SetParentByIndex',0,'view circle Reference',False,False,False,False,0.0,0.0,0.0)
                 app.record('Dimensions.AddDimension','radial')
             app.record('Dimensions.'+dim['type'],n,dim.get('value'))
-        if sheet.get('note'):app.record('Balloons.AddByTerminator',n,sheet['note']['text'])
+        if sheet.get('note'):app.record('DVObject.Reference');app.record('Balloons.Add',n,sheet['note']['text']);app.record('Balloon.SetTerminator')
         if sheet.get('parts_list'):app.record('PartsLists.Add',n,len(sheet.get('balloons') or []))
     tb=data['title_block']
     app.record('SummaryInfo','Fixture Builder','Fixture Builder',tb if isinstance(tb,dict) else None)
@@ -1167,6 +1172,8 @@ def draft_run(d, app, folder, row):
     for n,s in enumerate(data['sheets']):
         if reread['views'][n]!=len(s['views']):problems.append(f"sheet {n+1} views: read back {reread['views'][n]}, expected {len(s['views'])}")
     if reread['dimensions']!=draft_dimension_values(d):problems.append(f"dimension values: read back {reread['dimensions']}, expected {draft_dimension_values(d)}")
+    for n,off in enumerate(app.readback_override.get('off_sheet',lambda k:[])(len(data['sheets']))):
+        problems.append(f"sheet {n+1} {off} lies off the sheet")
     if pages!=len(data['sheets']):problems.append(f"the exported PDF has {pages} page(s) for {len(data['sheets'])} sheet(s)")
     row['measured']=dict(sheets=len(data['sheets']),views=[len(s['views']) for s in data['sheets']],dimensions=draft_dimension_values(d),pdf_bytes=(folder/(d['id']+'.pdf')).stat().st_size,pdf_pages=pages)
     row['observations']=notes
