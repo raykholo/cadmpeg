@@ -2881,6 +2881,9 @@ pub(crate) fn project(
         Vec::new()
     };
     for (pattern_index, pattern) in inventory.pattern_features.iter().enumerate() {
+        if pattern.family == PmDcPatternFamily::Rectangular {
+            pattern::rectpat_trace(pattern, &index, &inventory.pattern_operands, &history);
+        }
         if history.placement(pattern.identity.record_ordinal).is_none() {
             continue;
         }

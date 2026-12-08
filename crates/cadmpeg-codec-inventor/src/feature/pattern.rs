@@ -970,6 +970,218 @@ fn body_seed(
     Some(super::maps::BodyOperand::local(collection.id(), wrappers))
 }
 
+pub(super) fn rectpat_trace(
+    source: &PmDcPatternFeature,
+    index: &ProjectionIndex<'_>,
+    operands: &Operands,
+    history: &history::History,
+) {
+    if std::env::var_os("CADMPEG_RECTPAT_TRACE").as_deref() != Some(std::ffi::OsStr::new("1")) {
+        return;
+    }
+    let emit = |code: &str, pass: Option<bool>| {
+        let detail = match code {
+            "HEADER" => source.property_slots.len(),
+            "EXTENSIONS" => source.extension_values.len(),
+            "FEATURE_SEEDS" => source.participants.references().len(),
+            _ => 0,
+        };
+        eprintln!(
+            "RECTPAT\t{}\t{}\t{}\t{}",
+            source.identity.record_ordinal,
+            code,
+            if pass == Some(true) { "pass" } else { "fail" },
+            detail
+        );
+    };
+    emit("HEADER", Some(fixed_header(source)));
+    emit(
+        "PROPERTIES",
+        Some(fixed_properties(|n| property_at(source, n, index))),
+    );
+    let mode = bool_at(source, 6, index);
+    emit("MODE", mode.map(|_| true));
+    emit(
+        "MODE_SELECTION",
+        mode.and_then(|b| {
+            Some(
+                slot(source, if b { 9 } else { 10 })?.index() == 0
+                    && (!b || source.participants.references().is_empty()),
+            )
+        }),
+    );
+    emit(
+        "BODY_SEEDS",
+        mode.map(|b| !b || body_seed(source, index).is_some()),
+    );
+    emit(
+        "SUPPRESSION_RECORD",
+        Some(
+            slot(source, 1)
+                .and_then(|r| operands.get_for(source, r))
+                .is_some_and(|o| matches!(o, Operand::Suppression { .. })),
+        ),
+    );
+    emit("SELECTION", Some(slot(source, 4).and_then(|r| operands.get_for(source, r)).is_some_and(|o| matches!(o, Operand::SelectionControl {references, value} if *value == 0 && references.iter().all(|r| r.index() == 0)))));
+    let token = source.identity.segment_token.as_str();
+    emit(
+        "PLACEMENT",
+        Some(
+            slot(source, 0)
+                .and_then(|r| index.transforms.get(&(token, r.record_ordinal()?)))
+                .and_then(Option::as_ref)
+                .is_some_and(|t| t.matrix.rows() == IDENTITY_PLACEMENT),
+        ),
+    );
+    let base = if source.save_version_major >= 21 {
+        18
+    } else {
+        12
+    };
+    let second = slot(source, base + 1).map(|r| r.index() != 0);
+    for i in 0..2 {
+        let inactive = i == 1 && second == Some(false);
+        let code = |a, b| if i == 0 { a } else { b };
+        emit(
+            code("COUNT0", "COUNT1"),
+            Some(inactive || count_at(source, base + i, index).is_some()),
+        );
+        emit(
+            code("SPACING0", "SPACING1"),
+            Some(
+                inactive
+                    || slot(source, base + 2 + i)
+                        .and_then(|r| length_reference(token, r.index(), index))
+                        .and_then(|v| PositiveLength::try_from(v).ok())
+                        .is_some(),
+            ),
+        );
+        emit(
+            code("DIRECTION0", "DIRECTION1"),
+            Some(inactive || direction(source, base + 4 + i, index, operands).is_some()),
+        );
+        let reference = slot(source, base + 4 + i);
+        let direct = reference
+            .and_then(|r| r.record_ordinal())
+            .and_then(|n| index.directions.get(&(token, n)))
+            .and_then(Option::as_ref)
+            .is_some();
+        let line = reference.and_then(|r| operands.get_for(source, r));
+        let cached = matches!(line, Some(Operand::Line { .. }));
+        let work_axis = matches!(line, Some(Operand::Line { geometry, .. })
+            if geometry.record_ordinal().is_some_and(|n|
+                operands.raw.get(&(token.to_owned(), n)) == Some(&Some(WORK_AXIS_TYPE))));
+        let chain = matches!(line, Some(Operand::Line { segments, .. }) if *segments > 1);
+        let admitted = inactive || direction(source, base + 4 + i, index, operands).is_some();
+        for (suffix, applies) in [
+            ("DIRECT", direct),
+            ("CACHED", cached),
+            ("WORK_AXIS", work_axis),
+            ("CHAIN", chain),
+        ] {
+            eprintln!(
+                "RECTPAT\t{}\tDIRECTION{}_{}\t{}\t{}",
+                source.identity.record_ordinal,
+                i,
+                suffix,
+                if !applies || admitted { "pass" } else { "fail" },
+                u8::from(applies)
+            );
+        }
+        emit(
+            code("CONTROLS0", "CONTROLS1"),
+            Some(
+                inactive
+                    || [6, 8, 10, 12]
+                        .into_iter()
+                        .all(|n| bool_at(source, base + n + i, index) == Some(false)),
+            ),
+        );
+    }
+    emit(
+        "SECOND_NULLS",
+        second.map(|present| {
+            present
+                || [3, 5, 7, 9, 11, 13]
+                    .into_iter()
+                    .all(|n| slot(source, base + n).is_some_and(|r| r.index() == 0))
+        }),
+    );
+    let counts = count_at(source, base, index).zip(if second == Some(false) {
+        Some(1)
+    } else {
+        count_at(source, base + 1, index)
+    });
+    let count = counts.and_then(|(a, b)| a.checked_mul(b));
+    emit("GRID", count.map(|n| n >= 2));
+    emit("EXTENSIONS", count.map(|n| fixed_extensions(source, n)));
+    emit(
+        "SUPPRESSION_GRID",
+        counts.and_then(|(a, b)| {
+            let Operand::Suppression { pairs } = operands.get_for(source, slot(source, 1)?)? else {
+                return None;
+            };
+            let mut seen = HashSet::new();
+            Some(pairs.iter().all(|p| {
+                !p.contains(&0) && *p != [1, 1] && p[0] <= a && p[1] <= b && seen.insert(*p)
+            }))
+        }),
+    );
+    let placement = history.placement(source.identity.record_ordinal);
+    emit("HISTORY", Some(placement.is_some_and(|p| p.model_history)));
+    let mut seen = HashSet::new();
+    emit(
+        "FEATURE_SEEDS",
+        mode.map(|b| {
+            b || (!source.participants.references().is_empty()
+                && source.participants.references().iter().all(|r| {
+                    let Some(ordinal) = r.record_ordinal() else {
+                        return false;
+                    };
+                    let Some(seed) = history.placement(ordinal) else {
+                        return false;
+                    };
+                    seed_kind(source, *r, operands).is_some()
+                        && seen.insert(ordinal)
+                        && placement.is_some_and(|p| {
+                            seed_placement_is_admitted(
+                                seed.ordinal,
+                                p.ordinal,
+                                seed.model_history,
+                                p.model_history,
+                                seed.kind == history::HistoryNodeKind::Sketch,
+                            )
+                        })
+                }))
+        }),
+    );
+    emit(
+        "RESULT",
+        mode.and_then(|b| property_at(source, if b { 10 } else { 9 }, index))
+            .map(|p| {
+                let PmDcFeaturePropertyKind::References {
+                    family: super::PmDcFeatureReferenceFamily::ObjectCollection,
+                    items,
+                } = &p.kind
+                else {
+                    return false;
+                };
+                let mut seen = HashSet::new();
+                !items.references().is_empty()
+                    && items.references().iter().all(|r| {
+                        resolve_property(token, r.index(), index).is_some_and(|p| {
+                            matches!(p.kind, PmDcFeaturePropertyKind::SurfaceBody { .. })
+                                && seen.insert(p.id())
+                        })
+                    })
+            }),
+    );
+    emit(
+        "CONSTRUCTION",
+        Some(construction(source, index, operands).is_some()),
+    );
+}
+
 pub(super) fn project(
     ctx: &DecodeContext<'_>,
     source: &PmDcPatternFeature,
