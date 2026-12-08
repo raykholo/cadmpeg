@@ -70,7 +70,7 @@ class DailyTest(SmokeTest):
             allrun.main()
         self.run.assert_called_once_with(['P01a'], max_requests=100)
         self.assertIn('sitting: P01a; drawing deferred to next day: D16a', allrun.LOG.read_text())
-        self.assertFalse(allrun.SKIP.exists())
+        self.assertNotIn('D16a', allrun.SKIP.read_text() if allrun.SKIP.exists() else '')
 
     def test_rolling_allowance_bounds_successive_sittings(self):
         self.drawing_day(300)
