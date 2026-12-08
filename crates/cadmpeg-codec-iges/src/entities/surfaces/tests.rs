@@ -1404,3 +1404,62 @@ fn homogeneous_ruled_carrier_aligns_relative_parameter_partitions() {
         assert!(actual.distance(expected) <= EPS_RATIONAL_RULED);
     }
 }
+
+#[test]
+fn reversed_rail_keeps_finite_knots_when_endpoint_sum_overflows() {
+    let mut rail = NurbsCurve::from_lanes(
+        1,
+        vec![1.0e308, 1.0e308, 1.5e308, 1.5e308],
+        vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)],
+        None,
+        false,
+    )
+    .unwrap();
+    let knots = rail.knots().to_vec();
+    assert_eq!(super::reverse_ruled_rail(&mut rail), Some(()));
+    assert_eq!(rail.knots(), knots);
+    assert_eq!(
+        rail.pole_rows().point_at(0).unwrap().get(),
+        Point3::new(1.0, 0.0, 0.0)
+    );
+}
+
+#[test]
+fn placed_nurbs_poles_recover_cancellation_and_refuse_overflow() {
+    let mut rail = ruled_rail(1, &[1.0], 0.0);
+    let transform = cadmpeg_ir::transform::Transform::affine([
+        [f64::MAX, 0.0, 0.0, -f64::MAX],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+    ])
+    .unwrap();
+    rail.try_map_control_points(|_, _| transform.apply_point(Point3::new(2.0, 0.0, 0.0)).ok_or(()))
+        .unwrap();
+    assert_eq!(rail.pole_rows().point_at(0).unwrap().get().x, f64::MAX);
+    assert_eq!(
+        rail.try_map_control_points(|_, _| transform
+            .apply_point(Point3::new(3.0, 0.0, 0.0))
+            .ok_or(())),
+        Err(())
+    );
+}
+
+#[test]
+fn reversed_rail_preserves_negative_and_zero_crossing_domains() {
+    for (start, end) in [(-1.5e308, -1.0e308), (-1.5e308, 1.5e308), (2.0, 5.0)] {
+        let mut rail = NurbsCurve::from_lanes(
+            1,
+            vec![start, start, end, end],
+            vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)],
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(super::reverse_ruled_rail(&mut rail), Some(()));
+        assert_eq!(rail.knots(), &[start, start, end, end]);
+        assert_eq!(
+            rail.pole_rows().point_at(0).unwrap().get(),
+            Point3::new(1.0, 0.0, 0.0)
+        );
+    }
+}

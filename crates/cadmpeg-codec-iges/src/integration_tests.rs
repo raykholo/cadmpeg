@@ -1052,3 +1052,48 @@ fn writer_replay_of_degraded_decode_output_writes_the_empty_file() {
         "{losses:#?}"
     );
 }
+
+#[test]
+fn reversed_ruled_surface_joins_opposite_rail_ends() {
+    use crate::test_support::test_owned::{owned_test_file, OwnedTestEntity};
+    let bytes = owned_test_file(&[
+        OwnedTestEntity {
+            entity_type: 110,
+            form: 0,
+            label: "RAIL1".into(),
+            status: "00010000",
+            parameters: "110,0,0,0,1,0,0;".into(),
+        },
+        OwnedTestEntity {
+            entity_type: 110,
+            form: 0,
+            label: "RAIL2".into(),
+            status: "00010000",
+            parameters: "110,0,1,0,1,1,0;".into(),
+        },
+        OwnedTestEntity {
+            entity_type: 118,
+            form: 1,
+            label: "RULED".into(),
+            status: "00000000",
+            parameters: "118,1,3,1,0;".into(),
+        },
+    ]);
+    let result = IgesCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    let Some(cadmpeg_ir::geometry::SolvedSurfaceGeometry::Nurbs(surface)) =
+        result.ir().geometry.surfaces[0].geometry.solved()
+    else {
+        panic!("ruled carrier");
+    };
+    let point = cadmpeg_ir::eval::decode::nurbs_surface_point(
+        cadmpeg_ir::eval::admission::EvaluationAdmission::Standard,
+        surface,
+        0.25,
+        0.75,
+    )
+    .unwrap()
+    .get();
+    assert_eq!(point, cadmpeg_ir::math::Point3::new(0.625, 0.75, 0.0));
+}

@@ -211,6 +211,12 @@ fn bounded_nurbs(
     super::composite::bounded_nurbs_for_curve(ir, curve_id, ctx, Some(index))
 }
 
+fn reverse_ruled_rail(rail: &mut NurbsCurve) -> Option<()> {
+    let start = FiniteReal::new(*rail.knots().first()?)?;
+    let end = FiniteReal::new(*rail.knots().last()?)?;
+    rail.reverse_parameterization_in_range(start, end)
+}
+
 fn constant_speed_curve(geometry: &CurveGeometry) -> bool {
     match geometry {
         CurveGeometry::Solved(SolvedCurveGeometry::Line(_)) => true,
@@ -1643,16 +1649,7 @@ pub(super) fn project(
             continue;
         }
         if direction_flag == 1 {
-            let knot_sum = second.knots()[0] + second.knots()[second.knots().len() - 1];
-            second.reverse_parameterization();
-            if second
-                .edit_knots(|knots| {
-                    for knot in knots {
-                        *knot += knot_sum;
-                    }
-                })
-                .is_err()
-            {
+            if reverse_ruled_rail(&mut second).is_none() {
                 super::push_geometry_loss(
                     &mut losses,
                     entry,
