@@ -1,0 +1,732 @@
+diff --git a/crates/cadmpeg-codec-onshape/src/integration_tests.rs b/crates/cadmpeg-codec-onshape/src/integration_tests.rs
+index 5de8e0df2f..b28ea5fc3b 100644
+--- a/crates/cadmpeg-codec-onshape/src/integration_tests.rs
++++ b/crates/cadmpeg-codec-onshape/src/integration_tests.rs
+@@ -13,6 +13,7 @@ mod design_layer;
+ mod face_frames;
+ mod face_sketch;
+ mod member_isolation;
++mod modify_fillet;
+ mod permissive;
+ mod pipeline;
+ mod projection;
+@@ -29,3 +30,5 @@ mod sweep;
+ mod thin_scope;
+ mod thin_wall;
+ mod up_to_next;
++
++mod face_edit;
+diff --git a/crates/cadmpeg-codec-onshape/src/loss.rs b/crates/cadmpeg-codec-onshape/src/loss.rs
+index 207197381b..1ec6776fbc 100644
+--- a/crates/cadmpeg-codec-onshape/src/loss.rs
++++ b/crates/cadmpeg-codec-onshape/src/loss.rs
+@@ -6,6 +6,8 @@ cadmpeg_ir::loss_codes! {
+ #[derive(Clone, Copy)]
+ pub(super) enum OnshapeLossCode {
+     HistoryNotSupported,
++    ModifyFilletNative,
++    MoveFaceNative,
+     PlaneNotSupported,
+     SketchPlaneAssumed,
+     VariableEvaluated,
+@@ -48,6 +50,8 @@ impl OnshapeLossCode {
+         match self {
+             Self::SketchPlaneAssumed => "sketch.plane-assumed",
+             Self::PlaneNotSupported => "plane.not-supported",
++            Self::MoveFaceNative => "move-face.native",
++            Self::ModifyFilletNative => "modify-fillet.native",
+             Self::HistoryNotSupported => "history.not-supported",
+             Self::VariableEvaluated => "history.variable-evaluated",
+             Self::PartNotMatched => "history.part-not-matched",
+diff --git a/crates/cadmpeg-codec-onshape/src/reader/design.rs b/crates/cadmpeg-codec-onshape/src/reader/design.rs
+index 9cc5f8422b..d67c02dc4d 100644
+--- a/crates/cadmpeg-codec-onshape/src/reader/design.rs
++++ b/crates/cadmpeg-codec-onshape/src/reader/design.rs
+@@ -29,6 +29,7 @@ use crate::loss::OnshapeLossCode;
+ pub(in crate::reader) mod assembly;
+ mod constraints;
+ mod operation;
++mod options;
+ mod parameters;
+ mod sketches;
+ 
+@@ -99,6 +100,7 @@ impl<'a> Source<'a> {
+                         | "shell"
+                         | "hole"
+                         | "booleanBodies"
++                        | "moveFace"
+                 )
+             )
+     }
+@@ -140,6 +142,23 @@ impl<'a> Source<'a> {
+         }
+     }
+ 
++    fn unread(&self) -> cadmpeg_ir::design::options::NativeOptions {
++        options::stored(
++            super::rows(self.record, "parameters")
++                .unwrap_or_default()
++                .iter()
++                .filter(|row| {
++                    row["parameterId"]
++                        .as_str()
++                        .is_some_and(|key| !self.usage.read(key))
++                }),
++        )
++    }
++
++    fn stored(&self) -> cadmpeg_ir::design::options::NativeOptions {
++        options::stored(super::rows(self.record, "parameters").unwrap_or_default())
++    }
++
+     fn peek_tag(&self, key: &str) -> Option<&str> {
+         features::value(self.record, key)
+     }
+@@ -235,6 +254,11 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
+             ("holeDepth", "Depth", Length),
+             ("tipAngle", "TipAngle", Angle),
+         ],
++        Some("moveFace") => &[
++            ("offsetDistance", "OffsetDistance", Length),
++            ("translationDistance", "TranslationDistance", Length),
++            ("angle", "Angle", Angle),
++        ],
+         Some("shell") => &[("thickness", "Thickness", Length)],
+         Some("sweep") => &[
+             ("angle", "TwistAngle", Angle),
+@@ -251,6 +275,11 @@ impl Source<'_> {
+         let tag = |key| self.peek_tag(key);
+         let flag = |key| self.peek_flag(key) == Ok(true);
+         match (self.kind(), key) {
++            (Some("moveFace"), "offsetDistance") => {
++                tag("moveFaceType").unwrap_or("OFFSET") == "OFFSET"
++            }
++            (Some("moveFace"), "translationDistance") => tag("moveFaceType") == Some("TRANSLATE"),
++            (Some("moveFace"), "angle") => tag("moveFaceType") == Some("ROTATE"),
+             (Some("extrude"), "depth") => tag("endBound") == Some("BLIND"),
+             (Some("extrude"), "thickness") => tag("bodyType") == Some("THIN") && flag("midplane"),
+             (Some("extrude"), "thickness1" | "thickness2") => {
+diff --git a/crates/cadmpeg-codec-onshape/src/reader/design/operation.rs b/crates/cadmpeg-codec-onshape/src/reader/design/operation.rs
+index b5b5ef677f..eb88e81b0b 100644
+--- a/crates/cadmpeg-codec-onshape/src/reader/design/operation.rs
++++ b/crates/cadmpeg-codec-onshape/src/reader/design/operation.rs
+@@ -38,7 +38,8 @@ use crate::loss::OnshapeLossCode;
+ use crate::reader::{features, Mapping as SourceMapping};
+ 
+ mod dressup;
+-mod picks;
++mod face_edit;
++pub(in crate::reader::design) mod picks;
+ 
+ use picks::{pick, selection};
+ 
+@@ -183,6 +184,22 @@ pub(super) fn project(
+             }
+         }
+         let typed = match kind {
++            Some("moveFace") => {
++                return face_edit::move_face(model, source, context)
++                    .map(|operation| (operation, None))
++                    .map_err(|refusal| Fallback {
++                        operation: stored_native(source, "moveFace"),
++                        code: OnshapeLossCode::MoveFaceNative,
++                        reason: refusal,
++                    });
++            }
++            Some("modifyFillet") => {
++                return Err(Fallback {
++                    operation: stored_native(source, "modifyFillet"),
++                    code: OnshapeLossCode::ModifyFilletNative,
++                    reason: "modifying an existing fillet radius or removing a fillet has no exact CADIR fillet operation".into(),
++                });
++            }
+             Some("extrude") => {
+                 Some(extrude(model, source, context).map(|operation| (operation, None)))
+             }
+@@ -274,6 +291,14 @@ fn bound<Q>(parameter: Option<ParameterId>, value: Q) -> Dimension<Q> {
+ 
+ /// A native operation of the Onshape feature type `kind`, or of the kind
+ /// `onshape:feature` where `kind` holds only white space.
++fn stored_native(source: &Source<'_>, kind: &str) -> FeatureOperation {
++    let mut operation = native(kind);
++    if let FeatureOperation::Native { native_options, .. } = &mut operation {
++        *native_options = source.stored();
++    }
++    operation
++}
++
+ fn native(kind: &str) -> FeatureOperation {
+     FeatureOperation::Native {
+         kind: cadmpeg_ir::design::names::CodecName::new(
+diff --git a/crates/cadmpeg-codec-onshape/src/reader/design/operation/picks.rs b/crates/cadmpeg-codec-onshape/src/reader/design/operation/picks.rs
+index 62fbe04655..16059e83ff 100644
+--- a/crates/cadmpeg-codec-onshape/src/reader/design/operation/picks.rs
++++ b/crates/cadmpeg-codec-onshape/src/reader/design/operation/picks.rs
+@@ -152,7 +152,9 @@ pub(super) fn selected<O: MemberOrder>(
+     Ok(named_ids(ids)?)
+ }
+ 
+-pub(super) fn named_ids<O: MemberOrder>(ids: Vec<&str>) -> Mapping<Selection<O>> {
++pub(in crate::reader::design) fn named_ids<O: MemberOrder>(
++    ids: Vec<&str>,
++) -> Mapping<Selection<O>> {
+     selection(
+         ids.into_iter()
+             .map(|id| native(id, None))
+diff --git a/crates/cadmpeg-codec-onshape/src/reader/parameter_usage.rs b/crates/cadmpeg-codec-onshape/src/reader/parameter_usage.rs
+index 3158e4940d..7aec5ded88 100644
+--- a/crates/cadmpeg-codec-onshape/src/reader/parameter_usage.rs
++++ b/crates/cadmpeg-codec-onshape/src/reader/parameter_usage.rs
+@@ -51,6 +51,13 @@ impl<'a> ParameterUsage<'a> {
+         }
+     }
+ 
++    pub(super) fn read(&self, key: &str) -> bool {
++        matches!(
++            self.dispositions.get(key).map(Cell::get),
++            Some(Disposition::Accounted)
++        )
++    }
++
+     pub(super) fn partial(&self, key: &str, reason: &'static str) {
+         if let Some(state) = self.dispositions.get(key) {
+             state.set(Disposition::Partial(reason));
+diff --git a/docs/formats/onshape.md b/docs/formats/onshape.md
+index f6f3ad733f..e078cbd92e 100644
+--- a/docs/formats/onshape.md
++++ b/docs/formats/onshape.md
+@@ -537,3 +537,30 @@ record is ignored and the earlier record defines the reference, and the
+ later record charges `assembly.record-repeated` (Warning). A repeated
+ record does not change the count of parts in a Part Studio or the count of
+ parts with one name.
++
++### Face edit controls
++
++`moveFace` stores `outputType` (`MOVE`, default; `CREATE`) and
++`moveFaceType` (`OFFSET`, default; `TRANSLATE`; `ROTATE`). `moveFaces` is
++the face query list for `MOVE`. `surfacesAndFaces` is the face or sheet-body
++query list for `CREATE`. Both query lists default to empty.
++
++`limitType` is `BLIND` (default) or `UP_TO_ENTITY` for offset and
++translation. `translationDistance` and `offsetDistance` are length
++quantities with defaults of 0.005 meter. `angle` is an angle quantity with a default of zero degree.
++`oppositeDirection` defaults to false and reverses the signed amount.
++`direction` is a single query for translation; `axis` is a single query
++for rotation. Their defaults are empty query lists. Direction references
++include lines, circular geometry, surfaces of revolution, mate connectors,
++and planes. Axis references exclude planes.
++
++`limitEntity` selects a plane or vertex for translation to an entity.
++`limitQuery` selects the offset limit. `hasOffset` defaults to false;
++`offset` defaults to zero meter; `oppositeOffsetDirection` defaults to true.
++`reFillet` defaults to true for `MOVE`.
++
++`modifyFillet` stores the face query list `faces`, initially empty, and
++`modifyFilletType` (`CHANGE_RADIUS`, default; `REMOVE_FILLET`).
++`CHANGE_RADIUS` uses the length quantity `radius`, default 0.005 meter,
++and the boolean `reFillet`, default true. The selected faces are modifiable,
++non-planar faces outside sketches and construction geometry.
+diff --git a/crates/cadmpeg-codec-onshape/src/integration_tests/face_edit.rs b/crates/cadmpeg-codec-onshape/src/integration_tests/face_edit.rs
+new file mode 100644
+index 0000000000..c63c29ae2b
+--- /dev/null
++++ b/crates/cadmpeg-codec-onshape/src/integration_tests/face_edit.rs
+@@ -0,0 +1,203 @@
++// SPDX-License-Identifier: Apache-2.0
++use crate::test_support::{fixture, review};
++use cadmpeg_core::json;
++use cadmpeg_ir::design::dimension::Dimension;
++use cadmpeg_ir::design::feature::FeatureOperation;
++use cadmpeg_ir::design::ops::body::TransformStep;
++
++fn bundle(mode: &str, output: &str, limit: &str, reverse: bool) -> Vec<u8> {
++    review::edit(&fixture("plate-fillet"), |path, value| {
++        if path.ends_with("/features.json") {
++            value["features"][2]["featureType"] = json!("moveFace");
++            value["features"][2]["parameters"] = json!([
++                {"parameterId":"outputType","value":output},
++                {"parameterId":"moveFaceType","value":mode},
++                {"parameterId":"limitType","value":limit},
++                {"parameterId":"oppositeDirection","value":reverse},
++                {"parameterId":"moveFaces","queries":[{"deterministicIds":["face"]}]},
++                {"parameterId":"direction","queries":[{"deterministicIds":["upright"]}]},
++                {"parameterId":"axis","queries":[{"deterministicIds":["upright"]}]},
++                {"parameterId":"offsetDistance","expression":"3 mm"},
++                {"parameterId":"translationDistance","expression":"7 mm"},
++                {"parameterId":"angle","expression":"90 deg"}
++            ]);
++        }
++    })
++}
++
++#[test]
++fn face_offset_moves_along_signed_normal() {
++    for reverse in [false, true] {
++        let result = review::decode(&bundle("OFFSET", "MOVE", "BLIND", reverse));
++        let operation = &result
++            .ir()
++            .design
++            .features
++            .iter()
++            .find(|f| matches!(f.definition.operation, FeatureOperation::Offset(_)))
++            .unwrap()
++            .definition
++            .operation;
++        let FeatureOperation::Offset(offset) = operation else {
++            unreachable!()
++        };
++        let Some(Dimension::Literal(distance)) = &offset.sets[0].distance else {
++            panic!("literal offset")
++        };
++        assert_eq!(distance.get(), if reverse { -3.0 } else { 3.0 });
++        review::validate(result);
++    }
++}
++
++#[test]
++fn face_translation_uses_direction_and_blind_distance() {
++    let result = review::decode(&bundle("TRANSLATE", "MOVE", "BLIND", true));
++    let moved = result
++        .ir()
++        .design
++        .features
++        .iter()
++        .find_map(|f| match &f.definition.operation {
++            FeatureOperation::MoveFaces(m) => Some(m),
++            _ => None,
++        })
++        .unwrap();
++    let TransformStep::Translate {
++        direction,
++        distance: Some(Dimension::Literal(distance)),
++    } = &moved.transformation.steps[0]
++    else {
++        panic!("translation")
++    };
++    assert_eq!(distance.get(), -7.0);
++    assert!(direction.resolved.is_some());
++    review::validate(result);
++}
++
++#[test]
++fn face_rotation_uses_axis_and_signed_angle() {
++    let result = review::decode(&bundle("ROTATE", "MOVE", "BLIND", true));
++    let moved = result
++        .ir()
++        .design
++        .features
++        .iter()
++        .find_map(|f| match &f.definition.operation {
++            FeatureOperation::MoveFaces(m) => Some(m),
++            _ => None,
++        })
++        .unwrap();
++    let TransformStep::Rotate {
++        axis,
++        angle: Some(Dimension::Literal(angle)),
++    } = &moved.transformation.steps[0]
++    else {
++        panic!("rotation")
++    };
++    assert!((angle.get() + std::f64::consts::FRAC_PI_2).abs() < 1e-12);
++    assert!(axis.resolved.is_some());
++    review::validate(result);
++}
++
++#[test]
++fn face_creation_and_entity_limits_retain_native_controls() {
++    for (output, limit) in [("CREATE", "BLIND"), ("MOVE", "UP_TO_ENTITY")] {
++        let result = review::decode(&bundle("TRANSLATE", output, limit, false));
++        assert_eq!(
++            review::design_operation(result.ir(), "Corner round")["kind"],
++            "native"
++        );
++        assert!(result
++            .report()
++            .losses
++            .iter()
++            .any(|l| l.code.to_string() == "onshape/move-face.native"));
++        review::validate(result);
++    }
++}
++
++#[test]
++fn formula_face_motion_amounts_keep_their_parameter_and_direction() {
++    use crate::test_support::projection::{variable, with_variables};
++    for (mode, key, unit, path) in [
++        ("OFFSET", "offsetDistance", "mm", "/value/sets/0/distance"),
++        (
++            "TRANSLATE",
++            "translationDistance",
++            "mm",
++            "/value/transformation/steps/0/value/distance",
++        ),
++        (
++            "ROTATE",
++            "angle",
++            "deg",
++            "/value/transformation/steps/0/value/angle",
++        ),
++    ] {
++        for reverse in [false, true] {
++            let (kind, base) = if unit == "deg" {
++                ("ANGLE", "angleValue")
++            } else {
++                ("LENGTH", "lengthValue")
++            };
++            let bytes = with_variables(
++                &fixture("plate-fillet"),
++                &[variable(
++                    "gap-variable",
++                    "gap",
++                    kind,
++                    base,
++                    &format!("3 {unit}"),
++                )],
++                |response| {
++                    let feature = &mut response["features"][2];
++                    feature["featureType"] = json!("moveFace");
++                    feature["parameters"] = json!([
++                        {"parameterId":"outputType","value":"MOVE"},
++                        {"parameterId":"moveFaceType","value":mode},
++                        {"parameterId":"limitType","value":"BLIND"},
++                        {"parameterId":"oppositeDirection","value":reverse},
++                        {"parameterId":"moveFaces","queries":[{"deterministicIds":["face"]}]},
++                        {"parameterId":"direction","queries":[{"deterministicIds":["upright"]}]},
++                        {"parameterId":"axis","queries":[{"deterministicIds":["upright"]}]},
++                        {"parameterId":"offsetDistance","expression":"3 mm"},
++                        {"parameterId":"translationDistance","expression":"7 mm"},
++                        {"parameterId":"angle","expression":"90 deg"}
++                    ]);
++                    for parameter in feature["parameters"].as_array_mut().unwrap() {
++                        if parameter["parameterId"] == key {
++                            parameter["expression"] = json!("#gap * 2");
++                        }
++                    }
++                },
++            );
++            let result = review::decode(&bytes);
++            let design = cadmpeg_core::serde_erase::json::to_value(&result.ir().design).unwrap();
++            let owned = design["parameters"]
++                .as_array()
++                .unwrap()
++                .iter()
++                .find(|parameter| {
++                    parameter["source_settings"]["onshape:source_expression"]["value"]["value"]
++                        == "#gap * 2"
++                })
++                .unwrap()
++                .clone();
++            let operation = design["features"]
++                .as_array()
++                .unwrap()
++                .iter()
++                .map(|feature| &feature["definition"]["operation"])
++                .find(|operation| {
++                    operation["kind"] == "offset" || operation["kind"] == "move_faces"
++                })
++                .unwrap();
++            assert_eq!(
++                operation.pointer(path).unwrap(),
++                &json!({"kind": if reverse { "negated" } else { "parameter" }, "value": owned["id"]}),
++                "{mode}"
++            );
++            review::validate(result);
++        }
++    }
++}
+diff --git a/crates/cadmpeg-codec-onshape/src/integration_tests/modify_fillet.rs b/crates/cadmpeg-codec-onshape/src/integration_tests/modify_fillet.rs
+new file mode 100644
+index 0000000000..07163edf6e
+--- /dev/null
++++ b/crates/cadmpeg-codec-onshape/src/integration_tests/modify_fillet.rs
+@@ -0,0 +1,27 @@
++// SPDX-License-Identifier: Apache-2.0
++//! Fillet edits retain their source controls without creating a new blend.
++use crate::test_support::{fixture, review};
++use cadmpeg_core::json;
++use cadmpeg_ir::design::feature::FeatureOperation;
++
++#[test]
++fn modify_fillet_retains_native_controls_and_validates() {
++    let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
++        if path.ends_with("/features.json") {
++            value["features"][2]["featureType"] = json!("modifyFillet");
++        }
++    });
++    let result = review::decode(&bytes);
++    let operation = review::design_operation(result.ir(), "Corner round");
++    assert_eq!(operation["kind"], "native");
++    assert!(result.ir().design.features.iter().any(|feature| {
++        matches!(&feature.definition.operation, FeatureOperation::Native { native_options, .. }
++            if !native_options.is_empty())
++    }));
++    assert!(result
++        .report()
++        .losses
++        .iter()
++        .any(|loss| { loss.code.to_string() == "onshape/modify-fillet.native" }));
++    review::validate(result);
++}
+diff --git a/crates/cadmpeg-codec-onshape/src/reader/design/operation/face_edit.rs b/crates/cadmpeg-codec-onshape/src/reader/design/operation/face_edit.rs
+new file mode 100644
+index 0000000000..40659d5129
+--- /dev/null
++++ b/crates/cadmpeg-codec-onshape/src/reader/design/operation/face_edit.rs
+@@ -0,0 +1,132 @@
++// SPDX-License-Identifier: Apache-2.0
++//! In-place face offsets and rigid face motion.
++
++use super::{
++    axis_construction, features, picks, signed, Angle, Construction, Context, FeatureOperation,
++    Length, NativeOptions, Source, SourceMapping,
++};
++use cadmpeg_ir::design::ops::body::{MoveFaces, TransformStep, Transformation};
++use cadmpeg_ir::design::ops::dressup::{Offset, OffsetResult, OffsetSet};
++use std::collections::BTreeMap;
++
++pub(super) fn move_face(
++    model: &cadmpeg_ir::features::Feature,
++    source: &Source<'_>,
++    context: &Context<'_, '_>,
++) -> SourceMapping<FeatureOperation> {
++    if source.tag("outputType").unwrap_or("MOVE") != "MOVE" {
++        return Err("outputType CREATE makes new surfaces rather than moving input faces".into());
++    }
++    let mode = source.tag("moveFaceType").unwrap_or("OFFSET");
++    if mode != "ROTATE" && source.tag("limitType").unwrap_or("BLIND") != "BLIND" {
++        return Err("limitType UP_TO_ENTITY needs a face-motion limit absent from CADIR".into());
++    }
++    let reverse = if features::parameter(source.record, "oppositeDirection").is_ok() {
++        source.flag("oppositeDirection")?
++    } else {
++        false
++    };
++    let faces = picks::selected(source, "moveFaces")?;
++    source.usage.account(&[
++        "surfacesAndFaces",
++        "limitEntity",
++        "limitQuery",
++        "hasOffset",
++        "offset",
++        "oppositeOffsetDirection",
++    ]);
++    if mode == "OFFSET" {
++        let distance = signed(
++            source,
++            "offsetDistance",
++            context.owned(model, &["OffsetDistance"]),
++            || source.quantity_value("offsetDistance", |v| Length::new(signed_value(v, reverse))),
++            reverse,
++        )?;
++        source
++            .usage
++            .account(&["direction", "axis", "translationDistance", "angle"]);
++        return Ok(FeatureOperation::Offset(Box::new(Offset {
++            sets: vec![OffsetSet {
++                faces,
++                distance: Some(distance),
++            }],
++            result: OffsetResult::Move {},
++            join: None,
++            face_meeting: None,
++            native_options: source.unread(),
++            source_settings: NativeOptions::new(),
++        })));
++    }
++    let key = match mode {
++        "TRANSLATE" => "direction",
++        "ROTATE" => "axis",
++        _ => return Err("moveFaceType does not name OFFSET, TRANSLATE, or ROTATE".into()),
++    };
++    let axis = cadmpeg_core::serde_erase::json::from_value(
++        context
++            .topology
++            .load(source.ordinal, source.record)?
++            .axis(source.record, key)?,
++    )
++    .map_err(|error| format!("axis: {error}"))?;
++    let step = if mode == "ROTATE" {
++        source.usage.account(&[
++            "direction",
++            "translationDistance",
++            "offsetDistance",
++            "limitType",
++        ]);
++        TransformStep::Rotate {
++            axis: axis_construction(&axis)?,
++            angle: Some(signed(
++                source,
++                "angle",
++                context.owned(model, &["Angle"]),
++                || source.quantity_value("angle", |v| Angle::new(signed_value(v, reverse))),
++                reverse,
++            )?),
++        }
++    } else {
++        source.usage.account(&["axis", "angle", "offsetDistance"]);
++        TransformStep::Translate {
++            direction: Construction {
++                resolved: axis_construction(&axis)?.resolved.map(|a| a.direction),
++                inputs: Vec::new(),
++                after: Vec::new(),
++                solution: None,
++                mode: None,
++                resolved_in: BTreeMap::new(),
++            },
++            distance: Some(signed(
++                source,
++                "translationDistance",
++                context.owned(model, &["TranslationDistance"]),
++                || {
++                    source.quantity_value("translationDistance", |v| {
++                        Length::new(signed_value(v, reverse))
++                    })
++                },
++                reverse,
++            )?),
++        }
++    };
++    source.usage.account(&[key]);
++    Ok(FeatureOperation::MoveFaces(Box::new(MoveFaces {
++        faces,
++        transformation: Transformation {
++            steps: vec![step],
++            resolved: None,
++        },
++        native_options: source.unread(),
++        source_settings: NativeOptions::new(),
++    })))
++}
++
++fn signed_value(value: f64, reverse: bool) -> f64 {
++    if reverse {
++        -value
++    } else {
++        value
++    }
++}
+diff --git a/crates/cadmpeg-codec-onshape/src/reader/design/options.rs b/crates/cadmpeg-codec-onshape/src/reader/design/options.rs
+new file mode 100644
+index 0000000000..289835827e
+--- /dev/null
++++ b/crates/cadmpeg-codec-onshape/src/reader/design/options.rs
+@@ -0,0 +1,118 @@
++// SPDX-License-Identifier: Apache-2.0
++//! Stored parameters that no typed field states, as native options (§6, Rule
++//! N case (a)).
++
++use std::collections::BTreeMap;
++
++use cadmpeg_core::text::NonBlankString;
++use cadmpeg_ir::design::dimension::Dimension;
++use cadmpeg_ir::design::names::CodecName;
++use cadmpeg_ir::design::options::{BlankText, NativeOption, NativeOptions};
++use cadmpeg_ir::scalar::FiniteReal;
++use serde_json::Value;
++
++use super::operation::picks;
++
++/// The native options of the stored parameters `rows`. Parameters that repeat
++/// an id are one list, in stored order.
++pub(super) fn stored<'a>(rows: impl IntoIterator<Item = &'a Value>) -> NativeOptions {
++    let mut values = BTreeMap::<&str, Vec<NativeOption>>::new();
++    for row in rows {
++        let Some(key) = row.get("parameterId").and_then(Value::as_str) else {
++            continue;
++        };
++        if let Some(value) = value(row) {
++            values.entry(key).or_default().push(value);
++        }
++    }
++    values
++        .into_iter()
++        .filter_map(|(key, values)| Some((name(key)?, list(values)?)))
++        .collect()
++}
++
++fn name(key: &str) -> Option<CodecName> {
++    CodecName::new(
++        &cadmpeg_ir::codec_id!(crate::dialect::registry_ids::FORMAT),
++        key,
++    )
++}
++
++/// The one value of `values`, or their list.
++fn list(mut values: Vec<NativeOption>) -> Option<NativeOption> {
++    match values.len() {
++        0 => None,
++        1 => values.pop(),
++        _ => Some(NativeOption::List(values)),
++    }
++}
++
++fn text(value: &str) -> Option<NativeOption> {
++    NonBlankString::new(value)
++        .map(|text| NativeOption::Text(Dimension::Literal(text)))
++        .or_else(|| BlankText::new(value.to_owned()).map(NativeOption::Blank))
++}
++
++fn value(row: &Value) -> Option<NativeOption> {
++    if let Some(queries) = row.get("queries").and_then(Value::as_array) {
++        return list(queries.iter().filter_map(query).collect());
++    }
++    if let Some(items) = row.get("items").and_then(Value::as_array) {
++        return list(
++            items
++                .iter()
++                .filter_map(|item| {
++                    list(
++                        item.get("parameters")?
++                            .as_array()?
++                            .iter()
++                            .filter_map(value)
++                            .collect(),
++                    )
++                })
++                .collect(),
++        );
++    }
++    if let Some(expression) = row
++        .get("expression")
++        .and_then(Value::as_str)
++        .filter(|expression| !expression.trim().is_empty())
++    {
++        return text(expression);
++    }
++    match row.get("value")? {
++        Value::Bool(flag) => Some(NativeOption::Bool(Dimension::Literal(*flag))),
++        Value::String(value) => text(value),
++        Value::Number(number) => match number.as_i64() {
++            Some(integer) => Some(NativeOption::Integer(Dimension::Literal(integer))),
++            None => number
++                .as_f64()
++                .and_then(FiniteReal::new)
++                .map(|real| NativeOption::Real(Dimension::Literal(real))),
++        },
++        _ => None,
++    }
++}
++
++/// The ids the query `query` stores, or else its text, or else the feature it
++/// names.
++fn query(query: &Value) -> Option<NativeOption> {
++    let ids: Vec<_> = query
++        .get("deterministicIds")
++        .and_then(Value::as_array)
++        .into_iter()
++        .flatten()
++        .filter_map(Value::as_str)
++        .collect();
++    let named = (!ids.is_empty())
++        .then(|| picks::named_ids(ids).ok())
++        .flatten()
++        .map(NativeOption::OrderedSelection);
++    let stated = |key| {
++        query
++            .get(key)
++            .and_then(Value::as_str)
++            .filter(|text| !text.is_empty())
++    };
++    named.or_else(|| text(stated("queryString").or_else(|| stated("featureId"))?))
++}

@@ -38,7 +38,8 @@ use crate::loss::OnshapeLossCode;
 use crate::reader::{features, Mapping as SourceMapping};
 
 mod dressup;
-mod picks;
+mod face_edit;
+pub(in crate::reader::design) mod picks;
 
 use picks::{pick, selection};
 
@@ -183,6 +184,22 @@ pub(super) fn project(
             }
         }
         let typed = match kind {
+            Some("moveFace") => {
+                return face_edit::move_face(model, source, context)
+                    .map(|operation| (operation, None))
+                    .map_err(|refusal| Fallback {
+                        operation: stored_native(source, "moveFace"),
+                        code: OnshapeLossCode::MoveFaceNative,
+                        reason: refusal,
+                    });
+            }
+            Some("modifyFillet") => {
+                return Err(Fallback {
+                    operation: stored_native(source, "modifyFillet"),
+                    code: OnshapeLossCode::ModifyFilletNative,
+                    reason: "modifying an existing fillet radius or removing a fillet has no exact CADIR fillet operation".into(),
+                });
+            }
             Some("extrude") => {
                 Some(extrude(model, source, context).map(|operation| (operation, None)))
             }
@@ -274,6 +291,14 @@ fn bound<Q>(parameter: Option<ParameterId>, value: Q) -> Dimension<Q> {
 
 /// A native operation of the Onshape feature type `kind`, or of the kind
 /// `onshape:feature` where `kind` holds only white space.
+fn stored_native(source: &Source<'_>, kind: &str) -> FeatureOperation {
+    let mut operation = native(kind);
+    if let FeatureOperation::Native { native_options, .. } = &mut operation {
+        *native_options = source.stored();
+    }
+    operation
+}
+
 fn native(kind: &str) -> FeatureOperation {
     FeatureOperation::Native {
         kind: cadmpeg_ir::design::names::CodecName::new(

@@ -13,6 +13,7 @@ mod design_layer;
 mod face_frames;
 mod face_sketch;
 mod member_isolation;
+mod modify_fillet;
 mod permissive;
 mod pipeline;
 mod projection;
@@ -29,3 +30,5 @@ mod sweep;
 mod thin_scope;
 mod thin_wall;
 mod up_to_next;
+
+mod face_edit;
