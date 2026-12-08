@@ -39,7 +39,7 @@ use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
 fn pitch_increment(pitch: f64, ratio: f64) -> f64 {
-    pitch * ratio * (1.0 + 2.0 * ratio)
+    pitch * ratio / (1.0 - 2.0 * ratio)
 }
 
 /// The function of a helical protrusion.
@@ -173,6 +173,9 @@ fn helix(
     profile: &Profile,
 ) -> Result<(FeatureOperation, TaperSide), String> {
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
+    if is(kind, 15.0) {
+        return Err("From/To limits remain native: the reverse-side parallel plane sets the extent; turns follow the extent at the stored pitch. The normal-side plane gives no body".to_owned());
+    }
     if !is(kind, KIND_FINITE) {
         return Err(format!("the extent kind {kind} of a helix is not 13"));
     }
@@ -216,6 +219,9 @@ fn helix(
         "delta pitch",
     )
     .unwrap_or(0.0);
+    if delta_pitch >= 0.5 {
+        return Err("the DeltaPitch ratio must be less than 0.5".to_owned());
+    }
     if end_pitch == 0.0 && delta_pitch == 0.0 && (pitch * turns - height).abs() > EPS_LAW * height {
         return Err("the pitch times the revolutions is not the height".to_owned());
     }
@@ -518,18 +524,34 @@ pub(crate) fn project(
                         });
                 if variable_pitch {
                     losses.push(SolidEdgeLossCode::FeatureHelixPitchAssumed.note(
-                        "The native helix law uses z = p*t + a*t^2/2 and assumes a = p*r*(1+2*r) for DeltaPitch ratio r; the coefficient form is assumed. stored_height, end_pitch and delta_pitch retain the stored values.",
+                        "The DeltaPitch coefficient dependence on turn count is unverified; the law applies a = p*r/(1-2*r) at every turn count.",
                     ));
                 }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = operation;
                 }
             }
-            Err(reason) => losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
-                "the helix of feature object {:#x} ({function}) does not read: {reason}; the \
+            Err(reason) => losses.push(
+                if double_slot(
+                    cluster,
+                    types,
+                    &object,
+                    end,
+                    crate::layout::helix_options::PITCH_INCREMENT,
+                    "delta pitch",
+                )
+                .is_ok_and(|ratio| ratio >= 0.5)
+                {
+                    SolidEdgeLossCode::FeatureHelixPitchInvalid
+                } else {
+                    SolidEdgeLossCode::FeatureExtentUnread
+                }
+                .note(format!(
+                    "the helix of feature object {:#x} ({function}) does not read: {reason}; the \
                  feature stays unresolved",
-                entry.object
-            ))),
+                    entry.object
+                )),
+            ),
         }
         if double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
             .is_ok_and(|kind| is(kind, 15.0))

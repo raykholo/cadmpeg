@@ -24,6 +24,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureExtentUnread,
     FeatureHelixThinWallNative,
     FeatureHelixPitchAssumed,
+    FeatureHelixPitchInvalid,
     FeatureHelixTaperSideAssumed,
     FeatureHelixTaperSideUnread,
     FeatureDressupUnread,
@@ -99,6 +100,10 @@ impl SolidEdgeLossCode {
             Self::FeatureHelixThinWallNative => (
                 "feature.helix-thin-wall-native",
                 LossTaxonomy::RecordNotTyped,
+            ),
+            Self::FeatureHelixPitchInvalid => (
+                "feature.helix-pitch-invalid",
+                LossTaxonomy::FeatureHistoryRetained,
             ),
             Self::FeatureHelixPitchAssumed => {
                 ("feature.helix-pitch-assumed", LossTaxonomy::RecordNotTyped)

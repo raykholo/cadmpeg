@@ -501,7 +501,7 @@ For axial distance `z` and turns `t`, end pitch selects
 selects `e = p`. The total height is `(p+e)*N/2`.
 The native law retains the expression and the stored height remains
 `stored_height`. DeltaPitch is a dimensionless pitch ratio per turn. Its axial law is quadratic in turns: `z(t) = p*t + a*t²/2`.
-The coefficient form remains in DR-1103. Nonzero end pitch with nonzero DeltaPitch selects
+For four turns, `a = p*r/(1-2*r)`, where `r` is the stored ratio and `r < 0.5`. Nonzero end pitch with nonzero DeltaPitch selects
 constant start pitch; the height is start pitch times revolution count.
 
 The `HelixProtrusions` add-method arguments write these slots:
@@ -514,7 +514,10 @@ side. A save with a `TaperSide` argument also names new objects in the
 slots from 408 to 520.
 
 The extent kind is `13` for a finite helix and `15` for a helix limited
-by two planes. The limiting objects are 1012 bytes long. Each slot names
+by two planes. A reverse-side parallel plane gives a body; a normal-side
+parallel plane gives no body. The pitch stays fixed and the turn count follows
+the extent: 20 mm at pitch 5 mm gives four turns and a -1440 degree sweep;
+15 mm gives three turns and a -1080 degree sweep. The limiting objects are 1012 bytes long. Each slot names
 the plane object directly. The first limit is the `FromPlane` argument of
 `AddFromTo` and the second limit is its `ToPlane` argument. The first limit
 object stores the `f64` at offset 21, the offset distance of the plane in
@@ -542,7 +545,9 @@ The scalar remains `1` for either hand, either start-end value,
 and changes to height, pitch, revolution count, end pitch, radius taper
 and thin-wall controls. Height writes the scalar at 184, pitch at 212,
 revolution count at 240, end pitch at 408, and radius taper at 464 and 492. `ProfileSide` leaves the option
-scalars unchanged. The profile is
+scalars unchanged and has no geometric effect for own profiles, profiles
+offset on either side of the axis plane, and YZ profiles. The native value
+remains retained without a geometry loss. An open-line thin wall gives no body. The profile is
 the swept section. The start-end value `29` advances the helix along the axis
 direction and `30` advances it against the axis direction. Hand `2` turns opposite to the right-hand rule along the advance
 direction; hand `1` turns with that rule. For hand `2`, four turns about

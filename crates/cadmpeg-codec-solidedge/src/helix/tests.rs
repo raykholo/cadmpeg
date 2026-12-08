@@ -410,8 +410,8 @@ fn end_pitch_and_delta_pitch_keep_the_axial_law() {
             "z(t) = 7*t + 0*t^2/2 + (11 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
         ),
         (
-            [0.0, 0.001],
-            "z(t) = 7*t + 0.007014*t^2/2 + (7 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
+            [0.0, 0.1],
+            "z(t) = 7*t + 0.875*t^2/2 + (7 - 7)*t^2/(2*5) mm; 0 <= t <= 5",
         ),
     ] {
         let result = helix(&HelixSpec {
@@ -502,7 +502,7 @@ fn axial_laws_match_angular_positions() {
         };
         assert_eq!(
             law.as_str(),
-            format!("z(t) = 5*t/(1 - 0*t/2) + (7 - 5)*t^2/(2*{turns}) mm; 0 <= t <= {turns}")
+            format!("z(t) = 5*t + 0*t^2/2 + (7 - 5)*t^2/(2*{turns}) mm; 0 <= t <= {turns}")
         );
     }
 }
@@ -557,10 +557,34 @@ fn combined_pitch_options_select_constant_pitch() {
 #[test]
 fn pitch_ratio_matches_quadratic_axial_positions() {
     for (ratio, positions) in [
+        (0.05, [5.138888, 10.555560, 16.249999, 22.222222]),
+        (0.10, [5.312506, 11.250000, 17.812502, 25.000000]),
+        (0.20, [5.833356, 13.333345, 22.500005, 33.333333]),
         (0.005, [5.0126, 10.0505, 15.1136, 20.2020]),
         (0.0005, [5.0013, 10.0050, 15.0113, 20.0200]),
     ] {
-        let increment = super::pitch_increment(5.0, ratio);
+        let result = helix(&HelixSpec {
+            pitch_options: [0.0, ratio],
+            ..HelixSpec::default()
+        });
+        let HelixShape::Helix {
+            law: Some(HelixLaw::Native(law)),
+            ..
+        } = &sweep_of(&result).helix.shape
+        else {
+            panic!("native quadratic pitch law")
+        };
+        let increment: f64 = law
+            .as_str()
+            .split(" + ")
+            .nth(1)
+            .expect("quadratic term")
+            .split('*')
+            .next()
+            .expect("quadratic coefficient")
+            .parse()
+            .expect("finite coefficient");
+        assert!(codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
         for (index, expected) in positions.into_iter().enumerate() {
             let turns = (index + 1) as f64;
             let actual = 5.0 * turns + increment * turns * turns / 2.0;
@@ -607,5 +631,20 @@ fn thin_wall_controls_remain_native_with_a_named_loss() {
             }
         }
         assert!(codes(&result).contains(&"feature.helix-thin-wall-native".to_owned()));
+    }
+}
+
+#[test]
+fn singular_or_larger_pitch_ratios_are_invalid() {
+    for ratio in [0.5, 0.6, 1.0] {
+        let result = helix(&HelixSpec {
+            pitch_options: [0.0, ratio],
+            ..HelixSpec::default()
+        });
+        assert!(codes(&result).contains(&"feature.helix-pitch-invalid".to_owned()));
+        assert!(matches!(
+            result.ir().design.features[0].definition.operation,
+            FeatureOperation::Native { .. }
+        ));
     }
 }
