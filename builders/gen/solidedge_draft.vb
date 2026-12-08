@@ -127,6 +127,72 @@
     Private Function DDimValue(ByVal d As Object) As Double
         Return CDbl(d.Value)
     End Function
+    ' Measured on Solid Edge 2026: a dimension or balloon given a view's own DVLine2d / DVCircle2d is drawn at the view's 2D
+    ' coordinates taken as sheet coordinates, near the sheet's lower left corner and mostly off the page (its value still reads
+    ' right). Given the object's Reference and points mapped with ViewToSheet, it is drawn on the view. Every dimension and
+    ' balloon on a drawing view goes through these two.
+    Private Function DRef(ByVal o As Object) As Object
+        Return o.Reference
+    End Function
+    Private Function DOnSheet(ByVal view As Object, ByVal x As Double, ByVal y As Double) As Double()
+        Dim sx, sy As Double
+        view.ViewToSheet(x, y, sx, sy)
+        Return New Double() {sx, sy}
+    End Function
+    ' Measured on Solid Edge 2026: SheetSizeOption leaves the template's background (the ISO Metric draft's A2 border and title
+    ' block) on the sheet, so on an A4 sheet the border ran off the page. The background sheet of the same size goes on; when the
+    ' template has none (ISO Metric has no portrait or Letter background) the sheet shows no background. Returns its name or "".
+    Private Function DMatchBackground(ByVal dft As Object, ByVal sh As Object) As String
+        Dim code As Integer = CInt(sh.SheetSetup.SheetSizeOption)
+        For Each bs As Object In dft.Sections.BackgroundSection.Sheets
+            If CInt(bs.SheetSetup.SheetSizeOption) = code Then
+                ' Measured: Background cannot be set late-bound (put or putref: member not found) and ReplaceBackground with the
+                ' template file fails (E_FAIL); the interop Sheet interface's own property sets it, and it holds after a reopen.
+                ApiType("Sheet").GetProperty("Background").SetValue(sh, bs, Nothing)
+                sh.BackgroundVisible = True
+                ' The title block prints the document's dates (ISO Metric: %{Origination Date/@MM/dd/yy} under DATE); fixtures carry
+                ' no dates, so a date field on this drawing's own copy of the background is emptied (the template is not touched;
+                ' an emptied field reads back as null, so the text is read with Convert.ToString).
+                For Each field As Object In bs.Balloons
+                    If System.Text.RegularExpressions.Regex.IsMatch(Convert.ToString(field.BalloonText), "(?i)%\{[^}]*date") Then field.BalloonText = ""
+                Next
+                Return CStr(bs.Name)
+            End If
+        Next
+        sh.BackgroundVisible = False
+        Return ""
+    End Function
+    ' The sheet extent of a drawing object (view, dimension, balloon) in metres: x0, y0, x1, y1.
+    Private Function DRange(ByVal o As Object) As Double()
+        Dim x0, y0, x1, y1 As Double
+        o.Range(x0, y0, x1, y1)
+        Return New Double() {x0, y0, x1, y1}
+    End Function
+    ' Views placed from the recipe's layout can spill past the sheet (a first-angle side view goes left of the base view). When the
+    ' views together fit inside the sheet less a margin, every view is moved by the same amount so they do; their arrangement is kept.
+    Private Sub DFitViews(ByVal views As List(Of Object), ByVal w As Double, ByVal h As Double)
+        If views.Count = 0 Then Return
+        Const margin As Double = 0.012
+        Dim u As Double() = DRange(views(0))
+        For Each vw As Object In views
+            Dim r As Double() = DRange(vw)
+            u = New Double() {Math.Min(u(0), r(0)), Math.Min(u(1), r(1)), Math.Max(u(2), r(2)), Math.Max(u(3), r(3))}
+        Next
+        If u(2) - u(0) > w - 2 * margin OrElse u(3) - u(1) > h - 2 * margin Then Throw New Exception("the views take " & CStr(Math.Round((u(2) - u(0)) * 1000)) & " x " & CStr(Math.Round((u(3) - u(1)) * 1000)) & " mm, more than the sheet holds")
+        Dim dx As Double = If(u(0) < margin, margin - u(0), If(u(2) > w - margin, w - margin - u(2), 0.0))
+        Dim dy As Double = If(u(1) < margin, margin - u(1), If(u(3) > h - margin, h - margin - u(3), 0.0))
+        If dx = 0.0 AndAlso dy = 0.0 Then Return
+        ' Origins are read first: moving a view moves the views aligned with it, so each is set from where it was.
+        Dim origins As New List(Of Double())()
+        For Each vw As Object In views
+            Dim ox, oy As Double
+            vw.GetOrigin(ox, oy)
+            origins.Add(New Double() {ox, oy})
+        Next
+        For k As Integer = 0 To views.Count - 1
+            views(k).SetOrigin(origins(k)(0) + dx, origins(k)(1) + dy)
+        Next
+    End Sub
     Private Sub DMakeHoleCenterline(ByVal sh As Object, ByVal view As Object)
         ' The centerline of a hole seen in section: Centerlines.AddBetweenTwoParallelLines on the two wall edges (the two vertical edges closest to the view center line).
         Dim all As List(Of Double()) = DLines(view)
@@ -184,7 +250,8 @@
                 xb = xe
                 yb = ye
             End If
-            d = sh.Dimensions.AddDistanceBetweenObjects(a, xa, ya, 0, True, b, xb, yb, 0, True)
+            Dim pa As Double() = DOnSheet(view, xa, ya), pb As Double() = DOnSheet(view, xb, yb)
+            d = sh.Dimensions.AddDistanceBetweenObjects(DRef(a), pa(0), pa(1), 0, True, DRef(b), pb(0), pb(1), 0, True)
         ElseIf kind = "radius" Then
             For Each candidate As Object In views
                 If CInt(candidate.DVCircles2d.Count) > 0 Then view = candidate
@@ -197,7 +264,7 @@
             init.ClearCreationData()
             init.SetType(2)
             init.SetNumberOfParents(1)
-            init.SetParentByIndex(0, circles.Item(1), False, False, False, False, 0.0, 0.0, 0.0)
+            init.SetParentByIndex(0, DRef(circles.Item(1)), False, False, False, False, 0.0, 0.0, 0.0)
             d = sh.Dimensions.AddDimension(init)
             If CInt(d.DimensionType) <> 2 Then Throw New Exception("the created dimension is not radial")
         ElseIf kind = "angle" Then
@@ -220,11 +287,12 @@
             Dim tp As Double() = If(Math.Abs(tl(0) - cornerX) > Math.Abs(tl(2) - cornerX), New Double() {tl(0), tl(1)}, New Double() {tl(2), tl(3)})
             Dim sp As Double() = If(Math.Abs(sl(1) - cornerY) > Math.Abs(sl(3) - cornerY), New Double() {sl(0), sl(1)}, New Double() {sl(2), sl(3)})
             Dim readings As New List(Of String)()
+            Dim sps As Double() = DOnSheet(view, sp(0), sp(1)), tps As Double() = DOnSheet(view, tp(0), tp(1))
             For Each slopeFirst As Boolean In New Boolean() {True, False}
                 If slopeFirst Then
-                    d = sh.Dimensions.AddAngleBetweenObjects(s, sp(0), sp(1), 0, False, t, tp(0), tp(1), 0, False)
+                    d = sh.Dimensions.AddAngleBetweenObjects(DRef(s), sps(0), sps(1), 0, False, DRef(t), tps(0), tps(1), 0, False)
                 Else
-                    d = sh.Dimensions.AddAngleBetweenObjects(t, tp(0), tp(1), 0, False, s, sp(0), sp(1), 0, False)
+                    d = sh.Dimensions.AddAngleBetweenObjects(DRef(t), tps(0), tps(1), 0, False, DRef(s), sps(0), sps(1), 0, False)
                 End If
                 Dim deg As Double = DDimValue(d) * 180.0 / Math.PI
                 readings.Add(If(slopeFirst, "sloped first ", "top first ") & CStr(Math.Round(deg, 2)))
@@ -241,7 +309,7 @@
                 If Math.Abs(l(3) - l(1)) > 0.0000001 AndAlso Math.Abs(l(2) - l(0)) > 0.0000001 Then idx = i + 1
             Next
             If idx = 0 Then Throw New Exception("the view shows no sloped edge")
-            d = sh.Dimensions.AddLength(view.DVLines2d.Item(idx))
+            d = sh.Dimensions.AddLength(DRef(view.DVLines2d.Item(idx)))
         ElseIf DHas(spec, "by_position") Then
             d = DByPosition(sh, views, spec, want)
         ElseIf DHas(spec, "between") Then
@@ -266,7 +334,8 @@
                 Dim le As Object = view.DVLines2d.Item(li)
                 Dim lx, ly As Double
                 le.GetStartPoint(lx, ly)
-                d = sh.Dimensions.AddDistanceBetweenObjects(le, lx, cy, 0, True, circles.Item(1), cx, cy, 0, True)
+                Dim pe As Double() = DOnSheet(view, lx, cy), pc As Double() = DOnSheet(view, cx, cy)
+                d = sh.Dimensions.AddDistanceBetweenObjects(DRef(le), pe(0), pe(1), 0, True, DRef(circles.Item(1)), pc(0), pc(1), 0, True)
             Else
                 ' an edge of the model: pick the horizontal / vertical edge of that length, in the view that shows it
                 Dim horizontal As Boolean = (dx > dz)
@@ -286,13 +355,13 @@
                     If index <> 0 Then Exit For
                 Next
                 If index = 0 Then Throw New Exception("no view shows an edge of " & CStr(Math.Max(Math.Max(dx, dy), dz)) & " mm")
-                d = sh.Dimensions.AddLength(pickView.DVLines2d.Item(index))
+                d = sh.Dimensions.AddLength(DRef(pickView.DVLines2d.Item(index)))
             End If
         Else
             ' linear: width (horizontal) or height (vertical) of the view; without an axis, the bottom horizontal edge of that length
             Dim horizontal As Boolean = (Not DHas(spec, "axis")) OrElse (CStr(spec("axis")) = "width")
             Dim index As Integer = DLineIndex(view, horizontal, want / 1000, "min")
-            d = sh.Dimensions.AddLength(view.DVLines2d.Item(index))
+            d = sh.Dimensions.AddLength(DRef(view.DVLines2d.Item(index)))
         End If
         Dim got As Double = DDimValue(d)
         If kind = "angle" Then
@@ -367,10 +436,11 @@
                                 Dim d As Object = Nothing
                                 Dim before As Integer = CInt(sh.Dimensions.Count)
                                 Try
+                                    Dim q0 As Double() = DOnSheet(view, u0, v0), q1 As Double() = DOnSheet(view, u1, v1)
                                     If swap Then
-                                        d = sh.Dimensions.AddDistanceBetweenObjects(o1, u1, v1, 0, kp(1), o0, u0, v0, 0, kp(0))
+                                        d = sh.Dimensions.AddDistanceBetweenObjects(DRef(o1), q1(0), q1(1), 0, kp(1), DRef(o0), q0(0), q0(1), 0, kp(0))
                                     Else
-                                        d = sh.Dimensions.AddDistanceBetweenObjects(o0, u0, v0, 0, kp(0), o1, u1, v1, 0, kp(1))
+                                        d = sh.Dimensions.AddDistanceBetweenObjects(DRef(o0), q0(0), q0(1), 0, kp(0), DRef(o1), q1(0), q1(1), 0, kp(1))
                                     End If
                                     Dim got As Double = DDimValue(d) * 1000
                                     If Math.Abs(got - want) <= 0.01 Then Return d
@@ -464,6 +534,8 @@
                     sh.Activate()
                 End If
                 sh.SheetSetup.SheetSizeOption = DSheetCode(CStr(sd("size")), CStr(sd("orientation")))
+                Dim background As String = DMatchBackground(dft, sh)
+                notes.Add("sheet " & CStr(number) & " background: " & If(background = "", "none (the template has none of this size)", background))
                 Dim w As Double = CDbl(sh.SheetSetup.SheetWidth), h As Double = CDbl(sh.SheetSetup.SheetHeight)
                 Dim modelName As String = CStr(sd("model"))
                 Dim model As Dictionary(Of String, Object) = models(modelName)
@@ -534,6 +606,14 @@
                             End If
                             dv = sh.DrawingViews.AddByFold(baseView, fold, px, py)
                             If Math.Abs(ratio - 1.0) > 0.000001 Then
+                                ' Measured on Solid Edge 2026: a folded view stays aligned with its parent, and ScaleFactor on any
+                                ' aligned view rescales every view of the group (D07a came out with all views at 2:1). Selecting the
+                                ' folded view and DrawingViews.Unalign() frees it first; its own scale then holds after a reopen.
+                                stepName = "sheet " & CStr(number) & " view " & t & " Unalign"
+                                app.ActiveSelectSet.RemoveAll()
+                                app.ActiveSelectSet.Add(dv)
+                                sh.DrawingViews.Unalign()
+                                app.ActiveSelectSet.RemoveAll()
                                 dv.ScaleFactor = scale
                             End If
                         End If
@@ -571,6 +651,8 @@
                     End If
                 Next
                 viewCounts.Add(viewObjs.Count)
+                stepName = "sheet " & CStr(number) & " fit the views on the sheet"
+                DFitViews(viewObjs, w, h)
                 Try
                     dft.UpdateAll(True)
                 Catch ex As Exception
@@ -607,17 +689,21 @@
                     Next
                     If topIdx = 0 Then Throw New Exception("the base view has no horizontal top edge")
                     Dim tl As Object = baseView.DVLines2d.Item(topIdx)
-                    Dim tx, ty As Double
-                    tl.GetStartPoint(tx, ty)
+                    Dim tline As Double() = allLines(topIdx - 1)
+                    Dim tmid As Double() = DOnSheet(baseView, (tline(0) + tline(2)) / 2, tline(1))
                     ' The note: a rectangle balloon whose text is the note and whose leader ends on the top edge. Measured on Solid Edge 2026:
                     ' Leaders.Add leaves the document unsaveable (TabletPC inking error), the rectangle balloon saves, exports to PDF and reads back.
                     Dim balloonTypes As Type = ApiType("DimBalloonTypeConstants")
-                    Dim calloutType As Object = [Enum].Parse(balloonTypes, "igDimBalloonRectangle")
+                    ' Measured: AddByTerminator then SetFreeSpacePoint left the text on the edge with no leader, and a plain rectangle
+                    ' balloon is a small box over part of the text. Balloons.Add with Leader on and SetTerminator draws the leader from
+                    ' the edge to the text, and RectangleMatchTextWidth frames the whole text.
+                    Dim calloutType As Object = [Enum].Parse(balloonTypes, "igDimBalloonRectangleMatchTextWidth")
                     notes.Add("note drawn as a rectangle balloon with a leader to the top edge")
-                    Dim bal As Object = sh.Balloons.AddByTerminator(tl, (x0 + x1) / 2, ty, 0, True)
+                    Dim bal As Object = sh.Balloons.Add(x1 + 0.03, y1 + 0.02, 0)
                     bal.BalloonType = CInt(calloutType)
                     bal.BalloonText = CStr(note("text"))
-                    bal.SetFreeSpacePoint(x1 + 0.03, y1 + 0.02, 0)
+                    bal.Leader = True
+                    bal.SetTerminator(DRef(tl), tmid(0), tmid(1), 0, True)
                 End If
                 If DHas(sd, "parts_list") Then
                     stepName = "sheet " & CStr(number) & " parts list"
@@ -694,7 +780,7 @@
             dft.SaveAs(dftPath)
             files.Add(id & ".dft")
             stepName = "SaveAs PDF"
-            dft.SaveAs(pdfPath)
+            DSavePdfAllSheets(app, dft, pdfPath)
             files.Add(id & ".pdf")
             If DHas(data, "export") Then
                 stepName = "export DXF"
@@ -707,7 +793,9 @@
         Dim problems As List(Of String) = DReadback(app, id, dftPath, data, dimRecords, notes, pdfPath)
         Dim pdfInfo As New FileInfo(pdfPath)
         If Not pdfInfo.Exists OrElse pdfInfo.Length < 600 Then problems.Add("the exported PDF is empty (" & CStr(If(pdfInfo.Exists, pdfInfo.Length, -1)) & " bytes)")
-        row("measured") = New Dictionary(Of String, Object) From {{"sheets", sheetsData.Length}, {"views", viewCounts.ToArray()}, {"dimensions", dimRecords.ToArray()}, {"pdf_bytes", pdfInfo.Length}}
+        Dim pdfPages As Integer = If(pdfInfo.Exists, DPdfPageCount(pdfPath), 0)
+        If pdfInfo.Exists AndAlso pdfPages <> sheetsData.Length Then problems.Add("the exported PDF has " & pdfPages & " page(s) for " & sheetsData.Length & " sheet(s)")
+        row("measured") = New Dictionary(Of String, Object) From {{"sheets", sheetsData.Length}, {"views", viewCounts.ToArray()}, {"dimensions", dimRecords.ToArray()}, {"pdf_bytes", pdfInfo.Length}, {"pdf_pages", pdfPages}}
         row("observations") = notes.ToArray()
         If problems.Count > 0 Then
             row("status") = "fail"
@@ -749,6 +837,38 @@
         Next
         Return made
     End Function
+    ' Measured on Solid Edge 2026: DraftDocument.SaveAs(.pdf) writes only the active sheet while the application option
+    ' seApplicationGlobalDraftSaveAsPDFSheetOptions is ActiveSheet (0, the installed default). The option is set to AllSheets for
+    ' the export and put back to the value it had, so the person's own Solid Edge setting is unchanged afterwards (it persists
+    ' across restarts). The value goes back as CInt(before): passing the variable itself late-bound sends it by reference,
+    ' which SetGlobalParameter ignores without an error (measured: the option stayed AllSheets after a restart).
+    Private Sub DSavePdfAllSheets(ByVal app As Object, ByVal doc As Object, ByVal pdfPath As String)
+        Dim key As Object = ApiConstant("ApplicationGlobalConstants", "seApplicationGlobalDraftSaveAsPDFSheetOptions")
+        Dim before As Object = Nothing
+        app.GetGlobalParameter(key, before)
+        app.SetGlobalParameter(key, CInt(ApiConstant("DraftSaveAsPDFSheetOptionsConstants", "seDraftSaveAsPDFSheetOptionsConstantsAllSheets")))
+        Try
+            doc.SaveAs(pdfPath)
+        Finally
+            app.SetGlobalParameter(key, CInt(before))
+        End Try
+        Dim after As Object = Nothing
+        app.GetGlobalParameter(key, after)
+        If CInt(after) <> CInt(before) Then Throw New Exception("the Solid Edge PDF sheet option could not be put back to " & CStr(before) & " (it is " & CStr(after) & "): set it in Solid Edge under Save As PDF options")
+    End Sub
+
+    ' Pages in a PDF: the largest /Count of its page tree (the root counts every page); without one, the /Type /Page objects.
+    Private Function DPdfPageCount(ByVal pdfPath As String) As Integer
+        Dim text As String = System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(pdfPath))
+        Dim best As Integer = 0
+        For Each m As System.Text.RegularExpressions.Match In System.Text.RegularExpressions.Regex.Matches(text, "/Type\s*/Pages\b[^>]*?/Count\s+(\d+)|/Count\s+(\d+)[^>]*?/Type\s*/Pages\b")
+            Dim g As String = If(m.Groups(1).Success, m.Groups(1).Value, m.Groups(2).Value)
+            best = Math.Max(best, CInt(g))
+        Next
+        If best > 0 Then Return best
+        Return System.Text.RegularExpressions.Regex.Matches(text, "/Type\s*/Page(?![s\w])").Count
+    End Function
+
     Private Function DReadback(ByVal app As Object, ByVal id As String, ByVal path As String, ByVal data As Dictionary(Of String, Object), ByVal dimRecords As List(Of Object), ByVal notes As List(Of String), ByVal pdfPath As String) As List(Of String)
         Dim problems As New List(Of String)()
         Dim doc As Object = Nothing
@@ -771,6 +891,22 @@
                 If gotViews <> expectViews Then problems.Add("sheet " & CStr(i + 1) & " views: read back " & CStr(gotViews) & ", expected " & CStr(expectViews))
                 Dim code As Integer = DSheetCode(CStr(sd("size")), CStr(sd("orientation")))
                 If CInt(sh.SheetSetup.SheetSizeOption) <> code Then problems.Add("sheet " & CStr(i + 1) & " size code: read back " & CStr(sh.SheetSetup.SheetSizeOption) & ", expected " & CStr(code))
+                ' Everything drawn must be on the sheet: views, dimensions and balloons (their Range is in sheet coordinates).
+                Dim sw As Double = CDbl(sh.SheetSetup.SheetWidth), shh As Double = CDbl(sh.SheetSetup.SheetHeight)
+                For Each group As String() In New String()() {New String() {"DrawingViews", "view"}, New String() {"Dimensions", "dimension"}, New String() {"Balloons", "note"}}
+                    Dim items As Object = CallByName(sh, group(0), CallType.Get)
+                    For k As Integer = 1 To CInt(items.Count)
+                        Dim r As Double() = DRange(items.Item(k))
+                        If r(0) < -0.0005 OrElse r(1) < -0.0005 OrElse r(2) > sw + 0.0005 OrElse r(3) > shh + 0.0005 Then problems.Add("sheet " & CStr(i + 1) & " " & group(1) & " " & CStr(k) & " lies off the sheet: " & CStr(Math.Round(r(0) * 1000, 1)) & ", " & CStr(Math.Round(r(1) * 1000, 1)) & " .. " & CStr(Math.Round(r(2) * 1000, 1)) & ", " & CStr(Math.Round(r(3) * 1000, 1)) & " mm on a " & CStr(Math.Round(sw * 1000, 1)) & " x " & CStr(Math.Round(shh * 1000, 1)) & " mm sheet")
+                    Next
+                Next
+                If CBool(sh.BackgroundVisible) Then
+                    Dim bg As Object = sh.Background
+                    If CInt(bg.SheetSetup.SheetSizeOption) <> CInt(sh.SheetSetup.SheetSizeOption) Then problems.Add("sheet " & CStr(i + 1) & " background " & CStr(bg.Name) & " is not the sheet's size")
+                    For Each field As Object In bg.Balloons
+                        If System.Text.RegularExpressions.Regex.IsMatch(Convert.ToString(field.BalloonText), "(?i)%\{[^}]*date") Then problems.Add("sheet " & CStr(i + 1) & " title block still prints a date: " & CStr(field.BalloonText))
+                    Next
+                End If
                 Dim types As New List(Of String)()
                 For k As Integer = 1 To gotViews
                     Dim vw As Object = sh.DrawingViews.Item(k)
@@ -784,15 +920,23 @@
                     types.Add(CStr(CInt(vw.DrawingViewType)) & "@" & CStr(Math.Round(CDbl(vw.ScaleFactor), 4)) & cap)
                 Next
                 notes.Add("sheet " & CStr(i + 1) & " " & CStr(sd("size")) & " " & CStr(sd("orientation")) & " " & CStr(Math.Round(CDbl(sh.SheetSetup.SheetWidth) * 1000, 1)) & "x" & CStr(Math.Round(CDbl(sh.SheetSetup.SheetHeight) * 1000, 1)) & " mm, view type@scale: " & String.Join(", ", types.ToArray()))
-                Dim expectScales As New List(Of Double)()
+                ' The scale of each view, in the recipe's view order (the order they were placed): its own scale, or for a projected
+                ' or section view without one the base view's scale. Views without either (an iso with no scale) are not checked.
                 Dim baseScale As Double = 1.0
+                Dim viewIndex As Integer = 0
                 For Each vv As Object In DList(sd("views"))
                     Dim v As Dictionary(Of String, Object) = DDict(vv)
+                    viewIndex += 1
+                    Dim want As Double = -1
                     If DHas(v, "scale") Then
-                        expectScales.Add(DScale(v("scale")))
-                        If CStr(v("type")) = "base" Then baseScale = DScale(v("scale"))
+                        want = DScale(v("scale"))
+                        If CStr(v("type")) = "base" AndAlso viewIndex = 1 Then baseScale = want
                     ElseIf CStr(v("type")) = "projected" OrElse CStr(v("type")) = "section" Then
-                        expectScales.Add(baseScale)
+                        want = baseScale
+                    End If
+                    If want > 0 AndAlso viewIndex <= gotViews Then
+                        Dim got As Double = CDbl(sh.DrawingViews.Item(viewIndex).ScaleFactor)
+                        If Math.Abs(got - want) > 0.000001 Then problems.Add("sheet " & CStr(i + 1) & " view " & CStr(viewIndex) & " scale: read back " & CStr(Math.Round(got, 4)) & ", expected " & CStr(Math.Round(want, 4)))
                     End If
                 Next
                 Dim expectCenterlines As Integer = DList(sd("centerlines")).Length
@@ -847,7 +991,7 @@
                 ' Measured on Solid Edge 2026: a PDF saved from the drawing in the session that updated it after a part edit is 16 bytes;
                 ' the same export from the reopened drawing is the full page.
                 doc.UpdateAll(True)
-                doc.SaveAs(pdfPath)
+                DSavePdfAllSheets(app, doc, pdfPath)
             End If
         Finally
             If doc IsNot Nothing Then doc.Close(False, System.Reflection.Missing.Value, False)
