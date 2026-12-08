@@ -1,7 +1,7 @@
 use super::{favhandle, favourite_handle_head, read_object};
 use crate::test_support::carchive::declaration;
 
-fn view_block(rotated: bool) -> Vec<u8> {
+pub(super) fn view_block(rotated: bool) -> Vec<u8> {
     let mut bytes = 1_u32.to_le_bytes().to_vec();
     for value in [1.0_f64, 0.0, 0.0, 0.0, 1.0, 0.0, 0.3, 0.4, 0.6] {
         bytes.extend(value.to_le_bytes());

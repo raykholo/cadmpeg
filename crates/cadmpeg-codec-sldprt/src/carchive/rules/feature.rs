@@ -3594,6 +3594,7 @@ pub(crate) fn favhandle(r: &mut Reader<'_>) -> Res<V> {
             r.skip(28);
             return Ok(list(s));
         }
+        s.pop();
         r.p = q;
     }
     let l = if ver_or(r, 99999) < 15000 && fl & 0x10080 == 0 {
