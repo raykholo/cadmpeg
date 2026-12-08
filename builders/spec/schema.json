@@ -1001,13 +1001,17 @@
           "enum": [
             "distance",
             "two_distances",
-            "distance_angle"
+            "distance_angle",
+            "vertex"
           ]
         },
         "d1": {
           "type": "number"
         },
         "d2": {
+          "type": "number"
+        },
+        "d3": {
           "type": "number"
         },
         "angle": {
