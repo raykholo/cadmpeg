@@ -23347,6 +23347,22 @@ esac
         assert!(changes(Some(&assumed), &verified).contains(&"All 29 parts placed".into()));
         verified.steps.placements.as_mut().unwrap().placed = 28;
         assert!(!milestones(&verified).contains(&"placed"));
+        for status in ["partial", "verified"] {
+            let mut zero = old.clone();
+            zero.steps.step_match.status = status.into();
+            zero.steps.placements = Some(crate::progress::Placements {
+                placed: 0,
+                total: 0,
+                assumed: 0,
+            });
+            assert!(!milestones(&zero).contains(&"placed"));
+            assert!(!changes(None, &zero)
+                .iter()
+                .any(|s| s.contains("parts placed")));
+            assert!(!changes(Some(&confirmed), &zero)
+                .iter()
+                .any(|s| s.contains("parts placed")));
+        }
         let mut single = next.clone();
         single.steps.placements = None;
         assert!(!milestones(&single).contains(&"placed"));
@@ -23646,6 +23662,39 @@ esac
                 .await
                 .unwrap()
         );
+        // Empty assemblies never display placement completion, even with verified shape.
+        for (time, status) in [
+            ("2026-11-18T23:31:00Z", "partial"),
+            ("2026-11-18T23:32:00Z", "verified"),
+        ] {
+            let mut zero = v.clone();
+            zero["measured_at"] = serde_json::json!(time);
+            zero["steps"]["step_match"]["status"] = serde_json::json!(status);
+            zero["steps"]["placements"] = serde_json::json!({"placed":0,"total":0,"assumed":0});
+            assert_eq!(
+                bot_call(
+                    &st,
+                    "/api/check/progress/1",
+                    Some("worker-secret"),
+                    Some(&zero.to_string())
+                )
+                .await
+                .status(),
+                StatusCode::NO_CONTENT
+            );
+            let response = bot_call(&st, &path, None, None).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let html = String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 100000)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            assert!(html.contains("🟡 Nothing to place yet: 0 of 0"));
+            assert!(!html.contains("Every part placed"));
+            assert!(!html.contains("All 0 parts placed"));
+        }
         // Updated snapshots drive the card, reached milestones, and plain latest change.
         let mut next = v.clone();
         next["measured_at"] = serde_json::json!("2026-11-19T00:00:00Z");
@@ -23700,7 +23749,7 @@ esac
             db::progress_snapshots(&st.conn().unwrap(), 1)
                 .unwrap()
                 .len(),
-            2
+            4 // Initial, two empty-assembly measurements, and the final update.
         );
         // A replacement is atomic and removes obsolete loss-link entries.
         for (body, status) in [
