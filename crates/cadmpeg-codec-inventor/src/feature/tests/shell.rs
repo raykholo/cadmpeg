@@ -425,3 +425,30 @@ fn shell_reads_dimension_collection_and_retains_approximation_controls() {
     assert_eq!(options.len(), 3);
     assert!(operation.marks_unstated());
 }
+
+#[test]
+fn shell_stays_typed_when_its_approximation_parameter_does_not_resolve() {
+    let (operation, _) = generated_shell_with(
+        &[],
+        &[],
+        2.0,
+        10,
+        DecodePolicy::service(),
+        |source, _, _| {
+            *source = test_feature(100, 10, &[(1, 1), (2, 2), (3, 10), (6, 99), (9, 3)]);
+        },
+    )
+    .expect("shell")
+    .expect("projection");
+    let Operation::Shell {
+        dimensions_read,
+        approximation_tolerance_parameter,
+        ..
+    } = &operation
+    else {
+        panic!("shell")
+    };
+    assert!(!*dimensions_read);
+    assert!(approximation_tolerance_parameter.is_none());
+    assert!(operation.marks_unstated());
+}
