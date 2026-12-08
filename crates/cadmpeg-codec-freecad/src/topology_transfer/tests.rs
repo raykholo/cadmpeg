@@ -1329,6 +1329,61 @@ Sh 1001000 +2 0 *
 }
 
 #[test]
+fn a_naturally_restricted_datum_plane_has_no_stored_boundary() {
+    let document = r#"<Document SchemaVersion="4" FileVersion="1">
+<Objects Count="1"><Object type="Part::Feature" name="Shape" id="1"/></Objects>
+<ObjectData Count="1"><Object name="Shape"><Properties Count="1"><Property name="Shape" type="Part::PropertyPartShape"><Part file="Shape.brp"/></Property></Properties></Object></ObjectData>
+</Document>"#;
+    for flags in ["1101010", "1101000"] {
+        let brep = format!(
+            "CASCADE Topology V1, (c) Matra-Datavision
+Locations 1
+1
+1 0 0 7
+0 1 0 8
+0 0 1 9
+Curve2ds 0
+Curves 0
+Polygon3D 0
+PolygonOnTriangulations 0
+Surfaces 1
+1 0 0 0 0 0 1 1 0 0 0 1 0
+Triangulations 0
+TShapes 1
+Fa 1 0.0000001 1 0 {flags} *
++1 1 *"
+        );
+        let bytes = archive_entries(&[
+            ("Document.xml", document.as_bytes()),
+            ("Shape.brp", brep.as_bytes()),
+        ]);
+        let result = FcstdCodec
+            .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+            .expect("datum plane");
+        let geometry = &result.ir().geometry;
+        assert_eq!(geometry.faces.len(), 1);
+        assert!(geometry.loops.is_empty());
+        assert!(geometry.edges.is_empty());
+        assert!(geometry.coedges.is_empty());
+        assert!(geometry.pcurves.is_empty());
+        assert!(matches!(&geometry.faces[0].loops,
+            cadmpeg_ir::topology::FaceLoops::PartialUnspecified { loops } if loops.is_empty()));
+        let code = crate::loss::FreecadLossCode::TopologyFaceBoundaryUnstated
+            .note("")
+            .code;
+        assert_eq!(
+            result
+                .report()
+                .losses
+                .iter()
+                .filter(|loss| loss.code == code)
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
 fn names_the_wire_of_a_planar_face_that_bounds_nothing() {
     let document = r#"<Document SchemaVersion="4" FileVersion="1">
 <Objects Count="1"><Object type="Part::Feature" name="Shape" id="1"/></Objects>

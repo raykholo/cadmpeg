@@ -413,6 +413,11 @@ Additional wire memberships remain in the native shape record with
 `fcstd/topology.wire-ownership-retained`.
 A face with no boundary wire on a plane, cylinder, or cone states no boundary; its neutral face is
 partial (CADIR §5.6), with `fcstd/topology.face-boundary-unstated`.
+A planar datum shape can consist of one `Fa` TShape with no children, one plane surface,
+and a root location. Its `Curve2ds` and `Curves` tables are empty. The face's natural-restriction
+flag can be 1 in this form. This flag supplies no wire, edge, pcurve, or finite planar extent.
+The root location places the support plane and supplies no boundary. This form retains the
+same partial neutral face and loss.
 
 A vertex occurrence has the identity of its vertex TShape and composed location chain within
 its body root. A direct compound child can name the same occurrence as an edge endpoint.
