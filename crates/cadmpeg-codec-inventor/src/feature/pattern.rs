@@ -1254,7 +1254,7 @@ pub(crate) fn control_losses<'a>(
                 && boolean(base + 8 + axis) == Some(true)
             {
                 Some(InventorLossCode::FeatureRectangularPatternPathLengthNative)
-            } else if projected.contains(source.id().as_str()) && source.save_version_major != 19 {
+            } else if projected.contains(source.id().as_str()) && source.save_version_major != 20 {
                 Some(InventorLossCode::FeatureRectangularPatternControlsVersionAssumed)
             } else {
                 None
@@ -1263,7 +1263,7 @@ pub(crate) fn control_losses<'a>(
                 let reason = match code {
                     InventorLossCode::FeatureRectangularPatternControlTwoNative => "control 2 has no decoded construction meaning",
                     InventorLossCode::FeatureRectangularPatternPathLengthNative => "fit to path length has no decoded path direction",
-                    _ => "direction controls assume the segment-major-19 encoding in this version family",
+                    _ => "direction controls assume the segment-major-20 encoding in this version family",
                 };
                 losses.push(code.note(format!(
                     "Rectangular pattern {} direction {axis}: {reason}.",

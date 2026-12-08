@@ -881,7 +881,7 @@ fn project_fixture_with_spacings(
     let expected = (0..2)
         .filter(|axis| {
             (*axis == 0 || slot(source, base + 1).expect("count slot").index() != 0)
-                && source.save_version_major != 19
+                && source.save_version_major != 20
         })
         .count();
     let losses = control_losses(
