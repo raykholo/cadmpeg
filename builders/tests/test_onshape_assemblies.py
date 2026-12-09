@@ -1342,10 +1342,10 @@ class ConfiguredPartInstances(unittest.TestCase):
                 'configurationParameters': [{
                     'btType': 'BTMConfigurationParameterEnum-105',
                     'parameterId': 'ConfigInput', 'parameterName': 'Block height',
-                    'parameterType': 'ENUM', 'defaultValue': active,
+                    'enumName': 'ConfigInput_conf', 'defaultValue': active,
                     'options': [{'btType': 'BTMEnumOption-592', 'option': name, 'optionName': name}
                                 for name in ('Default', 'Tall')]}],
-                'currentConfiguration': [{'btType': 'BTMParameterEnum-145',
+                'currentConfiguration': [{'btType': 'BTMParameterEnum-145', 'enumName': 'ConfigInput_conf',
                                           'parameterId': 'ConfigInput', 'value': active}]})
             inserted = bodies(client, 'instances')[0]
             self.assertEqual(inserted['configuration'], 'ConfigInput%3D' + active)
@@ -1356,7 +1356,7 @@ class ConfiguredPartInstances(unittest.TestCase):
         payload = json.loads(json.dumps(ROWS['A26a']['part_configuration']['payload']))
         payload.pop('currentConfiguration')
         payload.pop('btType')
-        payload['configurationParameters'][0].pop('parameterType')
+        payload['configurationParameters'][0].pop('enumName')
         with self.assertRaisesRegex(RuntimeError, r'configuration table failed \(400\): .*invalid configuration table'):
             runtime.post_configuration(client, 'doc', 'work', 'element', payload)
         self.assertEqual(client.configurations, {})
