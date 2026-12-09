@@ -125,7 +125,7 @@ A SolidWorks 2023 run of 2026.11.25.3 made A20a but not A20b (the mirror about Y
 Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder` was not ergonomic, and a computer that resets when it goes down loses a whole run (a full run took over an hour).
 
 - **The zip stays in the output folder by default.** See **Where the zip appears** above. The drawings package and launcher select the same file named by the finish box.
-- **Running in parts.** See below. A part builds about 20 recipes (187 recipes: 10 parts), in its own output folder, with its own zip, in about 5 minutes.
+- **Running in parts.** See below. A part builds about 20 recipes (198 recipes: 10 parts), in its own output folder, with its own zip, in about 5 minutes.
 - **A time budget of 2 minutes per recipe.** See below.
 - **It makes its own template when SolidWorks has none.** A fresh SolidWorks 2026 can have Default Templates empty and greyed out, with no `.prtdot` in `C:\ProgramData\SOLIDWORKS\SOLIDWORKS 2026\templates` or `lang\english`. For each kind the macro now tries, once per run, in order: the override in the macro, the default template, `ISldWorks.GetDocumentTemplate`, the File Locations folders, a recursive, case-insensitive search (8 levels, 20000 entries) of those folders, every `%ProgramData%\SOLIDWORKS*` folder, `%ProgramFiles%\SOLIDWORKS Corp` and `%PUBLIC%` (the standard file name wins), then SolidWorks' own new-document calls (`NewPart` or `NewAssembly`, then `NewDocument` with an empty template; for a drawing `NewDocument` with an empty template and an 11 x 17 in sheet), each checked with one test document that is closed again. For a part, as a last resort it opens a `.sldprt` that ships with SolidWorks read-only, deletes every feature after the origin, checks that no body is left and saves it as `FixtureBuilder-Part.prtdot` in a `template` folder under the neutral output folder (never under your user folder). The log (`FixtureBuilder.log`, step `template`) says what was used and where it looked. If nothing works the run stops at once and says: "SolidWorks has no <kind> template installed: run the SolidWorks installer > Modify and add templates". A template in a personal folder is still refused, as before.
 - **No PowerShell anywhere.** The zip is written by the macro itself (stored entries with a CRC-32, the same layout Compress-Archive made; the Shell's CopyHere stays only as the last fallback if that fails), the PDF check inflates the compressed streams in VBA (anything it cannot read is still held private), and the launcher downloads and uploads with WinHttp and computes its SHA-256 with Windows' own .NET through COM. The only program a macro starts is Explorer, to select your file.
@@ -163,7 +163,7 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 
 Why: a full run takes an hour or more. If the computer resets in the middle (a virtual machine that comes back clean), everything not already sent is gone. In parts, each part is a few minutes, you send its zip as it finishes, and a reset loses only the part in progress.
 
-At the start (after the user name notice) the builder asks one question: **"Run in parts? Yes = part 1 of N (about 5 minutes each), No = everything at once"** (N is worked out from the recipe list: the recipes, in their usual order, are cut into chunks of about 20, so 187 recipes make 10 parts of 18 or 19). Yes asks which part in a second small box; the default is the next part this computer has not finished (remembered in the registry, `PartsDone`; part 1 on a fresh machine). It is not asked when the launcher's `settings` answer `PartPlan` already decides (`all`: everything at once, `parts`: no Yes/No, straight to which part), or in a queued run (`FIXTURE_UNATTENDED=1`, which builds the part its `PartPlan` names, else everything).
+At the start (after the user name notice) the builder asks one question: **"Run in parts? Yes = part 1 of N (about 5 minutes each), No = everything at once"** (N is worked out from the recipe list: the recipes, in their usual order, are cut into chunks of about 20, so 198 recipes make 10 parts of 19 or 20). Yes asks which part in a second small box; the default is the next part this computer has not finished (remembered in the registry, `PartsDone`; part 1 on a fresh machine). It is not asked when the launcher's `settings` answer `PartPlan` already decides (`all`: everything at once, `parts`: no Yes/No, straight to which part), or in a queued run (`FIXTURE_UNATTENDED=1`, which builds the part its `PartPlan` names, else everything).
 
 A part:
 
@@ -207,7 +207,7 @@ If a name remains, both macros ask once at the end, before making the zip. This 
 
 ### 2026.11.27.3
 
-The drawings package, after its first run on real SolidWorks (f15sim, SolidWorks 2026). D10a to D18a drew every view, section and dimension correctly; the run around them is what this release fixes.
+The drawings package, after its first run on real SolidWorks (a volunteer, SolidWorks 2026). D10a to D18a drew every view, section and dimension correctly; the run around them is what this release fixes.
 
 - **A run folder extracted inside a folder of its own name is found.** Windows' Extract All puts the builder zip's folder inside another folder with the same name. The drawings package now draws from the inner folder by itself (one level only) and says so in the log. When parts are missing, the log says what the folder does hold.
 - **A personal run folder is asked about, not refused.** One OK/Cancel box says which rule it tripped (never the path). OK draws, and those drawings are kept private (not published); Cancel draws nothing. Only a folder without a drive letter is still refused.
@@ -217,7 +217,7 @@ The drawings package, after its first run on real SolidWorks (f15sim, SolidWorks
 
 ### 2026.11.27.2
 
-- **The macro imports again.** In 2026.11.27.1 the not-scripted reasons of S04d and S04e were each over 1,023 characters on one line, the VBA editor's limit, so the import broke them inside the string and the macro did not compile (found by f15sim on SolidWorks 2026). Long text is now written in pieces joined with `& _` line continuations, and every line of all three macros is checked against the limit. Nothing else changes.
+- **The macro imports again.** In 2026.11.27.1 the not-scripted reasons of S04d and S04e were each over 1,023 characters on one line, the VBA editor's limit, so the import broke them inside the string and the macro did not compile (found by a volunteer on SolidWorks 2026). Long text is now written in pieces joined with `& _` line continuations, and every line of all three macros is checked against the limit. Nothing else changes.
 
 ### 2026.11.27.1
 

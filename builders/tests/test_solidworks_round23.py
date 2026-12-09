@@ -1,4 +1,4 @@
-"""Round 23: the field run of 2026.11.25.1 on SolidWorks 2026 (f15sim): 143 recipes ok, 5 failed (A20a-c, A24a-b).
+"""Round 23: the field run of 2026.11.25.1 on SolidWorks 2026 (a volunteer): 143 recipes ok, 5 failed (A20a-c, A24a-b).
 
 A20 MIRROR (a, b, c). The zero-length ReDim of round 22 is gone and MirrorComponents3 now runs, but every form made nothing: "returned an array
 (UBound -1, 0 object(s)); no new component; last feature MateGroup", and form 4 "the plane feature gave no IRefPlane". The mirror plane was taken
