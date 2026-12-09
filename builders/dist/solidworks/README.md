@@ -207,7 +207,7 @@ If a name remains, both macros ask once at the end, before making the zip. This 
 
 ### 2026.11.27.3
 
-The drawings package, after its first run on real SolidWorks (f15sim, SolidWorks 2026). D10a to D18a drew every view, section and dimension correctly; the run around them is what this release fixes.
+The drawings package, after its first run on real SolidWorks (a volunteer, SolidWorks 2026). D10a to D18a drew every view, section and dimension correctly; the run around them is what this release fixes.
 
 - **A run folder extracted inside a folder of its own name is found.** Windows' Extract All puts the builder zip's folder inside another folder with the same name. The drawings package now draws from the inner folder by itself (one level only) and says so in the log. When parts are missing, the log says what the folder does hold.
 - **A personal run folder is asked about, not refused.** One OK/Cancel box says which rule it tripped (never the path). OK draws, and those drawings are kept private (not published); Cancel draws nothing. Only a folder without a drive letter is still refused.
@@ -217,7 +217,7 @@ The drawings package, after its first run on real SolidWorks (f15sim, SolidWorks
 
 ### 2026.11.27.2
 
-- **The macro imports again.** In 2026.11.27.1 the not-scripted reasons of S04d and S04e were each over 1,023 characters on one line, the VBA editor's limit, so the import broke them inside the string and the macro did not compile (found by f15sim on SolidWorks 2026). Long text is now written in pieces joined with `& _` line continuations, and every line of all three macros is checked against the limit. Nothing else changes.
+- **The macro imports again.** In 2026.11.27.1 the not-scripted reasons of S04d and S04e were each over 1,023 characters on one line, the VBA editor's limit, so the import broke them inside the string and the macro did not compile (found by a volunteer on SolidWorks 2026). Long text is now written in pieces joined with `& _` line continuations, and every line of all three macros is checked against the limit. Nothing else changes.
 
 ### 2026.11.27.1
 
