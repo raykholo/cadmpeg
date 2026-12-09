@@ -76,6 +76,9 @@ class TemplateTests(unittest.TestCase):
                   'swWrapSketchType_Emboss': ('swWrapSketchType_e', 'swWrapSketchType_Emboss'),
                   'swWrapSketchType_Engrave': ('swWrapSketchType_e', 'swWrapSketchType_Engrave'),
                   'swWrapMethods_Analytical': ('swWrapMethods_e', 'swWrapMethods_Analytical'),
+                  # W05 Insert Part
+                  'swInsertPartImportSolids': ('swInsertPartOptions_e', 'swInsertPartImportSolids'),
+                  'swInsertPartBreakLink': ('swInsertPartOptions_e', 'swInsertPartBreakLink'),
                   # Round 6
                   'swMateTANGENT': ('swMateType_e', 'swMateTANGENT'),
                   'swMateAlignALIGNED': ('swMateAlign_e', 'swMateAlignALIGNED'),

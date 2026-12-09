@@ -179,7 +179,7 @@ class SolidWorksTests(unittest.TestCase):
                     'hem':'InsertSheetMetalHem2', 'corner_round':'InsertSheetMetalBreakCorner'}
                 feature_names_set_extra = set(sheet_names.values())
                 expected = []
-                feature_names_set = set(feature_names.values()) | {'FeatureCut4', 'AddMate5', 'MaterialPropertyValues', 'FeatureCircularPattern5', 'InsertWrapFeature2'} | feature_names_set_extra
+                feature_names_set = set(feature_names.values()) | {'FeatureCut4', 'AddMate5', 'MaterialPropertyValues', 'FeatureCircularPattern5', 'InsertWrapFeature2', 'InsertPart3'} | feature_names_set_extra
                 feature_ops = []
                 for op in design['ops']:
                     kind = op['kind']
@@ -199,6 +199,8 @@ class SolidWorksTests(unittest.TestCase):
                         name = 'MaterialPropertyValues'
                     if kind == 'app_specific' and op['op'] == 'wrap':
                         name = 'InsertWrapFeature2'
+                    if kind == 'app_specific' and op['op'] == 'insert_part':
+                        name = 'InsertPart3'
                     if kind == 'assembly':
                         if 'constraint' in op:
                             if op['constraint']['type'] == 'insert':
@@ -275,7 +277,8 @@ class SolidWorksTests(unittest.TestCase):
                     self.assertEqual([(c[1],c[2],c[4]) for c in before if c[0]=='Add3'],
                         [(config,name,'') for config in configs for name in ('Author','Company','DrawnBy','CheckedBy')])
                     start = save+1
-                if not is_assembly and not is_drawing:
+                # W05a is an inserted part alone: no sketch, so no dimension to read back.
+                if not is_assembly and not is_drawing and any(o['kind'] == 'sketch' for o in design['ops']):
                     self.assertTrue(any(c[0]=='DimensionValue' for c in calls))
         self.assertEqual(app.preferences[78],203)
         self.assertEqual(app.calls[0], ('GetUserPreferenceToggle', 10))

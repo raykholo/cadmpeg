@@ -520,6 +520,57 @@
    "solids": 1,
    "manual": "No volume is checked: how far around the cylinder the 10 wide sketch reaches, measured on the round face, is the app's. We check by hand that there is one solid and that the boss stands 1 outside the cylinder at x = +16."
   },
+  "W05a": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "solids": 1,
+   "faces": 6
+  },
+  "W05b": {
+   "volume": 5640,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "solids": 1,
+   "faces": 10
+  },
+  "W05c": {
+   "volume": 5640,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "solids": 1,
+   "faces": 10
+  },
   "P01a": {
    "volume": 6000,
    "bbox": [

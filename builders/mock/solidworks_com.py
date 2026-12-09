@@ -95,6 +95,16 @@ ENUMS = {
     'swChamferType_e': {'swChamferAngleDistance': 1, 'swChamferDistanceDistance': 2, 'swChamferVertex': 3, 'swChamferEqualDistance': 4},
     'swWrapSketchType_e': {'swWrapSketchType_Emboss': 0, 'swWrapSketchType_Engrave': 1, 'swWrapSketchType_Scribe': 2},
     'swWrapMethods_e': {'swWrapMethods_Analytical': 0, 'swWrapMethods_SplineSurface': 1},
+    # W05: swInsertPartOptions_e, every member of the documented bitmask (the transfer choices of the Insert Part panel and BreakLink).
+    'swInsertPartOptions_e': {'swInsertPartImportSolids': 1, 'swInsertPartImportSurfaces': 2, 'swInsertPartImportAxes': 4, 'swInsertPartImportPlanes': 8,
+                              'swInsertPartImportCosmeticThreads': 16, 'swInsertPartImportAbsorbedSketchs': 32, 'swInsertPartImportUnabsorbedSketchs': 64,
+                              'swInsertPartImportCustomProperties': 128, 'swInsertPartImportCoordinateSystem': 256, 'swInsertPartBreakLink': 512,
+                              'swInsertPartImportModelDimensions': 1024, 'swInsertPartImportCutListProperties': 2048, 'swInsertPartImportHoleWzdData': 4096,
+                              'swInsertPartImportSMInfo': 8192, 'swInsertPartImportIndProps': 16384, 'swInsertPartImportCustomToFileProperties': 32768,
+                              'swInsertPartImportCustomToCutlistProperties': 65536, 'swInsertPartImportDimXpertAnnotations': 131072,
+                              'swInsertPartDontZoomAll': 262144, 'swInsertPartImportMaterial': 524288,
+                              'swInsertPartImportPropagateVisualPropertiesFromOriginalPart': 1048576, 'swInsertPartImportPoints': 2097152,
+                              'swInsertPartImportPartMaterial': 4194304, 'swInsertPartImportGraphicBodies': 8388608},
     'swFeatureChamferOption_e': {'swFeatureChamferFlipDirection': 1, 'swFeatureChamferTangentPropagation': 4},
     'swWzdGeneralHoleTypes_e': {'swWzdCounterBore': 0, 'swWzdCounterSink': 1, 'swWzdHole': 2},
     'swWzdHoleStandards_e': {'swStandardISO': 8},
@@ -178,7 +188,7 @@ ENUMS = {
                          'swAddMateError_IncorrectGearRatios': 6},
 }
 BITMASKS = {'swOpenDocOptions_e', 'swCreateSectionViewAtOptions_e', 'swFeatureFilletOptions_e', 'swFeatureChamferOption_e', 'swRefPlaneReferenceConstraints_e',
-            'swDeleteSelectionOptions_e', 'swConfigurationOptions2_e'}
+            'swDeleteSelectionOptions_e', 'swConfigurationOptions2_e', 'swInsertPartOptions_e'}
 
 
 def validate_enum(group, value):
@@ -233,6 +243,7 @@ ENUM_ARGUMENTS = {
         2: 'swWzdHoleStandardFastenerTypes_e', 4: 'swEndConditions_e'},
     'InsertFeatureChamfer': {0: 'swFeatureChamferOption_e', 1: 'swChamferType_e'},
     'InsertWrapFeature2': {0: 'swWrapSketchType_e', 3: 'swWrapMethods_e'},
+    'InsertPart3': {1: 'swInsertPartOptions_e'},
     'InsertProtrusionBlend2': {4: 'swTangencyType_e', 5: 'swTangencyType_e', 13: 'swThinWallType_e', 17: 'swGuideCurveInfluence_e'},
     'InsertProtrusionSwept3': {2: 'swTwistControlType_e', 5: 'swTangencyType_e',
         6: 'swTangencyType_e', 10: 'swThinWallType_e', 11: 'SweepPathAlign'},
@@ -3614,6 +3625,21 @@ class Document:
             if isinstance(entity, CentrePoint):
                 entity.pierced = True
 
+    def InsertPart3(self, path, options, config):
+        """W05: IPartDoc.InsertPart3. The part is a new, empty one (the inserted part is the base body), the file is a saved part of the run, the
+        Solid bodies transfer is on, and the configuration name is the one the part has (app.insert_part_rejects: answer Nothing, as a refused file)."""
+        self.app.record('InsertPart3', pathlib.Path(path).name, options, config)
+        if not options & 1 or not str(path).endswith('.sldprt') or config != self.state.active or not config:
+            raise AssertionError('InsertPart3 needs a part file, Solid bodies and the active configuration name: %r %r %r' % (path, options, config))
+        if getattr(self, 'inserted_part', None):
+            raise AssertionError('the mock inserts a part only as the first feature of a new part')
+        if self.app.insert_part_rejects or not pathlib.Path(path).exists():
+            return None
+        self.inserted_part = (pathlib.Path(path).name, options)
+        self.latest = Feature(self.app, 'CompFeature')
+        self.latest.Name = pathlib.Path(path).stem
+        return self.latest
+
     def InsertAxis2(self, automatic):
         self.app.record('InsertAxis2', automatic)
         if self.app.insert_axis_makes_nothing:
@@ -4806,6 +4832,7 @@ class Application:
         # Round 23: InsertAxis2 answers True and makes no axis (insert_axis_makes_nothing); DeleteSelection2 answers False and deletes nothing for a selected
         # feature of one of these kinds (delete_selection_fails_kinds, e.g. {'MateFeature'}).
         self.insert_axis_makes_nothing, self.delete_selection_fails_kinds = False, set()
+        self.insert_part_rejects = False        # W05: InsertPart3 answers Nothing
         # (concentric_mate_moves_flexible_child: the field-expected behaviour of the temporary Concentric mate of A24 - a top-level Concentric mate between a
         # child face of a flexible instance and a top-level axis moves the child. Off by default: the earlier ladders' tests then reach the later rungs as before.)
         self.concentric_mate_moves_flexible_child = False
