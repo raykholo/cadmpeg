@@ -43,7 +43,8 @@ def version(html):
 
 def inputs(html):
     """recipes.html plus every local file it loads through url(...) (the fonts), sorted."""
-    local = sorted({u for u in re.findall(r'url\(([^)#][^)]*)\)', html) if not re.match(r'[a-z]+:', u)})
+    urls = {u.strip().strip('"\'') for u in re.findall(r'url\(([^)#][^)]*)\)', html)}
+    local = sorted(u for u in urls if u and not u.startswith('#') and not re.match(r'[a-z]+:', u))
     missing = [u for u in local if not (ROOT / u).is_file()]
     if missing:
         sys.exit('recipes.html loads files that do not exist: ' + ', '.join(missing))
@@ -79,6 +80,8 @@ def check():
     try:
         stamp = json.loads(STAMP.read_text())
     except (OSError, ValueError):
+        stamp = {}
+    if not isinstance(stamp, dict):
         stamp = {}
     files = inputs(html)
     if stamp.get('version') != ver or stamp.get('sha256') != digest(files):
