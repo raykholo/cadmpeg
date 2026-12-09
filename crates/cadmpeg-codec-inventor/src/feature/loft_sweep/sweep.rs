@@ -76,12 +76,12 @@ pub(crate) struct Operands {
 }
 
 /// The type value of the orientation enumeration at a segment major: type 1
-/// at majors 19 and 23, type 2 at majors 25 and 31. No other major has an
-/// evidenced form.
+/// at majors 19 and 23, type 2 at majors 25 and 29 through 31. No other major
+/// has an evidenced form.
 fn orientation_type(major: u8) -> Option<i16> {
     match major {
         19 | 23 => Some(1),
-        25 | 31 => Some(2),
+        25 | 29..=31 => Some(2),
         _ => None,
     }
 }
