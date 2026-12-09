@@ -5342,7 +5342,7 @@ pub(crate) mod tests {
             .collect::<Vec<_>>();
         assert_eq!(placed.len(), 1);
         assert!(
-            matches!(placed[0].curve.planar.as_ref(), Some(PlanarCurve::Line { start, end })
+            matches!(placed[0].curve.planar.as_ref(), Some(cadmpeg_ir::design::ops::sketch::PlanarCurve::Line { start, end })
             if start.get() == Point2::new(50.0, 10.0) && end.get() == Point2::new(50.0, 30.0))
         );
         let mut invalid = inventory;
