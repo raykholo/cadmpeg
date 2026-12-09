@@ -5044,6 +5044,41 @@ fn project_design(
     Ok(projection)
 }
 
+/// A revolution that the design states as a new body, because no member
+/// before it holds a body, is a new body in the model history as well, where
+/// its decoded operation is still `Unresolved`. A revolution whose decoded
+/// operation is read keeps it.
+fn settle_first_body_revolves(ir: &mut CadIr) {
+    use cadmpeg_ir::design::feature::FeatureOperation as Design;
+    use cadmpeg_ir::design::options::Boolean;
+    use cadmpeg_ir::features::operation_settings::BooleanOp;
+    use cadmpeg_ir::features::{FeatureDefinition, FeatureOperation};
+    let firsts = ir
+        .design
+        .features
+        .iter()
+        .filter(|feature| {
+            matches!(
+                &feature.definition.operation,
+                Design::Revolve(revolve) if revolve.output.boolean == Some(Boolean::NewBody)
+            )
+        })
+        .map(|feature| feature.id.clone())
+        .collect::<std::collections::HashSet<_>>();
+    for feature in &mut ir.model.features {
+        if !firsts.contains(&feature.id) {
+            continue;
+        }
+        feature.evaluation.edit(|definition, _| {
+            if let FeatureDefinition::Operation(FeatureOperation::Revolve { op, .. }) = definition {
+                if *op == BooleanOp::Unresolved {
+                    *op = BooleanOp::NewBody;
+                }
+            }
+        });
+    }
+}
+
 fn finish_design_projection(
     ir: &mut CadIr,
     annotations: &mut Annotations,
@@ -5052,6 +5087,7 @@ fn finish_design_projection(
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<(), CodecError> {
     retired_states::retire(ir, annotations, unknowns, &projection.retired, losses);
+    settle_first_body_revolves(ir);
     annotations
         .append(projection.annotations)
         .map_err(CodecError::from)?;
