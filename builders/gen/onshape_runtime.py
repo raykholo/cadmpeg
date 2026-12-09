@@ -2570,7 +2570,7 @@ def sweep_leftovers(client, path, document, log):
 
 
 # ---------- privacy ----------
-# No user profile path reaches a file that leaves the machine (Ray, 2026-11-25). Rules: the default output folder lies
+# No user profile path reaches a file that leaves the machine (our rule, 2026-11-25). Rules: the default output folder lies
 # outside every profile; an output folder inside a profile, or with the user name in a folder name, is refused before any
 # API call; every file under the run folder is scanned for profile paths, the account's own name and e-mail (raw bytes,
 # deflate streams, ZIP members; ASCII and UTF-16LE) and a file with a hit or an error is deleted; a STEP file whose header

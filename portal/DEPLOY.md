@@ -885,7 +885,7 @@ CC0 pairs are handed over, and the assets exist only while a run is in flight.
 
 ## Owner submission pages
 
-Set `FH_OWNER_LOGINS=raykholo@github` in `/etc/fixture-portal.env` (comma-separated
+Set `FH_OWNER_LOGINS=your-github-login@github` in `/etc/fixture-portal.env` (comma-separated
 Tailscale login names, whitespace around entries is ignored), and set
 `FH_ADMIN_BASE_URL=https://fixtures.<tailnet-host>:8443`. Restart both portal copies
 with `portal/deploy/deploy.sh --restart` after changing these settings.

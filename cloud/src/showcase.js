@@ -69,7 +69,7 @@ const prose = (x, max) => { const v = str(x, max); return v === null ? null : am
 const https = (x) => typeof x === "string" && /^https:\/\/[A-Za-z0-9.-]+\/[^\s"'<>]*$/.test(x) && x.length <= 300 ? x : null;
 // The gallery's own rule: only an entry with a `card` has a share page at /demo/d/<id>/; every other entry opens in the viewer.
 export const demoLink = (id, card) => (card && typeof card === "object" ? `${DEMO}d/${id}/` : `https://dutchmancad.xyz/demo/view.html?d=${id}`);
-// Entries of the demo list kept off this showcase on purpose (Ray, 2026-11-23): the three simple FreeCAD cards (F03a, F04b,
+// Entries of the demo list kept off this showcase on purpose (our rule, 2026-11-23): the three simple FreeCAD cards (F03a, F04b,
 // F21a). The demo's gallery.json lives in another repo and stays as it is; the showcase keeps Robot arm, Voron and RailCore
 // until replacements are verified. Remove an id here to show it again.
 export const HIDDEN_DEMO_IDS = new Set(["history-block", "counterbore-block", "raised-pad"]);
@@ -109,7 +109,7 @@ export function demoStatus(d) {
 }
 
 // Fixture recipes are common across programs: one card per recipe, one picture, one line per program
-// (volunteer rows that score.json publishes; Ray's own builds are never in score.json).
+// (volunteer rows that score.json publishes; the owner's own builds are never in score.json).
 const rowWord = (status) => /✅|(?<!not |in)\bcomplete\b|(?<!not )\bfull\b/i.test(status) ? "full" : /partial/i.test(status) ? "partial" : /geometry/i.test(status) ? "geometry" : "failing";
 // A build whose shape differs from the original counts as failing, whatever its status text says.
 const effWord = (r) => r?.matches === false ? "failing" : rowWord(r?.status ?? "");
