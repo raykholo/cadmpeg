@@ -182,7 +182,7 @@ Public Module SolidEdgeFixtureHost
     ' scrubbed in its own encoding and checked again; every file is byte-scanned. A file that still holds something private, or
     ' that cannot be read, rewritten or scanned, is removed.
     ' A drawing of several sheets exports one DXF per sheet into <id>-dxf and zips them as <id>.zip while the recipe runs,
-    ' before the sheets are scrubbed. Live on z87 (2026-12-04, D07a, 2 sheets) the sweep could not check that compressed copy
+    ' before the sheets are scrubbed. Live on the test machine (2026-12-04, D07a, 2 sheets) the sweep could not check that compressed copy
     ' and removed it, failing D07a. So the sweep skips such a zip, scrubs the sheet DXFs with every other file, and then
     ' writes the zip again from the scrubbed sheets.
     Private Function SheetFolderOf(ByVal zip As String) As String

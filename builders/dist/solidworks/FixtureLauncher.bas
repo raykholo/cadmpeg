@@ -325,7 +325,7 @@ Failed:
 End Function
 
 Private Function CryptoSha256(ByVal filePath As String) As String
-    ' The AES provider by name (with no name the default provider of type 24 refused CALG_SHA_256: NTE_BAD_ALGID, rog 2026-12-01),
+    ' The AES provider by name (with no name the default provider of type 24 refused CALG_SHA_256: NTE_BAD_ALGID, 2026-12-01),
     ' PROV_RSA_AES (24), CRYPT_VERIFYCONTEXT (&HF0000000), CALG_SHA_256 (&H800C), HP_HASHVAL (2).
     Dim prov As LongPtr, h As LongPtr, data() As Byte, n As Long, channel As Integer, out(0 To 31) As Byte, size As Long, i As Long, text As String
     On Error GoTo Failed

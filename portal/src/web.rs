@@ -7894,6 +7894,8 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 
 #[cfg(test)]
 mod tests {
+    /// Pages must never carry a private tailnet host; the needle is built so this file does not spell one.
+    const TAILNET_SUFFIX: &str = concat!(".ts", ".net");
     fn test_booklet() -> &'static crate::booklet::Booklet {
         static BOOKLET: std::sync::OnceLock<crate::booklet::Booklet> = std::sync::OnceLock::new();
         BOOKLET.get_or_init(|| crate::booklet::parse(include_str!("../../recipes.html")).unwrap())
@@ -8415,7 +8417,7 @@ mod tests {
         let link = pair_json(upload_link_create(&st, "12345678901234567").await).await;
         let url = link["url"].as_str().unwrap();
         assert!(url.starts_with(&format!("{}/u/", crate::base_url())));
-        assert!(!link.to_string().contains("tailb5574c"));
+        assert!(!link.to_string().contains(TAILNET_SUFFIX));
         let private_path = &url[url.find("/u/").unwrap()..];
         for path in [
             "/".to_string(),
@@ -8437,7 +8439,7 @@ mod tests {
                     .to_vec(),
             )
             .unwrap();
-            assert!(!html.contains("tailb5574c"), "{path}");
+            assert!(!html.contains(TAILNET_SUFFIX), "{path}");
             assert!(!html.contains("untrusted-origin.invalid"));
             assert!(!html.contains("attacker.invalid"));
             assert!(
@@ -21618,7 +21620,7 @@ esac
             }
             for text in [
                 "portal.",
-                "ts.net",
+                TAILNET_SUFFIX,
                 "fonts.googleapis",
                 "CC BY",
                 "contributor-private-name",
@@ -24045,7 +24047,7 @@ esac
         assert!(cards["cards"][0]["measured_at"].is_null());
         let url = cards["cards"][0]["url"].as_str().unwrap();
         assert!(url.starts_with(&format!("{}/s/", crate::progress_base_url())));
-        assert!(!cards.to_string().contains("tailb5574c"));
+        assert!(!cards.to_string().contains(TAILNET_SUFFIX));
         let path = format!("/s/{}", url.rsplit('/').next().unwrap());
         assert_eq!(path.len(), 46);
         let again =
@@ -24229,7 +24231,7 @@ esac
         assert!(html.contains("<li>🔄 8 of 29 parts confirmed in place, 21 assumed</li>"));
         assert!(!html.contains("✅ Every part placed"));
         assert!(html.contains("Track support"));
-        assert!(!html.contains("tailb5574c"));
+        assert!(!html.contains(TAILNET_SUFFIX));
         assert!(html.contains("data:image/png;base64,"));
         assert!(html.contains("❌ not yet"));
         assert!(html.contains("🟡 geometry only"));

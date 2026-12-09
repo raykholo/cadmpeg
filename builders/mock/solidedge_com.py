@@ -360,7 +360,7 @@ class Node:
         count, result, arrays = SIGNATURES[self.kind][name]
         planes=None
         if self.kind=='Models' and name=='AddFiniteExtrudedProtrusion' and len(args)==8:
-            # Measured on z87: the from and to planes come after the distance; the extent is the span between them.
+            # Measured on the test machine: the from and to planes come after the distance; the extent is the span between them.
             for plane in args[6:8]:
                 if not isinstance(plane,Node) or plane.kind!='Plane':raise TypeError('from/to must be planes')
             planes=(args[6].values.get('offset',0),args[7].values.get('offset',0))
@@ -533,7 +533,7 @@ class Node:
                     raise RuntimeError(label+': flange did not grow in requested direction '+direction)
             return None
         if self.kind == 'helpers' and name in ('FlangeExtent','FlangeWidth1','FlangeWidth2'):
-            # Real z87 run: this edge starts at its high end. The from-end types count from the edge's own start (138)
+            # Real test-machine run: this edge starts at its high end. The from-end types count from the edge's own start (138)
             # or end (139) vertex; the both-ends type (140) takes the start-vertex offset first.
             edge,kind=args[0],args[1];starts_low=edge.values.get('starts_low',False)
             if name=='FlangeExtent':return 140 if kind=='offset' else (138 if starts_low else 139)
@@ -585,7 +585,7 @@ class Node:
         if self.kind == 'helpers' and name == 'PatternOccurrence':
             doc,occurrence,kind,count,step,direction=args
             if kind not in ('linear','circular') or count<2 or step<=0:raise TypeError('pattern '+str(kind)+' x'+str(count))
-            # Measured on z87: Occurrences lists every pattern copy twice.
+            # Measured on the test machine: Occurrences lists every pattern copy twice.
             for _ in range(2*(count-1)):
                 copy=Node(self.app,'Occurrence');copy.parent=doc;doc.values.setdefault('occurrences',[]).append(copy)
             return None
@@ -776,7 +776,7 @@ class Node:
             if args[14]!='FeaturePropertyConstants.igNone' or args[15]!=0.0:raise TypeError('flange requires igNone offset and zero value')
             if args[13] not in ('FeaturePropertyConstants.igFlangeFullEdge','FeaturePropertyConstants.igFlangeStartFromEndEdge','FeaturePropertyConstants.igFlangeFromBothEndsOfEdge'):raise TypeError('unsupported flange extent')
             if args[1] not in (1,2) or args[2]<=0:raise TypeError('invalid flange side/length')
-            # Real Solid Edge 2026 (z87): a single-edge Flanges.Add in ordered mode makes a failed feature and no geometry.
+            # Real Solid Edge 2026 (test machine): a single-edge Flanges.Add in ordered mode makes a failed feature and no geometry.
             feature=self.created_feature(name,model,'Flange',0)
             feature.values.update(edge=edge,height=args[2],side=args[1],angle=args[12],Status=1216476311)
             return feature
@@ -790,7 +790,7 @@ class Node:
             if side not in (1,2) or height<=0:raise TypeError('invalid flange side/length')
             extent,width,width2=args[16],args[17],args[18]
             full='FeaturePropertyConstants.igFlangeFullEdge'
-            # Real z87 run: the partial extents are the from-end types 138/139 (offset, width) and 140 (two offsets).
+            # Real test-machine run: the partial extents are the from-end types 138/139 (offset, width) and 140 (two offsets).
             if extent not in (full,138,139,140):raise TypeError('unsupported flange extent')
             if extent==full and (width is not None or width2 is not None):raise TypeError('full edge takes no width')
             if extent!=full and (width is None or width<0 or width2 is None or width2<0):raise TypeError('partial extent needs both numbers')
@@ -861,7 +861,7 @@ class Node:
                 bodies=max(1,len(self.values.get('models',[])))
                 Path(args[0]).write_text(step_text(1 if self.app.step_writes_one_body else bodies))
             elif self.values.get('progid')=='SolidEdge.AssemblyDocument' and str(args[0]).lower().endswith('.asm'):
-                # A real assembly stores the absolute path of every part it places (measured on z87, 2026-11-25).
+                # A real assembly stores the absolute path of every part it places (measured on the test machine, 2026-11-25).
                 Path(args[0]).write_bytes(b'recording fixture '+str(Path(args[0]).parent/'P01a.par').encode('utf-16-le'))
             else:
                 Path(args[0]).write_text('recording fixture')
@@ -894,7 +894,7 @@ class Application(Node):
         self.joint_detailed_status=1
         self.joint_references=True
         self.user_profile='';self.user_name=''   # the Windows user folder and name; set by tests that run inside it
-        self.step_writes_one_body=False   # Solid Edge 2026 on z87: the STEP of a split part holds only one of its bodies
+        self.step_writes_one_body=False   # Solid Edge 2026 on the test machine: the STEP of a split part holds only one of its bodies
 
     def record(self, member, *args):
         self.calls.append((member, *args))

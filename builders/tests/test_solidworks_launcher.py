@@ -46,7 +46,7 @@ class LauncherTests(unittest.TestCase):
         self.assertIn('https://fixtures.dutchmancad.xyz/builders/solidworks/latest.json', text)
         self.assertIn('System.Security.Cryptography.SHA256Managed', text)          # no PowerShell (2026.12.02.1): Windows' own COM objects
         # 2026.12.02.1: Windows' CryptoAPI first (SHA256Managed's COM class needs .NET 3.5, off on a fresh Windows 10/11).
-        # CALG_SHA_256 must be the Long &H800C& (the Integer &H800C sign-extends to FFFF800C: NTE_BAD_ALGID, rog 2026-12-01),
+        # CALG_SHA_256 must be the Long &H800C& (the Integer &H800C sign-extends to FFFF800C: NTE_BAD_ALGID, 2026-12-01),
         # and the AES provider is named.
         self.assertIn('CryptCreateHash(prov, &H800C&, 0, 0, h)', text)
         self.assertIn('Microsoft Enhanced RSA and AES Cryptographic Provider', text)

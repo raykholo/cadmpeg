@@ -257,7 +257,7 @@ mod tests {
         assert!(!valid_endpoint("https://fcm.googleapis.com.evil.example/x"));
         assert!(!valid_endpoint("https://fcm.googleapis.com:8443/x"));
         assert!(!valid_endpoint(
-            "https://ray-aurora.tail2663b7.ts.net/admin/x"
+            "https://admin.example/admin/x"
         ));
         assert!(!valid_endpoint("file:///etc/passwd"));
         assert!(!valid_endpoint(&format!(

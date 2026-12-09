@@ -1,7 +1,7 @@
 # F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Contract tests: generated Python executes against the recording COM model.
 
-Run: TMPDIR=/var/home/ray/builds/fixtures-lead/builders/inventor/tmp \
+Run: TMPDIR=$HOME/builds/builders/inventor/tmp \
      PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s builders/tests -p 'test_inventor*.py' -v
 """
 import copy

@@ -27,7 +27,7 @@ REPO = HERE.parents[1]
 BUILDER = REPO / 'builders/dist/inventor/build_inventor.py'
 RUN_BAT = HERE / 'Run.bat'
 
-# Same versions as the portable setup on the XPS 13 test box (CPython 3.12.10, pywin32 312).
+# Same versions as the portable setup on the Windows test box (CPython 3.12.10, pywin32 312).
 PYTHON = dict(
     name='Python embeddable package, Windows x64',
     version='3.12.10',
@@ -81,11 +81,11 @@ LIBRARIES = (
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 LATEST = 'Inventor-builder-latest.zip'
 
-# The embeddable distribution ignores PYTHONPATH, so the search path is this file (same lines as the XPS 13 setup).
+# The embeddable distribution ignores PYTHONPATH, so the search path is this file (same lines as that setup).
 PTH_NAME = 'python/python312._pth'
 PTH_TEXT = '\r\n'.join(['python312.zip', '.', 'Lib', r'Lib\site-packages', r'Lib\site-packages\win32',
                         r'Lib\site-packages\win32\lib', r'Lib\site-packages\Pythonwin', 'import site']) + '\r\n'
-# pywin32 finds these two DLLs next to python.exe, as on the XPS 13.
+# pywin32 finds these two DLLs next to python.exe, as on that box.
 GEN_PY = 'python/Lib/site-packages/win32com/gen_py/__init__.py'
 ROOT_DLLS = ('pythoncom312.dll', 'pywintypes312.dll')
 
