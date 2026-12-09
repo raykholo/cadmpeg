@@ -102,18 +102,18 @@
 
 **Note.** The automation interface has no writable taper-angle member on the helical protrusion. A start plane alone is rejected. A pair of limiting planes selects kind `15`.
 
-### DR-1104. Type declaration with a finite sentinel word
+### DR-1104. Type declaration relation word
 
-**Question.** Does a finite word in the declaration sentinel slot change the declaration suffix or select a related declaration?
+**Question.** Which class relationship does the finite declaration relation word select?
 
-**Known.** The declaration prefix has a sequential index and marker `1`. The next word can be finite in place of the absent sentinel. The two section-header counts agree. The name and text boundaries after a finite word remain unresolved.
+**Known.** The declaration has a sequential index, marker `1`, and a relation word that is `0xFFFF` or finite. Both forms have the same name and trailing-text boundaries. Compact links retain their declaration-index reading.
 
-**Need.** Save the same part before and after a change to a class relationship. Compare declaration suffix boundaries, the finite word, class names and compact links through the section end.
+**Need.** Save the same part before and after a change to a class relationship. Compare the relation word, class GUIDs and compact links.
 
-### DR-1105. Dimension framing and extent selector semantics
+### DR-1105. Extent selector semantics and slot framing
 
-**Question.** Which relation locates a dimension value when both target fields in the current layouts are zero, and which control selects additional side codes?
+**Question.** Which side control has code `6`, which extent control has code `72`, and which relation locates the selectors when the usual slots do not resolve?
 
-**Known.** A feature measure slot can reference a framed `CLSID_JDim` whose two current marker and target pairs are zero. A side slot can reference a finite double outside the admitted side enumeration. Some extent-kind and side slots do not resolve to framed objects.
+**Known.** A side slot can reference a 20-byte Double Value Object with code `6`. An extent-kind slot can reference the same object class with code `72`. Nearby references can hold admitted codes at several name-relative positions. These positions do not establish which reference belongs to each role. Early dimension objects have a marker, target, repeated target and value relation with target offset 116 (§7.1).
 
-**Need.** Save a finite extrusion and a chamfer before and after separate measure changes. Compare marker, target, repeated target and value positions. Save each side control separately and compare its enum object and slot positions. Compare the slot framing of a cutout before and after an extent-kind change.
+**Need.** Save an extrusion and a cutout before and after separate side and extent-kind changes. Compare all framed parameter references after the function name, including their object classes and selector codes. Change only one control per save.

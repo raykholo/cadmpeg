@@ -110,7 +110,7 @@ Parsed by:
 | 0 | 16 | `class_guid` | `bytes[16]` | little | spec | \| 0 \| 16-byte class GUID \| |
 | 16 | 4 | `index` | `u32` | little | spec | \| 16 \| `u32` declaration index |
 | 20 | 2 | `marker_one` | `u16` | little | spec | \| 20 \| `u16` `1` \| · value `1` |
-| 22 | 2 | `marker_absent` | `u16` | little | spec | \| 22 \| `u16` `0xFFFF` \| · value `65535` |
+| 22 | 2 | `relation_word` | `u16` | little | spec | \| 22 \| `u16` relation word \| |
 | 24 | 4 | `metadata` | `u32` | little | spec | \| 24 \| `u32` metadata word \| |
 | 28 | 2 | `name_len` | `u16` | little | spec | \| 28 \| `u16` class-name byte count `n` \| |
 
@@ -540,3 +540,22 @@ Unstated regions:
 - `440..464` (24 B): Other feature fields.
 - `468..492` (24 B): Other feature fields.
 - `496..520` (24 B): Other feature fields.
+
+## `dimension_early`
+
+Spec §7.1 · layout: byte offsets · size: 178 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 112 | 4 | `marker` | `u32` | little | spec | A `CLSID_JDim` object stores the `u32` value `1`, then the identifier `T` of · value `1` |
+| 116 | 4 | `target` | `u32` | little | spec | the object it dimensions at offset `p`, then a `u32` type code. The `u32` at |
+| 166 | 4 | `target_repeat` | `u32` | little | spec | `p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in |
+| 170 | 8 | `value` | `f64` | little | spec | `p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in |
+
+Unstated regions:
+
+- `0..112` (112 B): §7.1 states no field before the marker.
+- `120..166` (46 B): §7.1 states a type code at this offset and no value between the target and its repeat; the type code is not read.
