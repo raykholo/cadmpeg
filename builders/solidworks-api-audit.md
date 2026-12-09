@@ -4,7 +4,7 @@
 
 ### Round-3 field run and its three causes
 
-f15sim's run of 2026.11.21.3 on SolidWorks 2026 (revision 34.4.0): 40 ok,
+a volunteer's run of 2026.11.21.3 on SolidWorks 2026 (revision 34.4.0): 40 ok,
 12 failed, 47 not scripted, no regressions. The 12 failures had three causes.
 
 * Second selection (P04c, A02a/b, A03a/b, A04a/b, A05a/b). Every row logged
@@ -137,7 +137,7 @@ allowance must be K-factor). The measured values are logged per recipe
 (`step=expect check`). Values marked manual, hints, differs_from and flat stay
 for a person.
 
-### What f15sim's run will confirm
+### What a volunteer's run will confirm
 
 The mock records dispatch shape only; nothing here has run on SolidWorks. The
 next run shows whether: Select4 now succeeds by count with no MultiSelect2 in
@@ -528,7 +528,7 @@ axis marks, radians, and generated VBA lint/dispatch/handler checks.
 
 ## Round 5 (base flange, variable fillet, Corner Relief, chamfer reference face, equations), builder 2026.11.22.2
 
-### What f15sim's round-4 run showed (SolidWorks 2026, revision 34.4.0, builder 2026.11.22.1)
+### What a volunteer's round-4 run showed (SolidWorks 2026, revision 34.4.0, builder 2026.11.22.1)
 
 42 ok, 35 failed, 22 not scripted. The 35 failures were:
 
@@ -589,7 +589,7 @@ The existing wrong-side check (measured extremes, one `EditUndo2` and a rebuild 
 mock's `swEndConditions_e` validation of argument 9 (DirToUse) was removed: DirToUse is not an end condition.
 
 Confidence that attempt 1 fixes the field failure: **medium-low**. The corrections are reasoned, not documented; attempts 2 and 3
-exist because of that. What f15sim confirms: which attempt returned the feature (the `mitigations` field of the row names it).
+exist because of that. What a volunteer confirms: which attempt returned the feature (the `mitigations` field of the row names it).
 
 ### 2. Variable fillet through feature data
 
@@ -621,7 +621,7 @@ Relief type mapping, exact: round -> `swCornerCircularRelief` 0, square -> `swCo
 `TangentToBend`, `AddFilletedCorners`, `CornerFilletDiameter`; none is documented as "diameter" or "side". The builder sets
 `RatioToThickness = False` and `SlotLength = SlotWidth = corner_relief_size` for round and square, nothing for tear, reads each corner
 back with `GetCornerAtIndex` and fails if the value did not stick, and writes an `option` line to the log saying so. Whether a
-4 mm relief really comes out 4 mm is for f15sim: compare S03a with S03d (size 5) in the flat pattern. S03f's `bend_relief round` goes
+4 mm relief really comes out 4 mm is for a volunteer: compare S03a with S03d (size 5) in the flat pattern. S03f's `bend_relief round` goes
 to the edge flange's `AutoReliefType` (Obround) as before. S05a also checks the folded flat pattern as before.
 
 **P05e/f: chamfer by reference face.** `InsertFeatureChamfer(Options, swChamferAngleDistance, Width, Angle, 0, 0, 0, 0)` with the
@@ -656,7 +656,7 @@ reason.
 `baseflange-doc-example`, `baseflange-featuredata`, `fillet-variable-featuredata`, `chamfer-ref-face-flip-retry` (all logged on every
 revision, with `primary-failed` and `fallback-ok` counts).
 
-### What the next f15sim run will confirm
+### What the next volunteer run will confirm
 
 1. Which base-flange attempt succeeds (S01 to S13 rows, `mitigations`), or the full three-part error.
 2. P04d/e: whether the feature-data route builds, or which of the item-count / not-a-vertex guards fired.
@@ -982,7 +982,7 @@ Mock and signatures: `IAssemblyDoc.GetComponentByName` (S), `IBaseFlangeFeatureD
 
 ### Field result of 2026.11.22.5
 
-f15sim, SolidWorks 2026 (revision 34.4.0): 75 ok, 20 failed, 4 not scripted, no regressions against the run before it. The 4 not scripted
+A volunteer, SolidWorks 2026 (revision 34.4.0): 75 ok, 20 failed, 4 not scripted, no regressions against the run before it. The 4 not scripted
 are S02i, S04c, S04d and S04e (unchanged, reasons in Round 7). The 20 failures and what this round does about each:
 
 | Recipes | Field error | Cause found | Change |

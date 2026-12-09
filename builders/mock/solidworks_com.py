@@ -1336,7 +1336,7 @@ class MathPoint:
         # detected): in-plane coordinates zero while the normal one is not.
         if getattr(self.app, 'partial_zero_math_points', False):
             local = (0.0, 0.0, 0.001)
-        # cvl's revision 31.5.0 W01f: plausible in-plane values but off the sketch plane in z.
+        # a volunteer's revision 31.5.0 W01f: plausible in-plane values but off the sketch plane in z.
         if getattr(self.app, 'z_off_math_points', False):
             local = (local[0], local[1], local[2] - 7.93266968436604e-4)
         return MathPoint(self.app, local)
@@ -3635,7 +3635,7 @@ class Document:
         return self.mate_box['group']
 
     def FeatureByPositionReverse(self, index):
-        # Field 2026.11.25.1, f15sim SW 2026: in an assembly a reference plane from InsertRefPlane goes ABOVE the Mates folder
+        # Field 2026.11.25.1, a volunteer, SW 2026: in an assembly a reference plane from InsertRefPlane goes ABOVE the Mates folder
         # (MateGroup): A20's newest feature right after the offset plane was "MateGroup", so the mirror was handed the Mates
         # folder. A reference axis from a 3D sketch line (InsertAxis2) goes below it: A21c's pattern direction, taken as the
         # newest feature, built and placed correctly in the same run. Only those two cases are modelled.
