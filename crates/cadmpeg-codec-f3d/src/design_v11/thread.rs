@@ -106,36 +106,11 @@ pub(super) fn project(ir: &mut CadIr, scopes: &[DesignParameterScope], losses: &
         else {
             continue;
         };
-        let Some(mut projected_face) = selection(face) else {
+        let Some(face) = selection(face) else {
             continue;
         };
-        let features = ir
-            .model
-            .features
-            .iter()
-            .map(|feature| feature.id.clone())
-            .collect();
-        let (witnessed, _) = super::selections::faces(face, &ir.model, &legacy.id, &features);
-        if matches!(witnessed.picks, Picks::Named(_)) {
-            projected_face = witnessed;
-        }
-        if let FaceSelection::Resolved { faces, native } = face {
-            if let Ok(mut pick) = super::selections::named(native, None) {
-                pick.resolved = Some(
-                    faces
-                        .iter()
-                        .cloned()
-                        .map(cadmpeg_ir::design::refs::EntityRef::Face)
-                        .collect(),
-                );
-                if let Ok(mut selection) = super::selections::selection(vec![pick]) {
-                    selection.native = projected_face.native.clone();
-                    projected_face = selection;
-                }
-            }
-        }
         feature.definition.operation = FeatureOperation::Thread(Box::new(Thread {
-            face: projected_face,
+            face,
             start: None,
             spec: spec(construction, extent.as_ref()),
             native_options: options(construction),
