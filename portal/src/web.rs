@@ -24800,4 +24800,95 @@ esac
         }
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
+
+    #[tokio::test]
+    async fn upload_links_report_links_are_single_use_expiring_and_not_volunteer_links() {
+        let st = pair_state();
+        let path = report_link_path(&st, "desktop.report-1").await;
+        let page = upload_link_html(bot_call(&st, &path, None, None).await).await;
+        assert!(!page.contains("Nothing sent yet"));
+        // A report link cannot be turned into a volunteer request.
+        assert_eq!(
+            pair_call(
+                &st,
+                "POST",
+                &format!("{path}/volunteer"),
+                None,
+                "application/json",
+                axum::body::Body::empty()
+            )
+            .await
+            .status(),
+            StatusCode::GONE
+        );
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM volunteer_requests", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        // Expiry closes it, even though it was never used.
+        st.conn()
+            .unwrap()
+            .execute("UPDATE upload_links SET report_expires=?1", [db::now() - 1])
+            .unwrap();
+        assert_eq!(
+            bot_call(&st, &path, None, None).await.status(),
+            StatusCode::GONE
+        );
+        // One accepted upload closes a live report link.
+        let path = report_link_path(&st, "desktop.report-2").await;
+        assert_eq!(
+            upload_link_files(
+                &st,
+                &path,
+                &[("native", "once.prt", r#"{"format":"creo","version":"r"}"#)],
+                &[]
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            bot_call(&st, &path, None, None).await.status(),
+            StatusCode::GONE
+        );
+        assert_eq!(
+            upload_link_files(
+                &st,
+                &path,
+                &[("native", "twice.prt", r#"{"format":"creo","version":"r2"}"#)],
+                &[]
+            )
+            .await
+            .status(),
+            StatusCode::GONE
+        );
+        // Receipts carry the report id and are always private.
+        let r = bot_call(&st, "/api/bot/upload-receipts", Some("bot-secret"), None).await;
+        let v = pair_json(r).await;
+        let receipts = v["receipts"].as_array().unwrap();
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(receipts[0]["report_id"], "desktop.report-2");
+        assert_eq!(receipts[0]["consent"], "private");
+        // Receipt and request listings validate their cursor and limit.
+        for p in [
+            "/api/bot/upload-receipts?limit=0",
+            "/api/bot/upload-receipts?limit=101",
+            "/api/bot/upload-receipts?after=-1",
+            "/api/bot/upload-receipts?after=abc",
+            "/api/bot/volunteer-requests?limit=0",
+            "/api/bot/volunteer-requests?after=-5",
+            "/api/bot/volunteer-requests?limit=x",
+        ] {
+            assert_eq!(
+                bot_call(&st, p, Some("bot-secret"), None).await.status(),
+                StatusCode::BAD_REQUEST,
+                "{p}"
+            );
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
 }
