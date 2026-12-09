@@ -263,7 +263,17 @@ impl ProfileIndex<'_> {
         native: String,
         sketches: &[(u32, &ReadSketch)],
     ) -> Option<SelectedPath> {
-        let (link, wire) = self.wire(token, ordinal)?;
+        let Some((link, wire)) = self.wire(token, ordinal) else {
+            eprintln!("DBG path: no keyed wire (ordinal {ordinal})");
+            return None;
+        };
+        eprintln!(
+            "DBG path: wire key {} edges {} link type {} names {:?}",
+            wire.key,
+            wire.edges.len(),
+            link.entity_type,
+            wire.edges.iter().map(|e| e.name.map(|n| (n.naming_type, n.associative_id))).collect::<Vec<_>>()
+        );
         let names = wire
             .edges
             .iter()
@@ -271,8 +281,15 @@ impl ProfileIndex<'_> {
                 let name = edge.name?;
                 (name.naming_type == i64::from(link.entity_type)).then_some(name.associative_id)
             })
-            .collect::<Option<Vec<_>>>()?;
-        let endpoints = path_endpoints(&wire.edges)?;
+            .collect::<Option<Vec<_>>>();
+        let Some(names) = names else {
+            eprintln!("DBG path: names mismatch");
+            return None;
+        };
+        let Some(endpoints) = path_endpoints(&wire.edges) else {
+            eprintln!("DBG path: endpoints fail");
+            return None;
+        };
         let mut reference = PathRead::Native(native);
         let mut resolved = false;
         let mut spans = Vec::new();
