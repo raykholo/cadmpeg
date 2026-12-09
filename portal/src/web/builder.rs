@@ -1439,6 +1439,37 @@ pub async fn refile_pairs(
     ids: &[i64],
     a: &RefileArgs<'_>,
 ) -> Result<Vec<String>, String> {
+    refile_pairs_via(st, ids, a, "refile").await
+}
+
+pub(crate) async fn refile_link_pairs(
+    st: &AppState,
+    ids: &[i64],
+    results: &FsPath,
+    log: Option<&FsPath>,
+) -> Result<(), String> {
+    let bytes = std::fs::read(results).map_err(|e| e.to_string())?;
+    let text = log.and_then(|p| std::fs::read_to_string(p).ok());
+    // An ordinary design archive may contain an unrelated results.json.
+    if read_run(&st.content().booklet, &bytes, text.as_deref(), None, None, None).is_err() {
+        return Ok(());
+    }
+    if ids.is_empty() {
+        return Ok(());
+    }
+    refile_pairs_via(st, ids, &RefileArgs {
+        flow: None, builder: None, app_version: None,
+        results: Some(results), log, booklet: None, dry_run: false,
+    }, "link").await?;
+    Ok(())
+}
+
+async fn refile_pairs_via(
+    st: &AppState,
+    ids: &[i64],
+    a: &RefileArgs<'_>,
+    via: &str,
+) -> Result<Vec<String>, String> {
     if ids.is_empty() {
         return Err("give pair numbers".into());
     }
@@ -1597,10 +1628,10 @@ pub async fn refile_pairs(
         .map(str::to_string)
         .unwrap_or_else(|| st.content().booklet.version.clone());
     let terms = BatchTerms {
-        consent: "private",
+        consent: if via == "link" { &first.consent } else { "private" },
         consent_note: None,
         per_file,
-        via: "refile",
+        via,
         origin: Some(&origin),
         booklet: &booklet,
     };

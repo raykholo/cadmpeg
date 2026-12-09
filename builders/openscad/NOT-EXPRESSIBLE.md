@@ -254,6 +254,7 @@ These exclusions concern the required native feature semantics or unspecified ke
 - P17e: history-only: an ANSI Unified thread is chosen from the native thread table by designation and class (1/4-20 UNC 2A), cosmetic or modeled; OpenSCAD has no thread feature and keeps only the resulting solid.
 - P17f: history-only: an ANSI Unified thread is chosen from the native thread table by designation and class (1/4-20 UNC 2A), cosmetic or modeled; OpenSCAD has no thread feature and keeps only the resulting solid.
 - P18a: history-only: a feature pattern whose seed cut is made after a second body exists is native history (feature order, seed and pattern scope); OpenSCAD keeps only the resulting solids.
+- P19a: history-only: a cut that ends at a selected terminal face (To / Up to Surface) keeps that face reference in native feature history; OpenSCAD keeps only the resulting solid.
 - P20a: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
 - P20b: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
 - S01a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
@@ -319,6 +320,16 @@ These exclusions concern the required native feature semantics or unspecified ke
 - W02e: history-only: the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.
 - W02f: history-only: the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.
 - W02g: history-only: the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.
+- W03a: history-only: the twins differ in native chamfer form settings (which face carries a distance, Flip, a vertex chamfer); an STL carries no feature history to compare.
+- W03b: history-only: the twins differ in native chamfer form settings (which face carries a distance, Flip, a vertex chamfer); an STL carries no feature history to compare.
+- W03c: history-only: the twins differ in native chamfer form settings (which face carries a distance, Flip, a vertex chamfer); an STL carries no feature history to compare.
+- W03d: history-only: the twins differ in native chamfer form settings (which face carries a distance, Flip, a vertex chamfer); an STL carries no feature history to compare.
+- W03e: history-only: the twins differ in native chamfer form settings (which face carries a distance, Flip, a vertex chamfer); an STL carries no feature history to compare.
+- W03f: history-only: the twins differ in native chamfer form settings (which face carries a distance, Flip, a vertex chamfer); an STL carries no feature history to compare.
+- W03g: history-only: the twins differ in native chamfer form settings (which face carries a distance, Flip, a vertex chamfer); an STL carries no feature history to compare.
+- W04a: history-only: the Wrap feature record (Emboss or Deboss wrapped from a sketch onto a face) is native history; OpenSCAD has no wrap and keeps only the resulting solid.
+- W04b: history-only: the Wrap feature record (Emboss or Deboss wrapped from a sketch onto a face) is native history; OpenSCAD has no wrap and keeps only the resulting solid.
+- W04c: history-only: the Wrap feature record (Emboss or Deboss wrapped from a sketch onto a face) is native history; OpenSCAD has no wrap and keeps only the resulting solid.
 - X09a: history-only: interpolating spline degree, knots and closure tangents are app-defined; four points do not specify an exact OpenSCAD curve.
 - X10a: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.
 - X10b: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.

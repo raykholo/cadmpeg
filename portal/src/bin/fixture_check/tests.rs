@@ -1,3 +1,5 @@
+#[path = "../../test_wait.rs"]
+mod test_wait;
 use super::*;
 use serde_json::json;
 fn reports() -> (Value, Value) {
@@ -871,13 +873,13 @@ where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T>>,
 {
-    for _ in 0..50 {
+    let wait = test_wait::Wait::new("test script to become executable");
+    loop {
         match f().await {
-            Err(Error::Retry("io")) => tokio::time::sleep(Duration::from_millis(20)).await,
+            Err(Error::Retry("io")) => wait.poll().await,
             other => return other,
         }
     }
-    f().await
 }
 
 #[tokio::test]
