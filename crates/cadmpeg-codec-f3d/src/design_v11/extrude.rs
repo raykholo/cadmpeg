@@ -950,6 +950,8 @@ fn assumptions(prologue: DesignExtrudePrologue, source: &Source<'_>, losses: &mu
     match prologue.extent() {
         Some(
             Form::OneSidedDistance
+            | Form::TwoSidedDistance
+            | Form::SymmetricDistance
             | Form::OneSidedThroughAll
             | Form::TwoSidedThroughAll
             | Form::SymmetricThroughAll

@@ -1155,6 +1155,8 @@ fn an_unsettled_reading_of_an_extrusion_is_charged() {
     let auxiliary = F3dLossCode::FeatureExtrudeAuxiliarySelectionNative;
     for extent in [
         Extent::OneSidedDistance,
+        Extent::TwoSidedDistance,
+        Extent::SymmetricDistance,
         Extent::TwoSidedDistanceThroughAll,
         Extent::TwoSidedThroughAllToFace,
     ] {
