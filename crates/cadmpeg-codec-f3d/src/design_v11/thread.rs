@@ -120,12 +120,20 @@ pub(super) fn project(ir: &mut CadIr, scopes: &[DesignParameterScope], losses: &
             projected_face = witnessed;
         }
         if let FaceSelection::Resolved { faces, native } = face {
-            if let Some(mut selection) = resolved_selection(faces, native, &ir.model, &legacy.id) {
-                selection.native = projected_face.native.clone();
-                projected_face = selection;
+            if let Ok(mut pick) = super::selections::named(native, None) {
+                pick.resolved = Some(
+                    faces
+                        .iter()
+                        .cloned()
+                        .map(cadmpeg_ir::design::refs::EntityRef::Face)
+                        .collect(),
+                );
+                if let Ok(mut selection) = super::selections::selection(vec![pick]) {
+                    selection.native = projected_face.native.clone();
+                    projected_face = selection;
+                }
             }
         }
-
         feature.definition.operation = FeatureOperation::Thread(Box::new(Thread {
             face: projected_face,
             start: None,
@@ -174,59 +182,6 @@ fn selection(face: &FaceSelection) -> Option<SetSelection> {
         picks: Picks::Unread,
         native: Some(NativeSelections::try_from(vec![native]).ok()?),
     })
-}
-
-fn resolved_selection(
-    faces: &[cadmpeg_ir::ids::FaceId],
-    native: &str,
-    model: &cadmpeg_ir::document::Model,
-    feature: &cadmpeg_ir::features::FeatureId,
-) -> Option<SetSelection> {
-    let input = (|| {
-        let mut inputs = model
-            .feature_input_topologies
-            .iter()
-            .filter(|input| input.input_of == *feature);
-        let input = inputs.next()?;
-        inputs.next().is_none().then(|| (input.id.key(), input))
-    })();
-    let mut pick = super::selections::named(native, None).ok()?;
-    pick.resolved = Some(
-        faces
-            .iter()
-            .cloned()
-            .map(cadmpeg_ir::design::refs::EntityRef::Face)
-            .collect(),
-    );
-    let witnesses = input.as_ref().and_then(|(prefix, input)| {
-        faces
-            .iter()
-            .map(|face| {
-                let slot = crate::history::body_closures::stable_ref(face.as_str())?;
-                let historical = crate::ids::history_input_face_id(prefix, slot);
-                if !input.faces.contains(&historical) {
-                    return None;
-                }
-                let mut samples = input
-                    .face_geometry
-                    .iter()
-                    .filter(|sample| sample.face == historical);
-                let sample = samples.next()?;
-                samples
-                    .next()
-                    .is_none()
-                    .then(|| super::selections::face_witness(sample))
-            })
-            .collect::<Option<Vec<_>>>()
-    });
-    pick.witness = witnesses.and_then(|witnesses| {
-        let first = witnesses.first()?;
-        witnesses
-            .iter()
-            .all(|witness| witness == first)
-            .then(|| first.clone())
-    });
-    super::selections::selection(vec![pick]).ok()
 }
 
 fn options(construction: &DesignThreadConstruction) -> NativeOptions {
