@@ -21,7 +21,7 @@ import emit_freecad  # noqa: E402
 import freecad_fake as ff  # noqa: E402
 
 # P17 r2 adds six thread designs to the P family.
-FAMILY_COUNTS = {'P': 47, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 33, 'N': 62}
+FAMILY_COUNTS = {'P': 48, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 33, 'N': 62}
 
 
 def load_runtime(source=None):
