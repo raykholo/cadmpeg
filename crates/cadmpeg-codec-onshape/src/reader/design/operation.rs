@@ -191,7 +191,7 @@ fn thin(thin: &Thin, source: &Source<'_>, context: &Context<'_, '_>) -> Reading<
 pub(super) fn project<'a>(
     source: &Source<'a>,
     context: &Context<'_, 'a>,
-) -> Result<(FeatureOperation, Option<&'static str>), Fallback> {
+) -> Result<(FeatureOperation, Option<(OnshapeLossCode, &'static str)>), Fallback> {
     let mut projected = read(source, context);
     if let Read::Frozen(snapshot) = &source.read {
         let operation = match &mut projected {
@@ -228,7 +228,7 @@ fn keep_snapshot(operation: &mut FeatureOperation, snapshot: &Value) {
 fn read<'a>(
     source: &Source<'a>,
     context: &Context<'_, 'a>,
-) -> Result<(FeatureOperation, Option<&'static str>), Fallback> {
+) -> Result<(FeatureOperation, Option<(OnshapeLossCode, &'static str)>), Fallback> {
     let kind = source.kind();
     if let Read::Thin(wall) = &source.read {
         return thin(wall, source, context)
@@ -284,10 +284,30 @@ fn read<'a>(
             Some("split" | "splitPart" | "deleteFace") => Some(split::project(source)),
             Some("extrude") => Some(extrude(source, context)),
             Some("revolve") => Some(revolve(source, context)),
-            Some("fillet") => Some(dressup::fillet(source, context)),
+            Some("fillet") => {
+                return dressup::fillet(source, context)
+                    .map(|(operation, filled)| {
+                        (
+                            operation,
+                            filled.then_some((
+                                OnshapeLossCode::FilletEndRadiusAssumed,
+                                dressup::FILLET_END,
+                            )),
+                        )
+                    })
+                    .map_err(|refusal| unresolved(source, refusal));
+            }
             Some("chamfer") => {
                 return dressup::chamfer(source, context)
-                    .map(|(operation, sided)| (operation, sided.then_some(dressup::CHAMFER_SIDE)))
+                    .map(|(operation, sided)| {
+                        (
+                            operation,
+                            sided.then_some((
+                                OnshapeLossCode::ChamferSideAssumed,
+                                dressup::CHAMFER_SIDE,
+                            )),
+                        )
+                    })
                     .map_err(|refusal| unresolved(source, refusal));
             }
             Some("hole") => Some(dressup::hole(source, context)),
