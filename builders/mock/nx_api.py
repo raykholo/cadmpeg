@@ -252,9 +252,15 @@ class SketchBuilder(Disposable):
 
 
 class Sketch(Rec):
-    def AddGeometry(self, curve, inference): assert inference == 0
-    def CreateFixedConstraint(self, curve): pass
-    def Update(self): pass
+    # Like NX 2512: geometry and constraints only go into the active sketch (NXException 910013 otherwise).
+    active = False
+    def Activate(self, reorient): assert reorient is False; self.active = True
+    def Deactivate(self, reorient, level): assert reorient is False and level == 1 and self.active; self.active = False
+    def AddGeometry(self, curve, inference):
+        assert self.active, 'Sketch is not initialized'
+        assert inference == 0
+    def CreateFixedConstraint(self, curve): assert self.active, 'Sketch is not initialized'
+    def Update(self): assert self.active, 'Sketch is not initialized'
 
 
 class Step(Disposable):
@@ -339,7 +345,8 @@ def install():
     nx.Part = ns(Units=ns(Millimeters='mm'))
     nx.SmartObject = ns(UpdateOption=ns(WithinModeling=0))
     nx.Update = ns(Option=ns(Now=0))
-    nx.Sketch = ns(InferConstraintsOption=ns(InferNoConstraints=0))
+    nx.Sketch = ns(InferConstraintsOption=ns(InferNoConstraints=0), ViewReorient=ns(FalseValue=False, TrueValue=True),
+                   UpdateLevel=ns(SketchOnly=0, Model=1))
     nx.Section = ns(Mode=ns(Create=0))
     nx.StepCreator = ns(ExportAsOption=ns(Ap214=214))
     nx.BasePart = ns(CloseWholeTree=ns(FalseValue=0), CloseModified=ns(CloseModified=0, UseResponses=1))

@@ -92,7 +92,7 @@ fn builder_ddl(batches: &str, results: &str) -> String {
           id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
           flow TEXT NOT NULL, builder TEXT NOT NULL, app_version TEXT NOT NULL,
           consent TEXT NOT NULL CHECK(consent IN ('private','cc0')), consent_note TEXT,
-          via TEXT NOT NULL CHECK(via IN ('bot','refile','portal')), origin TEXT,
+          via TEXT NOT NULL CHECK(via IN ('bot','refile','portal','link')), origin TEXT,
           results_sha256 TEXT NOT NULL, dir TEXT NOT NULL,
           built INTEGER NOT NULL, failed INTEGER NOT NULL, not_scripted INTEGER NOT NULL,
           created INTEGER NOT NULL, skipped_built INTEGER NOT NULL DEFAULT 0);
@@ -118,7 +118,7 @@ fn migrate_builder_tables(c: &Connection) -> Res<()> {
         .map_err(e)
     };
     let old = |c: &Connection| -> Res<bool> {
-        Ok(!schema(c, "builder_batches")?.contains("'portal'")
+        Ok(!schema(c, "builder_batches")?.contains("'link'")
             || !schema(c, "builder_results")?.contains("'skipped_built'")
             || !schema(c, "builder_results")?.contains("probe_kept")
             || !schema(c, "builder_results")?.contains("kind TEXT"))
@@ -289,6 +289,19 @@ pub const IPJ_WITH_MODELS: &str = "Inventor project file: it travels with the In
 fn finish_open(c: &Connection) -> Res<()> {
     c.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(e)?;
+    // #655 measures an IGES upload in SolidCraft directly. Before it, the checker evaluated cadmpeg's
+    // IGES-to-STEP output, which held no solid, so an IGES pair failed with "eval failed". Check those again, once.
+    if setting(c, "iges_direct_requeued")?.is_none() {
+        c.execute_batch(
+            "
+            UPDATE pairs SET status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,
+              checked_at=NULL,checked_on=NULL,stopped_step=NULL,stopped_why=NULL
+            WHERE status='fail' AND reason='eval failed' AND lower(native_ext) IN ('igs','iges');
+            INSERT OR REPLACE INTO settings(key,value) VALUES('iges_direct_requeued','1');
+            ",
+        )
+        .map_err(e)?;
+    }
     for (ext, advice) in crate::formats::NO_MODEL_EXTENSIONS {
         let pending = c.query_row(
             "SELECT EXISTS(SELECT 1 FROM pairs WHERE status='new' AND bundle_id IS NULL AND note_of IS NULL AND lower(native_ext)=?1)",

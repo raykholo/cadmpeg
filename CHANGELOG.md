@@ -2,6 +2,7 @@
 - The booklet's program list says we build the standard Onshape and FreeCAD sets ourselves, and that Onshape users can still send their own designs.
 
 ## v1.87 — 2026-12-05
+- P19: we cut a concentric circle along a cylinder’s axis up to its opposite end face, retaining a terminal-face end condition. Exact dimensions and analytic geometry checks accompany the recipe.
 - We ask Onshape volunteers for bundles of their own problem designs; our builder makes the fixtures. Keep the O recipes as reference.
 
 # Changelog
