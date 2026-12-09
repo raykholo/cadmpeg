@@ -114,7 +114,7 @@ fi
 
 echo "deploy: building $rev in rust:1-trixie"
 mkdir -p "$cache/target-portal" "$cache/cargo-home"
-# 11-26 build-host post-mortem: every heavy run on a build host has a hard memory cap (outside buildq it must set one).
+# 11-26 build-host post-mortem: every heavy run on a build host has a hard memory cap (outside the build queue it must set one).
 docker run --rm --memory=8g --memory-swap=8g --user "$(id -u):$(id -g)" -v "$repo/portal:/src:ro,Z" -v "$cache:/b:Z" \
 	-e CARGO_HOME=/b/cargo-home -e HOME=/b -w /src rust:1-trixie \
 	nice cargo build --release --target-dir /b/target-portal -q
