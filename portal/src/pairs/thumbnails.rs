@@ -937,4 +937,146 @@ mod tests {
         assert!(dib_png(&[]).is_none());
         assert!(dib_png(&[40, 0, 0, 0]).is_none());
     }
+
+    #[test]
+    fn little_endian_readers_stop_at_the_end() {
+        assert_eq!(u16_at(&[1, 2, 3], 1), Some(0x0302));
+        assert_eq!(u16_at(&[1, 2, 3], 2), None);
+        assert_eq!(u32_at(&[1, 0, 0, 0], 0), Some(1));
+        assert_eq!(u32_at(&[1, 0, 0, 0], 1), None);
+        assert_eq!(u32_at(&[1, 0, 0, 0], usize::MAX), None);
+        assert_eq!(u16_at(&[], 0), None);
+    }
+
+    #[test]
+    fn bounded_reads_stop_one_past_the_cap() {
+        assert_eq!(bounded(&[1u8, 2, 3][..], 3), Some(vec![1, 2, 3]));
+        assert_eq!(bounded(&[1u8, 2, 3, 4][..], 3), None);
+        assert_eq!(bounded(&[][..], 0), Some(vec![]));
+    }
+
+    #[test]
+    fn budget_refuses_out_of_range_seeks_and_spent_reads() {
+        let mut b = Budget::new(Cursor::new(vec![7u8; 10])).unwrap();
+        assert!(b.seek(SeekFrom::Start(11)).is_err());
+        assert!(b.seek(SeekFrom::End(1)).is_err());
+        assert!(b.seek(SeekFrom::End(-11)).is_err());
+        assert_eq!(b.seek(SeekFrom::End(-4)).unwrap(), 6);
+        assert!(b.seek(SeekFrom::Current(-7)).is_err());
+        assert_eq!(b.seek(SeekFrom::Start(10)).unwrap(), 10);
+        b.left = 0;
+        assert!(b.read(&mut [0; 4]).is_err());
+        // Masked bytes read as zeros without touching the data.
+        let mut m = Budget::new(Cursor::new(vec![7u8; 10])).unwrap();
+        m.mask_before.set(4);
+        let mut buf = [1u8; 10];
+        assert_eq!(m.read(&mut buf).unwrap(), 4);
+        assert_eq!(buf[..4], [0; 4]);
+        assert_eq!(m.read(&mut buf).unwrap(), 6);
+        assert_eq!(buf[..6], [7; 6]);
+    }
+
+    #[test]
+    fn capped_writer_stops_at_the_preview_limit() {
+        let mut out = CappedPng(Vec::new());
+        assert_eq!(out.write(&[0; 10]).unwrap(), 10);
+        assert!(out.write(&vec![0; MAX_PREVIEW_BYTES]).is_err());
+        assert_eq!(out.0.len(), 10);
+        // A large flat image whose PNG would exceed the cap yields no preview.
+        let mut big = dib(4096, 4096, 24, 0, &[]);
+        let mut state = 1u32;
+        big.extend((0..4096usize * 4096 * 3).map(|_| {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 24) as u8
+        }));
+        assert!(dib_png(&big).is_none());
+    }
+
+    #[test]
+    fn ole_rejects_bad_sector_shifts_and_oversized_documents() {
+        let png = fixture_png(2, 2);
+        let mut ole = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+        ole.create_stream("/PreviewPNG")
+            .unwrap()
+            .write_all(&png)
+            .unwrap();
+        let good = ole.into_inner().into_inner();
+        let dir = temp();
+        let path = dir.0.join("native.sldprt");
+        std::fs::write(&path, &good).unwrap();
+        assert_eq!(extract(&path, "sldprt"), Some(png));
+        let mut shift = good.clone();
+        shift[30] = 10;
+        std::fs::write(&path, &shift).unwrap();
+        assert!(extract(&path, "sldprt").is_none());
+        // A stream that is not a PNG is dropped by the final check.
+        let mut ole = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+        ole.create_stream("/PreviewPNG")
+            .unwrap()
+            .write_all(b"not an image")
+            .unwrap();
+        std::fs::write(&path, ole.into_inner().into_inner()).unwrap();
+        assert!(extract(&path, "sldprt").is_none());
+        // Larger than the OLE cap: skipped on length alone.
+        let file = File::create(&path).unwrap();
+        file.set_len(MAX_OLE as u64 + 1).unwrap();
+        assert!(extract(&path, "sldprt").is_none());
+    }
+
+    #[test]
+    fn dib_converts_indexed_and_top_down_and_rejects_the_rest() {
+        let decode = |png: &[u8]| {
+            let mut r = png::Decoder::new(png).read_info().unwrap();
+            let mut px = vec![0; r.output_buffer_size()];
+            let info = r.next_frame(&mut px).unwrap();
+            (info.width, info.height, px)
+        };
+        // 8-bit, 2 palette entries (BGRA), 2x1 top-down (negative height), row padded to 4.
+        let mut head = dib(2, -1, 8, 0, &[]);
+        head[32..36].copy_from_slice(&2u32.to_le_bytes());
+        head.extend([255, 0, 0, 0, 0, 0, 255, 0]); // blue, red
+        head.extend([0, 1, 0, 0]);
+        let (w, h, px) = decode(&dib_png(&head).unwrap());
+        assert_eq!((w, h, px), (2, 1, vec![0, 0, 255, 255, 0, 0]));
+        // 1-bit default palette of 2 colours.
+        let mut one = dib(8, 1, 1, 0, &[]);
+        one.extend([0, 0, 0, 0, 255, 255, 255, 0]);
+        one.extend([0b1010_1010, 0, 0, 0]);
+        assert!(dib_png(&one).is_some());
+        // 32-bit pixels.
+        let mut thirty = dib(1, 1, 32, 0, &[]);
+        thirty.extend([1, 2, 3, 0]);
+        assert_eq!(decode(&dib_png(&thirty).unwrap()).2, vec![3, 2, 1]);
+
+        let pixels = [0u8; 16];
+        assert!(dib_png(&dib(2, 2, 24, 0, &pixels)).is_some());
+        // Not a supported header, plane count, compression, depth or size.
+        let mut wrong = dib(2, 2, 24, 0, &pixels);
+        wrong[..4].copy_from_slice(&12u32.to_le_bytes());
+        assert!(dib_png(&wrong).is_none());
+        let mut planes = dib(2, 2, 24, 0, &pixels);
+        planes[12] = 2;
+        assert!(dib_png(&planes).is_none());
+        let mut compressed = dib(2, 2, 24, 0, &pixels);
+        compressed[16] = 1;
+        assert!(dib_png(&compressed).is_none());
+        assert!(dib_png(&dib(2, 2, 16, 0, &pixels)).is_none());
+        for (w, h) in [(0, 2), (2, 0), (-2, 2), (4097, 1), (1, 4097), (i32::MIN, 1), (1, i32::MIN)] {
+            assert!(dib_png(&dib(w, h, 24, 0, &pixels)).is_none(), "{w}x{h}");
+        }
+        // Pixel data shorter than the header promises, and too many palette colours.
+        assert!(dib_png(&dib(2, 2, 24, 0, &pixels[..15])).is_none());
+        let mut palette = dib(1, 1, 8, 0, &[0; 2000]);
+        palette[32..36].copy_from_slice(&257u32.to_le_bytes());
+        assert!(dib_png(&palette).is_none());
+        let mut too_many = dib(1, 1, 1, 0, &[0; 2000]);
+        too_many[32..36].copy_from_slice(&3u32.to_le_bytes());
+        assert!(dib_png(&too_many).is_none());
+        // An out-of-palette index is skipped, not a panic.
+        let mut index = dib(1, 1, 8, 0, &[]);
+        index[32..36].copy_from_slice(&1u32.to_le_bytes());
+        index.extend([0, 0, 0, 0, 5, 0, 0, 0]);
+        assert!(dib_png(&index).is_none());
+        assert!(dib_png(&[]).is_none());
+    }
 }
