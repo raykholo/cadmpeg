@@ -9,6 +9,7 @@ use crate::steps::{self, App, Kind, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
 mod builder;
+pub(crate) use builder::refile_link_pairs;
 pub use builder::{move_batch, refile_pairs, rerecord_batch, RefileArgs};
 mod bulk;
 mod remeasure;
@@ -10663,6 +10664,39 @@ mod tests {
         .await;
         assert_eq!(queued["pairs"].as_array().unwrap().len(), 4);
         upload_links_no_volunteer(&st);
+        cleanup_state(&st).await;
+    }
+
+    #[tokio::test]
+    async fn upload_links_builder_zip_autofiles_and_deduplicates() {
+        let st = pair_state();
+        let path = upload_link_path(&st).await;
+        let results = builder_results(&[
+            ("P01a", "ok"), ("P02a", "failed"), ("P03a", "not_scripted"),
+        ]);
+        let native = br#"{"format":"sldprt","version":"2026"}"#;
+        let zip = bundle_zip(&[
+            ("results.json", results.as_bytes()),
+            ("FixtureBuilder.log", BUILDER_LOG.as_bytes()),
+            ("P01a.SLDPRT", native),
+            ("own.SLDPRT", br#"{"format":"sldprt","version":"2025"}"#),
+        ]);
+        for id in 1..=2 {
+            let mut body = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"run.zip\"\r\n\r\n".to_vec();
+            body.extend(&zip);
+            body.extend(b"\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"consent\"\r\n\r\ncc0\r\n--pairs-boundary--\r\n");
+            let r = pair_call(&st, "POST", &format!("{path}/bundle"), None,
+                "multipart/form-data; boundary=pairs-boundary", axum::body::Body::from(body)).await;
+            assert_eq!(r.status(), StatusCode::OK);
+            assert_eq!(bundle_finished(&st, id).await.0, "done");
+            let c = st.conn().unwrap();
+            let batch: (i64, i64, i64, String, String, String) = c.query_row(
+                "SELECT built,failed,not_scripted,via,b.consent,v.discord_user_id FROM builder_batches b JOIN volunteers v ON v.id=b.volunteer_id",
+                [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).unwrap();
+            assert_eq!(batch, (1,1,1,"link".into(),"cc0".into(),"12345678901234567".into()));
+            assert_eq!(c.query_row("SELECT COUNT(*) FROM builder_batches", [], |r| r.get::<_,i64>(0)).unwrap(), 1);
+            assert_eq!(c.query_row("SELECT COUNT(*) FROM pairs WHERE refiled IS NULL AND note_of IS NULL", [], |r| r.get::<_,i64>(0)).unwrap(), 1);
+        }
         cleanup_state(&st).await;
     }
 
