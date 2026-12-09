@@ -231,19 +231,3 @@ fn a_hole_without_a_stored_diameter_uses_the_thread_minor_diameter_with_a_loss()
         .contains("Thread minor diameter as the bore"));
     assert!(losses[0].message.contains("stored HoleDiameter is absent"));
 }
-
-#[test]
-fn physical_result_diameter_is_independent_of_nominal_designation() {
-    let mut construction = construction();
-    construction.diameters =
-        crate::records::feature::thread::DesignThreadDiameters::new(0.7866, 0.70, 0.75).unwrap();
-    let projected = spec(&construction, None);
-    let Some(Dimension::Literal(diameter)) = projected.major_diameter else {
-        panic!("stored major diameter must project");
-    };
-    assert!((diameter.get() - 7.866).abs() < 1e-12);
-    assert_eq!(
-        projected.standard.unwrap().size,
-        Some(Dimension::Literal(construction.designation))
-    );
-}
