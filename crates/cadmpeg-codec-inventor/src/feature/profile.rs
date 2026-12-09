@@ -703,8 +703,11 @@ impl<'a> ProfileIndex<'a> {
             return Some(read);
         }
         let mut rings = Vec::new();
+        eprintln!("DBGX select links={:?} material={}", links, material);
         for ordinal in links {
-            let link = self.kernel_links.get(&(token, *ordinal))?;
+            let link = self.kernel_links.get(&(token, *ordinal));
+            eprintln!("DBGX link {} found={}", ordinal, link.is_some());
+            let link = link?;
             let body = self
                 .bodies
                 .get(&(token, link.body.index().checked_sub(1)?))
@@ -713,12 +716,15 @@ impl<'a> ProfileIndex<'a> {
             // A selection can run through several wire loops of one body,
             // such as the outer boundary and the holes of a plate face.
             let known = rings.len();
+            eprintln!("DBGX body wires keys={:?} want={}", body.wires.iter().map(|w| w.key).collect::<Vec<_>>(), link.entity_id);
             for wire in body
                 .wires
                 .iter()
                 .filter(|wire| wire.key == u64::from(link.entity_id))
             {
-                rings.push(self.ring(token, sketch_ordinal, sketch, &frame, link, wire)?);
+                let r = self.ring(token, sketch_ordinal, sketch, &frame, link, wire);
+                eprintln!("DBGX ring ok={} pieces={:?}", r.is_some(), r.as_ref().map(|r| r.iter().map(|p| (p.whole)).collect::<Vec<_>>()));
+                rings.push(r?);
             }
             if rings.len() == known {
                 return None;
@@ -830,7 +836,9 @@ impl<'a> ProfileIndex<'a> {
                     table.len() - 1
                 }
             };
+            eprintln!("DBGX loop index={} known={}", index, known);
             if loops.contains(&index) {
+                eprintln!("DBGX duplicate loop");
                 return None;
             }
             loops.push(index);
