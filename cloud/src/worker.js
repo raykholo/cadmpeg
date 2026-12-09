@@ -9,7 +9,7 @@ import { publicDemo } from "./showcase.js";
 import { iconResponse } from "./icons.js";
 import { portalRoute } from "./static-pages.js";
 import { linkedRole, isLinkedRolePath, refreshAll as refreshLinkedRoles } from "./linked-roles.js";
-// Progress pages live on their own host; the volunteer portal is fixtures.* (the name we announce; Ray 11-21).
+// Progress pages live on their own host; the volunteer portal is fixtures.* (the name we announce).
 // portal.* was its name for a while, so its GET links are moved permanently to the same path on the right host.
 const PROGRESS_HOST = "progress.dutchmancad.xyz";
 const PORTAL_HOST = "fixtures.dutchmancad.xyz";

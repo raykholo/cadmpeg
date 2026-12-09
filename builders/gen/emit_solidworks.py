@@ -493,7 +493,7 @@ def _designs(spec):
     return result
 
 
-# The builder version is <date>.<n> (Ray, 2026-11-21); the rule lives in version_guard.py, shared by
+# The builder version is <date>.<n> (our rule, 2026-11-21); the rule lives in version_guard.py, shared by
 # every builder. The date is the real build date, or the last
 # published date when that is later (2026.11.22.1 and .2 were published a day early on 2026-11-21, and
 # versions never go backwards). On the last published date the counter continues from it; on a later

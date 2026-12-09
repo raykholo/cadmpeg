@@ -17,7 +17,7 @@ except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
     import core, version_guard
 
-# The builder version is <date>.<n> (Ray, 2026-11-21); the rule lives in version_guard.py. The date is
+# The builder version is <date>.<n> (our rule, 2026-11-21); the rule lives in version_guard.py. The date is
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.

@@ -18,7 +18,7 @@ except ImportError:
     from se_regions import region_profiles
     import solidedge_draft
 
-# Builder version YYYY.MM.DD.N (Ray, 2026-11-21): date = max(today UTC, last published date), never in the future,
+# Builder version YYYY.MM.DD.N (our rule, 2026-11-21): date = max(today UTC, last published date), never in the future,
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
