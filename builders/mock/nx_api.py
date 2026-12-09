@@ -259,7 +259,9 @@ class Sketch(Rec):
     def AddGeometry(self, curve, inference):
         assert self.active, 'Sketch is not initialized'
         assert inference == 0
-    def CreateFixedConstraint(self, curve): assert self.active, 'Sketch is not initialized'
+    def CreateFixedConstraint(self, geometry):
+        # Like NX 2512: a bare curve is refused; NX wants a Sketch.ConstraintGeometry.
+        raise TypeError('First parameter is invalid. Expecting NXOpen.Sketch.ConstraintGeometry type.')
     def Update(self): assert self.active, 'Sketch is not initialized'
 
 
