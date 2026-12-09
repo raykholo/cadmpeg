@@ -96,9 +96,10 @@ def make_sketch(part, nx, op):
     # "NXException 910013: Sketch is not initialized" until it is activated. Deactivate updates the model.
     sketch.Activate(nx.Sketch.ViewReorient.FalseValue)
     try:
+        # No constraints: the curves are added where they were made and nothing is solved, so they stay put.
+        # (NX 2512, 12-09 volunteer run: CreateFixedConstraint takes a Sketch.ConstraintGeometry, not a curve.)
         for curve in curves:
             sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
-            sketch.CreateFixedConstraint(curve)
         sketch.Update()
     finally:
         sketch.Deactivate(nx.Sketch.ViewReorient.FalseValue, nx.Sketch.UpdateLevel.Model)
