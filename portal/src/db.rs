@@ -92,7 +92,7 @@ fn builder_ddl(batches: &str, results: &str) -> String {
           id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
           flow TEXT NOT NULL, builder TEXT NOT NULL, app_version TEXT NOT NULL,
           consent TEXT NOT NULL CHECK(consent IN ('private','cc0')), consent_note TEXT,
-          via TEXT NOT NULL CHECK(via IN ('bot','refile','portal')), origin TEXT,
+          via TEXT NOT NULL CHECK(via IN ('bot','refile','portal','link')), origin TEXT,
           results_sha256 TEXT NOT NULL, dir TEXT NOT NULL,
           built INTEGER NOT NULL, failed INTEGER NOT NULL, not_scripted INTEGER NOT NULL,
           created INTEGER NOT NULL, skipped_built INTEGER NOT NULL DEFAULT 0);
@@ -118,7 +118,7 @@ fn migrate_builder_tables(c: &Connection) -> Res<()> {
         .map_err(e)
     };
     let old = |c: &Connection| -> Res<bool> {
-        Ok(!schema(c, "builder_batches")?.contains("'portal'")
+        Ok(!schema(c, "builder_batches")?.contains("'link'")
             || !schema(c, "builder_results")?.contains("'skipped_built'")
             || !schema(c, "builder_results")?.contains("probe_kept")
             || !schema(c, "builder_results")?.contains("kind TEXT"))

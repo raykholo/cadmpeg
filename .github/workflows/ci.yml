@@ -1,0 +1,167 @@
+# Tests on every pull request push and every push to main, on GitHub-hosted runners.
+# Mirrors .forgejo/workflows/ci.yml (the Forgejo copy runs on the Dutchman org's own runner): same jobs,
+# steps and path filters. Left out here on purpose: the deploy-adjacent and private-host jobs (ui-audit's
+# live and local-portal jobs, the advisories issue reporter), which need our hosts or the Forgejo API.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+# A newer push to the same PR cancels the older run; main pushes are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: rust:1-bookworm   # stable Rust + gcc for rusqlite's bundled SQLite, as on Forgejo
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # Branch protection on main requires 'test' and 'builders': fail if a rename would make merges hang.
+      - name: required checks
+        run: |
+          python3 .forgejo/scripts/required-checks.py
+          python3 .forgejo/scripts/required-checks.py .github/workflows/ci.yml
+      # The booklet PDF is rendered from recipes.html and its fonts; fail when they changed without a new render
+      # (python3 tools/booklet_pdf.py render), so booklet.pdf cannot fall behind the booklet again.
+      - name: booklet PDF matches the booklet
+        run: python3 tools/booklet_pdf.py check
+      # Cheap scope check: a PR touching none of this job's paths reports success without building.
+      - name: scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .forgejo/scripts/changed.sh portal '^(portal/|Cargo\.|recipes\.html$|expect\.json$)'
+      - name: cargo cache
+        if: steps.scope.outputs.run == 'true'
+        uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
+        with:
+          workspaces: portal
+      # From the root: the tests read recipes.html and expect.json there.
+      - name: cargo test
+        if: steps.scope.outputs.run == 'true'
+        run: cargo test --manifest-path portal/Cargo.toml
+      # deploy.sh builds portal/ alone (only that folder is mounted), so build a copy of just
+      # portal/ the same way: an include_str! that reaches outside portal/ fails here, not at deploy.
+      - name: build portal/ alone, as deploy does
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          rm -rf /tmp/portal-only && cp -r portal /tmp/portal-only
+          cargo build --bins --manifest-path /tmp/portal-only/Cargo.toml --target-dir "$PWD/portal/target"
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # Cheap scope check: a PR touching none of this job's paths reports success without building.
+      - name: scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .forgejo/scripts/changed.sh worker '^(reports-worker/|cloud/)'
+      - name: node 22
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: reports-worker/package-lock.json
+      - name: npm ci
+        if: steps.scope.outputs.run == 'true'
+        working-directory: reports-worker
+        run: npm ci
+      - name: npm test
+        if: steps.scope.outputs.run == 'true'
+        working-directory: reports-worker
+        run: npm test
+  builders-unit:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/dotnet/sdk:8.0.408-bookworm-slim@sha256:8ab06772f296ed5f541350334f15d9e2ce84ad4b3ce70c90f2e43db2752c30f6
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      TMPDIR: /tmp/fixture-builders-ci
+      PYTHONDONTWRITEBYTECODE: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+    steps:
+      # The SDK image may lack git, which the scope check needs.
+      - name: git present
+        run: command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git)
+      - name: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # Cheap scope check: a PR touching none of this job's paths reports success without building.
+      - name: scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .forgejo/scripts/changed.sh builders '^(builders/|recipes\.html$|expect\.json$)'
+      # The dotnet SDK image's own tools need no Node here: GitHub supplies the runtime for JS actions.
+      - name: cache compile tools and verified downloads
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .cache/builders-compile
+          key: builders-compile-amd64-${{ hashFiles('builders/ci/**') }}
+      - name: install pinned compile tools
+        if: steps.scope.outputs.run == 'true'
+        run: bash builders/ci/bootstrap.sh
+      - name: builder generation and mock tests
+        if: steps.scope.outputs.run == 'true'
+        run: python3 builders/ci/unit.py --shard ${{ matrix.shard }} --shards 4
+  builders:
+    needs: [builders-unit]
+    if: always()
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/dotnet/sdk:8.0.408-bookworm-slim@sha256:8ab06772f296ed5f541350334f15d9e2ce84ad4b3ce70c90f2e43db2752c30f6
+    timeout-minutes: 60
+    env:
+      TMPDIR: /tmp/fixture-builders-ci
+      PYTHONDONTWRITEBYTECODE: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+    steps:
+      - name: require all unit shards
+        env:
+          UNIT_RESULT: ${{ needs['builders-unit'].result }}
+        run: test "$UNIT_RESULT" = success
+      # The SDK image may lack git, which the scope check needs.
+      - name: git present
+        run: command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git)
+      - name: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # Cheap scope check: a PR touching none of this job's paths reports success without building.
+      - name: scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .forgejo/scripts/changed.sh builders '^(builders/|recipes\.html$|expect\.json$)'
+      # The dotnet SDK image's own tools need no Node here: GitHub supplies the runtime for JS actions.
+      - name: cache compile tools and verified downloads
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .cache/builders-compile
+          key: builders-compile-amd64-${{ hashFiles('builders/ci/**') }}
+      - name: install pinned compile tools
+        if: steps.scope.outputs.run == 'true'
+        run: bash builders/ci/bootstrap.sh
+      - name: VBA grammar, Roslyn VB.NET, and LibreOffice compile gates with regression proofs
+        if: steps.scope.outputs.run == 'true'
+        run: bash builders/ci/proof.sh

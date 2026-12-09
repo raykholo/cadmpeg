@@ -3,7 +3,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from test_inventor import emitter, generated, mock, SAMPLE, REAL, LANE_TMP, InventorAssemblyV2Tests
+if __package__:
+    from .test_inventor import emitter, generated, mock, SAMPLE, REAL, LANE_TMP, InventorAssemblyV2Tests
+else:
+    from test_inventor import emitter, generated, mock, SAMPLE, REAL, LANE_TMP, InventorAssemblyV2Tests
 
 
 class Inventor2016Tests(unittest.TestCase):
@@ -560,7 +563,7 @@ class Inventor2016Round3Tests(unittest.TestCase):
         self.assertIn('" failing step " & CStr(opIndex + 1)', vb)
         self.assertIn('                    Throw\n                End Try', vb)
 
-    def test_python_failing_step_goes_to_run_log_and_error_text_is_unchanged(self):
+    def test_python_failing_step_goes_to_run_log_and_error_context(self):
         module = generated(SAMPLE)
         design = {'id': 'FAIL', 'ops': module.DESIGNS[0]['ops'][:2]}
         app = mock.Application(design, major=20)
@@ -568,7 +571,8 @@ class Inventor2016Round3Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
             row = module.run(app, directory, [design])[0]
             log = next(Path(directory).glob('*/run.log')).read_text()
-        self.assertEqual(row['error'], 'fixture application error')
+        self.assertIn('fixture application error', row['error'])
+        self.assertIn('(at Add)', row['error'])
         self.assertIn(' FAIL failing step 2 extrude.new', log)
 
     def test_python_joins_connected_lines_only_before_2018(self):

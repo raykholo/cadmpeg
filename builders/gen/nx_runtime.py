@@ -92,10 +92,16 @@ def make_sketch(part, nx, op):
     curves = []
     for entity in op['entities']:
         curves += make_curves(part, nx, normal, entity)
-    for curve in curves:
-        sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
-        sketch.CreateFixedConstraint(curve)
-    sketch.Update()
+    # NX 2512 (12-09 volunteer run): geometry goes only into the ACTIVE sketch; a sketch fresh from Commit() answers
+    # "NXException 910013: Sketch is not initialized" until it is activated. Deactivate updates the model.
+    sketch.Activate(nx.Sketch.ViewReorient.FalseValue)
+    try:
+        for curve in curves:
+            sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
+            sketch.CreateFixedConstraint(curve)
+        sketch.Update()
+    finally:
+        sketch.Deactivate(nx.Sketch.ViewReorient.FalseValue, nx.Sketch.UpdateLevel.Model)
     return dict(curves=curves, origin=origin, normal=normal)
 
 
