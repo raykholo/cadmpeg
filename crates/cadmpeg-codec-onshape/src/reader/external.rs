@@ -74,10 +74,28 @@ pub(super) fn resolve<'a>(manifest: &'a Value, instance: &Value) -> Option<&'a s
         } else {
             ("microversionId", "documentMicroversion")
         };
+        let stated = |key: &str| {
+            instance
+                .get(key)
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+        };
         let version = entry
             .get(entry_key)
             .and_then(Value::as_str)
-            .is_some_and(|value| instance.get(instance_key).and_then(Value::as_str) == Some(value));
+            .is_some_and(|value| {
+                let wanted = if entry_key == "microversionId" {
+                    stated(instance_key)
+                        .or_else(|| stated("microversionId"))
+                        .unwrap_or(value)
+                } else {
+                    instance
+                        .get(instance_key)
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                };
+                wanted == value
+            });
         (identity && version && configuration(entry).as_ref() == Some(&config)).then_some(prefix)
     })
 }
@@ -102,6 +120,19 @@ mod tests {
         assert_eq!(resolve(&manifest, &instance), None);
         manifest["external"][0]["fetched"] = json!("external/0");
         manifest["external_format"] = json!(0);
+        assert_eq!(resolve(&manifest, &instance), None);
+    }
+
+    #[test]
+    fn omitted_or_empty_microversion_is_the_entrys() {
+        let manifest = json!({"external_format":1,"external":[{"documentId":"doc","elementId":"studio","microversionId":"m","fetched":"external/0"}]});
+        let mut instance = json!({"documentId":"doc","elementId":"studio"});
+        assert_eq!(resolve(&manifest, &instance), Some("external/0"));
+        instance["documentMicroversion"] = json!("");
+        assert_eq!(resolve(&manifest, &instance), Some("external/0"));
+        instance["documentMicroversion"] = json!("m");
+        assert_eq!(resolve(&manifest, &instance), Some("external/0"));
+        instance["documentMicroversion"] = json!("other");
         assert_eq!(resolve(&manifest, &instance), None);
     }
 }
