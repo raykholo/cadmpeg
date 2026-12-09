@@ -4356,7 +4356,7 @@ __DRAFT_VB__
     Public Sub Run(ByVal output As String, ByVal payload As String)
         Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
         Dim oldAlerts As Boolean = CBool(app.DisplayAlerts)
-        ' Measured on Solid Edge 2026 (z87): the first drawing of a run failed its readback with RPC_E_CALL_REJECTED (Solid
+        ' Measured on Solid Edge 2026 (test machine): the first drawing of a run failed its readback with RPC_E_CALL_REJECTED (Solid
         ' Edge still busy); the same recipe passed in other runs. A message filter retries a call Solid Edge rejects as busy.
         Dim oldFilter As IOleMessageFilter = Nothing
         Dim filtered As Boolean = (BusyRetryFilter.Register(oldFilter) = 0)
@@ -4427,7 +4427,7 @@ __DRAFT_VB__
                         If nativeSuffix=".asm" Then
                             stepName="privacy/initial assembly save"
                             BlankProperties(doc)
-                            ' Measured on Solid Edge 2026 (z87, 2026-12-07, A08a/A08b): an assembly saved again in place keeps a stale
+                            ' Measured on Solid Edge 2026 (2026-12-07, A08a/A08b): an assembly saved again in place keeps a stale
                             ' record in its slack after a family of assemblies is made: a cut-off path (drive, Users, one letter, then binary), which
                             ' the privacy scan rightly cannot tell from a user folder; every in-place Save keeps it, and a SaveAs to a new
                             ' file writes the assembly without it (3 of 3 probe saves each way). So the first

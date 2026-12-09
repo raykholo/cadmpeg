@@ -1,10 +1,10 @@
 #!/bin/bash
-# Runs on aurora when the portal lives on its own tailnet (shared into the main one): the portal
-# can't reach aurora, so aurora asks it for new intercom wake lines every 15 seconds and passes
+# Runs on the build host when the portal lives on its own tailnet (shared into the main one): the portal
+# can't reach the build host, so the build host asks it for new intercom wake lines every 15 seconds and passes
 # each to intercom-wake.sh. Lines only name a volunteer and a thread, never what they wrote.
 #   intercom-wake-pull.sh          # loop (the systemd unit runs this)
 #   intercom-wake-pull.sh --once   # one pass
-# The admin page address (https://fixtures.<tailnet>.ts.net:8443/admin/<token>) is read from
+# The admin page address (https://fixtures.<tailnet-host>:8443/admin/<token>) is read from
 # $FIXTURES_ADMIN_URL_FILE (default ~/.config/fixture-portal/admin-url, mode 600); it is never
 # printed. The last line handed on is kept in ~/.local/state/fixture-portal/wake-last-id and only
 # advances when the wake succeeded, so a failed one is tried again next pass.
@@ -71,7 +71,7 @@ stuck() {
 	[[ $(cat "$told_file" 2>/dev/null) == "$id" ]] && return 0
 	# intercom-wake.sh emits only fixed step errors and exit codes, never the line.
 	error=${error##*$'\n'}
-	"${FLEET:-$HOME/.local/bin/fleet}" say "${ALERT_TO:-solidcraft}" "fixtures wake puller: wake $id ($kind) failed $count consecutive times; last error: ${error:-delivery failed}. Check: journalctl --user -u fixtures-wake-pull.service" && echo "$id" >"$told_file"
+	"${MSG_CLI:-$HOME/.local/bin/msg-cli}" say "${ALERT_TO:-solidcraft}" "fixtures wake puller: wake $id ($kind) failed $count consecutive times; last error: ${error:-delivery failed}. Check: journalctl --user -u fixtures-wake-pull.service" && echo "$id" >"$told_file"
 }
 
 if [[ ${1:-} == --once ]]; then

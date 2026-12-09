@@ -23,7 +23,7 @@ finished edges remain labelled notes; these are references, not fully toleranced
 manufacturing drawings. Assembly extents include every placed component; free
 in-plane placement can differ between CAD programs even with the same mate.
 
-Regenerate **on aurora**, in a fresh clone/worktree under `~/builds/ref-drawings/`,
+Regenerate **on the build host**, in a fresh clone/worktree under `~/builds/ref-drawings/`,
 using the read-only FreeCAD runner and isolated profile described in
 [`generated/README.md`](../generated/README.md):
 
@@ -42,14 +42,14 @@ The generator uses TechDraw's headless hidden-line projection, builds an SVG
 sheet, and converts it with CairoSVG/Pillow. No model is recomputed or saved;
 source hashes are checked after rendering. All source dependencies and models
 must remain beside their manifest, including assembly-linked parts. Copy
-`drawings/` back with rsync. Nothing is written to aurora's live deploy checkout.
+`drawings/` back with rsync. Nothing is written to the build host's live deploy checkout.
 
 `recipes.html` links PDFs and PNGs. Its drawing links are absolute public URLs
-so Chrome's printed PDF does not contain aurora-local `file://` links. The portal
+so Chrome's printed PDF does not contain build-host-local `file://` links. The portal
 extracts those links separately from recipe instructions, serves `/drawings/*`,
 and copies this directory into each release through `install_content`.
 
-Rebuild the booklet with the README's Chrome command (under SSH on aurora,
+Rebuild the booklet with the README's Chrome command (under SSH on the build host,
 `--no-documents-portal` may be needed as an extra `flatpak run` option). The
 portal's `/booklet.pdf` serves `cad-fixture-recipes-v1.53.pdf`; no separate booklet
 source exists. This change adds references without changing recipe revisions.

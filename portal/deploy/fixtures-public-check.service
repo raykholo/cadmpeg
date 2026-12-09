@@ -1,4 +1,4 @@
-# User unit on aurora. See DEPLOY.md ("Public-pair worker") for the env file and token.
+# User unit on the build host. See DEPLOY.md ("Public-pair worker") for the env file and token.
 [Unit]
 Description=Check public CAD fixture pairs on GitHub's runners
 After=network-online.target

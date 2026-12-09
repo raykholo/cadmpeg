@@ -1,4 +1,4 @@
-# A systemd user unit on aurora: pulls intercom wake lines from the portal on its own tailnet.
+# A systemd user unit on the build host: pulls intercom wake lines from the portal on its own tailnet.
 #   cp portal/deploy/fixtures-wake-pull.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload && systemctl --user enable --now fixtures-wake-pull
 # Needs ~/.config/fixture-portal/admin-url (mode 600) with the admin page address on the
