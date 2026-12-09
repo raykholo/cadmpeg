@@ -1458,6 +1458,7 @@ The single-edge unchanged corner form has one selected attachment edge and the s
 | --- | --- | --- |
 | true | 304:103 | 304:303 |
 | true | 501:103 | 501:303 |
+| true | 501:106 | 501:303 |
 | false | 501:100 | 501:303 |
 
 The plate, bend, and corner occupy active positions in the document model history. The corner source index occurs in no generated-name attribute in the current carrier or its stored construction-history revisions. The record framing covers the carrier and archive, and each generated name uses a source-name prefix defined in this section or section 13. The corner leaves the input body geometry and topology unchanged. Its gap, size, Jacobi radius, and other control operands remain stored values. The selected edge count is one; the number of generic bend children alone does not identify this form.
