@@ -42,7 +42,7 @@ test('optional project metadata validates bounds, paths, and paired visible coun
 });
 test('project render and version fallback, with all project slugs', () => {
   const s=project(); s.variants.main.commit='123456789abcdef';
-  const cards=['voron','orbiter','tripteron','salad-fork','public-50'].map(key=>({reg:{...reg,key,title:key},history:[s]}));
+  const cards=['voron','orbiter','gantry','salad-fork','public-50'].map(key=>({reg:{...reg,key,title:key},history:[s]}));
   assert.equal(galleryCards(cards).length,5);
   assert.match(renderHome(cards),/Dutchman build 12345678/);
   assert.doesNotMatch(renderHome(cards),/<img|not recorded/);

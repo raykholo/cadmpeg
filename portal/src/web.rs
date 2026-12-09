@@ -21035,7 +21035,7 @@ esac
         let st = pair_state();
         let discord = [
             ("discord_user_id", "423456789012345678"),
-            ("discord_username", "f15sim_like"),
+            ("discord_username", "volunteer_like"),
         ];
         let mut ids = Vec::new();
         for (name, consent) in [
@@ -23992,7 +23992,7 @@ esac
         let volunteer = bot_volunteer(&st, "progress-maker", Some("maker"), "");
         {
             let c = st.conn().unwrap();
-            c.execute("INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,step_sha256,step_size,native_name,step_name,created,updated) VALUES(1,'12345678901234567','discord','Fusion','f3z',?1,3,?2,3,'Tripteron.f3z','Tripteron.step',0,0)",rusqlite::params!["a".repeat(64),"b".repeat(64)]).unwrap();
+            c.execute("INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,step_sha256,step_size,native_name,step_name,created,updated) VALUES(1,'12345678901234567','discord','Fusion','f3z',?1,3,?2,3,'Gantry.f3z','Gantry.step',0,0)",rusqlite::params!["a".repeat(64),"b".repeat(64)]).unwrap();
             for (id, test) in [(2, 0), (3, 1)] {
                 c.execute("INSERT INTO pairs(id,volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated,is_test) VALUES(?1,?2,'portal','Fusion','f3d',?3,3,0,0,?4)",rusqlite::params![id,volunteer.id,id.to_string().repeat(64),test]).unwrap();
             }

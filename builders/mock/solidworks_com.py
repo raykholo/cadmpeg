@@ -3635,7 +3635,7 @@ class Document:
         return self.mate_box['group']
 
     def FeatureByPositionReverse(self, index):
-        # Field 2026.11.25.1, f15sim SW 2026: in an assembly a reference plane from InsertRefPlane goes ABOVE the Mates folder
+        # Field 2026.11.25.1, a volunteer, SW 2026: in an assembly a reference plane from InsertRefPlane goes ABOVE the Mates folder
         # (MateGroup): A20's newest feature right after the offset plane was "MateGroup", so the mirror was handed the Mates
         # folder. A reference axis from a 3D sketch line (InsertAxis2) goes below it: A21c's pattern direction, taken as the
         # newest feature, built and placed correctly in the same run. Only those two cases are modelled.

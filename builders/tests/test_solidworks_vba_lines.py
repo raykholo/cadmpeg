@@ -1,6 +1,6 @@
 """The VBA editor's line limits, on every SolidWorks macro we ship.
 
-Field 2026.11.27.1 (f15sim, SolidWorks 2026): two not-scripted reasons were 1040 and 1038 characters on one line, and the VBA editor's import
+Field 2026.11.27.1 (a volunteer, SolidWorks 2026): two not-scripted reasons were 1040 and 1038 characters on one line, and the VBA editor's import
 broke them inside the string, so the macro did not compile. The editor takes at most 1023 characters on a line and 24 line continuations in
 one statement."""
 import re
