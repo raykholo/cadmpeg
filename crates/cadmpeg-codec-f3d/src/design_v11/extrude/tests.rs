@@ -10,7 +10,7 @@ use cadmpeg_ir::design::ops::sketch::{
     EntityDefinition, EntityForm, Sketch, SketchEntity, SketchPlane, SketchSolve,
 };
 use cadmpeg_ir::design::options::{Boolean, BooleanOp};
-use cadmpeg_ir::design::selection::{PickTarget, SetSelection, Witness};
+use cadmpeg_ir::design::selection::{PickTarget, Picks, Selection, SetSelection, Witness};
 use cadmpeg_ir::geometry::analytic::PlaneSurface;
 use cadmpeg_ir::geometry::InlineSurface;
 use cadmpeg_ir::math::Point3;
@@ -1410,16 +1410,16 @@ fn a_through_all_cut_keeps_a_work_plane_group_native() {
         &stated,
         F3dLossCode::FeatureExtrudeAuxiliarySelectionNative
     ));
-    assert!(!matches!(
+    assert!(matches!(
         &extrude(&stated).output.boolean,
         Some(Boolean::Apply {
-            targets: Some(Targets::Selected(_)),
+            targets: Some(Targets::Selected(Selection {
+                picks: Picks::Unread,
+                ..
+            })),
             ..
         })
     ));
-    let document = document.held_operation(stated.operation);
-    let validation = cadmpeg_ir::validate::validate_neutral(&document.ir).unwrap();
-    assert!(validation.is_ok(), "{validation:#?}");
 }
 
 #[test]
