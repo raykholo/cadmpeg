@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The semantic writer declares a native record Regenerated exactly when its
 //! output states the record again (§3.4, Rule W3).
-#![allow(clippy::unwrap_used)]
 
 use std::io::Cursor;
 
@@ -85,33 +84,6 @@ fn entity(ir: &CadIr, sequence: u32) -> String {
     id
 }
 
-/// The ids of the Directory and Parameter cards of the entity at `sequence`.
-fn entity_cards(ir: &CadIr, sequence: u32) -> Vec<String> {
-    let arenas = ir.native.namespace("iges").unwrap().arenas();
-    let record = arenas["entities"]
-        .iter()
-        .find(|record| record.id() == format!("iges:entity:directory#{sequence}"))
-        .unwrap();
-    let field = |name: &str| record.field(name).unwrap().as_u64().unwrap();
-    let parameters =
-        field("parameter_start")..field("parameter_start") + field("parameter_line_count");
-    let directory = u64::from(sequence)..u64::from(sequence) + 2;
-    let cards = arenas["cards"]
-        .iter()
-        .filter(|card| {
-            let sequence = card.field("sequence").unwrap().as_u64().unwrap();
-            match card.field("section").unwrap().as_str().unwrap() {
-                "directory" => directory.contains(&sequence),
-                "parameter" => parameters.contains(&sequence),
-                _ => false,
-            }
-        })
-        .map(|card| card.id().to_owned())
-        .collect::<Vec<_>>();
-    assert_eq!(cards.len(), 2 + parameters.count());
-    cards
-}
-
 /// `trimmed_plane` without its Type 144, so that no face writes the Type
 /// 142 boundary.
 fn trimmed_plane_without_its_face() -> Vec<u8> {
@@ -164,13 +136,6 @@ fn a_parameter_curve_a_written_boundary_carries_is_regenerated() {
                 NativeDisposition::Regenerated,
                 "{name} {id}"
             );
-            for card in entity_cards(&ir, *sequence) {
-                assert_eq!(
-                    native.disposition("iges", "cards", &card),
-                    NativeDisposition::Regenerated,
-                    "{name} {card}"
-                );
-            }
         }
     }
 }
@@ -198,10 +163,10 @@ fn a_parameter_curve_no_written_boundary_carries_is_dropped() {
     assert!(named, "{messages:#?}");
 }
 
-/// A Type 406 the writer does not encode leaves the file with its Directory
-/// and Parameter cards, for a reason that names its form.
+/// A Type 406 the writer does not encode leaves the file with its entity
+/// and property records, for a reason that names its form.
 #[test]
-fn a_dropped_property_drops_its_entity_and_cards() {
+fn a_dropped_property_drops_its_entity_and_property_records() {
     let ir = decode(SCALAR_PROPERTY_FORMS);
     let native = dispositions(&ir, IgesVersion::V5_3);
     let (_, messages) = write(&ir, IgesVersion::V5_3);
@@ -221,16 +186,9 @@ fn a_dropped_property_drops_its_entity_and_cards() {
             NativeDisposition::Dropped,
             "{id}"
         );
-        for card in entity_cards(&ir, sequence) {
-            assert_eq!(
-                native.disposition("iges", "cards", &card),
-                NativeDisposition::Dropped,
-                "{card}"
-            );
-        }
     }
     let reason = "that are properties of a form the semantic writer does not encode";
-    for arena in ["entities", "properties", "cards"] {
+    for arena in ["entities", "properties"] {
         assert!(
             messages
                 .iter()
@@ -455,26 +413,18 @@ fn a_global_value_the_output_version_rejects_is_replaced_and_named() {
 }
 
 /// A source Global that states no positive minimum resolution (field 19)
-/// leaves the decoder's default tolerance, and the writer writes its own
-/// resolution. The write charges the change with what the source states and
-/// the written value.
+/// leaves the document default. The writer does not read that equality as
+/// the source's value. It charges a minimum-resolution change only when the
+/// written value exceeds the document tolerance.
 #[test]
-fn an_unresolved_source_resolution_is_charged_with_the_written_value() {
-    for (global, stated) in [
-        (
-            b"1H,,1H;,,,,,32,38,6,308,15,,1.0,2,2HMM,1,1.0,,0.0,1000.0,,,11,0;".as_slice(),
-            "the invalid value 0",
-        ),
-        (
-            b"1H,,1H;,,,,,32,38,6,308,15,,1.0,2,2HMM,1,1.0,,-1.0,1000.0,,,11,0;",
-            "the invalid value -1.0000000000000000D0",
-        ),
-        (
-            b"1H,,1H;,,,,,32,38,6,308,15,,1.0,2,2HMM,1,1.0,,,1000.0,,,11,0;",
-            "no value: the source omits field 19",
-        ),
+fn an_unresolved_source_resolution_is_not_guessed_from_the_default() {
+    for global in [
+        b"1H,,1H;,,,,,32,38,6,308,15,,1.0,2,2HMM,1,1.0,,0.0,1000.0,,,11,0;".as_slice(),
+        b"1H,,1H;,,,,,32,38,6,308,15,,1.0,2,2HMM,1,1.0,,-1.0,1000.0,,,11,0;",
+        b"1H,,1H;,,,,,32,38,6,308,15,,1.0,2,2HMM,1,1.0,,,1000.0,,,11,0;",
     ] {
         let ir = decode(&point_file(global));
+        let declared = ir.tolerances.linear.get();
         let (bytes, messages) = write(&ir, IgesVersion::V5_3);
         let written = match &global_fields(&decode(&bytes))[18] {
             SourceField::Real(value) => value.get(),
@@ -483,13 +433,15 @@ fn an_unresolved_source_resolution_is_charged_with_the_written_value() {
         let charges = messages
             .iter()
             .filter(|message| message.starts_with("IGES Global minimum resolution "))
+            .cloned()
             .collect::<Vec<_>>();
-        assert_eq!(
-            charges,
-            [&format!(
-                "IGES Global minimum resolution changed from {stated} to {written:.17e} mm"
-            )]
-        );
+        let expected = (written > declared).then(|| {
+            format!(
+                "IGES Global minimum resolution changed from {declared:.17e} mm to {written:.17e} mm to cover the emitted geometry"
+            )
+        });
+        assert_eq!(charges.first().map(String::as_str), expected.as_deref());
+        assert!(charges.len() <= 1);
     }
 }
 

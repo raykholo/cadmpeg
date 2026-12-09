@@ -10,21 +10,21 @@ use crate::wire::records::{
 };
 use cadmpeg_core::decode::{index_from_u32, View};
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::features::geometry::{FinitePoint3, FiniteVector3};
 use cadmpeg_ir::geometry::blends::{RollingBallJetDerivative, RollingBallJetSite};
 use cadmpeg_ir::geometry::nurbs::NurbsError;
 use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsSurface};
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
 use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::scalar::{FiniteReal, NonZeroReal};
-use cadmpeg_ir::units::FiniteVector;
+use cadmpeg_ir::units::{FinitePoint3, FiniteVector, FiniteVector3, UnitVector3};
 
 const EPS_GUIDE_DIRECTION_UNIT: f64 = 1.0e-9;
 const EPS_ROLLING_BALL_RADIUS: f64 = 1.0e-9;
 const EPS_ROLLING_BALL_ANGLE: f64 = 1.0e-9;
-const EPS_OWNED_ROLLING_BALL_RADIUS: f64 = 5.0e-7;
-const EPS_OWNED_ROLLING_BALL_ANGLE: f64 = 5.0e-7;
+const EPS_OWNED_ROLLING_BALL_RADIUS: f64 = 1.0e-5;
+const EPS_OWNED_ROLLING_BALL_ANGLE: f64 = 1.0e-5;
 const COLLAPSED_RAIL_TOLERANCE_MM: f64 = 0.00005;
+const CONSTRUCTION_RAIL_PROJECTION_MM: f64 = 0.000_002;
 
 /// The parts a refused carrier record is given up as (`catia.md`, Partial
 /// decode).
@@ -211,7 +211,6 @@ struct SurfaceTail {
     descriptors: Option<[(u32, Option<u32>); 2]>,
     continuation: Vec<f64>,
     flags: [u8; 3],
-    fixed_suffix: bool,
 }
 
 fn parse_surface_tail(data: &[u8], at: usize, end: usize, owned: bool) -> Option<usize> {
@@ -230,14 +229,11 @@ fn surface_tail(data: &[u8], at: usize, end: usize, owned: bool) -> Option<Surfa
         compact_int(tail, &mut cursor)?,
     ];
     let extra = cursor.checked_sub(layout::PARAMETERS)?;
-    if !owned && extra != 0 {
-        return None;
-    }
     let tail_len = tail.len().checked_sub(extra)?;
     let continuation_bytes = match tail_len {
         133 => 56,
         layout::LEN | 142 => layout::SUFFIX - layout::CONTINUATION,
-        _ if owned && tail_len >= layout::LEN => layout::SUFFIX - layout::CONTINUATION,
+        _ if tail_len >= layout::LEN => layout::SUFFIX - layout::CONTINUATION,
         _ => return None,
     };
     let flags: [u8; 3] = tail
@@ -251,7 +247,9 @@ fn surface_tail(data: &[u8], at: usize, end: usize, owned: bool) -> Option<Surfa
         return None;
     }
     let parameters = read_f64_array::<8>(tail, cursor)?.map(FiniteReal::get);
-    if parameters[0] >= parameters[1]
+    let ordered_u =
+        parameters[0] < parameters[1] || (owned && tail_len == 142 && controls[0] < controls[1]);
+    if !ordered_u
         || (if owned && tail_len == 142 {
             parameters[2] == parameters[3]
         } else {
@@ -277,18 +275,17 @@ fn surface_tail(data: &[u8], at: usize, end: usize, owned: bool) -> Option<Surfa
     let fixed_suffix = fixed_surface_suffix(tail_len, flags, suffix, owned);
     let descriptors = if owned {
         Some(owned_surface_suffix(suffix)?)
+    } else if !fixed_suffix && tail_len >= layout::LEN {
+        owned_surface_suffix(suffix)
     } else {
         None
     };
-    (fixed_suffix || owned && tail_len >= layout::LEN && descriptors.is_some()).then_some(
-        SurfaceTail {
-            parameters,
-            descriptors,
-            continuation,
-            flags,
-            fixed_suffix,
-        },
-    )
+    (fixed_suffix || tail_len >= layout::LEN && descriptors.is_some()).then_some(SurfaceTail {
+        parameters,
+        descriptors,
+        continuation,
+        flags,
+    })
 }
 
 fn fixed_surface_suffix(length: usize, flags: [u8; 3], suffix: &[u8], owned: bool) -> bool {
@@ -545,6 +542,7 @@ pub(in crate::families) struct A5FreeformCurve {
     pub(in crate::families) sites: Vec<A5FreeformJet>,
     pub(in crate::families) chart_v_end: f64,
     pub(in crate::families) extended_v_end: Option<f64>,
+    construction_rail_shift_mm: f64,
 }
 
 impl A5FreeformCurve {
@@ -579,7 +577,7 @@ impl A5FreeformCurve {
         mut self,
         radius: f64,
     ) -> Option<(ProceduralSurfaceDefinition, f64)> {
-        let mut max_shift_mm = 0.0_f64;
+        let mut max_shift_mm = self.construction_rail_shift_mm;
         for sample in &mut self.sites {
             let site = &mut sample.site;
             let center = site.center.get();
@@ -1203,28 +1201,38 @@ pub(in crate::families) fn a5_freeform_curves_from_records(
     data: &[u8],
     records: &[ConsolidatedRecord],
 ) -> Vec<A5FreeformCurve> {
-    a5_rolling_curves(data, records, false).collect()
+    a5_rolling_curves(data, records, false, None).collect()
 }
 
 pub(in crate::families) fn a5_owned_rolling_curves<'a>(
     data: &'a [u8],
     records: &'a [ConsolidatedRecord],
 ) -> impl Iterator<Item = A5FreeformCurve> + 'a {
-    a5_rolling_curves(data, records, true).filter(|jet| jet.extended_v_end.is_none())
+    a5_rolling_curves(data, records, true, None).filter(|jet| jet.extended_v_end.is_none())
 }
 
 pub(in crate::families) fn a5_extended_rolling_curve(
     data: &[u8],
     record: &ConsolidatedRecord,
 ) -> Option<A5FreeformCurve> {
-    a5_rolling_curves(data, std::slice::from_ref(record), true)
+    a5_rolling_curves(data, std::slice::from_ref(record), true, None)
         .find(|jet| jet.extended_v_end.is_some())
+}
+
+pub(in crate::families) fn a5_rolling_curve_on_construction_radius(
+    data: &[u8],
+    record: &ConsolidatedRecord,
+    radius: f64,
+) -> Option<A5FreeformCurve> {
+    a5_rolling_curves(data, std::slice::from_ref(record), true, Some(radius))
+        .find(|jet| jet.extended_v_end.is_none())
 }
 
 fn a5_rolling_curves<'a>(
     data: &'a [u8],
     records: &'a [ConsolidatedRecord],
     owned: bool,
+    construction_radius: Option<f64>,
 ) -> impl Iterator<Item = A5FreeformCurve> + 'a {
     records
         .iter()
@@ -1236,11 +1244,16 @@ fn a5_rolling_curves<'a>(
                 end: record.range()?.end,
                 header_token: record.header_token(),
             };
-            parse_a5_curve(data, frame, owned)
+            parse_a5_curve(data, frame, owned, construction_radius)
         })
 }
 
-fn parse_a5_curve(data: &[u8], frame: ConsolidatedFrame, owned: bool) -> Option<A5FreeformCurve> {
+fn parse_a5_curve(
+    data: &[u8],
+    frame: ConsolidatedFrame,
+    owned: bool,
+    construction_radius: Option<f64>,
+) -> Option<A5FreeformCurve> {
     let ConsolidatedFrame {
         pos,
         payload,
@@ -1295,6 +1308,7 @@ fn parse_a5_curve(data: &[u8], frame: ConsolidatedFrame, owned: bool) -> Option<
         Some((count, knot_start, at, block_bytes, chart_v_end))
     })()?;
     let mut sites = Vec::new();
+    let mut construction_rail_shift_mm = 0.0_f64;
 
     for index in 0..count {
         let offset = index * 80;
@@ -1306,7 +1320,13 @@ fn parse_a5_curve(data: &[u8], frame: ConsolidatedFrame, owned: bool) -> Option<
         ) else {
             return None;
         };
-        let site = rolling_ball_site(positions, owned)?;
+        let site = if let Some(radius) = construction_radius {
+            let (site, shift) = project_rolling_ball_rails(positions, radius)?;
+            construction_rail_shift_mm = construction_rail_shift_mm.max(shift);
+            site
+        } else {
+            rolling_ball_site(positions, owned)?
+        };
         sites.push(A5FreeformJet {
             knot,
             site,
@@ -1320,6 +1340,7 @@ fn parse_a5_curve(data: &[u8], frame: ConsolidatedFrame, owned: bool) -> Option<
         sites,
         chart_v_end,
         extended_v_end,
+        construction_rail_shift_mm,
     })
 }
 
@@ -1440,7 +1461,50 @@ fn a5_rolling_ball_tail(
     (at == data.len()).then_some((v_end, extended_v_end))
 }
 
-fn rolling_ball_site(values: [FiniteReal; 10], owned: bool) -> Option<RollingBallSite> {
+fn project_rolling_ball_rails(
+    values: [FiniteReal; 10],
+    radius: f64,
+) -> Option<(RollingBallSite, f64)> {
+    let first = FinitePoint3::from_coordinates(values[0], values[1], values[2]);
+    let second = FinitePoint3::from_coordinates(values[3], values[4], values[5]);
+    let center = FinitePoint3::from_coordinates(values[6], values[7], values[8]);
+    let theta = values[9];
+    if !radius.is_finite() || radius <= 0.0 || !(0.0..=std::f64::consts::PI).contains(&theta.get())
+    {
+        return None;
+    }
+    let first_direction =
+        UnitVector3::normalized_by_largest_component(first.get().vector_from(center.get()))?;
+    let axis = *first_direction.as_raw();
+    let limit1 = FinitePoint3::new(center.get().translated(axis, radius))?;
+    let limit2 = if theta.get() == 0.0 {
+        limit1
+    } else {
+        let radial = second.get().vector_from(center.get());
+        let transverse =
+            UnitVector3::normalized_by_largest_component(radial - axis.scale(radial.dot(axis)))?;
+        let (sin, cos) = theta.get().sin_cos();
+        let direction = axis.scale(cos) + transverse.as_raw().scale(sin);
+        FinitePoint3::new(center.get().translated(direction, radius))?
+    };
+    let shift = first
+        .distance(limit1.get())
+        .max(second.distance(limit2.get()));
+    (shift <= CONSTRUCTION_RAIL_PROJECTION_MM).then_some((
+        RollingBallSite {
+            limit1,
+            limit2,
+            center,
+            theta,
+        },
+        shift,
+    ))
+}
+
+pub(in crate::families) fn rolling_ball_site(
+    values: [FiniteReal; 10],
+    owned: bool,
+) -> Option<RollingBallSite> {
     let limit1 = FinitePoint3::from_coordinates(values[0], values[1], values[2]);
     let limit2 = FinitePoint3::from_coordinates(values[3], values[4], values[5]);
     let center = FinitePoint3::from_coordinates(values[6], values[7], values[8]);
@@ -1801,6 +1865,37 @@ pub(in crate::families) fn a5_owned_surfaces_from_records(
     a5_surfaces_in_scope(data, records, refusal, true)
 }
 
+const TERMINAL_SPAN_DOMAIN_TOLERANCE: f64 = 1.0e-6;
+const IDENTITY_AFFINE_SCALE_TOLERANCE: f64 = 1.0e-12;
+
+/// Decode one `A_34` NURBS surface record (preferring standard framing and
+/// falling back to owned framing), including records whose payload spans
+/// multiple physical extents in `sources`.
+pub(in crate::families) fn a5_surface_from_record_in_sources(
+    data: &[u8],
+    sources: &[Vec<crate::wire::records::SourceExtent>],
+    record: &ConsolidatedRecord,
+    refusal: &mut crate::nurbs::LaneRefusals,
+) -> Result<Option<FreeformSurface>, CodecError> {
+    if record.family() != ConsolidatedFamily::A || record.class() != 0x34 {
+        return Ok(None);
+    }
+    let Some(payload) = record.payload_bytes(data, sources) else {
+        return Ok(None);
+    };
+    let source_pos = record.byte_offset();
+    let frame = ConsolidatedFrame {
+        pos: 0,
+        payload: 0,
+        end: payload.len(),
+        header_token: record.header_token(),
+    };
+    if let Some(surface) = a5_surface_with_offset(&payload, frame, source_pos, refusal, false)? {
+        return Ok(Some(surface));
+    }
+    a5_surface_with_offset(&payload, frame, source_pos, refusal, true)
+}
+
 fn a5_surfaces_in_scope(
     data: &[u8],
     records: &[ConsolidatedRecord],
@@ -1822,16 +1917,27 @@ fn a5_surfaces_in_scope(
             end: end.end,
             header_token: record.header_token(),
         };
-        if let Some(surface) = a5_surface(data, frame, refusal, owned)? {
+        if let Some(surface) = a5_surface_with_offset(data, frame, frame.pos, refusal, owned)? {
             surfaces.push(surface);
         }
     }
     Ok(surfaces)
 }
 
+#[cfg(test)]
 fn a5_surface(
     data: &[u8],
     frame: ConsolidatedFrame,
+    refusal: &mut crate::nurbs::LaneRefusals,
+    owned: bool,
+) -> Result<Option<FreeformSurface>, CodecError> {
+    a5_surface_with_offset(data, frame, frame.pos, refusal, owned)
+}
+
+fn a5_surface_with_offset(
+    data: &[u8],
+    frame: ConsolidatedFrame,
+    source_offset: usize,
     refusal: &mut crate::nurbs::LaneRefusals,
     owned: bool,
 ) -> Result<Option<FreeformSurface>, CodecError> {
@@ -1906,18 +2012,30 @@ fn a5_surface(
         control_points.push(point);
         at += 24;
     }
-    let (weights, inferred_weights) = match mode {
-        0x01 => (None, false),
-        0x05 => {
-            let Some(weights) = a5_weights(data, &mut at, u_count, v_count, end) else {
+    let (weights, inferred_weights, tail) = match mode {
+        0x01 => {
+            let Some(tail) = surface_tail(data, at, end, owned) else {
                 return Ok(None);
             };
-            (Some(weights.values), weights.inferred)
+            (None, false, tail)
+        }
+        0x05 => {
+            let start = at;
+            let decoded = a5_weights_rows(data, &mut at, u_count, v_count, end)
+                .and_then(|weights| Some((weights, surface_tail(data, at, end, owned)?)))
+                .or_else(|| {
+                    let mut flat_at = start;
+                    let weights = a5_weights_flat(data, &mut flat_at, u_count, v_count, end)?;
+                    let tail = surface_tail(data, flat_at, end, owned)?;
+                    at = flat_at;
+                    Some((weights, tail))
+                });
+            let Some((weights, tail)) = decoded else {
+                return Ok(None);
+            };
+            (Some(weights.values), weights.inferred, tail)
         }
         _ => return Ok(None),
-    };
-    let Some(tail) = surface_tail(data, at, end, owned) else {
-        return Ok(None);
     };
     let parameters = tail.parameters;
     let full_limits = [
@@ -1926,11 +2044,24 @@ fn a5_surface(
         v_distinct[0],
         v_distinct[v_distinct.len() - 1],
     ];
-    if !tail.fixed_suffix
-        && (parameters[..4] != full_limits || parameters[4..] != [1.0, 0.0, 1.0, 0.0])
-    {
-        return Ok(None);
-    }
+    let u_last_span = u_distinct[u_distinct.len() - 1] - u_distinct[u_distinct.len() - 2];
+    let v_last_span = v_distinct[v_distinct.len() - 1] - v_distinct[v_distinct.len() - 2];
+    let u_scale = 1.0_f64
+        .max(u_distinct[u_distinct.len() - 1].abs())
+        .max(u_distinct[u_distinct.len() - 2].abs());
+    let v_scale = 1.0_f64
+        .max(v_distinct[v_distinct.len() - 1].abs())
+        .max(v_distinct[v_distinct.len() - 2].abs());
+    let matches_terminal_span = parameters[0] == 0.0
+        && (parameters[1] - u_last_span).abs() <= TERMINAL_SPAN_DOMAIN_TOLERANCE * u_scale
+        && parameters[2] == 0.0
+        && (parameters[3] - v_last_span).abs() <= TERMINAL_SPAN_DOMAIN_TOLERANCE * v_scale;
+    let identity_affine = (parameters[4] - 1.0).abs() <= IDENTITY_AFFINE_SCALE_TOLERANCE
+        && parameters[5] == 0.0
+        && (parameters[6] - 1.0).abs() <= IDENTITY_AFFINE_SCALE_TOLERANCE
+        && parameters[7] == 0.0;
+    let identity_chart =
+        (parameters[..4] == full_limits || matches_terminal_span) && identity_affine;
     let control_points = grid_rows(control_points, v_count)?;
     let weights = weights
         .map(|values| grid_rows(values, v_count))
@@ -1946,17 +2077,15 @@ fn a5_surface(
             false,
         ),
         refusal,
-        format_args!("a5 NURBS surface record at byte {pos}"),
+        format_args!("a5 NURBS surface record at byte {source_offset}"),
         crate::nurbs::SourceFrame {
             kind: A5_NURBS_SURFACE_PART,
-            offset: pos,
+            offset: source_offset,
             bytes: frame_bytes,
         },
     );
-    if geometry.is_some()
-        && (parameters[..4] != full_limits || parameters[4..] != [1.0, 0.0, 1.0, 0.0])
-    {
-        refusal.push_surface_parameters_not_transferred(pos, parameters);
+    if geometry.is_some() && !identity_chart {
+        refusal.push_surface_parameters_not_transferred(source_offset, parameters);
     }
     let extrapolation = tail.descriptors.filter(|descriptors| {
         *descriptors != [(0, None); 2]
@@ -1965,17 +2094,17 @@ fn a5_surface(
     });
     if let (true, Some(descriptors)) = (geometry.is_some(), extrapolation) {
         refusal.push_surface_extrapolation_not_transferred(
-            pos,
+            source_offset,
             descriptors,
             tail.flags,
             &tail.continuation,
         );
     }
     if geometry.is_some() && inferred_weights {
-        refusal.push_surface_weights_inferred(pos);
+        refusal.push_surface_weights_inferred(source_offset);
     }
     Ok(geometry.map(|geometry| FreeformSurface {
-        pos,
+        pos: source_offset,
         identity: None,
         geometry,
     }))
@@ -2327,13 +2456,8 @@ fn a5_int(byte: u8) -> Option<u32> {
     (byte % 4 == 1).then(|| u32::from((byte - 1) / 4))
 }
 
-fn a5_distinct_count(bytes: &[u8], at: &mut usize, owned: bool) -> Option<usize> {
-    if owned {
-        return usize::try_from(compact_int(bytes, at)?).ok();
-    }
-    let count = usize::try_from(a5_int(*bytes.get(*at)?)?).ok()?;
-    *at += 1;
-    Some(count)
+fn a5_distinct_count(bytes: &[u8], at: &mut usize, _owned: bool) -> Option<usize> {
+    usize::try_from(compact_int(bytes, at)?).ok()
 }
 
 fn a5_array_marker(
@@ -2347,7 +2471,7 @@ fn a5_array_marker(
         Some([0x0c, ..]) => Some(at + 1),
         Some([0x0e, ..]) if owned && degree == 1 && distinct_count == 2 => Some(at + 1),
         Some([0x08, 0x05 | 0x09 | 0x0d | 0x11 | 0x15]) => Some(at + 2),
-        Some([0x08, 0x19]) if owned => Some(at + 2),
+        Some([0x08, code]) if owned && code % 4 == 1 => Some(at + 2),
         _ => None,
     }
 }
@@ -2398,7 +2522,49 @@ struct WeightProgram {
     inferred: bool,
 }
 
+#[cfg(test)]
 fn a5_weights(
+    bytes: &[u8],
+    at: &mut usize,
+    rows: usize,
+    cols: usize,
+    end: usize,
+) -> Option<WeightProgram> {
+    let start = *at;
+    if let Some(program) = a5_weights_rows(bytes, at, rows, cols, end) {
+        return Some(program);
+    }
+    *at = start;
+    a5_weights_flat(bytes, at, rows, cols, end)
+}
+
+fn a5_weights_flat(
+    bytes: &[u8],
+    at: &mut usize,
+    rows: usize,
+    cols: usize,
+    end: usize,
+) -> Option<WeightProgram> {
+    let count = rows.checked_mul(cols)?;
+    let mut view = View::over_retained(bytes.get(*at..end)?);
+    if view.u8()? != 0x00 {
+        return None;
+    }
+    if count.checked_mul(8)? > view.remaining() {
+        return None;
+    }
+    let mut weights = Vec::new();
+    for _ in 0..count {
+        weights.push(NonZeroReal::new(view.f64_le()?)?);
+    }
+    *at = end.checked_sub(view.remaining())?;
+    Some(WeightProgram {
+        values: weights,
+        inferred: false,
+    })
+}
+
+fn a5_weights_rows(
     bytes: &[u8],
     at: &mut usize,
     rows: usize,
@@ -2411,84 +2577,98 @@ fn a5_weights(
         surface_weight_symmetric_07_prefix as symmetric_07,
     };
 
-    let count = rows.checked_mul(cols)?;
+    let _count = rows.checked_mul(cols)?;
     let mut view = View::over_retained(bytes.get(*at..end)?);
-    let mut peek = view;
-    let first = peek.u8()?;
     let mut weights = Vec::new();
-    let mut inferred = false;
-    if first == 0x00 {
-        view.u8()?;
-        if count.checked_mul(8)? > view.remaining() {
+    let mut row_buf = Vec::new();
+    for _ in 0..rows {
+        let mut prefix = View::over_retained(view.unread());
+        prefix.seek(row_prefix::COMMAND)?;
+        let command = prefix.u8()?;
+        let row_start = weights.len();
+        if command == 0x00 {
+            view.u8()?;
+            if cols.checked_mul(8)? > view.remaining() {
+                return None;
+            }
+            for _ in 0..cols {
+                weights.push(NonZeroReal::new(view.f64_le()?)?);
+            }
+            continue;
+        }
+        if command == 0x02 {
+            view.u8()?;
+            let previous_start = row_start.checked_sub(cols)?;
+            for column in 0..cols {
+                weights.push(weights[previous_start + column]);
+            }
+            continue;
+        }
+        if !matches!(
+            command,
+            symmetric_03::COMMAND_VALUE | repeat_row::COMMAND_VALUE
+        ) {
             return None;
         }
-        for _ in 0..count {
-            weights.push(NonZeroReal::new(view.f64_le()?)?);
+        prefix.seek(row_prefix::MIRROR)?;
+        let mirror = prefix.u16_le()?;
+        let repeat = if command == repeat_row::COMMAND_VALUE {
+            prefix.seek(repeat_row::LEADING_REPEATS)?;
+            let repeat = usize::from(prefix.u16_le()?);
+            view.take(repeat_row::LEN)?;
+            repeat
+        } else {
+            view.take(row_prefix::LEN)?;
+            0
+        };
+        if repeat >= cols {
+            return None;
         }
-    } else {
-        for _ in 0..rows {
-            let mut prefix = View::over_retained(view.unread());
-            prefix.seek(row_prefix::COMMAND)?;
-            let command = prefix.u8()?;
-            let row_start = weights.len();
-            if command == 0x02 {
-                view.u8()?;
-                let previous_start = row_start.checked_sub(cols)?;
-                for column in 0..cols {
-                    weights.push(weights[previous_start + column]);
-                }
-                continue;
-            }
-            if !matches!(
-                command,
-                symmetric_03::COMMAND_VALUE | repeat_row::COMMAND_VALUE
-            ) {
-                return None;
-            }
-            prefix.seek(row_prefix::MIRROR)?;
-            let mirror = prefix.u16_le()?;
-            let repeat = if command == repeat_row::COMMAND_VALUE {
-                prefix.seek(repeat_row::LEADING_REPEATS)?;
-                let repeat = usize::from(prefix.u16_le()?);
-                view.take(repeat_row::LEN)?;
-                repeat
+        let symmetric = command == symmetric_03::COMMAND_VALUE
+            && matches!(
+                mirror,
+                symmetric_03::CONTROL_VALUE | symmetric_07::CONTROL_VALUE
+            );
+        let half = cols / 2;
+        row_buf.clear();
+        for _ in 0..cols {
+            row_buf.push(NonZeroReal::ONE);
+        }
+        for k in 0..half {
+            let left = if k > 0 && k <= repeat {
+                row_buf[0]
             } else {
-                view.take(row_prefix::LEN)?;
-                0
+                NonZeroReal::new(view.f64_le()?)?
             };
-            if repeat >= cols {
-                return None;
-            }
-            let symmetric = command == symmetric_03::COMMAND_VALUE
-                && matches!(
-                    mirror,
-                    symmetric_03::CONTROL_VALUE | symmetric_07::CONTROL_VALUE
-                );
-            inferred |= !symmetric;
-            for column in 0..cols {
-                let reflected = cols - 1 - column;
-                let mirrored = reflected < column
-                    && (symmetric
-                        || mirror
-                            .checked_shr(u32::try_from(reflected).ok()?)
-                            .unwrap_or(0)
-                            & 1
-                            != 0);
-                let value = if column > 0 && column <= repeat {
-                    weights[row_start]
-                } else if mirrored {
-                    weights[row_start + reflected]
-                } else {
-                    NonZeroReal::new(view.f64_le()?)?
-                };
-                weights.push(value);
-            }
+            row_buf[k] = left;
+            let mirrored = symmetric
+                || u32::try_from(k)
+                    .ok()
+                    .and_then(|shift| mirror.checked_shr(shift))
+                    .is_some_and(|bits| bits & 1 != 0);
+            let right_col = cols - 1 - k;
+            let right = if mirrored {
+                left
+            } else if right_col <= repeat {
+                row_buf[0]
+            } else {
+                NonZeroReal::new(view.f64_le()?)?
+            };
+            row_buf[right_col] = right;
         }
+        if cols % 2 == 1 {
+            row_buf[half] = if half > 0 && half <= repeat {
+                row_buf[0]
+            } else {
+                NonZeroReal::new(view.f64_le()?)?
+            };
+        }
+        weights.extend_from_slice(&row_buf);
     }
     *at = end.checked_sub(view.remaining())?;
     Some(WeightProgram {
         values: weights,
-        inferred,
+        inferred: false,
     })
 }
 

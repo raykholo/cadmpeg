@@ -432,7 +432,7 @@ pub(super) fn decode(
             representations,
             derived,
         },
-        claims,
+        claims: claims.into(),
         losses,
         notes: Vec::new(),
     })
@@ -484,7 +484,7 @@ fn plant_orientations(
             .iter()
             .copied()
             .filter(|member| {
-                exchange.records().get(member).is_some_and(|candidate| {
+                exchange.records().get(*member).is_some_and(|candidate| {
                     candidate.simple_name() == Some("AXIS2_PLACEMENT_3D")
                         && matches!(
                             candidate.parameter(0),

@@ -477,7 +477,7 @@ fn inspects_and_closes_physical_ledger() {
         .decode(
             &mut Cursor::new(bytes),
             &DecodeOptions {
-                depth: cadmpeg_core::decode::DecodeDepth::Container,
+                demand: cadmpeg_core::decode::DecodeDepth::Container.into(),
                 ..DecodeOptions::default()
             },
         )
@@ -561,7 +561,7 @@ fn decode_keeps_document_objects_and_model_entities_additive() {
         (1, 1, 1)
     );
     let entities = ir.entity_count();
-    assert_eq!(entities, 2 + 3);
+    assert_eq!(entities, 2 + 2);
 
     let mut options = DecodeOptions::default();
     options.policy.limits.max_entities = u64::try_from(entities).unwrap();
@@ -594,7 +594,7 @@ fn thumbnail_bytes_are_retained_with_digest() {
             .decode(
                 &mut Cursor::new(bytes),
                 &DecodeOptions {
-                    depth: cadmpeg_core::decode::DecodeDepth::Container,
+                    demand: cadmpeg_core::decode::DecodeDepth::Container.into(),
                     ..DecodeOptions::default()
                 },
             )

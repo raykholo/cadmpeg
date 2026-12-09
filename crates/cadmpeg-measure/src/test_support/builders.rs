@@ -4,8 +4,8 @@
 
 use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 use cadmpeg_ir::geometry::analytic::{
-    CircleCurve, ConeSurface, CylinderSurface, DegenerateCurve, LineCurve, PlaneSurface,
-    SphereSurface, TorusSurface,
+    CircleCurve, ConeSurface, CylinderSurface, DegenerateCurve, EllipseCurve, LineCurve,
+    PlaneSurface, SphereSurface, TorusSurface,
 };
 use cadmpeg_ir::geometry::nurbs::{
     NurbsCurve, NurbsPoleGrid, NurbsPoles3, NurbsSurface, NurbsSurfaceAxis, WeightedPole3,
@@ -219,15 +219,13 @@ impl Builder {
         let [x, y, z] = position;
         self.ir.geometry.points.push(Point::new(
             point.clone(),
-            cadmpeg_ir::features::geometry::FinitePoint3::new(Point3::new(x, y, z))
-                .expect("finite"),
+            cadmpeg_ir::units::FinitePoint3::new(Point3::new(x, y, z)).expect("finite"),
             None,
         ));
         self.ir.geometry.vertices.push(Vertex {
             id: vertex.clone(),
             point,
             tolerance: None,
-            native_ref: None,
         });
         vertex
     }
@@ -258,7 +256,6 @@ impl Builder {
             geometry: CurveGeometry::Solved(geometry),
             parameter_range: None,
             source_object: None,
-            native_ref: None,
         });
         curve
     }
@@ -271,7 +268,6 @@ impl Builder {
             carrier,
             ends: Some(cadmpeg_ir::topology::EdgeEnds::new(start, end)),
             tolerance: None,
-            native_ref: None,
         });
         edge
     }
@@ -337,6 +333,27 @@ impl Builder {
         )
     }
 
+    /// An elliptical arc edge from `start` to `end` on the parameter interval
+    /// `range` of `c + a·cos t·major + b·sin t·(axis × major)`.
+    pub(crate) fn ellipse_arc(
+        &mut self,
+        frame: Frame,
+        [major, minor]: [f64; 2],
+        range: [f64; 2],
+        start: &VertexId,
+        end: &VertexId,
+    ) -> EdgeId {
+        let (center, axis, reference) = frame.vectors();
+        let curve = self.curve(SolvedCurveGeometry::Ellipse(
+            EllipseCurve::try_new(center, axis, reference, major, minor).expect("ellipse"),
+        ));
+        self.edge(
+            EdgeCarrier::new(Some(curve), Some(range)).expect("carrier"),
+            start.clone(),
+            end.clone(),
+        )
+    }
+
     /// A closed edge on the degree-1 B-spline through `corners` and back to
     /// the first, on `[0, corners.len()]` with one knot per corner, whose
     /// one vertex is `vertex`. It stores no parameter range.
@@ -387,6 +404,35 @@ impl Builder {
         let last = f64::from(u32::try_from(segments).expect("segment count"));
         self.edge(
             EdgeCarrier::new(Some(curve), Some([0.0, last])).expect("carrier"),
+            start.clone(),
+            end.clone(),
+        )
+    }
+
+    /// An open edge from `start` to `end` on the degree-1 B-spline through
+    /// `corners`, on `[0, corners.len() - 1]` with one knot per corner. It
+    /// stores no parameter range.
+    pub(crate) fn open_polyline(
+        &mut self,
+        corners: &[[f64; 3]],
+        start: &VertexId,
+        end: &VertexId,
+    ) -> EdgeId {
+        let points = corners
+            .iter()
+            .map(|&[x, y, z]| Point3::new(x, y, z))
+            .collect();
+        let curve = self.curve(SolvedCurveGeometry::Nurbs(
+            NurbsCurve::new(
+                1,
+                polyline_knots(corners.len() - 1),
+                NurbsPoles3::from_lanes(points, None).expect("poles"),
+                false,
+            )
+            .expect("polyline"),
+        ));
+        self.edge(
+            EdgeCarrier::unbounded(Some(curve)),
             start.clone(),
             end.clone(),
         )
@@ -544,7 +590,6 @@ impl Builder {
             id: pcurve.clone(),
             geometry,
             metadata: PcurveMetadata::default(),
-            native_ref: None,
         });
         let loop_id = self
             .ir
@@ -638,7 +683,6 @@ impl Builder {
                 )),
             },
             source_object: None,
-            native_ref: None,
         });
         surface
     }
@@ -662,7 +706,6 @@ impl Builder {
                     vertex: vertex.clone(),
                     pcurves: Vec::new(),
                 },
-                native_ref: None,
             });
             loops.push(loop_id);
         }
@@ -747,7 +790,6 @@ impl Builder {
             id: surface.clone(),
             geometry: SurfaceGeometry::Solved(geometry),
             source_object: None,
-            native_ref: None,
         });
         surface
     }
@@ -779,7 +821,6 @@ impl Builder {
                     sense: *coedge_sense,
                     pcurves: Vec::new(),
                     use_curve: None,
-                    native_ref: None,
                 });
                 coedges.push(coedge);
             }
@@ -787,7 +828,6 @@ impl Builder {
                 id: loop_id.clone(),
                 face: face.clone(),
                 boundary: LoopBoundary::Ring(LoopRing::new(coedges, Vec::new()).expect("ring")),
-                native_ref: None,
             });
             loops.push(loop_id);
         }
@@ -807,7 +847,6 @@ impl Builder {
             name: None,
             color: None,
             tolerance: None,
-            native_ref: None,
         });
         self.faces.push(face.clone());
         face
@@ -868,7 +907,6 @@ impl Builder {
             name: None,
             color: None,
             visible: None,
-            native_ref: None,
             unstated: None,
         });
         let coedges = self.ir.geometry.coedges.clone();
@@ -1052,6 +1090,61 @@ fn placed_cuboid(
                 (edges[*edge].clone(), sense)
             })
             .collect();
+        builder.face(&surface, Sense::Forward, &[ring], true);
+    }
+    builder.finish(BodyKind::Solid)
+}
+
+/// The solid right prism over the regular polygon of `sides` corners on the
+/// unit circle in `z = 0`, from `z = 0` to `z = 1`: plane faces whose
+/// carriers face outward, listed bottom, top, then side `i` from corner `i`
+/// to corner `i + 1`.
+pub(crate) fn prism(sides: usize) -> CadIr {
+    let mut builder = Builder::new();
+    let step = std::f64::consts::TAU / f64::from(u32::try_from(sides).expect("side count"));
+    let corner = |index: usize, z: f64| {
+        let angle = step * f64::from(u32::try_from(index % sides).expect("corner"));
+        [angle.cos(), angle.sin(), z]
+    };
+    let bottom: Vec<VertexId> = (0..sides)
+        .map(|index| builder.vertex(corner(index, 0.0)))
+        .collect();
+    let top: Vec<VertexId> = (0..sides)
+        .map(|index| builder.vertex(corner(index, 1.0)))
+        .collect();
+    let next = |index: usize| (index + 1) % sides;
+    let bottom_edges: Vec<EdgeId> = (0..sides)
+        .map(|index| builder.line(&bottom[index], &bottom[next(index)]))
+        .collect();
+    let top_edges: Vec<EdgeId> = (0..sides)
+        .map(|index| builder.line(&top[index], &top[next(index)]))
+        .collect();
+    let vertical: Vec<EdgeId> = (0..sides)
+        .map(|index| builder.line(&bottom[index], &top[index]))
+        .collect();
+    let x_axis = [1.0, 0.0, 0.0];
+    let surface = builder.plane([0.0, 0.0, 0.0], [0.0, 0.0, -1.0], x_axis);
+    let ring: Vec<(EdgeId, Sense)> = std::iter::once(0)
+        .chain((1..sides).rev())
+        .map(|index| (bottom_edges[index].clone(), Sense::Reversed))
+        .collect();
+    builder.face(&surface, Sense::Forward, &[ring], true);
+    let surface = builder.plane([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], x_axis);
+    let ring: Vec<(EdgeId, Sense)> = top_edges
+        .iter()
+        .map(|edge| (edge.clone(), Sense::Forward))
+        .collect();
+    builder.face(&surface, Sense::Forward, &[ring], true);
+    for index in 0..sides {
+        let mid = step * (f64::from(u32::try_from(index).expect("side")) + 0.5);
+        let (sin, cos) = mid.sin_cos();
+        let surface = builder.plane(corner(index, 0.0), [cos, sin, 0.0], [-sin, cos, 0.0]);
+        let ring = vec![
+            (bottom_edges[index].clone(), Sense::Forward),
+            (vertical[next(index)].clone(), Sense::Forward),
+            (top_edges[index].clone(), Sense::Reversed),
+            (vertical[index].clone(), Sense::Reversed),
+        ];
         builder.face(&surface, Sense::Forward, &[ring], true);
     }
     builder.finish(BodyKind::Solid)

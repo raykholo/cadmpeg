@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Record-decoder tests for the `a5a8` family over synthetic byte fixtures.
 
-#![allow(clippy::doc_markdown, clippy::unwrap_used)]
-
-use cadmpeg_test_support::EditableDecodeResult;
+#![allow(clippy::doc_markdown)]
 
 use std::io::Cursor;
 
@@ -11,7 +9,6 @@ use cadmpeg_ir::codec::DecodeOptions;
 use cadmpeg_ir::geometry::{
     CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry,
 };
-use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::units::FiniteVector;
 
 use crate::test_support::test_a5a8::{
@@ -25,7 +22,6 @@ use crate::test_support::test_a5a8::{
     a8_surface_stream_with_pcurve, a8_surface_stream_with_u_count, a8_surface_tail,
     inner_no_directory_a8_catpart,
 };
-use crate::test_support::test_b5::a8_inline_surface_stream_with_native_vertex_chain;
 
 mod spline_headers;
 mod surface_suffix;
@@ -70,6 +66,27 @@ fn owned_surface_tail_retains_descending_v_limits() {
         Some(tail.len())
     );
 }
+
+#[test]
+fn owned_surface_tail_orders_u_limits_by_patch() {
+    use crate::layout::surface_terminal_span_tail as layout;
+
+    let mut tail = a5_surface_tail();
+    tail.truncate(layout::SUFFIX);
+    tail.extend([0x01, 0, 0x09, 0x01, 0x05, 0x07, 0x07]);
+    tail[layout::CONTROLS + 1] = 0x0d;
+    let u_start = layout::PARAMETERS;
+    tail[u_start..u_start + 8].copy_from_slice(&3.0_f64.to_le_bytes());
+    tail[u_start + 8..u_start + 16].copy_from_slice(&1.0_f64.to_le_bytes());
+    assert_eq!(super::parse_surface_tail(&tail, 0, tail.len(), false), None);
+    assert_eq!(
+        super::parse_surface_tail(&tail, 0, tail.len(), true),
+        Some(tail.len())
+    );
+    tail[layout::CONTROLS + 1] = 0x05;
+    assert_eq!(super::parse_surface_tail(&tail, 0, tail.len(), true), None);
+}
+
 #[test]
 fn owned_surface_tail_reads_compact_patch_identifiers() {
     for tail in [a5_surface_tail(), a5_surface_extrapolated_tail()] {
@@ -106,7 +123,6 @@ fn owned_surface_tail_reads_compact_patch_identifiers() {
 }
 
 use crate::test_support::test_bytes::le_f64;
-use crate::test_support::test_container::object_main_catpart;
 use crate::variant::Variant;
 use crate::CatiaCodec;
 
@@ -1096,6 +1112,26 @@ fn a5_surface_parser_accepts_additional_terminal_spans() {
 }
 
 #[test]
+fn owned_surface_retains_geometry_with_local_parameter_limits() {
+    use crate::layout::surface_terminal_span_tail as layout;
+
+    let mut tail = a5_surface_tail();
+    tail[layout::PARAMETERS..layout::PARAMETERS + 8].copy_from_slice(&0.125_f64.to_le_bytes());
+    tail.truncate(layout::SUFFIX);
+    tail.extend([0x04, 0x40, 0x00, 0x09, 0x01, 0x05, 0x07, 0x07]);
+    let bytes = a5_surface_stream_with_tail(&tail);
+    let records = crate::wire::records::consolidated_records(&bytes);
+    let mut refusal = crate::nurbs::LaneRefusals::new();
+    let surfaces = super::a5_owned_surfaces_from_records(&bytes, &records, &mut refusal)
+        .expect("decode the bounded surface");
+    assert_eq!(surfaces.len(), 1);
+    assert!(refusal
+        .take_notes()
+        .iter()
+        .any(|note| { note.code.local_code() == "geometry.surface-parameters-not-transferred" }));
+}
+
+#[test]
 fn a5_surface_parser_reads_extended_array_marker_and_terminal() {
     let mut tail = a5_surface_extrapolated_tail();
     let terminal_index = tail.len() - 5;
@@ -1530,6 +1566,84 @@ fn owned_rolling_ball_uses_the_terminal_transverse_gauge() {
 }
 
 #[test]
+fn owned_rolling_ball_doubled_span_retains_the_reference_gauge_decodes_sites() {
+    let bytes = a5_freeform_curve_stream();
+    let mut tail = bytes[bytes.len() - 79..].to_vec();
+    tail[24..32].copy_from_slice(&le_f64(4.0));
+    tail[49..57].copy_from_slice(&le_f64(4.0));
+    tail[57] = 0x01;
+    tail.extend(le_f64(2.0));
+    tail.extend([0, 0]);
+    assert_eq!(
+        super::a5_rolling_ball_tail(&tail, 2, [0.0, 1.0], true),
+        Some((2.0, Some(4.0)))
+    );
+    assert_eq!(
+        super::a5_rolling_ball_tail(&tail, 2, [0.0, 1.0], false),
+        None
+    );
+    tail[79..87].copy_from_slice(&le_f64(4.0));
+    assert_eq!(
+        super::a5_rolling_ball_tail(&tail, 2, [0.0, 1.0], true),
+        None
+    );
+}
+
+#[test]
+fn rolling_ball_construction_radius_admits_small_rail_correction() {
+    let positions = |second_radius| {
+        [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            second_radius,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            std::f64::consts::FRAC_PI_2,
+        ]
+        .map(|value| super::FiniteReal::new(value).expect("finite station"))
+    };
+    let (site, shift) =
+        super::project_rolling_ball_rails(positions(1.000_001), 1.0).expect("rail correction");
+    assert!((site.limit2.distance(site.center.get()) - 1.0).abs() < 1e-12);
+    assert!((shift - 0.000_001).abs() < 1e-12);
+    assert!(super::project_rolling_ball_rails(positions(1.00001), 1.0).is_none());
+}
+
+#[test]
+fn owned_rolling_ball_scalar_map_uses_the_terminal_span_decodes_sites() {
+    let bytes = a5_freeform_curve_stream();
+    let original_tail = &bytes[bytes.len() - 79..];
+    let mut tail = original_tail[..57].to_vec();
+    tail[24..32].copy_from_slice(&le_f64(1.0));
+    tail[49..57].copy_from_slice(&le_f64(1.0));
+    tail.extend([0x01, 0x01]);
+    for value in [0.0, 1.0, 1.0, 1.0, 0.0, 0.0] {
+        tail.extend(le_f64(value));
+    }
+    tail.extend(0u32.to_le_bytes());
+    tail.extend_from_slice(&original_tail[63..]);
+    tail.extend(le_f64(1.0));
+    tail.extend([0, 0]);
+    assert_eq!(
+        super::a5_rolling_ball_tail(&tail, 2, [0.0, 1.0], true),
+        Some((1.0, Some(1.0)))
+    );
+    assert_eq!(
+        super::a5_rolling_ball_tail(&tail, 2, [0.0, 1.0], false),
+        None
+    );
+    *tail.last_mut().expect("terminal") = 1;
+    assert_eq!(
+        super::a5_rolling_ball_tail(&tail, 2, [0.0, 1.0], true),
+        None
+    );
+}
+
+#[test]
 fn a5_rolling_ball_scalar_tail_refuses_invalid_jet_and_terminal() {
     let original = a5_freeform_curve_stream();
     let tail_start = original.len() - 79;
@@ -1594,7 +1708,7 @@ fn rolling_ball_limit_curves_reproduce_stored_endpoint_sites() {
                 &geometry,
                 knots[0]
             )
-            .map(cadmpeg_ir::features::geometry::FinitePoint3::get),
+            .map(cadmpeg_ir::units::FinitePoint3::get),
             Ok(expected[0])
         );
         assert_eq!(
@@ -1603,7 +1717,7 @@ fn rolling_ball_limit_curves_reproduce_stored_endpoint_sites() {
                 &geometry,
                 knots[1]
             )
-            .map(cadmpeg_ir::features::geometry::FinitePoint3::get),
+            .map(cadmpeg_ir::units::FinitePoint3::get),
             Ok(expected[1])
         );
     }
@@ -1667,19 +1781,19 @@ fn a8_surface_header_reads_the_frame_object_id() {
 }
 
 #[test]
-fn owned_surface_tail_rejects_descending_u_until_chart_transfer() {
+fn owned_surface_tail_requires_ordered_patch_controls_for_descending_u() {
     use crate::layout::surface_terminal_span_tail as layout;
 
     let mut tail = a5_surface_tail();
     tail.truncate(layout::SUFFIX);
     tail.extend([0x01, 0, 0x09, 0x01, 0x05, 0x07, 0x07]);
-    tail[layout::CONTROLS + 1] = 0x0d;
+    tail[layout::CONTROLS + 1] = 0x01;
     let u_start = layout::PARAMETERS;
     tail[u_start..u_start + 8].copy_from_slice(&3.0_f64.to_le_bytes());
     tail[u_start + 8..u_start + 16].copy_from_slice(&1.0_f64.to_le_bytes());
     assert_eq!(super::parse_surface_tail(&tail, 0, tail.len(), false), None);
     assert_eq!(super::parse_surface_tail(&tail, 0, tail.len(), true), None);
-    tail[layout::CONTROLS + 1] = 0x05;
+    tail[layout::CONTROLS + 1] = 0x00;
     assert_eq!(super::parse_surface_tail(&tail, 0, tail.len(), true), None);
 }
 
@@ -1734,5 +1848,115 @@ fn owned_rolling_ball_scalar_map_uses_the_terminal_span() {
     assert_eq!(
         super::a5_rolling_ball_tail(&tail, 2, [0.0, 1.0], true),
         None
+    );
+}
+
+#[test]
+fn a5_surface_from_record_in_sources_decodes_padded_and_spanning_records() {
+    let record_bytes = a5_surface_stream();
+    let pad_len = record_bytes.len() + 64;
+    let mut data = vec![0xaa_u8; pad_len];
+    let prelude = [0xb2_u8, 0x03, 0x20, 0x01, 0x05, 0x00];
+    data.extend_from_slice(&prelude);
+    let record_offset = data.len();
+    data.extend_from_slice(&record_bytes);
+    let split = record_offset + 24;
+    let extents = vec![
+        crate::wire::records::SourceExtent::within(&data, pad_len, split).expect("first extent"),
+        crate::wire::records::SourceExtent::within(&data, split, data.len())
+            .expect("second extent"),
+    ];
+    let records = crate::wire::records::consolidated_records_in_sources(
+        &data,
+        std::slice::from_ref(&extents),
+    )
+    .expect("scan spanning consolidated records");
+    let record = records
+        .iter()
+        .find(|rec| rec.class() == 0x34)
+        .expect("A_34 record");
+    assert!(
+        record.byte_offset()
+            > record
+                .payload_bytes(&data, std::slice::from_ref(&extents))
+                .unwrap()
+                .len()
+    );
+    let mut refusal = crate::nurbs::LaneRefusals::new();
+    let surface = super::a5_surface_from_record_in_sources(
+        &data,
+        std::slice::from_ref(&extents),
+        record,
+        &mut refusal,
+    )
+    .expect("decode succeeds")
+    .expect("padded spanning A_34 decodes");
+    assert_eq!(surface.pos, record_offset);
+}
+
+#[test]
+fn a5_surface_interior_knot_span_tail_charges_surface_parameters_not_transferred() {
+    use crate::layout::surface_terminal_span_tail as layout;
+
+    let build_multispan = |tail: &[u8]| -> Vec<u8> {
+        let mut bytes = vec![0xa5, 0x03, 0x34];
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.push(0x05);
+        for _ in 0..2 {
+            // degree=1, 3 distinct knots [0.0, 1.0, 3.0] => 3 control points per axis
+            bytes.extend_from_slice(&[0x05, 0x0d, 0x0c]);
+            bytes.extend([0.0_f64, 1.0, 3.0].into_iter().flat_map(le_f64));
+        }
+        bytes.push(0x01);
+        for pole in 0..9 {
+            bytes.extend(
+                [f64::from(pole), f64::from(pole % 3), f64::from(pole / 3)]
+                    .into_iter()
+                    .flat_map(le_f64),
+            );
+        }
+        bytes.extend_from_slice(tail);
+        let payload_len = u32::try_from(bytes.len() - 8).unwrap();
+        bytes[3..7].copy_from_slice(&payload_len.to_le_bytes());
+        bytes
+    };
+
+    // Fixed-suffix tail with interior-span limits [0, 1] on knots [0, 1, 3]
+    // must NOT be treated as an identity chart; it still charges parameters-not-transferred.
+    let mut fixed_tail = a5_surface_tail();
+    fixed_tail[layout::PARAMETERS..layout::PARAMETERS + 8].copy_from_slice(&le_f64(0.0));
+    fixed_tail[layout::PARAMETERS + 8..layout::PARAMETERS + 16].copy_from_slice(&le_f64(1.0));
+    fixed_tail[layout::PARAMETERS + 16..layout::PARAMETERS + 24].copy_from_slice(&le_f64(0.0));
+    fixed_tail[layout::PARAMETERS + 24..layout::PARAMETERS + 32].copy_from_slice(&le_f64(1.0));
+    let fixed_stream = build_multispan(&fixed_tail);
+    let mut fixed_refusal = crate::nurbs::LaneRefusals::new();
+    let fixed_surfaces =
+        super::a5_surfaces(&fixed_stream, &mut fixed_refusal).expect("decode fixed");
+    assert_eq!(fixed_surfaces.len(), 1);
+    let fixed_notes = fixed_refusal.take_notes();
+    assert!(
+        fixed_notes.iter().any(|note| note.code
+            == crate::loss::CatiaLossCode::GeometrySurfaceParametersNotTransferred.kind()),
+        "expected surface-parameters-not-transferred for interior-span fixed tail: {fixed_notes:?}"
+    );
+
+    // Non-fixed-suffix tail with interior-span limits [0, 1] on knots [0, 1, 3]
+    // is admitted with the same parameters-not-transferred loss note.
+    let mut non_fixed_tail = a5_surface_extrapolated_tail();
+    non_fixed_tail[layout::PARAMETERS..layout::PARAMETERS + 8].copy_from_slice(&le_f64(0.0));
+    non_fixed_tail[layout::PARAMETERS + 8..layout::PARAMETERS + 16].copy_from_slice(&le_f64(1.0));
+    non_fixed_tail[layout::PARAMETERS + 16..layout::PARAMETERS + 24].copy_from_slice(&le_f64(0.0));
+    non_fixed_tail[layout::PARAMETERS + 24..layout::PARAMETERS + 32].copy_from_slice(&le_f64(1.0));
+    let non_fixed_stream = build_multispan(&non_fixed_tail);
+    let mut non_fixed_refusal = crate::nurbs::LaneRefusals::new();
+    let non_fixed_surfaces =
+        super::a5_surfaces(&non_fixed_stream, &mut non_fixed_refusal).expect("decode non-fixed");
+    assert_eq!(non_fixed_surfaces.len(), 1);
+    let non_fixed_notes = non_fixed_refusal.take_notes();
+    assert!(
+        non_fixed_notes
+            .iter()
+            .any(|note| note.code == crate::loss::CatiaLossCode::GeometrySurfaceParametersNotTransferred.kind()),
+        "expected surface-parameters-not-transferred for interior-span non-fixed tail: {non_fixed_notes:?}"
     );
 }

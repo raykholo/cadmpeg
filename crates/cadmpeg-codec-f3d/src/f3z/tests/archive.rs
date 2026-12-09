@@ -338,8 +338,8 @@ fn f3z_archive_merges_occurrence_scoped_unknown_carriers() {
     assert!(merged_unknowns
         .iter()
         .all(|record| record.id.as_str().starts_with(prefix)));
-    let validation = cadmpeg_ir::validate_neutral(decoded.ir(), decoded.report().losses.clone())
-        .expect("validate the neutral model");
+    let validation =
+        cadmpeg_ir::validate_neutral(decoded.ir()).expect("validate the neutral model");
     assert!(
         !validation.findings.iter().any(|finding| {
             finding.check == cadmpeg_ir::report::check::Check::ReferentialIntegrity
@@ -401,7 +401,7 @@ fn f3z_container_only_records_the_outer_document_digest() {
     let decoded = crate::test_support::archive_session::decode(
         &mut Cursor::new(archive),
         &DecodeOptions {
-            depth: cadmpeg_core::decode::DecodeDepth::Container,
+            demand: cadmpeg_core::decode::DecodeDepth::Container.into(),
             ..DecodeOptions::default()
         },
     )

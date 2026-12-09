@@ -9,7 +9,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cadmpeg_ir::features::geometry::FinitePoint3;
 use cadmpeg_ir::geometry::analytic::{
     CircleCurve, ConeSurface, CylinderSurface, EllipseCurve, HyperbolaCurve, LineCurve,
     ParabolaCurve, PlaneSurface, SphereSurface, TorusSurface,
@@ -36,6 +35,7 @@ use cadmpeg_ir::topology::{
     AnchoredVertexUse, BodyKind, Coedge, Edge, EdgeCarrier, Face, FaceLoops, Loop, LoopBoundary,
     LoopRing, PcurveUse, Point, Region, Sense, Shell, Vertex,
 };
+use cadmpeg_ir::units::FinitePoint3;
 
 use crate::brep::{
     AnalyticSurface, Brep, Catalog, CurveKind, Frame, PcurveKind, Reference, SurfaceKind,
@@ -472,7 +472,6 @@ fn pcurve_use(
         metadata: PcurveMetadata::General {
             form: cadmpeg_ir::geometry::pcurve::PcurveGeneralForm::default(),
         },
-        native_ref: None,
     });
     Ok(PcurveUse {
         pcurve: pcurve_id,
@@ -587,7 +586,6 @@ pub(super) fn import(brep: &Brep, key: &str, scale: f64) -> Result<Imported, Ref
             geometry: CurveGeometry::Solved(geometry),
             parameter_range: None,
             source_object: None,
-            native_ref: None,
         });
         curve_ids.insert((catalog, index), curve_id);
     }
@@ -602,7 +600,6 @@ pub(super) fn import(brep: &Brep, key: &str, scale: f64) -> Result<Imported, Ref
                 id: surface_id.clone(),
                 geometry: SurfaceGeometry::Solved(geometry),
                 source_object: None,
-                native_ref: None,
             }),
             SurfaceShape::Constructed(definition) => {
                 out.surfaces.push(Surface {
@@ -611,7 +608,6 @@ pub(super) fn import(brep: &Brep, key: &str, scale: f64) -> Result<Imported, Ref
                         record: None,
                     }),
                     source_object: None,
-                    native_ref: None,
                 });
                 out.constructions.push((
                     surface_id.clone(),
@@ -647,7 +643,6 @@ pub(super) fn import(brep: &Brep, key: &str, scale: f64) -> Result<Imported, Ref
             id: id::vertex(key, *vertex),
             point,
             tolerance: None,
-            native_ref: None,
         });
     }
 
@@ -701,7 +696,6 @@ pub(super) fn import(brep: &Brep, key: &str, scale: f64) -> Result<Imported, Ref
                 id::vertex(key, end),
             )),
             tolerance,
-            native_ref: None,
         });
     }
 
@@ -722,7 +716,6 @@ pub(super) fn import(brep: &Brep, key: &str, scale: f64) -> Result<Imported, Ref
                         vertex: id::vertex(key, vertex),
                         pcurves: Vec::new(),
                     },
-                    native_ref: None,
                 });
             }
             continue;
@@ -777,7 +770,6 @@ pub(super) fn import(brep: &Brep, key: &str, scale: f64) -> Result<Imported, Ref
                 },
                 pcurves,
                 use_curve: None,
-                native_ref: None,
             });
             coedge_ids.push(coedge_id);
         }
@@ -802,7 +794,6 @@ pub(super) fn import(brep: &Brep, key: &str, scale: f64) -> Result<Imported, Ref
                         vertex: id::vertex(key, vertex),
                         pcurves,
                     },
-                    native_ref: None,
                 });
                 break;
             };
@@ -825,7 +816,6 @@ pub(super) fn import(brep: &Brep, key: &str, scale: f64) -> Result<Imported, Ref
             id: loop_id,
             face: face_id,
             boundary: LoopBoundary::Ring(ring),
-            native_ref: None,
         });
     }
     for members in radial.values() {
@@ -883,7 +873,6 @@ pub(super) fn import(brep: &Brep, key: &str, scale: f64) -> Result<Imported, Ref
             name: None,
             color: None,
             tolerance: None,
-            native_ref: None,
         });
         out.face_ids.insert(record.id, face_id);
     }
@@ -984,6 +973,7 @@ impl super::Builder<'_, '_, '_, '_> {
         prim: &crate::stage::Prim<'_>,
         fallbacks: &[usize],
         key: &str,
+        folded: bool,
     ) -> Result<Vec<cadmpeg_ir::ids::BodyId>, cadmpeg_core::CodecError> {
         let since = self.issues.malformed.len();
         let (decoded, breps) = match crate::brep::solid::read(prim, &mut self.issues) {
@@ -1022,7 +1012,9 @@ impl super::Builder<'_, '_, '_, '_> {
             let body_key = brep_key(key, ordinal);
             match self.brep_body(prim, &body_key, records)? {
                 Ok(body) => {
-                    self.body_material(prim, &body_key, &body)?;
+                    if folded {
+                        self.body_material(prim, &body_key, &body)?;
+                    }
                     bodies.push(body);
                     keys.insert(ordinal, body_key);
                 }
@@ -1040,7 +1032,7 @@ impl super::Builder<'_, '_, '_, '_> {
                 }
             }
         }
-        self.brep_subsets(prim, key, &decoded.faces, &keys)?;
+        self.brep_subsets(prim, key, &decoded.faces, &keys, folded)?;
         if let Some(body) = bodies.first() {
             for (ordinal, fallback) in fallbacks.iter().enumerate() {
                 let Some(fallback) = self.stage.prims.get(*fallback) else {
@@ -1066,6 +1058,7 @@ impl super::Builder<'_, '_, '_, '_> {
         key: &str,
         faces: &[Vec<usize>],
         keys: &BTreeMap<usize, String>,
+        folded: bool,
     ) -> Result<(), cadmpeg_core::CodecError> {
         let stage = self.stage;
         for child in prim
@@ -1076,13 +1069,50 @@ impl super::Builder<'_, '_, '_, '_> {
             if child.type_name() != Some("GeomSubset") {
                 continue;
             }
+            if let (true, Some((parent_material, outer)), Some((child_material, _))) = (
+                folded,
+                crate::schema::shading::direct_binding(prim),
+                crate::schema::shading::direct_binding(child),
+            ) {
+                let parent_preview = !prim
+                    .relationship_targets("material:binding:preview")
+                    .is_empty();
+                let child_preview = !child
+                    .relationship_targets("material:binding:preview")
+                    .is_empty();
+                if (parent_preview && !child_preview)
+                    || (outer && (parent_preview || !child_preview))
+                {
+                    self.tallies.binding_drops.insert(format!(
+                        "{}: material {child_material}, material {parent_material} from {} takes priority",
+                        child.path, prim.path
+                    ));
+                    continue;
+                }
+            }
+            if child
+                .relationship_targets("material:binding:preview")
+                .is_empty()
+            {
+                if let (Some((target, _)), Some((preview, ancestor))) = (
+                    crate::schema::shading::direct_binding(child),
+                    crate::schema::shading::inherited_preview(stage, child),
+                ) {
+                    self.tallies.binding_drops.insert(format!(
+                        "{}: material:binding {target}, preview {preview} from {ancestor} takes priority",
+                        child.path
+                    ));
+                    if child.in_instance.is_none() {
+                        continue;
+                    }
+                }
+            }
             let element = crate::schema::token(child, "elementType", &mut self.issues);
             let indices =
                 crate::schema::integers(child, "indices", &mut self.issues).unwrap_or_default();
-            let bound = child
-                .relationship_targets("material:binding")
-                .first()
-                .map(|target| crate::schema::shading::material(stage, target, &mut self.issues));
+            let bound = crate::schema::shading::direct_binding(child).map(|(target, _)| {
+                crate::schema::shading::material(stage, &target, &mut self.issues)
+            });
             let targets: Option<Vec<cadmpeg_ir::appearance::AppearanceTarget>> =
                 match element.as_deref() {
                     Some("face") => indices
@@ -1129,8 +1159,7 @@ impl super::Builder<'_, '_, '_, '_> {
                         target: target.into(),
                         appearance: appearance.clone(),
                         precedence: None,
-                        source_entity_id: Some(surface.material.clone()),
-                        object_type: None,
+                        source_entity_id: Some(child.path.clone()),
                         visible: None,
                         channels: BTreeMap::new(),
                         native_ref: None,
@@ -1148,9 +1177,30 @@ impl super::Builder<'_, '_, '_, '_> {
         key: &str,
         body: &cadmpeg_ir::ids::BodyId,
     ) -> Result<(), cadmpeg_core::CodecError> {
-        let Some(crate::schema::shading::Bound::Surface(surface)) =
-            crate::schema::shading::bound_material(self.stage, prim, &mut self.issues)
+        let Some((target, _)) = crate::schema::shading::direct_binding(prim) else {
+            return Ok(());
+        };
+        if prim
+            .relationship_targets("material:binding:preview")
+            .is_empty()
+        {
+            if let Some((preview, ancestor)) =
+                crate::schema::shading::inherited_preview(self.stage, prim)
+            {
+                self.tallies.binding_drops.insert(format!(
+                    "{}: material:binding {target}, preview {preview} from {ancestor} takes priority", prim.path
+                ));
+                if prim.in_instance.is_none() {
+                    return Ok(());
+                }
+            }
+        }
+        let crate::schema::shading::Bound::Surface(surface) =
+            crate::schema::shading::material(self.stage, &target, &mut self.issues)
         else {
+            self.tallies
+                .binding_drops
+                .insert(format!("{}: {target}", prim.path));
             return Ok(());
         };
         let appearance = self.appearance(&surface)?;
@@ -1158,12 +1208,11 @@ impl super::Builder<'_, '_, '_, '_> {
             .model
             .appearance_bindings
             .push(cadmpeg_ir::appearance::AppearanceBinding {
-                id: crate::ids::appearance_binding(key),
+                id: crate::ids::appearance_binding(&format!("{key}#brep")),
                 target: cadmpeg_ir::appearance::AppearanceTarget::Body(body.clone()).into(),
                 appearance,
                 precedence: None,
-                source_entity_id: Some(surface.material),
-                object_type: None,
+                source_entity_id: Some(prim.path.clone()),
                 visible: None,
                 channels: BTreeMap::new(),
                 native_ref: None,
@@ -1208,7 +1257,11 @@ impl super::Builder<'_, '_, '_, '_> {
             ),
             super::RETAIN_MESH,
         )?;
-        let tessellation = match self.tessellation(&tessellation_key, &mesh) {
+        let space = match self.display_color_space(prim) {
+            crate::color::ColorSpace::Unsupported => None,
+            space => Some(space),
+        };
+        let tessellation = match self.tessellation(&tessellation_key, &mesh, space) {
             Ok(tessellation) => tessellation,
             Err(reason) => {
                 self.tallies.given_up.push(GivenUpRecord::new(
@@ -1226,6 +1279,77 @@ impl super::Builder<'_, '_, '_, '_> {
                 body: body.clone(),
                 faces: Vec::new(),
             }));
+        let own_binding = crate::schema::shading::direct_binding(prim);
+        if let Some((target, _)) = &own_binding {
+            let inherited = if prim
+                .relationship_targets("material:binding:preview")
+                .is_empty()
+            {
+                crate::schema::shading::inherited_preview(self.stage, prim)
+            } else {
+                None
+            };
+            let emit = if let Some((preview, ancestor)) = inherited {
+                self.tallies.binding_drops.insert(format!(
+                    "{}: material:binding {target}, preview {preview} from {ancestor} takes priority", prim.path
+                ));
+                prim.in_instance.is_some()
+            } else {
+                true
+            };
+            if emit {
+                if let crate::schema::shading::Bound::Surface(surface) =
+                    crate::schema::shading::material(self.stage, target, &mut self.issues)
+                {
+                    let appearance = self.appearance(&surface)?;
+                    self.ir.model.appearance_bindings.push(
+                        cadmpeg_ir::appearance::AppearanceBinding {
+                            id: crate::ids::appearance_binding(&format!(
+                                "{tessellation_key}#fallback"
+                            )),
+                            target: cadmpeg_ir::appearance::AppearanceTarget::Tessellation(
+                                crate::ids::tessellation(&tessellation_key),
+                            )
+                            .into(),
+                            appearance,
+                            precedence: None,
+                            source_entity_id: Some(prim.path.clone()),
+                            visible: None,
+                            channels: BTreeMap::new(),
+                            native_ref: None,
+                        },
+                    );
+                    self.admit("usd_appearance")?;
+                } else {
+                    self.tallies
+                        .binding_drops
+                        .insert(format!("{}: material {target}", prim.path));
+                }
+            }
+        }
+        for subset in &mesh.subsets {
+            let Some(child) = self.stage.find(&subset.path) else {
+                continue;
+            };
+            let parent_preview = !prim
+                .relationship_targets("material:binding:preview")
+                .is_empty();
+            let child_preview = !child
+                .relationship_targets("material:binding:preview")
+                .is_empty();
+            if let (Some((parent, true)), Some((target, _))) =
+                (&own_binding, crate::schema::shading::direct_binding(child))
+            {
+                if parent_preview || !child_preview {
+                    self.tallies.binding_drops.insert(format!(
+                        "{}: material {target}, material {parent} from {} takes priority",
+                        child.path, prim.path
+                    ));
+                    continue;
+                }
+            }
+            self.subset_material(&subset.path, &tessellation_key)?;
+        }
         self.admit("usd_mesh")
     }
 

@@ -69,16 +69,12 @@ fn spline_triangle_sketch(
         SketchEntity::new(
             spline_id.clone(),
             sketch_id.clone(),
-            SketchGeometry::try_from(SketchGeometryDefinition::Nurbs { curve: spline }).unwrap(),
+            SketchGeometry::Curve(PlanarCurve::Nurbs(spline)),
         ),
         SketchEntity::new(
             closing_id.clone(),
             sketch_id.clone(),
-            SketchGeometry::try_from(SketchGeometryDefinition::Line {
-                start: Point2::new(4.0, 4.0),
-                end: Point2::new(0.0, 0.0),
-            })
-            .unwrap(),
+            SketchGeometry::line(Point2::new(4.0, 4.0), Point2::new(0.0, 0.0)).unwrap(),
         ),
     ];
     let mut profiles = vec![vec![
@@ -95,11 +91,7 @@ fn spline_triangle_sketch(
         entities.push(SketchEntity::new(
             circle_id.clone(),
             sketch_id.clone(),
-            SketchGeometry::try_from(SketchGeometryDefinition::Circle {
-                center: Point2::new(3.0, 1.0),
-                radius: Length::new(0.5).unwrap(),
-            })
-            .unwrap(),
+            SketchGeometry::circle(Point2::new(3.0, 1.0), Length::new(0.5).unwrap()).unwrap(),
         ));
         profiles.push(vec![SketchEntityUse {
             entity: circle_id,
@@ -109,15 +101,14 @@ fn spline_triangle_sketch(
     let sketch = Sketch {
         id: sketch_id,
         name: None,
-        configuration: None,
         visible: None,
-        placement: cadmpeg_ir::sketches::SketchPlacement::try_resolved(
+        frame: crate::design::sketches::SketchFrame::new(
             Point3::new(0.0, 0.0, 0.0),
             Vector3::new(0.0, 0.0, 1.0),
             Vector3::new(1.0, 0.0, 0.0),
         )
         .unwrap(),
-        profiles: cadmpeg_ir::sketches::SketchProfiles::try_from(profiles).unwrap(),
+        profiles,
         native_ref: None,
     };
     (sketch, entities)
@@ -244,26 +235,21 @@ fn square_sketch() -> (Sketch, Vec<SketchEntity>) {
             SketchEntity::new(
                 SketchEntityId::mint(format!("synthetic:test:id#shared-square-{side}")).unwrap(),
                 sketch_id.clone(),
-                SketchGeometry::try_from(SketchGeometryDefinition::Line {
-                    start: corners[side],
-                    end: corners[(side + 1) % corners.len()],
-                })
-                .unwrap(),
+                SketchGeometry::line(corners[side], corners[(side + 1) % corners.len()]).unwrap(),
             )
         })
         .collect();
     let sketch = Sketch {
         id: sketch_id,
         name: None,
-        configuration: None,
         visible: None,
-        placement: cadmpeg_ir::sketches::SketchPlacement::try_resolved(
+        frame: crate::design::sketches::SketchFrame::new(
             Point3::new(0.0, 0.0, 0.0),
             Vector3::new(0.0, 0.0, 1.0),
             Vector3::new(1.0, 0.0, 0.0),
         )
         .unwrap(),
-        profiles: cadmpeg_ir::sketches::SketchProfiles::default(),
+        profiles: Vec::new(),
         native_ref: None,
     };
     (sketch, entities)
@@ -305,6 +291,58 @@ fn square_lookups(
     work.finish_selection();
     let losses = work.losses().into_iter().map(|loss| loss.message).collect();
     (regions, work.arrangement.remaining(), losses)
+}
+
+/// Three lookups of the square's region, each inside its own
+/// [`ProfileGeometryWork::reusing_arrangement`] call, all inside one
+/// [`ProfileGeometryWork::sharing_arrangements`] call that holds the sketch
+/// and its entities.
+fn square_scoped_lookups(limit: usize) -> (Vec<Option<SketchProfileRegion>>, usize, Vec<String>) {
+    let (sketch, entities) = square_sketch();
+    let corners = square_corners();
+    let work = ProfileGeometryWork::with_arrangement_work(limit);
+    let regions = crate::test_support::with_decode_context(|decode_ctx| {
+        work.sharing_arrangements(std::slice::from_ref(&sketch), &entities, || {
+            (0..3)
+                .map(|_| {
+                    work.reusing_arrangement(&sketch, &entities, EPS_SHARED_ARRANGEMENT, || {
+                        arrangement_region_containing_points(
+                            &sketch,
+                            &entities,
+                            &corners,
+                            EPS_SHARED_ARRANGEMENT,
+                            &work,
+                            decode_ctx,
+                        )
+                        .unwrap()
+                        .map(|found| found.region)
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+    });
+    work.finish_selection();
+    let losses = work.losses().into_iter().map(|loss| loss.message).collect();
+    (regions, work.arrangement.remaining(), losses)
+}
+
+#[test]
+fn arrangements_shared_across_reuse_scopes_charge_each_lookup_as_its_own_build() {
+    let (_, left, _) = square_lookups(MAX_ARRANGEMENT_WALK_WORK, false);
+    let three_builds = MAX_ARRANGEMENT_WALK_WORK - left;
+    let one_build = three_builds / 3;
+    for limit in [
+        MAX_ARRANGEMENT_WALK_WORK,
+        three_builds,
+        2 * one_build - 1,
+        one_build,
+    ] {
+        assert_eq!(
+            square_scoped_lookups(limit),
+            square_lookups(limit, false),
+            "arrangement work limit {limit}"
+        );
+    }
 }
 
 #[test]

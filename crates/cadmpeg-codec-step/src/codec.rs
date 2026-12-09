@@ -6,7 +6,7 @@ use cadmpeg_core::container::{ContainerRole, EntryStorage, VerbatimLabel};
 use std::collections::{btree_map::Entry, BTreeMap};
 use std::fmt;
 
-use cadmpeg_core::decode::{DecodeContext, DecodeDepth};
+use cadmpeg_core::decode::{DecodeContext, DecodeDemand, DecodeDepth};
 use cadmpeg_core::dialect::{DialectLayers, DialectMatch};
 use cadmpeg_core::{CodecError, ContainerEntry};
 use cadmpeg_ir::codec::write::{
@@ -36,8 +36,9 @@ impl EncoderBackend for StepCodec {
     const NAME: &'static str = "STEP";
     /// Writes B-rep, product structure, presentation and PMI; design arenas are
     /// reported as omitted, not read.
-    const REQUEST: DecodeDepth = DecodeDepth::Geometry;
+    const DEMAND: DecodeDemand = DecodeDemand::at(DecodeDepth::Geometry);
     const REUSES_SOURCE: bool = false;
+    const APPLIES_DEACTIVATION: bool = true;
     type Target = Catalog;
     const TARGET: Catalog = Catalog::new(StepSchema::TARGETS, Some(StepSchema::DEFAULT_INDEX));
 
@@ -495,7 +496,7 @@ fn decode_zip(
     let archive::OpenedRoot {
         archive,
         view: root_view,
-        data_start: root_data_offset,
+        ..
     } = archive::open_root(ctx, root)?;
     let (exchange, diagnostics) = parse::parse(root_view.window(), ctx)?;
     let resource_notes = archive::root_reference_notes(&archive, &exchange)?;
@@ -505,10 +506,7 @@ fn decode_zip(
         exchange,
         &diagnostics,
         ctx,
-        reader::Packaging::Zip {
-            entry_count,
-            root_data_offset,
-        },
+        reader::Packaging::Zip,
         Sha256Digest::digest(root.window()),
     )?;
     decoded.body.notes.push(format!(

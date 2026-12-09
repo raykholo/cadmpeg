@@ -39,6 +39,10 @@ const MAX_EVALUATION_WORK: usize = 1 << 31;
 /// Model evaluation work one export may spend on exact curves, which can fall back to their charts.
 // resource-cap: MAX_EXACT_CURVE_WORK = N
 const MAX_EXACT_CURVE_WORK: usize = 1 << 26;
+/// Model evaluation work one export may spend on strict-limit attempts at exact curves on
+/// free-form surfaces. An exhausted attempt leaves the curve to the free-form limit.
+// resource-cap: MAX_STRICT_CURVE_WORK = N
+const MAX_STRICT_CURVE_WORK: usize = 1 << 26;
 /// Share of the model linear tolerance that one sampled carrier may use.
 const TOLERANCE_FRACTION: f64 = 0.25;
 /// Relative slack for a trim parameter at the end of a sampled domain.
@@ -68,6 +72,9 @@ struct FitEvaluation<'c> {
     // Separate from `work`, because an exact curve can fall back to its chart while a
     // surface that runs out of work drops its face from the shell.
     exact_curve_work: WorkBudget,
+    // Strict-limit attempts draw on their own counter, so an attempt that fails does not
+    // exhaust the work that the free-form limit needs.
+    strict_curve_work: WorkBudget,
     refusal: Cell<Option<ResourceLimit>>,
 }
 
@@ -108,6 +115,7 @@ impl<'a> Approximator<'a> {
                 context,
                 work: WorkBudget::new(MAX_EVALUATION_WORK),
                 exact_curve_work: WorkBudget::new(MAX_EXACT_CURVE_WORK),
+                strict_curve_work: WorkBudget::new(MAX_STRICT_CURVE_WORK),
                 refusal: Cell::new(None),
             },
             samples: MAX_SAMPLES,
@@ -138,8 +146,9 @@ impl<'a> Approximator<'a> {
         (self.analytic_blends, ANALYTIC_BLEND_RESIDUAL)
     }
 
-    /// The number of fitted curves that lie on a free-form surface, and their residual
-    /// limit in model length units, which differs from [`Self::residual_limit`].
+    /// The number of fitted curves that lie on a free-form surface and missed the strict
+    /// limit within the work caps, and the residual limit they keep in model length units,
+    /// which differs from [`Self::residual_limit`].
     pub fn free_form_curve_fits(&self) -> (usize, f64) {
         (self.free_form_curves, FREE_FORM_BLEND_RESIDUAL)
     }
@@ -152,10 +161,14 @@ impl<'a> Approximator<'a> {
     /// A sampled B-spline carrier for a procedural surface. A surface whose
     /// fit failed is not sampled again.
     pub fn surface(&mut self, surface: &str) -> Option<SolvedSurfaceGeometry> {
-        if self.failed_surfaces.contains(surface) {
+        // Every evaluation charges a work step first, so once the work is spent a fit can only
+        // fail, unless the session refused and a fit would report that refusal.
+        let spent = self.evaluation.work.exhausted()
+            && self.evaluation.context.resource_refusal().is_none();
+        if spent || self.failed_surfaces.contains(surface) {
             return None;
         }
-        let sampled = self.sample_surface(surface);
+        let sampled = crate::eval::with_section_memo(|| self.sample_surface(surface));
         if sampled.is_none() {
             self.failed_surfaces.insert(surface.to_owned());
         }
@@ -219,7 +232,7 @@ impl<'a> Approximator<'a> {
                         model_surface_point_by_id(admission, index, owner, u, v)
                     }),
             )
-            .map(crate::features::geometry::FinitePoint3::get)
+            .map(crate::units::FinitePoint3::get)
         };
         if !trims_meet_vertices(
             ir,
@@ -326,52 +339,75 @@ impl<'a> Approximator<'a> {
         let chart = &chart_ending_on_edge_vertices(ir, index, owner, chart, cache.as_ref())?;
         let carrier = exact_carrier(index, context)?;
         let free_form = carrier.has_free_form_surface();
-        let tolerance = if free_form {
-            FREE_FORM_BLEND_RESIDUAL.max(strict_limit)
-        } else {
-            strict_limit
-        };
         let range = nurbs_curve_parameter_domain(chart)
             .map(crate::topology::IncreasingParameterInterval::endpoints)?;
         let evaluation = &self.evaluation;
-        let mut evaluate = |u: f64, _: f64| {
-            keep_refusal(
-                &evaluation.refusal,
-                evaluation.admission().within_work_slice(
+        // A curve on a free-form surface first tries the strict limit. A piecewise support can
+        // make that limit unreachable within the work caps, and the curve then keeps the
+        // free-form limit, which the export states.
+        let attempts: &[(f64, &WorkBudget)] = if free_form {
+            &[
+                (strict_limit, &evaluation.strict_curve_work),
+                (
+                    FREE_FORM_BLEND_RESIDUAL.max(strict_limit),
                     &evaluation.exact_curve_work,
-                    |admission| match carrier {
-                        ExactCarrier::Intersection(supports) => {
-                            exact_intersection_point(admission, supports, chart, u)
-                        }
-                        ExactCarrier::BlendRail {
-                            supports,
-                            side,
-                            radius,
-                        } => exact_blend_rail_point(admission, supports, side, radius, chart, u),
-                        ExactCarrier::BlendCap {
-                            supports,
-                            radius,
-                            other,
-                        } => exact_blend_cap_point(admission, supports, radius, other, chart, u),
-                    },
                 ),
-            )
-            .map(crate::features::geometry::FinitePoint3::get)
+            ]
+        } else {
+            &[(strict_limit, &evaluation.exact_curve_work)]
         };
-        let Grid {
-            rows,
-            knots: [knots, _],
-        } = sample(
-            [
-                Axis::new(range, &[], SEED_PATCHES)?,
-                Axis::new([0.0, 1.0], &[], 1)?,
-            ],
-            true,
-            tolerance,
-            &mut self.samples,
-            self.poles,
-            &mut evaluate,
-        )?;
+        let mut fit = None;
+        for (attempt, &(tolerance, work)) in attempts.iter().enumerate() {
+            let mut evaluate = |u: f64, _: f64| {
+                keep_refusal(
+                    &evaluation.refusal,
+                    evaluation
+                        .admission()
+                        .within_work_slice(work, |admission| match carrier {
+                            ExactCarrier::Intersection(supports) => {
+                                exact_intersection_point(admission, supports, chart, u)
+                            }
+                            ExactCarrier::BlendRail {
+                                supports,
+                                side,
+                                radius,
+                            } => {
+                                exact_blend_rail_point(admission, supports, side, radius, chart, u)
+                            }
+                            ExactCarrier::BlendCap {
+                                supports,
+                                radius,
+                                other,
+                            } => {
+                                exact_blend_cap_point(admission, supports, radius, other, chart, u)
+                            }
+                        }),
+                )
+                .map(crate::units::FinitePoint3::get)
+            };
+            let fitted = sample(
+                [
+                    Axis::new(range, &[], SEED_PATCHES)?,
+                    Axis::new([0.0, 1.0], &[], 1)?,
+                ],
+                true,
+                tolerance,
+                &mut self.samples,
+                self.poles,
+                &mut evaluate,
+            );
+            if let Some(grid) = fitted {
+                fit = Some((grid, free_form && attempt > 0));
+                break;
+            }
+        }
+        let (
+            Grid {
+                rows,
+                knots: [knots, _],
+            },
+            relaxed,
+        ) = fit?;
         let points: Vec<_> = rows
             .into_iter()
             .filter_map(|row| row.first().copied())
@@ -379,7 +415,7 @@ impl<'a> Approximator<'a> {
         let count = points.len();
         let fitted = NurbsCurve::new(3, knots, NurbsPoles3::Polynomial { points }, false).ok()?;
         self.poles = self.poles.checked_sub(count)?;
-        self.free_form_curves += usize::from(free_form);
+        self.free_form_curves += usize::from(relaxed);
         Some(SolvedCurveGeometry::Nurbs(fitted))
     }
 
@@ -436,7 +472,7 @@ impl<'a> Approximator<'a> {
                         model_curve_point_by_id(admission, index, owner, u)
                     }),
             )
-            .map(crate::features::geometry::FinitePoint3::get)
+            .map(crate::units::FinitePoint3::get)
         };
         // A uniform fit cannot converge across a corner that falls between its samples, so
         // supply known corner parameters as axis breaks.
@@ -480,6 +516,7 @@ fn spline_through_plane(
                 context,
                 tail: None,
             },
+        ..
     } = definition
     else {
         return None;
@@ -512,7 +549,7 @@ fn spline_through_plane(
                     model_surface_point_by_id(admission, index, surface, u, v)
                 }),
         )
-        .map(crate::features::geometry::FinitePoint3::get)
+        .map(crate::units::FinitePoint3::get)
     };
     let origin = on_plane(0.0, 0.0)?;
     let along_u = on_plane(1.0, 0.0)?;
@@ -544,6 +581,7 @@ fn spline_through_plane(
 fn curve_corner_parameters(definition: &ProceduralCurveDefinition, range: [f64; 2]) -> Vec<f64> {
     let ProceduralCurveDefinition::SurfaceCurve {
         family: crate::geometry::surface_curves::SurfaceCurveFamily::Parametric { context, .. },
+        ..
     } = definition
     else {
         return Vec::new();
@@ -579,6 +617,7 @@ fn isocurve_of_spline_surface(
                 context,
                 tail: None,
             },
+        ..
     } = definition
     else {
         return None;
@@ -680,6 +719,7 @@ fn isocurve_of_linear_sweep(
                 context,
                 tail: None,
             },
+        ..
     } = definition
     else {
         return None;
@@ -1023,7 +1063,7 @@ fn chart_ending_on_edge_vertices(
     chart: &NurbsCurve,
     cache: Option<&crate::geometry::legacy_cache::LegacyCache>,
 ) -> Option<NurbsCurve> {
-    let Some(tolerance) = cache.map(|cache| cache.fit_tolerance.get()) else {
+    let Some(tolerance) = cache.map(|cache| cache.fit_tolerance().get()) else {
         return Some(chart.clone());
     };
     let vertices = ir
@@ -1183,6 +1223,7 @@ fn curve_domain(ir: &CadIr, index: &ModelIndex<'_>, curve: &CurveId) -> Option<[
     }
     if let Some(ProceduralCurveDefinition::SurfaceCurve {
         family: crate::geometry::surface_curves::SurfaceCurveFamily::Parametric { context, .. },
+        ..
     }) = index
         .procedural_curves_for_curve(curve.as_str(), StandardIndex)
         .and_then(|curves| curves.first())
@@ -1212,17 +1253,11 @@ fn parameter(range: [f64; 2], fraction: f64) -> f64 {
     range[0] * (1.0 - fraction) + range[1] * fraction
 }
 
-/// A run of uniform patches over one interval of a sampled axis.
-#[derive(Clone, Copy)]
-struct Span {
-    range: [f64; 2],
-    patches: usize,
-}
-
-/// One patch of a sampled axis: its span, and its place in the span.
+/// One patch of a sampled axis: the interval from `index / count` to `(index + 1) / count` of
+/// its span. A patch that refines splits into two patches of twice the count, so a parameter
+/// is the same fraction of its span, and has the same bits, however the axis reached it.
 #[derive(Clone, Copy)]
 struct Patch {
-    span: usize,
     range: [f64; 2],
     index: usize,
     count: usize,
@@ -1233,12 +1268,29 @@ impl Patch {
     fn parameter(self, fraction: f64) -> f64 {
         parameter(self.range, (real(self.index) + fraction) / real(self.count))
     }
+
+    /// The parameter `step` thirds into the patch.
+    fn third(self, step: usize) -> f64 {
+        parameter(
+            self.range,
+            real(3 * self.index + step) / real(3 * self.count),
+        )
+    }
+
+    /// The two halves of the patch.
+    fn halves(self) -> [Self; 2] {
+        [0, 1].map(|half| Self {
+            range: self.range,
+            index: 2 * self.index + half,
+            count: 2 * self.count,
+        })
+    }
 }
 
-/// One sampled parameter axis: the spans between carrier breaks, each split
-/// into uniform patches and refined on its own.
+/// One sampled parameter axis: patches over the spans between carrier breaks, in parameter
+/// order. Each patch refines on its own, so a fit spends samples only where its probes miss.
 struct Axis {
-    spans: Vec<Span>,
+    patches: Vec<Patch>,
 }
 
 impl Axis {
@@ -1254,81 +1306,77 @@ impl Axis {
         } else {
             &[]
         };
-        let patches = (seed / (breaks.len() + 1)).max(1);
+        let count = (seed / (breaks.len() + 1)).max(1);
         let ends: Vec<f64> = std::iter::once(range[0])
             .chain(breaks.iter().copied())
             .chain(std::iter::once(range[1]))
             .collect();
         Some(Self {
-            spans: ends
+            patches: ends
                 .windows(2)
-                .map(|pair| Span {
-                    range: [pair[0], pair[1]],
-                    patches,
+                .flat_map(|pair| {
+                    (0..count).map(move |index| Patch {
+                        range: [pair[0], pair[1]],
+                        index,
+                        count,
+                    })
                 })
                 .collect(),
         })
     }
 
     fn patch_count(&self) -> usize {
-        self.spans.iter().map(|span| span.patches).sum()
+        self.patches.len()
     }
 
-    fn patches(&self) -> Vec<Patch> {
-        self.spans
-            .iter()
-            .enumerate()
-            .flat_map(|(span, &Span { range, patches })| {
-                (0..patches).map(move |index| Patch {
-                    span,
-                    range,
-                    index,
-                    count: patches,
-                })
-            })
-            .collect()
+    /// Whether a patch is finer than the patch limit allows a whole span to be.
+    fn too_fine(&self) -> bool {
+        self.patches.iter().any(|patch| patch.count > MAX_PATCHES)
     }
 
     /// The parameters at thirds of each patch and at the end of the axis.
     fn samples(&self) -> Vec<f64> {
         let mut samples: Vec<f64> = self
-            .spans
+            .patches
             .iter()
-            .flat_map(|&Span { range, patches }| {
-                (0..3 * patches).map(move |step| parameter(range, real(step) / real(3 * patches)))
-            })
+            .flat_map(|&patch| (0..3).map(move |step| patch.third(step)))
             .collect();
-        samples.extend(self.spans.last().map(|span| parameter(span.range, 1.0)));
+        samples.extend(self.patches.last().map(|patch| patch.third(3)));
         samples
     }
 
     /// Clamped knots of the piecewise cubic Bézier chain over the axis.
     fn knots(&self) -> Vec<f64> {
         let mut knots: Vec<f64> = self
-            .spans
+            .patches
             .first()
-            .map(|span| span.range[0])
+            .map(|patch| patch.range[0])
             .into_iter()
             .collect();
-        for &Span { range, patches } in &self.spans {
-            for i in 0..patches {
-                knots.extend([parameter(range, real(i) / real(patches)); 3]);
-            }
+        for patch in &self.patches {
+            knots.extend([patch.third(0); 3]);
         }
-        if let Some(span) = self.spans.last() {
-            knots.extend([parameter(span.range, 1.0); 3]);
-            knots.push(span.range[1]);
+        if let Some(patch) = self.patches.last() {
+            knots.extend([patch.third(3); 3]);
+            knots.push(patch.range[1]);
         }
         knots
     }
 
-    /// Double the patches of each span in `grow`.
+    /// Split each patch in `grow`, by its position on the axis.
     fn refine(&mut self, grow: &HashSet<usize>) {
-        for (index, span) in self.spans.iter_mut().enumerate() {
-            if grow.contains(&index) {
-                span.patches *= 2;
-            }
-        }
+        self.patches = self
+            .patches
+            .iter()
+            .enumerate()
+            .flat_map(|(index, &patch)| {
+                if grow.contains(&index) {
+                    patch.halves().to_vec()
+                } else {
+                    vec![patch]
+                }
+            })
+            .collect();
     }
 }
 
@@ -1388,7 +1436,7 @@ fn patch(rows: &[Vec<Point3>], i: usize, j: usize, u: f64, v: f64, curve: bool) 
     Some(bezier(columns, u))
 }
 
-/// Sample a cubic Bézier-chain carrier over `axes`, and refine each span
+/// Sample a cubic Bézier-chain carrier over `axes`, and split each patch
 /// whose probes miss `tolerance`.
 fn sample(
     mut axes: [Axis; 2],
@@ -1401,13 +1449,23 @@ fn sample(
     if !tolerance.is_finite() || tolerance <= 0.0 {
         return None;
     }
-    let mut point = |u, v| {
+    // Points evaluated so far, by the bits of their parameters. Refinement halves patches, so
+    // the grid of each pass holds the previous grid and the probes at patch midpoints, and an
+    // axis that does not refine probes the same parameters again.
+    let mut known: HashMap<(u64, u64), Point3> = HashMap::new();
+    let mut point = |known: &mut HashMap<(u64, u64), Point3>, u: f64, v: f64| {
+        let key = (u.to_bits(), v.to_bits());
+        if let Some(&point) = known.get(&key) {
+            return Some(point);
+        }
         *samples = samples.checked_sub(1)?;
-        evaluate(u, v)
+        let point = evaluate(u, v)?;
+        known.insert(key, point);
+        Some(point)
     };
     loop {
         let patches = axes.each_ref().map(Axis::patch_count);
-        if patches.iter().any(|&count| count > MAX_PATCHES) {
+        if patches.iter().any(|&count| count > MAX_PATCHES) || axes.iter().any(Axis::too_fine) {
             return None;
         }
         let width = 3 * patches[0] + 1;
@@ -1423,7 +1481,7 @@ fn sample(
         for u in axes[0].samples() {
             let mut row = Vec::with_capacity(height);
             for &v in v_samples.iter().take(height) {
-                row.push(point(u, v)?);
+                row.push(point(&mut known, u, v)?);
             }
             if !curve {
                 controls(&mut row);
@@ -1443,19 +1501,22 @@ fn sample(
             }
         }
         let v_probes: &[f64] = if curve { &PROBES[..1] } else { &PROBES };
-        let v_patches = axes[1].patches();
         let v_patches = if curve {
-            v_patches.get(..1)?
+            axes[1].patches.get(..1)?
         } else {
-            v_patches.as_slice()
+            axes[1].patches.as_slice()
         };
         let mut grow: [HashSet<usize>; 2] = Default::default();
         let mut interior: [HashSet<usize>; 2] = Default::default();
-        for (u_index, u_patch) in axes[0].patches().into_iter().enumerate() {
+        for (u_index, u_patch) in axes[0].patches.iter().copied().enumerate() {
             for (v_index, &v_patch) in v_patches.iter().enumerate() {
                 for along_u in PROBES {
                     for &along_v in v_probes {
-                        let exact = point(u_patch.parameter(along_u), v_patch.parameter(along_v))?;
+                        let exact = point(
+                            &mut known,
+                            u_patch.parameter(along_u),
+                            v_patch.parameter(along_v),
+                        )?;
                         let fit = patch(&rows, 3 * u_index, 3 * v_index, along_u, along_v, curve)?;
                         let residual = fit.distance(exact);
                         if residual.is_finite() && residual <= tolerance {
@@ -1464,14 +1525,14 @@ fn sample(
                         let on_v_knot = curve || along_v == 0.0 || along_v == 1.0;
                         let on_u_knot = along_u == 0.0 || along_u == 1.0;
                         if on_v_knot {
-                            grow[0].insert(u_patch.span);
+                            grow[0].insert(u_index);
                         }
                         if on_u_knot {
-                            grow[1].insert(v_patch.span);
+                            grow[1].insert(v_index);
                         }
                         if !on_v_knot && !on_u_knot {
-                            interior[0].insert(u_patch.span);
-                            interior[1].insert(v_patch.span);
+                            interior[0].insert(u_index);
+                            interior[1].insert(v_index);
                         }
                     }
                 }
@@ -1490,6 +1551,20 @@ fn sample(
         for (axis, grow) in axes.iter_mut().zip(&grow) {
             axis.refine(grow);
         }
+        // Keep only the points the next pass can ask for again, on its grid and its probes,
+        // so the memo stays the size of one pass.
+        let [next_u, next_v] = axes.each_ref().map(|axis| {
+            let probes = axis
+                .patches
+                .iter()
+                .flat_map(|patch| PROBES.map(|along| patch.parameter(along)));
+            axis.samples()
+                .into_iter()
+                .chain(probes)
+                .map(f64::to_bits)
+                .collect::<HashSet<_>>()
+        });
+        known.retain(|(u, v), _| next_u.contains(u) && next_v.contains(v));
     }
 }
 

@@ -85,7 +85,6 @@ pub(crate) fn check_fragment(
     let report = cadmpeg_ir::report::check::ValidationReport {
         entity_counts: bundle.document.census(),
         findings,
-        losses: Vec::new(),
     };
     let body = cadmpeg_core::json!({"check_report": report});
     let refusal = (!report.is_ok()).then(|| ConversionRefusal::CheckFailed {
@@ -103,7 +102,11 @@ pub(crate) fn check_fragment(
     if json {
         println!("{text}");
     } else {
-        crate::commands::reporting::print_check_report(&mut std::io::stdout(), &report)?;
+        crate::commands::reporting::print_check_report(
+            &mut std::io::stdout(),
+            &report,
+            crate::commands::reporting::listing::FullReport::of(output),
+        )?;
     }
     match refusal {
         Some(refusal) => Err(refusal.into()),

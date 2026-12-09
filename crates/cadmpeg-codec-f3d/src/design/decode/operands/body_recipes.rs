@@ -552,14 +552,13 @@ pub(super) fn parse_body_recipe_operand_frame_with_index(
         });
         cursor = cursor.checked_add(12)?;
     }
-    if bytes.get(cursor) != Some(&1)
-        || bytes.get(cursor + 9..cursor + 11)? != [0; 2]
-        || View::u32_le_at(bytes, cursor + 11)? != 1
-    {
+    let nested_reference_at = cursor;
+    let nested_reference = crate::bytes::take_reference(bytes, &mut cursor)?;
+    let nested_record_index = nested_reference.local()?.0;
+    if View::u32_le_at(bytes, cursor)? != 1 {
         return None;
     }
-    let nested_record_index = View::u64_le_at(bytes, cursor + 1)?;
-    let asset_id_at = cursor.checked_add(15)?;
+    let asset_id_at = cursor.checked_add(4)?;
     let (asset_id, after_asset_id) = lp_utf16_bounded(bytes, asset_id_at, 1..=256)?;
     let (context_id, after_context_id) = lp_utf16_bounded(bytes, after_asset_id, 1..=256)?;
     let selector_tail_at = after_context_id.checked_add(4)?;
@@ -593,7 +592,7 @@ pub(super) fn parse_body_recipe_operand_frame_with_index(
             }),
             references,
             nested_record_index,
-            nested_record_index_offset: u64::try_from(cursor + 1).ok()?,
+            nested_record_index_offset: u64::try_from(nested_reference_at + 1).ok()?,
             recipe_id,
             resolved_face_slot: None,
             resolved_body_state_id: None,
@@ -623,20 +622,35 @@ pub(crate) fn bind_body_recipe_operand_candidates(
             recipes_by_id.insert(recipe.id.as_str(), Some(recipe));
         }
     }
+    // The scopes of each (stream, record index), and the tags that name each
+    // Design reference.
+    let mut scopes_by_record = HashMap::<_, Vec<&DesignParameterScope>>::new();
+    for scope in scopes {
+        scopes_by_record
+            .entry((native_stream(&scope.id), scope.record_index))
+            .or_default()
+            .push(scope);
+    }
+    let mut tags_by_reference = HashMap::<i64, Vec<&PersistentSubentityTag>>::new();
+    for tag in tags {
+        for &reference in &tag.design_references {
+            let named = tags_by_reference.entry(reference).or_default();
+            if !named.last().is_some_and(|last| std::ptr::eq(*last, tag)) {
+                named.push(tag);
+            }
+        }
+    }
     for operand in operands {
         // The recipe selector is a persistent-tag selector for Combine's
         // form-three clauses. In the class-365 body-member grammar it names
         // the enclosing N+4 record instead, so each clause joins by its own
         // Design reference and the history pass performs the body proof.
-        let form_three_uses_recipe_selector = {
-            let mut matching_scopes = scopes.iter().filter(|scope| {
-                scope.record_index == operand.scope_record_index
-                    && native_stream(&scope.id) == native_stream(&operand.id)
-            });
-            match (matching_scopes.next(), matching_scopes.next()) {
-                (Some(scope), None) => scope.combine_operation().is_some(),
-                _ => true,
-            }
+        let form_three_uses_recipe_selector = match scopes_by_record
+            .get(&(native_stream(&operand.id), operand.scope_record_index))
+            .map(Vec::as_slice)
+        {
+            Some([scope]) => scope.combine_operation().is_some(),
+            _ => true,
         };
         let tag_selector = recipes_by_id
             .get(operand.recipe_id.as_str())
@@ -649,9 +663,11 @@ pub(crate) fn bind_body_recipe_operand_candidates(
             let Ok(design_reference) = i64::try_from(reference.design_reference) else {
                 continue;
             };
-            for tag in tags.iter().filter(|tag| {
-                tag.design_references.contains(&design_reference)
-                    && crate::ids::same_native_occurrence(&tag.id, &operand_id)
+            let named = tags_by_reference
+                .get(&design_reference)
+                .map_or(&[][..], Vec::as_slice);
+            for tag in named.iter().filter(|tag| {
+                crate::ids::same_native_occurrence(&tag.id, &operand_id)
                     && (reference.form != 3
                         || !form_three_uses_recipe_selector
                         || tag_selector == Some(tag.selector))

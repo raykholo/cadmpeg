@@ -66,8 +66,8 @@ use crate::om::compact::CompactIndexAtom;
 use crate::om::compact::CountedIndexMembers;
 use crate::om::compact::LocatedCompactIndex;
 use crate::om::fixed::Q155;
-use crate::om::nonempty::NonEmpty;
 use crate::om::reference_index::PayloadIndexToken;
+use cadmpeg_core::nonempty::NonEmpty;
 
 use crate::om::scalar::ShiftedBinary64;
 use crate::om::scalar::ShiftedScalar;
@@ -3430,7 +3430,7 @@ impl From<FeatureBlockDimensionsWire> for FeatureBlockDimensions {
 /// Feature-history Boolean operation kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum FeatureBooleanKind {
+pub(crate) enum FeatureBooleanKind {
     /// Add tool bodies to the target.
     Unite,
     /// Remove tool bodies from the target.

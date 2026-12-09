@@ -179,7 +179,6 @@ fn appearance(
             base_color: Some(color),
             properties: BTreeMap::new(),
             textures: Vec::new(),
-            native_ref: None,
         });
     }
     Ok(())
@@ -257,14 +256,8 @@ pub(super) fn project(
     ctx: &DecodeContext<'_>,
     sequences: &super::geometry::SourceSequences,
 ) -> Result<ProjectionOutcome, CodecError> {
-    let mut records = BTreeMap::new();
-    for record in parameters {
-        records.insert(record.directory_sequence, record);
-    }
-    let mut entries = BTreeMap::new();
-    for entry in directory {
-        entries.insert(entry.sequence, entry);
-    }
+    let records = crate::parameter::by_directory(parameters);
+    let entries = crate::directory::by_sequence(directory);
     let mut decoded = BTreeSet::new();
     let mut losses = Vec::new();
     let mut defined = BTreeMap::new();
@@ -634,7 +627,6 @@ pub(super) fn project(
             appearance: appearance_id,
             precedence: None,
             source_entity_id: None,
-            object_type: Some("Body".to_string()),
             visible: None,
             channels: BTreeMap::new(),
             native_ref: None,
@@ -714,7 +706,6 @@ pub(super) fn project(
             appearance: appearance_id,
             precedence: None,
             source_entity_id: None,
-            object_type: Some("Face".to_string()),
             visible: None,
             channels: BTreeMap::new(),
             native_ref: None,

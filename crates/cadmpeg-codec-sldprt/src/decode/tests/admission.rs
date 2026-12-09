@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Container admission, strict-mode, and resource-limit decode tests.
-#![allow(clippy::unwrap_used)]
 
 use std::io::Cursor;
 
@@ -80,7 +79,7 @@ fn active_site_copy_refuses_retained_limit() {
     let body = triangle_body();
     let source = sldprt_with_body(&body);
     let mut options = DecodeOptions {
-        depth: cadmpeg_core::decode::DecodeDepth::Container,
+        demand: cadmpeg_core::decode::DecodeDepth::Container.into(),
         ..DecodeOptions::default()
     };
     let error = cadmpeg_test_support::refusal::resource_limit_at(
@@ -205,7 +204,7 @@ fn whole_source_copy_refuses_retained_limit_before_unknown_record() {
 
     let source = outer_header();
     let mut options = DecodeOptions {
-        depth: cadmpeg_core::decode::DecodeDepth::Container,
+        demand: cadmpeg_core::decode::DecodeDepth::Container.into(),
         ..DecodeOptions::default()
     };
     options.policy.limits.max_retained_bytes =
@@ -307,7 +306,10 @@ fn decode_keeps_container_stream_and_model_entity_admission_additive() {
     };
     let previous_undercount = (container_entities + stream_entities).max(model_entities);
     let error = refusal(previous_undercount);
-    assert!(refused_at(&error, "admit SLDPRT entities"), "{error:?}");
+    assert!(
+        matches!(error, cadmpeg_ir::DecodeFailure::Codec(cadmpeg_core::CodecError::ResourceLimit(ref limit)) if limit.dimension == ResourceDimension::Entities),
+        "{error:?}"
+    );
     let error =
         refusal(container_entities + stream_entities + model_entities + design_entities - 1);
     assert!(
@@ -328,7 +330,7 @@ fn decode_keeps_container_stream_and_model_entity_admission_additive() {
 fn strict_accepts_operator_requested_container_only() {
     let fixture = synthetic_sldprt();
     let mut options = strict_options();
-    options.depth = cadmpeg_core::decode::DecodeDepth::Container;
+    options.demand = cadmpeg_core::decode::DecodeDepth::Container.into();
     SldprtCodec
         .decode(&mut Cursor::new(fixture), &options)
         .expect("strict container-only decode is accepted");
@@ -345,12 +347,12 @@ fn a_container_decode_states_no_model_record() {
         let full = SldprtCodec
             .decode(&mut Cursor::new(&fixture), &DecodeOptions::default())
             .expect("full decode");
-        assert!(full.ir().model.features.len() + full.ir().model.attributes.len() > 0);
+        assert!(full.ir().entity_count() > 0);
         let container = SldprtCodec
             .decode(
                 &mut Cursor::new(&fixture),
                 &DecodeOptions {
-                    depth: cadmpeg_core::decode::DecodeDepth::Container,
+                    demand: cadmpeg_core::decode::DecodeDepth::Container.into(),
                     ..DecodeOptions::default()
                 },
             )
@@ -535,7 +537,7 @@ fn untyped_marks(
     depth: cadmpeg_core::decode::DecodeDepth,
 ) -> Vec<(String, Vec<ArenaClass>)> {
     let options = DecodeOptions {
-        depth,
+        demand: depth.into(),
         ..DecodeOptions::default()
     };
     let result = SldprtCodec

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Recovered card framing: fused lines, positional sequences, census counts.
-#![allow(clippy::unwrap_used)]
 
 use std::io::Cursor;
 
@@ -91,7 +90,7 @@ fn a_line_carrying_two_cards_divides_into_cards_with_one_framing_loss() {
     assert_eq!(decoded_position(&result), COORDINATES);
     assert_eq!(
         result.ir().native.namespace("iges").unwrap().arenas()["cards"].len(),
-        7
+        4
     );
     assert_eq!(framing_losses(result.report()), 1);
     assert_eq!(result.report().losses.len(), 1);
@@ -140,7 +139,7 @@ fn strict_decode_refuses_recovered_framing_that_salvage_admits() {
             .decode(
                 &mut Cursor::new(bytes.clone()),
                 &DecodeOptions {
-                    depth: cadmpeg_core::decode::DecodeDepth::Container,
+                    demand: cadmpeg_core::decode::DecodeDepth::Container.into(),
                     ..DecodeOptions::default()
                 },
             )

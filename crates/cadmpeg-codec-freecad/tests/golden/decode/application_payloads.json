@@ -94,7 +94,6 @@
       "physics_scenes": [],
       "pmi": [],
       "point_clouds": [],
-      "presentation_documents": [],
       "presentation_layers": [],
       "product_definitions": [
         {
@@ -103,7 +102,6 @@
           "id": "fcstd:model:product_definition#document:root",
           "instance_bodies": [],
           "occurrences": [],
-          "representations": [],
           "storage": {
             "document": {},
             "kind": "file"
@@ -111,7 +109,6 @@
         }
       ],
       "rigid_bodies": [],
-      "semantic_annotations": [],
       "solver_settings": [],
       "tessellations": [
         {
@@ -168,8 +165,7 @@
           "texture_coordinates": [],
           "triangle_groups": []
         }
-      ],
-      "view_presentations": []
+      ]
     },
     "native": {
       "__arena_counts": {
@@ -179,7 +175,6 @@
           "attachments": 3,
           "byte_coverage": 1,
           "carrier_census": 0,
-          "design_census": 0,
           "document": 1,
           "drawings": 0,
           "element_maps": 0,
@@ -194,7 +189,6 @@
           "physical_ledger": 50,
           "product_nodes": 0,
           "properties": 80,
-          "shape_payloads": 0,
           "string_tables": 1
         }
       },
@@ -204,7 +198,6 @@
           "applications": "27a25dfd9dccfeb74dcefd12037b85366034b9564202f32625e74466debac8e1",
           "byte_coverage": "5a8cbbb48bcbd893fb276dc4bd91327db3e1bd737d5268bb23903cae58260af2",
           "carrier_census": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-          "design_census": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
           "document": "d93178e2ae60a752308667e099e054b0413f4e1d2aca58c574989f415af65261",
           "drawings": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
           "element_maps": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -219,7 +212,6 @@
           "physical_ledger": "3587acc910720985251ef0031d8b1cadb72049ee4fcd75821917eca11d93519b",
           "product_nodes": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
           "properties": "28dc01e3fb7e658ed454c9ea478b1a8252f36f57441cddea07ee21abea67b03b",
-          "shape_payloads": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
           "string_tables": "4f6f6cceca6ea119f3668ff3a172117f84c610a3266dc4414d3070969caa5c4f"
         }
       },
@@ -424,7 +416,7 @@
     "scope": {
       "design": true,
       "model": true,
-      "process": true
+      "process": false
     },
     "source": {
       "attributes": {
@@ -493,7 +485,7 @@
     ],
     "transfer": {
       "geometry_transferred": true,
-      "kind": "full"
+      "kind": "design"
     },
     "transfer_ledger": {
       "entries": []

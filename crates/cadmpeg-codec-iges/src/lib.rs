@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! IGES codec. Decode admits every declared version and applies
-//! version-specific envelope rules; semantic rules are verified for versions
-//! 5.1, 5.2, and 5.3.
+//! Read and write IGES files through [`cadmpeg_ir::CadIr`].
+//!
+//! Decode handles Fixed ASCII, Compressed ASCII, and Binary IGES streams across
+//! declared specification versions, with semantic verification on 5.1, 5.2, and
+//! 5.3. Encode replays unchanged source images byte for byte and emits verified
+//! Fixed ASCII for versions 4.0 through 5.3.
 //!
 //! <!-- generated: capability iges -->
 //! Support: L9 ([ladder](https://github.com/cadmpeg/cadmpeg/blob/main/docs/format-support.md#iges)).
 //! <!-- /generated: capability iges -->
-//!
-//! Compressed ASCII and Binary read normalization is provided. Bounded
-//! semantic writing and independent-producer acceptance are part of the
-//! verified profile.
 
 mod binary;
 mod card;
@@ -35,7 +34,7 @@ mod writer;
 #[doc(hidden)]
 pub mod fuzz;
 
-use cadmpeg_core::decode::{DecodeContext, DecodeDepth, View};
+use cadmpeg_core::decode::{DecodeContext, DecodeDemand, DecodeDepth, View};
 use cadmpeg_core::target::TargetDescriptor;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::codec::write::{
@@ -205,7 +204,7 @@ impl EncoderBackend for IgesCodec {
     const NAME: &'static str = "IGES";
     /// Writes B-rep and product data only; design arenas are refused, not
     /// read.
-    const REQUEST: DecodeDepth = DecodeDepth::Geometry;
+    const DEMAND: DecodeDemand = DecodeDemand::at(DecodeDepth::Geometry);
     const REUSES_SOURCE: bool = true;
     type Target = Catalog;
     const TARGET: Catalog = Catalog::new(IgesVersion::TARGETS, Some(4));

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Unit and fixture tests for OM wire parsers owned by `om`.
 
-#![allow(clippy::unwrap_used)]
-
 use crate::om::construction_payload_scalar_fields;
 fn data_block_object_frames(bytes: &[u8]) -> Vec<crate::om::compact::LocatedCompactIndex> {
     crate::om::data_block_object_frames(bytes)
@@ -131,7 +129,7 @@ fn operation_terminal_frame(
 
 fn simple_hole_repeated_scalar_lane(
     record: crate::om::operation_record::OperationPayload<'_>,
-) -> Option<crate::om::nonempty::NonEmpty<crate::om::scalar::RepeatedScalar<usize>>> {
+) -> Option<cadmpeg_core::nonempty::NonEmpty<crate::om::scalar::RepeatedScalar<usize>>> {
     crate::om::simple_hole_repeated_scalar_lane(record)
 }
 

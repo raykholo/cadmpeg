@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::brep::{
-    ShapePayloadRecord, Tables, TextOrientation, TextShapeKind, TextSurface, TextTShapeGeometry,
-};
+use crate::brep::{Tables, TextOrientation, TextShapeKind, TextSurface, TextTShapeGeometry};
 use crate::FcstdCodec;
-use cadmpeg_ir::features::{FeatureDefinition, FeatureOperation};
+use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
 use cadmpeg_ir::topology::Sense;
 use cadmpeg_ir::{Codec, DecodeOptions};
@@ -24,13 +22,7 @@ fn authored_binary_exact_shape_declared_reading_matches_source_dimensions() {
         .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
         .unwrap();
     crate::test_support::test_archive::assert_valid_document(decoded.ir());
-    let payloads = decoded
-        .ir()
-        .native
-        .namespace("fcstd")
-        .unwrap()
-        .arena_as::<ShapePayloadRecord>("shape_payloads")
-        .unwrap();
+    let payloads = crate::test_support::shape_payloads(decoded.ir());
     let [payload] = payloads.as_slice() else {
         panic!("one shape payload")
     };
@@ -89,19 +81,20 @@ fn authored_binary_exact_shape_declared_reading_matches_source_dimensions() {
     };
     let feature = decoded
         .ir()
-        .model
+        .design
         .features
         .iter()
-        .find(|feature| feature.name.as_deref() == Some("BinaryCarrier"))
+        .find(|feature| crate::test_support::of_object(feature, "BinaryCarrier"))
         .unwrap();
     assert!(matches!(
-        feature.evaluation.definition(),
-        FeatureDefinition::Operation(FeatureOperation::StoredGeometry {})
+        feature.definition.operation,
+        FeatureOperation::Stored { .. }
     ));
-    let [output] = feature.evaluation.outputs().as_slice() else {
+    let state = crate::test_support::state_of(decoded.ir(), "BinaryCarrier", false).unwrap();
+    let [output] = state.geometry.bodies.as_slice() else {
         panic!("one carrier output")
     };
-    assert_eq!(body.body(), output.as_str());
+    assert_eq!(body.body(), output.id.as_str());
     assert_eq!(*body.kind(), cadmpeg_ir::topology::BodyKind::Solid);
     let [shell] = body.shells().as_slice() else {
         panic!("one shell")

@@ -11,7 +11,6 @@ use crate::parameter::{ParameterRecord, TokenValue};
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::eval::finite_or_refusal;
-use cadmpeg_ir::features::geometry::FinitePoint3;
 use cadmpeg_ir::geometry::curve_offsets::{CurveOffsetDistanceLaw, CurveOffsetLawBasis};
 use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
 use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
@@ -20,11 +19,12 @@ use cadmpeg_ir::ids::{CurveId, VertexId};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{FiniteReal, PositiveLength};
 use cadmpeg_ir::topology::{Edge, IncreasingParameterInterval, Point, Vertex};
+use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::{FiniteVector, OrthonormalFrame3, UnitVector3};
 use cadmpeg_ir::unknown::part::Cause;
 use cadmpeg_ir::CadIr;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 const EPS_OFFSET_FRAME: f64 = 1.0e-10;
 
@@ -282,14 +282,8 @@ pub(super) fn project(
     let mut procedural_admission =
         cadmpeg_ir::document::procedural::ProceduralAdmission::new(&ir.geometry);
 
-    let mut records = BTreeMap::new();
-    for record in parameters {
-        records.insert(record.directory_sequence, record);
-    }
-    let mut entries = BTreeMap::new();
-    for entry in directory {
-        entries.insert(entry.sequence, entry);
-    }
+    let records = crate::parameter::by_directory(parameters);
+    let entries = crate::directory::by_sequence(directory);
     let mut decoded = BTreeSet::new();
     let mut losses = Vec::new();
     let mut wire_edges = Vec::new();
@@ -1218,7 +1212,6 @@ pub(super) fn project(
                         continue;
                     }
                 }),
-                native_ref: None,
             });
         }
 
@@ -1234,13 +1227,11 @@ pub(super) fn project(
                 id: start_vertex.clone(),
                 point: start_point,
                 tolerance: None,
-                native_ref: None,
             },
             Vertex {
                 id: end_vertex.clone(),
                 point: end_point,
                 tolerance: None,
-                native_ref: None,
             },
         ]);
         sequences.record_curve(&curve_id, entry.sequence);
@@ -1262,7 +1253,6 @@ pub(super) fn project(
                     continue;
                 }
             }),
-            native_ref: None,
         });
         let carrier = match cadmpeg_ir::topology::EdgeCarrier::new(
             Some(curve_id.clone()),
@@ -1289,7 +1279,6 @@ pub(super) fn project(
                 end_vertex,
             )),
             tolerance: None,
-            native_ref: None,
         });
 
         ctx.charge_entities(1, "iges_geometry_offsets")?;

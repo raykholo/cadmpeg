@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#![allow(clippy::unwrap_used)]
 
 use super::{NativeDisposition, NativeDispositions};
 use crate::codec::write::target::{DialectFree, TargetRequest};
@@ -7,7 +6,7 @@ use crate::codec::write::{ArenaCoverage, EncodeInput, Encoder, EncoderBackend, E
 use crate::codec::FormatId;
 use crate::report::loss::LossNote;
 use crate::CadIr;
-use cadmpeg_core::decode::DecodeDepth;
+use cadmpeg_core::decode::{DecodeDemand, DecodeDepth};
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
 
@@ -16,7 +15,7 @@ struct NativeEncoder(NativeDispositions);
 impl EncoderBackend for NativeEncoder {
     const FORMAT: FormatId = FormatId::new("test");
     const NAME: &'static str = "test";
-    const REQUEST: DecodeDepth = DecodeDepth::Full;
+    const DEMAND: DecodeDemand = DecodeDemand::at(DecodeDepth::Design);
     const REUSES_SOURCE: bool = false;
     type Target = DialectFree;
     const TARGET: DialectFree = DialectFree;

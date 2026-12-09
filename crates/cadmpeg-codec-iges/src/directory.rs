@@ -8,7 +8,6 @@ use crate::loss::IgesLossCode;
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::report::loss::LossNote;
-use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -68,14 +67,11 @@ pub(crate) fn render_field(bytes: &[u8]) -> Result<[u8; 8], cadmpeg_core::CodecE
 }
 
 /// Source status fields. Undefined numeric values remain available to native serialization.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SourceStatus {
-    #[serde(rename = "blank_status")]
     blank: u8,
-    #[serde(rename = "subordinate_status")]
     subordinate: u8,
     use_flag: u8,
-    #[serde(rename = "hierarchy_status")]
     hierarchy: u8,
 }
 
@@ -144,6 +140,11 @@ impl UseFlag {
 }
 
 impl SourceStatus {
+    /// The blank, subordinate, use flag, and hierarchy codes as read.
+    pub(crate) const fn codes(self) -> [u8; 4] {
+        [self.blank, self.subordinate, self.use_flag, self.hierarchy]
+    }
+
     /// Whether the source blank status is visible (00).
     pub(crate) fn is_visible(self) -> bool {
         self.blank == 0
@@ -346,7 +347,7 @@ impl QuarantinedDirectoryRecord {
     }
 }
 
-fn fields(line: &PhysicalLine) -> [[u8; 8]; 9] {
+fn fields(line: &PhysicalLine<'_>) -> [[u8; 8]; 9] {
     let mut fields = [[b' '; 8]; 9];
     for (target, source) in fields.iter_mut().zip(line.payload.chunks_exact(8)) {
         target.copy_from_slice(source);
@@ -414,8 +415,8 @@ fn status(field: [u8; 8]) -> Result<SourceStatus, DirectoryDefect> {
 
 fn parse_pair(
     sequence: u32,
-    first: &PhysicalLine,
-    second: &PhysicalLine,
+    first: &PhysicalLine<'_>,
+    second: &PhysicalLine<'_>,
     global_table: GlobalTable,
 ) -> Result<DirectoryEntry, DirectoryDefect> {
     let first_fields = fields(first);
@@ -469,21 +470,21 @@ fn parse_pair(
 
 /// The byte length from the start of `first` to the end of the card
 /// payload of `last`.
-pub(crate) fn card_span(first: &PhysicalLine, last: &PhysicalLine) -> Option<u64> {
+pub(crate) fn card_span(first: &PhysicalLine<'_>, last: &PhysicalLine<'_>) -> Option<u64> {
     last.offset
         .checked_add(cadmpeg_core::decode::u64_from_index(last.payload.len()))?
         .checked_sub(first.offset)
 }
 
 fn quarantine(
-    first: (u32, &PhysicalLine),
-    rest: &[(u32, &PhysicalLine)],
+    first: (u32, &PhysicalLine<'_>),
+    rest: &[(u32, &PhysicalLine<'_>)],
     defect: DirectoryDefect,
 ) -> QuarantinedDirectoryRecord {
     let mut bytes = Vec::new();
     let mut last = first.1;
     for line in std::iter::once(first.1).chain(rest.iter().map(|(_, line)| *line)) {
-        bytes.extend_from_slice(&line.payload);
+        bytes.extend_from_slice(line.payload);
         last = line;
     }
     QuarantinedDirectoryRecord {
@@ -522,6 +523,15 @@ pub(crate) fn parse(
         quarantined.push(quarantine(*unpaired, &[], DirectoryDefect::UnpairedCard));
     }
     Ok((entries, quarantined))
+}
+
+/// `entries` keyed by sequence; a later entry of a repeated sequence
+/// replaces an earlier one. The map is built in bulk from the sorted keys.
+pub(crate) fn by_sequence(entries: &[DirectoryEntry]) -> BTreeMap<u32, &DirectoryEntry> {
+    entries
+        .iter()
+        .map(|entry| (entry.sequence, entry))
+        .collect()
 }
 
 pub(crate) fn summary_notes(entries: &[DirectoryEntry]) -> Vec<String> {

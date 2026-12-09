@@ -149,6 +149,8 @@ pub(crate) struct SurfaceShader {
     /// Authored constant inputs, by input name without the `inputs:`
     /// namespace, each as its components.
     pub(crate) inputs: Vec<(String, Vec<f64>)>,
+    /// The base color has a source color space that is not converted.
+    pub(crate) base_color_unsupported: bool,
     /// Inputs connected to a shader output that is not a texture the
     /// model reads.
     pub(crate) connected: Vec<String>,
@@ -180,20 +182,36 @@ pub(crate) enum Bound {
     Other(String),
 }
 
-/// The material bound to `prim` or its nearest ancestor with a binding.
-pub(crate) fn bound_material(
-    stage: &Stage<'_>,
-    prim: &Prim<'_>,
-    issues: &mut Issues,
-) -> Option<Bound> {
-    let mut cursor = Some(prim);
-    while let Some(current) = cursor {
-        if let Some(target) = current.relationship_targets(BINDING).into_iter().next() {
-            return Some(material(stage, &target, issues));
+/// The direct preview binding, or the all-purpose binding when no preview
+/// binding is authored, with its strength.
+pub(crate) fn direct_binding(prim: &Prim<'_>) -> Option<(String, bool)> {
+    ["material:binding:preview", BINDING]
+        .into_iter()
+        .find_map(|name| {
+            let target = prim.relationship_targets(name).into_iter().next()?;
+            let outer = prim.relationship_metadata_text(name, "bindMaterialAs")
+                == Some("strongerThanDescendants");
+            Some((target, outer))
+        })
+}
+
+/// The preview binding inherited from an ancestor, resolved by strength.
+pub(crate) fn inherited_preview(stage: &Stage<'_>, prim: &Prim<'_>) -> Option<(String, String)> {
+    let mut selected = None;
+    let mut parent = prim.parent;
+    while let Some(index) = parent {
+        let ancestor = stage.prims.get(index)?;
+        let name = "material:binding:preview";
+        if let Some(target) = ancestor.relationship_targets(name).into_iter().next() {
+            let outer = ancestor.relationship_metadata_text(name, "bindMaterialAs")
+                == Some("strongerThanDescendants");
+            if selected.is_none() || outer {
+                selected = Some((target, ancestor.path.clone()));
+            }
         }
-        cursor = current.parent.and_then(|parent| stage.prims.get(parent));
+        parent = ancestor.parent;
     }
-    None
+    selected
 }
 
 /// The material at `path`.
@@ -224,6 +242,7 @@ pub(crate) fn material(stage: &Stage<'_>, path: &str, issues: &mut Issues) -> Bo
         name: material.name.clone(),
         shader: own.id.clone(),
         inputs: Vec::new(),
+        base_color_unsupported: false,
         connected: Vec::new(),
         textures: Vec::new(),
         column: own.column,
@@ -268,8 +287,17 @@ fn read_inputs(
                 }
             }
         }
-        match input_value(stage, shader, name, issues) {
-            InputValue::Constant(value) => surface.inputs.push((format!("{prefix}{input}"), value)),
+        let color_input = matches!(
+            input,
+            "base_color" | "diffuseColor" | "diffuse_tint" | "diffuse_color_constant"
+        );
+        let mut unsupported = false;
+        let value = input_value(stage, shader, name, color_input, &mut unsupported, issues);
+        surface.base_color_unsupported |= prefix.is_empty() && unsupported;
+        match value {
+            InputValue::Constant(value) => {
+                surface.inputs.push((format!("{prefix}{input}"), value));
+            }
             InputValue::Connected(fallback) => {
                 // A connected input's own value is its fallback.
                 if let Some(value) = fallback {
@@ -354,18 +382,32 @@ enum InputValue {
 
 /// The value of a shader input: its own value, or the value of the
 /// interface input it connects to.
-fn input_value(stage: &Stage<'_>, prim: &Prim<'_>, name: &str, issues: &mut Issues) -> InputValue {
-    let numeric = |owner: &Prim<'_>, property: &str, issues: &mut Issues| {
-        attribute(owner, property, issues).and_then(|value| {
-            value.numbers().or_else(|| {
-                value.bools().map(|flags| {
-                    flags
-                        .iter()
-                        .map(|flag| f64::from(u8::from(*flag)))
-                        .collect()
-                })
+fn input_value(
+    stage: &Stage<'_>,
+    prim: &Prim<'_>,
+    name: &str,
+    color_input: bool,
+    unsupported: &mut bool,
+    issues: &mut Issues,
+) -> InputValue {
+    let mut numeric = |owner: &Prim<'_>, property: &str, issues: &mut Issues| {
+        let value = attribute(owner, property, issues)?;
+        let space = color_input.then(|| crate::color::color_space(stage, owner, property, issues));
+        *unsupported |= space == Some(crate::color::ColorSpace::Unsupported);
+        let mut numbers = value.numbers().or_else(|| {
+            value.bools().map(|flags| {
+                flags
+                    .iter()
+                    .map(|flag| f64::from(u8::from(*flag)))
+                    .collect()
             })
-        })
+        })?;
+        if space == Some(crate::color::ColorSpace::Srgb) && numbers.len() == 3 {
+            let rgb = [numbers[0], numbers[1], numbers[2]]
+                .map(|v| f64::from(crate::text::value::round_f32(v.clamp(0.0, 1.0))));
+            numbers = rgb.map(crate::color::decode).to_vec();
+        }
+        Some(numbers)
     };
     let mut current = (prim, name.to_owned());
     for _ in 0..MAX_CONNECTION_HOPS {

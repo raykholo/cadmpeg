@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#![allow(clippy::unwrap_used)]
 
 use std::io::Cursor;
 
@@ -196,7 +195,7 @@ fn recovered_global_real_is_strictly_reported_as_noncanonical() {
     let error = IgesCodec
         .decode(
             &mut Cursor::new(bytes),
-            &strict_options(cadmpeg_core::decode::DecodeDepth::Full),
+            &strict_options(cadmpeg_core::decode::DecodeDepth::Design),
         )
         .unwrap_err();
     match error {
@@ -252,7 +251,7 @@ fn an_unknown_flag_three_unit_name_suppresses_geometry_and_charges_one_length_lo
     let error = IgesCodec
         .decode(
             &mut Cursor::new(bytes.clone()),
-            &strict_options(cadmpeg_core::decode::DecodeDepth::Full),
+            &strict_options(cadmpeg_core::decode::DecodeDepth::Design),
         )
         .unwrap_err();
     match error {
@@ -267,7 +266,7 @@ fn an_unknown_flag_three_unit_name_suppresses_geometry_and_charges_one_length_lo
         .decode(
             &mut Cursor::new(bytes),
             &DecodeOptions {
-                depth: cadmpeg_core::decode::DecodeDepth::Container,
+                demand: cadmpeg_core::decode::DecodeDepth::Container.into(),
                 ..DecodeOptions::default()
             },
         )
@@ -298,7 +297,7 @@ fn a_zero_model_scale_suppresses_geometry_and_charges_one_length_loss() {
         .decode(
             &mut Cursor::new(bytes),
             &DecodeOptions {
-                depth: cadmpeg_core::decode::DecodeDepth::Container,
+                demand: cadmpeg_core::decode::DecodeDepth::Container.into(),
                 ..DecodeOptions::default()
             },
         )

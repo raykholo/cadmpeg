@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Directory Entry quarantine: the two-list parse, its part, and its ledger.
-#![allow(clippy::unwrap_used)]
 
 use cadmpeg_test_support::wire;
 
@@ -302,7 +301,7 @@ fn a_quarantined_directory_record_refuses_a_strict_decode_and_survives_container
         .decode(
             &mut Cursor::new(bytes.clone()),
             &DecodeOptions {
-                depth: cadmpeg_core::decode::DecodeDepth::Container,
+                demand: cadmpeg_core::decode::DecodeDepth::Container.into(),
                 ..DecodeOptions::default()
             },
         )

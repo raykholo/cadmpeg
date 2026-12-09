@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#![allow(clippy::unwrap_used)]
 
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_test_support::wire;
@@ -72,6 +71,25 @@ fn unknown_declaration_codes_retain_scope_identity() {
         LegacyTypeCode::Other(_)
     ));
     assert!(parse_declaration(b"@future 1 256").is_none());
+}
+
+#[test]
+fn a_row_read_by_overlapping_scopes_keeps_the_parent_one_of_them_assigns() {
+    let data = b"@obj 1 0\n@val 2 1\n0 1 ->\n1 2 5\n";
+    let object = 18;
+    let value = 25;
+    let persistence = scan(data, [0..data.len(), 9..data.len()])
+        .expect("the fixture states every scope inside its own bytes");
+
+    // The second scope declares no object, so only the first assigns the
+    // value row a parent, and both readings of that row keep it.
+    let rows = &persistence.integer_values.rows;
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!((row.offset, row.parent), (value, Some(object)));
+    }
+    assert_eq!(persistence.objects.len(), 1);
+    assert_eq!(persistence.objects[0].offset, object);
 }
 
 #[test]
@@ -1293,6 +1311,8 @@ fn legacy_release_banner_and_unspecified_banner_preserve_framing_metadata() {
         "legacy_ascii_scope_count",
         "legacy_ascii_value_count",
         "legacy_ascii_continuation_count",
+        "legacy_ascii_unresolved_value_count",
+        "legacy_ascii_conflicting_declaration_count",
         "file_size",
     ] {
         assert!(
@@ -1300,10 +1320,6 @@ fn legacy_release_banner_and_unspecified_banner_preserve_framing_metadata() {
             "{key}"
         );
     }
-    assert_eq!(
-        source.attributes["legacy_ascii_conflicting_declaration_count"],
-        "0"
-    );
 
     let concatenated_release = b"#UGC:2 PART 1\n#-END_OF_UGC_HEADER\n#P_OBJECT 6\n\
         #END_OF_P_OBJECT\n#Pro/ENGINEER  TM  Release18.0  All Rights Reserved\n";

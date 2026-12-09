@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-#![cfg_attr(test, allow(clippy::unwrap_used))]
-//! Reads and writes Rhino `.3dm` files through [`cadmpeg_ir::document::CadIr`].
+//! Read and write Rhino `.3dm` archives through [`cadmpeg_ir::document::CadIr`].
+//!
+//! [`RhinoCodec`] inspects `.3dm` chunk and table layouts, decodes supported
+//! geometry, topology, meshes, `SubD`, presentation, product, and history
+//! records into millimetre-normalized IR, and writes supported neutral IR to
+//! archive versions 50, 60, 70, and 80.
 //!
 //! <!-- generated: capability rhino -->
-//! Support: L2 ([ladder](https://github.com/cadmpeg/cadmpeg/blob/main/docs/format-support.md#rhino-3dm)).
+//! Support: L3 ([ladder](https://github.com/cadmpeg/cadmpeg/blob/main/docs/format-support.md#rhino-3dm)).
 //! <!-- /generated: capability rhino -->
-//!
-//! The codec provides bounded 3DM container inspection, typed decoding, and
-//! explicitly versioned native writing from neutral IR.
 
-use cadmpeg_core::decode::{DecodeContext, DecodeDepth, View};
+use cadmpeg_core::decode::{DecodeContext, DecodeDemand, DecodeDepth, View};
 use cadmpeg_core::target::TargetDescriptor;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::codec::write::{
@@ -47,6 +48,7 @@ mod objects;
 mod polyedge;
 mod presentation;
 mod product;
+mod rich_text;
 mod settings;
 mod subd;
 mod surfaces;
@@ -173,7 +175,7 @@ impl EncoderBackend for RhinoCodec {
     const NAME: &'static str = "Rhino";
     /// Writes B-rep, meshes and placements only; design arenas are refused, not
     /// read.
-    const REQUEST: DecodeDepth = DecodeDepth::Geometry;
+    const DEMAND: DecodeDemand = DecodeDemand::at(DecodeDepth::Geometry);
     const REUSES_SOURCE: bool = false;
     type Target = Catalog;
     const TARGET: Catalog = Catalog::new(RhinoArchiveVersion::TARGETS, Some(3));

@@ -185,6 +185,8 @@ fn parameterized_curve_definition() -> ProceduralCurveDefinition {
                 flags: true,
             }),
         },
+
+        fit_tolerance: None,
     }
 }
 
@@ -221,6 +223,78 @@ fn requiring_a_fit_tolerance_states_the_contract_an_empty_legacy_slot_holds_none
     );
 }
 
+#[test]
+fn raising_a_stated_fit_tolerance_keeps_the_stated_value() {
+    let mut curve = ProceduralCurve::new(
+        curve_id(),
+        ProceduralCurveDefinition::Exact {
+            cache: Some(LegacyCache::try_new(2.0).expect("admissible")),
+        },
+    );
+    let tolerance = |value: Option<FitTolerance>| value.map(FitTolerance::get);
+    assert_eq!(tolerance(curve.stated_cache_fit_tolerance()), Some(2.0));
+    for raised in [5.0, 3.0, 7.0] {
+        assert_eq!(
+            curve.require_cache_fit_tolerance(FitTolerance::try_new(raised).expect("admissible")),
+            Ok(())
+        );
+    }
+    assert_eq!(tolerance(curve.cache_fit_tolerance()), Some(7.0));
+    assert_eq!(tolerance(curve.stated_cache_fit_tolerance()), Some(2.0));
+
+    curve
+        .scale_cache_fit_tolerance(crate::scalar::PositiveReal::new(10.0).expect("positive"))
+        .expect("finite scale");
+    assert_eq!(tolerance(curve.cache_fit_tolerance()), Some(70.0));
+    assert_eq!(tolerance(curve.stated_cache_fit_tolerance()), Some(20.0));
+
+    let wire = serde_json::to_string(&curve).expect("serializes");
+    let back: ProceduralCurve = serde_json::from_str(&wire).expect("deserializes");
+    assert_eq!(back, curve);
+
+    curve
+        .set_cache_fit_tolerance(Some(4.0))
+        .expect("legacy slot takes a tolerance");
+    assert_eq!(tolerance(curve.stated_cache_fit_tolerance()), Some(4.0));
+}
+
+#[test]
+fn an_unraised_legacy_cache_serializes_without_a_stated_tolerance() {
+    let cache = LegacyCache::try_new(2.0).expect("admissible");
+    assert_eq!(
+        json::to_value(cache).expect("serializes"),
+        cadmpeg_core::json!({ "fit_tolerance": 2.0 })
+    );
+}
+
+#[test]
+fn a_legacy_cache_states_a_source_tolerance_only_below_its_effective_tolerance() {
+    let tolerance = |value: f64| FitTolerance::try_new(value).expect("admissible");
+    let cache = LegacyCache::with_stated(tolerance(3.0), tolerance(1.0)).expect("stated below");
+    assert_eq!(cache.fit_tolerance(), tolerance(3.0));
+    assert_eq!(cache.stated_fit_tolerance(), Some(tolerance(1.0)));
+    let wire = cadmpeg_core::json!({ "fit_tolerance": 3.0, "stated_fit_tolerance": 1.0 });
+    assert_eq!(json::to_value(cache).expect("serializes"), wire);
+    assert_eq!(
+        json::from_value::<LegacyCache>(wire).expect("reads back"),
+        cache
+    );
+    for stated in [3.0, 4.0] {
+        assert_eq!(
+            LegacyCache::with_stated(tolerance(3.0), tolerance(stated)),
+            Err(CacheContractError::StatedAboveEffective {
+                stated,
+                effective: 3.0
+            })
+        );
+        assert!(json::from_value::<LegacyCache>(cadmpeg_core::json!({
+            "fit_tolerance": 3.0,
+            "stated_fit_tolerance": stated,
+        }))
+        .is_err());
+    }
+}
+
 /// A caller that asked for a solved cache on a layout that states none, or on
 /// a parameterized form, is refused. It is never answered with a silent
 /// unchanged construction.
@@ -251,23 +325,27 @@ fn requiring_a_fit_tolerance_refuses_a_layout_that_states_no_solved_cache() {
 
 fn revision_exact_definition() -> ProceduralSurfaceDefinition {
     ProceduralSurfaceDefinition::Exact(
-        crate::geometry::surface_payloads::ExactSurfacePayload::try_new(ExactSpline::Revision {
-            intervals: [[None, None], [None, None]],
-            extension: 0,
-            form: Box::new(RevisionSurfaceForm {
-                revision: crate::scalar::PositiveI64::new(1).expect("positive revision"),
-                support_bounds: [None; 4],
-                reference_endpoints: [None; 2],
-                second_endpoints: [None; 2],
-                flags: Vec::new(),
-                cache: RevisionCacheForm::SolvedCache {
-                    fit_tolerance: FitTolerance::try_new(0.25).expect("admissible fit tolerance"),
-                },
-                discontinuities: std::array::from_fn(|_| Vec::new()),
-                tail_flag: false,
-                trailing_flags: Vec::new(),
+        crate::geometry::surface_payloads::ExactSurfacePayload::try_new(
+            None,
+            Some(ExactSpline::Revision {
+                intervals: [[None, None], [None, None]],
+                extension: 0,
+                form: Box::new(RevisionSurfaceForm {
+                    revision: crate::scalar::PositiveI64::new(1).expect("positive revision"),
+                    support_bounds: [None; 4],
+                    reference_endpoints: [None; 2],
+                    second_endpoints: [None; 2],
+                    flags: Vec::new(),
+                    cache: RevisionCacheForm::SolvedCache {
+                        fit_tolerance: FitTolerance::try_new(0.25)
+                            .expect("admissible fit tolerance"),
+                    },
+                    discontinuities: std::array::from_fn(|_| Vec::new()),
+                    tail_flag: false,
+                    trailing_flags: Vec::new(),
+                }),
             }),
-        })
+        )
         .expect("exact spline surface payload"),
     )
 }
@@ -402,4 +480,72 @@ fn scaling_an_existing_revision_tolerance_keeps_its_cache_form() {
         .scale_cache_fit_tolerance(scale(f64::MAX))
         .expect("parameterized curve has no fit tolerance");
     assert_eq!(parameterized, before_scale);
+}
+
+fn scalar_surface_curve() -> ProceduralCurveDefinition {
+    ProceduralCurveDefinition::SurfaceCurve {
+        family: SurfaceCurveFamily::Parametric {
+            context: IntcurveSupportContext::try_new(
+                [
+                    IntcurveSupportSide {
+                        surface: None,
+                        pcurve: None,
+                    },
+                    IntcurveSupportSide {
+                        surface: None,
+                        pcurve: None,
+                    },
+                ],
+                [0.0, 1.0],
+                [Vec::new(), Vec::new(), Vec::new()],
+            )
+            .expect("finite ordered support context"),
+            tail: None,
+        },
+        fit_tolerance: None,
+    }
+}
+
+/// The fit tolerance of a surface curve that has no ASM cache-first tail is a
+/// scalar. A document that states both homes is refused.
+#[test]
+fn a_surface_curve_fit_tolerance_is_a_scalar_apart_from_a_cache_first_tail() {
+    let mut definition = scalar_surface_curve();
+    definition
+        .set_legacy_cache(LegacyCache::try_new(1.0e-5).expect("admissible fit tolerance"))
+        .expect("a surface curve without a tail states the scalar");
+    assert_eq!(
+        definition.cache_fit_tolerance().map(FitTolerance::get),
+        Some(1.0e-5)
+    );
+    let value = json::to_value(&definition).expect("surface curve serializes");
+    assert_eq!(
+        value["fit_tolerance"],
+        json::to_value(1.0e-5_f64).expect("number")
+    );
+    assert!(value["family"].get("tail").is_none());
+    let read: ProceduralCurveDefinition =
+        json::from_value(value.clone()).expect("scalar surface curve reads");
+    assert_eq!(read, definition);
+
+    let mut null_spelling = value;
+    null_spelling["fit_tolerance"] = json::to_value(Option::<f64>::None).expect("null");
+    assert!(json::from_value::<ProceduralCurveDefinition>(null_spelling).is_err());
+
+    definition.clear_legacy_cache();
+    assert_eq!(definition.cache_fit_tolerance(), None);
+
+    let mut tailed = parameterized_curve_definition();
+    let before = tailed.clone();
+    assert_eq!(
+        tailed.set_legacy_cache(LegacyCache::try_new(1.0e-5).expect("admissible fit tolerance")),
+        Err(CacheContractError::Layout(
+            "a surface curve states a fit tolerance and a cache-first tail"
+        ))
+    );
+    assert_eq!(tailed, before);
+
+    let mut both = json::to_value(&before).expect("tailed surface curve serializes");
+    both["fit_tolerance"] = json::to_value(1.0e-5_f64).expect("number");
+    assert!(json::from_value::<ProceduralCurveDefinition>(both).is_err());
 }

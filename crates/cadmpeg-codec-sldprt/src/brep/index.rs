@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+use super::replay_solves::ReplaySolves;
 use super::{
     blend, intersection, offset, parse_carrier, parse_carrier_for_role, sp_curve, spline, subset,
     sweep, Carrier, CurveCarrier, SurfaceCarrier,
@@ -53,6 +54,9 @@ pub(super) type BlendMemo<'a, 'ctx> =
 /// Blends a rolling-ball support may nest within one another.
 // resource-cap: MAX_BLEND_NESTING = 4
 const MAX_BLEND_NESTING: usize = 3;
+/// Worker threads that refine the intersection charts of one carrier index.
+// resource-cap: MAX_CHART_WORKERS = N
+const MAX_CHART_WORKERS: usize = 8;
 
 #[derive(Default)]
 pub(super) struct CarrierIndex {
@@ -85,6 +89,8 @@ pub(super) struct CarrierIndex {
     /// Spline carriers whose pole and weight lanes do not pair, each a loss
     /// naming its attribute id and the pairing's own refusal.
     pub(super) lane_refusals: Vec<LossNote>,
+    /// The exact spines of the rolling-ball blends built over these carriers.
+    pub(super) solved_spines: super::blend_fit::SolvedSpines,
 }
 
 impl CarrierIndex {
@@ -329,67 +335,38 @@ impl CarrierIndex {
     pub(super) fn refine_intersections(
         &mut self,
         ctx: &DecodeContext<'_>,
+        solves: Option<&ReplaySolves>,
     ) -> Result<(), cadmpeg_core::CodecError> {
         let mut refined_curves = Vec::new();
         let mut traced_curves = Vec::new();
         {
             let spines: HashSet<u32> = self.blends.values().map(|blend| blend.spine).collect();
-            // Attribute order makes the first refusal deterministic.
-            let mut charts = self.curves.iter().collect::<Vec<_>>();
-            charts.sort_unstable_by_key(|(attr, _)| **attr);
-            for (attr, curve) in charts {
-                let IndexedCurve::Derived(intersection) = curve else {
-                    continue;
-                };
-                // A blend's center solve reproduces its spine chart.
-                if spines.contains(attr) {
-                    continue;
-                }
-                let [first, second] = intersection.support_data.supports;
-                let ends = match &intersection.carrier.geometry {
-                    cadmpeg_ir::geometry::CurveGeometry::Solved(
-                        cadmpeg_ir::geometry::SolvedCurveGeometry::Nurbs(stored),
-                    ) => nurbs_ends(stored),
-                    _ => None,
-                };
-                let ends = ends.as_ref().map_or(&[][..], |ends| &ends[..]);
-                let memo: BlendMemo<'_, '_> = RefCell::new(HashMap::new());
-                let blends = [
-                    self.blend_geometry(ctx, first, ends, &memo)?,
-                    self.blend_geometry(ctx, second, ends, &memo)?,
-                ];
-                for blend in memo.borrow().values().flatten() {
-                    blend.reset_seed();
-                }
-                let Some(supports) =
-                    self.chart_supports(intersection.support_data.supports, &blends)
-                else {
-                    continue;
-                };
-                let Some(tolerance) = intersection.support_data.fit_tolerance_mm else {
-                    continue;
-                };
-                if let Some(refined) =
-                    super::chart_refine::refine(&intersection.carrier.geometry, supports)?
-                {
-                    // Accept a refinement whose ends and departure lie within
-                    // the stored chordal error.
-                    let reaches = match &intersection.carrier.geometry {
-                        cadmpeg_ir::geometry::CurveGeometry::Solved(
-                            cadmpeg_ir::geometry::SolvedCurveGeometry::Nurbs(stored),
-                        ) => match (nurbs_ends(stored), nurbs_ends(&refined.curve)) {
-                            (Some(stored), Some(solved)) => {
-                                stored[0].distance(solved[0]) <= tolerance
-                                    && stored[1].distance(solved[1]) <= tolerance
-                            }
-                            _ => false,
-                        },
-                        _ => false,
-                    };
-                    if reaches && refined.chord_error_mm <= tolerance {
-                        refined_curves.push((*attr, refined));
+            // Attribute order makes the first refusal deterministic. A
+            // blend's center solve reproduces its spine chart.
+            let mut charts = self
+                .curves
+                .iter()
+                .filter_map(|(attr, curve)| match curve {
+                    IndexedCurve::Derived(intersection) if !spines.contains(attr) => {
+                        Some((*attr, intersection))
                     }
-                }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            charts.sort_unstable_by_key(|(attr, _)| *attr);
+            let refine = |ctx: &DecodeContext<'_>,
+                          &(attr, intersection): &(u32, &intersection::IntersectionCarrier)| {
+                Ok::<_, cadmpeg_core::CodecError>(
+                    self.refined_chart(ctx, solves, intersection)?
+                        .map(|refined| (attr, refined)),
+                )
+            };
+            let workers = cadmpeg_core::parallelism().min(MAX_CHART_WORKERS);
+            let forked = ctx.fork_prefix(workers, &charts, |ctx, chart| refine(ctx, chart).ok());
+            let committed = forked.len();
+            refined_curves.extend(forked.into_iter().flatten());
+            for chart in charts.iter().skip(committed) {
+                refined_curves.extend(refine(ctx, chart)?);
             }
             for traced in &self.traced {
                 let [first, second] = traced.supports;
@@ -404,7 +381,9 @@ impl CarrierIndex {
                 let Some(supports) = self.chart_supports(traced.supports, &blends) else {
                     continue;
                 };
-                if let Some(refined) = super::chart_refine::trace(supports, traced.ends)? {
+                if let Some(refined) =
+                    ReplaySolves::trace_chart(solves, ctx, traced.ends, supports)?
+                {
                     traced_curves.push((
                         traced.attr,
                         traced.offset,
@@ -456,6 +435,62 @@ impl CarrierIndex {
             ));
         }
         Ok(())
+    }
+
+    /// The refinement of one intersection chart onto the exact
+    /// intersection of its supports, when its ends and departure lie within
+    /// the stored chordal error.
+    ///
+    /// # Errors
+    ///
+    /// Propagates an evaluator's resource refusal.
+    fn refined_chart(
+        &self,
+        ctx: &DecodeContext<'_>,
+        solves: Option<&ReplaySolves>,
+        intersection: &intersection::IntersectionCarrier,
+    ) -> Result<Option<super::chart_refine::RefinedChart>, cadmpeg_core::CodecError> {
+        let [first, second] = intersection.support_data.supports;
+        let ends = match &intersection.carrier.geometry {
+            cadmpeg_ir::geometry::CurveGeometry::Solved(
+                cadmpeg_ir::geometry::SolvedCurveGeometry::Nurbs(stored),
+            ) => nurbs_ends(stored),
+            _ => None,
+        };
+        let ends = ends.as_ref().map_or(&[][..], |ends| &ends[..]);
+        let memo: BlendMemo<'_, '_> = RefCell::new(HashMap::new());
+        let blends = [
+            self.blend_geometry(ctx, first, ends, &memo)?,
+            self.blend_geometry(ctx, second, ends, &memo)?,
+        ];
+        for blend in memo.borrow().values().flatten() {
+            blend.reset_seed();
+        }
+        let Some(supports) = self.chart_supports(intersection.support_data.supports, &blends)
+        else {
+            return Ok(None);
+        };
+        let Some(tolerance) = intersection.support_data.fit_tolerance_mm else {
+            return Ok(None);
+        };
+        let Some(refined) =
+            ReplaySolves::refine_chart(solves, ctx, &intersection.carrier.geometry, supports)?
+        else {
+            return Ok(None);
+        };
+        let reaches = match &intersection.carrier.geometry {
+            cadmpeg_ir::geometry::CurveGeometry::Solved(
+                cadmpeg_ir::geometry::SolvedCurveGeometry::Nurbs(stored),
+            ) => match (nurbs_ends(stored), nurbs_ends(&refined.curve)) {
+                (Some(stored), Some(solved)) => {
+                    stored[0].distance(solved[0]) <= tolerance
+                        && stored[1].distance(solved[1]) <= tolerance
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        Ok((reaches && refined.chord_error_mm <= tolerance).then_some(refined))
     }
 
     /// The two supports of an intersection: a surface carrier, the pipe of a
@@ -583,10 +618,14 @@ impl CarrierIndex {
                 sides[slot].push(side);
             }
         }
-        Ok(
-            super::blend_fit::BlendGeometry::new(ctx, spine, sides, blend.signed_radius)
-                .map(std::rc::Rc::new),
+        Ok(super::blend_fit::BlendGeometry::new(
+            ctx,
+            spine,
+            sides,
+            blend.signed_radius,
+            &self.solved_spines,
         )
+        .map(std::rc::Rc::new))
     }
 
     /// The support at `attr` as a blend side of the face with `vertices`: its
@@ -933,6 +972,8 @@ mod sp_curve_tests;
 mod tests {
     use super::{blend, CarrierIndex};
 
+    const EPS_SAME_POINT: f64 = 1.0e-6;
+
     #[test]
     fn an_excluded_curve_resolves_no_bounded_wrapper() {
         use crate::test_support::parasolid::{bounded_curve_wrapper, line_carrier};
@@ -1212,7 +1253,7 @@ mod tests {
         index.insert_intersection(chart(9, arc(10.0), 0.05));
         index.insert_intersection(chart(10, arc(10.2), 0.05));
         index.insert_intersection(chart(11, arc(10.0), 0.05));
-        index.refine_intersections(&ctx).unwrap();
+        index.refine_intersections(&ctx, None).unwrap();
         assert_eq!(degree(&index, 9), 3);
         assert_eq!(index.stored_chordal_error(9), Some(0.05));
         assert_eq!(
@@ -1371,7 +1412,7 @@ mod tests {
         let far = [Point3::new(-1.0, -58.0, 0.0), Point3::new(-1.1, -59.0, 0.0)];
         let on_face = foot(&near).expect("ball over the near face");
         assert!(
-            on_face.distance(Point3::new(0.3, 1.0, 1.0 + 0.91_f64.sqrt())) < 1.0e-6,
+            on_face.distance(Point3::new(0.3, 1.0, 1.0 + 0.91_f64.sqrt())) < EPS_SAME_POINT,
             "{on_face:?}"
         );
         let mut both = near.to_vec();

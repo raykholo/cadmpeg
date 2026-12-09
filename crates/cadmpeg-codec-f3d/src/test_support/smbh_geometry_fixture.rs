@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#![allow(clippy::unwrap_used)]
 
 use cadmpeg_asm::asm_header;
 
@@ -269,6 +268,44 @@ pub(crate) fn synthetic_geometry_with_history_smbh() -> Vec<u8> {
     tail.push(0x0b);
     t_end(&mut tail);
     bytes.splice(first_name_end.., tail);
+    bytes
+}
+
+pub(crate) fn synthetic_geometry_with_insert_history_smbh() -> Vec<u8> {
+    let mut bytes = synthetic_geometry_smbh();
+    for node in 0..=1 {
+        if node != 0 {
+            t_ident(&mut bytes, "delta_state");
+        }
+        for value in [2 - node, 1, 0] {
+            t_long(&mut bytes, value);
+        }
+        for reference in [
+            if node == 0 { -1 } else { 0 },
+            if node == 0 { 1 } else { -1 },
+            node,
+            -1,
+            0,
+        ] {
+            t_ref(&mut bytes, reference);
+        }
+        bytes.push(0x0b);
+        if node == 0 {
+            t_long(&mut bytes, 1);
+            t_ref(&mut bytes, 0);
+            t_long(&mut bytes, 2);
+            for slot in 1..19 {
+                t_long(&mut bytes, 1);
+                t_ref(&mut bytes, -1);
+                t_ref(&mut bytes, slot);
+            }
+            t_long(&mut bytes, 0);
+        }
+        t_long(&mut bytes, 0);
+        t_end(&mut bytes);
+        t_ident(&mut bytes, "End-of-ASM-History-Section");
+        t_end(&mut bytes);
+    }
     bytes
 }
 

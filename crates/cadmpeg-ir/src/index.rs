@@ -17,6 +17,26 @@ use crate::subd::SubdSurface;
 use crate::tessellation::Tessellation;
 use crate::topology::{Body, Coedge, Edge, Face, Loop, Point, Region, Shell, Vertex};
 
+/// Digits of the longest record ordinal a lookup charges as one step: the
+/// decimal length of `u64::MAX`.
+const ORDINAL_DIGITS: usize = 20;
+
+/// Work of one hash or one comparison of `identity` in a lookup: one step for
+/// each byte before its trailing decimal ordinal, and one step for an ordinal
+/// of at most [`ORDINAL_DIGITS`] digits. The work does not depend on the
+/// value of such an ordinal, so the work of a model evaluation is the same for
+/// every numbering of the model records. A longer trailing digit run is
+/// charged one step for each digit past the bound.
+fn identity_text_work(identity: &str) -> usize {
+    let ordinal = identity
+        .bytes()
+        .rev()
+        .take(ORDINAL_DIGITS)
+        .take_while(u8::is_ascii_digit)
+        .count();
+    identity.len() - ordinal + usize::from(ordinal > 0)
+}
+
 /// Borrowed identity text mapped to its first inserted value.
 struct BorrowedIdentityIndex<'ir, V> {
     slots: HashMap<&'ir str, V, FastBuildHasher>,
@@ -39,14 +59,14 @@ impl<'ir, V> BorrowedIdentityIndex<'ir, V> {
         query: &P,
         operation: &'static str,
     ) -> Result<Option<&V>, P::Error> {
-        query.work(identity.len(), operation)?;
+        query.work(identity_text_work(identity), operation)?;
         query.work(1, operation)?;
         let Some(value) = self.slots.get(identity) else {
             return Ok(None);
         };
         query.work(1, operation)?;
         query.work(1, operation)?;
-        query.work(identity.len(), operation)?;
+        query.work(identity_text_work(identity), operation)?;
         Ok(Some(value))
     }
 
@@ -94,14 +114,17 @@ fn lookup_identity<'a, T: EntitySchema, S: IndexQuery>(
     storage: &S,
 ) -> Result<Option<&'a T>, S::Error> {
     let index = index.get_or_init(|| build_identity_index(entities));
-    storage.work(identity.len(), "model identity lookup hash")?;
+    storage.work(identity_text_work(identity), "model identity lookup hash")?;
     storage.work(1, "model identity lookup slot")?;
     let Some(entity) = index.get(identity).and_then(|slot| entities.get(*slot)) else {
         return Ok(None);
     };
     storage.work(1, "model identity lookup collision")?;
     storage.work(1, "model identity lookup comparison")?;
-    storage.work(identity.len(), "model identity lookup comparison")?;
+    storage.work(
+        identity_text_work(identity),
+        "model identity lookup comparison",
+    )?;
     Ok(Some(entity))
 }
 
@@ -168,9 +191,6 @@ macro_rules! define_model_index {
                 procedural_curves: ProceduralCurve, geometry;
                 tessellations: Tessellation, model;
                 appearances: Appearance, model;
-                features: crate::features::Feature, model;
-                parameters: crate::features::parameters::DesignParameter, model;
-                sketch_entities: crate::sketches::SketchEntity, model;
             ]
         }
     };
@@ -507,6 +527,69 @@ mod tests {
     }
 
     #[test]
+    fn an_evaluation_lookup_takes_the_same_work_for_every_record_ordinal() {
+        use crate::eval::admission::EvaluationAdmission;
+        use crate::eval::EvaluationFailure;
+        use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy, WorkBudget};
+
+        let mut ir = CadIr::empty();
+        let identities = ["test:model:surface#1", "test:model:surface#1000001"];
+        for identity in identities {
+            ir.geometry.surfaces.push(Surface {
+                id: crate::ids::SurfaceId::mint(identity.to_string()).expect("valid identity"),
+                geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+                    crate::geometry::analytic::PlaneSurface::try_new(
+                        crate::math::Point3::new(0.0, 0.0, 0.0),
+                        crate::math::Vector3::new(0.0, 0.0, 1.0),
+                        crate::math::Vector3::new(1.0, 0.0, 0.0),
+                    )
+                    .unwrap(),
+                )),
+                source_object: None,
+            });
+        }
+        let model = ModelIndex::new_model_only(&ir);
+        let mut borrowed = super::BorrowedIdentityIndex::new();
+        for identity in identities {
+            borrowed.entry(identity, || ());
+        }
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+        let work = |identity: &str| {
+            let parent = WorkBudget::new(1024);
+            let found: Result<bool, EvaluationFailure<()>> = EvaluationAdmission::Decode(&ctx)
+                .within_work_slice(&parent, |admission| {
+                    let surface = model.surfaces(identity, admission)?.is_some();
+                    let borrowed = borrowed
+                        .get(identity, &admission, "test identity lookup")?
+                        .is_some();
+                    Ok(surface && borrowed)
+                });
+            assert_eq!(found, Ok(true));
+            parent.consumed()
+        };
+        assert_eq!(work(identities[0]), work(identities[1]));
+        assert!(ctx.finish_session().is_ok());
+    }
+
+    #[test]
+    fn a_trailing_digit_run_past_the_ordinal_bound_is_charged_per_digit() {
+        let prefix = "test:model:surface#";
+        let bounded = format!("{prefix}{}", "9".repeat(super::ORDINAL_DIGITS));
+        assert_eq!(super::identity_text_work(&bounded), prefix.len() + 1);
+        let long = format!("{prefix}{}", "9".repeat(4096));
+        assert_eq!(
+            super::identity_text_work(&long),
+            long.len() - super::ORDINAL_DIGITS + 1
+        );
+        assert_eq!(
+            super::identity_text_work("digits:only"),
+            "digits:only".len()
+        );
+    }
+
+    #[test]
     fn distinct_borrowed_identities_are_each_indexed() {
         let identities = (0..1_000)
             .map(|index| format!("test:native:record#{index}"))
@@ -557,22 +640,11 @@ mod tests {
         );
         ir.native.0.insert(crate::codec_id!("test"), namespace);
         let model_id = "test:fixture:model#0";
-        ir.model
-            .parameters
-            .push(crate::features::parameters::DesignParameter {
-                product_definition: None,
-                id: crate::features::ParameterId::mint(model_id).expect("identity grammar"),
-                owner: None,
-                ordinal: 0,
-                name: "p1".into(),
-                expression: "1".into(),
-                display: None,
-                value: None,
-                dependencies: crate::features::selections::DistinctMembers::default(),
-                properties: std::collections::BTreeMap::new(),
-                pmi: None,
-                native_ref: None,
-            });
+        ir.geometry.points.push(crate::topology::Point::new(
+            crate::ids::PointId::mint(model_id).unwrap(),
+            crate::units::FinitePoint3::ZERO,
+            None,
+        ));
 
         let full = ModelIndex::build(&ir);
         let model_only = ModelIndex::new_model_only(&ir);
@@ -601,7 +673,7 @@ mod tests {
         let mut ir = CadIr::empty();
         ir.geometry.points.push(crate::topology::Point::new(
             crate::ids::PointId::mint(model_id).unwrap(),
-            crate::features::geometry::FinitePoint3::ZERO,
+            crate::units::FinitePoint3::ZERO,
             None,
         ));
         let mut namespace = NativeNamespace::default();
@@ -643,49 +715,6 @@ mod tests {
     }
 
     #[test]
-    fn typed_lookup_indexes_are_lazy_and_preserve_last_duplicate() {
-        let mut ir = CadIr::empty();
-        let parameter_id =
-            crate::features::ParameterId::mint("test:test:parameter#0").expect("identity grammar");
-        for (ordinal, expression) in [(0, "first"), (1, "last")] {
-            ir.model
-                .parameters
-                .push(crate::features::parameters::DesignParameter {
-                    product_definition: None,
-                    id: parameter_id.clone(),
-                    owner: None,
-                    ordinal,
-                    name: format!("p{ordinal}"),
-                    expression: expression.into(),
-                    display: None,
-                    value: None,
-                    dependencies: crate::features::selections::DistinctMembers::default(),
-                    properties: std::collections::BTreeMap::new(),
-                    pmi: None,
-                    native_ref: None,
-                });
-        }
-
-        let index = ModelIndex::new_model_only(&ir);
-        let parameters = std::sync::OnceLock::new();
-        assert!(parameters.get().is_none());
-        assert!(index.bodies.get().is_none());
-        assert_eq!(
-            super::lookup_identity(
-                &ir.model.parameters,
-                &parameters,
-                parameter_id.as_str(),
-                &crate::index::StandardIndex
-            )
-            .unwrap()
-            .map(|parameter| parameter.expression.as_str()),
-            Some("last")
-        );
-        assert!(parameters.get().is_some());
-        assert!(index.bodies.get().is_none());
-    }
-
-    #[test]
     fn procedural_carrier_index_follows_the_owning_geometry() {
         let mut ir = CadIr::empty();
         let exact_surface = crate::ids::SurfaceId::mint("test:model:surface#exact".to_string())
@@ -700,7 +729,6 @@ mod tests {
                 cache: None,
             },
             source_object: None,
-            native_ref: None,
         });
         ir.geometry.procedural_surfaces.push(procedural_surface! {
             id: exact_construction.clone(),
@@ -722,7 +750,6 @@ mod tests {
                 .unwrap(),
             )),
             source_object: None,
-            native_ref: None,
         });
         ir.geometry
             .add_procedural_surface(&cached_surface, procedural_surface! {
@@ -766,9 +793,8 @@ mod tests {
         let mut ir = CadIr::empty();
         let id = crate::ids::PointId::mint("test:model:point#duplicate").unwrap();
         for position in [
-            crate::features::geometry::FinitePoint3::ZERO,
-            crate::features::geometry::FinitePoint3::new(crate::math::Point3::new(1.0, 0.0, 0.0))
-                .unwrap(),
+            crate::units::FinitePoint3::ZERO,
+            crate::units::FinitePoint3::new(crate::math::Point3::new(1.0, 0.0, 0.0)).unwrap(),
         ] {
             ir.geometry
                 .points

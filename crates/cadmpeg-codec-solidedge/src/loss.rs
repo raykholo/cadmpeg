@@ -6,11 +6,13 @@ use cadmpeg_ir::report::Severity;
 
 const NAMESPACE: LossNamespace<'static> = cadmpeg_ir::loss_namespace!("solidedge");
 
+cadmpeg_ir::loss_codes! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SolidEdgeLossCode {
     ContainerNoncanonical,
     BodiesPending,
     UnitsUnread,
+    SettingsNotTransferred,
     UnitCodeUnknown,
     UnitNotNeutral,
     FeatureStorageUnread,
@@ -19,6 +21,8 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureKindUnknown,
     FeatureRollbackUnread,
     FeatureFolderUnread,
+    FeatureFolderNameUnread,
+    FeatureSuppressionUnread,
     SketchUnread,
     SketchRelationsUnread,
     FeatureExtentUnread,
@@ -67,6 +71,7 @@ pub(crate) enum SolidEdgeLossCode {
     BodyPlacementUnread,
     BodyConstruction,
 }
+}
 
 impl SolidEdgeLossCode {
     pub(crate) fn note(self, message: impl Into<String>) -> LossNote {
@@ -74,6 +79,10 @@ impl SolidEdgeLossCode {
             Self::ContainerNoncanonical => (
                 "container.noncanonical",
                 LossTaxonomy::NoncanonicalSourceSyntax,
+            ),
+            Self::SettingsNotTransferred => (
+                "settings.not-transferred",
+                LossTaxonomy::MetadataNotTransferred,
             ),
             Self::UnitsUnread => ("units.unread", LossTaxonomy::MetadataNotTransferred),
             Self::UnitCodeUnknown => ("units.code-unknown", LossTaxonomy::MetadataNotTransferred),
@@ -92,10 +101,14 @@ impl SolidEdgeLossCode {
                 "feature.folder-unread",
                 LossTaxonomy::FeatureHistoryRetained,
             ),
-            Self::SketchUnread => ("sketch.unread", LossTaxonomy::FeatureHistoryRetained),
-            Self::SketchRelationsUnread => {
-                ("sketch.relations-unread", LossTaxonomy::RecordNotTyped)
-            }
+            Self::FeatureFolderNameUnread => (
+                "feature.folder-name-unread",
+                LossTaxonomy::MetadataNotTransferred,
+            ),
+            Self::FeatureSuppressionUnread => (
+                "feature.suppression-unread",
+                LossTaxonomy::FeatureHistoryRetained,
+            ),
             Self::FeatureHelixThinWallNative => (
                 "feature.helix-thin-wall-native",
                 LossTaxonomy::RecordNotTyped,
@@ -149,6 +162,10 @@ impl SolidEdgeLossCode {
                 "feature.rollback-unread",
                 LossTaxonomy::FeatureHistoryRetained,
             ),
+            Self::SketchUnread => ("sketch.unread", LossTaxonomy::FeatureHistoryRetained),
+            Self::SketchRelationsUnread => {
+                ("sketch.relations-unread", LossTaxonomy::RecordNotTyped)
+            }
             Self::PrimaryStateAssumed => (
                 "partition.primary-state-assumed",
                 LossTaxonomy::DecodeDiagnostic,

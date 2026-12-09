@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-#![allow(clippy::unwrap_used)]
 #![allow(clippy::default_trait_access)]
 use cadmpeg_test_support::{wire, EditableDecodeResult};
 
-use super::{byte_accounting, claim_trivia, decode_exchange_mode, ByteClass, Packaging, ValueExt};
+use super::{
+    byte_accounting, claim_trivia, decode_exchange_mode, ByteClass, ByteClasses, Packaging,
+    ValueExt,
+};
 use crate::loss::StepLossCode;
-use std::collections::HashSet;
 use std::fmt::Write as _;
 
 #[test]
@@ -44,9 +45,7 @@ fn malformed_face_names_preserve_geometry_and_report_source_only_metadata() {
             cadmpeg_test_support::wire::coverage_count(result.report(), "bytes_unclassified"),
             0
         );
-        assert!(cadmpeg_ir::validate_neutral(result.ir(), Vec::new())
-            .unwrap()
-            .is_ok());
+        assert!(cadmpeg_ir::validate_neutral(result.ir()).unwrap().is_ok());
     }
 }
 
@@ -261,8 +260,14 @@ fn byte_accounting_reports_an_unrecognized_suffix() {
     let (ctx, _) = cadmpeg_core::decode::DecodeContext::from_root_bytes(&extended, &arena, &policy)
         .expect("root fits the test policy");
 
-    let accounting = byte_accounting(&extended, &exchange, &HashSet::new(), &[], &ctx)
-        .expect("byte accounting allocation");
+    let accounting = byte_accounting(
+        &extended,
+        &exchange,
+        &super::claims::Claims::default(),
+        &[],
+        &ctx,
+    )
+    .expect("byte accounting allocation");
 
     assert_eq!(accounting.unclassified, 1);
     assert_eq!(
@@ -295,7 +300,7 @@ fn byte_accounting_reads_past_a_record_with_metadata_only_literals() {
     let input = b"ISO-10303-21;HEADER;FILE_DESCRIPTION(('test'),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('AP242'));ENDSEC;DATA;#1=COLOUR_RGB('',1.E999,\"5F\",0.);\n#2=UNKNOWN_ITEM(2);\nENDSEC;END-ISO-10303-21;\n";
     let (exchange, _) = crate::test_support::with_service_context(input, crate::parse::parse_inner)
         .expect("parse the exchange");
-    assert!(exchange.records().contains_key(&1));
+    assert!(exchange.records().contains_key(1));
     let arena = cadmpeg_core::decode::DecodeArena::new();
     let policy = cadmpeg_core::decode::DecodePolicy::service();
     let (ctx, _) = cadmpeg_core::decode::DecodeContext::from_root_bytes(input, &arena, &policy)
@@ -316,8 +321,14 @@ fn byte_accounting_reads_past_a_record_with_metadata_only_literals() {
         assert_eq!(end, record.span.end);
     }
 
-    let counts =
-        byte_accounting(input, &exchange, &HashSet::new(), &[], &ctx).expect("byte classes");
+    let counts = byte_accounting(
+        input,
+        &exchange,
+        &super::claims::Claims::default(),
+        &[],
+        &ctx,
+    )
+    .expect("byte classes");
 
     assert_eq!(counts.unclassified, 0);
     assert_eq!(
@@ -329,14 +340,17 @@ fn byte_accounting_reads_past_a_record_with_metadata_only_literals() {
 #[test]
 fn byte_accounting_claims_controls_inside_print_directives() {
     let input = b"1\\\x01N\x02\\2";
-    let mut classes = vec![ByteClass::Unclassified; input.len()];
+    let arena = cadmpeg_core::decode::DecodeArena::new();
+    let policy = cadmpeg_core::decode::DecodePolicy::default();
+    let (ctx, _) = cadmpeg_core::decode::DecodeContext::from_root_bytes(input, &arena, &policy)
+        .expect("root fits the test policy");
+    let mut classes =
+        ByteClasses::new(input.len(), &ctx, "test byte classes").expect("small byte table");
 
     claim_trivia(input, 1..input.len(), &mut classes, false)
         .expect("print directive fits the trivia range");
 
-    assert!(classes[1..6]
-        .iter()
-        .all(|class| *class == ByteClass::Structural));
+    assert!((1..6).all(|at| classes.get(at) == Some(ByteClass::Structural)));
 }
 
 use std::io::Cursor;
@@ -503,8 +517,7 @@ fn decode_user_defined_entities_as_named_opaque_records() {
         loss.message
             .contains("!VENDOR_ENTITY instance(s) as named opaque STEP records")
     }));
-    let validation = cadmpeg_ir::validate_neutral(result.ir(), result.report().losses.clone())
-        .expect("validate the neutral model");
+    let validation = cadmpeg_ir::validate_neutral(result.ir()).expect("validate the neutral model");
     assert!(validation.findings.is_empty(), "{:#?}", validation.findings);
 }
 
@@ -559,8 +572,7 @@ fn opaque_links_retain_fallback_carrier_targets() {
         .iter()
         .any(|link| link.as_str() == "step:data:curve#1"));
 
-    let validation = cadmpeg_ir::validate_neutral(result.ir(), result.report().losses.clone())
-        .expect("validate the neutral model");
+    let validation = cadmpeg_ir::validate_neutral(result.ir()).expect("validate the neutral model");
     assert!(!validation.findings.iter().any(|finding| {
         finding.check == cadmpeg_ir::report::check::Check::CarrierReachability
             && finding.entity.as_deref() == Some("step:data:curve#1")
@@ -1113,8 +1125,8 @@ fn omitted_geometry_names_preserve_intersection_curve_topology() {
             .contains("INTERSECTION_CURVE #57 has no decoded 3D curve")
     }));
 
-    let validation = cadmpeg_ir::validate_neutral(decoded.ir(), decoded.report().losses.clone())
-        .expect("validate the neutral model");
+    let validation =
+        cadmpeg_ir::validate_neutral(decoded.ir()).expect("validate the neutral model");
     assert!(validation.is_ok(), "{:#?}", validation.findings);
 }
 
@@ -1137,7 +1149,7 @@ fn reference_walk_refuses_depth_limit() {
     let (ctx, _) = DecodeContext::from_root_bytes(b"reference", &arena, &policy)
         .expect("root fits depth policy");
     let error = super::collect_references(
-        &crate::parse::Value::List(vec![crate::parse::Value::Reference(7)]),
+        &crate::parse::Value::List(vec![crate::parse::Value::Reference(7)].into()),
         &mut BTreeSet::new(),
         &ctx,
     )
@@ -1159,8 +1171,14 @@ fn byte_coverage_classifies_whitespace_as_structural() {
     let policy = cadmpeg_core::decode::DecodePolicy::service();
     let (ctx, _) = cadmpeg_core::decode::DecodeContext::from_root_bytes(&source, &arena, &policy)
         .expect("context");
-    let counts =
-        byte_accounting(&source, &exchange, &HashSet::new(), &[], &ctx).expect("byte classes");
+    let counts = byte_accounting(
+        &source,
+        &exchange,
+        &super::claims::Claims::default(),
+        &[],
+        &ctx,
+    )
+    .expect("byte classes");
     assert_eq!(counts.structural, source.len());
     assert_eq!(counts.unclassified, 0);
 }
@@ -1208,9 +1226,14 @@ fn a_record_whose_need_holds_no_record_is_undecoded() {
         exchange
             .lost()
             .drop_record_with(1, crate::ids::data(kind!("point"), 1_u64), 99);
-        let (parts, losses) =
-            super::give_up_instances(input, &exchange, &HashSet::<u64>::new(), &[], ctx)
-                .expect("settle the lost instances");
+        let (parts, losses) = super::give_up_instances(
+            input,
+            &exchange,
+            &super::claims::Claims::default(),
+            &[],
+            ctx,
+        )
+        .expect("settle the lost instances");
         assert!(parts.is_empty());
         let [loss] = losses.as_slice() else {
             panic!("one loss names the dropped record: {losses:?}");

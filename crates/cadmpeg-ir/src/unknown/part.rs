@@ -176,7 +176,7 @@ impl GivenUpRecord {
             &mut self.dropped,
             records
                 .into_iter()
-                .map(|record| record.into().into_string()),
+                .map(|record| record.into().as_str().to_owned()),
         );
         self
     }
@@ -200,7 +200,7 @@ impl GivenUpRecord {
             self.marked.get_or_insert_with(Vec::new),
             records
                 .into_iter()
-                .map(|record| record.into().into_string()),
+                .map(|record| record.into().as_str().to_owned()),
         );
         self
     }
@@ -330,7 +330,7 @@ pub fn map_give_up(
             for list in [&mut tail.dropped].into_iter().chain(tail.marked.as_mut()) {
                 let mapped = list
                     .iter()
-                    .map(|entry| id(entry).map(Identity::into_string))
+                    .map(|entry| id(entry).map(|id| id.as_str().to_owned()))
                     .collect::<Result<Vec<_>, _>>()?;
                 list.clear();
                 join_sorted(list, mapped);
@@ -884,6 +884,44 @@ impl GivenUpPart {
         Ok(())
     }
 
+    /// Renames the records the loss names as dropped and marked through
+    /// `rename`, for a decoder that rewrites the ids of the records it
+    /// decoded after it gave the part up.
+    ///
+    /// # Errors
+    ///
+    /// A resource refusal for the restated loss text.
+    pub fn rename_released(
+        &mut self,
+        ctx: &DecodeContext<'_>,
+        mut rename: impl FnMut(&str) -> String,
+    ) -> Result<(), CodecError> {
+        let Some(tail) = self.tail.as_mut() else {
+            return Ok(());
+        };
+        let mut renamed = |ids: &mut Vec<String>| {
+            for id in ids.iter_mut() {
+                *id = rename(id);
+            }
+            ids.sort_unstable();
+            ids.dedup();
+        };
+        renamed(&mut tail.dropped);
+        if let Some(marked) = tail.marked.as_mut() {
+            renamed(marked);
+        }
+        let restated = message(&self.head, Some(tail));
+        ctx.retain_bytes(u64_from_index(restated.len()), "given-up part loss")?;
+        self.loss.message = restated;
+        if self.loss.give_up.is_some() {
+            self.loss.give_up = Some(Box::new(GiveUpIds::Charge {
+                named: Identity::from(self.stub.id.clone()),
+                tail: tail.clone(),
+            }));
+        }
+        Ok(())
+    }
+
     /// The part's retained record: its bytes, or their length and digest.
     #[must_use]
     pub const fn retained(&self) -> &RetainedSourceRecord {
@@ -963,7 +1001,7 @@ impl GivenUpPart {
     /// # Errors
     ///
     /// A resource refusal for the stub's text, or [`CodecError::Malformed`]
-    /// when the stub's id is already present.
+    /// when a stub or a retained record already holds the stub's id.
     pub fn commit(
         self,
         ctx: &DecodeContext<'_>,
@@ -979,13 +1017,13 @@ impl GivenUpPart {
         } = self;
         let codec = crate::native::namespace_codec(codec)?;
         let record = NativeRecord::from(&stub);
-        let taken = ir.native.0.values().any(|namespace| {
-            namespace
-                .arenas()
-                .values()
-                .flatten()
-                .any(|existing| existing.id() == record.id())
-        });
+        let taken = ir
+            .native
+            .0
+            .values()
+            .filter_map(|namespace| namespace.arenas().get("unknowns"))
+            .flatten()
+            .any(|existing| existing.id() == record.id());
         if taken || fidelity.retained_record(stub.id.as_str()).is_some() {
             return Err(CodecError::malformed(format_args!(
                 "given-up part {} is already present",
@@ -1009,7 +1047,8 @@ impl GivenUpPart {
 /// Restates the give-up loss of the part whose stub id changed
 /// from `from` to `to`, as when a decoder composing several documents
 /// rescopes one document's records. Returns whether `loss` names `from`.
-pub fn restate_loss(loss: &mut LossNote, from: &str, to: &str) -> bool {
+#[cfg(test)]
+pub(crate) fn restate_loss(loss: &mut LossNote, from: &str, to: &str) -> bool {
     charged(loss).is_some_and(|(named, _)| named.as_str() == from)
         && rescope_give_up(loss, |id| Ok(if id == from { to } else { id }.to_owned())).is_ok()
 }
@@ -1058,8 +1097,13 @@ pub fn link_committed(
     Ok(true)
 }
 
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for cadmpeg_core::decode::DecodeContext<'_> {}
+}
+
 /// Gives up the parts a decoder cannot read.
-pub trait DecodeParts {
+pub trait DecodeParts: sealed::Sealed {
     /// Gives up `part` after its decode, run inside
     /// [`DecodeContext::run_part`], failed with `error`, for `cause`. A
     /// resource refusal of the part's scope is a bound, so its give-up

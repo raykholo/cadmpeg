@@ -12,7 +12,6 @@ use crate::document::CadIr;
 use crate::index::identities::IdentitySet;
 use crate::report::{
     check::{Check, Finding, Ruled, ValidationReport},
-    loss::LossNote,
     Severity,
 };
 use crate::source_fidelity::SourceFidelity;
@@ -20,7 +19,9 @@ use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 use cadmpeg_core::CodecError;
 
 /// Narrow admissibility predicates as documented `Check` subsets.
+#[doc(hidden)]
 pub mod admit;
+pub use pmi::PmiContexts;
 mod annotations_native;
 mod appearance_attributes;
 pub(crate) mod carriers_parameterization;
@@ -30,8 +31,8 @@ mod drawings;
 pub(crate) mod evaluation_cycles;
 pub mod geometry_consistency;
 mod geometry_payloads;
-mod history_bodies;
 mod identity_order;
+mod native_links;
 mod physics;
 mod pmi;
 mod point_clouds;
@@ -39,9 +40,6 @@ mod presentation;
 pub(crate) mod process;
 mod products;
 mod referential_integrity;
-mod semantic_annotations;
-mod sketches;
-mod spreadsheets;
 mod topology;
 
 use annotations_native::{check_annotations, check_native_links};
@@ -49,26 +47,17 @@ use carriers_parameterization::{check_carrier_reachability, check_parameter_doma
 use evaluation_cycles::check_evaluation_cycles;
 use geometry_consistency::{
     check_edge_endpoint_consistency, check_pcurve_surface_consistency,
-    check_procedural_support_consistency,
+    check_procedural_support_consistency, check_surface_curve_fit_home,
 };
-use geometry_payloads::check_tessellations;
 use identity_order::check_identity_and_order;
 use pmi::check_pmi;
 use presentation::check_presentation;
-use referential_integrity::check_typed_references;
-use sketches::check_sketches;
-use spreadsheets::check_spreadsheets;
 use topology::graphs::{
     check_child_list_reciprocity, check_closed_edges, check_coedge_pairing, check_loopless_faces,
     check_partial_topology, check_shell_connectivity, check_solid_edge_uses, check_wire_topology,
 };
-use topology::nested::NestRules;
 use topology::procedural_owners::check_procedural_owners;
 use topology::{check_subdivision_schemes, check_tolerances, check_topology_tolerances};
-
-/// Every topology rule, with procedural curves compared with their solved
-/// carriers: the rules validation runs on a history body's nest.
-const ALL_NEST_RULES: NestRules = NestRules::All { caches: true };
 
 fn record_finding(
     findings: &mut Vec<Finding>,
@@ -122,70 +111,423 @@ pub(crate) fn state_chain_refusal(
     let additional = depth
         .checked_sub(limit)
         .filter(|additional| *additional > 0)?;
-    Some(cadmpeg_core::decode::ResourceLimit {
-        scope: cadmpeg_core::decode::LimitScope::Session,
-        dimension: cadmpeg_core::decode::ResourceDimension::RecursionDepth,
-        reason: cadmpeg_core::decode::ResourceFailure::BudgetExceeded,
-        limit,
-        used: limit,
-        additional,
-        operation: "CADIR state base chain depth",
-    })
+    Some(
+        cadmpeg_core::decode::ResourceLimit::budget_exceeded(
+            cadmpeg_core::decode::ResourceDimension::RecursionDepth,
+            limit,
+            limit,
+            additional,
+            "CADIR state base chain depth",
+        )
+        .with_scope(cadmpeg_core::decode::LimitScope::Session),
+    )
 }
 
-/// Validate `ir`, running `nests` on each history body's nest, and copy
-/// `losses` into the returned report unchanged.
-fn validate_model(
+/// The findings a validation run produces.
+#[derive(Clone, Copy)]
+enum Scope<'r> {
+    /// Every finding of every rule.
+    All,
+    /// Every finding `route` admits. A pass that reports none of the route's
+    /// rules does not run.
+    Route(&'r admit::Admission),
+    /// Whether `route` admits an Error finding. A pass that reports none of
+    /// the route's rules does not run, and the run stops after the first
+    /// pass that reports such a finding.
+    Verdict(&'r admit::Admission),
+}
+
+impl Scope<'_> {
+    fn runs(self, families: &[&str]) -> bool {
+        match self {
+            Self::All => true,
+            Self::Route(route) | Self::Verdict(route) => {
+                families.iter().any(|family| route.lists_family(family))
+            }
+        }
+    }
+
+    fn decided(self, findings: &[Finding]) -> bool {
+        match self {
+            Self::All | Self::Route(_) => false,
+            Self::Verdict(route) => findings
+                .iter()
+                .any(|finding| finding.severity >= Severity::Error && route.admits(finding)),
+        }
+    }
+}
+
+/// The work of one validation pass. It may run more than once: a pass that
+/// ran on a worker thread runs again on the caller's context when its
+/// charges cannot be replayed there.
+type PassFn<'p> = Box<dyn Fn(&DecodeContext<'_>, &mut Vec<Finding>) -> Result<(), CodecError> + 'p>;
+
+/// The work of a pass that may run on a worker thread.
+type SharedPassFn<'p> =
+    Box<dyn Fn(&DecodeContext<'_>, &mut Vec<Finding>) -> Result<(), CodecError> + Sync + 'p>;
+
+/// Where a pass may run.
+enum Work<'p> {
+    /// On any thread.
+    Shared(SharedPassFn<'p>),
+    /// On the calling thread only.
+    Local(PassFn<'p>),
+    /// On the calling thread, after the passes before it, with their
+    /// findings in the vector it appends to.
+    After(PassFn<'p>),
+}
+
+/// One validation pass and the rule families of the findings it reports
+/// outside the design and process layers.
+struct Pass<'p> {
+    families: &'static [&'static str],
+    work: Work<'p>,
+}
+
+impl<'p> Pass<'p> {
+    fn new(
+        families: &'static [&'static str],
+        run: impl Fn(&DecodeContext<'_>, &mut Vec<Finding>) -> Result<(), CodecError> + Sync + 'p,
+    ) -> Self {
+        Self {
+            families,
+            work: Work::Shared(Box::new(run)),
+        }
+    }
+
+    /// A pass that charges nothing and cannot fail.
+    fn plain(
+        families: &'static [&'static str],
+        run: impl Fn(&mut Vec<Finding>) + Sync + 'p,
+    ) -> Self {
+        Self::new(families, move |_, findings| {
+            run(findings);
+            Ok(())
+        })
+    }
+
+    /// A pass that runs on the calling thread.
+    fn local(
+        families: &'static [&'static str],
+        run: impl Fn(&DecodeContext<'_>, &mut Vec<Finding>) -> Result<(), CodecError> + 'p,
+    ) -> Self {
+        Self {
+            families,
+            work: Work::Local(Box::new(run)),
+        }
+    }
+
+    /// A pass that reads the findings of the passes before it.
+    fn after(
+        families: &'static [&'static str],
+        run: impl Fn(&DecodeContext<'_>, &mut Vec<Finding>) -> Result<(), CodecError> + 'p,
+    ) -> Self {
+        Self {
+            families,
+            work: Work::After(Box::new(run)),
+        }
+    }
+
+    fn run(&self, ctx: &DecodeContext<'_>, findings: &mut Vec<Finding>) -> Result<(), CodecError> {
+        match &self.work {
+            Work::Shared(run) => run(ctx, findings),
+            Work::Local(run) | Work::After(run) => run(ctx, findings),
+        }
+    }
+}
+
+/// The rule families of [`check_topology_rules`].
+const TOPOLOGY_FAMILIES: &[&str] = &[
+    "topology",
+    "carriers_parameterization",
+    "validate",
+    "geometry_consistency",
+    "eval",
+];
+
+/// Whether `finding` belongs to one of `families` or to the design and
+/// process layers, which no admission route reads.
+fn reported_by(families: &[&str], finding: &Finding) -> bool {
+    let rule = finding.rule.as_str();
+    let family = rule.split_once('.').map_or(rule, |(family, _)| family);
+    matches!(finding.check, Check::Design | Check::Process) || families.contains(&family)
+}
+
+/// A pass run on its own context: its result, findings, and charges.
+type Detached = (
+    Result<(), CodecError>,
+    Vec<Finding>,
+    cadmpeg_core::decode::DecodeTrace,
+);
+
+fn run_detached(
+    checkpoint: &cadmpeg_core::decode::DecodeCheckpoint,
+    run: impl FnOnce(&DecodeContext<'_>, &mut Vec<Finding>) -> Result<(), CodecError>,
+) -> Detached {
+    let arena = DecodeArena::new();
+    let ctx = checkpoint.resume(&arena);
+    let mut findings = Vec::new();
+    let result = run(&ctx, &mut findings);
+    (result, findings, ctx.take_trace())
+}
+
+/// Run `passes` into `findings` as `scope` selects them, with the findings,
+/// charges and refusals of running them in order on `ctx`.
+///
+/// Passes start on `ctx` in order. Once the first have run for the serial
+/// span of [`Schedule`](cadmpeg_core::parallelism::Schedule), the rest run
+/// at once on worker threads, each on a context resumed from one checkpoint,
+/// and `ctx` accepts their charges in pass order. A pass made with
+/// [`Pass::after`] runs on `ctx` at its place in that order. From the first
+/// pass that failed or whose charges `ctx` refuses, the passes run again on
+/// `ctx` in order, which reproduces the serial refusal.
+fn run_passes(
     ctx: &DecodeContext<'_>,
-    ir: &CadIr,
-    losses: Vec<LossNote>,
-    nests: NestRules,
-) -> Result<ValidationReport, CodecError> {
-    let index = crate::index::ModelIndex::build(ir);
-    validate_model_with_index(ctx, ir, losses, &index, nests)
+    scope: Scope<'_>,
+    passes: Vec<Pass<'_>>,
+    findings: &mut Vec<Finding>,
+) -> Result<(), CodecError> {
+    run_passes_on(
+        ctx,
+        scope,
+        passes,
+        findings,
+        cadmpeg_core::parallelism::Schedule::default(),
+    )
+}
+
+/// [`run_passes`] on `schedule`.
+fn run_passes_on(
+    ctx: &DecodeContext<'_>,
+    scope: Scope<'_>,
+    passes: Vec<Pass<'_>>,
+    findings: &mut Vec<Finding>,
+    schedule: cadmpeg_core::parallelism::Schedule,
+) -> Result<(), CodecError> {
+    let passes: Vec<Pass<'_>> = passes
+        .into_iter()
+        .filter(|pass| scope.runs(pass.families))
+        .collect();
+    let started = std::time::Instant::now();
+    let mut next = 0;
+    while next < passes.len() && (schedule.workers < 2 || started.elapsed() < schedule.serial_span)
+    {
+        if run_serial(ctx, scope, &passes[next], findings)? {
+            return Ok(());
+        }
+        next += 1;
+    }
+    if next == passes.len() {
+        return Ok(());
+    }
+    let rest = &passes[next..];
+    let checkpoint = ctx.checkpoint();
+    let shared: Vec<(usize, &SharedPassFn<'_>)> = rest
+        .iter()
+        .enumerate()
+        .filter_map(|(at, pass)| match &pass.work {
+            Work::Shared(run) => Some((at, run)),
+            Work::Local(_) | Work::After(_) => None,
+        })
+        .collect();
+    // The first pass whose own findings decide `scope`: later passes not yet
+    // started need not run.
+    let decided = std::sync::atomic::AtomicUsize::new(usize::MAX);
+    let taken = std::sync::atomic::AtomicUsize::new(0);
+    let mut results: Vec<Option<Detached>> =
+        std::iter::repeat_with(|| None).take(rest.len()).collect();
+    #[cfg(test)]
+    let cap = crate::test_support::evaluation_work::EVALUATION_CAP.with(std::cell::Cell::get);
+    std::thread::scope(|threads| {
+        let workers: Vec<_> = (0..schedule.workers.min(shared.len()))
+            .map(|_| {
+                threads.spawn(|| {
+                    #[cfg(test)]
+                    crate::test_support::evaluation_work::EVALUATION_CAP.with(|slot| slot.set(cap));
+                    let mut ran = Vec::new();
+                    loop {
+                        let slot = taken.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(&(at, run)) = shared.get(slot) else {
+                            break ran;
+                        };
+                        if at > decided.load(std::sync::atomic::Ordering::Relaxed) {
+                            continue;
+                        }
+                        let detached =
+                            run_detached(&checkpoint, |ctx, findings| run(ctx, findings));
+                        if detached.0.is_ok() && scope.decided(&detached.1) {
+                            decided.fetch_min(at, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        ran.push((at, detached));
+                    }
+                })
+            })
+            .collect();
+        for (at, pass) in rest.iter().enumerate() {
+            if let Work::Local(run) = &pass.work {
+                if at < decided.load(std::sync::atomic::Ordering::Relaxed) {
+                    results[at] = Some(run_detached(&checkpoint, |ctx, findings| {
+                        run(ctx, findings)
+                    }));
+                }
+            }
+        }
+        for worker in workers {
+            match worker.join() {
+                Ok(ran) => {
+                    for (at, detached) in ran {
+                        results[at] = Some(detached);
+                    }
+                }
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+    });
+    for (at, result) in results.into_iter().enumerate() {
+        if let Work::After(_) = rest[at].work {
+            if run_serial(ctx, scope, &rest[at], findings)? {
+                return Ok(());
+            }
+            continue;
+        }
+        match result {
+            Some((Ok(()), mut ran, trace)) if ctx.accept_trace(&trace) => {
+                check_families(&rest[at], &ran);
+                let decided = scope.decided(&ran);
+                findings.append(&mut ran);
+                if decided {
+                    return Ok(());
+                }
+            }
+            _ => {
+                for pass in &rest[at..] {
+                    if run_serial(ctx, scope, pass, findings)? {
+                        break;
+                    }
+                }
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Run `pass` on `ctx` into `findings`; whether its findings decide `scope`.
+fn run_serial(
+    ctx: &DecodeContext<'_>,
+    scope: Scope<'_>,
+    pass: &Pass<'_>,
+    findings: &mut Vec<Finding>,
+) -> Result<bool, CodecError> {
+    let start = findings.len();
+    pass.run(ctx, findings)?;
+    check_families(pass, &findings[start..]);
+    Ok(scope.decided(&findings[start..]))
+}
+
+fn check_families(pass: &Pass<'_>, findings: &[Finding]) {
+    debug_assert!(
+        findings
+            .iter()
+            .all(|finding| reported_by(pass.families, finding)),
+        "a validation pass reported a rule outside its families {:?}: {:?}",
+        pass.families,
+        findings
+            .iter()
+            .find(|finding| !reported_by(pass.families, finding))
+    );
 }
 
 fn validate_model_with_index<'ir>(
     ctx: &DecodeContext<'_>,
     ir: &'ir CadIr,
-    losses: Vec<LossNote>,
     ids: &crate::index::ModelIndex<'ir>,
-    nests: NestRules,
+    scope: Scope<'_>,
 ) -> Result<ValidationReport, CodecError> {
     let _depth = ctx.enter_nested("IR neutral validation")?;
 
     let mut findings = Vec::new();
     let design_records = std::rc::Rc::new(design::records::DesignRecords::new(ir));
-    let doc_records = std::cell::OnceCell::new();
+    let state_records = std::rc::Rc::new(design::states::States::new(ir));
+    let states: &design::states::States<'_> = &state_records;
+    let doc_records = std::sync::OnceLock::new();
+    let file_keys = products::decode_set::file_keys(ir);
 
     // The identity walk enumerates every entity id in the product document;
     // native links resolve against that set.
-    check_identity_and_order(ids, &products::decode_set::file_keys(ir), &mut findings)?;
-    check_tolerances(ir, &mut findings);
-    topology::check_references_with(ctx, ir, ids, &doc_records, &mut findings)?;
-    check_procedural_owners(ir, &mut findings);
-    check_evaluation_cycles(ctx, ir, ids, &mut findings)?;
-    check_pmi(ir, &mut findings);
-    check_topology_rules(ctx, ids, ids.native_view(), true, &mut findings)?;
-    check_native_links(ids.native_view(), ids, &mut findings);
-    check_tessellations(ids, &mut findings);
-    check_sketches(ctx, ir, &mut findings)?;
-    check_spreadsheets(ir, &mut findings);
-    products::check_products_with(ctx, ir, &design_records, &mut findings)?;
-    physics::check_physics(ir, &mut findings);
-    point_clouds::check_point_clouds(ir, &mut findings);
-    check_presentation(ids, &mut findings);
-    appearance_attributes::check_appearance_attributes_with(ir, ids, &doc_records, &mut findings);
-    drawings::check_drawings_with(ir, ids, &doc_records, &mut findings);
-    semantic_annotations::check_semantic_annotations_with(ir, ids, &doc_records, &mut findings);
-    check_typed_references(ctx, ir, ids, &mut findings)?;
-    history_bodies::check_history_bodies(ctx, ir, ids, nests, &mut findings)?;
-    process::check_design_and_process_with(ctx, design_records, ids, &mut findings)?;
+    let passes = vec![
+        Pass::new(&["identity_order", "products"], |_, findings| {
+            check_identity_and_order(ids, &file_keys, findings)
+        }),
+        Pass::plain(&["topology"], |findings| {
+            check_tolerances(ir, findings);
+        }),
+        Pass::new(&["topology"], |ctx, findings| {
+            topology::check_references_with(ctx, ir, ids, &doc_records, findings)
+        }),
+        Pass::plain(&["topology"], |findings| {
+            check_procedural_owners(ir, findings);
+        }),
+        Pass::new(&["evaluation_cycles"], |ctx, findings| {
+            check_evaluation_cycles(ctx, ir, ids, findings)
+        }),
+        Pass::plain(&["pmi"], |findings| {
+            check_pmi(ir, findings);
+        }),
+        Pass::new(TOPOLOGY_FAMILIES, |ctx, findings| {
+            check_topology_rules(ctx, ids, ids.native_view(), true, scope, findings)
+        }),
+        Pass::plain(&["annotations_native"], |findings| {
+            check_native_links(ids.native_view(), ids, findings);
+        }),
+        Pass::plain(&["geometry_payloads"], |findings| {
+            geometry_payloads::check_tessellations_with(ids, states, findings);
+        }),
+        Pass::local(&["products"], |ctx, findings| {
+            products::check_products_with(ctx, ir, &design_records, findings)
+        }),
+        Pass::plain(&["physics"], |findings| {
+            physics::check_physics(ir, findings);
+        }),
+        Pass::plain(&["point_clouds"], |findings| {
+            point_clouds::check_point_clouds(ir, findings);
+        }),
+        Pass::plain(&["presentation"], |findings| {
+            check_presentation(ids, findings);
+        }),
+        Pass::plain(&["appearance_attributes"], |findings| {
+            appearance_attributes::check_appearance_attributes_with(
+                ir,
+                ids,
+                &doc_records,
+                findings,
+            );
+        }),
+        Pass::plain(&["native_links"], |findings| {
+            native_links::check_native_links(ir, ids, findings);
+        }),
+        Pass::plain(&["drawings"], |findings| {
+            drawings::check_drawings(ir, ids, findings);
+        }),
+        Pass::after(&["referential_integrity"], |ctx, findings| {
+            referential_integrity::check_typed_references_with(ctx, ir, ids, states, findings)
+        }),
+        Pass::local(&["products"], |ctx, findings| {
+            let matchers = design::matching::Matchers::shared(std::rc::Rc::clone(&state_records));
+            process::check_design_and_process_with(
+                ctx,
+                std::rc::Rc::clone(&design_records),
+                ids,
+                &matchers,
+                findings,
+            )
+        }),
+    ];
+    run_passes(ctx, scope, passes, &mut findings)?;
 
     Ok(ValidationReport {
         entity_counts: crate::document::census::count(ids.native_view()),
         findings,
-        losses,
     })
 }
 
@@ -197,39 +539,81 @@ fn validate_model_with_index<'ir>(
 /// `index` holds the topology as the geometry of its document; `reach` is
 /// the document whose records also reach carriers. With `caches`, each
 /// procedural curve is compared with its solved carrier (Caches, K2).
+/// `scope` selects the rules as [`run_passes`] does.
 fn check_topology_rules(
     ctx: &DecodeContext<'_>,
     index: &crate::index::ModelIndex<'_>,
     reach: crate::native::view::NativeView<'_>,
     caches: bool,
+    scope: Scope<'_>,
     findings: &mut Vec<Finding>,
 ) -> Result<(), CodecError> {
     let ir = index.ir();
-    check_coedge_pairing(ir, findings)?;
-    check_child_list_reciprocity(ir, findings);
-    check_closed_edges(ir, findings);
-    check_shell_connectivity(index, findings);
-    check_loopless_faces(index, findings);
-    check_solid_edge_uses(index, findings);
-    check_partial_topology(ir, findings);
-    check_wire_topology(ir, findings);
-    if reach.ir.fragment {
-        record_finding(findings, Check::FragmentSkipped, Severity::Info, None,
-            crate::rule!("validate.skipped-carrier-reachability-document-wide-ownership", "skipped carrier_reachability: document-wide ownership requires a complete document"));
-    } else {
-        check_carrier_reachability(ctx, reach, &ir.geometry, findings)?;
-    }
-    check_parameter_domains(ctx, ir, findings)?;
-    check_edge_endpoint_consistency(ctx, index, findings)?;
-    let evaluations = crate::eval::admission::ModelEvaluationPass::new();
-    check_pcurve_surface_consistency(ctx, index, &evaluations, findings)?;
-    if caches {
-        check_procedural_support_consistency(ctx, index, &evaluations, findings)?;
-    }
-    evaluations.report(findings);
-    check_topology_tolerances(ir, findings);
-    check_subdivision_schemes(&ir.geometry, findings);
-    Ok(())
+    let passes = vec![
+        Pass::new(&["topology"], move |_, findings| {
+            check_coedge_pairing(ir, findings)
+        }),
+        Pass::plain(&["topology"], move |findings| {
+            check_child_list_reciprocity(ir, findings);
+        }),
+        Pass::plain(&["topology"], move |findings| {
+            check_closed_edges(ir, findings);
+        }),
+        Pass::plain(&["topology"], move |findings| {
+            check_shell_connectivity(index, findings);
+        }),
+        Pass::plain(&["topology"], move |findings| {
+            check_loopless_faces(index, findings);
+        }),
+        Pass::plain(&["topology"], move |findings| {
+            check_solid_edge_uses(index, findings);
+        }),
+        Pass::plain(&["topology"], move |findings| {
+            check_partial_topology(ir, findings);
+        }),
+        Pass::plain(&["topology"], move |findings| {
+            check_wire_topology(ir, findings);
+        }),
+        Pass::new(
+            &["carriers_parameterization", "validate"],
+            move |ctx, findings| {
+                if reach.ir.fragment {
+                    record_finding(findings, Check::FragmentSkipped, Severity::Info, None,
+                    crate::rule!("validate.skipped-carrier-reachability-document-wide-ownership", "skipped carrier_reachability: document-wide ownership requires a complete document"));
+                    Ok(())
+                } else {
+                    check_carrier_reachability(ctx, reach, &ir.geometry, findings)
+                }
+            },
+        ),
+        Pass::new(&["carriers_parameterization"], move |ctx, findings| {
+            check_parameter_domains(ctx, ir, findings)
+        }),
+        Pass::plain(&["geometry_consistency"], move |findings| {
+            check_surface_curve_fit_home(ir, findings);
+        }),
+        Pass::new(&["geometry_consistency"], move |ctx, findings| {
+            check_edge_endpoint_consistency(ctx, index, findings)
+        }),
+        // The pcurve and procedural support comparisons share one allowance
+        // of model evaluations.
+        Pass::new(&["geometry_consistency", "eval"], move |ctx, findings| {
+            let evaluations = crate::eval::admission::ModelEvaluationPass::new();
+            check_pcurve_surface_consistency(ctx, index, &evaluations, findings)?;
+            if caches {
+                check_procedural_support_consistency(ctx, index, &evaluations, findings)?;
+            }
+            evaluations.report(findings);
+            Ok(())
+        }),
+        Pass::plain(&["topology"], move |findings| {
+            check_topology_tolerances(ir, findings);
+        }),
+        Pass::plain(&["topology"], move |findings| {
+            check_subdivision_schemes(&ir.geometry, findings);
+        }),
+    ];
+    run_passes(ctx, scope, passes, findings)
 }
 
 /// `finding` on a record of a topology that the record `holder` holds, as a
@@ -289,11 +673,10 @@ fn validate_model_with_annotations(
     ctx: &DecodeContext<'_>,
     ir: &CadIr,
     annotations: &crate::annotations::Annotations,
-    losses: Vec<LossNote>,
-    nests: NestRules,
+    scope: Scope<'_>,
 ) -> Result<ValidationReport, CodecError> {
     let index = crate::index::ModelIndex::build(ir);
-    let mut report = validate_model_with_index(ctx, ir, losses, &index, nests)?;
+    let mut report = validate_model_with_index(ctx, ir, &index, scope)?;
     validate_annotations(
         ctx,
         &index,
@@ -308,47 +691,42 @@ fn validate_model_with_annotations(
 pub fn validate_neutral_with_additional_native_identities<'a>(
     ir: &'a CadIr,
     additional: impl IntoIterator<Item = &'a str>,
-    losses: Vec<LossNote>,
 ) -> Result<ValidationReport, CodecError> {
     standalone_validation(|ctx| {
         let index = crate::index::ModelIndex::with_additional_native_identities(ir, additional);
-        validate_model_with_index(ctx, ir, losses, &index, ALL_NEST_RULES)
+        validate_model_with_index(ctx, ir, &index, Scope::All)
     })
 }
 
 /// Validate one neutral product model under the standalone application policy.
-pub fn validate_neutral(ir: &CadIr, losses: Vec<LossNote>) -> Result<ValidationReport, CodecError> {
-    standalone_validation(|ctx| validate_neutral_for_decode(ctx, ir, losses))
+pub fn validate_neutral(ir: &CadIr) -> Result<ValidationReport, CodecError> {
+    standalone_validation(|ctx| validate_neutral_for_decode(ctx, ir))
 }
 
 /// Validate a neutral model using the caller's input-scaled resource policy.
 pub fn validate_neutral_for_decode(
     ctx: &DecodeContext<'_>,
     ir: &CadIr,
-    losses: Vec<LossNote>,
 ) -> Result<ValidationReport, CodecError> {
-    validate_model(ctx, ir, losses, ALL_NEST_RULES)
+    let index = crate::index::ModelIndex::build(ir);
+    validate_model_with_index(ctx, ir, &index, Scope::All)
 }
 
 /// Validate an application-owned model together with borrowed annotations.
 pub fn validate_neutral_with_annotations(
     ir: &CadIr,
     annotations: &crate::annotations::Annotations,
-    losses: Vec<LossNote>,
 ) -> Result<ValidationReport, CodecError> {
-    standalone_validation(|ctx| {
-        validate_model_with_annotations(ctx, ir, annotations, losses, ALL_NEST_RULES)
-    })
+    standalone_validation(|ctx| validate_model_with_annotations(ctx, ir, annotations, Scope::All))
 }
 
 /// Validate an application-owned model together with its decode-time source sidecar.
 pub fn validate_neutral_with_source_fidelity(
     ir: &CadIr,
     source_fidelity: &SourceFidelity,
-    losses: Vec<LossNote>,
 ) -> Result<ValidationReport, CodecError> {
     standalone_validation(|ctx| {
-        validate_neutral_with_source_fidelity_for_decode(ctx, ir, source_fidelity, losses)
+        validate_neutral_with_source_fidelity_for_decode(ctx, ir, source_fidelity)
     })
 }
 
@@ -357,10 +735,9 @@ pub fn validate_neutral_with_source_fidelity_for_decode(
     ctx: &DecodeContext<'_>,
     ir: &CadIr,
     source_fidelity: &SourceFidelity,
-    losses: Vec<LossNote>,
 ) -> Result<ValidationReport, CodecError> {
     let index = crate::index::ModelIndex::build(ir);
-    let mut report = validate_model_with_index(ctx, ir, losses, &index, ALL_NEST_RULES)?;
+    let mut report = validate_model_with_index(ctx, ir, &index, Scope::All)?;
     validate_annotations(
         ctx,
         &index,
@@ -377,19 +754,6 @@ pub fn validate_neutral_with_source_fidelity_for_decode(
 
 #[cfg(test)]
 mod tests {
-    use super::validate_neutral;
-    use crate::features::direct_edit::{SplitBodyTool, SplitFaceTool};
-    use crate::features::parameters::{ConfigurationFeatureState, DesignConfiguration};
-    use crate::features::selections::{BodySelection, FaceSelection};
-    use crate::features::{
-        ConfigurationId, Feature, FeatureDefinition, FeatureId, FeatureOperation, PrincipalPlane,
-    };
-    use crate::math::{Point3, Vector3};
-    use crate::sketches::{Sketch, SketchId};
-    use crate::CadIr;
-    use cadmpeg_core::serde_erase::json;
-    use std::collections::BTreeMap;
-
     #[test]
     fn validation_finding_keeps_absent_identity_and_formatted_message() {
         let ctx = cadmpeg_core::decode::test_support::service_decode_context();
@@ -419,389 +783,6 @@ mod tests {
         }
         ctx.finish_session().unwrap();
     }
-
-    #[test]
-    fn configuration_feature_sketch_resolves_against_model_sketches() {
-        let mut ir = CadIr::empty();
-        let feature_id = FeatureId::mint("test:model:feature#sketch").expect("identity grammar");
-        let sketch_id = SketchId::mint("test:model:sketch#sketch").unwrap();
-        ir.model.features.push(Feature {
-            product_definition: None,
-            id: feature_id.clone(),
-            ordinal: 0,
-            name: None,
-            suppressed: Some(false),
-            dependencies: crate::features::selections::DistinctMembers::default(),
-            source_properties: BTreeMap::new(),
-            source_tag: None,
-            source_text: None,
-            source_content: crate::features::FeatureContent::default(),
-
-            evaluation: crate::features::evaluation::FeatureEvaluation::from_definition(
-                FeatureDefinition::Operation(FeatureOperation::Sketch {
-                    sketch: crate::features::SketchFeatureBinding::Unresolved,
-                }),
-            ),
-            native_ref: None,
-        });
-        ir.model.sketches.push(Sketch {
-            id: sketch_id.clone(),
-            name: None,
-            configuration: None,
-            visible: None,
-            placement: crate::sketches::SketchPlacement::try_resolved(
-                Point3::new(0.0, 0.0, 0.0),
-                Vector3::new(0.0, 0.0, 1.0),
-                Vector3::new(1.0, 0.0, 0.0),
-            )
-            .unwrap(),
-            profiles: crate::sketches::SketchProfiles::default(),
-            native_ref: None,
-        });
-        ir.model.configurations.push(DesignConfiguration {
-            id: ConfigurationId::mint("test:model:configuration#default")
-                .expect("identity grammar"),
-            ordinal: 0,
-            active: true,
-            source_index: None,
-            name: Some("Default".to_string()),
-            material: None,
-            properties: BTreeMap::new(),
-            parameter_overrides: BTreeMap::new(),
-            bodies: Some(crate::features::selections::DistinctMembers::default()),
-            parameter_values: BTreeMap::new(),
-            feature_states: BTreeMap::from([(
-                feature_id,
-                ConfigurationFeatureState {
-                    evaluation: crate::features::parameters::ConfigurationEvaluation::Active {
-                        outputs: crate::features::selections::DistinctMembers::default(),
-                    },
-                    dependencies: crate::features::selections::DistinctMembers::default(),
-                    definition: FeatureDefinition::Operation(FeatureOperation::Sketch {
-                        sketch: crate::features::SketchFeatureBinding::Planar(Some(sketch_id)),
-                    }),
-                },
-            )]),
-            native_ref: None,
-        });
-
-        let report = validate_neutral(&ir, Vec::new()).expect("validate the neutral model");
-
-        assert!(report.findings.is_empty(), "{:?}", report.findings);
-    }
-
-    #[test]
-    fn split_face_plane_sets_require_two_unique_plane_dependencies() {
-        let feature = |id: FeatureId,
-                       ordinal,
-                       dependencies: Vec<FeatureId>,
-                       definition: FeatureDefinition| Feature {
-            product_definition: None,
-            id,
-            ordinal,
-            name: None,
-            suppressed: Some(false),
-            dependencies: crate::features::selections::DistinctMembers::try_from(dependencies)
-                .unwrap(),
-            source_properties: BTreeMap::new(),
-            source_tag: None,
-            source_text: None,
-            source_content: crate::features::FeatureContent::default(),
-
-            evaluation: crate::features::evaluation::FeatureEvaluation::from_definition(definition),
-            native_ref: None,
-        };
-        let first = FeatureId::mint("test:model:feature#plane-a").expect("identity grammar");
-        let second = FeatureId::mint("test:model:feature#plane-b").expect("identity grammar");
-        let split = FeatureId::mint("test:model:feature#split").expect("identity grammar");
-        let mut ir = CadIr::empty();
-        ir.model.features = vec![
-            feature(
-                first.clone(),
-                0,
-                Vec::new(),
-                FeatureDefinition::Operation(FeatureOperation::DatumPrincipalPlane {
-                    plane: PrincipalPlane::Front,
-                }),
-            ),
-            feature(
-                second.clone(),
-                1,
-                Vec::new(),
-                FeatureDefinition::Operation(FeatureOperation::DatumPrincipalPlane {
-                    plane: PrincipalPlane::Right,
-                }),
-            ),
-            feature(
-                split,
-                2,
-                vec![first.clone(), second.clone()],
-                FeatureDefinition::Operation(FeatureOperation::SplitFace {
-                    targets: FaceSelection::Unresolved,
-                    tool: SplitFaceTool::Planes {
-                        planes: vec![first.clone(), second.clone()].try_into().unwrap(),
-                    },
-                    method: crate::features::surfaces::SplitFaceMethod::default(),
-                }),
-            ),
-        ];
-
-        let report = validate_neutral(&ir, Vec::new()).expect("validate the neutral model");
-        assert!(report.findings.is_empty(), "{:?}", report.findings);
-    }
-
-    #[test]
-    fn split_face_direction_input_metadata_matches_the_retained_slots() {
-        let cases: &[(&[u8], bool)] = &[
-            (br#"{"kind":"along_vector","native_inputs":[],"native_inputs_complete":false}"#, true),
-            (br#"{"kind":"along_vector","native_inputs_complete":true,"native_inputs":[]}"#, false),
-            (br#"{"kind":"along_vector","native_inputs":[null],"native_inputs_complete":false}"#, false),
-            (br#"{"kind":"along_vector","native_input_count":0,"native_inputs_complete":true,"native_inputs":[]}"#, true),
-            (br#"{"kind":"along_vector","native_inputs":[null],"native_input_count":1,"native_inputs_complete":true}"#, true),
-            (br#"{"kind":"along_vector","native_inputs":[null],"native_input_count":2,"native_inputs_complete":false}"#, true),
-            (br#"{"kind":"along_vector","native_inputs":[null],"native_input_count":2,"native_inputs_complete":true}"#, false),
-            (br#"{"kind":"along_vector","native_inputs":[null],"native_input_count":0,"native_inputs_complete":false}"#, false),
-        ];
-        for &(bytes, valid) in cases {
-            let method: crate::features::surfaces::SplitFaceMethod =
-                json::from_slice(bytes).unwrap();
-            for configuration_local in [false, true] {
-                let definition = FeatureDefinition::Operation(FeatureOperation::SplitFace {
-                    targets: FaceSelection::Unresolved,
-                    tool: SplitFaceTool::Native("source-tool".into()),
-                    method: method.clone(),
-                });
-                let feature_id = FeatureId::mint("test:model:feature#split").unwrap();
-                let configuration_id =
-                    ConfigurationId::mint("test:model:configuration#alternate").unwrap();
-                let mut ir = CadIr::empty();
-                ir.model.features.push(Feature {
-                    product_definition: None,
-                    id: feature_id.clone(),
-                    ordinal: 0,
-                    name: None,
-                    suppressed: Some(false),
-                    dependencies: crate::features::selections::DistinctMembers::default(),
-                    source_properties: BTreeMap::default(),
-                    source_tag: None,
-                    source_text: None,
-                    source_content: crate::features::FeatureContent::default(),
-                    native_ref: None,
-                    evaluation: crate::features::evaluation::FeatureEvaluation::from_definition(
-                        if configuration_local {
-                            FeatureDefinition::Operation(FeatureOperation::SplitFace {
-                                targets: FaceSelection::Unresolved,
-                                tool: SplitFaceTool::Native("source-tool".into()),
-                                method: crate::features::surfaces::SplitFaceMethod::default(),
-                            })
-                        } else {
-                            definition.clone()
-                        },
-                    ),
-                });
-                if configuration_local {
-                    ir.model.configurations.push(DesignConfiguration {
-                        id: configuration_id.clone(),
-                        ordinal: 0,
-                        active: true,
-                        source_index: None,
-                        name: None,
-                        material: None,
-                        properties: BTreeMap::default(),
-                        parameter_overrides: BTreeMap::default(),
-                        bodies: Some(crate::features::selections::DistinctMembers::default()),
-                        parameter_values: BTreeMap::default(),
-                        feature_states: BTreeMap::from([(
-                            feature_id.clone(),
-                            ConfigurationFeatureState {
-                                evaluation:
-                                    crate::features::parameters::ConfigurationEvaluation::Active {
-                                        outputs:
-                                            crate::features::selections::DistinctMembers::default(),
-                                    },
-                                dependencies: crate::features::selections::DistinctMembers::default(
-                                ),
-                                definition,
-                            },
-                        )]),
-                        native_ref: None,
-                    });
-                }
-                let report = validate_neutral(&ir, Vec::new()).unwrap();
-                let inconsistent = report
-                    .findings
-                    .iter()
-                    .filter(|finding| {
-                        finding.message == "split-face direction input run is inconsistent"
-                    })
-                    .collect::<Vec<_>>();
-                assert_eq!(
-                    inconsistent.len(),
-                    usize::from(!valid),
-                    "{configuration_local}: {bytes:?}"
-                );
-                if !valid {
-                    let subject = if configuration_local {
-                        configuration_id.as_str()
-                    } else {
-                        feature_id.as_str()
-                    };
-                    assert_eq!(inconsistent[0].entity.as_deref(), Some(subject));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn split_body_plane_tool_requires_an_existing_datum_plane_feature() {
-        let feature = |id: FeatureId,
-                       ordinal,
-                       dependencies: Vec<FeatureId>,
-                       definition: FeatureDefinition| Feature {
-            product_definition: None,
-            id,
-            ordinal,
-            name: None,
-            suppressed: Some(false),
-            dependencies: crate::features::selections::DistinctMembers::try_from(dependencies)
-                .unwrap(),
-            source_properties: BTreeMap::new(),
-            source_tag: None,
-            source_text: None,
-            source_content: crate::features::FeatureContent::default(),
-            evaluation: crate::features::evaluation::FeatureEvaluation::from_definition(definition),
-            native_ref: None,
-        };
-        let plane = FeatureId::mint("test:model:feature#a-plane").expect("identity grammar");
-        let other = FeatureId::mint("test:model:feature#b-other").expect("identity grammar");
-        let missing = FeatureId::mint("test:model:feature#z-missing").expect("identity grammar");
-        let split = FeatureId::mint("test:model:feature#c-split").expect("identity grammar");
-        for (tool, admitted) in [
-            (plane.clone(), true),
-            (other.clone(), false),
-            (missing, false),
-        ] {
-            let mut ir = CadIr::empty();
-            ir.model.features = vec![
-                feature(
-                    plane.clone(),
-                    0,
-                    Vec::new(),
-                    FeatureDefinition::Operation(FeatureOperation::DatumPrincipalPlane {
-                        plane: PrincipalPlane::Right,
-                    }),
-                ),
-                feature(
-                    other.clone(),
-                    1,
-                    Vec::new(),
-                    FeatureDefinition::Operation(FeatureOperation::SplitBody {
-                        extend_tool: None,
-                        targets: BodySelection::Unresolved,
-                        tool: SplitBodyTool::Faces(FaceSelection::Unresolved),
-                    }),
-                ),
-                feature(
-                    split.clone(),
-                    2,
-                    vec![plane.clone(), other.clone()],
-                    FeatureDefinition::Operation(FeatureOperation::SplitBody {
-                        extend_tool: None,
-                        targets: BodySelection::Unresolved,
-                        tool: SplitBodyTool::Plane { plane: tool },
-                    }),
-                ),
-            ];
-            let report = validate_neutral(&ir, Vec::new()).expect("validate the neutral model");
-            assert_eq!(
-                report.findings.is_empty(),
-                admitted,
-                "{:?}",
-                report.findings
-            );
-        }
-    }
-
-    #[test]
-    fn plane_trim_requires_an_existing_datum_plane_feature() {
-        let feature = |id: FeatureId,
-                       ordinal,
-                       dependencies: Vec<FeatureId>,
-                       definition: FeatureDefinition| Feature {
-            product_definition: None,
-            id,
-            ordinal,
-            name: None,
-            suppressed: Some(false),
-            dependencies: crate::features::selections::DistinctMembers::try_from(dependencies)
-                .unwrap(),
-            source_properties: BTreeMap::new(),
-            source_tag: None,
-            source_text: None,
-            source_content: crate::features::FeatureContent::default(),
-            evaluation: crate::features::evaluation::FeatureEvaluation::from_definition(definition),
-            native_ref: None,
-        };
-        let plane = FeatureId::mint("test:model:feature#a-plane").expect("identity grammar");
-        let other = FeatureId::mint("test:model:feature#b-other").expect("identity grammar");
-        let trim = FeatureId::mint("test:model:feature#c-trim").expect("identity grammar");
-        for (tool, admitted) in [(plane.clone(), true), (other.clone(), false)] {
-            let mut ir = CadIr::empty();
-            ir.model.features = vec![
-                feature(
-                    plane.clone(),
-                    0,
-                    Vec::new(),
-                    FeatureDefinition::Operation(FeatureOperation::DatumPrincipalPlane {
-                        plane: PrincipalPlane::Right,
-                    }),
-                ),
-                feature(
-                    other.clone(),
-                    1,
-                    Vec::new(),
-                    FeatureDefinition::Operation(FeatureOperation::SplitBody {
-                        extend_tool: None,
-                        targets: BodySelection::Unresolved,
-                        tool: SplitBodyTool::Faces(FaceSelection::Unresolved),
-                    }),
-                ),
-                feature(
-                    trim.clone(),
-                    2,
-                    vec![plane.clone(), other.clone()],
-                    FeatureDefinition::Operation(FeatureOperation::TrimBodiesAtPlane {
-                        targets: BodySelection::Unresolved,
-                        plane: tool,
-                        keep: crate::features::operation_settings::BodyTrimSide::Reverse,
-                    }),
-                ),
-            ];
-            let report = validate_neutral(&ir, Vec::new()).expect("validate the neutral model");
-            assert_eq!(
-                report.findings.is_empty(),
-                admitted,
-                "{:?}",
-                report.findings
-            );
-        }
-    }
-
-    #[test]
-    fn split_body_tool_wire_forms_round_trip() {
-        let plane = FeatureId::mint("test:model:feature#plane").expect("identity grammar");
-        for tool in [
-            SplitBodyTool::Faces(FaceSelection::Unresolved),
-            SplitBodyTool::Plane { plane },
-        ] {
-            let wire = json::to_value(&tool).expect("serialize tool");
-            assert_eq!(json::from_value::<SplitBodyTool>(wire).expect("tool"), tool);
-        }
-        assert!(json::from_value::<SplitBodyTool>(
-            cadmpeg_core::json!({"kind": "planes", "value": []})
-        )
-        .is_err());
-    }
 }
 
 #[cfg(test)]
@@ -827,14 +808,107 @@ mod caller_policy_tests {
                     &ctx,
                     &ir,
                     &SourceFidelity::new(crate::hash::digest::Sha256Digest::digest(&[])),
-                    Vec::new(),
                 )
             } else {
-                validate_neutral_for_decode(&ctx, &ir, Vec::new())
+                validate_neutral_for_decode(&ctx, &ir)
             };
             assert!(
                 matches!(result, Err(CodecError::ResourceLimit(limit)) if limit.dimension == ResourceDimension::RecursionDepth && limit.limit == 0)
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod pass_tests {
+    use super::{run_passes_on, Pass, Scope};
+    use crate::report::check::{Check, Finding};
+    use crate::report::Severity;
+    use crate::validate::admit::Admission;
+    use cadmpeg_core::decode::test_support::ResourceUsage;
+    use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
+    use cadmpeg_core::parallelism::Schedule;
+    use cadmpeg_core::CodecError;
+    use std::time::Duration;
+
+    const PASSES: u64 = 12;
+
+    /// Passes that each charge ten entities and report one finding; pass 3
+    /// reports an Error, pass 5 runs on the calling thread, and pass 8
+    /// reports the count of the findings before it.
+    fn passes() -> Vec<Pass<'static>> {
+        (0..PASSES)
+            .map(|at| {
+                let run = move |ctx: &DecodeContext<'_>, findings: &mut Vec<Finding>| {
+                    ctx.charge_entities(10, "test validation pass")?;
+                    let before = (at == 8).then_some(findings.len());
+                    super::record_finding(
+                        findings,
+                        Check::ReferentialIntegrity,
+                        if at == 3 {
+                            Severity::Error
+                        } else {
+                            Severity::Info
+                        },
+                        Some(&format!("test:model:point#{at}")),
+                        crate::rule!("test.pass", "pass {at} after {before:?}"),
+                    );
+                    Ok(())
+                };
+                match at {
+                    5 => Pass::local(&["test"], run),
+                    8 => Pass::after(&["test"], run),
+                    _ => Pass::new(&["test"], run),
+                }
+            })
+            .collect()
+    }
+
+    fn run(
+        scope: Scope<'_>,
+        max_entities: u64,
+        schedule: Schedule,
+    ) -> (Result<(), CodecError>, Vec<Finding>, ResourceUsage) {
+        let arena = DecodeArena::new();
+        let mut policy = DecodePolicy::service();
+        policy.limits.max_entities = max_entities;
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).expect("context");
+        let mut findings = Vec::new();
+        let result = run_passes_on(&ctx, scope, passes(), &mut findings, schedule);
+        (result, findings, ctx.usage())
+    }
+
+    /// Passes run on worker threads report the findings, charges and
+    /// refusal of the serial run, in its order.
+    #[test]
+    fn parallel_passes_match_the_serial_run() {
+        const RULES: &[crate::report::check::RuleName] = &[crate::rule_name!("test.pass")];
+        const ROUTE: &Admission = &Admission::new(RULES, false);
+        let serial = Schedule {
+            serial_span: Duration::ZERO,
+            workers: 1,
+        };
+        let parallel = Schedule {
+            serial_span: Duration::ZERO,
+            workers: 4,
+        };
+        for scope in [Scope::All, Scope::Verdict(ROUTE)] {
+            // Enough for every pass, then a refusal at the sixth.
+            for max_entities in [10 * PASSES, 55] {
+                let (serial_result, serial_findings, serial_usage) =
+                    run(scope, max_entities, serial);
+                let (parallel_result, parallel_findings, parallel_usage) =
+                    run(scope, max_entities, parallel);
+                assert_eq!(format!("{serial_result:?}"), format!("{parallel_result:?}"));
+                assert_eq!(serial_findings, parallel_findings);
+                assert_eq!(serial_usage, parallel_usage);
+            }
+        }
+        let (result, findings, _) = run(Scope::All, 55, serial);
+        assert!(matches!(result, Err(CodecError::ResourceLimit(_))));
+        assert_eq!(findings.len(), 5);
+        let (result, findings, _) = run(Scope::Verdict(ROUTE), 10 * PASSES, parallel);
+        assert!(result.is_ok());
+        assert_eq!(findings.len(), 4, "a verdict stops after the deciding pass");
     }
 }

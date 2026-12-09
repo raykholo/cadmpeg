@@ -143,7 +143,7 @@ fn distinct_location_references_with_equal_transforms_report_ambiguity() {
             loss.code.local_code() == "pcurve.location-ambiguous"
                 && loss.severity == Severity::Blocking
         }));
-        let validation = cadmpeg_ir::validate_neutral(result.ir(), Vec::new()).unwrap();
+        let validation = cadmpeg_ir::validate_neutral(result.ir()).unwrap();
         assert!(
             validation.findings.iter().all(|finding| {
                 finding.severity != Severity::Error
@@ -245,13 +245,7 @@ fn bounded_location_expansion_withholds_only_its_payload_before_topology_mutatio
         ("Bounded", pcurve_brep(locations, "2 1 1 0 0 1", 0, 0)),
         ("Complete", pcurve_brep("Locations 0", "2 1 1 0 0 1", 0, 0)),
     ]);
-    let payloads = result
-        .ir()
-        .native
-        .namespace("fcstd")
-        .unwrap()
-        .arena_as::<crate::brep::ShapePayloadRecord>("shape_payloads")
-        .unwrap();
+    let payloads = crate::test_support::shape_payloads(result.ir());
     assert_eq!(payloads.len(), 2);
     let bounded = payloads
         .iter()

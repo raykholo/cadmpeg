@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::features::geometry::FinitePoint3;
 use cadmpeg_ir::geometry::{
     nurbs::NurbsError, sampled::GeometryLayoutError, CurveGeometry, SolvedCurveGeometry,
     SolvedSurfaceGeometry, SurfaceGeometry,
@@ -12,6 +11,7 @@ use cadmpeg_ir::geometry::{
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::tessellation::TessellationError;
 use cadmpeg_ir::transform::Transform;
+use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::{OrthonormalFrame3, UnitVector3};
 use cadmpeg_ir::CadIr;
 
@@ -252,7 +252,7 @@ fn placed_point(transform: Transform, point: FinitePoint3) -> Result<FinitePoint
 fn placed_vector(transform: Transform, vector: Vector3) -> Result<Vector3, CodecError> {
     transform
         .apply_vector(vector)
-        .map(cadmpeg_ir::features::geometry::FiniteVector3::get)
+        .map(cadmpeg_ir::units::FiniteVector3::get)
         .ok_or_else(non_finite_vector)
 }
 
@@ -337,12 +337,14 @@ fn transform_surface(
                 *torus_surface.frame(),
                 "TorusSurface.axis/ref_direction must form an orthonormal frame",
             )?;
-            *torus_surface = cadmpeg_ir::geometry::analytic::TorusSurface::new(
-                center,
-                frame,
-                torus_surface.major_radius(),
-                torus_surface.minor_radius(),
-            );
+            *torus_surface =
+                cadmpeg_ir::geometry::analytic::TorusSurface::with_parameter_frame_reversed(
+                    center,
+                    frame,
+                    torus_surface.major_radius(),
+                    torus_surface.minor_radius(),
+                    torus_surface.parameter_frame_reversed(),
+                );
         }
         SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(nurbs)) => {
             nurbs
@@ -509,7 +511,6 @@ fn transform_curve(geometry: &mut CurveGeometry, transform: Transform) -> Result
 mod tests {
     use super::{placed_point, placed_vector, transform_curve, transform_surface};
     use cadmpeg_core::CodecError;
-    use cadmpeg_ir::features::geometry::FinitePoint3;
     use cadmpeg_ir::geometry::analytic::LineCurve;
     use cadmpeg_ir::geometry::sampled::{PolygonalSurface, PolylineCurve, PolylineSamples};
     use cadmpeg_ir::geometry::{
@@ -517,6 +518,7 @@ mod tests {
     };
     use cadmpeg_ir::math::{Point3, Vector3};
     use cadmpeg_ir::transform::Transform;
+    use cadmpeg_ir::units::FinitePoint3;
 
     fn maximum_translation() -> Transform {
         Transform::affine([
@@ -599,6 +601,57 @@ mod tests {
     }
 
     #[test]
+    fn a_placed_torus_keeps_its_reversed_parameter_frame() {
+        use cadmpeg_ir::eval::admission::EvaluationAdmission;
+        use cadmpeg_ir::eval::decode::surface_point;
+        use cadmpeg_ir::geometry::analytic::TorusSurface;
+
+        let standard = TorusSurface::try_new(
+            Point3::new(1.0, 2.0, 3.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            6.0,
+            2.0,
+        )
+        .unwrap();
+        let source = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(
+            TorusSurface::with_parameter_frame_reversed(
+                standard.center(),
+                *standard.frame(),
+                standard.major_radius(),
+                standard.minor_radius(),
+                true,
+            ),
+        ));
+        let rotation = Transform::affine([
+            [0.0, 0.0, 1.0, 4.0],
+            [0.0, 1.0, 0.0, -1.0],
+            [-1.0, 0.0, 0.0, 2.0],
+        ])
+        .unwrap();
+        let mut placed = source.clone();
+        transform_surface(&mut placed, rotation).unwrap();
+        let SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus)) = &placed else {
+            panic!("the placed carrier is a torus");
+        };
+        assert!(torus.parameter_frame_reversed());
+        for (u, v) in [(0.0, 0.0), (0.7, 1.9), (-2.5, 4.0)] {
+            let expected = rotation
+                .apply_point(
+                    surface_point(EvaluationAdmission::Standard, &source, u, v)
+                        .unwrap()
+                        .get(),
+                )
+                .unwrap()
+                .get();
+            let actual = surface_point(EvaluationAdmission::Standard, &placed, u, v)
+                .unwrap()
+                .get();
+            assert!(actual.distance(expected) <= 1e-12, "({u}, {v})");
+        }
+    }
+
+    #[test]
     fn transform_curve_rejects_non_explicit_geometry() {
         let mut geometry = CurveGeometry::Solved(SolvedCurveGeometry::Unknown { record: None });
         assert!(matches!(
@@ -633,7 +686,7 @@ mod tests {
                 &geometry,
                 0.0
             )
-            .map(cadmpeg_ir::features::geometry::FinitePoint3::get),
+            .map(cadmpeg_ir::units::FinitePoint3::get),
             Ok(Point3::new(0.0, 0.0, -2.0))
         );
     }

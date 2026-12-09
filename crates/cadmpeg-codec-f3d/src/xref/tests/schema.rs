@@ -17,11 +17,11 @@ fn unsupported_redirections_schema_preserves_error_kind() {
         );
     });
     for depth in [
-        cadmpeg_core::decode::DecodeDepth::Full,
+        cadmpeg_core::decode::DecodeDepth::Design,
         cadmpeg_core::decode::DecodeDepth::Container,
     ] {
         let options = DecodeOptions {
-            depth,
+            demand: depth.into(),
             ..DecodeOptions::default()
         };
         let error = F3dCodec

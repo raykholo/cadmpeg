@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Bind historical snapshots by replacing the dependency closure of each delta.
 
-use super::chamfer_supports::StreamChamferSenses;
-#[cfg(test)]
-use super::topology_rows::historical_topology_with_tags;
-use super::topology_rows::{
-    historical_topology_with_senses, historical_topology_with_tags_and_senses,
-};
+use super::topology_rows::{historical_topology, historical_topology_with_tags};
 use super::{
     archived_active_record_count, decode_record_archive_with_preframed,
     insert_only_active_record_count, walk_entity_versions_hashed, HistoricalRecordArchive,
@@ -95,7 +90,6 @@ pub(crate) fn bind(
     bind_with_cache_and_preframed(ctx, states, bytes, width, work, None).map(|(stats, _)| stats)
 }
 
-#[cfg(test)]
 pub(crate) fn bind_with_cache_and_preframed(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     states: &mut [AsmDeltaState],
@@ -103,24 +97,6 @@ pub(crate) fn bind_with_cache_and_preframed(
     width: RefWidth,
     work: &WorkBudget,
     preframed: Option<&mut HashMap<usize, Record>>,
-) -> Result<
-    (
-        Statistics,
-        Option<crate::history_records::CachedRecordArchive>,
-    ),
-    cadmpeg_core::CodecError,
-> {
-    bind_with_cache_and_preframed_senses(ctx, states, bytes, width, work, preframed, None)
-}
-
-pub(super) fn bind_with_cache_and_preframed_senses(
-    ctx: &cadmpeg_core::decode::DecodeContext<'_>,
-    states: &mut [AsmDeltaState],
-    bytes: &[u8],
-    width: RefWidth,
-    work: &WorkBudget,
-    preframed: Option<&mut HashMap<usize, Record>>,
-    mut chamfer_senses: Option<&mut StreamChamferSenses>,
 ) -> Result<
     (
         Statistics,
@@ -161,30 +137,33 @@ pub(super) fn bind_with_cache_and_preframed_senses(
         cadmpeg_asm::nurbs::toks::SubtypeTable::from_record_refs(&serialized_records)
             .with_save_format_version(version);
     drop(serialized_records);
-    let mut binder = Binder::new(&archive, saved_limit, work);
-    binder.source_subtypes = Some(&source_subtypes);
-    binder.header = parsed_header.as_ref();
     let workers = cadmpeg_core::parallelism().min(6);
-    if workers > 1 && states.len() >= 8 {
-        if let Some(parallel_stats) = try_bind_parallel(
-            ctx,
-            states,
-            &ParallelBindEnv {
-                archive: &archive,
-                active_count,
-                archived_ids: &archived_ids,
-                source_subtypes: &source_subtypes,
-                header: parsed_header.as_ref(),
-                saved_limit,
-                bytes,
-                work,
-                workers,
-                started,
-            },
-            chamfer_senses.as_deref_mut(),
-        ) {
+    if states.len() >= 8 {
+        let env = ParallelBindEnv {
+            archive: &archive,
+            active_count,
+            archived_ids: &archived_ids,
+            source_subtypes: &source_subtypes,
+            header: parsed_header.as_ref(),
+            saved_limit,
+            bytes,
+            work,
+            workers,
+            started,
+        };
+        let bound = match plan_steps(states, &env) {
+            // The serial walk would charge at least the planned work and
+            // drop every transition once the charge is refused.
+            Planned::OverBudget => {
+                work.exhaust();
+                Some(std::mem::take(&mut stats))
+            }
+            planned if workers > 1 => try_bind_parallel(ctx, states, &env, planned),
+            _ => None,
+        };
+        if let Some(stats) = bound {
             return Ok((
-                parallel_stats,
+                stats,
                 Some(crate::history_records::CachedRecordArchive {
                     archive,
                     subtypes: source_subtypes,
@@ -192,9 +171,9 @@ pub(super) fn bind_with_cache_and_preframed_senses(
             ));
         }
     }
-    binder.chamfer_senses = chamfer_senses
-        .as_ref()
-        .map(|_| StreamChamferSenses::default());
+    let mut binder = Binder::new(&archive, saved_limit, work);
+    binder.source_subtypes = Some(&source_subtypes);
+    binder.header = parsed_header.as_ref();
     let mut newer_index: Option<usize> = None;
     let mut current = IndexedTopology::default();
     let mut newer_versions = FastMap::default();
@@ -297,11 +276,6 @@ pub(super) fn bind_with_cache_and_preframed_senses(
             }
             newer_index = Some(ordinal);
         });
-    if let (Some(out), Some(collected)) = (chamfer_senses, binder.chamfer_senses.take()) {
-        if walked && complete && failure.is_none() {
-            out.extend(collected);
-        }
-    }
     drop(binder);
     if let Some(error) = failure {
         return Err(error);
@@ -880,6 +854,16 @@ fn close_attributes(live: &Live<'_>, unit: &mut FastSlots) {
     }
 }
 
+/// The point of a vertex: field 5 after an integer at field 4, else field 4.
+fn vertex_point(vertex: &Record) -> Option<i64> {
+    let field = if matches!(vertex.chunk(4), Some(Token::Long(_))) {
+        5
+    } else {
+        4
+    };
+    vertex.ref_at(field)
+}
+
 fn is_topology(record: &Record) -> bool {
     matches!(
         record.head(),
@@ -957,7 +941,6 @@ fn container_rows(
     live: &Live<'_>,
     slots: &[i64],
     bytes: &[u8],
-    senses: Option<&mut StreamChamferSenses>,
 ) -> Result<Option<AsmHistoricalTopology>, cadmpeg_core::CodecError> {
     use cadmpeg_asm::brep::{
         emit::{emit_attributes, emit_containers, ContainerInputs},
@@ -1009,7 +992,7 @@ fn container_rows(
         },
     )?;
     emit_attributes(&mut out, &records, &by_index, &reach, crate::ids::ID_FORMAT)?;
-    Ok(historical_topology_with_senses(&out, senses)?.filter(IndexedTopology::ordered))
+    Ok(historical_topology(&out)?.filter(IndexedTopology::ordered))
 }
 
 fn container_rows_precollected(
@@ -1017,7 +1000,6 @@ fn container_rows_precollected(
     records: &[&Record],
     kept_faces: &[i64],
     bytes: &[u8],
-    senses: Option<&mut StreamChamferSenses>,
 ) -> Result<Option<AsmHistoricalTopology>, cadmpeg_core::CodecError> {
     use cadmpeg_asm::brep::{
         emit::{emit_attributes, emit_containers, ContainerInputs},
@@ -1049,7 +1031,7 @@ fn container_rows_precollected(
         },
     )?;
     emit_attributes(&mut out, &owned, &by_index, &reach, crate::ids::ID_FORMAT)?;
-    Ok(historical_topology_with_senses(&out, senses)?.filter(IndexedTopology::ordered))
+    Ok(historical_topology(&out)?.filter(IndexedTopology::ordered))
 }
 
 fn decode_record_refs(
@@ -1058,7 +1040,6 @@ fn decode_record_refs(
     bytes: &[u8],
     header: Option<&cadmpeg_asm::kernel_header::KernelHeader>,
     subtypes: &cadmpeg_asm::nurbs::toks::SubtypeTable,
-    senses: Option<&mut StreamChamferSenses>,
 ) -> Result<Option<AsmHistoricalTopology>, cadmpeg_core::CodecError> {
     let owned: Vec<Record> = records.iter().map(|record| (*record).clone()).collect();
     let result = crate::brep::decode_history_with_subtypes(ctx, &owned, bytes, header, subtypes);
@@ -1067,10 +1048,7 @@ fn decode_record_refs(
         Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => return Err(error),
         Err(_) => return Ok(None),
     };
-    Ok(
-        historical_topology_with_tags_and_senses(&decoded, senses)?
-            .filter(IndexedTopology::ordered),
-    )
+    Ok(historical_topology_with_tags(&decoded)?.filter(IndexedTopology::ordered))
 }
 
 enum ParallelContainerPlan<'a> {
@@ -1181,14 +1159,24 @@ struct ParallelBindEnv<'a> {
     started: Instant,
 }
 
-fn try_bind_parallel(
-    ctx: &cadmpeg_core::decode::DecodeContext<'_>,
-    states: &mut [AsmDeltaState],
-    env: &ParallelBindEnv<'_>,
-    chamfer_senses: Option<&mut StreamChamferSenses>,
-) -> Option<Statistics> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+/// The decode plans of a history's steps, measured against the work left.
+enum Planned<'a> {
+    /// Every step has a plan, and the plans together fit the work left.
+    Fits {
+        plans: Vec<ParallelStepPlan<'a>>,
+        initial_versions: FastMap<i64, i64>,
+        stats: Statistics,
+        total_work: usize,
+    },
+    /// The plans cost more than the work left.
+    OverBudget,
+    /// A step has no plan.
+    Unplanned,
+}
 
+/// Plans each step, and stops at the first step whose plan takes the total
+/// past the work left.
+fn plan_steps<'a>(states: &[AsmDeltaState], env: &ParallelBindEnv<'a>) -> Planned<'a> {
     let ParallelBindEnv {
         archive,
         active_count,
@@ -1196,10 +1184,8 @@ fn try_bind_parallel(
         source_subtypes,
         header,
         saved_limit,
-        bytes,
         work,
-        workers,
-        started,
+        ..
     } = *env;
 
     let mut stats = Statistics::default();
@@ -1211,6 +1197,8 @@ fn try_bind_parallel(
     let mut initial_versions: FastMap<i64, i64> = FastMap::default();
     let mut newer_index: Option<usize> = None;
     let mut complete = true;
+    let work_left = work.remaining();
+    let mut total_work = Some(0_usize);
 
     let walked =
         walk_entity_versions_hashed(states, active_count, archived_ids, |ordinal, versions| {
@@ -1251,6 +1239,7 @@ fn try_bind_parallel(
                     complete = false;
                     return;
                 };
+                total_work = total_work.and_then(|total| total.checked_add(plan.work_cost()));
                 plans.push(plan);
             } else {
                 if binder.update(&changed, versions).is_none() {
@@ -1265,24 +1254,60 @@ fn try_bind_parallel(
                     .filter_map(|slot| binder.live.table.get(slot).copied())
                     .collect();
                 initial_versions.clone_from(versions);
-                plans.push(ParallelStepPlan::Initial { ordinal, records });
+                let plan = ParallelStepPlan::Initial { ordinal, records };
+                total_work = total_work.and_then(|total| total.checked_add(plan.work_cost()));
+                plans.push(plan);
+            }
+            if total_work.is_none_or(|total| total > work_left) {
+                complete = false;
             }
             newer_index = Some(ordinal);
         });
     drop(binder);
 
-    if !walked || !complete || plans.is_empty() {
-        return None;
+    match total_work {
+        Some(total_work) if total_work <= work_left => {
+            if !walked || !complete || plans.is_empty() {
+                return Planned::Unplanned;
+            }
+            Planned::Fits {
+                plans,
+                initial_versions,
+                stats,
+                total_work,
+            }
+        }
+        _ => Planned::OverBudget,
     }
+}
 
-    let mut total_work = 0_usize;
-    for plan in &plans {
-        let next = total_work.checked_add(plan.work_cost())?;
-        total_work = next;
-    }
-    if total_work > work.remaining() {
+fn try_bind_parallel(
+    ctx: &cadmpeg_core::decode::DecodeContext<'_>,
+    states: &mut [AsmDeltaState],
+    env: &ParallelBindEnv<'_>,
+    planned: Planned<'_>,
+) -> Option<Statistics> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let ParallelBindEnv {
+        archive,
+        bytes,
+        header,
+        source_subtypes,
+        work,
+        workers,
+        started,
+        ..
+    } = *env;
+    let Planned::Fits {
+        plans,
+        initial_versions,
+        mut stats,
+        total_work,
+    } = planned
+    else {
         return None;
-    }
+    };
 
     // Schedule longest-processing-time jobs first so any full fallback overlaps
     // with the small incremental steps across all worker threads.
@@ -1290,7 +1315,6 @@ fn try_bind_parallel(
     order.sort_by(|&a, &b| plans[b].work_cost().cmp(&plans[a].work_cost()));
     let next_cursor = AtomicUsize::new(0);
     let checkpoint = ctx.checkpoint();
-    let collect_senses = chamfer_senses.is_some();
     let plans_ref = &plans;
     let order_ref = &order;
     let cursor_ref = &next_cursor;
@@ -1302,18 +1326,13 @@ fn try_bind_parallel(
                 scope.spawn(move || {
                     let arena = cadmpeg_core::decode::DecodeArena::new();
                     let local_ctx = cp.resume(&arena);
-                    let mut produced: Vec<(
-                        usize,
-                        Option<ParallelStepOutput>,
-                        Option<StreamChamferSenses>,
-                    )> = Vec::new();
+                    let mut produced: Vec<(usize, Option<ParallelStepOutput>)> = Vec::new();
                     let mut resource_err: Option<cadmpeg_core::CodecError> = None;
                     loop {
                         let pos = cursor_ref.fetch_add(1, Ordering::Relaxed);
                         let Some(&plan_idx) = order_ref.get(pos) else {
                             break;
                         };
-                        let mut step_senses = collect_senses.then(StreamChamferSenses::default);
                         let res = match &plans_ref[plan_idx] {
                             ParallelStepPlan::Initial { records, .. }
                             | ParallelStepPlan::ReplaceFull { records, .. } => {
@@ -1323,7 +1342,6 @@ fn try_bind_parallel(
                                     bytes,
                                     header,
                                     source_subtypes,
-                                    step_senses.as_mut(),
                                 )
                                 .map(|opt| opt.map(|t| ParallelStepOutput::Full(Box::new(t))))
                             }
@@ -1338,7 +1356,6 @@ fn try_bind_parallel(
                                     bytes,
                                     header,
                                     source_subtypes,
-                                    step_senses.as_mut(),
                                 )?
                                 else {
                                     return Ok(None);
@@ -1354,7 +1371,6 @@ fn try_bind_parallel(
                                             records,
                                             kept_faces,
                                             bytes,
-                                            step_senses.as_mut(),
                                         )?
                                         else {
                                             return Ok(None);
@@ -1368,7 +1384,6 @@ fn try_bind_parallel(
                                             bytes,
                                             header,
                                             source_subtypes,
-                                            step_senses.as_mut(),
                                         )?
                                         else {
                                             return Ok(None);
@@ -1383,7 +1398,7 @@ fn try_bind_parallel(
                             })(),
                         };
                         match res {
-                            Ok(output) => produced.push((plan_idx, output, step_senses)),
+                            Ok(output) => produced.push((plan_idx, output)),
                             Err(err) => {
                                 resource_err = Some(err);
                                 break;
@@ -1401,18 +1416,14 @@ fn try_bind_parallel(
     });
 
     let mut outputs: Vec<Option<ParallelStepOutput>> = (0..plans.len()).map(|_| None).collect();
-    let mut step_senses_by_plan: Vec<Option<StreamChamferSenses>> =
-        (0..plans.len()).map(|_| None).collect();
     let mut traces = Vec::with_capacity(worker_results.len());
     for outcome in worker_results {
         let (produced, resource_err, trace) = outcome?;
         if resource_err.is_some() {
             return None;
         }
-        for (idx, item, step_senses) in produced {
-            let item = item?;
-            outputs[idx] = Some(item);
-            step_senses_by_plan[idx] = step_senses;
+        for (idx, item) in produced {
+            outputs[idx] = Some(item?);
         }
         traces.push(trace);
     }
@@ -1669,11 +1680,6 @@ fn try_bind_parallel(
     for (ordinal, transition) in transitions {
         states[ordinal].transition = Some(transition);
     }
-    if let Some(out) = chamfer_senses {
-        for senses in step_senses_by_plan.into_iter().flatten() {
-            out.extend(senses);
-        }
-    }
     stats.elapsed = started.elapsed();
     Some(stats)
 }
@@ -1700,7 +1706,6 @@ fn decode_slots(
             subtypes,
         },
         stats,
-        None,
     )
 }
 
@@ -1717,16 +1722,16 @@ fn decode_ordered_slots(
     bytes: &[u8],
     env: &DecodeSlotsEnv<'_>,
     stats: &mut Statistics,
-    senses: Option<&mut StreamChamferSenses>,
 ) -> Result<Option<AsmHistoricalTopology>, cadmpeg_core::CodecError> {
     let records = slots
         .iter()
-        .filter_map(|slot| live.table.get(slot).map(|record| (*record).clone()))
+        .filter_map(|slot| live.table.get(slot).copied())
         .collect::<Vec<_>>();
     if !env.work.charge_by(work_units(records.len())) {
         return Ok(None);
     }
     stats.decoded_records += records.len();
+    let records: Vec<Record> = records.into_iter().cloned().collect();
     let result = match env.subtypes {
         Some(table) => {
             crate::brep::decode_history_with_subtypes(ctx, &records, bytes, env.header, table)
@@ -1738,10 +1743,7 @@ fn decode_ordered_slots(
         Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => return Err(error),
         Err(_) => return Ok(None),
     };
-    Ok(
-        historical_topology_with_tags_and_senses(&decoded, senses)?
-            .filter(IndexedTopology::ordered),
-    )
+    Ok(historical_topology_with_tags(&decoded)?.filter(IndexedTopology::ordered))
 }
 
 struct Definition {
@@ -1766,7 +1768,6 @@ struct Binder<'a> {
     source_subtypes: Option<&'a cadmpeg_asm::nurbs::toks::SubtypeTable>,
     definitions: Vec<Definition>,
     work: &'a WorkBudget,
-    chamfer_senses: Option<StreamChamferSenses>,
 }
 
 impl<'a> Binder<'a> {
@@ -1779,7 +1780,6 @@ impl<'a> Binder<'a> {
             saved_limit,
             header: None,
             work,
-            chamfer_senses: None,
             subtype_table: None,
             source_subtypes: None,
             definitions: Vec::new(),
@@ -2066,6 +2066,34 @@ impl<'a> Binder<'a> {
         out
     }
 
+    /// Whether a change to a shell or subshell can add or remove a wire walk
+    /// while wires are live. A shell starts its walks from its subshell (4)
+    /// and wire (6) links alone. A subshell resolves its ancestor shell
+    /// through owner chains, so while any subshell is live, every shell or
+    /// subshell change counts.
+    fn wire_roots_changed(&self, changed: &Slots, versions: &FastMap<i64, i64>) -> bool {
+        if self.wires.is_empty() {
+            return false;
+        }
+        let subshells = self.live.kind("subshell").next().is_some();
+        let roots = |record: Option<&Record>| match record {
+            Some(record) if record.head() == "shell" => (record.ref_at(4), record.ref_at(6)),
+            _ => (None, None),
+        };
+        changed.iter().any(|slot| {
+            let old = self.live.table.get(slot).copied();
+            let new = versions
+                .get(slot)
+                .and_then(|revision| self.archive.get(revision));
+            let walks = |record: Option<&Record>| {
+                record.is_some_and(|record| {
+                    record.head() == "subshell" || (subshells && record.head() == "shell")
+                })
+            };
+            walks(old) || walks(new) || roots(old) != roots(new)
+        })
+    }
+
     /// Rows depend on record content, so a revision with identical content
     /// changes only the slot's version.
     fn same_content(&self, slot: i64, versions: &FastMap<i64, i64>) -> bool {
@@ -2080,6 +2108,99 @@ impl<'a> Binder<'a> {
             }
             _ => false,
         }
+    }
+
+    /// Whether the decode reads `record` from no walk while `covered` names
+    /// the slots that the face, container, wire and free edge walks reach.
+    /// Every record of a container, wire or face kind starts a walk, and
+    /// every edge gives its curve a sense. Every vertex is read with its
+    /// point. Other records are read only through a reference from a walked
+    /// record.
+    fn inert(record: &Record, covered: impl Fn(i64) -> bool) -> bool {
+        match record.head() {
+            "body" | "lump" | "region" | "shell" | "subshell" | "wire" | "face" => false,
+            "edge" | "tedge" => record.ref_at(8).is_none_or(|curve| !covered(curve)),
+            "vertex" | "tvertex" => vertex_point(record).is_none_or(|point| !covered(point)),
+            _ => true,
+        }
+    }
+
+    /// The slots that the walks from saved-range edges without a face user
+    /// read: the edge, its endpoints, their points, its curve carriers and
+    /// their attributes. The walks of the other saved-range edges read only
+    /// slots of their face units.
+    fn free_edge_slots(&self) -> FastSlots {
+        let table = &self.live.table;
+        let mut unit = FastSlots::default();
+        let mut carriers = Vec::new();
+        for &edge in &self.saved_edges {
+            let Some(record) = table
+                .get(&edge)
+                .filter(|_| !self.units.edge_users.contains_key(&edge))
+            else {
+                continue;
+            };
+            unit.insert(edge);
+            for vertex in [3, 5].into_iter().filter_map(|field| record.ref_at(field)) {
+                unit.insert(vertex);
+                unit.extend(
+                    table
+                        .get(&vertex)
+                        .copied()
+                        .filter(|vertex| matches!(vertex.head(), "vertex" | "tvertex"))
+                        .and_then(vertex_point),
+                );
+            }
+            carriers.extend(record.ref_at(8));
+        }
+        close_carriers(table, &mut unit, carriers);
+        close_attributes(&self.live, &mut unit);
+        unit
+    }
+
+    /// The changed slots whose records before the change no walk reads.
+    fn old_inert(&self, changed: &Slots) -> FastSlots {
+        let free_edges = std::cell::OnceCell::new();
+        changed
+            .iter()
+            .filter(|&&slot| {
+                self.live.table.get(&slot).is_none_or(|record| {
+                    let covered = |slot: i64| {
+                        self.units.reverse.contains_key(&slot)
+                            || self.container_reverse.contains_key(&slot)
+                            || self.wires.contains(&slot)
+                            || free_edges
+                                .get_or_init(|| self.free_edge_slots())
+                                .contains(&slot)
+                    };
+                    !covered(slot) && Self::inert(record, covered)
+                })
+            })
+            .copied()
+            .collect()
+    }
+
+    /// Whether no walk reads the record of `slot` after the change. Every
+    /// record's subtype references are admitted, so a record with one is
+    /// read.
+    fn new_inert(
+        &self,
+        slot: i64,
+        versions: &FastMap<i64, i64>,
+        free_edges: &FastSlots,
+        covered: impl Fn(i64) -> bool,
+    ) -> bool {
+        let Some(record) = self.live.table.get(&slot) else {
+            return true;
+        };
+        let covered =
+            |slot: i64| covered(slot) || self.wires.contains(&slot) || free_edges.contains(&slot);
+        versions
+            .get(&slot)
+            .and_then(|revision| self.revision_subtypes.get(revision))
+            .is_none_or(|meta| meta.references.is_empty())
+            && !covered(slot)
+            && Self::inert(record, covered)
     }
 
     /// Compute the B-rep decode plan for one incremental step, updating all
@@ -2126,12 +2247,14 @@ impl<'a> Binder<'a> {
             .copied()
             .collect();
         let mut affected_bodies = self.container_targets(changed);
+        let old_inert = self.old_inert(changed);
         let old_container_covered: FastSlots = changed
             .iter()
             .filter(|slot| self.container_reverse.contains_key(slot))
             .copied()
             .collect();
-        let mut wire_changed = changed.iter().any(|slot| self.wires.contains(slot));
+        let mut wire_changed = changed.iter().any(|slot| self.wires.contains(slot))
+            || self.wire_roots_changed(changed, versions);
         self.update(&all, versions)?;
         let targets = self.attribute_targets(changed);
         touched.extend(self.units.touching(&targets));
@@ -2204,14 +2327,25 @@ impl<'a> Binder<'a> {
             self.wires = wire_slots(&self.live);
             wire_changed |= changed.iter().any(|slot| self.wires.contains(slot));
         }
-        let mut rebuilt_slots = None;
-        let old_covered = changed.iter().all(|slot| {
-            self.units.reverse.contains_key(slot)
-                || old_container_covered.contains(slot)
-                || self.container_reverse.contains_key(slot)
+        let rebuilt_slots = std::cell::OnceCell::new();
+        let covered = |slot: i64| {
+            self.units.reverse.contains_key(&slot)
+                || old_container_covered.contains(&slot)
+                || self.container_reverse.contains_key(&slot)
                 || rebuilt_slots
-                    .get_or_insert_with(|| FaceUnit::slots(next_units.values()))
-                    .contains(slot)
+                    .get_or_init(|| FaceUnit::slots(next_units.values()))
+                    .contains(&slot)
+        };
+        let free_edges = std::cell::OnceCell::new();
+        let old_covered = changed.iter().all(|&slot| {
+            covered(slot)
+                || (old_inert.contains(&slot)
+                    && self.new_inert(
+                        slot,
+                        versions,
+                        free_edges.get_or_init(|| self.free_edge_slots()),
+                        covered,
+                    ))
         });
         let old_edge_ownership: FastMap<_, _> = rebuilt
             .iter()
@@ -2506,12 +2640,14 @@ impl<'a> Binder<'a> {
             .copied()
             .collect();
         let mut affected_bodies = self.container_targets(changed);
+        let old_inert = self.old_inert(changed);
         let old_container_covered: FastSlots = changed
             .iter()
             .filter(|slot| self.container_reverse.contains_key(slot))
             .copied()
             .collect();
-        let mut wire_changed = changed.iter().any(|slot| self.wires.contains(slot));
+        let mut wire_changed = changed.iter().any(|slot| self.wires.contains(slot))
+            || self.wire_roots_changed(changed, versions);
         if self.update(all, versions).is_none() {
             return Ok(None);
         }
@@ -2586,14 +2722,25 @@ impl<'a> Binder<'a> {
             self.wires = wire_slots(&self.live);
             wire_changed |= changed.iter().any(|slot| self.wires.contains(slot));
         }
-        let mut rebuilt_slots = None;
-        let old_covered = changed.iter().all(|slot| {
-            self.units.reverse.contains_key(slot)
-                || old_container_covered.contains(slot)
-                || self.container_reverse.contains_key(slot)
+        let rebuilt_slots = std::cell::OnceCell::new();
+        let covered = |slot: i64| {
+            self.units.reverse.contains_key(&slot)
+                || old_container_covered.contains(&slot)
+                || self.container_reverse.contains_key(&slot)
                 || rebuilt_slots
-                    .get_or_insert_with(|| FaceUnit::slots(next_units.values()))
-                    .contains(slot)
+                    .get_or_init(|| FaceUnit::slots(next_units.values()))
+                    .contains(&slot)
+        };
+        let free_edges = std::cell::OnceCell::new();
+        let old_covered = changed.iter().all(|&slot| {
+            covered(slot)
+                || (old_inert.contains(&slot)
+                    && self.new_inert(
+                        slot,
+                        versions,
+                        free_edges.get_or_init(|| self.free_edge_slots()),
+                        covered,
+                    ))
         });
         // Only a rebuilt face unit can change an edge's face ownership.
         let old_edge_ownership: FastMap<_, _> = rebuilt
@@ -2740,7 +2887,6 @@ impl<'a> Binder<'a> {
                 subtypes: self.source_subtypes.or(self.subtype_table.as_ref()),
             },
             stats,
-            self.chamfer_senses.as_mut(),
         )?
         else {
             *stats.fallbacks.entry("subset-decode").or_default() += 1;
@@ -2774,13 +2920,7 @@ impl<'a> Binder<'a> {
             None
         } else if fast_containers {
             let ordered_container_input = sorted_slots(&container_input);
-            match container_rows(
-                ctx,
-                &self.live,
-                &ordered_container_input,
-                bytes,
-                self.chamfer_senses.as_mut(),
-            ) {
+            match container_rows(ctx, &self.live, &ordered_container_input, bytes) {
                 Ok(Some(part)) => Some(part),
                 Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => return Err(error),
                 Ok(None) | Err(_) => {
@@ -2805,7 +2945,6 @@ impl<'a> Binder<'a> {
                     subtypes: self.source_subtypes.or(self.subtype_table.as_ref()),
                 },
                 stats,
-                self.chamfer_senses.as_mut(),
             )?
             else {
                 *stats.fallbacks.entry("container-decode").or_default() += 1;
@@ -2912,7 +3051,6 @@ impl<'a> Binder<'a> {
                 subtypes: self.source_subtypes,
             },
             stats,
-            self.chamfer_senses.as_mut(),
         )
     }
 }
@@ -3005,16 +3143,12 @@ fn shell_nonempty(live: &Live<'_>, shell: &Record) -> bool {
     false
 }
 
-/// Wire reachability affects non-container rows, which the container splice omits.
+/// Wire reachability affects non-container rows, which the container splice
+/// omits. Shells and subshells start the walks; `Binder::wire_roots_changed`
+/// tracks them.
 fn wire_slots(live: &Live<'_>) -> FastSlots {
     let mut unit = FastSlots::default();
     let mut pending = live.kind("wire").collect::<Vec<_>>();
-    if pending.is_empty() {
-        return unit;
-    }
-    // A shell or subshell link can add or remove a complete wire walk.
-    unit.extend(live.kind("shell"));
-    unit.extend(live.kind("subshell"));
     while let Some(slot) = pending.pop() {
         if !unit.insert(slot) {
             continue;

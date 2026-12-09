@@ -1,7 +1,41 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Absence spellings of the flattened scope-record readers.
+//! Absence spellings of the flattened scope-record readers, and the
+//! suppression a scope tail states.
 
 use cadmpeg_core::serde_erase::json;
+
+#[test]
+fn clear_state_bytes_of_an_assemble_scope_state_no_suppression() {
+    use super::{DesignFeatureKind, DesignParameterScope, DesignScopeTailFlags};
+
+    let stated = |kind, suppression| {
+        let mut scope = DesignParameterScope::empty("f3d:test:design-parameter-scope#11", kind, 11);
+        scope.tail_flags = Some(DesignScopeTailFlags {
+            suppression,
+            unevaluated: false,
+            wide_state: None,
+            state_offset: 0,
+            no_result: false,
+            rolled_back: false,
+            no_result_offset: 3,
+            envelope_offset: None,
+        });
+        scope.stated_suppression()
+    };
+    assert_eq!(stated(DesignFeatureKind::Assemble, [false, false]), None);
+    assert_eq!(
+        stated(DesignFeatureKind::Assemble, [true, false]),
+        Some(true)
+    );
+    assert_eq!(
+        stated(DesignFeatureKind::Assemble, [false, true]),
+        Some(true)
+    );
+    assert_eq!(
+        stated(DesignFeatureKind::Extrude, [false, false]),
+        Some(false)
+    );
+}
 
 #[test]
 fn named_scope_reference_fields_use_omission_for_absence() {
@@ -188,6 +222,7 @@ fn work_plane_frame_wire_refuses_a_null_key() {
         "work_plane_reference",
         "work_plane_reference_offset",
         "work_plane_construction",
+        "work_plane_input_selections",
     ] {
         let mut wire = cadmpeg_core::json!({});
         wire[key] = serde_json::Value::Null;
@@ -195,6 +230,56 @@ fn work_plane_frame_wire_refuses_a_null_key() {
     }
     let absent: Probe = json::from_value(cadmpeg_core::json!({})).unwrap();
     assert!(absent.frame.is_none());
+}
+
+#[test]
+fn work_plane_input_selections_round_trip_through_the_borrowed_writer() {
+    #[derive(serde::Deserialize)]
+    struct Probe {
+        #[serde(flatten, deserialize_with = "super::deserialize_work_plane_frame")]
+        _frame: Option<super::DesignWorkPlaneTransform>,
+    }
+    let scope = super::DesignParameterScope::empty(
+        "f3d:design:scope#plane",
+        super::DesignScopePayload::WorkPlane(Some(super::DesignWorkPlaneTransform {
+            work_plane_transform: [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+            .try_into()
+            .unwrap(),
+            work_plane_transform_offset: 0,
+            reference: None,
+            work_plane_construction: None,
+            input_selections: Some(vec![
+                super::DesignWorkPlaneInputSelection {
+                    record_index: 7,
+                    primary_identity: 12,
+                    primary_identity_offset: 90,
+                },
+                super::DesignWorkPlaneInputSelection {
+                    record_index: 11,
+                    primary_identity: 16,
+                    primary_identity_offset: 140,
+                },
+            ]),
+        })),
+        1,
+    );
+    let owned = super::DesignParameterScopeSerde::from(scope.clone());
+    assert_eq!(json::to_vec(&scope).unwrap(), json::to_vec(&owned).unwrap());
+    let wire = json::to_value(&scope).unwrap();
+    assert_eq!(
+        wire["work_plane_input_selections"][1]["primary_identity"],
+        cadmpeg_core::json!(16)
+    );
+    let restored: super::DesignParameterScope = json::from_value(wire.clone()).unwrap();
+    assert_eq!(restored, scope);
+    let mut orphan = cadmpeg_core::json!({});
+    orphan["work_plane_input_selections"] = wire["work_plane_input_selections"].clone();
+    assert!(json::from_value::<Probe>(orphan).is_err());
 }
 
 #[test]
@@ -357,6 +442,7 @@ fn native_scope_field_rewrite_matches_the_typed_nested_vertex_walk() {
             work_plane_transform_offset: 0,
             reference: None,
             work_plane_construction: Some(plane),
+            input_selections: None,
         })),
         1,
     );
@@ -384,7 +470,68 @@ fn native_scope_field_rewrite_matches_the_typed_nested_vertex_walk() {
             reference_type_offset: 0,
         });
     }
+    scope.placed_occurrences = Some(
+        json::from_value(cadmpeg_core::json!({
+            "occurrences": ["f3d:model:occurrence#one"], "unjoined": []
+        }))
+        .unwrap(),
+    );
+    scope.form_cages = vec![cadmpeg_ir::ids::SubdId::mint("f3d:model:subd#one").unwrap()];
+    scope.output_bodies = vec![cadmpeg_ir::ids::BodyId::mint("f3d:model:body#one").unwrap()];
+    let regions = cadmpeg_core::json!({
+        "sketch": "f3d:model:sketch#one",
+        "regions": [{
+            "outer": [{"entity": "f3d:model:sketch-entity#one"}],
+            "holes": [[{"entity": "f3d:model:sketch-entity#two"}]]
+        }]
+    });
+    scope.profile_regions =
+        json::from_value(cadmpeg_core::json!([{"record_index": 5, "selected": regions}])).unwrap();
+    scope.input_states = vec![crate::records::feature::input_state::DesignInputState {
+        state_id: 4,
+        empty: true,
+        entities: Vec::new(),
+    }];
     let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    for profile in [
+        cadmpeg_core::json!({"kind": "sketch", "value": "f3d:model:sketch#one"}),
+        cadmpeg_core::json!({"kind": "regions", "value": regions}),
+        cadmpeg_core::json!({"kind": "entities", "value": ["f3d:model:sketch-entity#one"]}),
+    ] {
+        let mut scope = scope.clone();
+        scope.swept_selection =
+            json::from_value(cadmpeg_core::json!({"profile": profile})).unwrap();
+        let stored = json::to_value(&scope).unwrap();
+        let reread: super::DesignParameterScope = json::from_value(stored.clone()).unwrap();
+        assert_eq!(json::to_value(&reread).unwrap(), stored);
+        let mut native = cadmpeg_ir::native::NativeNamespace::default();
+        native
+            .set_arena(
+                &ctx,
+                "design_parameter_scopes",
+                std::slice::from_ref(&scope),
+            )
+            .unwrap();
+        let record = &native.arenas()["design_parameter_scopes"][0];
+        let fields = record
+            .rewrite_fields::<super::DesignParameterScope, _>(&ctx, |id| {
+                Ok(id.replace("f3d:model:", "f3d:occurrence:"))
+            })
+            .unwrap();
+        for name in [
+            "placed_occurrences",
+            "swept_selection",
+            "form_cages",
+            "input_states",
+            "output_bodies",
+            "profile_regions",
+        ] {
+            let expected = json::to_string(&stored[name])
+                .unwrap()
+                .replace("f3d:model:", "f3d:occurrence:");
+            assert_eq!(json::to_string(&fields[name]).unwrap(), expected, "{name}");
+        }
+    }
     let mut native = cadmpeg_ir::native::NativeNamespace::default();
     native
         .set_arena(
@@ -542,40 +689,46 @@ fn emboss_scope_wire_refuses_a_typed_reference_table() {
 
 #[test]
 fn rigid_group_history_offsets_follow_both_tail_choices() {
-    for (frame, tail, previous) in [
-        (257, 76, 30),
-        (258, 77, 30),
-        (268, 87, 41),
-        (269, 88, 41),
-        (261, 76, 30),
-        (262, 77, 30),
-        (272, 87, 41),
-        (273, 88, 41),
+    for (frame, tail, admitted) in [
+        (257, 76, &[30][..]),
+        (258, 77, &[30, 31]),
+        (259, 78, &[31]),
+        (268, 87, &[41]),
+        (269, 88, &[41]),
+        (261, 76, &[30]),
+        (262, 77, &[30, 31]),
+        (263, 78, &[31]),
+        (272, 87, &[41]),
+        (273, 88, &[41]),
     ] {
         let mut scope = super::DesignParameterScope::empty(
             "f3d:Design/BulkStream.dat:design-parameter-scope#3",
             super::DesignFeatureKind::AsBuilt,
             3,
         );
-        scope
-            .try_edit(|draft| {
-                crate::design::test_support::lengthen_scope_frame(draft, frame);
-                draft.reference_count_offset = draft.byte_offset + frame - tail - 28;
-                draft.reference_members =
-                    crate::records::identity::ReferenceRun::unlocated(Vec::new());
-                draft.layout_fixture_references();
-                draft.feature_ordinal_offset = draft.paired_byte_offset - tail;
-                draft.previous_history_state_id = Some(1);
-                draft.previous_history_state_id_offset =
-                    Some(draft.feature_ordinal_offset + previous);
-            })
-            .unwrap();
-        assert!(scope
-            .try_edit(|draft| {
-                draft.previous_history_state_id_offset =
-                    Some(draft.feature_ordinal_offset + previous + 1);
-            })
-            .is_err());
+        for previous in admitted {
+            scope
+                .try_edit(|draft| {
+                    crate::design::test_support::lengthen_scope_frame(draft, frame);
+                    draft.reference_count_offset = draft.byte_offset + frame - tail - 28;
+                    draft.reference_members =
+                        crate::records::identity::ReferenceRun::unlocated(Vec::new());
+                    draft.layout_fixture_references();
+                    draft.feature_ordinal_offset = draft.paired_byte_offset - tail;
+                    draft.previous_history_state_id = Some(1);
+                    draft.previous_history_state_id_offset =
+                        Some(draft.feature_ordinal_offset + previous);
+                })
+                .unwrap();
+        }
+        for refused in [admitted[0] - 1, admitted[admitted.len() - 1] + 1] {
+            assert!(scope
+                .try_edit(|draft| {
+                    draft.previous_history_state_id_offset =
+                        Some(draft.feature_ordinal_offset + refused);
+                })
+                .is_err());
+        }
     }
 }
 
@@ -715,12 +868,13 @@ fn chamfer_sets_round_trip_and_belong_to_chamfer_scopes() {
         slot.sets = Some(DesignChamferSetList {
             form: DesignChamferSetListForm::Compact,
             corner_type: DesignChamferCornerType::Chamfer,
-            entry_count: 6,
+            entry_keys: (1..=6).collect(),
             sets: vec![DesignChamferSet {
                 record_index: 2,
                 byte_offset: 300,
                 frame_length: 82,
                 group_record_index: 3,
+                face_group_record_index: None,
                 spec: DesignChamferSetSpec::EqualDistance {
                     distance_owner_record_index: 4,
                 },
@@ -749,6 +903,7 @@ fn work_plane_scope_display_name_wire_validates_bounds_and_kind() {
     use super::{DesignFeatureKind, DesignParameterScope, DesignParameterScopeSerde};
     let mut scope = crate::test_support::work_plane::scope_referencing(&[73]);
     scope.display_name = Some("Body Split".into());
+    scope.configured_suppression = Some(true);
     let wire = json::to_value(&scope).unwrap();
     let owned = json::to_value(DesignParameterScopeSerde::from(scope.clone())).unwrap();
     assert_eq!(wire, owned);
@@ -829,7 +984,7 @@ fn a_chamfer_scope_with_fixed_lanes_and_a_set_list_round_trips_as_one_payload() 
                 "distance": {"value": 0.2, "record_index": 202, "value_offset": 2020}
             },
             "chamfer_sets": {
-                "form": "current", "corner_type": "miter", "entry_count": 1,
+                "form": "current", "corner_type": "miter", "entry_keys": [1],
                 "sets": [{
                     "record_index": 290, "byte_offset": 34500, "frame_length": 93,
                     "group_record_index": 283,

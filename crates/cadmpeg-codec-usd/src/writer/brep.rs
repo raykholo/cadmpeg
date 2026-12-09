@@ -23,6 +23,9 @@ const MESH_ANGLE: f64 = 0.3;
 /// across a singular parametrization, so the cap bounds that grind; the
 /// reported deviation stays honest for the returned mesh.
 const MESH_MAX_VERTICES: usize = 4096;
+/// Faces of a body meshed per worker thread before their meshes are copied
+/// into the body mesh.
+const MESHES_PER_WORKER: usize = 8;
 
 /// Expands `grow` by the axis-aligned box of an untrimmed analytic sphere or
 /// the control net of a NURBS face. A complete sphere has no vertices.
@@ -51,8 +54,8 @@ fn grow_carrier(geometry: &SolvedSurfaceGeometry, grow: &mut impl FnMut(Point3))
     }
 }
 
-/// The tessellation limits of a body: a chord of a fixed share of its
-/// vertex-and-carrier box diagonal, and pcurves to half the model tolerance.
+/// The display tessellation limits of a body: a chord of a fixed share of
+/// its vertex-and-carrier box diagonal, with no derived pcurves.
 pub(super) fn mesh_options(index: &ModelIndex<'_>, body: &Body) -> cadmpeg_tessellate::Options {
     let query = StandardIndex;
     let mut low = [f64::INFINITY; 3];
@@ -63,11 +66,12 @@ pub(super) fn mesh_options(index: &ModelIndex<'_>, body: &Body) -> cadmpeg_tesse
             high[axis] = high[axis].max(value);
         }
     };
-    let geometry = &index.ir().geometry;
-    let faces = geometry
+    let lists = index.child_lists();
+    let faces = lists
         .stated_body_regions(&body.id)
-        .flat_map(cadmpeg_ir::topology::Region::stated_shells)
-        .flat_map(|shell| geometry.stated_shell_faces(shell));
+        .iter()
+        .flat_map(|region| region.stated_shells())
+        .flat_map(|shell| lists.stated_shell_faces(shell));
     for face in faces {
         if let Some(geometry) = index
             .surfaces(face.surface.as_str(), query)
@@ -104,8 +108,18 @@ pub(super) fn mesh_options(index: &ModelIndex<'_>, body: &Body) -> cadmpeg_tesse
     cadmpeg_tessellate::Options {
         chord,
         angle: MESH_ANGLE,
-        pcurve_tolerance: Some(tolerance / 2.0),
+        pcurve_tolerance: None,
         max_vertices: MESH_MAX_VERTICES,
+    }
+}
+
+/// The tessellation limits of a body whose B-rep is exported: the display
+/// limits of [`mesh_options`], and pcurves derived to half the model
+/// tolerance.
+pub(super) fn pcurve_options(index: &ModelIndex<'_>, body: &Body) -> cadmpeg_tessellate::Options {
+    cadmpeg_tessellate::Options {
+        pcurve_tolerance: Some(index.ir().tolerances.linear.get() / 2.0),
+        ..mesh_options(index, body)
     }
 }
 
@@ -127,10 +141,22 @@ pub(super) fn mesh(
     let mut normals = Vec::new();
     let mut triangles = Vec::new();
     let mut unmeshed = Vec::new();
-    for face in faces {
-        let tessellated = meshed
-            .remove(*face)
-            .unwrap_or_else(|| tessellator.face(face));
+    let mut kept = std::collections::BTreeSet::new();
+    let batch = MESHES_PER_WORKER * cadmpeg_core::parallelism();
+    let mut fresh = Vec::new().into_iter();
+    for (at, face) in faces.iter().enumerate() {
+        if at % batch == 0 {
+            let missing: Vec<&FaceId> = faces[at..]
+                .iter()
+                .take(batch)
+                .copied()
+                .filter(|face| !(meshed.contains_key(*face) && kept.insert(*face)))
+                .collect();
+            fresh = tessellator.faces(&missing).into_iter();
+        }
+        let Some(tessellated) = meshed.remove(*face).or_else(|| fresh.next()) else {
+            continue;
+        };
         let mesh = match tessellated {
             Ok(mesh) => mesh,
             Err(refusal) => {

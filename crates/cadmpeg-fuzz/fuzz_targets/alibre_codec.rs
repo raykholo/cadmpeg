@@ -13,7 +13,7 @@ use libfuzzer_sys::fuzz_target;
 fuzz_target!(|data: &[u8]| {
     let codec = AlibreCodec;
     let options = DecodeOptions {
-        depth: DecodeDepth::Full,
+        demand: DecodeDepth::Design.into(),
         policy: DecodePolicy::service(),
         ..DecodeOptions::default()
     };

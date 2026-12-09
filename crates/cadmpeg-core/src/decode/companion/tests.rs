@@ -23,7 +23,7 @@ impl Companions for Fixed {
 #[test]
 fn a_context_without_a_source_reports_the_file_unavailable() {
     let arena = DecodeArena::new();
-    let ctx = DecodeContext::new(&arena, &DecodePolicy::default(), DecodeDepth::Full);
+    let ctx = DecodeContext::new(&arena, &DecodePolicy::default(), DecodeDepth::Design);
     assert!(matches!(
         ctx.open_companion(None, "other.usda"),
         Ok(CompanionLoad::Unavailable(_))
@@ -38,7 +38,7 @@ fn an_opened_file_carries_its_identity_and_charges_the_input_budget() {
     let arena = DecodeArena::new();
     let mut policy = DecodePolicy::default();
     policy.limits.max_input_bytes = 5;
-    let ctx = DecodeContext::new(&arena, &policy, DecodeDepth::Full).with_companions(&source);
+    let ctx = DecodeContext::new(&arena, &policy, DecodeDepth::Design).with_companions(&source);
     let Ok(CompanionLoad::Loaded { id, view }) = ctx.open_companion(Some("a"), "b") else {
         panic!("the first file fits the budget");
     };
@@ -69,14 +69,51 @@ fn a_located_file_carries_its_identity_and_charges_nothing() {
     let mut policy = DecodePolicy::default();
     policy.limits.max_input_bytes = 0;
     let source = Located;
-    let ctx = DecodeContext::new(&arena, &policy, DecodeDepth::Full).with_companions(&source);
+    let ctx = DecodeContext::new(&arena, &policy, DecodeDepth::Design).with_companions(&source);
     assert_eq!(
         ctx.locate_companion(Some("omniverse://host/a.usd"), "./b.png"),
         Ok("omniverse://host/a.usd|./b.png".to_owned())
     );
     let fixed = Fixed { bytes: vec![1] };
-    let ctx = DecodeContext::new(&arena, &policy, DecodeDepth::Full).with_companions(&fixed);
+    let ctx = DecodeContext::new(&arena, &policy, DecodeDepth::Design).with_companions(&fixed);
     assert!(ctx.locate_companion(None, "b.png").is_err());
-    let bare = DecodeContext::new(&arena, &policy, DecodeDepth::Full);
+    let bare = DecodeContext::new(&arena, &policy, DecodeDepth::Design);
     assert!(bare.locate_companion(None, "b.png").is_err());
+}
+
+#[derive(Debug, Default)]
+struct Collected(std::cell::RefCell<Vec<u8>>);
+
+impl crate::decode::Spool for Collected {
+    fn restart(&self) {
+        self.0.borrow_mut().clear();
+    }
+
+    fn append(&self, bytes: &[u8]) {
+        self.0.borrow_mut().extend_from_slice(bytes);
+    }
+}
+
+#[test]
+fn work_in_a_lent_arena_opens_companions_and_renders_into_the_spool() {
+    let source = Fixed { bytes: vec![4, 5] };
+    let spool = Collected::default();
+    let arena = DecodeArena::new();
+    let ctx = DecodeContext::new(&arena, &DecodePolicy::default(), DecodeDepth::Design)
+        .with_companions(&source)
+        .with_spool(&spool);
+    let temporary = DecodeArena::new();
+    let opened = ctx.with_arena(&temporary, |local| {
+        local
+            .spool()
+            .expect("the lent context keeps the spool")
+            .append(b"{}");
+        match local.open_companion(None, "part.bin") {
+            Ok(CompanionLoad::Loaded { view, .. }) => view.window().to_vec(),
+            _ => panic!("the lent context keeps the companions"),
+        }
+    });
+    drop(temporary);
+    assert_eq!(opened, [4, 5]);
+    assert_eq!(*spool.0.borrow(), b"{}");
 }

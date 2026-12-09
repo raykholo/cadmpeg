@@ -45,6 +45,82 @@ fn parameter_loss(result: &cadmpeg_ir::codec::DecodeResult, key: &str, subject: 
     })
 }
 
+/// Whether the design feature is marked as stated in part.
+fn unstated(result: &cadmpeg_ir::codec::DecodeResult, native: &str) -> bool {
+    let id = id("feature", native);
+    result
+        .ir()
+        .design
+        .features
+        .iter()
+        .find(|feature| feature.id.as_str() == id)
+        .unwrap_or_else(|| panic!("{native} has no design feature"))
+        .unstated
+        .is_some()
+}
+
+#[test]
+fn a_fallback_operation_states_the_stored_parameters() {
+    let bytes = part_studio("plate-fillet", |document| {
+        document["features"][1] = feature(
+            "Plate",
+            "extrude",
+            json!([
+                {"parameterId":"bodyType","value":"UNKNOWN"},
+                {"parameterId":"depth","expression":"5 mm"},
+                {"parameterId":"hasDraft","value":false},
+                {"parameterId":"entities","queries":[
+                    {"deterministicIds":[],"queryString":"query = stored;"},
+                    {"deterministicIds":[],"featureId":"Base sketch"}
+                ]}
+            ]),
+        );
+    });
+    let result = decode(&bytes);
+    let operation = design_operation(result.ir(), "Plate");
+    assert_eq!(
+        crate::test_support::review::family(&operation),
+        Some("extrude")
+    );
+    assert_eq!(
+        operation["value"]["native_options"],
+        json!({
+            "onshape:bodyType":{"kind":"text","value":{"kind":"literal","value":"UNKNOWN"}},
+            "onshape:depth":{"kind":"text","value":{"kind":"literal","value":"5 mm"}},
+            "onshape:hasDraft":{"kind":"bool","value":{"kind":"literal","value":false}},
+            "onshape:entities":{"kind":"list","value":[
+                {"kind":"text","value":{"kind":"literal","value":"query = stored;"}},
+                {"kind":"text","value":{"kind":"literal","value":"Base sketch"}}
+            ]}
+        })
+    );
+    assert!(!unstated(&result, "Plate"));
+    let (read_back, _) = cadir_round_trip(&result);
+    assert_eq!(design_operation(&read_back, "Plate"), operation);
+    validate(result);
+}
+
+#[test]
+fn a_feature_refused_for_one_parameter_has_one_loss_for_it() {
+    let bytes = part_studio("plate-fillet", |document| {
+        rows(&mut document["features"][1]).push(json!({"parameterId":"depth","expression":"5 mm"}));
+    });
+    let result = decode(&bytes);
+    assert_eq!(
+        crate::test_support::review::family(&design_operation(result.ir(), "Plate")),
+        Some("extrude")
+    );
+    let about: Vec<_> = result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.message.ends_with("; subject: Plate"))
+        .map(|loss| loss.message.as_str())
+        .collect();
+    assert!(about.len() == 1, "{about:?}");
+    validate(result);
+}
+
 #[test]
 fn boolean_scope_keeps_selected_targets_without_a_false_loss() {
     for (fixture, subject) in [("plate-fillet", "Plate"), ("revolve", "Ring")] {
@@ -73,14 +149,14 @@ fn boolean_scope_keeps_selected_targets_without_a_false_loss() {
 #[test]
 fn an_empty_or_unread_explicit_scope_never_selects_all_bodies() {
     for (queries, expected) in [
-        (json!([]), Some("selected")),
+        (json!([]), "named"),
         (
             json!([{"deterministicIds":[],"queryString":"query=qEverything(EntityType.BODY);"}]),
-            None,
+            "unread",
         ),
         (
             json!([{"queryString":"query=qEverything(EntityType.BODY);"}]),
-            None,
+            "unread",
         ),
     ] {
         let bytes = part_studio("plate-fillet", |document| {
@@ -95,13 +171,14 @@ fn an_empty_or_unread_explicit_scope_never_selects_all_bodies() {
         let operation = design_operation(result.ir(), "Plate");
         let boolean = &operation["value"]["output"]["boolean"];
         assert_eq!(boolean["kind"], "apply");
-        assert_eq!(boolean["targets"]["kind"].as_str(), expected);
-        if expected.is_some() {
+        assert_eq!(boolean["targets"]["kind"], "selected");
+        assert_eq!(boolean["targets"]["picks"]["kind"], expected);
+        if expected == "named" {
             assert_eq!(boolean["targets"]["picks"]["value"], json!([]));
         }
         assert_eq!(
             parameter_loss(&result, "booleanScope", "Plate"),
-            expected.is_none()
+            expected == "unread"
         );
         validate(result);
     }
@@ -265,6 +342,7 @@ fn chamfer_angle_measure_and_per_edge_override_come_from_its_parameters() {
             parameter_loss(&result, "chamferMethod", "Corner bevel"),
             measure == "APEX_RANGE"
         );
+        assert!(!unstated(&result, "Corner bevel"));
         assert!(result
             .report()
             .losses
@@ -587,7 +665,7 @@ fn suppressed_variables_keep_their_owned_definition_and_derived_features_keep_th
         assert_eq!(operation["value"]["origin"]["kind"], "linked");
         let definition = &operation["value"]["origin"]["document"]["definition"];
         let (written, _) = cadir_round_trip(&result);
-        let wire = cadmpeg_test_support::wire::in_memory_json(&written);
+        let wire = cadmpeg_core::serde_erase::json::to_value(&written).unwrap();
         let external = wire["model"]["product_definitions"]
             .as_array()
             .unwrap()
@@ -622,9 +700,9 @@ fn accounting_distinguishes_disabled_and_unsupported_fillet_controls() {
             design_operation(result.ir(), "Corner round")["kind"],
             "fillet"
         );
-        assert_eq!(
-            parameter_loss(&result, "isVariable", "Corner round"),
-            active
+        assert!(
+            !parameter_loss(&result, "isVariable", "Corner round"),
+            "isVariable {active}"
         );
         for key in [
             "isPartial",
@@ -653,6 +731,10 @@ fn accounting_omits_disabled_extrusion_controls_and_charges_active_second_offset
         });
         let result = decode(&bytes);
         assert_eq!(design_operation(result.ir(), "Plate")["kind"], "extrude");
+        assert_eq!(
+            design_operation(result.ir(), "Plate")["value"]["span"].is_null(),
+            offset
+        );
         assert!(!parameter_loss(&result, "hasExtrudeDirection", "Plate"));
         assert_eq!(
             parameter_loss(&result, "hasSecondDirectionOffset", "Plate"),
@@ -664,6 +746,64 @@ fn accounting_omits_disabled_extrusion_controls_and_charges_active_second_offset
         );
         validate(result);
     }
+}
+
+#[test]
+fn active_direction_and_next_offset_are_not_stated_as_default_values() {
+    for control in ["direction", "offset"] {
+        let bytes = part_studio("plate-fillet", |document| {
+            let extrude = &mut document["features"][1];
+            if control == "direction" {
+                rows(extrude).extend([
+                    json!({"parameterId":"hasExtrudeDirection","value":true}),
+                    json!({"parameterId":"extrudeDirection","queries":[{"deterministicIds":["edge"]}]}),
+                ]);
+            } else {
+                parameter(extrude, "endBound")["value"] = json!("UP_TO_NEXT");
+                rows(extrude).extend([
+                    json!({"parameterId":"hasOffset","value":true}),
+                    json!({"parameterId":"offsetDistance","expression":"1 mm"}),
+                ]);
+            }
+        });
+        let result = decode(&bytes);
+        let operation = design_operation(result.ir(), "Plate");
+        let field = if control == "direction" {
+            "direction"
+        } else {
+            "span"
+        };
+        assert!(operation["value"][field].is_null());
+        let key = if control == "direction" {
+            "hasExtrudeDirection"
+        } else {
+            "hasOffset"
+        };
+        assert!(parameter_loss(&result, key, "Plate"));
+        validate(result);
+    }
+}
+
+#[test]
+fn shallow_part_studio_reports_omitted_design() {
+    use cadmpeg_core::decode::DecodeDepth;
+    use cadmpeg_ir::codec::{Codec, DecodeOptions};
+    let result = crate::test_support::codec()
+        .decode(
+            &mut std::io::Cursor::new(fixture("plate-fillet")),
+            &DecodeOptions {
+                demand: DecodeDepth::Geometry.into(),
+                ..DecodeOptions::default()
+            },
+        )
+        .unwrap();
+    assert!(result.ir().design.features.is_empty());
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code.local_code() == "depth.not-delivered"));
+    validate(result);
 }
 
 #[test]
@@ -715,6 +855,7 @@ fn accounting_reports_a_formula_that_evaluates_to_a_flat_drill_bottom() {
         "{operation}"
     );
     assert!(parameter_loss(&result, "tipAngle", "Tapped"));
+    assert!(!unstated(&result, "Tapped"));
     validate(result);
 }
 
@@ -824,4 +965,254 @@ fn accounting_reports_active_sketch_imprinting_control() {
     assert!(parameter_loss(&result, "disableImprinting", "Base sketch"));
     assert!(!parameter_loss(&result, "sketchPlane", "Base sketch"));
     validate(result);
+}
+
+#[test]
+fn a_refused_blend_operand_has_one_loss() {
+    for edit in [
+        |fillet: &mut Value| parameter(fillet, "entities")["queries"] = json!(null),
+        |fillet: &mut Value| parameter(fillet, "entities")["queries"] = json!([]),
+        |fillet: &mut Value| {
+            parameter(fillet, "entities")["queries"][0]["deterministicIds"] = json!("upright");
+        },
+        |fillet: &mut Value| {
+            parameter(fillet, "entities")["queries"][0]["deterministicIds"] = json!([1]);
+        },
+        |fillet: &mut Value| rows(fillet).retain(|row| row["parameterId"] != "radius"),
+    ] {
+        let bytes = part_studio("plate-fillet", |document| {
+            edit(&mut document["features"][2]);
+        });
+        let result = decode(&bytes);
+        assert_eq!(
+            crate::test_support::review::family(&design_operation(result.ir(), "Corner round")),
+            Some("fillet")
+        );
+        let losses: Vec<_> = result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| loss.message.ends_with("; subject: Corner round"))
+            .map(|loss| loss.message.as_str())
+            .collect();
+        assert!(losses.len() == 1, "{losses:?}");
+        validate(result);
+    }
+}
+
+#[test]
+fn an_edge_keeps_its_stored_sample_where_isvariable_states_no_settings() {
+    let bytes = part_studio("plate-fillet", |document| {
+        rows(&mut document["features"][2]).push(json!({"parameterId":"isVariable","value":true}));
+    });
+    let result = decode(&bytes);
+    let operation = design_operation(result.ir(), "Corner round");
+    let [edge] = operation["value"]["sets"][0]["edges"]["picks"]["value"]
+        .as_array()
+        .unwrap()
+        .as_slice()
+    else {
+        panic!("one edge pick: {operation}");
+    };
+    assert_eq!(edge["witness"]["point"], json!({"x":0.0,"y":0.0,"z":1.0}));
+    validate(result);
+}
+
+fn vertex_item(vertex: &str, radius: &str) -> Value {
+    json!({"parameters":[
+        {"parameterId":"vertex","queries":[{"deterministicIds":[vertex]}]},
+        {"parameterId":"vertexRadius","expression":radius},
+        {"parameterId":"vertexOtherRadius","expression":"1 mm"},
+        {"parameterId":"variableMagnitude","expression":"1"},
+        {"parameterId":"variableRho","expression":"0.5"},
+        {"parameterId":"vertexFlipAsymmetric","value":false}
+    ]})
+}
+
+/// The fixture fillet as a variable fillet on an edge from `v0` to `v1`.
+fn variable_fillet(items: &[Value], mut update: impl FnMut(&mut Value)) -> Vec<u8> {
+    edit(&fixture("plate-fillet"), |path, document| {
+        if path == "partstudios/studio/bodydetails/2.json" {
+            document["bodies"][0]["vertices"] = json!([{"id":"v0"},{"id":"v1"}]);
+            document["bodies"][0]["edges"][0]["vertices"] = json!(["v0", "v1"]);
+        }
+        if path == "partstudios/studio/features.json" {
+            let fillet = &mut document["features"][2];
+            rows(fillet).extend([
+                json!({"parameterId":"isVariable","value":true}),
+                json!({"parameterId":"blendControlType","value":"RADIUS"}),
+                json!({"parameterId":"smoothTransition","value":false}),
+                json!({"parameterId":"tangentPropagation","value":false}),
+                json!({"parameterId":"pointOnEdgeSettings","items":[]}),
+                json!({"parameterId":"vertexSettings","items":items}),
+            ]);
+            update(fillet);
+        }
+    })
+}
+
+fn station_radii(operation: &Value) -> (Vec<(f64, f64)>, Value) {
+    let size = &operation["value"]["sets"][0]["section"]["size"];
+    assert_eq!(size["kind"], "variable", "{size}");
+    let points = size["value"]["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| {
+            (
+                point["at"]["value"]["fraction"]["value"].as_f64().unwrap(),
+                point["value"]["value"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    (points, size["value"]["law"].clone())
+}
+
+#[test]
+fn a_variable_fillet_states_the_radius_at_each_edge_end() {
+    let bytes = variable_fillet(
+        &[vertex_item("v0", "3 mm"), vertex_item("v1", "5 mm")],
+        |_| {},
+    );
+    let result = decode(&bytes);
+    let operation = design_operation(result.ir(), "Corner round");
+    assert_eq!(operation["kind"], "fillet");
+    let (points, law) = station_radii(&operation);
+    assert_eq!(points, [(0.0, 3.0), (1.0, 5.0)]);
+    assert_eq!(law, json!({"kind":"linear"}));
+    for key in [
+        "isVariable",
+        "vertexSettings",
+        "pointOnEdgeSettings",
+        "smoothTransition",
+    ] {
+        assert!(!parameter_loss(&result, key, "Corner round"), "{key}");
+    }
+    validate(result);
+}
+
+#[test]
+fn a_variable_fillet_end_without_a_setting_takes_the_default_radius() {
+    let bytes = variable_fillet(&[vertex_item("v1", "5 mm")], |_| {});
+    let result = decode(&bytes);
+    let operation = design_operation(result.ir(), "Corner round");
+    assert_eq!(operation["kind"], "fillet");
+    let (points, _) = station_radii(&operation);
+    assert_eq!(points, [(0.0, 1.0), (1.0, 5.0)]);
+    validate(result);
+}
+
+#[test]
+fn a_variable_fillet_outside_the_circular_vertex_form_is_refused() {
+    type Update = fn(&mut Value);
+    let cases: [(&str, Vec<Value>, Update); 11] = [
+        (
+            "smoothTransition",
+            vec![vertex_item("v0", "3 mm")],
+            |fillet| parameter(fillet, "smoothTransition")["value"] = json!(true),
+        ),
+        (
+            "tangentPropagation",
+            vec![vertex_item("v0", "3 mm")],
+            |fillet| parameter(fillet, "tangentPropagation")["value"] = json!(true),
+        ),
+        (
+            "pointOnEdgeSettings",
+            vec![vertex_item("v0", "3 mm")],
+            |fillet| parameter(fillet, "pointOnEdgeSettings")["items"] = json!([{"parameters":[]}]),
+        ),
+        ("crossSection", vec![vertex_item("v0", "3 mm")], |fillet| {
+            parameter(fillet, "crossSection")["value"] = json!("CONIC");
+        }),
+        ("crossSection", vec![vertex_item("v0", "3 mm")], |fillet| {
+            parameter(fillet, "crossSection")["value"] = json!("CURVATURE");
+        }),
+        (
+            "blendControlType",
+            vec![vertex_item("v0", "3 mm")],
+            |fillet| parameter(fillet, "blendControlType")["value"] = json!("WIDTH"),
+        ),
+        ("vertexFlipAsymmetric", vec![], |_| {}),
+        (
+            "not an end of a selected edge",
+            vec![vertex_item("elsewhere", "3 mm")],
+            |_| {},
+        ),
+        (
+            "two items name one vertex",
+            vec![vertex_item("v0", "3 mm"), vertex_item("v0", "4 mm")],
+            |_| {},
+        ),
+        (
+            "vertexRadius",
+            vec![vertex_item("v0", "#size * 1 mm")],
+            |_| {},
+        ),
+        (
+            "vertexSettings",
+            vec![json!({"parameters":[{"parameterId":"future","value":true}]})],
+            |_| {},
+        ),
+    ];
+    for (reason, mut items, update) in cases {
+        if reason == "vertexFlipAsymmetric" {
+            let mut item = vertex_item("v0", "3 mm");
+            item["parameters"][5]["value"] = json!(true);
+            items.push(item);
+        }
+        let bytes = variable_fillet(&items, update);
+        let result = decode(&bytes);
+        let operation = design_operation(result.ir(), "Corner round");
+        assert_ne!(operation["kind"], "fillet", "{reason}");
+        assert!(
+            result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.message.contains(reason)),
+            "{reason}"
+        );
+        validate(result);
+    }
+}
+
+#[test]
+fn a_variable_fillet_edge_without_two_end_vertices_is_refused() {
+    let bytes = edit(&fixture("plate-fillet"), |path, document| {
+        if path == "partstudios/studio/features.json" {
+            let fillet = &mut document["features"][2];
+            rows(fillet).extend([
+                json!({"parameterId":"isVariable","value":true}),
+                json!({"parameterId":"vertexSettings","items":[vertex_item("v0", "3 mm")]}),
+            ]);
+        }
+    });
+    let result = decode(&bytes);
+    let operation = design_operation(result.ir(), "Corner round");
+    assert_ne!(operation["kind"], "fillet");
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.message.contains("no two end vertices")));
+    validate(result);
+}
+
+#[test]
+fn a_typed_feature_names_the_body_it_makes() {
+    for (bound, named) in [("THROUGH_ALL", true), ("UNKNOWN", false)] {
+        let bytes = part_studio("plate-fillet", |document| {
+            let plate = &mut document["features"][1];
+            parameter(plate, "endBound")["value"] = json!(bound);
+            rows(plate).push(json!({"parameterId":"symmetric","value":true}));
+        });
+        let result = decode(&bytes);
+        let plate = id("feature", "Plate");
+        let by_plate = result.ir().design.names.entries().values().any(|entry| {
+            matches!(&entry.name, Some(cadmpeg_ir::design::names::TopoName::Generated { feature, .. })
+                if feature.as_str() == plate)
+        });
+        assert_eq!(by_plate, named, "{bound}");
+        validate(result);
+    }
 }

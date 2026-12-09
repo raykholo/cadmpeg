@@ -2,15 +2,18 @@
 
 use crate::design::evaluation::{EvaluationStatus, StateBase};
 use crate::document::{CadIr, Topology};
-use crate::features::geometry::FinitePoint3;
 use crate::geometry::analytic::CircleCurve;
 use crate::geometry::{Curve, CurveGeometry, SolvedCurveGeometry};
 use crate::math::{Point3, Vector3};
+use crate::report::check::Check;
 use crate::report::Severity;
 use crate::topology::{Edge, EdgeEnds, FaceLoops, Loop, Shell};
+use crate::units::FinitePoint3;
 use crate::validate::design::fixture::{
-    assert_finding, assert_no_design_finding, design_findings, document, id, set_base,
+    assert_finding, assert_no_design_finding, design_findings, document, family_findings, id,
+    set_base,
 };
+use crate::validate::design::records::DesignRecords;
 
 /// The records of the first evaluation's delta, which the baseline stores
 /// against the current state after the fillet.
@@ -338,6 +341,37 @@ fn a_breach_is_reported_once_along_a_chain_by_the_delta_that_makes_it() {
 }
 
 #[test]
+fn the_findings_of_resolved_states_do_not_depend_on_the_workers() {
+    let mut ir = document();
+    let face = ir.geometry.faces[0].clone();
+    let mut moved = loop_of(&ir, 0);
+    moved.face = ir.geometry.faces[1].id.clone();
+    let mut edge = ir.geometry.edges[0].clone();
+    edge.ends = None;
+    delta(&mut ir).loops.push(moved);
+    delta(&mut ir).edges.push(edge);
+    let first = ir.design.evaluations[0].id.clone();
+    set_base(&mut ir, 1, StateBase::Evaluation(first));
+    ir.design.evaluations[1]
+        .content
+        .as_mut()
+        .unwrap()
+        .delta
+        .records
+        .faces
+        .push(face);
+    let with = |workers| {
+        family_findings(&ir, Check::Design, |ctx, ir, ids, findings| {
+            let records = DesignRecords::new(ir);
+            super::super::check_resolved_states(ctx, &records, ids, workers, findings)
+        })
+    };
+    let serial = with(1);
+    assert!(serial.len() >= 3, "{serial:?}");
+    assert_eq!(with(4), serial);
+}
+
+#[test]
 fn an_edge_with_no_vertex_in_a_delta_lies_alone_on_a_closed_carrier() {
     let mut ir = document();
     let mut edge = ir.geometry.edges[0].clone();
@@ -453,7 +487,10 @@ fn a_stale_state_keeps_its_breaches_of_the_topology_rules() {
 /// records no reference connects would report other findings there than on
 /// the whole state.
 const RULE_REFERENCES: &[(&str, &str)] = &[
-    ("check_coedge_pairing", "Coedge.radial_next, Coedge.edge"),
+    (
+        "check_coedge_pairing",
+        "Coedge.radial_next, Coedge.edge, Coedge.owner_loop, Loop.face, Face.shell, Face.loops",
+    ),
     (
         "check_child_list_reciprocity",
         "Region.shells, Shell.region, Shell.members, Face.loops, Loop.face, Loop.coedges, \
@@ -490,6 +527,10 @@ const RULE_REFERENCES: &[(&str, &str)] = &[
     (
         "check_parameter_domains",
         "Edge.carrier, Coedge.use_curve, Coedge.pcurves, the references of a curve's construction",
+    ),
+    (
+        "check_surface_curve_fit_home",
+        "each procedural curve alone",
     ),
     (
         "check_edge_endpoint_consistency",

@@ -54,9 +54,7 @@ fn sectioned_area_pattern_plane(
     let point = transform.apply_point(Point3::new(0.0, 0.0, z))?.get();
     let normal = transform
         .apply_normal(Vector3::new(0.0, 0.0, 1.0))
-        .and_then(|normal| {
-            cadmpeg_ir::features::geometry::FiniteVector3::from(normal).unit_nonzero()
-        })?;
+        .and_then(|normal| cadmpeg_ir::units::FiniteVector3::from(normal).unit_nonzero())?;
     Some((point, normal))
 }
 
@@ -1057,14 +1055,8 @@ pub(super) fn project(
     global: &ProjectedGlobal,
     ctx: &DecodeContext<'_>,
 ) -> Result<ProjectionOutcome, CodecError> {
-    let mut records = BTreeMap::new();
-    for record in parameters {
-        records.insert(record.directory_sequence, record);
-    }
-    let mut entries = BTreeMap::new();
-    for entry in directory {
-        entries.insert(entry.sequence, entry);
-    }
+    let records = crate::parameter::by_directory(parameters);
+    let entries = crate::directory::by_sequence(directory);
     let mut decoded = BTreeSet::new();
     let mut losses = Vec::new();
 

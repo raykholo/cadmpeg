@@ -10,8 +10,10 @@ pub mod collect;
 mod companion;
 mod context;
 mod deflate;
+mod demand;
 mod depth;
 mod error;
+mod fork;
 mod input;
 mod part;
 mod policy;
@@ -19,6 +21,7 @@ mod probe;
 mod scope;
 mod scratch;
 mod space;
+mod spool;
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub mod test_support;
@@ -37,13 +40,16 @@ pub use arena::DecodeArena;
 pub use budget::{work_units, BudgetExhausted, DepthGuard, WorkBudget, WorkBudgetRecursionGuard};
 pub use companion::{Companion, CompanionLoad, Companions};
 pub use context::{DecodeContext, ExpandSpec, ExpandWriter};
+pub use demand::{DecodeDemand, Omissions, Omitted, Product};
 pub use depth::DecodeDepth;
 pub use error::{LimitScope, ResourceDimension, ResourceFailure, ResourceLimit, SourceLocation};
+pub use fork::Forked;
 pub use policy::{DecodePolicy, InspectOptions, ResourceLimits};
 pub use probe::{ParseError, ParseErrorKind};
 pub use scope::{ArenaClass, ArenaClasses, ContentScope, ScopeDependency};
 pub use scratch::ScratchContext;
 pub use space::{ByteRange, SpaceId};
+pub use spool::Spool;
 pub use transaction::{DecodeCheckpoint, DecodeSpaceRebinding, DecodeTrace};
 pub use unique::unique_index;
 pub use view::{

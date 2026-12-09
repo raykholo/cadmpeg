@@ -11,7 +11,7 @@ use cadmpeg_ir::codec::DecodeOptions;
 use cadmpeg_ir::codec::{DecodeBody, Decoded};
 use cadmpeg_ir::hash::digest::Sha256Digest;
 use cadmpeg_ir::report::{
-    decode::{TransferLedger, TransferOutcome},
+    decode::{TransferLedger, TransferOutcome, TransferRecord},
     loss::LossNote,
     Severity,
 };
@@ -20,15 +20,6 @@ use cadmpeg_ir::ContainerSummary;
 use cadmpeg_ir::{CadIr, RetainedSourceRecord, SourceFidelity, SourceMeta};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-
-#[cfg(test)]
-fn source_meta(
-    global: &global::GlobalRecord,
-    representation: Representation,
-    primary: cadmpeg_core::dialect::DialectMatch,
-) -> SourceMeta {
-    source_meta_with_losses(global, representation, primary).0
-}
 
 fn source_meta_with_losses(
     global: &global::GlobalRecord,
@@ -279,6 +270,35 @@ fn record_retained_transfer(
     );
 }
 
+/// The first ledger entry whose target names no record of the IGES native
+/// namespace, which holds every directory record and given-up part.
+fn unresolved_transfer_target<'a>(
+    ledger: &'a TransferLedger,
+    ir: &CadIr,
+) -> Option<&'a TransferRecord> {
+    let mut unresolved = ledger
+        .entries
+        .iter()
+        .filter_map(TransferRecord::target)
+        .collect::<std::collections::HashSet<_>>();
+    let records = ir
+        .native
+        .namespace("iges")
+        .into_iter()
+        .flat_map(|namespace| namespace.arenas().values().flatten());
+    for record in records {
+        if unresolved.is_empty() {
+            return None;
+        }
+        unresolved.remove(record.id());
+    }
+    ledger.entries.iter().find(|entry| {
+        entry
+            .target()
+            .is_some_and(|target| unresolved.contains(target))
+    })
+}
+
 fn annotate_representation(
     summary: &mut ContainerSummary,
     representation: Representation,
@@ -326,7 +346,7 @@ struct PhysicalParse<'a> {
     directory: Vec<directory::DirectoryEntry>,
     quarantined_directory: Vec<directory::QuarantinedDirectoryRecord>,
     parameters: Vec<parameter::ParameterRecord>,
-    trailing_pointer_analysis: BTreeMap<u32, parameter::TrailingPointerAnalysis>,
+    trailing: parameter::TrailingPointers,
     quarantined_parameters: Vec<parameter::QuarantinedParameterRecord>,
     framing_recoveries: card::FramingRecoveries,
     references: BTreeMap<u32, Vec<graph::ReferenceEdge>>,
@@ -343,7 +363,7 @@ impl<'a> PhysicalParse<'a> {
             directory: Vec::new(),
             quarantined_directory: Vec::new(),
             parameters: Vec::new(),
-            trailing_pointer_analysis: BTreeMap::new(),
+            trailing: parameter::TrailingPointers::default(),
             quarantined_parameters: Vec::new(),
             framing_recoveries,
             references: BTreeMap::new(),
@@ -366,7 +386,7 @@ impl<'a> PhysicalParse<'a> {
         global_losses.extend(directory::metadata_losses(&directory));
         let parameter::ParameterAssembly {
             records: parameters,
-            trailing_pointer_analysis,
+            trailing,
             quarantined: quarantined_parameters,
             recoveries: parameter_recoveries,
         } = parameter::assemble(&scan, &directory, &quarantined_directory, &global)?;
@@ -385,7 +405,7 @@ impl<'a> PhysicalParse<'a> {
             directory,
             quarantined_directory,
             parameters,
-            trailing_pointer_analysis,
+            trailing,
             quarantined_parameters,
             framing_recoveries,
             references,
@@ -616,7 +636,7 @@ fn decode_with_limits(
             &mut ir,
             projected_directory,
             &parse.parameters,
-            &parse.trailing_pointer_analysis,
+            &parse.trailing,
             &context,
             limits.projection,
             ctx,
@@ -641,7 +661,7 @@ fn decode_with_limits(
                 scan: &parse.scan,
                 directory: &parse.directory,
                 parameters: &parse.parameters,
-                trailing_pointer_analysis: &parse.trailing_pointer_analysis,
+                trailing: &parse.trailing,
                 structure_admitted: semantic_structure_admitted,
                 sequences: &projection.sequences,
                 boundary_vertex_derivations: &projection.boundary_vertex_derivations,
@@ -852,35 +872,48 @@ fn decode_with_limits(
         attributed
     };
     let mut transfer_ledger = TransferLedger::default();
+    let native_arenas = native::delivers_native_arenas(ctx);
     for entry in parse
         .directory
         .iter()
         .filter(|entry| entry.entity_type != 0)
     {
         let attributed_loss = attributed.contains(&entry.sequence);
-        let note = if ctx.container_only() {
-            "native record retained; semantic projection was not requested"
+        let projected = if ctx.container_only() {
+            "semantic projection was not requested"
         } else if global_table.is_none_or(|table| {
             !crate::profile::envelope_a_admits(entry.entity_type, entry.form, table)
         }) {
-            "native record retained; entity is outside the declared read envelope"
+            "entity is outside the declared read envelope"
         } else if projection.decoded.contains(&entry.sequence) && attributed_loss {
-            "native record retained; semantic projection emitted with an attributed loss"
+            "semantic projection emitted with an attributed loss"
         } else if projection.decoded.contains(&entry.sequence) {
-            "native record retained; semantic projection emitted"
+            "semantic projection emitted"
         } else if attributed_loss {
-            "native record retained; semantic projection omitted with an attributed loss"
+            "semantic projection omitted with an attributed loss"
         } else if projection.consumed.contains(&entry.sequence) {
-            "native record retained; record was consumed as construction support"
+            "record was consumed as construction support"
         } else {
             // The generic pass attributes every envelope-admitted record that
             // is neither decoded nor consumed, so no decode reaches this arm;
             // it names that state truthfully if a later pass admits it.
-            "native record retained; no standalone neutral projection was required"
+            "no standalone neutral projection was required"
         };
         let source = format!("D{}", entry.sequence);
-        let target = format!("iges:entity:directory#{}", entry.sequence);
-        record_retained_transfer(&mut transfer_ledger, source, target, note);
+        let outcome = if native_arenas {
+            TransferOutcome::Retained {
+                target: format!("iges:entity:directory#{}", entry.sequence),
+                note: Some(format!("native record retained; {projected}")),
+            }
+        } else {
+            TransferOutcome::Omitted {
+                note: Some(format!(
+                    "native record omitted: a geometry-depth decode builds no `native.iges` \
+                     arena; {projected}"
+                )),
+            }
+        };
+        transfer_ledger.record(source, outcome);
     }
     for record in &parse.quarantined_directory {
         let source = format!("D{}", record.sequence);
@@ -889,7 +922,8 @@ fn decode_with_limits(
             source,
             image
                 .part_id(entities::DIRECTORY_ENTRY_PART, record.source_offset)?
-                .into_string(),
+                .as_str()
+                .to_owned(),
             "quarantined directory record given up; its part keeps the cards",
         );
     }
@@ -900,26 +934,28 @@ fn decode_with_limits(
             source,
             image
                 .part_id(entities::PARAMETER_DATA_PART, record.source_offset())?
-                .into_string(),
+                .as_str()
+                .to_owned(),
             "quarantined parameter data given up; its part keeps the cards",
         );
     }
-    let verification_index = cadmpeg_ir::index::ModelIndex::build(&ir);
-    transfer_ledger
-        .verify(&verification_index)
-        .map_err(|message| {
-            CodecError::malformed(format_args!(
-                "IGES transfer ledger is inconsistent: {message}"
-            ))
-        })?;
+    if let Some(entry) = unresolved_transfer_target(&transfer_ledger, &ir) {
+        return Err(CodecError::malformed(format_args!(
+            "IGES transfer ledger is inconsistent: transfer source {:?} targets unresolved identity {:?}",
+            entry.source,
+            entry.target().unwrap_or_default()
+        )));
+    }
     let mut notes = directory::summary_notes(&parse.directory);
     notes.extend(parameter::summary_notes(&parse.parameters));
     notes.extend(graph::summary_notes(&parse.references));
-    drop(verification_index);
     let mut body = DecodeBody::new(if ctx.container_only() {
         cadmpeg_ir::report::decode::DecodeTransfer::ContainerOnly {}
     } else {
-        cadmpeg_ir::report::decode::DecodeTransfer::full(geometry_transferred)
+        cadmpeg_ir::report::decode::DecodeTransfer::at(
+            cadmpeg_core::decode::DecodeDepth::Design,
+            geometry_transferred,
+        )
     });
     body.losses = losses;
     body.notes = notes;
@@ -935,7 +971,7 @@ fn decode_with_limits(
 /// projected IR. The decode keeps the document; each loss names the record
 /// the finding is about.
 fn invalid_semantic_ir(ctx: &DecodeContext<'_>, ir: &CadIr) -> Result<Vec<LossNote>, CodecError> {
-    let validation = cadmpeg_ir::validate::validate_neutral_for_decode(ctx, ir, Vec::new())?;
+    let validation = cadmpeg_ir::validate::validate_neutral_for_decode(ctx, ir)?;
     Ok(validation
         .findings
         .iter()

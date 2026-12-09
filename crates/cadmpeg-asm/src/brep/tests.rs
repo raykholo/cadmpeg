@@ -94,7 +94,7 @@ fn exact_circle_extrusion_reduces_to_cylinder_only_along_normal() {
             if index == 3 {
                 point.x += 1.0e-5;
             }
-            cadmpeg_ir::features::geometry::FinitePoint3::new(point).ok_or_else(|| {
+            cadmpeg_ir::units::FinitePoint3::new(point).ok_or_else(|| {
                 cadmpeg_ir::geometry::nurbs::NurbsError::Structure(
                     "control_points contains a non-finite point".into(),
                 )
@@ -208,7 +208,7 @@ fn exact_circle_recognition_is_projective_and_degree_invariant() {
             if index == 5 {
                 point.x += 1.0e-5;
             }
-            cadmpeg_ir::features::geometry::FinitePoint3::new(point).ok_or_else(|| {
+            cadmpeg_ir::units::FinitePoint3::new(point).ok_or_else(|| {
                 cadmpeg_ir::geometry::nurbs::NurbsError::Structure(
                     "control_points contains a non-finite point".into(),
                 )
@@ -295,7 +295,7 @@ fn constant_circular_plane_plane_blend_reduces_to_tangent_cylinder() {
             if index == 1 {
                 point.x = 2.1;
             }
-            cadmpeg_ir::features::geometry::FinitePoint3::new(point).ok_or_else(|| {
+            cadmpeg_ir::units::FinitePoint3::new(point).ok_or_else(|| {
                 cadmpeg_ir::geometry::nurbs::NurbsError::Structure(
                     "control_points contains a non-finite point".into(),
                 )
@@ -314,7 +314,7 @@ fn constant_circular_plane_cylinder_blend_reduces_to_tangent_torus() {
             point.x -= 2.0;
             point.y -= 3.0;
             point.z -= 3.0;
-            cadmpeg_ir::features::geometry::FinitePoint3::new(point).ok_or_else(|| {
+            cadmpeg_ir::units::FinitePoint3::new(point).ok_or_else(|| {
                 cadmpeg_ir::geometry::nurbs::NurbsError::Structure(
                     "control_points contains a non-finite point".into(),
                 )
@@ -509,7 +509,7 @@ fn saved_top_level_edge_projects_as_a_wire_body() {
     assert_eq!(brep.shells.len(), 1);
     assert_eq!(
         brep.shells[0].wire_edges().cloned().collect::<Vec<_>>(),
-        vec![EdgeId::mint(id(FORMAT, 1).into_string()).expect("identity grammar")]
+        vec![EdgeId::mint(id(FORMAT, 1).as_str()).expect("identity grammar")]
     );
     assert_eq!(brep.edges.len(), 1);
     assert_eq!(brep.vertices.len(), 2);
@@ -594,7 +594,7 @@ End-of-ASM-data \n";
 }
 
 fn edge_by_record(brep: &AsmBrep, index: i64) -> &cadmpeg_ir::topology::Edge {
-    let edge = EdgeId::mint(id(FORMAT, index).into_string()).expect("identity grammar");
+    let edge = EdgeId::mint(id(FORMAT, index).as_str()).expect("identity grammar");
     brep.edges
         .iter()
         .find(|candidate| candidate.id == edge)
@@ -967,11 +967,11 @@ fn shell_and_loop_attribute_chains_retain_their_native_owners() {
     let face_id = FaceId::mint("test:model:face#0").expect("identity grammar");
     let mut brep = AsmBrep {
         shells: vec![Shell::new(
-            ShellId::mint(id(FORMAT, 3).into_string()).expect("identity grammar"),
+            ShellId::mint(id(FORMAT, 3).as_str()).expect("identity grammar"),
             RegionId::mint("test:model:region#0").expect("identity grammar"),
         )],
         loops: vec![Loop {
-            id: LoopId::mint(id(FORMAT, 4).into_string()).expect("identity grammar"),
+            id: LoopId::mint(id(FORMAT, 4).as_str()).expect("identity grammar"),
             face: face_id,
             boundary: cadmpeg_ir::topology::LoopBoundary::Ring(
                 cadmpeg_ir::topology::LoopRing::new(
@@ -981,7 +981,6 @@ fn shell_and_loop_attribute_chains_retain_their_native_owners() {
                 )
                 .expect("valid loop ring"),
             ),
-            native_ref: None,
         }],
         ..AsmBrep::default()
     };
@@ -1004,14 +1003,14 @@ fn shell_and_loop_attribute_chains_retain_their_native_owners() {
         .iter()
         .any(|attribute| attribute.target.entity
             == AttributeTarget::Shell(
-                ShellId::mint(id(FORMAT, 3).into_string()).expect("identity grammar")
+                ShellId::mint(id(FORMAT, 3).as_str()).expect("identity grammar")
             )));
     assert!(brep
         .attributes
         .iter()
         .any(|attribute| attribute.target.entity
             == AttributeTarget::Loop(
-                LoopId::mint(id(FORMAT, 4).into_string()).expect("identity grammar")
+                LoopId::mint(id(FORMAT, 4).as_str()).expect("identity grammar")
             )));
 }
 
@@ -1064,7 +1063,7 @@ fn lump_named_attributes_bind_to_their_owning_body() {
         .iter()
         .map(|record| (i64::try_from(record.index).expect("index fits"), record))
         .collect();
-    let body_id = BodyId::mint(id(FORMAT, 1).into_string()).expect("identity grammar");
+    let body_id = BodyId::mint(id(FORMAT, 1).as_str()).expect("identity grammar");
     let mut brep = AsmBrep {
         bodies: vec![Body {
             id: body_id.clone(),
@@ -1073,11 +1072,10 @@ fn lump_named_attributes_bind_to_their_owning_body() {
             name: None,
             color: None,
             visible: None,
-            native_ref: None,
             unstated: None,
         }],
         regions: vec![Region::new(
-            RegionId::mint(id(FORMAT, 2).into_string()).expect("identity grammar"),
+            RegionId::mint(id(FORMAT, 2).as_str()).expect("identity grammar"),
             body_id.clone(),
             Vec::new(),
         )],
@@ -1113,7 +1111,6 @@ fn lump_named_attributes_bind_to_their_owning_body() {
                 Some(AttributeValue::Integer(1)),
                 Some(AttributeValue::String("MBRD_ST_SHEETMETAL_LUMP".into())),
             ],
-            native_ref: None,
         }]
     );
 }
@@ -1595,10 +1592,10 @@ fn a_body_of_single_sided_loopless_faces_is_a_solid() {
     use cadmpeg_ir::ids::{BodyId, SurfaceId};
     use cadmpeg_ir::topology::{Body, BodyKind, Face, FaceLoops, Region, Sense};
 
-    let body_id = BodyId::mint(id(FORMAT, 1).into_string()).expect("identity grammar");
-    let region_id = RegionId::mint(id(FORMAT, 2).into_string()).expect("identity grammar");
-    let shell_id = ShellId::mint(id(FORMAT, 3).into_string()).expect("identity grammar");
-    let face_id = FaceId::mint(id(FORMAT, 4).into_string()).expect("identity grammar");
+    let body_id = BodyId::mint(id(FORMAT, 1).as_str()).expect("identity grammar");
+    let region_id = RegionId::mint(id(FORMAT, 2).as_str()).expect("identity grammar");
+    let shell_id = ShellId::mint(id(FORMAT, 3).as_str()).expect("identity grammar");
+    let face_id = FaceId::mint(id(FORMAT, 4).as_str()).expect("identity grammar");
     // One full torus face: no loops, so no edges to count.
     let mut brep = AsmBrep {
         bodies: vec![Body {
@@ -1608,7 +1605,6 @@ fn a_body_of_single_sided_loopless_faces_is_a_solid() {
             name: None,
             color: None,
             visible: None,
-            native_ref: None,
             unstated: None,
         }],
         regions: vec![Region::new(
@@ -1620,13 +1616,12 @@ fn a_body_of_single_sided_loopless_faces_is_a_solid() {
         faces: vec![Face {
             id: face_id.clone(),
             shell: shell_id,
-            surface: SurfaceId::mint(id(FORMAT, 5).into_string()).expect("identity grammar"),
+            surface: SurfaceId::mint(id(FORMAT, 5).as_str()).expect("identity grammar"),
             sense: Sense::Forward,
             loops: FaceLoops::unspecified(Vec::new()),
             name: None,
             color: None,
             tolerance: None,
-            native_ref: None,
         }],
         ..AsmBrep::default()
     };

@@ -27,9 +27,31 @@ fn rational_rows_combine_partial_mirrors_leading_repeats_and_row_copies() {
     assert_eq!(
         values,
         vec![
-            1.0, 1.0, 1.0, 0.7, 1.3, 1.0, 0.9, 1.0, 1.0, 1.0, 1.0, 0.7, 1.3, 1.0, 0.9, 1.0, 1.1,
-            0.8, 1.2, 0.6, 1.4, 0.95, 0.8, 1.05,
+            1.0, 1.0, 1.0, 1.3, 0.9, 1.0, 0.7, 1.0, 1.0, 1.0, 1.0, 1.3, 0.9, 1.0, 0.7, 1.0, 1.1,
+            1.2, 0.6, 0.95, 1.05, 1.4, 1.2, 0.8,
         ]
+    );
+    assert!(!weights.inferred);
+}
+
+#[test]
+fn rational_rows_decode_literal_zero_command_and_row_copies() {
+    let mut bytes = vec![0x00];
+    bytes.extend([1.0, 0.8, 1.2, 0.9, 1.1, 1.0].into_iter().flat_map(le_f64));
+    bytes.push(0x02);
+    let mut at = 0;
+    let weights = super::super::a5_weights(&bytes, &mut at, 2, 6, bytes.len())
+        .expect("literal zero row and copy");
+    assert_eq!(at, bytes.len());
+    assert!(!weights.inferred);
+    let values = weights
+        .values
+        .into_iter()
+        .map(cadmpeg_ir::scalar::NonZeroReal::get)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        values,
+        vec![1.0, 0.8, 1.2, 0.9, 1.1, 1.0, 1.0, 0.8, 1.2, 0.9, 1.1, 1.0]
     );
 }
 
@@ -147,14 +169,17 @@ fn surface_with_six_weight_columns(program: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn extended_weight_readings_charge_one_assumption_for_an_emitted_surface() {
+fn exact_weight_programs_emit_without_inferred_assumption() {
+    let mut literal = vec![0x00];
+    literal.extend([1.0, 0.8, 0.6, 0.9, 1.2, 1.0].into_iter().flat_map(le_f64));
+    literal.push(0x02);
     let mut partial = vec![0x01, 0x01, 0x00];
     partial.extend([1.0, 0.8, 0.6, 0.9, 1.2].into_iter().flat_map(le_f64));
     partial.push(0x02);
     let mut repeated = vec![0x05, 0x00, 0x00, 0x05, 0x00];
     repeated.extend(le_f64(1.0));
     repeated.push(0x02);
-    for program in [partial, repeated] {
+    for program in [literal, partial, repeated] {
         let bytes = surface_with_six_weight_columns(&program);
         let mut refusal = crate::nurbs::LaneRefusals::new();
         let surfaces = super::super::a5_surfaces(&bytes, &mut refusal).expect("surface decode");
@@ -166,14 +191,7 @@ fn extended_weight_readings_charge_one_assumption_for_an_emitted_surface() {
             ),
             (2, 6)
         );
-        let notes = refusal.take_notes();
-        assert_eq!(notes.len(), 1);
-        assert_eq!(
-            notes[0].code.local_code(),
-            "geometry.surface-weights-inferred"
-        );
-        assert!(notes[0].message.contains("A5 surface at offset 0"));
-        assert!(notes[0].message.contains("reflected-column masks"));
+        assert!(refusal.take_notes().is_empty());
     }
 }
 
@@ -206,4 +224,34 @@ fn refused_surface_does_not_claim_emitted_inferred_weights() {
         .expect("refused surface")
         .is_empty());
     assert!(refusal.take_notes().is_empty());
+}
+
+#[test]
+fn owned_rational_surface_reads_repeated_rows_and_both_axis_continuations() {
+    let mut bytes = a5_rational_surface_stream();
+    let program = bytes
+        .windows(3)
+        .position(|part| part == [0x01, 0x07, 0x00])
+        .unwrap();
+    bytes.splice(program..program + 3, [0x05, 0x00, 0x00, 0x01, 0x00]);
+    bytes.truncate(bytes.len() - 6);
+    bytes.extend([0x05, 0x01, 0x09, 0x05, 0x01, 0x05, 0x07, 0x07]);
+    let payload_len = u32::try_from(bytes.len() - 8).unwrap();
+    bytes[3..7].copy_from_slice(&payload_len.to_le_bytes());
+    let records = crate::wire::records::consolidated_records(&bytes);
+    let surfaces = super::super::a5_owned_surfaces_from_records(
+        &bytes,
+        &records,
+        &mut crate::nurbs::LaneRefusals::new(),
+    )
+    .unwrap();
+    assert_eq!(surfaces.len(), 1);
+    assert_eq!(
+        surfaces[0]
+            .geometry
+            .pole_grid()
+            .weights()
+            .map(|rows| rows.concat()),
+        Some(vec![2.0; 4])
+    );
 }

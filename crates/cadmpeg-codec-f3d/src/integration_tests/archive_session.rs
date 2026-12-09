@@ -39,7 +39,7 @@ fn traversal_decode(bytes: &[u8], options: &DecodeOptions) -> Result<DecodeResul
         &mut Cursor::new(bytes),
         &arena,
         &options.policy,
-        options.depth,
+        options.demand,
     )?;
     let session = F3dCodec.open_archive(&ctx, root)?;
     let result = session
@@ -185,7 +185,7 @@ fn archive_session_limits_match_direct_traversal_refusal_details() {
                 ResourceDimension::RecursionDepth => {
                     options.policy.limits.max_recursion_depth = ceiling;
                 }
-                ResourceDimension::InputBytes => unreachable!(),
+                _ => unreachable!(),
             }
             assert_equal(
                 &traversal_decode(&bytes, &options),
@@ -228,13 +228,13 @@ fn archive_session_repeated_member_refuses_at_the_original_entity_charge() {
 fn archive_session_depth_and_strict_policy_match_direct_traversal() {
     let bytes = archive();
     for depth in [
-        cadmpeg_core::decode::DecodeDepth::Full,
+        cadmpeg_core::decode::DecodeDepth::Design,
         cadmpeg_core::decode::DecodeDepth::Geometry,
         cadmpeg_core::decode::DecodeDepth::Container,
     ] {
         for pinned in [false, true] {
             let options = DecodeOptions {
-                depth,
+                demand: depth.into(),
                 strictness: cadmpeg_ir::report::strictness::Strictness {
                     pinned,
                     ..Default::default()

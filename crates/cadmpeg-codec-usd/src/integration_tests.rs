@@ -223,6 +223,7 @@ fn rounded(text: &str) -> String {
     let flush = |token: &mut String, out: &mut String| {
         let real = token.contains(['.', 'e']);
         match token.parse::<f64>() {
+            Ok(_) if token == "-0" => out.push('0'),
             Ok(value) if real => {
                 let value = if value == 0.0 { 0.0 } else { value };
                 write!(
@@ -344,7 +345,7 @@ fn a_refused_encode_session_refuses_the_meshed_write() {
     let arena = DecodeArena::new();
     let mut policy = DecodePolicy::service();
     policy.limits.max_entities = 0;
-    let refused = DecodeContext::new(&arena, &policy, DecodeDepth::Full);
+    let refused = DecodeContext::new(&arena, &policy, DecodeDepth::Design);
     assert!(refused
         .charge_entities(1, "a record past the ceiling")
         .is_err());
@@ -353,10 +354,33 @@ fn a_refused_encode_session_refuses_the_meshed_write() {
     };
     assert_eq!(limit.scope, LimitScope::Session);
     assert_eq!(limit.operation, "a record past the ceiling");
-    let open = DecodeContext::new(&arena, &DecodePolicy::service(), DecodeDepth::Full);
+    let open = DecodeContext::new(&arena, &DecodePolicy::service(), DecodeDepth::Design);
     let body = plan(&open).expect("an open session writes the mesh");
     assert!(
         String::from_utf8_lossy(&body.bytes).contains("def Mesh"),
         "the cube is meshed"
     );
+}
+
+#[test]
+fn mesh_colors_survive_a_round_trip() {
+    for (interpolation, values) in [
+        ("vertex", "(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0)"),
+        ("uniform", "(1, 0, 0)"),
+        ("faceVarying", "(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0)"),
+    ] {
+        let text = format!("#usda 1.0\ndef Mesh \"M\"\n{{\npoint3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]\nint[] faceVertexCounts = [4]\nint[] faceVertexIndices = [0, 1, 2, 3]\nuniform token subdivisionScheme = \"none\"\ncolor3f[] primvars:displayColor = [{values}] (\n interpolation = \"{interpolation}\"\n)\nfloat[] primvars:displayOpacity = [0.5]\n}}\n");
+        let original = decode(&text);
+        let colors = original.ir().model.tessellations[0]
+            .colors()
+            .unwrap()
+            .clone();
+        let (written, _) = encode(original.ir());
+        let roundtrip = decode(&written);
+        assert_eq!(
+            roundtrip.ir().model.tessellations[0].colors(),
+            Some(&colors),
+            "{interpolation}\n{written}"
+        );
+    }
 }

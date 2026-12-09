@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#![allow(clippy::unwrap_used)]
 
 use cadmpeg_ir::codec::DecodeOptions;
 
@@ -98,7 +97,7 @@ fn point_file_with_field(index: usize, value: &str) -> Vec<u8> {
 
 fn strict_options(depth: cadmpeg_core::decode::DecodeDepth) -> DecodeOptions {
     let mut options = DecodeOptions {
-        depth,
+        demand: depth.into(),
         ..DecodeOptions::default()
     };
     options.strictness.pinned = true;
@@ -111,7 +110,7 @@ fn pinned_refusal(bytes: Vec<u8>) -> String {
     let error = crate::IgesCodec
         .decode(
             &mut std::io::Cursor::new(bytes),
-            &strict_options(cadmpeg_core::decode::DecodeDepth::Full),
+            &strict_options(cadmpeg_core::decode::DecodeDepth::Design),
         )
         .unwrap_err();
     match error {

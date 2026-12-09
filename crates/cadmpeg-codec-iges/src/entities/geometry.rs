@@ -5,11 +5,10 @@ use super::curve_conversion::angularly_equal;
 use crate::directory::{DirectoryEntry, Subordinate, UseFlag};
 use crate::global::{GlobalTable, ProjectedGlobal, RealPrecision};
 use crate::loss::IgesLossCode;
-use crate::parameter::{ParameterRecord, TrailingPointerAnalysis};
+use crate::parameter::{ParameterRecord, TrailingPointers};
 use cadmpeg_core::decode::{index_from_u32, DecodeContext};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::eval::finite_or_refusal;
-use cadmpeg_ir::features::geometry::FinitePoint3;
 use cadmpeg_ir::geometry::{
     nurbs::{KnotVector, NurbsCurve},
     Curve, CurveGeometry, SolvedCurveGeometry,
@@ -23,10 +22,11 @@ use cadmpeg_ir::topology::{
     Body, BodyKind, Edge, IncreasingParameterInterval, Point, Region, Shell, Vertex,
 };
 use cadmpeg_ir::transform::Transform;
+use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::{OrthonormalFrame3, UnitVector3};
 use cadmpeg_ir::unknown::part::Cause;
 use cadmpeg_ir::{CadIr, SourceObjectAssociation};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 
 // resource-cap: MAX_TRANSFORM_DEPTH = 4
@@ -1110,10 +1110,7 @@ fn consumed_support_sequences(
     directory: &[DirectoryEntry],
     records: &BTreeMap<u32, &ParameterRecord>,
 ) -> BTreeSet<u32> {
-    let mut entries = BTreeMap::new();
-    for entry in directory {
-        entries.insert(entry.sequence, entry);
-    }
+    let entries = crate::directory::by_sequence(directory);
     let mut transform_sequences = BTreeSet::new();
     for entry in directory {
         if let Some(sequence) = positive_sequence(entry.transform).filter(|sequence| {
@@ -1206,8 +1203,8 @@ fn point_on_plane(point: Point3, plane: (Point3, Vector3), resolution: f64) -> b
 
 fn normal_matches_plane(normal: Vector3, plane_normal: Vector3) -> bool {
     let unit = |vector| {
-        cadmpeg_ir::features::geometry::FiniteVector3::new(vector)
-            .and_then(cadmpeg_ir::features::geometry::FiniteVector3::unit_nonzero)
+        cadmpeg_ir::units::FiniteVector3::new(vector)
+            .and_then(cadmpeg_ir::units::FiniteVector3::unit_nonzero)
     };
     let (Some(normal), Some(plane_normal)) = (unit(normal), unit(plane_normal)) else {
         return false;
@@ -1296,7 +1293,7 @@ pub(super) fn curve_geometry_coplanar(
         }),
         SolvedCurveGeometry::Polyline(polyline) => polyline
             .points()
-            .map(cadmpeg_ir::features::geometry::FinitePoint3::get)
+            .map(cadmpeg_ir::units::FinitePoint3::get)
             .all(point_valid),
         SolvedCurveGeometry::Composite { segments, .. } => {
             let mut valid = true;
@@ -1454,6 +1451,18 @@ impl SourceSequences {
         self.points.get(id).copied()
     }
 
+    /// The points recorded from any of `sequences`.
+    fn points_at(&self, sequences: &BTreeSet<u32>) -> HashSet<&PointId> {
+        if sequences.is_empty() {
+            return HashSet::new();
+        }
+        self.points
+            .iter()
+            .filter(|(_, sequence)| sequences.contains(sequence))
+            .map(|(id, _)| id)
+            .collect()
+    }
+
     /// The Directory sequence this body is the neutral form of.
     pub(crate) fn body_neutral_form(&self, id: &BodyId) -> Option<u32> {
         self.body_neutral_forms.get(id).copied()
@@ -1482,11 +1491,12 @@ pub(crate) fn project_geometry(
     ir: &mut CadIr,
     directory: &[DirectoryEntry],
     parameters: &[ParameterRecord],
-    trailing_pointer_analysis: &BTreeMap<u32, TrailingPointerAnalysis>,
+    trailing: &TrailingPointers,
     global: &ProjectedGlobal,
     limits: ProjectionLimits,
     ctx: &DecodeContext<'_>,
 ) -> Result<Projection, CodecError> {
+    let trailing_pointer_analysis = &trailing.analysis;
     let mut sequences = SourceSequences::default();
     let global_table = global.global_table();
     let admitted = |entry: &DirectoryEntry| {
@@ -1539,14 +1549,8 @@ pub(crate) fn project_geometry(
         None
     };
     let directory = admitted_directory.as_deref().unwrap_or(directory);
-    let mut records = BTreeMap::new();
-    for record in parameters {
-        records.insert(record.directory_sequence, record);
-    }
-    let mut entries = BTreeMap::new();
-    for entry in directory {
-        entries.insert(entry.sequence, entry);
-    }
+    let records = crate::parameter::by_directory(parameters);
+    let entries = crate::directory::by_sequence(directory);
     let mut decoded = BTreeSet::new();
     let mut boundary_vertex_derivations = Vec::new();
     let consumed = consumed_support_sequences(directory, &records);
@@ -1670,7 +1674,7 @@ pub(crate) fn project_geometry(
         };
         let Some(basis_x) = transform
             .apply_vector(Vector3::new(1.0, 0.0, 0.0))
-            .map(cadmpeg_ir::features::geometry::FiniteVector3::get)
+            .map(cadmpeg_ir::units::FiniteVector3::get)
         else {
             super::push_geometry_loss(
                 &mut losses,
@@ -1682,7 +1686,7 @@ pub(crate) fn project_geometry(
         };
         let Some(basis_y) = transform
             .apply_vector(Vector3::new(0.0, 1.0, 0.0))
-            .map(cadmpeg_ir::features::geometry::FiniteVector3::get)
+            .map(cadmpeg_ir::units::FiniteVector3::get)
         else {
             super::push_geometry_loss(
                 &mut losses,
@@ -1825,13 +1829,11 @@ pub(crate) fn project_geometry(
                 id: start_vertex.clone(),
                 point: start_point,
                 tolerance: None,
-                native_ref: None,
             },
             Vertex {
                 id: end_vertex.clone(),
                 point: end_point,
                 tolerance: None,
-                native_ref: None,
             },
         ]);
         sequences.record_curve(&curve, entry.sequence);
@@ -1858,7 +1860,6 @@ pub(crate) fn project_geometry(
                 ),
             )),
             source_object: Some(source_object(entry)?),
-            native_ref: None,
         });
 
         ctx.charge_entities(1, "iges_geometry_primitives")?;
@@ -1871,7 +1872,6 @@ pub(crate) fn project_geometry(
                 end_vertex,
             )),
             tolerance: None,
-            native_ref: None,
         });
 
         wire_edges.push(edge);
@@ -1957,7 +1957,6 @@ pub(crate) fn project_geometry(
                 id: vertex.clone(),
                 point,
                 tolerance: None,
-                native_ref: None,
             });
 
             free_vertices.push(vertex);
@@ -2085,7 +2084,6 @@ pub(crate) fn project_geometry(
                 id: vertex.clone(),
                 point,
                 tolerance: None,
-                native_ref: None,
             });
 
             free_vertices.push(vertex);
@@ -2194,7 +2192,6 @@ pub(crate) fn project_geometry(
                 cadmpeg_ir::geometry::analytic::LineCurve::new(start, direction),
             )),
             source_object: Some(source_object(entry)?),
-            native_ref: None,
         });
         if entry.form != 0 {
             decoded.insert(entry.sequence);
@@ -2220,13 +2217,11 @@ pub(crate) fn project_geometry(
                 id: start_vertex.clone(),
                 point: start_point,
                 tolerance: None,
-                native_ref: None,
             },
             Vertex {
                 id: end_vertex.clone(),
                 point: end_point,
                 tolerance: None,
-                native_ref: None,
             },
         ]);
 
@@ -2240,7 +2235,6 @@ pub(crate) fn project_geometry(
                 end_vertex,
             )),
             tolerance: None,
-            native_ref: None,
         });
 
         wire_edges.push(edge);
@@ -2674,13 +2668,11 @@ pub(crate) fn project_geometry(
                 id: start_vertex.clone(),
                 point: start_point,
                 tolerance: None,
-                native_ref: None,
             },
             Vertex {
                 id: end_vertex.clone(),
                 point: end_point,
                 tolerance: None,
-                native_ref: None,
             },
         ]);
         sequences.record_curve(&curve, entry.sequence);
@@ -2691,7 +2683,6 @@ pub(crate) fn project_geometry(
             id: curve.clone(),
             geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)),
             source_object: Some(source_object(entry)?),
-            native_ref: None,
         });
 
         ctx.charge_entities(1, "iges_geometry_primitives")?;
@@ -2703,7 +2694,6 @@ pub(crate) fn project_geometry(
                 end_vertex,
             )),
             tolerance: None,
-            native_ref: None,
         });
 
         wire_edges.push(edge);
@@ -2784,7 +2774,6 @@ pub(crate) fn project_geometry(
             name: Some("IGES free geometry".into()),
             color: None,
             visible: None,
-            native_ref: None,
             unstated: None,
         });
         let region_shells = vec![shell.clone()];
@@ -2797,7 +2786,7 @@ pub(crate) fn project_geometry(
         ctx.charge_entities(1, "iges_geometry_wire_topology")?;
         if wire_edges.is_empty() && free_vertices.is_empty() {
             return Err(CodecError::malformed(
-                cadmpeg_ir::features::selections::BodySelectionError::Empty,
+                cadmpeg_ir::members::BodySelectionError::Empty,
             ));
         }
         let shell = Shell::with_members(shell, region, wire_edges, free_vertices);
@@ -2839,6 +2828,7 @@ pub(crate) fn project_geometry(
             directory,
             parameters,
             trailing_pointer_analysis,
+            property_owners: &trailing.property_owners,
             global,
             limits,
         },
@@ -2850,16 +2840,20 @@ pub(crate) fn project_geometry(
         free_geometry::retain_independent(ir, &shell, &entries, &mut sequences);
     }
 
-    let mut vertex_points = BTreeSet::new();
-    for vertex in &ir.geometry.vertices {
-        vertex_points.insert(&vertex.point);
+    // A point recorded from an analytic surface's location stays only where
+    // a vertex stands on it; every other point stays.
+    let locations = sequences.points_at(&analytic_surface_locations);
+    if !locations.is_empty() {
+        let mut vertex_points = HashSet::new();
+        for vertex in &ir.geometry.vertices {
+            if locations.contains(&vertex.point) {
+                vertex_points.insert(&vertex.point);
+            }
+        }
+        ir.geometry
+            .points
+            .retain(|point| !locations.contains(&point.id) || vertex_points.contains(&point.id));
     }
-    ir.geometry.points.retain(|point| {
-        !sequences
-            .point(&point.id)
-            .is_some_and(|sequence| analytic_surface_locations.contains(&sequence))
-            || vertex_points.contains(&point.id)
-    });
 
     super::presentation::project(
         ir,

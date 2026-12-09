@@ -19,7 +19,7 @@ use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
 use cadmpeg_ir::geometry::SolvedSurfaceGeometry;
 use cadmpeg_ir::ids::{CurveId, SurfaceId};
-use cadmpeg_ir::index::{ModelIndex, StandardIndex};
+use cadmpeg_ir::index::{FastBuildHasher, ModelIndex, StandardIndex};
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 
 use crate::face::Refusal;
@@ -57,7 +57,7 @@ pub(crate) struct Carrier<'t, 'ir> {
     pub(crate) index: &'t ModelIndex<'ir>,
     pub(crate) work: &'t WorkBudget,
     /// The admission each evaluation of the carrier runs under.
-    pub(crate) admission: EvaluationAdmission<'ir, 'ir>,
+    pub(crate) admission: EvaluationAdmission<'t, 't>,
     pub(crate) id: &'ir SurfaceId,
     /// The solved geometry, when the carrier has one.
     solved: Option<&'ir SolvedSurfaceGeometry>,
@@ -78,9 +78,9 @@ pub(crate) struct Carrier<'t, 'ir> {
     /// The swept directrix of a procedural carrier with no bounded domain.
     sweep: Option<Sweep<'ir>>,
     /// Surface points already evaluated, by the bits of their parameters.
-    points: RefCell<HashMap<[u64; 2], Option<Point3>>>,
+    points: RefCell<HashMap<[u64; 2], Option<Point3>, FastBuildHasher>>,
     /// Surface partials already evaluated, by the bits of their parameters.
-    partials: RefCell<HashMap<[u64; 2], Option<SurfacePartials>>>,
+    partials: RefCell<HashMap<[u64; 2], Option<SurfacePartials>, FastBuildHasher>>,
 }
 
 /// The cache key of the parameters `uv`.
@@ -133,7 +133,7 @@ impl<'t, 'ir> Carrier<'t, 'ir> {
     pub(crate) fn new(
         index: &'t ModelIndex<'ir>,
         work: &'t WorkBudget,
-        admission: EvaluationAdmission<'ir, 'ir>,
+        admission: EvaluationAdmission<'t, 't>,
         id: &'ir SurfaceId,
     ) -> Result<Self, Refusal> {
         let surface = index
@@ -156,8 +156,8 @@ impl<'t, 'ir> Carrier<'t, 'ir> {
             apex: None,
             pole_circles: Vec::new(),
             sweep: None,
-            points: RefCell::new(HashMap::new()),
-            partials: RefCell::new(HashMap::new()),
+            points: RefCell::new(HashMap::default()),
+            partials: RefCell::new(HashMap::default()),
         };
         match solved.map(basis) {
             Some(SolvedSurfaceGeometry::Cylinder(cylinder)) => {
@@ -358,7 +358,7 @@ impl<'t, 'ir> Carrier<'t, 'ir> {
             let [u, v] = self.in_domain(uv);
             model_surface_point_by_id(admission, self.index, self.id, u, v)
         }))
-        .map(|point| point.map(cadmpeg_ir::features::geometry::FinitePoint3::get))
+        .map(|point| point.map(cadmpeg_ir::units::FinitePoint3::get))
         .map_err(resource)?;
         self.points.borrow_mut().insert(bits(uv), point);
         Ok(point)
@@ -597,7 +597,7 @@ impl<'t, 'ir> Carrier<'t, 'ir> {
                 model_curve_point_by_id(admission, self.index, sweep.directrix, t)
             }))
             .map_err(resource)?;
-            let Some(on) = on.map(cadmpeg_ir::features::geometry::FinitePoint3::get) else {
+            let Some(on) = on.map(cadmpeg_ir::units::FinitePoint3::get) else {
                 continue;
             };
             let (gap, uv) = match sweep.motion {

@@ -72,6 +72,8 @@ pub(super) const fn clear_revision_form_tolerance<P>(
 #[serde(try_from = "f64", into = "f64")]
 pub struct FitTolerance(f64);
 
+one_zero_wrapper!(FitTolerance);
+
 impl FitTolerance {
     /// A zero fit tolerance.
     pub const ZERO: Self = Self(0.0);
@@ -126,19 +128,150 @@ impl From<NonNegativeReal> for FitTolerance {
 
 /// Fit contract of a solved cache that the construction states itself, used by
 /// constructions with no revision-gated [`RevisionCacheForm`].
+///
+/// A stated tolerance, when present, is less than the effective tolerance.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, cadmpeg_derive::StructuralOrd)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "LegacyCacheWire", into = "LegacyCacheWire")]
 pub struct LegacyCache {
-    /// Fit tolerance of the solved cache.
-    pub fit_tolerance: FitTolerance,
+    fit_tolerance: FitTolerance,
+    stated_fit_tolerance: Option<FitTolerance>,
+}
+
+/// Fit contract of a solved cache that the construction states itself, used by
+/// constructions with no revision-gated [`RevisionCacheForm`].
+#[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "LegacyCache"))]
+#[serde(deny_unknown_fields)]
+struct LegacyCacheWire {
+    /// Effective fit tolerance of the solved cache.
+    fit_tolerance: FitTolerance,
+    /// Fit tolerance the source record states, present when a completed
+    /// carrier raised the effective tolerance above it. It is less than
+    /// `fit_tolerance`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_stated_fit_tolerance"
+    )]
+    stated_fit_tolerance: Option<FitTolerance>,
+}
+
+cadmpeg_core::named_optional_field!(
+    deserialize_stated_fit_tolerance,
+    FitTolerance,
+    "stated_fit_tolerance"
+);
+
+impl From<LegacyCache> for LegacyCacheWire {
+    fn from(value: LegacyCache) -> Self {
+        Self {
+            fit_tolerance: value.fit_tolerance,
+            stated_fit_tolerance: value.stated_fit_tolerance,
+        }
+    }
+}
+
+impl TryFrom<LegacyCacheWire> for LegacyCache {
+    type Error = CacheContractError;
+
+    fn try_from(wire: LegacyCacheWire) -> Result<Self, Self::Error> {
+        match wire.stated_fit_tolerance {
+            Some(stated) => Self::with_stated(wire.fit_tolerance, stated),
+            None => Ok(Self::new(wire.fit_tolerance)),
+        }
+    }
+}
+
+impl crate::one_zero::OneZero for LegacyCache {
+    fn one_zero(&mut self) {
+        crate::one_zero::OneZero::one_zero(&mut self.fit_tolerance);
+        crate::one_zero::OneZero::one_zero(&mut self.stated_fit_tolerance);
+    }
 }
 
 impl LegacyCache {
     /// A legacy cache with this fit tolerance.
     #[must_use]
     pub const fn new(fit_tolerance: FitTolerance) -> Self {
-        Self { fit_tolerance }
+        Self {
+            fit_tolerance,
+            stated_fit_tolerance: None,
+        }
+    }
+
+    /// A legacy cache whose effective tolerance a completed carrier raised
+    /// above the tolerance the source record states.
+    ///
+    /// The stated tolerance must be less than the effective one.
+    pub fn with_stated(
+        fit_tolerance: FitTolerance,
+        stated: FitTolerance,
+    ) -> Result<Self, CacheContractError> {
+        if stated.get() < fit_tolerance.get() {
+            Ok(Self {
+                fit_tolerance,
+                stated_fit_tolerance: Some(stated),
+            })
+        } else {
+            Err(CacheContractError::StatedAboveEffective {
+                stated: stated.get(),
+                effective: fit_tolerance.get(),
+            })
+        }
+    }
+
+    /// The effective fit tolerance of the solved cache.
+    #[must_use]
+    pub const fn fit_tolerance(&self) -> FitTolerance {
+        self.fit_tolerance
+    }
+
+    /// The fit tolerance the source record states, present only when it is
+    /// less than the effective tolerance.
+    #[must_use]
+    pub const fn stated_fit_tolerance(&self) -> Option<FitTolerance> {
+        self.stated_fit_tolerance
+    }
+
+    /// The fit tolerance the source record states.
+    #[must_use]
+    pub const fn stated(&self) -> FitTolerance {
+        match self.stated_fit_tolerance {
+            Some(stated) => stated,
+            None => self.fit_tolerance,
+        }
+    }
+
+    /// Raise the effective tolerance to `value`, keeping the stated one.
+    pub(super) fn raise(&mut self, value: FitTolerance) {
+        if value.get() > self.fit_tolerance.get() {
+            self.stated_fit_tolerance = Some(self.stated());
+            self.fit_tolerance = value;
+        }
+    }
+
+    /// Scale the effective and the stated tolerance. A stated tolerance that
+    /// rounds to the scaled effective one is no longer stated separately.
+    pub(super) fn scaled(
+        self,
+        scale: crate::scalar::PositiveReal,
+    ) -> Result<Self, CacheContractError> {
+        let scale_one = |value: FitTolerance| {
+            value
+                .scaled(scale)
+                .ok_or_else(|| CacheContractError::InvalidValue {
+                    value: value.get() * scale.get(),
+                })
+        };
+        let fit_tolerance = scale_one(self.fit_tolerance)?;
+        match self.stated_fit_tolerance.map(scale_one).transpose()? {
+            Some(stated) if stated.get() < fit_tolerance.get() => {
+                Self::with_stated(fit_tolerance, stated)
+            }
+            _ => Ok(Self::new(fit_tolerance)),
+        }
     }
 
     /// A legacy cache stating an admissible fit tolerance.
@@ -158,17 +291,13 @@ impl LegacyCache {
     cadmpeg_derive::StructuralOrd,
 )]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "CacheContract_{F}"))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CacheContract<F> {
-    /// Legacy layout, which states its own solved-cache tolerance.
+    /// The construction states its own solved-cache tolerance.
     Legacy {
-        /// Solved-cache fit contract, absent when the record stated none.
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "deserialize_cache"
-        )]
-        cache: Option<LegacyCache>,
+        /// Solved-cache fit contract.
+        cache: LegacyCache,
     },
     /// Revision-gated layout, which states the tolerance in its cache form.
     Revision {
@@ -178,19 +307,10 @@ pub enum CacheContract<F> {
 }
 
 impl<F> CacheContract<F> {
-    /// A legacy layout with no solved-cache tolerance.
-    #[must_use]
-    pub const fn legacy() -> Self {
-        Self::Legacy { cache: None }
-    }
-
     /// The contract an optional revision-gated form states.
     #[must_use]
-    pub fn from_form(form: Option<F>) -> Self {
-        match form {
-            Some(form) => Self::Revision { form },
-            None => Self::legacy(),
-        }
+    pub fn from_form(form: Option<F>) -> Option<Self> {
+        form.map(|form| Self::Revision { form })
     }
 
     /// The revision-gated form, absent in the legacy layout.
@@ -210,36 +330,56 @@ impl<F> CacheContract<F> {
         }
     }
 
-    /// The legacy solved-cache tolerance, absent in the revision layout.
+    /// The solved-cache fit contract of the legacy layout, absent in the
+    /// revision layout.
     #[must_use]
-    pub const fn legacy_fit_tolerance(&self) -> Option<FitTolerance> {
+    pub const fn legacy_cache(&self) -> Option<LegacyCache> {
         match self {
-            Self::Legacy { cache: Some(cache) } => Some(cache.fit_tolerance),
-            Self::Legacy { cache: None } | Self::Revision { .. } => None,
-        }
-    }
-
-    /// Mutable legacy solved-cache slot, absent in the revision layout.
-    pub(super) const fn legacy_cache_mut(&mut self) -> Option<&mut Option<LegacyCache>> {
-        match self {
-            Self::Legacy { cache } => Some(cache),
+            Self::Legacy { cache } => Some(*cache),
             Self::Revision { .. } => None,
         }
     }
-}
 
-impl<F> CacheContract<F> {
-    /// Whether this is the legacy layout with no stated tolerance, which is
-    /// what a record that states neither carries.
-    #[must_use]
-    pub const fn is_bare_legacy(&self) -> bool {
-        matches!(self, Self::Legacy { cache: None })
+    /// Slot that states or clears a legacy contract, absent in the revision
+    /// layout.
+    pub(super) fn legacy_cache_home(
+        contract: &mut Option<Self>,
+    ) -> Option<&mut dyn LegacyCacheHome> {
+        match contract {
+            Some(Self::Revision { .. }) => None,
+            Some(Self::Legacy { .. }) | None => Some(contract),
+        }
     }
 }
 
-impl<F> Default for CacheContract<F> {
-    fn default() -> Self {
-        Self::legacy()
+/// A member that holds a solved-cache fit contract or states none.
+pub(super) trait LegacyCacheHome {
+    /// The contract it holds.
+    fn held_mut(&mut self) -> Option<&mut LegacyCache>;
+    /// Replace the contract it holds.
+    fn set(&mut self, cache: Option<LegacyCache>);
+}
+
+impl LegacyCacheHome for Option<LegacyCache> {
+    fn held_mut(&mut self) -> Option<&mut LegacyCache> {
+        self.as_mut()
+    }
+
+    fn set(&mut self, cache: Option<LegacyCache>) {
+        *self = cache;
+    }
+}
+
+impl<F> LegacyCacheHome for Option<CacheContract<F>> {
+    fn held_mut(&mut self) -> Option<&mut LegacyCache> {
+        match self {
+            Some(CacheContract::Legacy { cache }) => Some(cache),
+            Some(CacheContract::Revision { .. }) | None => None,
+        }
+    }
+
+    fn set(&mut self, cache: Option<LegacyCache>) {
+        *self = cache.map(|cache| CacheContract::Legacy { cache });
     }
 }
 
@@ -261,6 +401,15 @@ pub enum CacheContractError {
     /// The construction's layout states no solved-cache tolerance.
     #[error("{0}")]
     Layout(&'static str),
+    /// A legacy cache states a source tolerance that is not less than its
+    /// effective tolerance.
+    #[error("stated_fit_tolerance {stated} must be less than fit_tolerance {effective}")]
+    StatedAboveEffective {
+        /// Rejected stated tolerance.
+        stated: f64,
+        /// Effective tolerance of the cache.
+        effective: f64,
+    },
 }
 
 impl From<CacheContractError> for cadmpeg_core::CodecError {
@@ -280,7 +429,7 @@ pub enum ProceduralGeometryError {
     Cache(#[from] CacheContractError),
     /// A member list violates its member contract.
     #[error(transparent)]
-    Members(#[from] crate::features::selections::BodySelectionError),
+    Members(#[from] crate::members::BodySelectionError),
 }
 
 /// A construction whose layout states no solved-cache fit tolerance.
@@ -299,24 +448,20 @@ pub(super) const REQUIRED_LEGACY_SLOT: &str =
 /// A layout that may omit the cache lends `Optional`; a layout that always
 /// states one lends `Required`, which is why losing the cache is the one
 /// refusal a slot makes. Surface-only: `ProceduralCurveDefinition` has no
-/// `Required` slot, so a curve lends its slot as a plain
-/// `&mut Option<LegacyCache>`.
+/// `Required` slot, so a curve lends its [`LegacyCacheHome`].
 pub(super) enum LegacyCacheSlot<'a> {
     /// Slot of a layout whose record may state no cache.
-    Optional(&'a mut Option<LegacyCache>),
+    Optional(&'a mut dyn LegacyCacheHome),
     /// Slot of a layout that always states a cache.
     Required(&'a mut LegacyCache),
 }
 
 impl LegacyCacheSlot<'_> {
     /// Replace the cache the slot holds.
-    pub(super) const fn set(
-        &mut self,
-        cache: Option<LegacyCache>,
-    ) -> Result<(), CacheContractError> {
+    pub(super) fn set(&mut self, cache: Option<LegacyCache>) -> Result<(), CacheContractError> {
         match (self, cache) {
             (Self::Optional(slot), cache) => {
-                **slot = cache;
+                slot.set(cache);
                 Ok(())
             }
             (Self::Required(slot), Some(cache)) => {
@@ -333,20 +478,12 @@ impl LegacyCacheSlot<'_> {
         scale: crate::scalar::PositiveReal,
     ) -> Result<(), CacheContractError> {
         let cache = match self {
-            Self::Optional(slot) => slot.as_mut(),
+            Self::Optional(slot) => slot.held_mut(),
             Self::Required(cache) => Some(&mut **cache),
         };
         if let Some(cache) = cache {
-            let value = cache.fit_tolerance;
-            cache.fit_tolerance =
-                value
-                    .scaled(scale)
-                    .ok_or_else(|| CacheContractError::InvalidValue {
-                        value: value.get() * scale.get(),
-                    })?;
+            *cache = cache.scaled(scale)?;
         }
         Ok(())
     }
 }
-
-cadmpeg_core::named_optional_field!(deserialize_cache, LegacyCache, "cache");
