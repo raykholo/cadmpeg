@@ -65,6 +65,8 @@ SW_CONSTANTS = {
     # Engrave (the Deboss of the PropertyManager) 1, Scribe 2 and swWrapMethods_e Analytical 0, SplineSurface 1, in the declaration order of the swconst
     # 32.1.0 enums; the values were not read from the metadata, only the member names and their order.
     'swChamferVertex': 3, 'swWrapSketchType_Emboss': 0, 'swWrapSketchType_Engrave': 1, 'swWrapMethods_Analytical': 0,
+    # W05 (Insert Part): swInsertPartOptions_e is a bitmask: ImportSolids 0x1 (Transfer: Solid bodies) and BreakLink 0x200 (Break link to original part).
+    'swInsertPartImportSolids': 1, 'swInsertPartBreakLink': 512,
     # Round 6. Values read from the swconst 25.5.0 (SolidWorks 2017) and 32.1.0 (2024) interop
     # assemblies (identical): swMateType_e Tangent 4; swMateAlign_e Aligned 0, AntiAligned 1;
     # swComponentVisibilityState_e Hidden 0, Visible 1; swDisplayStateOpts_e SpecifyDisplayState 3;
@@ -499,7 +501,7 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.08.1'
+BUILDER_VERSION = '2026.12.09.1'
 LAST_PUBLISHED = '2026.12.07.2'
 
 
@@ -1986,7 +1988,7 @@ def preflight(design):
                         or not isinstance(params.get('value'), (int, float)) or params.get('units', 'mm') != 'mm':
                     raise NotScripted('parameter: needs an identifier name, a numeric value and units mm (a global variable)')
             elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state',
-                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis', 'wrap'):
+                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis', 'wrap', 'insert_part'):
                 raise NotScripted('app_specific ' + op.get('op', 'unknown') + ': native feature/state adapter is not implemented')
             if op['op'] in ('configuration', 'display_state'):
                 state_preflight(op, design['ops'][:position])
@@ -2002,6 +2004,8 @@ def preflight(design):
                 helix_preflight(op, design['ops'][:position])
             if op['op'] == 'wrap':
                 wrap_preflight(op, design['ops'][:position])
+            if op['op'] == 'insert_part':
+                insert_part_preflight(op, design['ops'][:position])
         if kind == 'hole':
             if not all(k in op for k in ('at', 'on_face', 'hole_type', 'dia')):
                 raise NotScripted('hole: requires explicit positions, planar support face, type and diameter')
@@ -2112,6 +2116,23 @@ def wrap_preflight(op, previous):
         raise NotScripted('wrap: the sketch ' + repr(params.get('sketch')) + ' is not an earlier sketch')
     if 'face' not in params.get('face', {}):
         raise NotScripted('wrap: needs a face selector')
+
+
+def insert_part_preflight(op, previous):
+    """W05: Insert Part of a saved recipe part (PartDoc.InsertPart3) as the first body: at the origin, Solid bodies only, the link kept or broken."""
+    params = op.get('params', {})
+    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', str(params.get('name', ''))):
+        raise NotScripted('insert_part: needs an identifier name')
+    if not re.fullmatch(r'[A-Z][0-9]+[a-z]', str(params.get('recipe', ''))):
+        raise NotScripted('insert_part: needs the id of a saved part recipe, like P01a')
+    if list(params.get('at', [0, 0, 0])) != [0, 0, 0]:
+        raise NotScripted('insert_part: only the origin is implemented (InsertPart3 has no location)')
+    if params.get('transfer', ['solid_bodies']) != ['solid_bodies']:
+        raise NotScripted('insert_part: only the Solid bodies transfer is implemented')
+    if not isinstance(params.get('break_link', False), bool):
+        raise NotScripted('insert_part: break_link is true or false')
+    if previous:
+        raise NotScripted('insert_part: it has to be the first operation (the inserted part is the base body)')
 
 
 def named_op(previous, name, op_name):
@@ -3832,6 +3853,17 @@ class Builder:
         wrap_type = {'emboss': swWrapSketchType_Emboss, 'deboss': swWrapSketchType_Engrave}[params['type']]
         return check(fm.InsertWrapFeature2(wrap_type, params['depth']*MM, False, swWrapMethods_Analytical, 5),
                      'InsertWrapFeature2 returned no feature: ' + call_inputs + selection_summary(doc))
+
+    def insert_part(self, params):
+        """W05: IPartDoc.InsertPart3(FileName, Options, ConfigName) of the run's own saved part, as the first feature of a new part. Options is the
+        swInsertPartOptions_e bitmask: ImportSolids (Transfer: Solid bodies; nothing else is transferred) and, when the recipe says so, BreakLink.
+        ConfigName is the active configuration of the new part: it is made from the same template as the saved part, so the names are the same."""
+        global call_inputs
+        path = self.folder / (params['recipe'] + '.sldprt')
+        options = swInsertPartImportSolids | (swInsertPartBreakLink if params.get('break_link') else 0)
+        config = str(check(self.doc.ConfigurationManager.ActiveConfiguration, 'no active configuration').Name)
+        call_inputs = 'InsertPart3 file=%s.sldprt options=%d config=%s' % (params['recipe'], options, config)
+        return check(api_interface(self.doc, 'PartDoc').InsertPart3(str(path), options, config), 'InsertPart3 returned no feature: ' + call_inputs)
 
     def chamfer_reference_face(self, op):
         """Angle-distance chamfer whose first distance must run along ref_face (flip=True: along the
@@ -7325,6 +7357,8 @@ class Builder:
                     feature = self.world_axis(params['axis'])
                 elif op['op'] == 'wrap':
                     feature = self.wrap(params)
+                elif op['op'] == 'insert_part':
+                    feature = self.insert_part(params)
                 elif op['op'] == 'work_plane':
                     feature = self.reference_plane(dict(base=params['plane'], offset=params.get('offset', 0)))
                 elif op['op'] == 'appearance':
@@ -8954,6 +8988,8 @@ def design_dependencies(design, assemblies_only=False):
                 found.append(op['model'])
             if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
                 found.append(op['insert']['recipe'])
+            if op['kind'] == 'app_specific' and op.get('op') == 'insert_part':
+                found.append(op['params']['recipe'])
             for key in ('copy_part', 'part_configuration'):
                 if op['kind'] == 'assembly' and key in op:
                     found.append(op[key]['recipe'])
@@ -21038,6 +21074,14 @@ def _vb_raw(ops, helpers):
             lines.append('    Set feature = PlaneNormalToCurve(Ref(' + _vb(params['curve']) + '), ' + ', '.join(_vb(float(v)*.001) for v in params['start_point']) + ')')
         elif kind == 'app_specific' and op['op'] == 'world_axis':
             lines.append('    Set feature = WorldAxis(' + ', '.join(map(_vb, helpers['axis'](op['params']['axis']))) + ')')
+        elif kind == 'app_specific' and op['op'] == 'insert_part':
+            # W05: InsertPart3(FileName, Options, ConfigName) of the run's own saved part; ConfigName is the new part's active configuration.
+            params = op['params']
+            options = 'swInsertPartImportSolids' + (' Or swInsertPartBreakLink' if params.get('break_link') else '')
+            lines += ['    callInputs = "InsertPart3 file=' + params['recipe'] + '.sldprt options=" & CStr(' + options + ')',
+                      '    Set feature = PartDocument(doc).InsertPart3(currentFolder & "\\" & ' + _vb(params['recipe'] + '.sldprt') + ', ' + options
+                      + ', CStr(doc.ConfigurationManager.ActiveConfiguration.Name))',
+                      '    If feature Is Nothing Then Err.Raise 5, , "InsertPart3 returned no feature: " & callInputs']
         elif kind == 'app_specific' and op['op'] == 'wrap':
             # W04: the face to wrap onto at mark 1, the sketch at mark 4, then InsertWrapFeature2(Type, Thickness, ReverseDir, Method, 5).
             params = op['params']
