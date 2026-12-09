@@ -1258,7 +1258,17 @@ fn versioned_hole_dimensions_match_legacy_dimensions() {
         for name in ["Counterbore", "Countersink", "Tapped"] {
             let actual = design_operation(result.ir(), name);
             let expected = design_operation(legacy.ir(), name);
-            assert_eq!(actual["kind"], "hole");
+            assert_eq!(
+                actual["kind"],
+                "hole",
+                "{name} {version} {:?}",
+                result
+                    .report()
+                    .losses
+                    .iter()
+                    .map(|l| l.message.clone())
+                    .collect::<Vec<_>>()
+            );
             assert_eq!(actual["value"]["section"], expected["value"]["section"]);
             assert_eq!(actual["value"]["thread"], expected["value"]["thread"]);
             assert_eq!(actual["value"]["extent"], expected["value"]["extent"]);
@@ -1294,7 +1304,17 @@ fn versioned_hole_reads_a_resolved_iso_tapped_entry() {
     });
     let result = decode(&bytes);
     let operation = design_operation(result.ir(), "Tapped");
-    assert_eq!(operation["kind"], "hole");
+    assert_eq!(
+        operation["kind"],
+        "hole",
+        "{:?}",
+        result
+            .report()
+            .losses
+            .iter()
+            .map(|l| l.message.clone())
+            .collect::<Vec<_>>()
+    );
     assert!(!operation["value"]["thread"].is_null());
     validate(result);
 }

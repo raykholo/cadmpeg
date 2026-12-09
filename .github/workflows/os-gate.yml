@@ -1,0 +1,24 @@
+name: os-gate (scratch, not a PR)
+on:
+  push:
+    branches: ['scratch/os-gate-*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+jobs:
+  gate:
+    runs-on: ${{ (vars.FLYER == 'on' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","flyer-cm"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: fmt
+        run: cargo fmt --all --check
+      - name: onshape tests
+        run: cargo test -q -p cadmpeg-codec-onshape
+      - name: clippy
+        run: cargo clippy -q -p cadmpeg-codec-onshape --all-targets -- -D warnings
