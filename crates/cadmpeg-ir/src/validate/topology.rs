@@ -2848,7 +2848,7 @@ pub(super) struct DependencyStates<'ir> {
     ir: &'ir CadIr,
     /// Model feature id to the evaluations of the design feature with the
     /// same native reference.
-    evaluations: std::collections::HashMap<&'ir str, Vec<&'ir str>>,
+    evaluations: std::collections::HashMap<&'ir str, Vec<&'ir crate::design::ids::EvaluationId>>,
     held: std::cell::RefCell<
         std::collections::HashMap<
             &'ir str,
@@ -2862,7 +2862,8 @@ pub(super) struct DependencyStates<'ir> {
 
 impl<'ir> DependencyStates<'ir> {
     pub(super) fn new(ir: &'ir CadIr) -> Self {
-        let mut native = std::collections::HashMap::<&str, Vec<&str>>::new();
+        let mut native =
+            std::collections::HashMap::<&str, Vec<&crate::design::ids::EvaluationId>>::new();
         let design = ir
             .design
             .features
@@ -2880,10 +2881,11 @@ impl<'ir> DependencyStates<'ir> {
                 native
                     .entry(reference.as_str())
                     .or_default()
-                    .push(evaluation.id.as_str());
+                    .push(&evaluation.id);
             }
         }
-        let mut evaluations = std::collections::HashMap::<&str, Vec<&str>>::new();
+        let mut evaluations =
+            std::collections::HashMap::<&str, Vec<&crate::design::ids::EvaluationId>>::new();
         for item in &ir.model.features {
             if let Some(found) = item
                 .native_ref
@@ -2906,14 +2908,14 @@ impl<'ir> DependencyStates<'ir> {
     fn held(
         &self,
         ctx: &cadmpeg_core::decode::DecodeContext<'_>,
-        evaluation: &'ir str,
+        evaluation: &'ir crate::design::ids::EvaluationId,
     ) -> Option<
         std::rc::Rc<(
             std::collections::HashSet<String>,
             std::collections::HashSet<String>,
         )>,
     > {
-        if let Some(found) = self.held.borrow().get(evaluation) {
+        if let Some(found) = self.held.borrow().get(evaluation.as_str()) {
             return Some(found.clone());
         }
         let state = self
@@ -2933,7 +2935,9 @@ impl<'ir> DependencyStates<'ir> {
                 .map(|face| face.id.as_str().to_owned())
                 .collect(),
         ));
-        self.held.borrow_mut().insert(evaluation, found.clone());
+        self.held
+            .borrow_mut()
+            .insert(evaluation.as_str(), found.clone());
         Some(found)
     }
 }
@@ -2999,6 +3003,7 @@ pub(super) fn dependency_selection_ids(
             .get(dependency.as_str())
             .into_iter()
             .flatten()
+            .copied()
         {
             if let Some(held) = states.held(ctx, evaluation) {
                 state_edges.extend(edges.iter().filter(|id| held.0.contains(*id)).cloned());
