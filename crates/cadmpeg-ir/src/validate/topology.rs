@@ -2849,16 +2849,14 @@ pub(super) struct DependencyStates<'ir> {
     /// Model feature id to the evaluations of the design feature with the
     /// same native reference.
     evaluations: std::collections::HashMap<&'ir str, Vec<&'ir crate::design::ids::EvaluationId>>,
-    held: std::cell::RefCell<
-        std::collections::HashMap<
-            &'ir str,
-            std::rc::Rc<(
-                std::collections::HashSet<String>,
-                std::collections::HashSet<String>,
-            )>,
-        >,
-    >,
+    held: std::cell::RefCell<std::collections::HashMap<&'ir str, HeldIds>>,
 }
+
+/// The edge ids and the face ids that one stored state holds.
+type HeldIds = std::rc::Rc<(
+    std::collections::HashSet<String>,
+    std::collections::HashSet<String>,
+)>;
 
 impl<'ir> DependencyStates<'ir> {
     pub(super) fn new(ir: &'ir CadIr) -> Self {
@@ -2909,12 +2907,7 @@ impl<'ir> DependencyStates<'ir> {
         &self,
         ctx: &cadmpeg_core::decode::DecodeContext<'_>,
         evaluation: &'ir crate::design::ids::EvaluationId,
-    ) -> Option<
-        std::rc::Rc<(
-            std::collections::HashSet<String>,
-            std::collections::HashSet<String>,
-        )>,
-    > {
+    ) -> Option<HeldIds> {
         if let Some(found) = self.held.borrow().get(evaluation.as_str()) {
             return Some(found.clone());
         }
