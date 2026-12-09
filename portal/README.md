@@ -261,7 +261,7 @@ upload across helpers (a passing check or explicit acceptance stored as `kept`).
 No counts of people: a count of one could point at a person. Series keys are the
 flow's recipe group letters, including `F` for Fusion. No names, handles, file names, or notes
 are returned. Both this endpoint and the coverage panel exclude the configured `test_accounts`
-and the built-in test handles `demo`, `newbie-preview`, and `ray-test`.
+and the built-in test handles `demo`, `newbie-preview`, and `owner-test`.
 `wanted` includes the panel's wanted years and received flows missing any applicable core
 file (P01a–P05a, S01a–S02a, and A01a–A02a), in program order and newest version first,
 limited to 12 entries, at most three per program. Selected flows without uploads remain visible as helpers in the panel,
@@ -989,7 +989,7 @@ for the build host user timer, tokens, limits and version matching.
 
 ## Owner submissions
 
-Set `FH_OWNER_LOGINS=raykholo@github` in `/etc/fixture-portal.env` (comma-separated
+Set `FH_OWNER_LOGINS=your-github-login@github` in `/etc/fixture-portal.env` (comma-separated
 Tailscale login names) and restart both portal instances. Set `FH_ADMIN_BASE_URL`
 to the tailnet-only base, e.g. `https://fixtures.<tailnet-host>:8443`.
 

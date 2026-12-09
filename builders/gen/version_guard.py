@@ -1,4 +1,4 @@
-"""One version rule for the Fixture Builders (Ray, 2026-11-21).
+"""One version rule for the Fixture Builders (our rule, 2026-11-21).
 
 A builder version is YYYY.MM.DD.N. The date is max(today UTC, last published date) and never in the
 future. On the last published date the counter is last + 1; on a later date it restarts at 1. Versions

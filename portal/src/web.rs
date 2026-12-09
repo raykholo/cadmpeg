@@ -190,7 +190,7 @@ async fn bot_scoreboard(State(st): St) -> R {
 async fn bot_leaderboard(State(st): St) -> R {
     let c = st.conn()?;
     let tests: Vec<String> = format!(
-        "demo,newbie-preview,ray-test,{}",
+        "demo,newbie-preview,owner-test,{}",
         db::setting(&c, "test_accounts")?.unwrap_or_default()
     )
     .split(',')
@@ -340,7 +340,7 @@ struct UploadsQuery {
 async fn bot_uploads(State(st): St, Query(q): Query<UploadsQuery>) -> R {
     let c = st.conn()?;
     let tests = format!(
-        "demo,newbie-preview,ray-test,{}",
+        "demo,newbie-preview,owner-test,{}",
         db::setting(&c, "test_accounts")?.unwrap_or_default()
     );
     let mut s = c
@@ -955,7 +955,7 @@ async fn builders_index(State(st): St) -> R {
     Ok(builder_page(
         "Fixture Builders",
         &format!(
-            r#"<div class="builder-home"><p class="eyebrow">Build a batch in your CAD</p><h1>Fixture Builders</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you and saves native files, STEP copies and a zip.</p><p>Please use a licensed copy.</p><section aria-labelledby="choose-builder"><h2 id="choose-builder">Builders</h2><p>Save and close your own work first. Leave your CAD alone while the script runs. Read the full guide for output settings and limits. Partial batches help too.</p>{cards}</section><p><a href="/#next">Ready to upload? What happens next →</a></p>{hand}</div>"#,
+            r#"<div class="builder-home"><p class="eyebrow">Build a batch in your CAD</p><h1>Fixture Builders</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you and saves native files, STEP copies and a zip.</p><p>Please use a licensed copy.</p><section aria-labelledby="choose-builder"><h2 id="choose-builder">Builders</h2><p>Save and close your own work first. Leave your CAD alone while the script runs. Read the full guide for output settings and limits. Partial batches help too. CATIA V5 is the exception for now: its macro hasn't been checked on a real CATIA run yet, so send only its <code>results.json</code>.</p>{cards}</section><p><a href="/#next">Ready to upload? What happens next →</a></p>{hand}</div>"#,
             cards = builder_cards(),
             hand = hand_programs(&st.content().booklet.version),
         ),
@@ -1823,7 +1823,7 @@ async fn root(State(st): St) -> Html<String> {
             r##"<main class="builder-home">
 <section class="builder-hero" aria-labelledby="intro"><p class="eyebrow">CAD Fixture Recipes</p><h1 id="intro">Your CAD.<br>Our test parts.<br>One script.</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you.</p><p>Download, run, then upload the zip. No coding needed.</p><a class="btn" href="#programs">Choose your program ↓</a></section>
 <section id="programs" aria-labelledby="program-heading"><h2 id="program-heading">Builders</h2><p>Please use a licensed copy.</p><p>Save and close your own work first. Leave your CAD alone while the script runs. The builders save native files, STEP copies and a zip. Partial batches help too.</p>{cards}</section>
-<section id="next" aria-labelledby="next-heading"><p class="eyebrow">From your machine to the test collection</p><h2 id="next-heading">What happens next</h2><ol class="next-steps"><li><h3>Upload your files</h3><p>Join <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b> for your private contributor link. Send the builder's zip to <b>Dutchy</b> in a direct message and say you used the Fixture Builder; Dutchy reads your program version from the zip. Prefer not to use Discord? Post the zip yourself to your private link's <b>/builder</b> address (multipart field <b>bundle</b>, optional <b>consent</b> private or cc0); it answers with a JSON receipt. (Your private page's <b>bulk upload</b> address is only for CAM design files.)</p></li><li><h3>Privacy comes first</h3><p>Before a Fusion file is released as CC0 it is checked for names, paths and email addresses. A file that does not pass is kept, but stays private.</p></li><li><h3>You choose what becomes public</h3><p>Choose <b>CC0</b> consent to make your files public. Without it, files stay private for testing. Public files appear on the <a href="/scoreboard">progress scoreboard</a>.</p></li></ol></section>
+<section id="next" aria-labelledby="next-heading"><p class="eyebrow">From your machine to the test collection</p><h2 id="next-heading">What happens next</h2><ol class="next-steps"><li><h3>Upload your files</h3><p>Join <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b> for your private contributor link. Send the builder's zip to <b>Dutchy</b> in a direct message and say you used the Fixture Builder; Dutchy reads your program version from the zip. CATIA V5 is the exception for now: its macro hasn't been checked on a real CATIA run yet, so send only its <code>results.json</code>. Prefer not to use Discord? Post the zip yourself to your private link's <b>/builder</b> address (multipart field <b>bundle</b>, optional <b>consent</b> private or cc0); it answers with a JSON receipt. (Your private page's <b>bulk upload</b> address is only for CAM design files.)</p></li><li><h3>Privacy comes first</h3><p>Before a Fusion file is released as CC0 it is checked for names, paths and email addresses. A file that does not pass is kept, but stays private.</p></li><li><h3>You choose what becomes public</h3><p>Choose <b>CC0</b> consent to make your files public. Without it, files stay private for testing. Public files appear on the <a href="/scoreboard">progress scoreboard</a>.</p></li></ol></section>
 <section aria-labelledby="why"><h2 id="why">Why it matters</h2><p>Open CAD readers need small files with known shapes to test against. These standard parts help cadmpeg and SolidCraft read native CAD files correctly, one feature at a time. Each program and version adds a useful test.</p>{progress}<p><a href="/recipes">Browse every recipe, its numbers and its status in each program →</a> · <a href="/scoreboard">See the progress scoreboard →</a></p></section>
 {hand}
 <footer class="builder-footer"><a href="https://fixtures.dutchmancad.xyz">fixtures.dutchmancad.xyz</a><p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></footer></main>"##,
@@ -9498,7 +9498,7 @@ mod tests {
         assert_eq!(pair["discord_username"], "draft.user");
         assert_eq!(pair["discord_display_name"], "Alex <CAD>");
         let html =
-            owner_text(owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await).await;
+            owner_text(owner_call(&st, "/owner/pairs/1", Some("owner@github")).await).await;
         assert!(html.contains("Alex &lt;CAD&gt; <small>@draft.user</small>"));
         assert!(!html.contains("12345678901234567"));
         let duplicate = pair_upload(
@@ -9679,7 +9679,7 @@ mod tests {
                 .status(),
             StatusCode::OK
         );
-        let owner = Some("raykholo@github");
+        let owner = Some("owner@github");
         let detail = owner_text(owner_call(&st, "/owner/pairs/1", owner).await).await;
         assert!(detail.contains("Their result"));
         assert!(detail.contains("Reported problem"));
@@ -9727,11 +9727,11 @@ mod tests {
                 .unwrap();
         }
         let hidden =
-            owner_text(owner_call(&st, "/owner/pairs", Some("raykholo@github")).await).await;
+            owner_text(owner_call(&st, "/owner/pairs", Some("owner@github")).await).await;
         assert!(hidden.contains("0 submissions"));
         assert!(!hidden.contains("internal-bundle.zip"));
         let shown =
-            owner_text(owner_call(&st, "/owner/pairs?tests=1", Some("raykholo@github")).await)
+            owner_text(owner_call(&st, "/owner/pairs?tests=1", Some("owner@github")).await)
                 .await;
         assert!(shown.contains("2 submissions"));
         assert!(shown.contains("internal-bundle.zip"));
@@ -11938,7 +11938,7 @@ mod tests {
             .unwrap()
             .contains(&esc(note)));
         assert!(
-            owner_text(owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await)
+            owner_text(owner_call(&st, "/owner/pairs/1", Some("owner@github")).await)
                 .await
                 .contains(&esc(note))
         );
@@ -12062,7 +12062,7 @@ mod tests {
 
     fn owner_state() -> Arc<AppState> {
         let mut st = pair_state();
-        Arc::get_mut(&mut st).unwrap().owner_logins = vec!["raykholo@github".into()];
+        Arc::get_mut(&mut st).unwrap().owner_logins = vec!["owner@github".into()];
         st
     }
 
@@ -12092,14 +12092,14 @@ mod tests {
             }
         }
         assert_eq!(
-            owner_call(&st, "/owner/pairs", Some("raykholo@github"))
+            owner_call(&st, "/owner/pairs", Some("owner@github"))
                 .await
                 .status(),
             StatusCode::OK
         );
         let req = axum::http::Request::get("/owner/pairs")
-            .header("Tailscale-User-Name", "raykholo@github")
-            .header("X-Forwarded-User", "raykholo@github")
+            .header("Tailscale-User-Name", "owner@github")
+            .header("X-Forwarded-User", "owner@github")
             .header(header::AUTHORIZATION, "Bearer bot-secret")
             .body(axum::body::Body::empty())
             .unwrap();
@@ -12108,7 +12108,7 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         let req = axum::http::Request::get("/owner/pairs")
-            .header("Tailscale-User-Login", "raykholo@github")
+            .header("Tailscale-User-Login", "owner@github")
             .header("Tailscale-User-Login", "other@github")
             .body(axum::body::Body::empty())
             .unwrap();
@@ -12118,7 +12118,7 @@ mod tests {
         );
         Arc::get_mut(&mut st).unwrap().owner_logins.clear();
         assert_eq!(
-            owner_call(&st, "/owner/pairs", Some("raykholo@github"))
+            owner_call(&st, "/owner/pairs", Some("owner@github"))
                 .await
                 .status(),
             StatusCode::NOT_FOUND
@@ -12169,7 +12169,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, bytes).unwrap();
         }
-        let page = owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await;
+        let page = owner_call(&st, "/owner/pairs/1", Some("owner@github")).await;
         assert_eq!(page.status(), StatusCode::OK);
         assert_eq!(page.headers()[header::CACHE_CONTROL], "no-store");
         let html = owner_text(page).await;
@@ -12199,7 +12199,7 @@ mod tests {
             ("bundles/1/zip", "zip"),
             ("bundles/1/0", "entry"),
         ] {
-            let r = owner_call(&st, &format!("/owner/{path}"), Some("raykholo@github")).await;
+            let r = owner_call(&st, &format!("/owner/{path}"), Some("owner@github")).await;
             assert_eq!(r.status(), StatusCode::OK, "{path}");
             assert!(r.headers()[header::CONTENT_DISPOSITION]
                 .to_str()
@@ -12209,17 +12209,17 @@ mod tests {
             assert_eq!(owner_text(r).await, bytes);
         }
         assert_eq!(
-            owner_call(&st, "/owner/pairs/1/preview", Some("raykholo@github"))
+            owner_call(&st, "/owner/pairs/1/preview", Some("owner@github"))
                 .await
                 .status(),
             StatusCode::NOT_FOUND
         );
         std::fs::write(st.data_dir.join("pairs/1/preview.png"), b"existing PNG").unwrap();
-        let r = owner_call(&st, "/owner/pairs/1/preview", Some("raykholo@github")).await;
+        let r = owner_call(&st, "/owner/pairs/1/preview", Some("owner@github")).await;
         assert_eq!(r.headers()[header::CONTENT_TYPE], "image/png");
         assert_eq!(owner_text(r).await, "existing PNG");
         let html =
-            owner_text(owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await).await;
+            owner_text(owner_call(&st, "/owner/pairs/1", Some("owner@github")).await).await;
         assert!(html.contains("src=\"/owner/pairs/1/preview\""));
         let r = pair_call(
             &st,
@@ -12245,7 +12245,7 @@ mod tests {
             owner_seed(&st, id, "new", "Inventor", "private");
         }
         owner_seed(&st, 53, "pass", "Fusion", "cc0");
-        let html = owner_text(owner_call(&st, "/owner/pairs", Some("raykholo@github")).await).await;
+        let html = owner_text(owner_call(&st, "/owner/pairs", Some("owner@github")).await).await;
         assert!(
             html.find("href=\"/owner/pairs/53\"").unwrap()
                 < html.find("href=\"/owner/pairs/52\"").unwrap()
@@ -12253,7 +12253,7 @@ mod tests {
         assert!(!html.contains("href=\"/owner/pairs/3\""));
         assert!(html.contains("Next"));
         let html =
-            owner_text(owner_call(&st, "/owner/pairs?page=2", Some("raykholo@github")).await).await;
+            owner_text(owner_call(&st, "/owner/pairs?page=2", Some("owner@github")).await).await;
         assert!(html.contains("href=\"/owner/pairs/1\""));
         assert!(!html.contains("href=\"/owner/pairs/4\""));
         assert!(html.contains("Previous"));
@@ -12267,7 +12267,7 @@ mod tests {
                 owner_call(
                     &st,
                     &format!("/owner/pairs?{query}"),
-                    Some("raykholo@github"),
+                    Some("owner@github"),
                 )
                 .await,
             )
@@ -12286,7 +12286,7 @@ mod tests {
                 owner_call(
                     &st,
                     &format!("/owner/pairs?{query}"),
-                    Some("raykholo@github"),
+                    Some("owner@github"),
                 )
                 .await,
             )
@@ -12297,7 +12297,7 @@ mod tests {
             owner_call(
                 &st,
                 "/owner/pairs?program=Inventor&page=2",
-                Some("raykholo@github"),
+                Some("owner@github"),
             )
             .await,
         )
@@ -13652,11 +13652,11 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            owner_text(owner_call(&st, &owner_path, Some("raykholo@github")).await).await,
+            owner_text(owner_call(&st, &owner_path, Some("owner@github")).await).await,
             "G0 X0"
         );
         let html = owner_text(
-            owner_call(&st, &format!("/owner/pairs/{id}"), Some("raykholo@github")).await,
+            owner_call(&st, &format!("/owner/pairs/{id}"), Some("owner@github")).await,
         )
         .await;
         assert!(html.contains("sample__fanuc.nc"));
@@ -13814,7 +13814,7 @@ mod tests {
         pair_upload(&st, &[("native", "extra.cad", "extra")], &fields).await;
         crate::pairs::pair_note_of(&mut st.conn().unwrap(), 6, 1).unwrap();
         assert_supplementary_design_counts(&st, 1).await;
-        let html = owner_text(owner_call(&st, "/owner/pairs", Some("raykholo@github")).await).await;
+        let html = owner_text(owner_call(&st, "/owner/pairs", Some("owner@github")).await).await;
         assert!(html.contains("1 submissions"));
         assert!(!html.contains("index.csv"));
         cleanup_state(&st).await;
@@ -14431,7 +14431,7 @@ mod tests {
                 owner_call(
                     &st,
                     &format!("/owner/pairs/{id}/preview"),
-                    Some("raykholo@github"),
+                    Some("owner@github"),
                 )
                 .await,
             ] {
@@ -16092,7 +16092,7 @@ mod tests {
         )
         .await;
         assert_eq!(unknown["pairs"].as_array().unwrap().len(), 1);
-        let r = owner_call(&st, "/owner/pairs/2/native", Some("raykholo@github")).await;
+        let r = owner_call(&st, "/owner/pairs/2/native", Some("owner@github")).await;
         assert_eq!(r.status(), StatusCode::OK);
         assert_eq!(
             r.headers()[header::CONTENT_TYPE],
@@ -18242,7 +18242,7 @@ esac
             fake_upload(&c, fusion.id, "fusion:F01a");
             db::set_setting(&c, "test_accounts", "private-configured").unwrap();
         }
-        for handle in ["demo", "newbie-preview", "ray-test", "private-configured"] {
+        for handle in ["demo", "newbie-preview", "owner-test", "private-configured"] {
             let v = bot_volunteer(
                 &st,
                 handle,
@@ -18324,7 +18324,7 @@ esac
             "private-",
             "demo",
             "newbie-preview",
-            "ray-test",
+            "owner-test",
             "discord",
             "handle",
             "name",

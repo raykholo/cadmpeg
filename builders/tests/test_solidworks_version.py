@@ -1,4 +1,4 @@
-"""The SolidWorks builder version carries the real build date, never a future one (Ray, 2026-11-21)."""
+"""The SolidWorks builder version carries the real build date, never a future one (our rule, 2026-11-21)."""
 import datetime
 import pathlib
 import sys

@@ -1532,7 +1532,7 @@ pub struct CoverageUpload {
 /// so replacing a step's status leaves the newest upload's result.
 pub fn coverage_rows(c: &Connection) -> Res<(VolRows, Vec<CoverageUpload>)> {
     let tests = format!(
-        "demo,newbie-preview,ray-test,{}",
+        "demo,newbie-preview,owner-test,{}",
         setting(c, "test_accounts")?.unwrap_or_default()
     );
     let apps = c

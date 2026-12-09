@@ -53,7 +53,7 @@ Anything a builder can't do yet: the recipe still appears, with results status "
 Never skip silently.
 
 ## Output a generated script produces at run time
-Never delete or overwrite an existing output folder (Ray's rule). Each run creates a NEW folder
+Never delete or overwrite an existing output folder (our rule). Each run creates a NEW folder
 <out>/<script name>-<program>-<builder version>/ (then -2, -3, ... when taken), writes the full path as the first line of its
 run.log (kept out of the zip) and shows it at the end; results.json rows carry only the folder's own NAME
 (output_folder), never a path. The files below go in that folder; the zip's

@@ -2570,7 +2570,7 @@ def sweep_leftovers(client, path, document, log):
 
 
 # ---------- privacy ----------
-# No user profile path reaches a file that leaves the machine (Ray, 2026-11-25). Rules: the default output folder lies
+# No user profile path reaches a file that leaves the machine (our rule, 2026-11-25). Rules: the default output folder lies
 # outside every profile; an output folder inside a profile, or with the user name in a folder name, is refused before any
 # API call; every file under the run folder is scanned for profile paths, the account's own name and e-mail (raw bytes,
 # deflate streams, ZIP members; ASCII and UTF-16LE) and a file with a hit or an error is deleted; a STEP file whose header
@@ -3748,11 +3748,11 @@ def part_configuration(ops):
         raise ValueError("unsupported part configuration")
     return {"recipe": config["recipe"], "values_mm": {"Default": 10, "Tall": 12},
             "payload": {"btType": "BTConfigurationUpdateCall-2933",
-                        "currentConfiguration": [{"btType": "BTMParameterEnum-145",
+                        "currentConfiguration": [{"btType": "BTMParameterEnum-145", "enumName": "ConfigInput_conf",
                                                   "parameterId": "ConfigInput", "value": config["active"]}],
                         "configurationParameters": [{
                 "btType": "BTMConfigurationParameterEnum-105", "parameterId": "ConfigInput",
-                "parameterName": "Block height", "parameterType": "ENUM", "options": [
+                "parameterName": "Block height", "enumName": "ConfigInput_conf", "options": [
                     {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
                     for name in ("Default", "Tall")], "defaultValue": config["active"]}]},
             "depth_parameter": qty("depth", '#ConfigInput == "Tall" ? 12 mm : 10 mm')}
@@ -4339,9 +4339,10 @@ class AssemblyRun:
             updated = source.version("updated")
             ref = {"documentId": source.did, "elementId": builder.eid}
             ids = [info.ids[i["name"]] for i in plan["inserts"] if i["ref"] == edit["recipe"]]
-            status, _ = self.call("POST", "/elements/d/%s/w/%s/e/%s/updatereferences" % (self.did, self.wid, info.eid),
+            status, refused = self.call("POST", "/elements/d/%s/w/%s/e/%s/updatereferences" % (self.did, self.wid, info.eid),
                                   {"referenceUpdates": [{"fromReference": dict(ref, versionId=version),
                                                          "toReference": dict(ref, versionId=updated), "idsToUpdate": ids}]})
+            refused = None if status == 200 else "updatereferences (%s): %s" % (status, str(refused)[:300])
             if status != 200:
                 status, _ = self.call("POST", "/documents/d/%s/w/%s/e/%s/latestdocumentreferences" % (self.did, self.wid, info.eid), {"elements": [info.eid]})
             if status != 200:
@@ -4349,7 +4350,7 @@ class AssemblyRun:
             instances = self.definition(info).get("instances", [])
             if any(not any(i["id"] == iid and i.get("documentVersion") == updated and i.get("documentId") == source.did
                            for i in instances) for iid in ids):
-                raise RuntimeError("reference version read-back failed")
+                raise RuntimeError("reference version read-back failed" + ("; " + refused if refused else ""))
             linked = Builder(self.client, source.did, source.wid, builder.eid, self.log)
             linked.version_id = updated
             measured, _ = linked.measure()

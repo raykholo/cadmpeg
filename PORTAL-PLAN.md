@@ -4,13 +4,13 @@ Replace Discord back-and-forth with a guided web flow: one long private link per
 one recipe step at a time, upload, instant automatic check, ask for help in place.
 
 ## Why not a claude.ai Artifact
-- Volunteers are outside Ray's org; artifact sign-in, db writes and uploads are org/guest only.
+- Volunteers are outside the owner's org; artifact sign-in, db writes and uploads are org/guest only.
 - Artifact uploads take images/PDF/text, not .ipt/.f3d/.sldprt.
 - Rule: volunteer files stay local. An artifact puts them on a hosted service.
-So: a small self-hosted app on Ray's own box. CAD files never leave it.
+So: a small self-hosted app on the owner's own box. CAD files never leave it.
 
 ## Shape
-- **Link = identity.** `https://fixtures.dutchmancad.xyz/v/<token>`; Ray mints one per volunteer with a CLI
+- **Link = identity.** `https://fixtures.dutchmancad.xyz/v/<token>`; the owner mints one per volunteer with a CLI
   (`fixture-portal invite <handle>`). No accounts, no passwords. Revocable.
 - **Step 0: the card.** App + exact version, OS, licence type, CC0 tick, optional credit name.
   Nothing uploads before CC0 is ticked.
@@ -24,9 +24,9 @@ So: a small self-hosted app on Ray's own box. CAD files never leave it.
 - **Stuck?** On every step: a question box and a screenshot upload. An AI helper answers live with
   the recipe, the figure, the checker result and the volunteer's screenshot as context.
   If unsure, or if the volunteer asks for a person, it goes to the review queue.
-- **Review queue (replaces Ray as relay).** Open questions, failed checks, new sets. The
-  "solidcraft parts" session watches it and answers. Only product calls go to Ray.
-- **Admin page for Ray:** one row per volunteer (progress, last seen, open questions). Replaces TRACKER.md.
+- **Review queue (replaces the owner as relay).** Open questions, failed checks, new sets. The
+  "solidcraft parts" session watches it and answers. Only product calls go to the owner.
+- **Admin page for the owner:** one row per volunteer (progress, last seen, open questions). Replaces TRACKER.md.
 
 ## Single source of truth
 The site parses `recipes.html` itself (rows, twins, How lines, figures, section notes, the
@@ -49,7 +49,7 @@ same result, no duplicate data.)
 
 Stack: Rust (axum + server-rendered HTML, no JS framework), SQLite, files on disk.
 
-## Needs Ray
+## Needs the owner
 - **Hosting (updated 2026-11-18):** Public links use `https://fixtures.dutchmancad.xyz`,
   configured with `FH_BASE_URL`. A Cloudflare Worker proxies to the Tailscale Funnel origin;
   see `portal/DEPLOY.md` for the origin and private admin port.

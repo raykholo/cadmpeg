@@ -528,7 +528,7 @@ DOCS = Path(__file__).resolve().parents[1] / 'docs' / 'solidworks.md'
 
 
 class OutputFolderTests(Round4Base):
-    """Ray's rule: the macro picks its own NEW folder, FixtureBuilder-SolidWorks-<version>, then -2, -3 ...
+    """Our rule: the macro picks its own NEW folder, FixtureBuilder-SolidWorks-<version>, then -2, -3 ...
     A folder is never deleted or reused."""
 
     def run_once(self, output, revision='34.4.0'):
