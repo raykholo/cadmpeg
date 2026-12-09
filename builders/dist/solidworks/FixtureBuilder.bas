@@ -9505,7 +9505,7 @@ Private Function CheckedLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z
 9505     matrix = TransformValues(sketchTransform)
 9506     If Not MatrixUsable(matrix) Then Exit Function
 9507     localValues = MatrixPoint(matrix, x, y, z)
-    ' All three coordinates: cvl's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
+    ' All three coordinates: a volunteer's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
 9509     If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2 + (localValues(2) - CDbl(values(2))) ^ 2) <= 0.000000001 Then Exit Function
 9510     RecordMitigation "localpoint-arraydata-mismatch"
 9511     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-arraydata-mismatch model(m)=" & NumberList(Array(x, y, z)) & _

@@ -1,4 +1,4 @@
-"""Round 8: the 20 failures of the 2026.11.22.5 field run (SolidWorks 2026, revision 34.4.0, f15sim).
+"""Round 8: the 20 failures of the 2026.11.22.5 field run (SolidWorks 2026, revision 34.4.0, a volunteer).
 
 Run with TMPDIR set to a scratch directory; no CAD or pywin32 needed. Each change has a mitigation name, a mock
 defect that replays what the field showed (builders/mock/solidworks_com.py, "Round 8"), and a test that the defect
