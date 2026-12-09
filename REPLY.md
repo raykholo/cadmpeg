@@ -1,0 +1,3 @@
+crates/cadmpeg-codec-f3d/src/design_v11/extrude.rs:510-515 — Participant groups now require every member to have whole-body type version 1. Unread groups retain `feature.extrude-auxiliary-selection-native`. Synthetic tests cover whole-body participants and a native work-plane selection with no Selected targets and neutral validation. The specification states the checked condition.
+
+docs/formats/f3d-open-items.md:3336-3340 — DR-328 now records unread through-all Join, Intersect and New Body groups and requests controlled saves for those forms. The assumptions arm charges their auxiliary selections. A synthetic test covers all three operations with one-sided, two-sided and symmetric through-all extents.

@@ -1331,12 +1331,12 @@ fn participant_cut(members: &[u32], expected: &[i64]) {
         extent: DesignExtrudeExtent::TwoSidedThroughAll,
         ..DISTANCE
     };
-    let stated = document(cut)
-        .groups([
-            group(1, 140, members, DesignOperandRole::ROLE_0X5),
-            group(2, 150, members, DesignOperandRole::ROLE_0X5),
-        ])
-        .stated();
+    let mut document = document(cut).groups([
+        group(1, 140, members, DesignOperandRole::ROLE_0X5),
+        group(2, 150, members, DesignOperandRole::ROLE_0X5),
+    ]);
+    document.records.design_types = vec![whole_body_types(members)];
+    let stated = document.stated();
     let Some(Boolean::Apply {
         op: BooleanOp::Cut,
         targets: Some(Targets::Selected(targets)),
@@ -1352,4 +1352,94 @@ fn participant_cut(members: &[u32], expected: &[i64]) {
     ));
     assert_eq!(*limits(&stated).0, Limit::ThroughAll);
     assert_eq!(*limits(&stated).1, Limit::ThroughAll);
+}
+
+fn whole_body_types(members: &[u32]) -> crate::records::entity_header::SegmentType {
+    use crate::records::entity_header::{BaseTypeGuid, SegmentType, SegmentTypeData};
+    use crate::records::identity::{Located, ReferenceRun};
+    SegmentType::try_new(
+        "f3d:Design/MetaStream.dat:design-type#0".into(),
+        SegmentTypeData {
+            byte_offset: 0,
+            type_guid: crate::records::feature::path_features::pipe::BODY_GUID
+                .to_owned()
+                .try_into()
+                .unwrap(),
+            type_guid_offset: 0,
+            base_type_guid: BaseTypeGuid::Absent,
+            version: 1,
+            version_offset: 0,
+            module: "Geometry".into(),
+            entities: ReferenceRun::located(
+                members
+                    .iter()
+                    .map(|value| Located {
+                        value: u64::from(*value),
+                        offset: 0,
+                    })
+                    .collect(),
+            ),
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_through_all_cut_keeps_a_work_plane_group_native() {
+    let form = Form {
+        operation: DesignExtrudeOperation::Cut,
+        ..to(DesignExtrudeExtent::TwoSidedThroughAll)
+    };
+    let document = Document::new([extrusion(stored(form)), work_plane(40)])
+        .groups([
+            group(0, 100, &[101], DesignOperandRole::PROFILE),
+            group(1, 140, &[141], DesignOperandRole::ROLE_0X5),
+        ])
+        .entities([entity(141, 39, None)]);
+    let stated = document.stated();
+    assert_eq!(
+        document.records.design_construction_operand_groups[1].members()[0].value,
+        141
+    );
+    assert_eq!(document.records.design_entity_selection_operands.len(), 1);
+    assert!(charged(
+        &stated,
+        F3dLossCode::FeatureExtrudeAuxiliarySelectionNative
+    ));
+    assert!(!matches!(
+        &extrude(&stated).output.boolean,
+        Some(Boolean::Apply {
+            targets: Some(Targets::Selected(_)),
+            ..
+        })
+    ));
+    let document = document.held_operation(stated.operation);
+    let validation = cadmpeg_ir::validate::validate_neutral(&document.ir).unwrap();
+    assert!(validation.is_ok(), "{validation:#?}");
+}
+
+#[test]
+fn non_cut_through_all_auxiliary_groups_are_charged() {
+    for operation in [
+        DesignExtrudeOperation::Join,
+        DesignExtrudeOperation::Intersect,
+        DesignExtrudeOperation::NewBody,
+    ] {
+        for extent in [
+            DesignExtrudeExtent::OneSidedThroughAll,
+            DesignExtrudeExtent::TwoSidedThroughAll,
+            DesignExtrudeExtent::SymmetricThroughAll,
+        ] {
+            let stated = document(Form {
+                operation,
+                ..to(extent)
+            })
+            .groups([group(1, 140, &[141], DesignOperandRole::ROLE_0X5)])
+            .stated();
+            assert!(charged(
+                &stated,
+                F3dLossCode::FeatureExtrudeAuxiliarySelectionNative
+            ));
+        }
+    }
 }
