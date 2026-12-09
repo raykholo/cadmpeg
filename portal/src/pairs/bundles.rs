@@ -871,6 +871,22 @@ fn process_claimed(st: &AppState, id: i64) -> Result<(), Error> {
     drop(c);
     staging.0.clear();
     pair_entries(st, id, vid, &entries, &mut summary)?;
+    if link.is_some() {
+        let named = |name: &str| entries.iter().find(|e| !e.blocked && e.file.name.eq_ignore_ascii_case(name));
+        if let Some(results) = named("results.json") {
+            let ids: Vec<i64> = summary["paired"].as_array().map(|a| a.iter()
+                .filter_map(|p| p["pair_id"].as_i64()).collect()).unwrap_or_default();
+            // Filing the run as a builder batch is an extra: the upload itself already succeeded, so a refusal here is
+            // logged (the run can still be refiled by hand) and never fails the person's upload.
+            if let Err(e) = tokio::runtime::Handle::current().block_on(crate::web::refile_link_pairs(
+                st, &ids, &results.file.path,
+                named("FixtureBuilder.log").map(|e| e.file.path.as_path()),
+            )) {
+                eprintln!("bundle {id}: builder results not filed as a batch: {e}");
+            }
+        }
+    }
+
     st.conn()?
         .execute(
             "UPDATE bundles SET status='done',claimed_at=NULL,summary=?1 WHERE id=?2",
