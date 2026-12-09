@@ -30,7 +30,7 @@ cat > "$t/plan" <<'S'
 #!/bin/bash
 echo "plan" >> "$LOG"; [ -n "${PLANFAIL:-}" ] && exit 2; printf 'Worker x\n  + route %s\n' "${PLANROUTE:-a/*}"
 S
-chmod +x "$t/wr" "$t/run" "$t/plan"; export CHECK_LIVE_RUN="$t/run" WRANGLER="$t/wr" DEPLOY_PLAN="$t/plan"
+chmod +x "$t/wr" "$t/run" "$t/plan"; export PORTAL_ORIGIN=https://origin.example CHECK_LIVE_RUN="$t/run" WRANGLER="$t/wr" DEPLOY_PLAN="$t/plan"
 r="$t/repo"; mkdir -p "$r/cloud/scripts"; cp "$here/deploy-checked" "$r/cloud/scripts/"; echo x > "$r/cloud/f"
 git -C "$r" init -q && git -C "$r" add -A && git -C "$r" -c user.name=t -c user.email=t@t commit -qm t
 dc="$r/cloud/scripts/deploy-checked"
@@ -49,8 +49,10 @@ grep -q wrangler "$LOG" && { echo "FAIL: deployed a dirty tree"; fail=1; }; git 
 : > "$LOG"; SAVEFAIL=1 "$dc" --go "$tok" >/dev/null 2>&1; ck "deploy-checked refuses when the before-check cannot run" "$?" 2
 grep -q wrangler "$LOG" && { echo "FAIL: deployed without the before-check"; fail=1; }
 sha=$(git -C "$r" rev-parse --short=12 HEAD)
+: > "$LOG"; PORTAL_ORIGIN= "$dc" --go "$tok" >/dev/null 2>&1; ck "no PORTAL_ORIGIN: 2" "$?" 2
+grep -q wrangler "$LOG" && { echo "FAIL: deployed without PORTAL_ORIGIN"; fail=1; }
 : > "$LOG"; "$dc" --go "$tok" --env x >/dev/null 2>&1; ck "deploy-checked ok" "$?" 0
-[ "$(tr '\n' ',' < "$LOG")" = "plan,run save,wrangler deploy --message deploy-checked $sha --env x,run compare," ] || { echo "FAIL: order: $(tr '\n' ',' < "$LOG")"; fail=1; }
+[ "$(tr '\n' ',' < "$LOG")" = "plan,run save,wrangler deploy --message deploy-checked $sha --var PORTAL_ORIGIN:https://origin.example --env x,run compare," ] || { echo "FAIL: order: $(tr '\n' ',' < "$LOG")"; fail=1; }
 : > "$LOG"; CMPFAIL=1 "$dc" --go "$tok" >"$t/o" 2>&1; ck "a failed after-check is exit 1" "$?" 1; grep -q "rollback" "$t/o" || { echo "FAIL: no rollback hint"; fail=1; }
 : > "$LOG"; CMPFAIL=2 "$dc" --go "$tok" >"$t/o" 2>&1; ck "an after-check that cannot run is exit 1 and loud" "$?" 1; grep -q "COULD NOT RUN" "$t/o" || { echo "FAIL: not loud"; fail=1; }
 python3 "$here/deploy-plan-test.py" >/dev/null || { python3 "$here/deploy-plan-test.py"; fail=1; }

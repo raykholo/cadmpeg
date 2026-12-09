@@ -2,10 +2,10 @@
 # linked-roles-register-metadata: register the Contributor role-connection field with Discord. Idempotent (PUT replaces
 # the application's whole field list). Prints only the HTTP status and the field keys.
 #   cloud/scripts/linked-roles-register-metadata
-# Bot token: ~/.secrets/dutchman-discord-bot-token (override: DISCORD_BOT_TOKEN_FILE). App id: DISCORD_CLIENT_ID in wrangler.toml.
+# Bot token: $SECRETS_DIR/dutchman-discord-bot-token (override: DISCORD_BOT_TOKEN_FILE). App id: DISCORD_CLIENT_ID in wrangler.toml.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-tok=${DISCORD_BOT_TOKEN_FILE:-$HOME/.secrets/dutchman-discord-bot-token}
+tok=${DISCORD_BOT_TOKEN_FILE:-${SECRETS_DIR:-$HOME/.config/fixtures-secrets}/dutchman-discord-bot-token}
 [ -s "$tok" ] || { echo "missing or empty: $tok" >&2; exit 2; }
 app=$(sed -n 's/^DISCORD_CLIENT_ID *= *"\([0-9]*\)".*/\1/p' "$here/../wrangler.toml" | head -n1)
 [ -n "$app" ] || { echo "DISCORD_CLIENT_ID not found in wrangler.toml" >&2; exit 2; }

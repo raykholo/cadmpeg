@@ -20,7 +20,7 @@ test("scoreboard on both public hosts uses the portal proxy without redirect or 
         assert.equal(response.headers.get("Location"), null);
         assert.equal(await response.text(), method === "HEAD" ? "" : "scoreboard");
         const { url, init } = calls.at(-1);
-        assert.equal(url, `https://fixtures.tailb5574c.ts.net${path}`);
+        assert.equal(url, `https://origin.example${path}`);
         assert.equal(init.method, method);
         assert.equal(init.redirect, "manual");
         assert.equal(init.headers.get("X-Forwarded-Host"), host);
@@ -248,6 +248,8 @@ test('progress spec: one line per program, our own render or drawing as the pict
   assert.equal(d.what, 'Every body in its own color');
 });
 import { american, programKey } from '../src/showcase.js';
+import { setOrigin } from "../worker.js";
+setOrigin({ PORTAL_ORIGIN: "https://origin.example" });
 const lineFor = (rows, program = 'Fusion') => recipeCards({ rows: rows.map((r) => ({ recipe: 'A01a', program, ...r })) }, {})[0].lines.find((l) => l.program === program);
 test('best-of: a differing shape never beats a matching one, "not complete" is not full, ties are stable', () => {
   const l = lineFor([{ status: '✅', rebuilt: 4, total: 4, matches: false }, { status: 'partial', rebuilt: 2, total: 4, matches: true }]);

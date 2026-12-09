@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import worker from "../src/worker.js";
 import { database } from "../test-support/d1.mjs";
 import { pair, project, registration } from "../test-support/fixtures.mjs";
+import { setOrigin } from "../worker.js";
+setOrigin({ PORTAL_ORIGIN: "https://origin.example" });
 function setup(t) {
   const DB = database();
   t.after(() => DB.close());
@@ -171,7 +173,7 @@ test("private page privacy; bad tokens match unknown-path 404; original proxy fo
     return url.endsWith("/booklet.pdf?download=1")
       ? new Response("pdf", {
           headers: {
-            Location: "https://fixtures.tailb5574c.ts.net/next",
+            Location: "https://origin.example/next",
             "X-Origin": "kept",
           },
         })
@@ -201,7 +203,7 @@ test("private page privacy; bad tokens match unknown-path 404; original proxy fo
     // Cards issued by the home portal keep working: the origin sees the original path.
     assert.equal(
       calls.at(-1).url,
-      "https://fixtures.tailb5574c.ts.net/s/" + new URL("https://x/s/" + bad).pathname.slice(3),
+      "https://origin.example/s/" + new URL("https://x/s/" + bad).pathname.slice(3),
     );
     assert.deepEqual([...r.headers], headers);
     assert.equal(await r.text(), text);
@@ -221,7 +223,7 @@ test("private page privacy; bad tokens match unknown-path 404; original proxy fo
   const last = calls.at(-1);
   assert.equal(
     last.url,
-    "https://fixtures.tailb5574c.ts.net/booklet.pdf?download=1",
+    "https://origin.example/booklet.pdf?download=1",
   );
   assert.equal(last.init.headers.get("X-Test"), "original");
   assert.equal(

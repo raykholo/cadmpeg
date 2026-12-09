@@ -338,7 +338,7 @@ an upload of one wakes `FH_WAKE_CMD` (and the puller) with `upload: HANDLE sent 
 `intercom: HANDLE sent a message (thread N)`, at most once per thread every 30 seconds; the text
 itself never travels. `deploy/intercom-wake.sh` pushes that line onto the cross-session socket of
 the Claude session named in `FIXTURES_AGENT_SESSION` (default "fixtures lead"), found with
-`aurora-fleet-account.sh status`, and accepts nothing but that exact shape. If the command fails
+the session host's account helper (its `status` command), and accepts nothing but that exact shape. If the command fails
 or isn't set, the line is appended to `FH_DATA/intercom-wake.queue`. Every wake line is also
 recorded in the database for `GET /admin/<token>/intercom/wakes?after=N` (admin only, ids above
 N, oldest first): when the portal runs where it can't reach the answering machine,
@@ -984,14 +984,14 @@ only to this token: 204 grants a two-hour lease, 409 means a live lease already 
 An expired lease can be claimed again. Large-worker status posts must be final
 (`pass`, `partial`, `fail`, or `unknown`), record `checked_on: "large-file worker"`
 in bot pair JSON, and remove large-token access to the pair. Upload previews first.
-`large` displays as checking on volunteer and owner pages. See [deployment](DEPLOY.md#large-file-worker-on-aurora)
-for the aurora user timer, tokens, limits and version matching.
+`large` displays as checking on volunteer and owner pages. See [deployment](DEPLOY.md#large-file-worker-on-the-build-host)
+for the build host user timer, tokens, limits and version matching.
 
 ## Owner submissions
 
 Set `FH_OWNER_LOGINS=raykholo@github` in `/etc/fixture-portal.env` (comma-separated
 Tailscale login names) and restart both portal instances. Set `FH_ADMIN_BASE_URL`
-to the tailnet-only base, e.g. `https://fixtures.<tailnet>.ts.net:8443`.
+to the tailnet-only base, e.g. `https://fixtures.<tailnet-host>:8443`.
 
 Open `/owner/pairs` for submissions newest first, 50 per page. Query filters are
 `status`, `program`, `consent`, and `route`, with `page=1` by default. Route values
@@ -1159,7 +1159,7 @@ that process clears its in-memory budget. GET/HEAD are the only supported method
 Keep these routes on the existing tailnet-only portal origin on port 8443;
 the public Caddy allowlist excludes `/api/reports`.
 
-Install the fleet client on each reader machine (there is no shared portal client
+Install the client on each reader machine (there is no shared portal client
 installer):
 
 ```sh
@@ -1169,7 +1169,7 @@ report-read abcd1234 --personal --json
 report-read --list --status new --limit 20
 ```
 
-It reads `~/.secrets/fixtures-report-reader-token`, sends
+It reads the token file `~/.config/fixture-portal/report-reader-token` (`FIXTURES_REPORT_TOKEN_FILE` overrides the path), sends
 `User-Agent: fixtures-report-read/1.0`, and uses `FIXTURES_REPORT_URL` or
 `FH_ADMIN_BASE_URL` if set. Otherwise it uses the origin of the existing
 `~/.config/fixture-portal/admin-url` (`FIXTURES_ADMIN_URL_FILE` can override that

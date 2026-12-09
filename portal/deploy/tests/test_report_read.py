@@ -1,4 +1,4 @@
-"""Client contract checks with an in-memory HTTPS stand-in (no fleet access)."""
+"""Client contract checks with an in-memory HTTPS stand-in (no session-host access)."""
 import contextlib
 import importlib.machinery
 import io
@@ -20,9 +20,8 @@ class ReportRead(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         home = Path(self.folder.name)
-        (home / ".secrets").mkdir()
-        (home / ".secrets/fixtures-report-reader-token").write_text("a" * 64 + "\n")
         (home / ".config/fixture-portal").mkdir(parents=True)
+        (home / ".config/fixture-portal/report-reader-token").write_text("a" * 64 + "\n")
         (home / ".config/fixture-portal/admin-url").write_text("https://fixtures.example:8443/admin/" + "b" * 64)
         self.env = patch.dict(os.environ, {"HOME": str(home)}, clear=True)
         self.env.start()

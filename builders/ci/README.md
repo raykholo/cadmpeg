@@ -4,7 +4,7 @@ From the repository root, with Docker installed (Linux amd64 tool image; no host
 Java, .NET, LibreOffice, CAD applications, cargo, or Rust required):
 
 ```sh
-export TMPDIR=/var/home/ray/builds/fixtures-lead/vbagate/tmp
+export TMPDIR=$HOME/builds/vbagate/tmp
 bash builders/ci/run.sh grammar
 bash builders/ci/run.sh libreoffice
 bash builders/ci/run.sh proof
