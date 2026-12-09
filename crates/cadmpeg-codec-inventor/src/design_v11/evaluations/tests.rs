@@ -93,6 +93,7 @@ fn history_body(key: &str, ordinal: u32, consumed: bool, slot: u32) -> HeldBody 
         slot: body(slot).id,
         ordinal,
         identifier: 12,
+        corner: None,
     }
 }
 
