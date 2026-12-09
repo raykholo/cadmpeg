@@ -141,7 +141,7 @@ fn unchanged(
         && matches!(
             (values.control, values.relief_form, values.secondary_form),
             (true, (304, 103), (304, 303))
-                | (true, (501, 103), (501, 303))
+                | (true, (501, 103 | 106), (501, 303))
                 | (false, (501, 100), (501, 303))
         )
         && inventory.generated_sources_complete

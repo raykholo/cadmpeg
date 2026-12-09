@@ -242,6 +242,43 @@ fn unchanged_corner_requires_one_edge_complete_names_and_the_exact_control_branc
 }
 
 #[test]
+fn the_unchanged_corner_admits_the_listed_control_triples_and_no_other() {
+    use crate::feature::edge_selection::EdgeInventory;
+    let (source, plate, properties) = fixture();
+    let mut operands = decode(&source, &plate, &properties).expect("corner graph");
+    operands.selection_sources.truncate(1);
+    operands.corner_form = (8, 3);
+    operands.option = true;
+    operands.raw_value = 0;
+    let names = EdgeInventory {
+        generated_sources: Some(std::collections::HashMap::default()),
+        generated_sources_complete: true,
+        ..Default::default()
+    };
+    for (control, relief, secondary, admitted) in [
+        (true, (304, 103), (304, 303), true),
+        (true, (501, 103), (501, 303), true),
+        (false, (501, 100), (501, 303), true),
+        (true, (501, 106), (501, 303), true),
+        (false, (501, 106), (501, 303), false),
+        (true, (501, 100), (501, 303), false),
+        (true, (304, 106), (304, 303), false),
+        (true, (501, 101), (501, 303), false),
+        (true, (501, 106), (304, 303), false),
+        (true, (501, 106), (501, 304), false),
+    ] {
+        operands.control = control;
+        operands.relief_form = relief;
+        operands.secondary_form = secondary;
+        assert_eq!(
+            unchanged(&operands, 81, &names),
+            admitted,
+            "{control} {relief:?} {secondary:?}"
+        );
+    }
+}
+
+#[test]
 fn unplaced_suppressed_and_flat_pattern_features_cannot_supply_an_unchanged_proof() {
     let (source, ..) = fixture();
     let mut node = Node::feature(&source.identity, source.id(), 0, None).expect("node");
