@@ -176,7 +176,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertNotIn('doc.SaveAs(Path.Combine(RunFolder,id & nativeSuffix))',src)
 
     def test_views_are_laid_out_clear_of_each_other_and_the_title_block(self):
-        # Solid Edge 2026 (z87, 2026-12-07): D15a and D16a took 277 x 134 and 284 x 143 mm on A4 (the section view made over the side
+        # Solid Edge 2026 (2026-12-07): D15a and D16a took 277 x 134 and 284 x 143 mm on A4 (the section view made over the side
         # view, the isometric view at three quarters of the width); a first packing put views over the title block and moved the
         # base view, which left D15a's cutting line off the part. The layout is checked against the title block and revision
         # table read from the background, and redone without moving the base view group when that group already lies right.
@@ -198,13 +198,13 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn('Throw New Exception("the views take "',source)          # too big for the sheet at all: the run says so
 
     def test_a_section_of_an_off_centre_part_is_cut_from_the_view_edges(self):
-        # D15a on z87: the base view's Range reaches ~7 mm past its edges; a cut measured from it missed the 5 mm plate
+        # D15a: the base view's Range reaches ~7 mm past its edges; a cut measured from it missed the 5 mm plate
         source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
         self.assertIn('lx = bx0 + minX + (DNum(DDict(v("line"))("x")) - DNum(sd("x_min"))) / 1000 * baseScale',source)
         self.assertNotIn('baseView.Range(rx0, ry0, rx1, ry1)',source)
 
     def test_a_detail_view_is_centred_on_the_corner_of_the_base_view_edges(self):
-        # D01e on z87: the view origin is not the view's middle; the circle sat ~5 mm off the corner and the detail came out empty
+        # D01e: the view origin is not the view's middle; the circle sat ~5 mm off the corner and the detail came out empty
         source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
         self.assertIn('Dim cx As Double = bx0 + maxX, cy As Double = by0 + maxY',source)
 

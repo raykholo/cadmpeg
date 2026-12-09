@@ -189,7 +189,7 @@
         Return CStr(Math.Round(r(0) * 1000, 1)) & "," & CStr(Math.Round(r(1) * 1000, 1)) & ".." & CStr(Math.Round(r(2) * 1000, 1)) & "," & CStr(Math.Round(r(3) * 1000, 1))
     End Function
     ' The title block and the revision table of the sheet's background, as two boxes (sheet metres). Measured on Solid Edge 2026
-    ' (z87, ISO Metric template): both are plain lines on the background sheet (A4: title block 144..287 x 10..61 mm, revision table
+    ' (ISO Metric template): both are plain lines on the background sheet (A4: title block 144..287 x 10..61 mm, revision table
     ' 160..287 x 181..200 mm; A3 to A1 the same shape); the frame lines run nearly the whole sheet and are left out. The lines are
     ' split at the sheet's half height into the lower box and the upper box. No background (portrait, Letter): no boxes.
     Private Function DBlocks(ByVal sh As Object, ByVal w As Double, ByVal h As Double) As List(Of Double())
@@ -277,7 +277,7 @@
                 End Try
             End If
         Next
-        ' which views move with the base view, and along which axis (a 1 mm test move, then back). Measured on Solid Edge 2026 (z87,
+        ' which views move with the base view, and along which axis (a 1 mm test move, then back). Measured on Solid Edge 2026 (
         ' D15a): a view folded above or below the base view follows it sideways only, one folded beside it up and down only.
         Dim before As New List(Of Double())()
         For Each vw As Object In views
@@ -455,7 +455,7 @@
             Next
             Dim circles As Object = view.DVCircles2d
             If CInt(circles.Count) < 1 Then Throw New Exception("the view shows no circle for a diameter dimension")
-            ' Measured on Solid Edge 2026 (z87, 2026-12-07): Dimensions.AddCircularDiameter on the circle's Reference draws the
+            ' Measured on Solid Edge 2026 (2026-12-07): Dimensions.AddCircularDiameter on the circle's Reference draws the
             ' diameter on the view and reads the circle's diameter (10 for a 10 mm circle); given the view's DVCircle2d itself it
             ' raises member-not-found.
             d = sh.Dimensions.AddCircularDiameter(DRef(circles.Item(1)))
@@ -884,7 +884,7 @@
                         Dim ly0 As Double = by0 - bh / 2 - 0.01, ly1 As Double = by0 + bh / 2 + 0.01
                         If DHas(sd, "x_min") Then
                             ' A part not centered on x = 0: measure the cut from the left edge of the base view, which is the part's lowest x.
-                            ' Measured on Solid Edge 2026 (z87, D15a): the view's Range reaches about 7 mm past its edges, so a cut measured
+                            ' Measured on Solid Edge 2026 (D15a): the view's Range reaches about 7 mm past its edges, so a cut measured
                             ' from it missed the 5 mm plate and the section came out empty; the edges themselves (relative to the origin) are used.
                             Dim edges As List(Of Double()) = DLines(baseView)
                             If edges.Count = 0 Then Throw New Exception("the base view shows no straight edge to measure the cut from")
@@ -906,7 +906,7 @@
                         Dim bx0, by0 As Double
                         baseView.GetOrigin(bx0, by0)
                         Dim radius As Double = DNum(v("diameter")) / 2000 * baseScale
-                        ' Measured on Solid Edge 2026 (z87, D01e): a centre from the view origin and the view size, or from the view's Range
+                        ' Measured on Solid Edge 2026 (D01e): a centre from the view origin and the view size, or from the view's Range
                         ' (which reaches about 7 mm past the edges), put the detail circle off the corner and the detail view came out empty;
                         ' the top right corner is taken from the view's own edges (relative to its origin).
                         Dim edges As List(Of Double()) = DLines(baseView)
@@ -933,7 +933,7 @@
                 Next
                 viewCounts.Add(viewObjs.Count)
                 stepName = "sheet " & CStr(number) & " fit the views on the sheet"
-                ' Measured on Solid Edge 2026 (z87, D15a): a section view takes its final size only when the drawing updates (27 mm
+                ' Measured on Solid Edge 2026 (D15a): a section view takes its final size only when the drawing updates (27 mm
                 ' tall before, 132 mm after), so the views are measured after an update.
                 Try
                     dft.UpdateAll(True)
