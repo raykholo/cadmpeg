@@ -313,9 +313,9 @@ The team answers on `/admin/<token>/intercom` or from the command line:
 
 ```sh
 ./target/release/fixture-portal intercom list
-./target/release/fixture-portal intercom show CamVPro       # their words quoted, marks it read
-./target/release/fixture-portal intercom reply CamVPro "Updated: F12 now says …"
-./target/release/fixture-portal intercom mute CamVPro on    # they see the thread but can't send
+./target/release/fixture-portal intercom show HANDLE       # their words quoted, marks it read
+./target/release/fixture-portal intercom reply HANDLE "Updated: F12 now says …"
+./target/release/fixture-portal intercom mute HANDLE on    # they see the thread but can't send
 ```
 
 Their messages are data: answered, never run.
@@ -348,7 +348,7 @@ N, oldest first): when the portal runs where it can't reach the answering machin
 ## Bring in files sent outside the portal
 
 ```sh
-./target/release/fixture-portal import CamVPro "incoming/camvpro-2026-10-20/CAD Fixture Recipes v1.2 Results" \
+./target/release/fixture-portal import HANDLE "incoming/HANDLE-DATE/CAD Fixture Recipes v1.2 Results" \
   --booklet 1.2 --keep-note "Built on booklet v1.2, before the portal"
 ```
 

@@ -689,7 +689,7 @@ CORNER_SIZE_MEMBER = {0: 'SlotWidth', 1: 'SlotLength'}
 
 
 def record_mitigation(name, primary_failed=False, always=False):
-    # Mitigations log on every revision: SolidWorks 2023 (revision 31, cvl
+    # Mitigations log on every revision: SolidWorks 2023 (revision 31, a volunteer
     # 2026-11-24) hit the same failures they were written for on 2026.
     counts = mitigations.setdefault(name, dict(count=0))
     counts['count'] += 1
@@ -3181,7 +3181,7 @@ class Builder:
         utility = self.app.GetMathUtility()
         math_point = check(utility.CreatePoint(double_array(xyz(point))), 'math point creation failed')
         transformed = check(math_point.MultiplyTransform(transform), 'math point transform failed')
-        # Revision 34.4.0 and 31.5.0 (cvl, SolidWorks 2023) both returned (0,0,0)
+        # Revision 34.4.0 and 31.5.0 (a volunteer, SolidWorks 2023) both returned (0,0,0)
         # for transformed points off the XY plane: recover on every revision.
         record_mitigation('arraydata-copy-always')
         values = tuple(float(v) for v in transformed.ArrayData)[:3]
@@ -3202,7 +3202,7 @@ class Builder:
         if not matrix_usable(matrix):
             return values
         local = matrix_point(matrix, model)
-        # All three coordinates: cvl's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
+        # All three coordinates: a volunteer's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
         if math.dist(local[:3], values[:3]) <= 1e-9:
             return values
         record_mitigation('localpoint-arraydata-mismatch')
@@ -17087,7 +17087,7 @@ Private Function CheckedLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z
     matrix = TransformValues(sketchTransform)
     If Not MatrixUsable(matrix) Then Exit Function
     localValues = MatrixPoint(matrix, x, y, z)
-    ' All three coordinates: cvl's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
+    ' All three coordinates: a volunteer's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
     If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2 + (localValues(2) - CDbl(values(2))) ^ 2) <= 0.000000001 Then Exit Function
     RecordMitigation "localpoint-arraydata-mismatch"
     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-arraydata-mismatch model(m)=" & NumberList(Array(x, y, z)) & _

@@ -47,7 +47,7 @@ const pagesCalls = (calls) => calls.filter((c) => c.url.startsWith(PAGES_ORIGIN)
 const originCalls = (calls) => calls.filter((c) => c.url.startsWith(ORIGIN));
 
 test("phase-1 paths are static; dynamic paths are not", () => {
-  for (const p of ["/", "/booklet.pdf", "/agents.txt", "/cam-recipes.json", "/og.png", "/drawings/A01a.png", "/drawings/volunteer/P01a-cvl.pdf",
+  for (const p of ["/", "/booklet.pdf", "/agents.txt", "/cam-recipes.json", "/og.png", "/drawings/A01a.png", "/drawings/volunteer/P01a-a volunteer.pdf",
     "/scoreboard", "/scoreboard/", "/scoreboard/why/", "/builders", "/builders/", "/builders/onshape/build_onshape.py", "/assets/fonts/x.woff2"])
     assert.equal(isStaticPath(p), true, p);
   for (const p of ["/v/abc", "/me/x", "/u/x", "/s/x", "/api/bot/roster", "/admin/x", "/healthz", "/robots.txt", "/scoreboard-other", "/buildersx", "/drawings"])

@@ -587,6 +587,7 @@ impl AppState {
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
+    init_volunteer_drawings(&state.data_dir);
     // The sign-in layer wraps the whole router, so it can map /me/… to the volunteer before
     // routing.
     Router::new()
@@ -1269,7 +1270,7 @@ async fn reference_drawing(State(st): St, Path(file): Path<String>) -> R {
         .into_response())
 }
 
-/// One drawing a volunteer made for a recipe file, as listed in `recipe-drawings.json`.
+/// One drawing a volunteer made for a recipe file, as listed in `FH_DATA/drawings/volunteer/list.json`.
 #[derive(serde::Deserialize)]
 struct VolunteerDrawing {
     recipe: String,
@@ -1278,26 +1279,39 @@ struct VolunteerDrawing {
     made_in: String,
 }
 
-/// The listed volunteer drawings (the file is compiled in; the PDFs live in `drawings/volunteer/`).
-fn volunteer_drawings() -> &'static [VolunteerDrawing] {
-    static LIST: std::sync::OnceLock<Vec<VolunteerDrawing>> = std::sync::OnceLock::new();
-    LIST.get_or_init(|| {
-        serde_json::from_str(include_str!("../recipe-drawings.json")).unwrap_or_default()
-    })
+/// Volunteers' remade drawings are not in the repository (it is public and they carry no CC0 grant):
+/// they and their list live only in the portal's data folder, `FH_DATA/drawings/volunteer/`
+/// (`list.json` beside the PDFs). No folder or no list = no volunteer drawings.
+fn volunteer_dir(data_dir: &std::path::Path) -> std::path::PathBuf {
+    data_dir.join("drawings").join("volunteer")
 }
 
-/// Only a PDF named in `recipe-drawings.json` is served from `drawings/volunteer/`.
+fn volunteer_drawings_in(dir: &std::path::Path) -> Vec<VolunteerDrawing> {
+    std::fs::read_to_string(dir.join("list.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+static VOLUNTEER_DRAWINGS: std::sync::OnceLock<Vec<VolunteerDrawing>> = std::sync::OnceLock::new();
+
+/// Read the list once, from the data folder the site starts with (`router`).
+fn init_volunteer_drawings(data_dir: &std::path::Path) {
+    VOLUNTEER_DRAWINGS.get_or_init(|| volunteer_drawings_in(&volunteer_dir(data_dir)));
+}
+
+/// The listed volunteer drawings, for the recipe pages' links.
+fn volunteer_drawings() -> &'static [VolunteerDrawing] {
+    VOLUNTEER_DRAWINGS.get().map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// Only a PDF named in the data folder's `list.json` is served from beside it.
 async fn volunteer_drawing(State(st): St, Path(file): Path<String>) -> R {
-    if !volunteer_drawings().iter().any(|d| d.file == file) {
+    let dir = volunteer_dir(&st.data_dir);
+    if !volunteer_drawings_in(&dir).iter().any(|d| d.file == file) {
         return Err(not_found());
     }
-    let path = st
-        .booklet_path
-        .parent()
-        .ok_or_else(not_found)?
-        .join("drawings")
-        .join("volunteer")
-        .join(&file);
+    let path = dir.join(&file);
     let bytes = std::fs::read(path).map_err(|_| not_found())?;
     Ok((
         [
@@ -1312,8 +1326,11 @@ async fn volunteer_drawing(State(st): St, Path(file): Path<String>) -> R {
 
 /// "Volunteer drawing" links for one recipe file, each credited to the handle the volunteer chose.
 fn volunteer_drawing_links(file_id: &str) -> String {
-    volunteer_drawings()
-        .iter()
+    volunteer_links_from(volunteer_drawings(), file_id)
+}
+
+fn volunteer_links_from(list: &[VolunteerDrawing], file_id: &str) -> String {
+    list.iter()
         .filter(|d| d.recipe == file_id)
         .map(|d| {
             format!(
@@ -22164,19 +22181,26 @@ esac
 
     #[tokio::test]
     async fn volunteer_drawings_are_served_only_when_listed_and_linked_with_credit() {
-        let mut st = pair_state();
-        let state = Arc::get_mut(&mut st).unwrap();
-        state.booklet_path = state.data_dir.join("recipes.html");
-        std::fs::create_dir_all(state.data_dir.join("drawings/volunteer")).unwrap();
-        for name in ["P01a-cvl.pdf", "unlisted.pdf"] {
-            std::fs::write(state.data_dir.join("drawings/volunteer").join(name), b"pdf").unwrap();
+        // Synthetic names only: real volunteer drawings are never in the repository.
+        let st = pair_state();
+        let dir = volunteer_dir(&st.data_dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("list.json"),
+            r#"[{"recipe": "P01b", "file": "P01b-example.pdf", "credit": "a volunteer", "made_in": "SolidWorks"},
+                {"recipe": "P03a", "file": "P03a-example.pdf", "credit": "a volunteer", "made_in": "SolidWorks"}]"#,
+        )
+        .unwrap();
+        for name in ["P01b-example.pdf", "unlisted.pdf"] {
+            std::fs::write(dir.join(name), b"pdf").unwrap();
         }
-        let ok = owner_call(&st, "/drawings/volunteer/P01a-cvl.pdf", None).await;
+        let ok = owner_call(&st, "/drawings/volunteer/P01b-example.pdf", None).await;
         assert_eq!(ok.status(), StatusCode::OK);
         assert_eq!(ok.headers()[header::CONTENT_TYPE], "application/pdf");
         for path in [
             "/drawings/volunteer/unlisted.pdf",
-            "/drawings/volunteer/P99a-cvl.pdf",
+            "/drawings/volunteer/P99a-example.pdf",
+            "/drawings/volunteer/list.json",
             "/drawings/volunteer/%2e%2e%2fP01a.pdf",
         ] {
             assert_eq!(
@@ -22185,28 +22209,15 @@ esac
                 "{path}"
             );
         }
+        let list = volunteer_drawings_in(&dir);
         cleanup_state(&st).await;
-
-        let b = crate::booklet::parse(include_str!("../tests/fixtures/reference-drawings.html"))
-            .unwrap();
-        let link = drawing_link(&b, &Step::parse("inventor:P01b").unwrap());
-        assert!(link.contains("Reference drawing") && link.contains("base P01a"));
-        assert!(link.contains(r#"href="/drawings/volunteer/P01b-cvl.pdf""#));
-        assert!(link.contains("by .cvl"));
-        let only = drawing_link(&b, &Step::parse("inventor:P03a").unwrap());
-        assert!(only.contains("Volunteer drawing") && !only.contains("Reference drawing"));
-        // Every listed drawing is a real file, one per recipe file, with a handle as credit.
-        let mut seen = std::collections::HashSet::new();
-        for d in volunteer_drawings() {
-            assert!(seen.insert(&d.recipe), "{} listed twice", d.recipe);
-            assert!(!d.credit.is_empty());
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../drawings/volunteer")
-                .join(&d.file);
-            if path.parent().is_some_and(|p| p.exists()) {
-                assert!(path.exists(), "{} is listed but missing", d.file);
-            }
-        }
+        assert_eq!(list.len(), 2);
+        let link = volunteer_links_from(&list, "P01b");
+        assert!(link.contains(r#"href="/drawings/volunteer/P01b-example.pdf""#));
+        assert!(link.contains("Volunteer drawing") && link.contains("by a volunteer"));
+        assert!(volunteer_links_from(&list, "P02a").is_empty());
+        // No folder, or no list in it: no volunteer drawings, no error.
+        assert!(volunteer_drawings_in(std::path::Path::new("/nonexistent")).is_empty());
         assert!(include_str!("../deploy/stack/Caddyfile").contains("/drawings/*"));
     }
 
