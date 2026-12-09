@@ -84,7 +84,7 @@ ENUMS = {
                                               'swVariablePitchHelixRegionParameter_Height': 2, 'swVariablePitchHelixRegionParameter_Diameter': 3},
     'swHelixDefinedBy_e': {'swHelixDefinedBy_PitchAndRevolution': 0, 'swHelixDefinedBy_HeightAndRevolution': 1,
                            'swHelixDefinedBy_HeightAndPitch': 2, 'swHelixDefinedBy_Spiral': 3},
-    'swEndConditions_e': {'swEndCondBlind': 0, 'swEndCondThroughAll': 1, 'swEndCondMidPlane': 6},
+    'swEndConditions_e': {'swEndCondBlind': 0, 'swEndCondThroughAll': 1, 'swEndCondUpToSurface': 4, 'swEndCondMidPlane': 6},
     'swStartConditions_e': {'swStartSketchPlane': 0},
     'swFeatureFilletOptions_e': {'swFeatureFilletPropagate': 1, 'swFeatureFilletUniformRadius': 2,
         'swFeatureFilletVarRadiusType': 4, 'swFeatureFilletCornerType': 32,

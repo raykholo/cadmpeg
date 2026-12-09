@@ -1189,13 +1189,12 @@ mod tests {
             assert_eq!(code, StatusCode::OK);
         }
         let woken = dir.join("woken");
-        for _ in 0..50 {
-            if woken.exists() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+        let wait = crate::test_wait::Wait::new(format!("intercom output {}", woken.display()));
+        while !std::fs::read_to_string(&woken).is_ok_and(|text| text.ends_with('\n'))
+            || dir.join("intercom-wake.queue").exists()
+        {
+            wait.poll().await;
         }
-        tokio::time::sleep(Duration::from_millis(300)).await;
         let got = std::fs::read_to_string(&woken).unwrap();
         assert_eq!(
             got,
@@ -1332,13 +1331,12 @@ mod tests {
         .await;
         assert_eq!(code, StatusCode::SEE_OTHER);
         let woken = dir.join("woken");
-        for _ in 0..50 {
-            if woken.exists() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+        let wait = crate::test_wait::Wait::new(format!("intercom output {}", woken.display()));
+        while !std::fs::read_to_string(&woken).is_ok_and(|text| text.ends_with('\n'))
+            || dir.join("intercom-wake.queue").exists()
+        {
+            wait.poll().await;
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
         let id = db::uploads_for(&st.conn().unwrap(), v.id)
             .unwrap()
             .into_iter()
@@ -1365,11 +1363,9 @@ mod tests {
         let (code, _) = call(&st, at(format!("/v/{t}/ic"), multipart("secret words"))).await;
         assert_eq!(code, StatusCode::OK);
         let q = dir.join("intercom-wake.queue");
-        for _ in 0..50 {
-            if q.exists() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+        let wait = crate::test_wait::Wait::new(format!("intercom output {}", q.display()));
+        while !std::fs::read_to_string(&q).is_ok_and(|text| text.ends_with('\n')) {
+            wait.poll().await;
         }
         let line = std::fs::read_to_string(&q).unwrap();
         assert!(
@@ -1838,9 +1834,8 @@ mod tests {
         assert_eq!(r.status(), StatusCode::OK);
         let mut stream = r.into_body().into_data_stream();
         team_reply(&st.conn().unwrap(), &v, "Updated: **F12** wording").unwrap();
-        let chunk = tokio::time::timeout(Duration::from_secs(5), stream.next())
+        let chunk = crate::test_wait::until("intercom reply event", stream.next())
             .await
-            .unwrap()
             .unwrap()
             .unwrap();
         let text = String::from_utf8_lossy(&chunk);

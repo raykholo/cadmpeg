@@ -67,6 +67,7 @@ Sub CATMain()
   WriteResult "P17e", "not_scripted", "", "thread build and read-back not implemented"
   WriteResult "P17f", "not_scripted", "", "app_specific build and read-back not implemented; thread build and read-back not implemented"
   WriteResult "P18a", "not_scripted", "", "pattern_rect build and read-back not implemented"
+  WriteResult "P19a", "not_scripted", "", "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
   WriteResult "P20a", "not_scripted", "", "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
   WriteResult "P20b", "not_scripted", "", "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
   WriteResult "X01a", "not_scripted", "", "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"

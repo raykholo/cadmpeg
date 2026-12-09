@@ -628,7 +628,7 @@ class Settings:
         object.__setattr__(self,name,value)
     def Copy(self,name):
         self.app.calls.append((self.name+".Copy",name))
-        return Settings(self.app,self.name)
+        return GenericStyle(Settings(self.app,self.name)) if self.name == "SheetMetalStyle" else Settings(self.app,self.name)
     def Activate(self):
         self.app.calls.append((self.name+".Activate",))
 
@@ -730,6 +730,18 @@ class GenericObject:
         if calls is not None:
             calls.append(("CastTo", name))
         return self._inner
+
+
+class GenericStyle(GenericObject):
+    BASE = "Style"
+    SUBTYPE_ONLY = ("Thickness", "BendRadius", "CornerReliefShape", "CornerReliefSize", "GapSize", "UnfoldMethod")
+    CASTS = ("SheetMetalStyle",)
+    def __setattr__(self, name, value):
+        if name in self.SUBTYPE_ONLY:
+            raise AttributeError("Style has no attribute " + name)
+        super().__setattr__(name, value)
+    def Copy(self, name):
+        return GenericStyle(self._inner.Copy(name))
 
 
 class GenericDocument(GenericObject):
@@ -847,7 +859,7 @@ class Document:
         self.ComponentDefinition.RepresentationsManager = NS(ActiveDesignViewRepresentation=representation("Default"), DesignViewRepresentations=NS(Add=add_view),
             LevelOfDetailRepresentations=NS(Count=1, Item=lod))
         self.ComponentDefinition.Parameters = NS(UserParameters=Methods(app,"UserParameters"))
-        self.ComponentDefinition.ActiveSheetMetalStyle = Settings(app,"SheetMetalStyle")
+        self.ComponentDefinition.ActiveSheetMetalStyle = GenericStyle(Settings(app,"SheetMetalStyle"))
         self.ComponentDefinition.Thickness = Settings(app,"Thickness")
         def unfold_method(name,value):
             app.calls.append(("UnfoldMethods.AddLinearUnfoldMethod",name,value))

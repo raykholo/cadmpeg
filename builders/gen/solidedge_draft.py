@@ -182,7 +182,7 @@ def supported(sheet, models=()):
             return 'drawing view type ' + str(v['type']) + ' is not made by this builder'
     bbox = next((m.get('bbox') for m in models if m['name'] == sheet['model']), None)
     for d in sheet['dimensions']:
-        if d['type'] not in ('linear', 'aligned', 'radius', 'angle'):
+        if d['type'] not in ('linear', 'aligned', 'radius', 'diameter', 'angle'):
             return 'drawing dimension type ' + str(d['type']) + ' is not made by this builder'
         why = dimension_why(d, sheet['model'], bbox)
         if why:
