@@ -464,24 +464,24 @@ fn profile_rotation_sets_the_radial_start_direction() {
 fn axial_laws_match_angular_positions() {
     for (turns, end_positions, delta_positions) in [
         (
-            2.0,
-            [2.625, 5.500005, 12.0],
-            [2.500313, 5.001251, 10.005003],
+            2.0_f64,
+            [2.625, 5.500_005, 12.0],
+            [2.500_313, 5.001_251, 10.005_003],
         ),
         (
             3.0,
-            [2.583335, 5.333334, 18.0],
-            [2.500312, 5.001251, 15.011258],
+            [2.583_335, 5.333_334, 18.0],
+            [2.500_312, 5.001_251, 15.011_258],
         ),
-        (5.0, [2.55, 5.2, 30.0], [2.500318, 5.001246, 25.031289]),
+        (5.0, [2.55, 5.2, 30.0], [2.500_318, 5.001_246, 25.031_289]),
     ] {
         for ((t, end), delta) in [0.5, 1.0, turns]
             .into_iter()
             .zip(end_positions)
             .zip(delta_positions)
         {
-            assert!((5.0 * t + t * t / turns - end).abs() < 0.000022);
-            assert!((5.0 * t / (1.0 - 0.0005 * t / 2.0) - delta).abs() < 0.000022);
+            assert!((5.0 * t + t * t / turns - end).abs() < 0.000_022);
+            assert!((5.0 * t / (1.0 - 0.0005 * t / 2.0) - delta).abs() < 0.000_022);
         }
         let result = helix(&HelixSpec {
             turns,
