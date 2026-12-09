@@ -947,27 +947,28 @@ fn assumptions(prologue: DesignExtrudePrologue, source: &Source<'_>, losses: &mu
             )),
         );
     }
-    match prologue.extent() {
+    if matches!(
+        prologue.extent(),
         Some(
             Form::OneSidedDistance
-            | Form::TwoSidedDistance
-            | Form::SymmetricDistance
-            | Form::OneSidedThroughAll
-            | Form::TwoSidedThroughAll
-            | Form::SymmetricThroughAll
-            | Form::TwoSidedDistanceThroughAll
-            | Form::TwoSidedThroughAllToFace,
-        ) => {
-            let groups = source.read.groups(source.scope);
-            if groups.iter().any(|group| {
-                LimitGroups::shape(group)
-                    && !participant_group(prologue.operation(), group, source)
-            }) {
-                losses.push(F3dLossCode::FeatureExtrudeAuxiliarySelectionNative.note(format!(
-                    "Extrude {feature} retains an auxiliary selection in its native scope (DR-328)."
-                )));
-            }
-        }
+                | Form::TwoSidedDistance
+                | Form::SymmetricDistance
+                | Form::OneSidedThroughAll
+                | Form::TwoSidedThroughAll
+                | Form::SymmetricThroughAll
+                | Form::TwoSidedDistanceThroughAll
+                | Form::TwoSidedThroughAllToFace
+        )
+    ) && source.read.groups(source.scope).iter().any(|group| {
+        LimitGroups::shape(group) && !participant_group(prologue.operation(), group, source)
+    }) {
+        losses.push(
+            F3dLossCode::FeatureExtrudeAuxiliarySelectionNative.note(format!(
+                "Extrude {feature} retains an auxiliary selection in its native scope (DR-328)."
+            )),
+        );
+    }
+    match prologue.extent() {
         Some(
             Form::TwoSidedTargetToDistanceOptionZero
             | Form::TwoSidedToTargetsOptionZero
