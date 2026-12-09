@@ -16,7 +16,7 @@ import zlib
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.12.08.1"
+BUILDER_VERSION = "2026.12.09.1"
 RECIPE_SECONDS = 120
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -427,8 +427,22 @@ def written(target):
     WRITTEN_THIS_RUN.add(str(Path(target).resolve()))
 
 
+def inventor_operation(method):
+    """Keep the application error and identify the operation that failed."""
+    def wrapped(self, *args, **kwargs):
+        self.step = method.__name__
+        try:
+            return method(self, *args, **kwargs)
+        except (NotScripted, RecipeBudget):
+            raise
+        except Exception as exc:
+            raise RuntimeError("Inventor operation failed: %s (at %s)" % (exc, self.step)) from exc
+    return wrapped
+
+
 class Builder:
     def __init__(self, app, doc, root=None, sheetmetal=False):
+        self.step = '  init  '
         self.app, self.doc = app, doc
         self.root = Path(root) if root is not None else Path.cwd()
         self.cd = sheet_metal_definition(doc) if sheetmetal else doc.ComponentDefinition
@@ -559,6 +573,7 @@ class Builder:
         previous, self.sketch = self.sketch, sketch
         try:
             local_picks = [self.local(pick["pick"]) for pick in picks]
+            self.step = 'AddForSolid'
             profile = sketch.Profiles.AddForSolid(False)
             paths = [profile.Item(i) for i in range(1, profile.Count + 1)]
             polygons = [self.outline(path) for path in paths]
@@ -590,10 +605,13 @@ class Builder:
             return self.region_profile(ref)
         value = self.profile if ref in (None, "last") else self.ref(ref)
         if surface and hasattr(value, "Profiles"):
+            self.step = 'AddForSurface'
             return value.Profiles.AddForSurface()  # an open path becomes a surface profile
+        self.step = 'AddForSolid'
         return value.Profiles.AddForSolid() if hasattr(value, "Profiles") else value
 
     def sketch_fillet(self, sketch, corner):
+        self.step = 'sketch fillet'
         at = self.local(corner["at"])
         touching = []
         for line in self.lines:
@@ -602,6 +620,7 @@ class Builder:
                 touching.append((line, self.tg.CreatePoint2d((ends[0].X + ends[1].X)/2, (ends[0].Y + ends[1].Y)/2)))
         if len(touching) != 2:
             raise ValueError("Sketch fillet corner matched %d lines; expected exactly two" % len(touching))
+        self.step = 'AddByFillet'
         return sketch.SketchArcs.AddByFillet(touching[0][0], touching[1][0], corner["r"]/10, touching[0][1], touching[1][1])
 
     def objects(self, values, kind="Object"):
@@ -611,6 +630,7 @@ class Builder:
         return result
 
     def sketch_curves(self, source):
+        self.step = 'sketch curves'
         # SketchEntities includes points as well as curves.
         entities = source.SketchEntities3D if source.Type == 83936256 else source.SketchEntities
         return self.objects([e for e in items(entities)
@@ -638,9 +658,11 @@ class Builder:
         # where the plane landed and redo it on the other side when it is not at the asked position.
         sign = -1 if basis == "XZ" else 1
         axis_index = {"YZ": 0, "XZ": 1, "XY": 2}[basis]
+        self.step = 'AddByPlaneAndOffset'
         value = self.cd.WorkPlanes.AddByPlaneAndOffset(self.plane(basis), sign*offset/10)
         if abs(getattr(value.Plane.RootPoint, "XYZ"[axis_index])*10 - offset) > 0.001:
             value.Delete()
+            self.step = 'AddByPlaneAndOffset'
             value = self.cd.WorkPlanes.AddByPlaneAndOffset(self.plane(basis), -sign*offset/10)
         self.planes[key] = value
         return value
@@ -652,6 +674,7 @@ class Builder:
         return self.last if name in (None, "last") else self.refs[str(name)]
 
     def select(self, selector):
+        self.step = 'select'
         if int(self.app.SoftwareVersion.Major) < 22 and not self.doc.Update2(False):
             # Inventor 2016 answers False while a profile sketch waits to be used (S09); a second plain Update decides.
             try:
@@ -659,6 +682,7 @@ class Builder:
             except Exception as exc:
                 raise RuntimeError("Inventor document update failed before selection: " + str(exc))
         kind = next(key for key in ("edge", "face", "vertex") if key in selector)
+        self.step = kind + " select: " + str(selector)
         if "body" in selector:
             raise NotScripted("body-scoped B-rep selectors: native adapter not implemented")
         occurrence = self.ref(selector["component"]) if "component" in selector else None
@@ -674,6 +698,7 @@ class Builder:
             if not matches:
                 matches = [occurrence.CreateGeometryProxy(m) for m in self.scan_bodies(occurrence.Definition.SurfaceBodies, kind, query, location, point)]
         if len(matches) != 1:
+            self.step = kind + " select: " + str(selector)
             raise ValueError("Geometric selector matched %d entities; expected exactly one" % len(matches))
         return matches[0]
 
@@ -731,22 +756,25 @@ class Builder:
         return value
 
     def sm_style(self, params, relief, new_style=True):
+        self.step = 'sm style'
         if "thickness" not in params:
             return  # an edge-attached contour flange keeps the sheet metal style of the part
         self.thickness = float(params["thickness"])
         if new_style:
-            style = self.cd.ActiveSheetMetalStyle.Copy("FixtureRule")
+            style = sheet_metal_style(sheet_metal_style(self.cd.ActiveSheetMetalStyle).Copy("FixtureRule"))
             style.Thickness = str(params["thickness"])+" mm"
             style.BendRadius = str(params.get("bend_radius",1))+" mm"
             style.CornerReliefShape = relief[params.get("corner_relief","round")]
             style.CornerReliefSize = str(params.get("corner_relief_size",4))+" mm"
             style.GapSize = str(params.get("corner_gap",0.5))+" mm"
+            self.step = 'AddLinearUnfoldMethod'
             style.UnfoldMethod = self.cd.UnfoldMethods.AddLinearUnfoldMethod("FixtureUnfold", str(params.get("k_factor",0.44)))
             style.Activate()
         self.cd.UseSheetMetalStyleThickness = False
         self.cd.Thickness.Expression = str(params["thickness"])+" mm"
 
     def appearance_asset(self, color):
+        self.step = 'appearance asset'
         """A document-owned copy of a library appearance whose diffuse color is the named plain color."""
         title = "Fixture " + color
         for asset in items(self.doc.AppearanceAssets):
@@ -767,6 +795,7 @@ class Builder:
         raise NotScripted("appearance: no library appearance with a generic_diffuse color was found")
 
     def appearance(self, params):
+        self.step = 'appearance'
         asset = self.appearance_asset(params["color"])
         target = params["target"]
         if target == "part":
@@ -778,10 +807,12 @@ class Builder:
         return asset
 
     def edge_ends(self, edge):
+        self.step = 'edge ends'
         a, b = edge.StartVertex.Point, edge.StopVertex.Point
         return a, b
 
     def edge_width(self, selector):
+        self.step = 'edge width'
         """Width and extent direction of a contour flange that spans a whole straight edge starting on the sketch plane."""
         edge = self.select(selector)
         a, b = self.edge_ends(edge)
@@ -797,6 +828,7 @@ class Builder:
         return length, (20993 if far > 0 else 20994)
 
     def flange_overrides(self, definition, params):
+        self.step = 'flange overrides'
         """Height datum, bend relief options, bend transition and width extents of an edge flange."""
         major = int(self.app.SoftwareVersion.Major)
         if params.get("height_datum", "default") != "default":
@@ -830,6 +862,7 @@ class Builder:
         if params.get("width_type") in ("width", "offset"):
             if major < 29:
                 raise NotScripted("flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025)")
+            self.step = 'AddFlangeEdgeSet'
             edge_set = definition.AddFlangeEdgeSet(self.objects([self.select(e) for e in params["edges"]], "Edge"))
             if params["width_type"] == "width":
                 corner = self.select({"vertex": params["from_corner"]})
@@ -839,6 +872,7 @@ class Builder:
                 edge_set.SetOffsetdWidthExtent(edge.StartVertex, params["offset1"]/10, edge.StopVertex, params["offset2"]/10)
 
     def free_edge(self, selector):
+        self.step = 'free edge'
         """The hem names the flange's free edge by a point on it. Inventor measures a flange's height from the far face of the
         base (the booklet's point is one thickness higher), so when nothing sits on that point the edge one thickness lower is it."""
         try:
@@ -861,6 +895,7 @@ class Builder:
             return found[0]
 
     def hem(self, params):
+        self.step = 'hem'
         """Hem on a free flange edge; the fold side is checked on the finished body and flipped once if wrong."""
         features = self.cd.Features
         edge = self.free_edge(params["edge"])
@@ -884,6 +919,7 @@ class Builder:
                 definition.SetRolledHemType(thickness/10, math.radians(180))
             definition.IsOnEdgeSide = (sign > 0) != flip
             try:
+                self.step = 'Add'
                 feature = features.HemFeatures.Add(definition)
             except Exception as exc:
                 last = exc
@@ -898,11 +934,13 @@ class Builder:
         raise last
 
     def sheetmetal(self, op):
+        self.step = 'sheetmetal'
         params, action = op.get("app", {}), op["action"]
         features = self.cd.Features
         relief = {"round": 28417, "square": 28418, "tear": 28419}
         if action == "bend":
             definition = features.BendFeatures.CreateBendDefinition(self.objects([self.select(e) for e in params["edges"]], "Edge"))
+            self.step = 'Add'
             return features.BendFeatures.Add(definition)
         if action in {"unfold", "refold"}:
             if self.cd.Bends.Count != 1 or "flange" not in self.refs:
@@ -914,14 +952,17 @@ class Builder:
             face = self.select(self.refs["stationary_selector"]) if action == "unfold" else self.refs["stationary_face"]
             self.refs["stationary_face"] = face
             collection = features.UnfoldFeatures if action == "unfold" else features.RefoldFeatures
+            self.step = 'Add'
             return collection.Add(face, self.objects(list(items(self.cd.Bends))))
         if action == "cut":
             definition = features.CutFeatures.CreateCutDefinition(self.get_profile(params.get("profile", "last")))
             definition.SetThroughAllExtent(20994)
+            self.step = 'Add'
             return features.CutFeatures.Add(definition)
         if action == "corner_round":
             edges = [self.select({"edge": {"through": corner, "dir": "Z"}}) for corner in params["corners"]]
             definition = features.CornerRoundFeatures.CreateCornerRoundDefinition(self.objects(edges, "Edge"), params["r"]/10)
+            self.step = 'Add'
             return features.CornerRoundFeatures.Add(definition)
         if action == "contour_flange":
             self.sm_style(params, relief)
@@ -933,12 +974,15 @@ class Builder:
                 width, direction = self.edge_width(params["edge"])
             definition.SetDistanceExtent(width/10, direction)
             if params.get("extent") != "edge":
+                self.step = 'Add'
                 return features.ContourFlangeFeatures.Add(definition)
             # failure_policy: retry on the other material side, then let the application's own error stand.
             try:
+                self.step = 'Add'
                 return features.ContourFlangeFeatures.Add(definition)
             except Exception:
                 definition.ExtentDirection = 20994 if getattr(definition, "ExtentDirection", 20993) == 20993 else 20993
+                self.step = 'Add'
                 return features.ContourFlangeFeatures.Add(definition)
         if action in {"base_flange", "face"}:
             self.sm_style(params, relief, action == "base_flange")
@@ -950,6 +994,7 @@ class Builder:
             if abs(component) < 0.999999:
                 raise NotScripted("sheetmetal face direction must be normal to its sketch")
             definition.Direction = 20993 if component*sign > 0 else 20994
+            self.step = 'Add'
             return features.FaceFeatures.Add(definition)
         if action == "flange":
             definition = features.FlangeFeatures.CreateFlangeDefinition(self.objects([self.select(e) for e in params["edges"]],"Edge"), str(params["angle"])+" deg", params["height"]/10)
@@ -965,6 +1010,7 @@ class Builder:
             if "corner_gap" in params:
                 definition.MiterGap = params["corner_gap"]/10
             self.flange_overrides(definition, params)
+            self.step = 'Add'
             value = features.FlangeFeatures.Add(definition)
             self.refs["flange"] = value
             return value
@@ -975,6 +1021,7 @@ class Builder:
         return self.cd.FlatPattern
 
     def assembly(self, op):
+        self.step = 'assembly'
         for key in ("place", "subassembly", "motion", "mirror", "suppress_constraint", "flexible", "move_child", "edit_source", "ipart"):
             if key in op:
                 return getattr(self, "asm_" + key)(op)
@@ -993,6 +1040,7 @@ class Builder:
             elif at == "default":
                 at = [0,0,0]
             matrix.SetTranslation(self.tg.CreateVector(*(v/10 for v in at)), False)
+            self.step = 'Add'
             occurrence = self.cd.Occurrences.Add(str(target), matrix)
             occurrence.Grounded = insert.get("grounded", False)
             self.refs[name] = occurrence
@@ -1005,14 +1053,19 @@ class Builder:
             kind = constraint["type"]
             offset = constraint.get("offset", 0)/10
             if kind == "mate":
+                self.step = 'AddMateConstraint'
                 return constraints.AddMateConstraint(a, b, offset)
             if kind == "flush":
+                self.step = 'AddFlushConstraint'
                 return constraints.AddFlushConstraint(a, b, offset)
             if kind == "insert":
+                self.step = 'AddInsertConstraint'
                 return constraints.AddInsertConstraint(a, b, constraint.get("axes_opposed", True), offset)
             if kind == "angle":
+                self.step = 'AddAngleConstraint'
                 return constraints.AddAngleConstraint(a, b, str(constraint["angle"])+" deg")
             if kind == "tangent":
+                self.step = 'AddTangentConstraint'
                 return constraints.AddTangentConstraint(a, b, constraint.get("solution", "outside") == "inside", offset)
             raise NotScripted("assembly constraint " + kind)
         if "pattern" in op:
@@ -1023,6 +1076,7 @@ class Builder:
             args = [self.objects([self.ref(pattern["component"])]), self.axis(d1["axis"]), not d1.get("flip",False), d1["spacing"]/10, d1["count"]]
             if d2:
                 args += [self.axis(d2["axis"]), not d2.get("flip",False), d2["spacing"]/10, d2["count"]]
+            self.step = 'AddRectangularPattern'
             made = self.cd.OccurrencePatterns.AddRectangularPattern(*args)
             if pattern["component"] in self.poses:
                 R0, t0 = self.poses[pattern["component"]]
@@ -1052,11 +1106,13 @@ class Builder:
 
     # ---- assembly recipes A11 and up ----
     def expect_pose(self, name, occurrence, want, what):
+        self.step = 'expect pose'
         got = read_pose(occurrence.Transformation)
         if not same_pose(got, want):
             raise RuntimeError("%s of %s read back %s, wanted %s" % (what, name, pose_text(got), pose_text(want)))
 
     def matrix_for(self, pose):
+        self.step = 'matrix for'
         """A Matrix holding (R, t mm): the columns of R are the images of the part's X, Y and Z axes."""
         matrix = self.tg.CreateMatrix()
         R = pose[0]
@@ -1065,6 +1121,7 @@ class Builder:
         return matrix
 
     def asm_place(self, op):
+        self.step = 'asm place'
         p = op["place"]
         name = p["name"]
         turn = p.get("turn") or []
@@ -1079,6 +1136,7 @@ class Builder:
             row = self.ipart_rows.get(p["ipart"], {}).get(p["member"])
             if row is None:
                 raise NotScripted("assembly place: iPart " + p["ipart"] + " has no member " + p["member"])
+            self.step = 'AddiPartMember'
             occurrence = self.cd.Occurrences.AddiPartMember(str(factory), matrix, row)
             folder = self.root / p["ipart"]
             made = sorted(folder.glob("*.ipt")) if folder.is_dir() else []
@@ -1103,6 +1161,7 @@ class Builder:
                     target = private
             if not target.is_file():
                 raise NotScripted("assembly dependency unavailable: " + part)
+            self.step = 'Add'
             occurrence = self.cd.Occurrences.Add(str(target), matrix)
         occurrence.Grounded = bool(p.get("grounded", False))
         try:
@@ -1129,9 +1188,11 @@ class Builder:
         return found
 
     def new_document(self, kind):
+        self.step = 'new document'
         return typed_document(add_template_document(self.app, kind, True, self.notes), kind == 12291)
 
     def save_new(self, doc, target, assembly=False):
+        self.step = 'save new'
         """Update, blank the personal properties, save as target and close without a save prompt."""
         try:
             if not doc.Update2(False):
@@ -1147,6 +1208,7 @@ class Builder:
                 pass
 
     def asm_subassembly(self, op):
+        self.step = 'asm subassembly'
         s = op["subassembly"]
         name = s["name"]
         self.sub_defs[name] = self.layout(s["ops"])
@@ -1171,6 +1233,7 @@ class Builder:
         return target
 
     def joint_face(self, occurrence, axis, at, extreme=None):
+        self.step = 'joint face'
         """A planar face of the occurrence whose normal is parallel to the axis and whose plane holds the point `at` (mm)."""
         want, point = AXES[axis], [v/10 for v in at]
         found = []
@@ -1194,6 +1257,7 @@ class Builder:
         return found[0][1]
 
     def motion_pose(self, kind, home, m):
+        self.step = 'motion pose'
         """The expected (R, t mm) of the moving part after the joint is at its pose."""
         R0, t0 = home
         pose, at, axis = m["pose"], m["at"], m["axis"]
@@ -1212,6 +1276,7 @@ class Builder:
         return R0, t0
 
     def asm_motion(self, op):
+        self.step = 'asm motion'
         m = op["motion"]
         kind, axis = m["kind"], m["axis"]
         name_moving, name_fixed = m["moving"], m["fixed"]
@@ -1271,6 +1336,7 @@ class Builder:
         def attempt(flip_origin, flip_align, offset=None):
             """Add the joint, read its values back, solve, and return (joint, the moving part's pose)."""
             definition = define(flip_origin, flip_align, offset)
+            self.step = 'Add'
             joint = self.cd.Joints.Add(definition)
             for label, member, wanted in checks:
                 got = pv(getattr(joint.Definition, member))
@@ -1354,6 +1420,7 @@ class Builder:
     HEALTH_UP_TO_DATE = None   # HealthStatusEnum.kUpToDateHealth, read from Inventor's type library at run time; the mock tests set it
 
     def up_to_date_health(self):
+        self.step = 'up to date health'
         """kUpToDateHealth from the type library EnsureDispatch generated, so no enum value is hard-coded; None when it can't be read."""
         if self.HEALTH_UP_TO_DATE is not None:
             return self.HEALTH_UP_TO_DATE
@@ -1364,6 +1431,7 @@ class Builder:
             return None
 
     def joint_problems(self, joint, updated):
+        self.step = 'joint problems'
         """What is wrong with the assembly after a pose was set without constraints: the joint gone, suppressed or not up to
         date, another joint or a constraint sick, or an update that reported a conflict. Empty when all is sound."""
         problems = []
@@ -1394,6 +1462,7 @@ class Builder:
         return problems
 
     def solve(self):
+        self.step = 'solve'
         try:
             self.doc.Update()
         except Exception:
@@ -1401,6 +1470,7 @@ class Builder:
         self.doc.Update2(False)
 
     def rigid_by_constraints(self, joint, moving, fixed, m, want):
+        self.step = 'rigid by constraints'
         """The rigid joint solved a turned part to another turn: delete it and use Mate + two Flush constraints instead."""
         self.notes.append(m["moving"] + ": the rigid joint un-turned the part, so it is held by one Mate and two Flush constraints")
         joint.Delete()
@@ -1430,6 +1500,7 @@ class Builder:
         return abs(abs(sum(a*b for a, b in zip([n.X, n.Y, n.Z], AXES[axis]))) - 1) < 1e-6
 
     def asm_mirror(self, op):
+        self.step = 'asm mirror'
         m = op["mirror"]
         source = self.parts[m["component"]]
         design = next((d for d in DESIGNS if d["id"] == source), None)
@@ -1453,6 +1524,7 @@ class Builder:
         return self.asm_place({"type": "assembly", "place": {"part": m["part_name"], "name": m["name"], "at": m["at"], "grounded": False}})
 
     def asm_suppress_constraint(self, op):
+        self.step = 'asm suppress constraint'
         constraint = self.ref(op["suppress_constraint"])
         constraint.Suppressed = True
         if not constraint.Suppressed:
@@ -1460,6 +1532,7 @@ class Builder:
         return constraint
 
     def asm_flexible(self, op):
+        self.step = 'asm flexible'
         f = op["flexible"]
         occurrence = self.ref(f["component"])
         occurrence.Flexible = f["on"]
@@ -1468,6 +1541,7 @@ class Builder:
         return occurrence
 
     def asm_move_child(self, op):
+        self.step = 'asm move child'
         m = op["move_child"]
         name, child = m["component"], m["child"]
         occurrence = self.ref(name)
@@ -1489,6 +1563,7 @@ class Builder:
         return proxy
 
     def asm_edit_source(self, op):
+        self.step = 'asm edit source'
         e = op["edit_source"]
         occurrence = self.ref(e["component"])
         source = typed_document(occurrence.Definition.Document, False)
@@ -1505,6 +1580,7 @@ class Builder:
         return source
 
     def asm_ipart(self, op):
+        self.step = 'asm ipart'
         i = op["ipart"]
         name, members = i["name"], i["members"]
         design = next((d for d in DESIGNS if d["id"] == i["from"]), None)
@@ -1554,9 +1630,11 @@ class Builder:
         return target
 
     def circular_pattern(self, pattern):
+        self.step = 'circular pattern'
         c = pattern["circular"]
         step = c["total_deg"]/c["count"]  # Inventor's angle is the SPACING between copies, not the whole turn
         parent = self.ref(pattern["component"])
+        self.step = 'AddCircularPattern'
         made = self.cd.OccurrencePatterns.AddCircularPattern(self.objects([parent]), self.axis(c["axis"]), True, "%g deg" % step, str(c["count"]))
         if pattern["component"] in self.poses:
             R0, t0 = self.poses[pattern["component"]]
@@ -1565,6 +1643,7 @@ class Builder:
         return made
 
     def check_pattern(self, made, parent, want):
+        self.step = 'check pattern'
         found = [read_pose(parent.Transformation)]
         for element in items(made.OccurrencePatternElements):
             for occurrence in items(element.Occurrences):
@@ -1574,9 +1653,12 @@ class Builder:
         if len(found) != len(want) or not all(any(same_pose(w, f) for f in found) for w in want):
             raise RuntimeError("the pattern placed %d copies at %s, wanted %s" % (len(found), [tuple(round(v, 3) for v in f[1]) for f in found], [tuple(round(v, 3) for v in w[1]) for w in want]))
 
+    @inventor_operation
     def run(self, op):
+        self.step = 'run'
         self.check_clock()
         kind = op["type"]
+        self.step = ".".join(str(op[k]) for k in ("type", "op", "action") if k in op)
         if kind == "app_specific":
             params = op["params"]
             if op["op"] == "work_plane":
@@ -1609,6 +1691,7 @@ class Builder:
                     raise NotScripted("needs Inventor 2022+; model states do not exist before 2022")
                 states = self.cd.ModelStates
                 primary = states.Item(1)
+                self.step = 'Add'
                 value = states.Add(params["name"])
                 value.Activate()
                 for name in params["suppress"]:
@@ -1618,6 +1701,7 @@ class Builder:
             elif op["op"] == "view_representation":
                 manager = self.cd.RepresentationsManager
                 initial = manager.ActiveDesignViewRepresentation
+                self.step = 'Add'
                 value = manager.DesignViewRepresentations.Add(params["name"])
                 value.Activate()
                 for name in params["hide"]:
@@ -1625,17 +1709,21 @@ class Builder:
                 if params["active"] == "Default":
                     initial.Activate()
             elif op["op"] == "interpolation_spline_sketch":
+                self.step = 'Add'
                 value = self.cd.Sketches.Add(self.plane(params.get("plane", "XY")))
                 self.sketch = value
+                self.step = 'Add'
                 spline = value.SketchSplines.Add(self.objects([self.p2(p) for p in params["points"]]))
                 spline.Closed = params.get("closed", False)
                 if params.get("dims", True):
                     value.GeometricConstraints.AddGround(spline)
                 self.profile = value
             elif op["op"] == "sketch3d":
+                self.step = 'Add'
                 value = self.cd.Sketches3D.Add()
                 first = None
                 for entity in params["entities"]:
+                    self.step = 'AddByTwoPoints'
                     line = value.SketchLines3D.AddByTwoPoints(self.p(entity["a"]), self.p(entity["b"]))
                     if params.get("dims", True):
                         value.GeometricConstraints3D.AddGround(line)
@@ -1654,12 +1742,15 @@ class Builder:
                     axis = self.axis(axis)
                 else:
                     # A construction line in the profile sketch defines the native axis.
+                    self.step = 'AddByTwoPoints'
                     axis = self.sketch.SketchLines.AddByTwoPoints(*(self.p2(p) for p in axis["line"]))
                     axis.Construction = True
                 value = getattr(self.cd.Features.CoilFeatures, method)(self.get_profile("last"), axis, number(second), number(third), 20481, params.get("direction", "+") == "-", params.get("rotation", "default") != "default")
             elif op["op"] == "parameter":
+                self.step = 'AddByExpression'
                 value = self.cd.Parameters.UserParameters.AddByExpression(params["name"], str(params["value"])+" "+params.get("units", "mm"), params.get("units", "mm"))
             else:
+                self.step = 'Add'
                 value = self.cd.Features.MirrorFeatures.Add(self.objects([self.ref(ref) for ref in params["features"]]), self.plane(params["plane"]), False, 47361)
             return self.remember(op, value)
         if kind == "sheetmetal":
@@ -1671,11 +1762,13 @@ class Builder:
         direction = {"+": 20993, "-": 20994, "sym": 20995}.get(op.get("direction", "-" if kind == "hole" else "+"), 20993)
         if kind == "sketch":
             plane = self.select(op["on_face"]) if "on_face" in op else self.plane(op.get("plane", "XY"))
+            self.step = 'Add'
             sketch = self.cd.Sketches.Add(plane)
             self.sketch = sketch
             self.lines = []
             self.joints, self.projected = [], []
             for selector in op.get("project", []):
+                self.step = 'AddByProjectingEntity'
                 edge = sketch.AddByProjectingEntity(self.select(selector))
                 if self.legacy():
                     try:
@@ -1697,15 +1790,18 @@ class Builder:
                     else:
                         a, b = self.local(data["p1"]), self.local(data["p2"])
                     # The enumerator's Item returns a generic SketchEntity: cast each to SketchLine before its end points are used.
+                    self.step = 'AddAsTwoPointRectangle'
                     lines = [typed_object(line, "SketchLine") for line in items(sketch.SketchLines.AddAsTwoPointRectangle(self.p2(a), self.p2(b)))]
                     self.lines += lines
                     if op.get("dims", True):
+                        self.step = 'AddTwoPointDistance'
                         width = sketch.DimensionConstraints.AddTwoPointDistance(lines[0].StartSketchPoint, lines[0].EndSketchPoint, 19201, self.p2([a[0], a[1]-5]))
                         if "width_expression" in op:
                             width.Parameter.Expression = op["width_expression"]
                         sketch.DimensionConstraints.AddTwoPointDistance(lines[1].StartSketchPoint, lines[1].EndSketchPoint, 19202, self.p2([b[0]+5, a[1]]))
                         sketch.GeometricConstraints.AddGround(lines[0].StartSketchPoint)
                 elif ek == "circle":
+                    self.step = 'AddByCenterRadius'
                     circle = sketch.SketchCircles.AddByCenterRadius(self.p2(data["c"]), data["r"]/10)
                     if op.get("dims", True):
                         sketch.DimensionConstraints.AddDiameter(circle, self.p2([self.local(data["c"])[0]+data["r"]+5, self.local(data["c"])[1]]))
@@ -1713,6 +1809,7 @@ class Builder:
                 elif ek == "line":
                     # 2016-2021 do not join a new line to an existing endpoint at the same place, so the outline stays
                     # open and cannot become a profile: reuse that SketchPoint (join_point is p2 on newer versions).
+                    self.step = 'AddByTwoPoints'
                     line = sketch.SketchLines.AddByTwoPoints(self.join_point(data["a"]), self.join_point(data["b"]))
                     self.remember_points(line.StartSketchPoint, line.EndSketchPoint)
                     self.lines.append(line)
@@ -1730,6 +1827,7 @@ class Builder:
                     self.touch_projected(line.EndSketchPoint)
                 elif ek == "arc":
                     if "through" in data:
+                        self.step = 'AddByThreePoints'
                         arc = sketch.SketchArcs.AddByThreePoints(self.join_point(data["a"]), self.p2(data["through"]), self.join_point(data["b"]))
                     else:
                         center = data.get("c", data.get("centre"))
@@ -1738,6 +1836,7 @@ class Builder:
                         else:
                             c = self.local(center)
                             a, b = [[c[0]+data["r"]*math.cos(math.radians(data[k])), c[1]+data["r"]*math.sin(math.radians(data[k]))] for k in ("start_angle", "end_angle")]
+                        self.step = 'AddByCenterStartEndPoint'
                         arc = sketch.SketchArcs.AddByCenterStartEndPoint(self.p2(center), self.join_point(a), self.join_point(b), data.get("counterclockwise", True))
                     self.remember_points(arc.StartSketchPoint, arc.EndSketchPoint)
                     if op.get("dims", True):
@@ -1794,6 +1893,7 @@ class Builder:
                     except AttributeError:
                         # Inventor 2016 has no SetAffectedBodies (DISP_E_UNKNOWNNAME); its definition takes the property.
                         definition.AffectedBodies = affected
+                self.step = 'Add'
                 return f.ExtrudeFeatures.Add(definition)
             try:
                 result = extrude_once()
@@ -1814,11 +1914,14 @@ class Builder:
                 result = extrude_once()
         elif kind == "revolve":
             profile = self.get_profile(op.get("profile", "last"))
+            self.step = 'AddByAngle'
             result = f.RevolveFeatures.AddByAngle(profile, self.axis(op.get("axis", "Z")), str(op.get("angle", 360)) + " deg", direction, operation)
         elif kind == "hole":
             face = self.select(op.get("face", op.get("on_face")))
+            self.step = 'Add'
             sketch = self.cd.Sketches.Add(face)
             points = op["at"] if isinstance(op["at"][0], (list, tuple)) else [op["at"]]
+            self.step = 'Add'
             placement = f.HoleFeatures.CreateSketchPlacementDefinition(self.objects([sketch.SketchPoints.Add(sketch.ModelToSketchSpace(self.p(at)), True) for at in points]))
             subtype = {"simple": "Drilled", "counterbore": "CBore", "countersink": "CSink"}[op.get("hole_type", op.get("kind", "simple"))]
             args = [placement, op["dia"]/10]
@@ -1842,11 +1945,13 @@ class Builder:
                 result.Delete()
                 index = 2 if op.get("through_all") else 3
                 face = self.select(op.get("face", op.get("on_face")))
+                self.step = 'Add'
                 sketch = self.cd.Sketches.Add(face)
                 args[0] = f.HoleFeatures.CreateSketchPlacementDefinition(self.objects([sketch.SketchPoints.Add(sketch.ModelToSketchSpace(self.p(at)), True) for at in points]))
                 args[index] = 20994 if args[index] == 20993 else 20993
                 result = getattr(f.HoleFeatures, name)(*args)
         elif kind == "fillet":
+            self.step = 'AddSimple'
             result = f.FilletFeatures.AddSimple(self.objects([self.select(e) for e in op["edges"]], "Edge"), op["r"]/10)
         elif kind == "fillet_variable":
             edge = self.select(op["edge"])
@@ -1863,11 +1968,13 @@ class Builder:
                 raise NotScripted("variable fillet radius locations must be the selected edge endpoints")
             definition = f.FilletFeatures.CreateFilletDefinition()
             definition.AddVariableRadiusEdgeSet(self.objects([edge], "Edge"), start["r"]/10, end["r"]/10)
+            self.step = 'Add'
             result = f.FilletFeatures.Add(definition)
         elif kind == "chamfer":
             edges = self.objects([self.select(op["edge"])], "Edge")
             mode = op.get("mode", "distance")
             if mode == "distance":
+                self.step = 'AddUsingDistance'
                 result = f.ChamferFeatures.AddUsingDistance(edges, op["d1"]/10)
             else:
                 face = self.select(op["ref_face"]) if "ref_face" in op else edges.Item(1).Faces.Item(1)
@@ -1877,8 +1984,10 @@ class Builder:
                         raise ValueError("Chamfer flip requires exactly two adjacent faces")
                     face = adjacent[0]
                 if mode == "two_distances":
+                    self.step = 'AddUsingTwoDistances'
                     result = f.ChamferFeatures.AddUsingTwoDistances(edges, face, op["d1"]/10, op["d2"]/10)
                 elif mode == "distance_angle":
+                    self.step = 'AddUsingDistanceAndAngle'
                     result = f.ChamferFeatures.AddUsingDistanceAndAngle(edges, face, op["d1"]/10, str(op["angle"]) + " deg")
                 else:
                     raise NotScripted("chamfer mode " + mode)
@@ -1886,12 +1995,14 @@ class Builder:
             d1, d2 = op["dir1"], op.get("dir2")
             args = [self.objects([self.ref(op.get("feature"))]), self.axis(d1["axis"]), not d1.get("flip", False), d1["count"], d1["spacing"]/10]
             if int(self.app.SoftwareVersion.Major) < 22:
+                self.step = 'Add'
                 result = f.RectangularPatternFeatures.Add(*args)
                 if d2:
                     # Inventor 2016's two-direction call builds the first direction only (measured on P07a: 3 holes, not 3 x 2, with
                     # every argument form and with the directions swapped): pattern the row, then pattern the feature and the row.
                     # This path runs for every major below 22 (2016 and 2017); 2017 is not measured.
                     args = [self.objects([self.ref(op.get("feature")), result]), self.axis(d2["axis"]), not d2.get("flip", False), d2["count"], d2["spacing"]/10]
+                    self.step = 'Add'
                     result = f.RectangularPatternFeatures.Add(*args)
             else:
                 definition = f.RectangularPatternFeatures.CreateDefinition(*args)
@@ -1900,21 +2011,27 @@ class Builder:
                     definition.NaturalYDirection = not d2.get("flip", False)
                     definition.YCount = d2["count"]
                     definition.YSpacing = d2["spacing"]/10
+                self.step = 'AddByDefinition'
                 result = f.RectangularPatternFeatures.AddByDefinition(definition)
         elif kind == "pattern_circ":
             args = (self.objects([self.ref(op.get("feature"))]), self.axis(op["axis"]), True, op["count"], str(op.get("angle", 360)) + " deg", True)
             if int(self.app.SoftwareVersion.Major) < 22:
+                self.step = 'Add'
                 result = f.CircularPatternFeatures.Add(*args)
             else:
+                self.step = 'AddByDefinition'
                 result = f.CircularPatternFeatures.AddByDefinition(f.CircularPatternFeatures.CreateDefinition(*args))
         elif kind == "shell":
             definition = f.ShellFeatures.CreateShellDefinition(self.objects([self.select(s) for s in op.get("remove_faces", [])], "Face"), op["thickness"]/10, {"inside": 41217, "outside": 41218, "both": 41219}[op.get("direction", "inside")])
+            self.step = 'Add'
             result = f.ShellFeatures.Add(definition)
         elif kind == "loft":
             definition = f.LoftFeatures.CreateLoftDefinition(self.objects([self.get_profile(r) for r in op["profiles"]]), operation)
+            self.step = 'Add'
             result = f.LoftFeatures.Add(definition)
         elif kind == "sweep":
             definition = f.SweepFeatures.CreateSweepDefinition(104449, self.get_profile(op["profile"]), f.CreateSpecifiedPath(self.sketch_curves(self.ref(op["path"]))), operation)
+            self.step = 'Add'
             result = f.SweepFeatures.Add(definition)
         elif kind == "thread":
             spec = op["spec"]
@@ -1924,6 +2041,7 @@ class Builder:
             info = f.ThreadFeatures.CreateStandardThreadInfo(spec.get("internal", False), spec.get("right_handed", True), spec["family"], str(spec["designation"]).lstrip("#"), spec.get("class", "6g"))
             if "start_edge" not in spec:
                 raise NotScripted("thread.spec.start_edge geometric selector is required")
+            self.step = 'Add'
             result = f.ThreadFeatures.Add(self.select(op["face"]), self.select(spec["start_edge"]), info, spec.get("reversed", False), spec.get("full_length", True), spec.get("length_expression", spec.get("length", 0)/10), spec.get("offset", 0)/10)
         else:
             raise NotScripted(kind + ": native adapter not implemented")
@@ -2023,6 +2141,11 @@ def typed_object(obj, interface):
     """Cast a generic COM object (Document, SketchEntity) to the interface whose members are used next."""
     import win32com.client
     return win32com.client.CastTo(obj, interface)
+
+
+def sheet_metal_style(style):
+    """Styles arrive through the generic Style interface, including copies."""
+    return typed_object(style, "SheetMetalStyle")
 
 
 def sheet_metal_definition(doc):
@@ -2753,6 +2876,7 @@ def drawing_title_texts(sheet):
 
 class DrawingBuilder:
     def __init__(self, app, root, design_id, log=None):
+        self.step = '  init  '
         self.app, self.root, self.design_id = app, Path(root), design_id
         self.notes, self.files = [], []
         self.readback = []
@@ -2764,6 +2888,7 @@ class DrawingBuilder:
         self.doc = None
 
     def open_model(self, name):
+        self.step = 'open model'
         path = self.root / (name + ".ipt")
         if not path.is_file():
             path = self.root / (name + ".iam")
@@ -2773,11 +2898,13 @@ class DrawingBuilder:
         return self.model_doc
 
     def new_drawing(self):
+        self.step = 'new drawing'
         kind = api_const("kDrawingDocumentObject")
         self.doc = typed_object(add_template_document(self.app, kind, False, self.notes, *drawing_template_args(self.app)), "DrawingDocument")
         return self.doc
 
     def close(self):
+        self.step = 'close'
         for doc in (self.doc, self.model_doc):
             if doc is not None:
                 try:
@@ -2787,24 +2914,31 @@ class DrawingBuilder:
 
     # ---- sheets and views ----
     def set_sheet(self, sheet, spec):
+        self.step = 'set sheet'
         if spec["size"] is not None:
             sheet.Size = api_const(*SHEET_SIZE_CONSTANTS[spec["size"]])
         if spec["orientation"] is not None:
             sheet.Orientation = api_const("kLandscapePageOrientation" if spec["orientation"] == "landscape" else "kPortraitPageOrientation")
 
     def add_base(self, sheet, view, position, scale):
+        self.step = 'add base'
         orientation = api_const(ORIENTATION_CONSTANTS[view.get("orientation", "Front")])
         style = api_const("kHiddenLineRemovedDrawingViewStyle")
+        self.step = 'AddBaseView'
         return sheet.DrawingViews.AddBaseView(self.model_doc, position, scale, orientation, style)
 
     def add_iso(self, sheet, view, position):
+        self.step = 'add iso'
         scale = drawing_scale(view.get("scale", "1:1"))
+        self.step = 'AddBaseView'
         return sheet.DrawingViews.AddBaseView(self.model_doc, position, scale, api_const("kIsoTopRightViewOrientation"), api_const("kHiddenLineRemovedDrawingViewStyle"))
 
     def view_size(self, view):
+        self.step = 'view size'
         return float(view.Width), float(view.Height)
 
     def straight_curves(self, view):
+        self.step = 'straight curves'
         """[(model start cm, model end cm, sheet start, sheet end)] for every straight curve of the view (CurveType says which are straight:
         a circle's seam also has vertices)."""
         straight = api_const("kLineSegmentCurve")
@@ -2822,6 +2956,7 @@ class DrawingBuilder:
         return found
 
     def circle_centres(self, view):
+        self.step = 'circle centres'
         """[(model center cm, sheet center)] of every whole circle and arc of the view."""
         found = []
         wanted = (api_const("kCircleCurve"), api_const("kCircularArcCurve"))
@@ -2858,6 +2993,7 @@ class DrawingBuilder:
         return fit if sorted(v[0] for v in fit.values()) == [0, 1] else None
 
     def view_fit(self, view):
+        self.step = 'view fit'
         """How the view maps the model onto the sheet, found from its own straight edges: {axis index: (sheet axis 0 or 1, factor, offset)}
         with sheet = factor * model(cm) + offset (cm). Two model axes lie in the sheet plane; the third is the direction the view looks along.
         A curve's start and end need not be in the model edge's order, so the two ways round are tried for a few of the longest edges."""
@@ -2894,6 +3030,7 @@ class DrawingBuilder:
         raise RuntimeError("the view's edges do not show a flat projection of the model")
 
     def circle_only_fits(self, view):
+        self.step = 'circle only fits'
         """Candidate maps for a view that shows round edges only, seen edge-on: the circle centers give one model axis; the other sheet axis is
         constant over them and its factor is the view scale up to sign, its model axis one of the axes the centers do not vary along. The
         dimension's read-back decides which candidate is right."""
@@ -2932,6 +3069,7 @@ class DrawingBuilder:
         return candidates
 
     def add_section(self, sheet, base, view, position):
+        self.step = 'add section'
         fit = self.view_fit(base)
         axis = next((a for a, v in fit.items() if v[0] == 0), None)
         if axis != 0:
@@ -2939,6 +3077,7 @@ class DrawingBuilder:
         x = fit[0][1] * (float(view["line"]["x"]) / 10) + fit[0][2]   # sheet cm of the model x
         top, bottom = float(base.Center.Y) + float(base.Height) / 2 + 1.0, float(base.Center.Y) - float(base.Height) / 2 - 1.0
         self.keepouts.append((x - 0.9, bottom - 0.4, x + 2.2, top + 0.4))
+        self.step = 'Add'
         sketch = base.Sketches.Add()
         sketch.Edit()
         try:
@@ -2950,6 +3089,7 @@ class DrawingBuilder:
         finally:
             sketch.ExitEdit()
         label = str(view.get("label", "A-A"))
+        self.step = 'AddSectionView'
         made = sheet.DrawingViews.AddSectionView(base, sketch, position, api_const("kHiddenLineRemovedDrawingViewStyle"))
         curves = int(made.DrawingCurves.Count)
         if curves == 0:
@@ -2958,6 +3098,7 @@ class DrawingBuilder:
         return made
 
     def layout(self, sheet, spec):
+        self.step = 'layout'
         views = spec["views"]
         self.keepouts = []
         width, height = float(sheet.Width), float(sheet.Height)
@@ -2987,6 +3128,7 @@ class DrawingBuilder:
                     position = cm_point(self.app, bx + bw / 2 + gap + bw / 2, by)
                     beside += 1
                 scale_arg = [drawing_scale(view["scale"])] if view.get("scale") else []
+                self.step = 'AddProjectedView'
                 child = sheet.DrawingViews.AddProjectedView(base, position, api_const("kHiddenLineRemovedDrawingViewStyle"), *scale_arg)
                 self.apply_label(child, view)
                 made.append((view, child))
@@ -3004,6 +3146,7 @@ class DrawingBuilder:
         return made
 
     def place_free(self, view, others, width, height):
+        self.step = 'place free'
         """Move a view to the first free spot, top right first: not over another view (a section view's label sits above it: 1.2 cm more),
         inside the frame, clear of the title block."""
         w, h = float(view.Width), float(view.Height)
@@ -3025,6 +3168,7 @@ class DrawingBuilder:
         raise RuntimeError("no free place on the sheet for the isometric view")
 
     def apply_label(self, view, spec):
+        self.step = 'apply label'
         if spec.get("labels"):
             view.ShowLabel = True
             # the label ("VIEW1 ( 1 : 1 )") is printed above the view: no dimension text there
@@ -3063,6 +3207,7 @@ class DrawingBuilder:
             return out
 
     def shown_views(self, views):
+        self.step = 'shown views'
         result = []
         for view in views:
             try:
@@ -3085,6 +3230,7 @@ class DrawingBuilder:
         return -1e-6 <= t <= 1 + 1e-6 and math.hypot(a[0] + t * dx - point[0], a[1] + t * dy - point[1]) <= tolerance
 
     def intents_for(self, sheet, shown, point):
+        self.step = 'intents for'
         """Every (curve, GeometryIntent) of that view that a model point means: a circle's center, a straight edge's end, or the edge it lies on."""
         place = shown.project(point)
         found = []
@@ -3109,6 +3255,7 @@ class DrawingBuilder:
     TEXT_APART = 1.5   # cm between two dimension texts (a text such as 60,00 is about 1 cm wide)
 
     def text_fits(self, x, y):
+        self.step = 'text fits'
         width, height = self.sheet_extent
         in_title_block = x > width - 18.5 and y < 4.6   # the ISO title block sits in the bottom right corner (measured on the A4 sheet)
         in_keepout = any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in self.keepouts)
@@ -3116,6 +3263,7 @@ class DrawingBuilder:
             all(math.hypot(x - u, y - v) >= self.TEXT_APART for u, v in self.texts)
 
     def text_point(self, curve, anchor=None, vector=None, view=None):
+        self.step = 'text point'
         """Where a dimension's text goes. Beside the view, on the side the measured length runs along (a horizontal length: under or over
         the view, a vertical one: left or right of it), stepped out until it is TEXT_APART from every text already on the sheet and
         inside the frame and clear of the title block; failing that, stepped out from the anchor in every direction.
@@ -3147,14 +3295,17 @@ class DrawingBuilder:
         return cm_point(self.app, *self.pending_text)
 
     def keep_text(self):
+        self.step = 'keep text'
         if self.pending_text is not None:
             self.texts.append(self.pending_text)
             self.pending_text = None
 
     def dimension_value_mm(self, dimension):
+        self.step = 'dimension value mm'
         return float(dimension.ModelValue) * 10
 
     def between_dimension(self, sheet, shown_views, dim):
+        self.step = 'between dimension'
         p, q = dim["between"]
         want = float(dim["value"])
         errors = []
@@ -3183,8 +3334,10 @@ class DrawingBuilder:
                 try:
                     gen = sheet.DrawingDimensions.GeneralDimensions
                     if intents is None:
+                        self.step = 'AddDiameter'
                         dimension = gen.AddDiameter(self.text_point(curve, anchor, vector, shown.view), sheet.CreateGeometryIntent(curve))
                     else:
+                        self.step = 'AddLinear'
                         dimension = gen.AddLinear(self.text_point(curve, anchor, vector, shown.view), *intents)
                     read = self.dimension_value_mm(dimension)
                     if abs(read - want) <= 0.01:
@@ -3201,6 +3354,7 @@ class DrawingBuilder:
         raise RuntimeError("no view shows a linear dimension of %s mm between %s and %s (%s; views hold %s)" % (want, p, q, "; ".join(errors[:3]) or "no view has an edge or circle at both points", seen or "no flat view"))
 
     def free_dimension(self, sheet, shown_views, dim):
+        self.step = 'free dimension'
         """A dimension given by its value only (no points): the straight edge or circle of the first view that has that size."""
         if not shown_views:
             raise RuntimeError("the first view shows no projection to dimension")
@@ -3210,6 +3364,7 @@ class DrawingBuilder:
         if dim["type"] == "radius":
             for curve, centre, radius in shown.circles:
                 if abs(radius - value) < 0.01:
+                    self.step = 'AddRadius'
                     dimension = gen.AddRadius(self.text_point(curve), sheet.CreateGeometryIntent(curve))
                     return dimension, float(dimension.ModelValue) * 10
             raise RuntimeError("no circle of radius %s mm in the first view" % value)
@@ -3227,6 +3382,7 @@ class DrawingBuilder:
             (a1, b1), (a2, b2) = dim["edges"]
             expected = float(dim["value"]) if "value" in dim else self.angle_between(a1, b1, a2, b2)
             for opposite in (False, True):
+                self.step = 'AddAngular'
                 dimension = gen.AddAngular(self.text_point(lines[0]), sheet.CreateGeometryIntent(lines[0]), sheet.CreateGeometryIntent(lines[1]),
                                            COM_MISSING, COM_MISSING, COM_MISSING, opposite)
                 read = math.degrees(float(dimension.ModelValue))
@@ -3244,6 +3400,7 @@ class DrawingBuilder:
                 kind = api_const("kVerticalDimensionType")
             else:
                 kind = api_const("kAlignedDimensionType")
+            self.step = 'AddLinear'
             dimension = gen.AddLinear(self.text_point(curve, view=shown.view), sheet.CreateGeometryIntent(curve), COM_MISSING, kind)
             return dimension, self.dimension_value_mm(dimension)
         raise RuntimeError("no straight edge of %s mm in the first view" % value)
@@ -3265,6 +3422,7 @@ class DrawingBuilder:
         return abs(model_point[0] - xy[0]) <= tolerance and abs(model_point[1] - xy[1]) <= tolerance
 
     def dimensions(self, sheet, made, spec):
+        self.step = 'dimensions'
         shown_views = self.shown_views([view for view_spec, view in made if view_spec["type"] in ("base", "projected")])
         self.texts, self.sheet_extent = [], (float(sheet.Width), float(sheet.Height))
         for dim in spec["dimensions"]:
@@ -3279,10 +3437,12 @@ class DrawingBuilder:
 
     # ---- title block ----
     def apply_properties(self):
+        self.step = 'apply properties'
         for (group, name), value in self.properties.items():
             self.doc.PropertySets.Item(group).Item(name).Value = value
 
     def prompt_values(self, definition, block):
+        self.step = 'prompt values'
         """One string per prompted text box of the title block definition, in the definition's order: the recipe's title and designer
         where the prompt asks for them, empty otherwise."""
         prompts = []
@@ -3299,6 +3459,7 @@ class DrawingBuilder:
         return prompts
 
     def title_block(self, sheet, block):
+        self.step = 'title block'
         if block == "default":
             if sheet.TitleBlock is None:
                 # A sheet added to the drawing has no title block of its own: give it the one the template's first sheet carries.
@@ -3332,7 +3493,9 @@ class DrawingBuilder:
         self.readback_title = wanted
 
     # ---- the whole drawing ----
+    @inventor_operation
     def build(self, op, root):
+        self.step = 'build'
         self.open_model(op["model"])
         self.new_drawing()
         specs = drawing_sheets(op)
@@ -3343,6 +3506,7 @@ class DrawingBuilder:
             else:
                 size = api_const(*SHEET_SIZE_CONSTANTS[spec["size"]]) if spec["size"] else api_const("kA4DrawingSheetSize")
                 orientation = api_const("kLandscapePageOrientation" if spec["orientation"] != "portrait" else "kPortraitPageOrientation")
+                self.step = 'Add'
                 sheet = self.doc.Sheets.Add(size, orientation)
             made = self.layout(sheet, spec)
             self.dimensions(sheet, made, spec)
@@ -3351,6 +3515,7 @@ class DrawingBuilder:
         return self
 
     def check_views(self, made, spec):
+        self.step = 'check views'
         for view_spec, view in made:
             want = drawing_scale(view_spec["scale"]) if view_spec.get("scale") else None
             if want is not None and abs(float(view.Scale) - want) > 1e-6:
@@ -3358,6 +3523,7 @@ class DrawingBuilder:
 
     # ---- files ----
     def export_pdf(self, target):
+        self.step = 'export pdf'
         try:
             addin = self.app.ApplicationAddIns.ItemById(PDF_TRANSLATOR_ID)
             translator = typed_object(addin, "TranslatorAddIn") if addin is not None else None
@@ -3378,6 +3544,7 @@ class DrawingBuilder:
         translator.SaveCopyAs(self.doc, context, options, medium)
 
     def save(self, root):
+        self.step = 'save'
         blank_properties(self.doc)
         self.apply_properties()
         names = []
@@ -3896,7 +4063,8 @@ def rpc_disconnected(exc):
         if isinstance(value, (tuple, list)):
             return any(contains(item) for item in value)
         return False
-    return contains(getattr(exc, "hresult", None)) or contains(exc.args)
+    return (contains(getattr(exc, "hresult", None)) or contains(exc.args)
+            or (exc.__cause__ is not None and rpc_disconnected(exc.__cause__)))
 
 
 def start_inventor():
@@ -4007,7 +4175,7 @@ def run_recipes_inner(app, output, designs, only, shared, state):
                         except NotScripted:
                             raise
                         except Exception:
-                            # run.log names the failing step; the error text stays exactly the application's.
+                            # Keep a separate chronological step entry as well as the contextual error.
                             name = ".".join(str(op[k]) for k in ("type", "op", "action") if k in op)
                             with log_path.open("a", encoding="utf-8") as log:
                                 log.write(stamp() + " " + design["id"] + " failing step %d %s\n" % (position, name))

@@ -120,6 +120,34 @@ def lint_vb(text):
 
 
 class InventorContractTests(unittest.TestCase):
+    def test_sheet_metal_style_requires_cast_including_copies(self):
+        module, design = self.real_design('S01a')
+        app = mock.Application(design)
+        style = mock.GenericStyle(mock.Settings(app, "SheetMetalStyle"))
+        with self.assertRaises(AttributeError):
+            style.Thickness = "1 mm"
+        typed = module.sheet_metal_style(style)
+        typed.Thickness = "1 mm"
+        copied = typed.Copy("TestRule")
+        with self.assertRaises(AttributeError):
+            copied.Thickness = "2 mm"
+        module.sheet_metal_style(copied).Thickness = "2 mm"
+        # Dynamic dispatch already exposes the subtype's members.
+        dynamic = mock.Settings(app, "SheetMetalStyle")
+        self.assertIs(module.sheet_metal_style(dynamic), dynamic)
+
+    def test_failed_com_call_names_the_operation(self):
+        module, design = self.real_design('P01a')
+        builder = module.Builder.__new__(module.Builder)
+        builder.check_clock = lambda: None
+        builder.select = lambda selector: object()
+        def fail(*args):
+            raise RuntimeError("E_INVALIDARG")
+        builder.cd = types.SimpleNamespace(Constraints=types.SimpleNamespace(AddMateConstraint=fail))
+        op = {"type": "assembly", "constraint": {"type": "mate", "a": {}, "b": {}}}
+        with self.assertRaisesRegex(RuntimeError, r"E_INVALIDARG .*at AddMateConstraint"):
+            builder.run(op)
+
     def test_rpc_restarts_retry_once_and_continue_with_the_next_recipe(self):
         from unittest import mock as patching
         for code, crashes, on_close in ((-2147023174, 1, False),
@@ -374,7 +402,8 @@ class InventorContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
             rows = module.run(app,directory,[design,{'id':'NEXT','scripted':False,'why_not':'fixture unsupported','ops':[]}])
         self.assertEqual(rows[0]['status'],'failed')
-        self.assertEqual(rows[0]['error'],'fixture application error')
+        self.assertIn('fixture application error', rows[0]['error'])
+        self.assertIn('(at ', rows[0]['error'])
         self.assertEqual(rows[1]['status'],'not_scripted')
         self.assertIn(('Document.Close',True),app.calls)
 
