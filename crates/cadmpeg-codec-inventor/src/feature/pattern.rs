@@ -718,7 +718,7 @@ fn axis(
     let (spacing, symmetric) = match controls {
         [Some(false), Some(false), Some(false), Some(false)] => (spacing, false),
         [Some(true), Some(false), Some(false), Some(false)] if count >= 2 => (
-            PositiveLength::new(spacing.get() / f64::from(count - 1)).ok()?,
+            PositiveLength::new(spacing.get() / f64::from(count - 1))?,
             false,
         ),
         [Some(false), Some(false), Some(false), Some(true)] => (spacing, true),
