@@ -26,15 +26,15 @@ jobs:
       - name: audit portal dependencies and summarize
         shell: bash
         run: |
-          mkdir -p .lane
+          out="$RUNNER_TEMP/audit.txt"
           status=0
-          cargo audit --file portal/Cargo.lock > .lane/audit.txt 2>&1 || status=$?
-          cat .lane/audit.txt
+          cargo audit --file portal/Cargo.lock > "$out" 2>&1 || status=$?
+          cat "$out"
           {
             echo '## Portal dependency advisories'
             echo
             echo '```text'
-            cat .lane/audit.txt
+            cat "$out"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
