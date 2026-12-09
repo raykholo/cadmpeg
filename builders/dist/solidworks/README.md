@@ -155,6 +155,10 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 - **W03a to W03g, chamfer forms.** Seven new parts on the 20 x 30 x 10 block: a Distance chamfer of 1 on the top edge along X at y = +15, two distances 1 and 2 (and the same with Flip), Angle-Distance 2 at 30 degrees (and the same with Flip), the Angle-Distance chamfer on that edge and the top edge along Y at x = +10 together, and a vertex chamfer 1, 1, 1 at the corner (10, 15, 10). Not yet checked on a real SolidWorks.
 - **W04a to W04c, Wrap.** Three new parts: a 10 x 10 rectangle sketched on the block's top face and wrapped Emboss 2, the same wrapped Deboss 2, and a 10 x 10 rectangle sketched on a plane tangent to a diameter 30 x 40 cylinder and wrapped Emboss 1 onto the round face. Not yet checked on a real SolidWorks.
 
+### 2026.12.08.1
+
+- **P19a, a cut up to a face.** A cylinder with an Extruded Cut from its top end face down to its bottom end face, end condition Up To Surface, so the terminal face reference stays in the feature history. Not yet checked on a real SolidWorks: if your run shows P19a failed, please send the zip as usual.
+
 ## Running in parts
 
 Why: a full run takes an hour or more. If the computer resets in the middle (a virtual machine that comes back clean), everything not already sent is gone. In parts, each part is a few minutes, you send its zip as it finishes, and a reset loses only the part in progress.
@@ -339,6 +343,14 @@ Python front end includes the same design/API step in its failure message.
 Both front ends rewrite `results.json` after each recipe, before closing its document. Failures append to `FixtureBuilder.log` in the same run folder before the failed result is saved. The log is included in the zip when present; only the final VBA completion/error message is interactive.
 
 PDF privacy: compressed parts are decoded and checked; anything unreadable is held. Cancel never deletes files. If moving to the -private folder fails, files are kept in place and no zip is made.
+
+P19 uses a face-supported circle and a native Extruded Cut with Up To Surface.
+We select the terminal planar face with selection mark 1 and pass
+`swEndCondUpToSurface` (4) as the first end condition to `IFeatureManager.FeatureCut4`;
+we keep the profile selected at mark 0. The same end-reference selection is used
+for a boss through `FeatureExtrusion3`. We do not substitute a blind distance.
+Reference: [FeatureCut4](https://help.solidworks.com/2018/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFeatureManager~FeatureCut4.html)
+and [swEndConditions_e](https://help.solidworks.com/2018/english/api/swconst/SOLIDWORKS.Interop.swconst~SOLIDWORKS.Interop.swconst.swEndConditions_e.html).
 
 P20 builds two separate bosses (Merge result off) and one through-all cut.
 We use [FeatureCut4](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~FeatureCut4.html):

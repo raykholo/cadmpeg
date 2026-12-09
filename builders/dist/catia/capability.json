@@ -563,6 +563,10 @@
   "scripted": false,
   "why_not": "pattern_rect build and read-back not implemented"
  },
+ "P19a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
  "P20a": {
   "scripted": false,
   "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"

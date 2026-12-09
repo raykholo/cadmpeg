@@ -499,8 +499,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.07.2'
-LAST_PUBLISHED = '2026.12.07.1'
+BUILDER_VERSION = '2026.12.08.1'
+LAST_PUBLISHED = '2026.12.07.2'
 
 
 def next_version(last_published=None, today=None):
@@ -2056,7 +2056,9 @@ def preflight(design):
                     raise NotScripted('unsupported sketch entity: ' + typ)
                 if typ == 'arc':
                     arc_middle(ent.get(typ, ent))
-        if kind == 'extrude' and op.get('extent', 'distance') not in ('distance', 'through_all'):
+        if kind == 'extrude' and op.get('extent') == 'to_face' and not op.get('to_face'):
+            raise NotScripted('extrude to_face needs a terminal face selector')
+        if kind == 'extrude' and op.get('extent', 'distance') not in ('distance', 'through_all', 'to_face'):
             raise NotScripted('extrude to_face requires an end-condition reference adapter')
         if kind == 'chamfer':
             chamfer_preflight(op)
@@ -7228,7 +7230,9 @@ class Builder:
                 check(profile.Select2(False, 0), 'profile selection failed')
             if kind == 'extrude':
                 depth = float(op.get('distance', 1))*MM
-                end = 1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0)
+                end = 4 if op.get('extent') == 'to_face' else (1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0))
+                if op.get('extent') == 'to_face':
+                    select(doc, resolve(doc, op['to_face']), True, 1)  # select() checks the selection itself
                 # FeatureCut4 cuts against the sketch normal by default, the reverse of
                 # FeatureExtrusion3, so a cut reverses for '+' and a boss for '-'.
                 reverse = op.get('direction') == ('+' if operation(op) == 'cut' else '-')
@@ -20746,8 +20750,10 @@ def _vb_raw(ops, helpers):
         elif kind == 'extrude':
             lines.append('    Set feature = Ref(' + _vb(op.get('profile', 'last')) + ')')
             lines.append('    If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"')
+            if op.get('extent') == 'to_face':
+                lines.append('    Pick ' + _vb_geom(op['to_face']) + ', True, 1')
             depth = op.get('distance', 1)*.001
-            end = 1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0)
+            end = 4 if op.get('extent') == 'to_face' else (1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0))
             boolean = op.get('operation', op.get('op_type', op.get('op', 'new')))
             # FeatureCut4 cuts against the sketch normal by default, the reverse of
             # FeatureExtrusion3, so a cut reverses for '+' and a boss for '-'.

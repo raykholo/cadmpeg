@@ -507,6 +507,7 @@ pub fn title(recipe: &str) -> &'static str {
         "P16" => "Pin",
         "P17" => "Inch thread from the thread table",
         "P18" => "Pattern a cut on an earlier body",
+        "P19" => "Cut up to the opposite end face",
         "P20" => "Through-all cut with a body scope",
         "S01" => "Sheet face",
         "S02" => "Flange",

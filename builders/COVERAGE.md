@@ -11,15 +11,15 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 148 | 82 | 66 |
-| Fusion | 433 | 356 | 77 |
-| Inventor | 229 | 219 | 10 |
+| Fusion | 434 | 357 | 77 |
+| Inventor | 230 | 220 | 10 |
 | NX | 146 | 34 | 112 |
-| Onshape | 221 | 202 | 19 |
+| Onshape | 222 | 203 | 19 |
 | Solid Edge | 265 | 249 | 16 |
-| SolidWorks | 197 | 176 | 21 |
-| FreeCAD | 311 | 0 | 311 |
+| SolidWorks | 198 | 177 | 21 |
+| FreeCAD | 312 | 0 | 312 |
 | Creo | 148 | 0 | 148 |
-| CATIA | 229 | 5 | 224 |
+| CATIA | 230 | 5 | 225 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo | CATIA |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -376,6 +376,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | M10a | — | scripted | — | — | — | — | — | — | — | — |
 | M11a | — | scripted | — | — | — | — | — | — | — | — |
 | M11b | — | scripted | — | — | — | — | — | — | — | — |
+| P19a | — | scripted | scripted | — | scripted | — | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | P20a | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | P20b | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | X01a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
