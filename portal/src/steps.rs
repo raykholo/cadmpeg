@@ -507,6 +507,7 @@ pub fn title(recipe: &str) -> &'static str {
         "P16" => "Pin",
         "P17" => "Inch thread from the thread table",
         "P18" => "Pattern a cut on an earlier body",
+        "P19" => "Cut up to the opposite end face",
         "P20" => "Through-all cut with a body scope",
         "S01" => "Sheet face",
         "S02" => "Flange",
@@ -679,6 +680,8 @@ pub fn title(recipe: &str) -> &'static str {
         "M11" => "Post processor",
         "W01" => "Tube along a helix or spiral",
         "W02" => "Pattern seed pairs",
+        "W03" => "Chamfer forms",
+        "W04" => "Wrap",
         "O01" => "Sketch curves",
         "O02" => "Extrude and cuts",
         "O03" => "Extrude up to a face and to the next",
@@ -700,7 +703,7 @@ pub fn section(recipe: &str) -> &'static str {
         Some('D') => "Drawings",
         Some('N') => "FreeCAD",
         Some('O') => "Onshape",
-        Some('W') if recipe == "W02" => "Feature history",
+        Some('W') if matches!(recipe, "W02" | "W03" | "W04") => "Feature history",
         Some('W') => "Curves",
         Some('M') => "CAM",
         Some('X' | 'E') => "Feature history",
@@ -805,9 +808,18 @@ mod tests {
     #[test]
     fn every_booklet_recipe_has_a_title() {
         let b = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
-        for r in &b.recipes {
-            assert!(!title(&r.id).is_empty(), "recipe {} has no title", r.id);
-        }
+        let missing: Vec<&str> = b
+            .recipes
+            .iter()
+            .filter(|r| title(&r.id).is_empty())
+            .map(|r| r.id.as_str())
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{} recipe(s) have no label in steps::title: {}",
+            missing.len(),
+            missing.join(", ")
+        );
     }
 
     #[test]
@@ -962,6 +974,8 @@ mod tests {
         assert!(has(sw, "W01") && !has(inv, "W01"));
         assert_eq!(section("W01"), "Curves");
         assert_eq!(section("W02"), "Feature history");
+        assert_eq!(section("W03"), "Feature history");
+        assert_eq!(section("W04"), "Feature history");
         assert!(!is_valid(
             &b,
             &Step::parse("solidworks-2024:S11a").expect("step")

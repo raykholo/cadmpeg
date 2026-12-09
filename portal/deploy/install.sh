@@ -63,7 +63,7 @@ for name in fixture-check fixture-check-recheck solidcraft-cli-update fixture-po
 done
 rm -f "$UNIT"
 install -m 644 "$REPO/portal/deploy/fixture-portal@.service" /etc/systemd/system/fixture-portal@.service
-# Nightly backups (aurora pulls them).
+# Nightly backups (the build host pulls them).
 install -d -m 750 -o fixtures -g fixtures /var/backups/fixture-portal
 install -m 644 "$REPO/portal/deploy/fixture-portal-backup.service" /etc/systemd/system/fixture-portal-backup.service
 install -m 644 "$REPO/portal/deploy/fixture-portal-backup.timer" /etc/systemd/system/fixture-portal-backup.timer

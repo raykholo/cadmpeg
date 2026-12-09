@@ -1,5 +1,5 @@
 #!/bin/bash
-# On aurora: copy the portal VM's nightly backups here, where restic-home picks them up.
+# On the build host: copy the portal VM's nightly backups here, where restic-home picks them up.
 #   pull-backup.sh [SSH_HOST]   (default: fixtures-vm)
 set -euo pipefail
 host=${1:-fixtures-vm}

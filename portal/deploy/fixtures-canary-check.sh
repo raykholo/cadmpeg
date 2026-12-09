@@ -1,8 +1,8 @@
 #!/bin/bash
-# Fleet-side check, independent of the wake puller. No volunteer data is read.
+# Session-host check, independent of the wake puller. No volunteer data is read.
 set -euo pipefail
 state_dir=${FIXTURES_STATE_DIR:-$HOME/.local/state/fixture-portal}
-fleet=${FLEET:-$HOME/.local/bin/fleet}
+msg_cli=${MSG_CLI:-$HOME/.local/bin/msg-cli}
 mkdir -p "$state_dir"
 exec 9>"$state_dir/canary-check.lock"
 flock -n 9 || exit 0
@@ -11,7 +11,7 @@ now=${FIXTURES_NOW:-$(date +%s)}
 alert() {
     local id=$1 step=$2
     [[ -e $state_dir/canary-alerted-$id ]] && return 0
-    "$fleet" say "${ALERT_TO:-solidcraft}" "fixtures canary $id: $step. Check VM fixture-portal-canary.timer and fleet fixtures-wake-pull.service; stamps: $state_dir/canary-*"
+    "$msg_cli" say "${ALERT_TO:-solidcraft}" "fixtures canary $id: $step. Check VM fixture-portal-canary.timer and session-host fixtures-wake-pull.service; stamps: $state_dir/canary-*"
     touch "$state_dir/canary-alerted-$id"
 }
 

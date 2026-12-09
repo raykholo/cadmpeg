@@ -20,7 +20,7 @@ from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,a
 from builders.mock.solidedge_com import step_text,step_solid_count,merge_step_solids,measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
 SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b A11a A11b A11c A12a A12b A12c A13a A13b A14a A14b A14c A15a A15b A15c A16a A16b A16c A17a A17b A18a A18b A18c A19a A19b A19c A20a A20b A20c A21a A21b A21c A22a A22b A23a A23c A24a A24b A25a A25b A25c A25d A26a A26b').split()
-SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10f X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d E03e F01a F01b F04a F04b F04c F04d F04e F10a F10b F10c F10d F10e F10f F10g F42a D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D07a D08a D08b D09a D09b D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a').split()
+SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10f X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d E03e F01a F01b F04a F04b F04c F04d F04e F10a F10b F10c F10d F10e F10f F10g F42a D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D07a D08a D08b D09a D09b D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a D20a D20b D20c').split()
 COMPANION_DRAFTS='D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a'.split()    # the drawing companions Solid Edge makes: opened as drafts, files named from their part
 DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ['D04a','D06a']+COMPANION_DRAFTS]
 DRAFTS_NOT_YET=[]
@@ -53,7 +53,7 @@ class SolidEdgeTests(unittest.TestCase):
             expected=[e for e in expected if not (e[0][0]=='A' and int(e[0][1:])>=11)]
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
         # P17a-f add six not-scripted thread designs.
-        self.assertEqual(len(self.designs),97+44+112+1+6+2)  # +1: P18a; +2: P20a, P20b
+        self.assertEqual(len(self.designs),97+44+115+1+6+2)  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c
         self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+SCRIPTED_COMMON)
         for original,d in zip(core.iter_recipes(self.spec),self.designs):
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
@@ -166,6 +166,70 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(row['status'],'fail')
         self.assertIn('lies off the sheet',row['error'])
 
+    def test_an_assembly_is_written_by_a_saveas_to_a_new_file(self):
+        # A08a/A08b on Solid Edge 2026: an in-place Save after CreateFamilyFile kept a cut-off Users path in the file's
+        # slack and the privacy scan (rightly) removed it; a SaveAs to a new file does not keep it. The scan is unchanged.
+        src=(ROOT/'builders/gen/emit_solidedge.py').read_text(encoding='utf-8')
+        order=['doc.SaveAs(Path.Combine(RunFolder,id & ".initial" & nativeSuffix))','BuildDesign(doc, id)',
+               'doc.SaveAs(Path.Combine(RunFolder, id & nativeSuffix))','If nativeSuffix=".asm" Then File.Delete(Path.Combine(RunFolder,id & ".initial" & nativeSuffix))']
+        self.assertEqual([src.index(t) for t in order],sorted(src.index(t) for t in order))
+        self.assertNotIn('doc.SaveAs(Path.Combine(RunFolder,id & nativeSuffix))',src)
+
+    def test_views_are_laid_out_clear_of_each_other_and_the_title_block(self):
+        # Solid Edge 2026 (2026-12-07): D15a and D16a took 277 x 134 and 284 x 143 mm on A4 (the section view made over the side
+        # view, the isometric view at three quarters of the width); a first packing put views over the title block and moved the
+        # base view, which left D15a's cutting line off the part. The layout is checked against the title block and revision
+        # table read from the background, and redone without moving the base view group when that group already lies right.
+        source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
+        call=('If DViewsFit(viewObjs, w, h) Then DFitViews(viewObjs, w, h)\n'
+              '                Dim blocks As List(Of Double()) = DBlocks(sh, w, h)\n'
+              '                Dim layoutProblem As String = DLayoutProblem(viewObjs, viewTypes, blocks, w, h)')
+        self.assertIn(call,source)
+        self.assertLess(source.index('notes.Add("UpdateAll before fitting: "'),source.index(call))
+        pack=source[source.index('Private Sub DPackViews('):source.index('    End Sub',source.index('Private Sub DPackViews('))]
+        for piece in ('sh.DrawingViews.Unalign()','DMoveView(views(baseIdx), 0.001, 0.001)','DMoveView(views(baseIdx), -0.001, -0.001)',
+                      'If groupProblem <> "" Then','DMoveView(views(k), If(followX(k), 0.0, gdx), If(followY(k), 0.0, gdy))',
+                      'Dim spot As Double() = DFindSpot(g(2) - g(0), g(3) - g(1), blocks, w, h)','Dim spot As Double() = DFindSpot(vw, vh, taken, w, h)','Throw New Exception("no room on the sheet for the "',
+                      'Throw New Exception("the views still do not lie right after the layout: "'):
+            self.assertIn(piece,pack)
+        blocks=source[source.index('Private Function DBlocks('):source.index('    End Function',source.index('Private Function DBlocks('))]
+        self.assertIn('sh.Background.Lines2d',blocks)
+        self.assertIn('If Math.Abs(x2 - x1) > 0.9 * w OrElse Math.Abs(y2 - y1) > 0.9 * h Then Continue For',blocks)
+        self.assertIn('Throw New Exception("the views take "',source)          # too big for the sheet at all: the run says so
+
+    def test_a_section_of_an_off_centre_part_is_cut_from_the_view_edges(self):
+        # D15a: the base view's Range reaches ~7 mm past its edges; a cut measured from it missed the 5 mm plate
+        source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
+        self.assertIn('lx = bx0 + minX + (DNum(DDict(v("line"))("x")) - DNum(sd("x_min"))) / 1000 * baseScale',source)
+        self.assertNotIn('baseView.Range(rx0, ry0, rx1, ry1)',source)
+
+    def test_a_detail_view_is_centred_on_the_corner_of_the_base_view_edges(self):
+        # D01e: the view origin is not the view's middle; the circle sat ~5 mm off the corner and the detail came out empty
+        source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
+        self.assertIn('Dim cx As Double = bx0 + maxX, cy As Double = by0 + maxY',source)
+
+    def test_d20_makes_one_dimension_of_each_kind(self):
+        # D20 (booklet cfr #653): one Top view of F04a, one dimension a variant: diameter 5, radius 2.5, angle 90 between named edges
+        for vid,kind,value in (('D20a','diameter',5),('D20b','radius',2.5),('D20c','angle',90)):
+            with self.subTest(vid=vid):
+                d=self.by_id[vid]
+                self.assertTrue(d['scripted'],d['why_not'])
+                sheet=d['draft']['sheets'][0]
+                self.assertEqual([(x['type'],x['value']) for x in sheet['dimensions']],[(kind,value)])
+                self.assertEqual([v['type'] for v in sheet['views']],['base'])
+                app=Application()
+                row=run([d],app,self.tmp.name)[0]
+                self.assertEqual(row['status'],'ok',row)
+                self.assertIn(('Dimensions.'+kind,1,value),app.calls)
+        app=Application();run([self.by_id['D20a']],app,self.tmp.name)
+        self.assertIn(('Dimensions.AddCircularDiameter','view circle Reference'),app.calls)
+        app=Application();run([self.by_id['D20c']],app,self.tmp.name)
+        self.assertIn(('Dimensions.AddAngleBetweenObjects','named edges',90),app.calls)
+        source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
+        self.assertIn('d = sh.Dimensions.AddCircularDiameter(DRef(circles.Item(1)))',source)
+        self.assertIn('ElseIf kind = "angle" AndAlso DHas(spec, "edges") AndAlso DHas(spec, "value") Then',source)   # D07a names its edges without a value: the plate path
+        self.assertIn('Math.Abs(g - want) > 0.05 AndAlso Math.Abs(g - (180.0 - want)) > 0.05',source)
+
     def test_radius_uses_generic_radial_initializer_and_rejects_diameter_readback(self):
         d=self.by_id['D07a']
         self.assertTrue(d['scripted'], d['why_not'])
@@ -186,6 +250,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertFalse(row['files'])
 
     def test_portal_recipe_list_matches_the_builder(self):
+        """portal/src/solidedge-recipes.txt equals the generator's output (builders/gen/solidedge_recipes.py --check)."""
         import os,subprocess,sys
         script=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','gen','solidedge_recipes.py')
         done=subprocess.run([sys.executable,script,'--check'],capture_output=True,text=True)
@@ -277,7 +342,7 @@ class SolidEdgeTests(unittest.TestCase):
                         d=copy.deepcopy(self.by_id['P03a']);h=d['ops'][-1];h.update(hole_type=hole_type,through_all=through,depth=4,tip=tip,tip_angle=118,cb_dia=9,cb_depth=3,cs_dia=10,cs_angle=90)
                         calls=self.execute_design(d).calls;data=next(c for c in calls if c[0]=='HoleDataCollection.Add')
                         self.assertEqual(data[2],.005);self.assertEqual(data[3:6],(.009,.003,.01));self.assertAlmostEqual(data[6],math.pi/2)
-                        self.assertAlmostEqual(data[7],0 if tip=='flat' else 118)   # degrees, measured on z87 (F04e)
+                        self.assertAlmostEqual(data[7],0 if tip=='flat' else 118)   # degrees, measured on the test machine (F04e)
                         self.assertTrue(any(c[0]=='Holes.'+('AddThroughAll' if through else 'AddFinite') for c in calls))
                         self.assertTrue(any(c[0]=='Holes2d.Add' for c in calls))
 
@@ -527,9 +592,9 @@ class SolidEdgeTests(unittest.TestCase):
     def test_common_recipes_come_from_the_emitter_table_not_from_program_lists(self):
         from builders.gen.emit_solidedge import COMMON_RECIPES,NOT_EXPRESSIBLE
         common=[d for d in self.designs if d['recipe_id'] in COMMON_RECIPES]
-        self.assertEqual(len(common),112)
+        self.assertEqual(len(common),115)   # D20a-c (cfr #653)
         self.assertEqual({d['recipe_id'][0]:sum(1 for x in common if x['id'][0]==d['recipe_id'][0] and x['recipe_id']==d['recipe_id']) for d in common}.keys(),{'S','X','E','F','D'})
-        self.assertEqual({f:sum(1 for d in common if d['id'][0]==f) for f in 'SXEFD'},{'S':11,'X':39,'E':16,'F':16,'D':30})
+        self.assertEqual({f:sum(1 for d in common if d['id'][0]==f) for f in 'SXEFD'},{'S':11,'X':39,'E':16,'F':16,'D':33})
         self.assertEqual({r['id'] for r in self.spec['recipes']}&set(COMMON_RECIPES),set())
         for d in common:
             self.assertEqual(d['app'],'solidedge');self.assertNotIn('"app": "inventor"',json.dumps(d['ops']));self.assertNotIn('"app": "fusion"',json.dumps(d['ops']))
@@ -560,10 +625,10 @@ class SolidEdgeTests(unittest.TestCase):
 
     def test_construction_lines_and_several_loops_use_the_closed_profile_check(self):
         calls=self.execute_design(self.by_id['X07a']).calls
-        # Measured on z87: a 2D line has no Construction member; the profile's ToggleConstruction makes it one.
+        # Measured on the test machine: a 2D line has no Construction member; the profile's ToggleConstruction makes it one.
         self.assertEqual(len([c for c in calls if c[0]=='Profile.ToggleConstruction']),2)
         self.assertFalse(any(c[0]=='Line.Construction' for c in calls))
-        # Measured on z87: the closed check returns -113 for a ring (a loop inside a loop); closed + allow-nested (8193) returns 0.
+        # Measured on the test machine: the closed check returns -113 for a ring (a loop inside a loop); closed + allow-nested (8193) returns 0.
         for rid,want in (('X01a',1),('X01b',1),('X02a',8193),('X07a',1)):
             ends=[c for c in self.by_id[rid]['plan'] if c[2]=='End'];self.assertEqual([e[3] for e in ends],[[want]],rid)
         self.assertEqual([c[3] for c in self.by_id['X06a']['plan'] if c[2]=='End'],[[12]])
@@ -585,7 +650,7 @@ class SolidEdgeTests(unittest.TestCase):
         # both triangles of X07b join into the whole rectangle, one profile of four sides
         x07b=[c for c in self.by_id['X07b']['plan'] if c[2]=='AddFiniteExtrudedProtrusion'][0]
         self.assertEqual(x07b[3][0],1);self.assertEqual(len([c for c in self.by_id['X07b']['plan'] if c[2]=='AddBy2Points']),4)
-        # a second New Solid that touches nothing is joined with the first extrusion collection call (measured on z87)
+        # a second New Solid that touches nothing is joined with the first extrusion collection call (measured on the test machine)
         for rid in ('X05a','X05b'):
             self.assertEqual([c[2] for c in self.by_id[rid]['plan'] if c[2] in ('AddFiniteExtrudedProtrusion','AddFinite')],['AddFiniteExtrudedProtrusion','AddFinite'],rid)
         from builders.gen.se_regions import region_profiles
@@ -639,15 +704,15 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(next(c for c in self.execute_design(self.by_id['E01b']).calls if c[0]=='Models.AddFiniteExtrudedProtrusion')[3],3)
         for rid,member in (('E02b','ExtrudedProtrusions.AddFinite'),('E02c','ExtrudedCutouts.AddFinite'),('E02e','ExtrudedCutouts.AddThroughAll')):
             self.assertTrue(any(c[0]==member for c in self.execute_design(self.by_id[rid]).calls),rid)
-        # E03e (split by a surface) has no differs_from check: its answer key is the same 60000 and the method is checked by hand (z87: ok, 2 bodies)
+        # E03e (split by a surface) has no differs_from check: its answer key is the same 60000 and the method is checked by hand (test machine: ok, 2 bodies)
         self.assertTrue(self.by_id['E03e']['scripted']);self.assertEqual([c[2] for c in self.by_id['E03e']['plan'] if c[1]=='helpers'][-2:],['SurfaceBody','SplitBody'])
-        # X10f (flat spiral): measured on z87 (2026-11-24), a spiral curve about the base coordinate system's Y axis, then the
+        # X10f (flat spiral): measured on the test machine (2026-11-24), a spiral curve about the base coordinate system's Y axis, then the
         # sketch circle swept along it; start radius 10 (the circle centre), pitch 5, 4 turns, right-handed about +Y (default rotation)
         self.assertTrue(self.by_id['X10f']['scripted'])
         self.assertEqual([c[3] for c in self.by_id['X10f']['plan'] if c[2]=='SpiralCoil'],[['@doc','@profile3','Y',0.01,0.0,0.0,0.005,4.0,True]])
         self.assertFalse([c for c in self.by_id['X10f']['plan'] if c[2] in ('SetAxisOfRevolution','AddFiniteBaseHelix')])
         self.assertIn('helpers.SpiralCoil',[c[0] for c in self.execute_design(self.by_id['X10f']).calls])
-        # measured on z87: two-sided, between and to-plane extents, a draft, a second body, intersect, splits and trims
+        # measured on the test machine: two-sided, between and to-plane extents, a draft, a second body, intersect, splits and trims
         for rid,member in (('E01c','ExtrudeTwoSided'),('E01f','TaperExtrusion'),('E02a','NewBody'),('E02d','IntersectBodies'),('E03a','SplitBody'),('E03b','TrimBody'),('E03d','SplitFaceBy'),('X04a','ProjectEdge'),('X12b','CheckHolePattern')):
             self.assertTrue(any(c[2]==member for c in self.by_id[rid]['plan']),rid)
         self.assertEqual([c[3][-1] for c in self.by_id['E03b']['plan'] if c[2]=='TrimBody'],[5]);self.assertEqual([c[3][-1] for c in self.by_id['E03c']['plan'] if c[2]=='TrimBody'],[4])
@@ -660,7 +725,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertTrue(any(c[2]=='ToggleConstruction' for c in self.by_id['X07a']['plan']))
 
     def test_a_split_part_whose_step_drops_a_body_gets_each_body_joined_into_its_step(self):
-        # measured on z87 (Solid Edge 2026): E03a holds 42000 + 18000 mm3 but its STEP export holds only the 18000 solid
+        # measured on the test machine (Solid Edge 2026): E03a holds 42000 + 18000 mm3 but its STEP export holds only the 18000 solid
         app=Application();app.step_writes_one_body=True
         row=run([dict(self.by_id['E03a'])],app,self.tmp.name)[0]
         self.assertEqual(row['status'],'ok',row);self.assertEqual(row['measured']['bodies'],2)
@@ -693,7 +758,7 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertIn(needle,src)
 
     def test_fusion_model_recipes_f01_and_f04_build_with_their_hole_variants(self):
-        # measured on z87 (2026-11-23): F01a 6000, F01b 7200, F04a 5803.65, F04b 5671.704, F04c 5882.19, F04d 5803.65, F04e 5872.359
+        # measured on the test machine (2026-11-23): F01a 6000, F01b 7200, F04a 5803.65, F04b 5671.704, F04c 5882.19, F04d 5803.65, F04e 5872.359
         for rid in ('F01a','F01b','F04a','F04b','F04c','F04d','F04e'):self.assertTrue(self.by_id[rid]['scripted'],rid)
         holes={rid:[c for c in self.by_id[rid]['plan'] if c[1]=='model.Holes'] for rid in ('F04a','F04b','F04c','F04d','F04e')}
         self.assertEqual(holes['F04a'][0][2],'AddThroughAll');self.assertEqual(holes['F04b'][0][2],'AddThroughAll')
@@ -704,7 +769,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertFalse(self.by_id['F10h']['scripted']);self.assertIn('multiple of 90 degrees',self.by_id['F10h']['why_not'])
 
     def test_fusion_joints_f10_map_to_measured_relationships_with_a_freedom_check(self):
-        # measured on z87 (2026-11-23): F10a-g build; rigid 3 planars, revolute axial (FixedRotate off) + mate, slider 2 flush planars
+        # measured on the test machine (2026-11-23): F10a-g build; rigid 3 planars, revolute axial (FixedRotate off) + mate, slider 2 flush planars
         joints={rid:[c[3][3:] for c in self.by_id[rid]['plan'] if c[2]=='FusionJoint'] for rid in 'F10a F10b F10c F10d F10e F10f F10g'.split()}
         self.assertEqual(joints['F10a'],[['rigid',0.0]]);self.assertEqual(joints['F10b'],[['revolute',0.0]]);self.assertEqual(joints['F10c'],[['slider',0.0]])
         self.assertEqual([c[3][1:] for c in self.by_id['F10f']['plan'] if c[2]=='DriveJoint'],[['slider',0.005,0]])
@@ -783,7 +848,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertFalse(list(Path(self.tmp.name).glob('*/D11a.*')))
 
     def test_companion_dimensions_off_the_bounding_box_are_placed_by_position(self):
-        # Measured on Solid Edge 2026 (z87, 2026-11-26): a view's 2D coordinates are the model's own, centered on its bounding box;
+        # Measured on Solid Edge 2026 (test machine, 2026-11-26): a view's 2D coordinates are the model's own, centered on its bounding box;
         # AddDistanceBetweenObjects reads different distances by key point, so each variant is placed, read back, kept on a match.
         from builders.gen import solidedge_draft
         for rid,model,centre in (('D10a','F04a',[0,0,5]),('D17a','P06a',[0,0,5]),('D15a','P07a',[30,20,2.5]),('D19a','F10a',[0,0,15])):
@@ -1013,11 +1078,11 @@ class SolidEdgeTests(unittest.TestCase):
                     model.child('MultiEdgeFlanges').call('Add',*args[:16],139,None,None,*args[19:])
                 with self.assertRaises(TypeError):  # a width on a full-edge flange
                     model.child('MultiEdgeFlanges').call('Add',*args[:17],.01,*args[18:])
-                with self.assertRaises(TypeError):  # a side value where the dimension side goes (z87: igLeft there fails the feature)
+                with self.assertRaises(TypeError):  # a side value where the dimension side goes (test machine: igLeft there fails the feature)
                     model.child('MultiEdgeFlanges').call('Add',*args[:6],'FeaturePropertyConstants.igLeft',*args[7:])
 
     def test_partial_width_flanges_use_from_end_extents_and_check_the_faces(self):
-        # Real z87 run (edge starts at its high end): 139 = (offset from the low end, width); 140 = (offset from the
+        # Real test-machine run (edge starts at its high end): 139 = (offset from the low end, width); 140 = (offset from the
         # start vertex = high end, offset from the end vertex = low end). S02f spans x 20..70, S02g x 10..70.
         for rid,extent,first,second in (('S02f',139,.02,.05),('S02g',140,.03,.01)):
             with self.subTest(rid=rid):
@@ -1175,7 +1240,7 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertTrue(all(x[-1]=='' for x in before if x[0]=='Property.Value'));last=index+1
 
     def test_linked_files_under_the_user_folder_fail_and_are_removed(self):
-        # Measured on z87 (2026-11-25): every saved .asm and .dft, and parts with inter-part links, hold the absolute path of
+        # Measured on the test machine (2026-11-25): every saved .asm and .dft, and parts with inter-part links, hold the absolute path of
         # what they link to. Under C:\Users\<name> that names the volunteer, so such a recipe fails and its files are removed.
         picked=[d for d in self.designs if d['id'] in ('P01a','P02a','A01a')]   # lifecycle only: expect cleared as for the full batch
         inside=Application();inside.user_profile=self.tmp.name
@@ -1255,7 +1320,7 @@ class SolidEdgeTests(unittest.TestCase):
         # the pattern: any user folder but Public and All Users, 8.3 names, one to four slashes, a path ending a sentence
         import builders.mock.solidedge_com as m
         pattern=m.private_pattern('C:\\Users\\jdoe')
-        for text in ('C:\\Users\\jdoe\\x','C:\\\\Users\\\\jdoe','C:/Users/jdoe/x','c:\\users\\JOSEPE~1\\x','D:\\Users\\other','see C:\\Users\\ray.','C:\\Users\\Publicity',
+        for text in ('C:\\Users\\jdoe\\x','C:\\\\Users\\\\jdoe','C:/Users/jdoe/x','c:\\users\\JOSEPE~1\\x','D:\\Users\\other','see C:\\Users\\sam.','C:\\Users\\Publicity',
                      '\\Users\\bob\\x','/Users/bob/x','\\\\srv\\Users\\bob','C:\\Users\\Defaults\\x'):
             self.assertTrue(pattern.search(text),text)
         for text in ('C:\\Users\\Public\\FixtureOut','C:\\\\Users\\\\Public\\\\x','C:\\Users\\All Users\\x','C:\\Program Files\\Siemens',

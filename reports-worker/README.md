@@ -73,7 +73,7 @@ they expire after 90 days once the intake record is gone.
 ## Deployment
 
 `deploy.sh` is for a separate, explicit deployment step. It requires
-`~/.secrets/cloudflare-dutchman-token`, Node, OpenSSL, installed dependencies, and SSH
+`$SECRETS_DIR/cloudflare-dutchman-token` (`SECRETS_DIR` defaults to `~/.config/fixtures-secrets`), Node, OpenSSL, installed dependencies, and SSH
 access to the configured VM alias. The API token needs these account permissions:
 Workers Scripts: Edit, Workers KV Storage: Edit, D1: Edit, and Account Settings: Read.
 If multiple accounts are available, set `CLOUDFLARE_ACCOUNT_ID` before running it.

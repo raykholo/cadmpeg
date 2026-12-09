@@ -79,7 +79,7 @@ class SolidEdgeHostTests(unittest.TestCase):
                 self.assertTrue(re.search(rb'(?i)(?<![a-z0-9])jdoezz(?![a-z0-9])',data))
 
     def test_a_sheet_dxf_zip_is_rewritten_from_the_scrubbed_sheets(self):
-        # Live on z87 (2026-12-04, D07a, 2 sheets): the zip made while the recipe ran could not be checked and was removed.
+        # Live on the test machine (2026-12-04, D07a, 2 sheets): the zip made while the recipe ran could not be checked and was removed.
         sweep=HOST[HOST.index('Public Sub PrivacySweep('):HOST.index('    End Sub',HOST.index('For Each full As String In sheetZips'))]
         order=['If ext = ".zip" AndAlso Directory.Exists(SheetFolderOf(full)) Then','sheetZips.Add(full)','Continue For',
                'SolidEdgeFixtureBuilder.PrivateInBytes(','For Each full As String In sheetZips','If Dropped.ContainsKey(sheet) Then Throw',

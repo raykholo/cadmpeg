@@ -16,12 +16,12 @@ $PROBE_VERSION = '2026.12.01.1'
 $ErrorActionPreference = 'Stop'
 # Privacy (shared by probe_creo.ps1 and pack_creo.ps1; builders/gen/creo_privacy.ps1). CAD programs write the folder
 # they saved in into the file, often inside a compressed stream, so a file is scanned raw and inflated.
-# What names this person: their folders, the user name (as a folder, or inside a folder name such as D:\ray-work), the
+# What names this person: their folders, the user name (as a folder, or inside a folder name such as D:\sam-work), the
 # profile folder's name, the PC, domain and logon server names. C:\Users\Public and /Users/Shared name nobody.
 $CommonNames = @('admin', 'administrator', 'user', 'users', 'owner', 'public', 'shared', 'guest', 'default', 'test', 'home',
                  'work', 'data', 'local', 'system', 'dev', 'cad', 'creo', 'ptc', 'pc', 'workgroup', 'azuread', 'domain')
 # A word that names someone or something of theirs, as a pattern: letters and digits around it do not count
-# (D:\ray-work is a hit, array is not). Too short or a common word: none.
+# (D:\sam-work is a hit, array is not). Too short or a common word: none.
 function WordPattern([string]$word) {
     if (-not $word) { return $null }
     $w = $word.Trim('\', '/', ' ')

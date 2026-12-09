@@ -205,7 +205,7 @@ class CreoPrivacyTest(unittest.TestCase):
     def test_the_path_pattern_finds_a_person_and_spares_public(self):
         p = self.pattern()
         for hit in ('C:\\Users\\alice\\Documents', 'C:\\\\Users\\\\alice\\\\x', 'D:\\OneDrive - Acme\\x', '/home/alice/x', '/Users/alice/x', 'C:/Users/alice/x',
-                    'C:\\Users\\JOSEPE~1\\x', 'saved in C:\\Users\\ray.'):
+                    'C:\\Users\\JOSEPE~1\\x', 'saved in C:\\Users\\sam.'):
             self.assertTrue(p.search(hit), hit)
         for miss in ('/Users/Shared/fixtures/x', 'C:\\Users\\Default\\x', 'C:\\Users\\Public\\FixtureOut\\creo-1', 'C:\\\\Users\\\\Public\\\\FixtureOut', 'D:\\fixtures\\creo-1', 'p01a.prt'):
             self.assertFalse(p.search(miss), miss)
@@ -217,8 +217,8 @@ class CreoPrivacyTest(unittest.TestCase):
         profile = re.compile(self.ps_value('ProfilePattern'), re.I)
         for text, want in (('C:\\Users\\Alice Smith\\x.prt', '%USERPROFILE%\\x.prt'),
                            ('C:\\Users\\JOSEPE~1\\x', '%USERPROFILE%\\x'),
-                           ('saved in C:\\Users\\ray.', 'saved in %USERPROFILE%'),
-                           ('"C:\\\\Users\\\\ray\\\\x"', '"%USERPROFILE%\\\\x"'),
+                           ('saved in C:\\Users\\sam.', 'saved in %USERPROFILE%'),
+                           ('"C:\\\\Users\\\\sam\\\\x"', '"%USERPROFILE%\\\\x"'),
                            ('C:\\Users\\Public\\FixtureOut', 'C:\\Users\\Public\\FixtureOut')):
             self.assertEqual(profile.sub('%USERPROFILE%', text), want, text)
 
@@ -234,10 +234,10 @@ class CreoPrivacyTest(unittest.TestCase):
             self.assertIn(word, self.BLOCK)
         def word(w):
             return re.compile(r'(?<![^\W_])' + re.escape(w.strip('\\/ ')) + r'(?![^\W_])', re.I)
-        for w, hit in (('ray', 'D:\\ray-work\\x'), ('ray', '/Volumes/ray-ssd/x'), ('jsmith.ACME', 'E:\\jsmith.ACME\\x'),
+        for w, hit in (('sam', 'D:\\sam-work\\x'), ('sam', '/Volumes/sam-ssd/x'), ('jsmith.ACME', 'E:\\jsmith.ACME\\x'),
                        ('DESKTOP-7Q2', 'saved on DESKTOP-7Q2.'), ('\\\\DC01', 'logon DC01 ok')):
             self.assertTrue(word(w).search(hit), (w, hit))
-        for w, miss in (('ray', 'D:\\array\\x'), ('ray', 'D:\\x-ray2\\y'), ('DC01', 'DC012')):
+        for w, miss in (('sam', 'D:\\array\\x'), ('sam', 'D:\\x-sam2\\y'), ('DC01', 'DC012')):
             self.assertFalse(word(w).search(miss), (w, miss))
         for pattern_use in ('foreach ($pattern in $Words.Keys) { if ([regex]::IsMatch($path, $pattern',
                             'foreach ($pattern in $Words.Keys) { $s = [regex]::Replace($s, $pattern, $Words[$pattern]',

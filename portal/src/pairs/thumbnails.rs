@@ -16,15 +16,44 @@ const MAX_OLE: usize = 32 * 1024 * 1024;
 const MAX_READ: u64 = 64 * 1024 * 1024;
 static WORKER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
+// Register synchronously so tests can join even jobs still waiting for WORKER.
+#[cfg(test)]
+static TEST_JOBS: std::sync::Mutex<Vec<(PathBuf, tokio::task::JoinHandle<()>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub(crate) async fn wait_for_tests(data: &Path) {
+    let jobs = {
+        let mut pending = TEST_JOBS.lock().unwrap();
+        let mut jobs = Vec::new();
+        let mut i = 0;
+        while i < pending.len() {
+            if pending[i].0 == data {
+                jobs.push(pending.swap_remove(i).1);
+            } else {
+                i += 1;
+            }
+        }
+        jobs
+    };
+    for job in jobs {
+        job.await.unwrap();
+    }
+}
+
 pub(super) fn schedule(data: PathBuf, id: i64, ext: String) {
     let dir = data.join("pairs").join(id.to_string());
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-        runtime.spawn(async move {
+        let job = runtime.spawn(async move {
             let Ok(_permit) = WORKER.acquire().await else {
                 return;
             };
             let _ = tokio::task::spawn_blocking(move || run(&dir, &ext)).await;
         });
+        #[cfg(test)]
+        TEST_JOBS.lock().unwrap().push((data, job));
+        #[cfg(not(test))]
+        drop(job);
     } else {
         // Synchronous bundle tests; production bundle processing has a Tokio handle.
         run(&dir, &ext);

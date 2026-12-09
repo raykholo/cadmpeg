@@ -55,6 +55,9 @@ def desired(config_path=CLOUD / "wrangler.toml", src=CLOUD / "src"):
     bindings = {}
     for name, value in cfg.get("vars", {}).items():
         bindings[name] = f"var = {json.dumps(str(value))}"
+    # The portal origin is deployment configuration kept out of the repo: deploy-checked passes it as --var.
+    if os.environ.get("PORTAL_ORIGIN"):
+        bindings["PORTAL_ORIGIN"] = f"var = {json.dumps(os.environ['PORTAL_ORIGIN'].rstrip('/'))}"
     for d in cfg.get("d1_databases", []):
         bindings[d["binding"]] = f"D1 {d['database_name']} ({d['database_id']})"
     for r in cfg.get("ratelimits", []):
