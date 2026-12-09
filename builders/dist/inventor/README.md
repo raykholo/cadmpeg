@@ -87,3 +87,8 @@ accepts either a numeric database-unit length or a string expression for
 ThreadLength; we pass the parameter name as a string. P17d requires modeled
 helical faces, which this cosmetic feature cannot create, so we report it as
 not yet supported.
+
+Builder 2026.12.09.1 casts generic sheet-metal styles (including copied rules) to
+`SheetMetalStyle` before editing their members. Python operation failures retain
+the application error and append the failing step, including native creation calls
+and geometric selectors, to help diagnose a volunteer run.

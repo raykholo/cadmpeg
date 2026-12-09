@@ -688,6 +688,8 @@ async fn pair_preview(
 }
 /// A tool's own `--version` line ("cadmpeg 0.6.7", "solidcraft-cli 0.22.0"), for the record of how
 /// checks and previews were made; None when the tool won't say. Only a short plain line.
+/// How long `--version` may take before the tool counts as unavailable.
+const VERSION_PROBE_SECS: u64 = 90;
 async fn tool_version(
     sandbox: bool,
     executable: &Path,
@@ -700,7 +702,9 @@ async fn tool_version(
         cwd,
         &["--version"],
         512 * 1024 * 1024,
-        Duration::from_secs(10),
+        // A loaded host can take tens of seconds just to start a sandboxed child; a short limit here
+        // reads as "version unavailable" and refuses the whole large check (12-08: load 124 on 12 cores).
+        Duration::from_secs(VERSION_PROBE_SECS),
         renderer,
     )
     .await
