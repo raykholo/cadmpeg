@@ -1,0 +1,3 @@
+docs/formats/f3d.md:395 — The reader now checks the null leading element's discriminator. It reads 0xFFFFFFFF without a loss and retains the placement for another value with xref.placement-leading-null-discriminator-assumed. DR-1256 records the observed value. The helper and tests cover both readings.
+
+crates/cadmpeg-codec-f3d/src/xref.rs:1993 — A differing leading target now retains the last element's transform, owner, role, occurrence key, and carrier. The reader charges xref.placement-leading-target-differs-assumed. The renamed test covers a different entity and a different source occurrence identity, and checks that neither frame charges xref.placement-undecoded.
