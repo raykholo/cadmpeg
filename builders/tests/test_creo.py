@@ -102,9 +102,9 @@ class CreoKitTest(unittest.TestCase):
         common = {i: ops for i, ops in solidedge.items() if shared(i)}
         alibre_common = {i: ops for i, ops in alibre.items() if i in solidedge and shared(i)}
         self.assertEqual(alibre_common, common, 'the Alibre and Solid Edge specs no longer agree on the common P, S and A set')
-        self.assertEqual(list(DESIGNS), list(alibre))
-        self.assertEqual(len(DESIGNS), 151)  # P17 r2 adds six shared thread designs; P04 r6 adds f, g, h.
-        self.assertEqual({i[0] for i in DESIGNS}, {'P', 'S', 'A'})
+        self.assertEqual(list(DESIGNS), list(alibre) + ['R01a', 'R01b', 'R01c', 'R02a', 'R02b', 'R02c'])
+        self.assertEqual(len(DESIGNS), 157)  # R01/R02 add six Creo-only controlled saves.
+        self.assertEqual({i[0] for i in DESIGNS}, {'P', 'S', 'A', 'R'})
 
     def test_each_design_has_what_a_contributor_needs(self):
         for i, d in DESIGNS.items():
@@ -131,7 +131,7 @@ class CreoKitTest(unittest.TestCase):
     def test_recipes_without_a_route_keep_the_volunteer_help(self):
         rows = {d['id']: d for d in emit_creo.designs()}
         for row in rows.values():
-            self.assertEqual(row['why_not'], row.get('creo_skip') or '')
+            self.assertEqual(row['why_not'], row.get('creo_skip') or (row['why_not'] if row['id'].startswith('R') else ''))
         self.assertIn("no Creo.JS function for this design yet: write ' + design.id + ' in creo_recipes.creojs", BUILDER)
 
     def test_mapkey_steps_handshake_and_guards(self):

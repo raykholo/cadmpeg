@@ -370,6 +370,73 @@ class DrawingState:
 VIEW_NAMES_BACK = {"base": "front", "top": "top", "right": "right"}
 
 
+def assembly_bodydetails(model):
+    """Independent topology for the six analytic assembly source recipes (SI).
+
+    Constructed from source sketches/extrusions, never from requested picks.
+    """
+    ops = model.get("ops", [])
+    sketch = next((o for o in ops if o.get("type") == "sketch"), {})
+    entities = sketch.get("entities", [])
+    if not entities:
+        return None
+    profile = entities[0]
+    extrude = next((o for o in ops if o.get("type") == "extrude"), None)
+    revolve = next((o for o in ops if o.get("type") == "revolve"), None)
+    if not extrude and not revolve:
+        return None
+    faces, edges, vertices = [], [], []
+    def face(name, typ, origin, axis, **extra):
+        faces.append({"id": name, "surface": {"type": typ, "origin": [v/1000 for v in origin],
+                      "normal" if typ == "PLANE" else "axis": axis, **extra}})
+    def circle(name, center, radius):
+        edges.append({"id": name, "curve": {"type": "CIRCLE", "origin": [v/1000 for v in center],
+                      "axis": [0, 0, 1], "radius": radius/1000}})
+    if revolve and profile.get("type") == "rect_2pt":
+        r0, r1 = sorted([profile["p1"][0], profile["p2"][0]])
+        z0, z1 = sorted([profile["p1"][2], profile["p2"][2]])
+        for r in (r0, r1):
+            face("cylinder-%s" % r, "CYLINDER", [0,0,z0], [0,0,1], radius=r/1000)
+            for z in (z0,z1): circle("circle-%s-%s" % (r,z), [0,0,z], r)
+    elif extrude and profile.get("type") == "circle":
+        z0, z1 = profile["c"][2], profile["c"][2] + extrude["distance"]
+        face("cylinder", "CYLINDER", profile["c"], [0,0,1], radius=profile["r"]/1000)
+        for z in (z0,z1): circle("circle-%s" % z, [*profile["c"][:2],z], profile["r"])
+    elif extrude and profile.get("type") == "rect_center":
+        x,y,z0 = profile["c"]
+        z1 = z0 + extrude["distance"]
+        lo,hi = [x-profile["w"]/2,y-profile["h"]/2,z0], [x+profile["w"]/2,y+profile["h"]/2,z1]
+        for axis in (0,1):
+            for side,bounds in enumerate((lo,hi)):
+                origin = [(a+b)/2 for a,b in zip(lo,hi)]; origin[axis]=bounds[axis]
+                normal=[0,0,0];normal[axis]=(-1,1)[side]
+                face("plane-%s-%s" % (axis,side), "PLANE", origin, normal)
+        for x in (lo[0],hi[0]):
+            for y in (lo[1],hi[1]):
+                for z in (z0,z1): vertices.append({"id": "vertex-%s-%s-%s" % (x,y,z), "point": [x/1000,y/1000,z/1000]})
+        for axis in range(3):
+            others = [i for i in range(3) if i != axis]
+            for a in (0,1):
+                for b in (0,1):
+                    start=list(lo); end=list(lo)
+                    for i,side in zip(others,(a,b)):
+                        start[i]=end[i]=(lo,hi)[side][i]
+                    end[axis]=hi[axis]
+                    direction=[0,0,0]; direction[axis]=1
+                    edges.append({"id": "edge-%d-%d-%d" % (axis,a,b),
+                                  "curve": {"type": "LINE", "origin": [v/1000 for v in start], "direction": direction},
+                                  "geometry": {"startPoint": [v/1000 for v in start], "endPoint": [v/1000 for v in end]}})
+        for hole in (o for o in ops if o.get("type") == "hole"):
+            r=hole["dia"]/2
+            face("hole", "CYLINDER", hole["at"], [0,0,1], radius=r/1000)
+            for z in (z0,z1): circle("hole-circle-%s" % z, [*hole["at"][:2],z], r)
+    else:
+        return None
+    face("bottom", "PLANE", [0,0,z0], [0,0,-1])
+    face("top", "PLANE", [0,0,z1], [0,0,1])
+    return {"bodies": [{"id": "body0", "type": "SOLID", "faces": faces, "edges": edges, "vertices": vertices}]}
+
+
 class Application:
     def __init__(self, design=None):
         self.feature_state = {}  # Optional server diagnostics for offline tests.
@@ -536,7 +603,10 @@ class Application:
                 for component in (self.design.get("components") or {}).values():
                     depth = next((op.get("distance") for op in component["ops"] if op.get("type") == "extrude"), None)
                     expressions = [p.get("expression") for p in body["feature"].get("parameters", [])]
-                    if depth is not None and repr(round(float(depth), 9)) + " mm" in expressions:
+                    current_depth = next((op.get("distance") for op in child.model.get("ops", []) if op.get("type") == "extrude"), None)
+                    if (depth is not None and depth != current_depth and
+                            repr(round(float(depth), 9)) + " mm" in expressions and
+                            component["ops"][0] == child.model.get("ops", [{}])[0]):
                         child.model = component
             return child.call(method, path, query, body)
         if re.fullmatch(r"/partstudios/d/\w+/w/\w+", path):
@@ -595,6 +665,9 @@ class Application:
                 height = 12 if body["currentConfiguration"][0]["value"] == "Tall" else 10
                 studio.model = json.loads(json.dumps(studio.model))
                 studio.model["expect"]["bbox"][1][2] = height
+                for op in studio.model.get("ops", []):
+                    if op.get("type") == "extrude":
+                        op["distance"] = height
                 studio.model["expect"]["volume"] *= height / 10
             return 200, json.loads(json.dumps(body))
         if path.startswith(("/assemblies/", "/elements/")):
@@ -658,11 +731,25 @@ class Application:
             return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume], "centroid": centroid}}}
         if method == "GET" and path.endswith("/bodydetails"):
             # Explicit topology fixtures model curves independently of selector requests.
-            return 200, self.model.get("bodydetails", {"bodies": [
+            analytic = assembly_bodydetails(self.model) if hasattr(self, "parent") else None
+            if analytic and self.bodies > 1:
+                for i in range(1, self.bodies):
+                    copy = json.loads(json.dumps(analytic["bodies"][0]))
+                    copy["id"] = "body%d" % i
+                    axis = (getattr(self, "mirrored", None) or {}).get("axis", 0)
+                    for collection in ("faces", "edges", "vertices"):
+                        for entity in copy[collection]:
+                            entity["id"] = "body%d-%s" % (i, entity["id"])
+                            for geometry in (entity, entity.get("surface", {}), entity.get("curve", {}), entity.get("geometry", {})):
+                                for key in ("point", "origin", "normal", "axis", "direction", "startPoint", "endPoint"):
+                                    if key in geometry:
+                                        geometry[key][axis] *= -1
+                    analytic["bodies"].append(copy)
+            return 200, self.model.get("bodydetails") or analytic or {"bodies": [
                 {"id": "body%d" % i, "type": "SOLID",
                  "faces": [{"id": "face%d" % n} for n in range(self.model.get("expect", {}).get("faces", 0))] if i == 0 else [],
                  "edges": [], "vertices": []}
-                for i in range(self.model.get("expect", {}).get("solids", self.bodies))]})
+                for i in range(self.model.get("expect", {}).get("solids", self.bodies))]}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
 
     def resolve_queries(self, value):
@@ -773,16 +860,40 @@ class Application:
             failed = self.trip(name)
             if failed:
                 return failed
-            for param in feat.get("parameters", []):
-                for query in param.get("queries", []):
-                    path = query.get("path", [])
-                    if path and path[0] in asm["instances"]:
+            def valid_occurrences(value):
+                if isinstance(value, list):
+                    return all(valid_occurrences(v) for v in value)
+                if not isinstance(value, dict):
+                    return True
+                if value.get("btType") in ("BTMInferenceQueryWithOccurrence-1083", "BTMIndividualQueryWithOccurrence-811"):
+                    ids = value.get("deterministicIds", [])
+                    path = value.get("path", [])
+                    if value.get("queryString") and not ids:
+                        return False
+                    if ids:
+                        if not path or path[0] not in asm["instances"]:
+                            return False
                         source = asm["instances"][path[0]]
                         for child in path[1:]:
                             source = self.assemblies[source["elementId"]]["instances"][child]
                         studio = self.studios.get(source["elementId"])
-                        if studio:
-                            studio.resolve_queries(query)
+                        if studio is None:
+                            return False
+                        topology = studio.call("GET", "/bodydetails")[1]
+                        known = {e["id"] for b in topology.get("bodies", [])
+                                 for kind in ("faces", "edges", "vertices") for e in b.get(kind, [])}
+                        if not set(ids) <= known:
+                            return False
+                        for b in topology.get("bodies", []):
+                            for face in b.get("faces", []):
+                                surface = face.get("surface", {})
+                                if surface.get("type") == "PLANE":
+                                    studio.id_planes[face["id"]] = {
+                                        "origin": [1000 * x for x in surface["origin"]],
+                                        "normal": surface["normal"]}
+                return all(valid_occurrences(v) for v in value.values())
+            if not valid_occurrences(feat):
+                return 200, {"feature": feat, "featureState": {"featureStatus": "ERROR"}}
             if name == "connector":
                 path = feat["parameters"][1]["queries"][0]["path"]
                 if not path or path[0] not in asm["instances"]:
@@ -798,10 +909,9 @@ class Application:
                 if len(queries) != 2:
                     return 400, {"message": "mate requires two connector queries"}
                 for q in queries:
-                    connector = asm["features"].get(q.get("featureId"), {})
                     if (q.get("btType") != "BTMFeatureQueryWithOccurrence-157"
                             or q.get("path") != [] or q.get("queryData") != ""
-                            or "queryString" in q or connector.get("featureType") != "mateConnector"):
+                            or "queryString" in q):
                         return 400, {"message": "mate requires an assembly connector feature query"}
             if feat["featureType"] == "assemblyMirror":
                 params = {p["parameterId"]: p for p in feat["parameters"]}
@@ -809,8 +919,8 @@ class Application:
                 if strategy["actionType"]["value"] != "COPY_AND_TRANSFORM":
                     return 400, {"message": "mock supports instance mirrors only"}
                 seed = asm["instances"][params["seedInstances"]["queries"][0]["path"][0]]
-                query = params["mirrorPlane"]["queries"][0]["queryString"]
-                connector = next(f for fid, f in asm["features"].items() if 'makeId("%s")' % fid in query)
+                query = params["mirrorPlane"]["queries"][0]
+                connector = asm["features"][query["featureId"]]
                 cp = {p["parameterId"]: p for p in connector["parameters"]}
                 face_id = cp["originQuery"]["queries"][0]["deterministicIds"][0]
                 face = self.studios[seed["elementId"]].id_planes[face_id]
@@ -831,9 +941,8 @@ class Application:
                 circular = params["patternType"]["value"] == "CIRCULAR"
                 if circular:
                     angle = float(params["angle"]["expression"].split()[0])
-                    query = params["axis"]["queries"][0]["queryString"]
-                    connector = next(f for fid, f in asm["features"].items()
-                                     if f["featureType"] == "mateConnector" and 'makeId("%s")' % fid in query)
+                    query = params["axis"]["queries"][0]
+                    connector = asm["features"][query["featureId"]]
                     cp = {p["parameterId"]: p for p in connector["parameters"]}
                     origin_query = cp["originQuery"]["queries"][0]
                     source = asm["instances"][origin_query["path"][0]]
@@ -872,7 +981,7 @@ class Application:
                         transform[4 * axis + 3] += n * spacing
                     asm["instances"][iid] = dict(seed, id=iid, name=iid, transform=transform, fixed=False)
             asm["features"][feat["featureId"]] = feat
-            return 200, {"feature": feat, "featureState": {"featureStatus": "OK"}}
+            return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat)}}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
 
     def assembly_definition(self, eid):
@@ -899,6 +1008,13 @@ class Application:
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
         solid fails: every face of the slab becomes a wall and the walls collide. A fit-point spline sketch answers WARNING, as
         Onshape does over REST; a feature that selects the region of a spline sketch with no closed loop answers ERROR."""
+        if feat.get("featureType") == "mate":
+            embedded = {c.get("featureId"): c for c in feat.get("mateConnectors", [])}
+            parameters = {p["parameterId"]: p for p in feat["parameters"]}
+            for query in parameters["mateConnectorsQuery"]["queries"]:
+                c = embedded.get(query.get("featureId"), {})
+                if c.get("featureType") != "mateConnector" or not c.get("implicit") or not c.get("isHidden"):
+                    return "ERROR"
         if feat.get("featureType") == "newSketch" and any(is_fit_spline(e) for e in feat.get("entities") or []):
             return "WARNING"
         for fid in region_sketches(feat):

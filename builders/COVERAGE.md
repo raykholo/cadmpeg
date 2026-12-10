@@ -18,7 +18,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Solid Edge | 268 | 249 | 19 |
 | SolidWorks | 208 | 184 | 24 |
 | FreeCAD | 355 | 0 | 355 |
-| Creo | 151 | 0 | 151 |
+| Creo | 157 | 0 | 157 |
 | CATIA | 279 | 6 | 273 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo | CATIA |
@@ -661,6 +661,12 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | N39b | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N40a | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N40b | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| R01a | — | — | — | — | — | — | — | — | not yet: datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves | — |
+| R01b | — | — | — | — | — | — | — | — | not yet: datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves | — |
+| R01c | — | — | — | — | — | — | — | — | not yet: datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves | — |
+| R02a | — | — | — | — | — | — | — | — | not yet: datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves | — |
+| R02b | — | — | — | — | — | — | — | — | not yet: datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves | — |
+| R02c | — | — | — | — | — | — | — | — | not yet: datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves | — |
 | C01a | — | — | — | — | — | — | — | — | — | not yet: Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setu… |
 | C01b | — | — | — | — | — | — | — | — | — | not yet: Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setu… |
 | C02a | — | — | — | — | — | — | — | — | — | scripted |
