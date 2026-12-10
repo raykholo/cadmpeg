@@ -93,6 +93,7 @@ fn history_body(key: &str, ordinal: u32, consumed: bool, slot: u32) -> HeldBody 
         slot: body(slot).id,
         ordinal,
         identifier: 12,
+        corner: None,
     }
 }
 
@@ -990,4 +991,70 @@ fn a_split_cannot_enter_a_state_older_than_its_predecessors_bound_result() {
     assert!(losses.iter().any(|loss| loss
         .message
         .contains("ordinal conflicts with its timeline boundary")));
+}
+
+/// The history body of the state after feature `key`, which the unchanged
+/// corner `corner` follows.
+fn predecessor(key: &str, corner: &str, ordinal: u32, slot: u32) -> HeldBody {
+    HeldBody {
+        role: Role::Predecessor,
+        corner: Some(FeatureId::mint(format!("inventor:design:feature#{corner}")).expect("id")),
+        ..history_body(key, ordinal, false, slot)
+    }
+}
+
+/// An unchanged corner is the state at the current position. The state
+/// after the feature before it is an evaluation with an empty delta against
+/// the current state, so that both are one state.
+#[test]
+fn the_state_before_an_unchanged_corner_is_an_evaluation_with_an_empty_delta() {
+    let bodies = [predecessor("b", "c", 3, 7)];
+    let mut ir = part(vec![extrude("a", 0), extrude("b", 1), extrude("c", 2)]);
+    let states = BTreeMap::from([(3, state(vec![body(7)]))]);
+    let losses = project_part(&mut ir, &bodies, &states);
+    assert!(losses.is_empty(), "{losses:?}");
+    let [evaluation] = ir.design.evaluations.as_slice() else {
+        panic!("one evaluation: {:?}", ir.design.evaluations);
+    };
+    assert_eq!(
+        evaluation.of,
+        Evaluated::State(Position::After(Member::Feature(
+            FeatureId::mint("inventor:design:feature#b").expect("id")
+        )))
+    );
+    let content = evaluation.content.as_ref().expect("content");
+    assert!(matches!(content.base, StateBase::Current(_)));
+    assert_eq!(content.delta, StateDelta::default());
+}
+
+/// A state that differs from the current geometry, a corner that is not at
+/// the current position, and a state between the feature and the corner give
+/// no evaluation and no loss.
+#[test]
+fn a_corner_that_is_not_proven_unchanged_states_no_evaluation() {
+    let bodies = [predecessor("b", "c", 3, 7)];
+    let differs = BTreeMap::from([(3, state(vec![body(9)]))]);
+    let mut ir = part(vec![extrude("a", 0), extrude("b", 1), extrude("c", 2)]);
+    let losses = project_part(&mut ir, &bodies, &differs);
+    assert!(losses.is_empty(), "{losses:?}");
+    assert!(ir.design.evaluations.is_empty());
+
+    let same = BTreeMap::from([(3, state(vec![body(7)]))]);
+    let mut later = part(vec![
+        extrude("a", 0),
+        extrude("b", 1),
+        extrude("c", 2),
+        extrude("d", 3),
+    ]);
+    project_part(&mut later, &bodies, &same);
+    assert!(later.design.evaluations.is_empty());
+
+    let mut between = part(vec![
+        extrude("a", 0),
+        extrude("b", 1),
+        extrude("x", 2),
+        extrude("c", 3),
+    ]);
+    project_part(&mut between, &bodies, &same);
+    assert!(between.design.evaluations.is_empty());
 }

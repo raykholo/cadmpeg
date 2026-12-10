@@ -135,6 +135,34 @@ pub(crate) fn project(
     let mut planned = BTreeMap::<Option<usize>, Planned<'_>>::new();
     let mut held = Vec::new();
     for body in kept {
+        if body.role == Role::Predecessor {
+            let Some(placed) = place_predecessor(ir, &members, body, current) else {
+                continue;
+            };
+            let Some(state) = states.get(&placed.ordinal) else {
+                continue;
+            };
+            let unchanged = current_records == state.geometry
+                || StateDelta::between_topologies(&state.geometry, &current_records)
+                    == StateDelta::default();
+            let conflict = active.is_some_and(|active| {
+                active.ordinal == placed.ordinal && active.state_id != body.identifier
+            });
+            if !unchanged || conflict {
+                continue;
+            }
+            let entry = planned.entry(placed.index).or_insert_with(|| Planned {
+                position: placed.position,
+                ordinal: placed.ordinal,
+                state,
+                identifier: body.identifier,
+                bodies: Vec::new(),
+            });
+            if entry.ordinal == placed.ordinal && entry.identifier == body.identifier {
+                entry.bodies.push(body);
+            }
+            continue;
+        }
         let placed = match place(ir, &container, &members, body, features) {
             Ok(placed) => placed,
             Err(why) => {
@@ -253,7 +281,12 @@ pub(crate) fn project(
     }
     for (index, why) in open {
         if let Some(plan) = planned.remove(&index) {
-            unplaced.extend(plan.bodies.into_iter().map(|body| (body, why.clone())));
+            unplaced.extend(
+                plan.bodies
+                    .into_iter()
+                    .filter(|body| body.role != Role::Predecessor)
+                    .map(|body| (body, why.clone())),
+            );
         }
     }
     charge(&unplaced, losses);
@@ -283,7 +316,10 @@ pub(crate) fn project(
             .or_insert_with(|| HistoryState::new(ordinal, identifier))
             .id
             .clone();
-        for body in bodies {
+        for body in bodies
+            .into_iter()
+            .filter(|body| body.role != Role::Predecessor)
+        {
             let named = name_body(ir, body, true);
             charge_unnamed(body, named, true, losses);
         }
@@ -513,6 +549,41 @@ fn place<'a>(
     })
 }
 
+/// The position of the state after the feature that precedes an unchanged
+/// corner. The corner is the member with a state that follows the feature,
+/// and the state at the current position, so the corner has no evaluation of
+/// its own: the evaluation after the feature is the state that the current
+/// state repeats.
+fn place_predecessor<'a>(
+    ir: &CadIr,
+    members: &[Member],
+    body: &'a HeldBody,
+    current: Option<usize>,
+) -> Option<Placed<'a>> {
+    let corner = body.corner.as_ref()?;
+    let member = Member::Feature(body.feature.clone());
+    let index = members.iter().position(|candidate| candidate == &member)?;
+    let at = members
+        .iter()
+        .position(|candidate| matches!(candidate, Member::Feature(feature) if feature == corner))?;
+    if at <= index
+        || Some(at) != current
+        || stateless(ir, &body.feature)
+        || stateless(ir, corner)
+        || members[index + 1..at]
+            .iter()
+            .any(|between| has_state(ir, between))
+    {
+        return None;
+    }
+    Some(Placed {
+        feature: &body.feature,
+        index: Some(index),
+        position: Position::After(member),
+        ordinal: body.ordinal,
+    })
+}
+
 fn stateless(ir: &CadIr, feature: &FeatureId) -> bool {
     ir.is_stateless(feature, None).unwrap_or(false)
 }
@@ -529,6 +600,7 @@ fn charge_unnamed(body: &HeldBody, named: bool, recorded: bool, losses: &mut Vec
     let role = match body.role {
         Role::Base => "result",
         Role::Split => "input",
+        Role::Predecessor => "predecessor state",
     };
     let cut = match (named, recorded) {
         (true, true) => return,

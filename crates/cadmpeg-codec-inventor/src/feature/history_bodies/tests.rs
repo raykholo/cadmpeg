@@ -52,7 +52,7 @@ fn a_split_takes_the_state_before_and_a_base_the_state_after() {
         record("extrusion", "other", Some(2), Some(6)),
     ];
     let mut outcome = Outcome::default();
-    let wants = wants(&records, &mut outcome);
+    let wants = wants(&records, &StateIndex::default(), &[], &mut outcome);
     let found = wants
         .iter()
         .map(|want| (want.record, want.role, want.ordinal, want.key))
@@ -78,7 +78,13 @@ fn unbound_features_and_a_split_at_the_oldest_state_are_not_requested() {
     keyless.body_key = None;
     let oldest = record(SPLIT_TAG, "c", None, Some(9));
     let mut outcome = Outcome::default();
-    assert!(wants(&[unbound, keyless, oldest], &mut outcome).is_empty());
+    assert!(wants(
+        &[unbound, keyless, oldest],
+        &StateIndex::default(),
+        &[],
+        &mut outcome
+    )
+    .is_empty());
     assert_eq!(outcome.requested, 0);
 }
 
@@ -88,7 +94,7 @@ fn requests_over_the_cap_are_counted_as_bounded() {
         .map(|index| record(BASE_TAG, &format!("base{index}"), Some(0), Some(7)))
         .collect::<Vec<_>>();
     let mut built = Built::default();
-    let requested = wants(&records, &mut built.outcome);
+    let requested = wants(&records, &StateIndex::default(), &[], &mut built.outcome);
     let wants = bound(requested, &mut built, &records).expect("bound");
     assert_eq!(wants.len(), MAX_HISTORY_BODIES);
     assert_eq!(built.outcome.requested, MAX_HISTORY_BODIES + 1);
@@ -295,7 +301,7 @@ fn build_with_budget(
         *chain,
         crate::feature::history_states::StateIndex::default(),
     );
-    let built = build(&ctx, &carrier, &closed, records, features).expect("build");
+    let built = build(&ctx, &carrier, &closed, records, features, &[]).expect("build");
     assert!(ctx.resource_refusal().is_none());
     built
 }

@@ -24,7 +24,7 @@ use cadmpeg_ir::topology::{BodyKind, EdgeCarrier};
 use cadmpeg_ir::UnknownRecord;
 
 use super::history_states::{
-    Binding, Closed, FeatureHistoryState, BASE_TAG, NATIVE_BASE_KIND, SPLIT_TAG,
+    Binding, Closed, FeatureHistoryState, StateIndex, BASE_TAG, NATIVE_BASE_KIND, SPLIT_TAG,
 };
 use super::history_views::{with_state_table, Decoded};
 use crate::kernel::ActiveCarrier;
@@ -48,6 +48,18 @@ pub(crate) struct HeldBody {
     pub(crate) ordinal: u32,
     /// Identifier that the source assigns to the state.
     pub(crate) identifier: i64,
+    /// The unchanged corner that follows the feature, for a `Predecessor`.
+    pub(crate) corner: Option<FeatureId>,
+}
+
+/// One feature whose state after it the next feature, an unchanged corner,
+/// leaves as it is.
+#[derive(Debug, Clone)]
+pub(crate) struct Prior {
+    /// Index of the feature's record among the history-state records.
+    pub(crate) record: usize,
+    /// The corner feature.
+    pub(crate) corner: FeatureId,
 }
 
 /// Which side of a feature holds the body.
@@ -57,6 +69,9 @@ pub(crate) enum Role {
     Base,
     /// The body is consumed by a Split feature, in the state before it.
     Split,
+    /// The body is in the state after the feature that precedes an unchanged
+    /// corner. The corner states no state of its own.
+    Predecessor,
 }
 
 /// One body to extract.
@@ -73,6 +88,8 @@ struct Want {
     /// Body key.
     key: i64,
     role: Role,
+    /// Index of the request among the priors, for a `Predecessor`.
+    prior: Option<usize>,
 }
 
 /// Counts of the bodies that were asked for.
@@ -189,7 +206,12 @@ impl Outcome {
     }
 }
 
-fn wants(records: &[FeatureHistoryState], outcome: &mut Outcome) -> Vec<Want> {
+fn wants(
+    records: &[FeatureHistoryState],
+    index: &StateIndex,
+    priors: &[Prior],
+    outcome: &mut Outcome,
+) -> Vec<Want> {
     let mut wants = Vec::new();
     for (record, state) in records.iter().enumerate() {
         let role = match state.kind.as_str() {
@@ -204,7 +226,7 @@ fn wants(records: &[FeatureHistoryState], outcome: &mut Outcome) -> Vec<Want> {
         };
         let ordinal = match role {
             Role::Split => state.state_before,
-            Role::Base => Some(after.ordinal),
+            Role::Base | Role::Predecessor => Some(after.ordinal),
         };
         let Some(ordinal) = ordinal else {
             continue;
@@ -217,6 +239,37 @@ fn wants(records: &[FeatureHistoryState], outcome: &mut Outcome) -> Vec<Want> {
             state_id: 0,
             key,
             role,
+            prior: None,
+        });
+    }
+    for (prior, request) in priors.iter().enumerate() {
+        let Some(row) = records.get(request.record) else {
+            continue;
+        };
+        let (Binding::Bound, Some(after)) = (row.binding, row.state_after) else {
+            continue;
+        };
+        let sole = |keys: &[i64]| match keys {
+            [key] => Some(*key),
+            _ => None,
+        };
+        let key = usize::try_from(after.ordinal)
+            .ok()
+            .and_then(|ordinal| index.states.get(ordinal))
+            .and_then(|state| sole(&state.body_keys));
+        let last = index.states.last().and_then(|state| sole(&state.body_keys));
+        let Some(key) = key.filter(|key| Some(*key) == last) else {
+            continue;
+        };
+        outcome.requested += 1;
+        wants.push(Want {
+            index: wants.len(),
+            record: request.record,
+            ordinal: after.ordinal,
+            state_id: 0,
+            key,
+            role: Role::Predecessor,
+            prior: Some(prior),
         });
     }
     wants
@@ -243,9 +296,10 @@ pub(crate) fn build(
     closed: &Closed<'_>,
     records: &[FeatureHistoryState],
     nodes: &[super::node::Node],
+    priors: &[Prior],
 ) -> Result<Built, CodecError> {
     let mut built = Built::default();
-    let requested = wants(records, &mut built.outcome);
+    let requested = wants(records, &closed.index, priors, &mut built.outcome);
     let mut wants = bound(requested, &mut built, records)?;
     let Ok(header) = carrier.header.as_ref() else {
         built.outcome.undecoded += wants.len();
@@ -325,7 +379,15 @@ pub(crate) fn build(
                             let want = &wants[index];
                             let feature = features.get(records[want.record].feature.as_str());
                             match state_ctx.scratch(bytes.len(), |scratch| {
-                                candidate(scratch, &state, want, feature.copied())
+                                candidate(
+                                    scratch,
+                                    &state,
+                                    want,
+                                    feature.copied(),
+                                    want.prior
+                                        .and_then(|prior| priors.get(prior))
+                                        .map(|prior| prior.corner.clone()),
+                                )
                             }) {
                                 Ok(Ok(result)) => Ok(result),
                                 Ok(Err(limit)) => Ok(Err(Unbuilt::ResourceBounded(limit))),
@@ -408,6 +470,7 @@ fn candidate(
     state: &InspectionGeometry,
     want: &Want,
     feature: Option<&FeatureId>,
+    corner: Option<FeatureId>,
 ) -> Result<Candidate, CodecError> {
     let Ok(key) = u64::try_from(want.key) else {
         return Ok(Ok(None));
@@ -432,6 +495,7 @@ fn candidate(
                     slot: body.body.clone(),
                     ordinal: want.ordinal,
                     identifier: want.state_id,
+                    corner,
                 };
                 Ok(Some((held, extent)))
             }

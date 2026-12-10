@@ -907,6 +907,32 @@ fn schema_assumed(records: &[FeatureHistoryState], index: &StateIndex) -> usize 
         .count()
 }
 
+/// The feature that each unchanged corner follows, as a request for its state.
+fn corner_priors(
+    records: &[FeatureHistoryState],
+    nodes: &super::node::Nodes<'_>,
+) -> Vec<super::history_bodies::Prior> {
+    nodes
+        .nodes
+        .iter()
+        .filter_map(|node| {
+            let Some(super::operation::Operation::Corner { bend }) =
+                node.operation(nodes.operations)
+            else {
+                return None;
+            };
+            let bend = nodes.nodes.iter().find(|candidate| &candidate.id == bend)?;
+            let record = records
+                .iter()
+                .position(|row| row.feature == bend.record.as_str())?;
+            Some(super::history_bodies::Prior {
+                record,
+                corner: node.id.clone(),
+            })
+        })
+        .collect()
+}
+
 /// Join the features to the history of the active carrier.
 pub(crate) fn project(
     ctx: &DecodeContext<'_>,
@@ -925,7 +951,9 @@ pub(crate) fn project(
         "join Inventor features to history states",
     )?;
     let schema_assumed = schema_assumed(&records, &closed.index);
-    let bodies = super::history_bodies::build(ctx, carrier, closed, &records, inputs.nodes.nodes)?;
+    let priors = corner_priors(&records, &inputs.nodes);
+    let bodies =
+        super::history_bodies::build(ctx, carrier, closed, &records, inputs.nodes.nodes, &priors)?;
     Ok(Projection {
         records,
         unread: None,
