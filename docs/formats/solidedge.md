@@ -562,7 +562,8 @@ The short dimension form has 402 bytes. Its marker is at offset 112,
 its target identifier is at offset 116, its repeated target is at offset
 166, and its scalar is at offset 170. The extent reader assumes that this
 scalar is the dimension value and charges
-`feature.extent-dimension-assumed`.
+`feature.extent-dimension-assumed`
+([DR-1263](solidedge-open-items.md#dr-1263-short-dimension-form)).
 
 ### 7.2 Holes
 

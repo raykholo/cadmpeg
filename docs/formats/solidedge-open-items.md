@@ -119,3 +119,11 @@
 **Known.** The declaration has a sequential index, marker `1`, and a relation word that is `0xFFFF` or finite. Both forms have the same name and trailing-text boundaries. Compact links retain their declaration-index reading. Older-release documents store finite relation words in about one declaration in twenty-three. In assembly documents the word is finite on the `JAsmRefPlane` and `ReferencePlaneObject` declarations once the document holds a user reference plane, and `0xFFFF` before; a second plane, another template or an added face style leaves it unchanged. Its value there equals the index of the `Style Manager` declaration. That declaration has the same index in documents from every assembly and weldment template of one release, so the saves do not separate a declaration index from a fixed code.
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
+
+### DR-1263. Short dimension form
+
+**Question.** Does the scalar of the 402-byte dimension form state the dimension value in the units of the standard form?
+
+**Known.** The 402-byte form stores a marker at offset 112, a target identifier at 116, a repeated target at 166 and a finite scalar at 170. Extruded protrusions and cutouts store their finite depth through this form. Builder documents with set depths store their depths in the standard form.
+
+**Need.** A part saved in the release that writes the 402-byte form, with one extrusion depth changed and the set value recorded. Compare the scalar at 170 with the set value.
