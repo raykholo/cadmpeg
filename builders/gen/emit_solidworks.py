@@ -3793,6 +3793,8 @@ class Builder:
                 if op.get('on_plane'):
                     c = self.profile_centre(c)
                 segment = check(create_entity(sm, 'CreateCircleByRadius', *c, r), 'circle creation failed')
+                if ent.get('construction'):
+                    segment.ConstructionGeometry = True
                 if op.get('dims', True):
                     # AddDimension2 creates the circle's diameter dimension.
                     self.dimension(segment, 2*r, (c[0]+r, c[1]+r, c[2]))
@@ -3820,6 +3822,8 @@ class Builder:
             elif kind == 'arc':
                 a, b, middle = self.point(ent['a']), self.point(ent['b']), self.point(arc_middle(ent))
                 segment = check(create_entity(sm, 'Create3PointArc', *a, *b, *middle), 'arc creation failed')
+                if ent.get('construction'):
+                    segment.ConstructionGeometry = True
                 if op.get('dims', True) and 'r' in ent:
                     self.dimension(segment, ent['r']*MM, middle)
         doc.ClearSelection2(True)
@@ -20773,6 +20777,8 @@ def _vb_raw(ops, helpers):
                         # Round 11: verify first: it may move the profile point from the curve start to the curve end.
                         lines[-1:] = ['    VerifyProfilePlane', lines[-1].replace('= LocalPoint(', '= ProfileStartLocal('), '    ProfileCentre p']
                     lines.append('    Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), ' + _vb(ent['r']*.001) + ')')
+                    if ent.get('construction'):
+                        lines.append('    segment.ConstructionGeometry = True')
                     if op.get('dims', True):
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.002) + ', p(0) + 0.01, p(1) + 0.01, p(2)')
                     if op.get('pierce'):
@@ -20794,6 +20800,8 @@ def _vb_raw(ops, helpers):
                     middle = helpers['arc_middle'](ent)
                     lines.append('    middle = LocalPoint(' + ', '.join(_vb(x*.001) for x in middle) + ')')
                     lines.append('    Set segment = doc.SketchManager.Create3PointArc(p(0), p(1), p(2), q(0), q(1), q(2), middle(0), middle(1), middle(2))')
+                    if ent.get('construction'):
+                        lines.append('    segment.ConstructionGeometry = True')
                     if op.get('dims',True) and 'r' in ent:
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.001) + ', middle(0), middle(1), middle(2)')
             lines += ['    doc.ClearSelection2 True', '    doc.SketchManager.' + ('Insert3DSketch' if op.get('three_d') else 'InsertSketch') + ' True', '    Set feature = NewestFeature()']

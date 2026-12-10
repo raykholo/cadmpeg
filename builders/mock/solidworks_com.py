@@ -502,10 +502,20 @@ class Feature:
 
     def __init__(self, app, kind, next_feature=None):
         self.app, self.kind, self.next = app, kind, next_feature
-        self.ConstructionGeometry = False
+        self._construction_geometry = False
         # Round 9: IFeature.Name; unique per feature, like the tree's "Helix/Spiral1".
         app.feature_serial = getattr(app, 'feature_serial', 0) + 1
         self.Name = '%s%d' % (kind, app.feature_serial)
+
+    @property
+    def ConstructionGeometry(self):
+        return self._construction_geometry
+
+    @ConstructionGeometry.setter
+    def ConstructionGeometry(self, value):
+        self._construction_geometry = value
+        if value:  # only a construction set is recorded, so every recipe without construction keeps main's call sequence
+            self.app.record('ConstructionGeometry', self.kind, value)
 
     def GetTypeName2(self):
         return self.kind

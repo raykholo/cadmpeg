@@ -369,6 +369,7 @@ These exclusions concern the required native feature semantics or unspecified ke
 - W06a: history-only: sketch visibility is native feature history; OpenSCAD keeps only the resulting solid.
 - W06b: history-only: sketch visibility is native feature history; OpenSCAD keeps only the resulting solid.
 - W06c: history-only: sketch visibility is native feature history; OpenSCAD keeps only the resulting solid.
+- W07a: history-only: construction sketch entities are native sketch history; OpenSCAD keeps only the resulting solid.
 - X09a: history-only: interpolating spline degree, knots and closure tangents are app-defined; four points do not specify an exact OpenSCAD curve.
 - X10a: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.
 - X10b: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.

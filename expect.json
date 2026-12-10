@@ -1079,6 +1079,21 @@
    "solids": 1,
    "faces": 10
   },
+  "W07a": {
+     "volume": 12000,
+     "bbox": [
+        [
+           -20,
+           -15,
+           0
+        ],
+        [
+           20,
+           15,
+           10
+        ]
+     ]
+  },
   "W06a": {
    "solidworks_sheet": {
     "thickness": 2,
