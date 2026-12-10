@@ -180,6 +180,9 @@ class FusionTests(unittest.TestCase):
         # F66b/c and F68b/c now use native To Object and rotation moves.
         expected.update('F66b F66c F68b F68c'.split())
         expected.update('F63a F63b F63c F65a F65b F65c F66a F67a F67b F67c F68a F68d F69a F69b F70a F70b'.split())
+        # Sheet-metal flanges with every height datum (FlangeHeightDatumTypes, incl. TangentToBend), inside/outside bend
+        # position and the Face settings: F52a, F53a-c, F54a/c, F55a-c, F58a/b, F59a/b.
+        expected.update('F52a F53a F53b F53c F54a F54c F55a F55b F55c F58a F58b F59a F59b'.split())
         # F64a-c now make open thin extrudes.
         expected.update('F64a F64b F64c'.split())
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
@@ -362,9 +365,9 @@ class FusionTests(unittest.TestCase):
     def test_sheet_metal_f52_to_f62_actions_the_emitter_lacks_are_refused_cleanly(self):
         spec = json.loads(SPEC.read_text())
         by_id = {d['id']: d for d in emitter._recipes(spec)}
-        wanted = {'F53a': 'Unknown flange height datum', 'F56a': 'unfold is not implemented', 'F57a': 'bend is not implemented',
+        wanted = {'F56a': 'unfold is not implemented', 'F57a': 'bend is not implemented',
                   'F60a': 'corner is not implemented', 'F60d': 'corner_closure is not implemented',
-                  'F61a': 'hem gap must be a positive number', 'F52a': 'Unsupported sheet-metal Face settings'}
+                  'F61a': 'hem gap must be a positive number', 'F52b': 'No verified Profile member'}
         _, rows, _, _, _ = self.execute(spec)
         status = {r['id']: r for r in rows}
         for rid, message in wanted.items():

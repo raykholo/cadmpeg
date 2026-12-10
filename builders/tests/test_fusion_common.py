@@ -376,6 +376,23 @@ class CommonTests(unittest.TestCase):
         self.assertIn(('two_offsets', '-10 mm', '-30 mm'), self.sheet_calls('S02g'))
         self.assertTrue(any(c[0] == 'bend_relief_override' and c[1] == 0 for c in self.sheet_calls('S02h')))
 
+    def test_explicit_fusion_sheet_datums_and_rules(self):
+        for did, datum in (('F53a', 1), ('F53b', 0), ('F53c', 2), ('F54a', 1), ('F54c', 1)):
+            row, log = self.run_designs(did)[did]
+            self.assertEqual(row['status'], 'ok', row)
+            self.assertIn(('flange_property', 'heightDatumType', datum), log)
+        for did in ('F52a', 'F59a', 'F59b', 'F58b'):
+            row, log = self.run_designs(did)[did]
+            self.assertEqual(row['status'], 'ok', row)
+            self.assertIn(('flange', 'base'), log)
+        for did, member in (('F52b', 'Profile'), ('F54b', 'BendPositionTypes'),
+                            ('F57a', 'Features'), ('F57b', 'Features'), ('F57c', 'Features'),
+                            ('F60a', 'FlangeFeature'), ('F60b', 'FlangeFeature'), ('F60c', 'FlangeFeature')):
+            row, log = self.run_designs(did)[did]
+            self.assertEqual(row['status'], 'not_scripted', row)
+            self.assertIn(member, row['error'])
+            self.assertFalse(log)
+
     def test_s02i_bend_transition_has_no_call(self):
         row, _ = self.run_designs('S02i')['S02i']
         self.assertEqual(row['status'], 'not_scripted')

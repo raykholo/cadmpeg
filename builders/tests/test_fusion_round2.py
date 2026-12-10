@@ -240,11 +240,11 @@ class FusionRoundTwoTests(unittest.TestCase):
         self.assertEqual(len(queue),262)
         # F13a/b script their coils with the section given in the coil itself.
         # The sixteen scripted F63 to F70 designs build: 167 + 16.
-        # F64a-c move from refused to scripted centered open-profile thin extrudes.
-        # F66b/c (extrude to a vertex) and F68b/c (move by rotation) are scripted: 186 + 4.
-        self.assertEqual(sum(r['status']=='ok' for r in queue),190)
-        # The other F63 to F70 designs name their manual-build reason: 76 - 4.
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),72)
+        # F64a-c (open thin extrudes), F52a, F53a-c, F54a/c, F55a-c, F58a/b and F59a/b (the flange path), and F66b/c
+        # (extrude to a vertex) and F68b/c (move by rotation) are scripted: 183 + 3 + 13 + 4.
+        self.assertEqual(sum(r['status']=='ok' for r in queue),203)
+        # The other F63 to F70 designs name their manual-build reason: 79 - 16 - 4.
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),59)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,
@@ -254,6 +254,12 @@ class FusionRoundTwoTests(unittest.TestCase):
             if isinstance(value, base.mock.CylinderFace):
                 return ('cylinder', (value.center.x, value.center.y, value.center.z),
                         value.radius, value.low, value.high, value.internal)
+            if isinstance(value, base.mock.Body):
+                # extrude to a body (F66c): the body's corner points, not the object.
+                return ('body', tuple(sorted((v.geometry.x, v.geometry.y, v.geometry.z) for v in value.vertices)))
+            if hasattr(value, 'geometry') and hasattr(value.geometry, 'x') and not hasattr(value, 'vertices'):
+                # extrude to a vertex (F66b): its point.
+                return ('vertex', (value.geometry.x, value.geometry.y, value.geometry.z))
             if isinstance(value, tuple):
                 return tuple(comparable(item) for item in value)
             return value
