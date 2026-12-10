@@ -136,7 +136,7 @@
 
 **Need.** Save a through-all cutout with each direction and compare its side code and removed material. Save an extrusion of kind `72` with side `1` and change only its selected keypoint. Compare the extent object, its topology proxy and the limiting body planes.
 
-### DR-XXXX. Swept path topology proxy
+### DR-1269. Swept path topology proxy
 
 **Question.** How does a swept feature select a path through a topology proxy?
 
