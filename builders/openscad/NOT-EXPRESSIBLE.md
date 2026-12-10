@@ -236,6 +236,33 @@ These exclusions concern the required native feature semantics or unspecified ke
 - F61c: history-only: a sheet-metal Hem and its type, gap and length are native sheet-metal history; OpenSCAD keeps only the resulting solid.
 - F62a: history-only: a Contour Flange from an open sketch is native sheet-metal history; OpenSCAD keeps only the resulting solid.
 - F62b: history-only: a Contour Flange from an open sketch is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F63a: history-only: the twins differ in the native Thin Extrude wall side and extent settings; OpenSCAD keeps only the resulting solid.
+- F63b: history-only: the twins differ in the native Thin Extrude wall side and extent settings; OpenSCAD keeps only the resulting solid.
+- F63c: history-only: the twins differ in the native Thin Extrude wall side and extent settings; OpenSCAD keeps only the resulting solid.
+- F63d: history-only: the twins differ in the native Thin Extrude wall side and extent settings; OpenSCAD keeps only the resulting solid.
+- F63e: history-only: the twins differ in the native Thin Extrude wall side and extent settings; OpenSCAD keeps only the resulting solid.
+- F64a: history-only: an open-profile Thin Extrude and its wall side are native feature settings; OpenSCAD keeps only the resulting solid.
+- F64b: history-only: an open-profile Thin Extrude and its wall side are native feature settings; OpenSCAD keeps only the resulting solid.
+- F64c: history-only: an open-profile Thin Extrude and its wall side are native feature settings; OpenSCAD keeps only the resulting solid.
+- F64d: history-only: an open-profile Thin Extrude and its wall side are native feature settings; OpenSCAD keeps only the resulting solid.
+- F64e: history-only: an open-profile Thin Extrude and its wall side are native feature settings; OpenSCAD keeps only the resulting solid.
+- F65a: history-only: the twins differ in native Revolve extent types (two sides, symmetric, to a plane); OpenSCAD keeps only the resulting solid.
+- F65b: history-only: the twins differ in native Revolve extent types (two sides, symmetric, to a plane); OpenSCAD keeps only the resulting solid.
+- F65c: history-only: the twins differ in native Revolve extent types (two sides, symmetric, to a plane); OpenSCAD keeps only the resulting solid.
+- F66a: history-only: Extrude To Object targets (a cylindrical face, a vertex, a body) are native history references; OpenSCAD keeps only the resulting solid.
+- F66b: history-only: Extrude To Object targets (a cylindrical face, a vertex, a body) are native history references; OpenSCAD keeps only the resulting solid.
+- F66c: history-only: Extrude To Object targets (a cylindrical face, a vertex, a body) are native history references; OpenSCAD keeps only the resulting solid.
+- F67a: history-only: Through All and its cut, join and new-body operations are native extent and operation settings; OpenSCAD keeps only the resulting solid.
+- F67b: history-only: Through All and its cut, join and new-body operations are native extent and operation settings; OpenSCAD keeps only the resulting solid.
+- F67c: history-only: Through All and its cut, join and new-body operations are native extent and operation settings; OpenSCAD keeps only the resulting solid.
+- F68a: history-only: the Move feature record (translate, rotate, its order after a cut) is native history; OpenSCAD keeps only the resulting solid.
+- F68b: history-only: the Move feature record (translate, rotate, its order after a cut) is native history; OpenSCAD keeps only the resulting solid.
+- F68c: history-only: the Move feature record (translate, rotate, its order after a cut) is native history; OpenSCAD keeps only the resulting solid.
+- F68d: history-only: the Move feature record (translate, rotate, its order after a cut) is native history; OpenSCAD keeps only the resulting solid.
+- F69a: history-only: the Remove feature record is native history; OpenSCAD keeps only the remaining body.
+- F69b: history-only: the Remove feature record is native history; OpenSCAD keeps only the remaining body.
+- F70a: history-only: a projected-edge sketch profile is a native history reference; OpenSCAD keeps only the resulting solid.
+- F70b: history-only: a projected-edge sketch profile is a native history reference; OpenSCAD keeps only the resulting solid.
 - M01a: CAM: native setups, tool libraries and machining operations are unavailable.
 - M01b: CAM: native setups, tool libraries and machining operations are unavailable.
 - M01c: CAM: native setups, tool libraries and machining operations are unavailable.

@@ -221,10 +221,14 @@ class FusionRoundTwoTests(unittest.TestCase):
         # attribute designs (all checked on a real Fusion). D20a-c add three not-scripted drawings (Fusion makes no drawing).
         # F52 to F62 add thirty designs: F61b, F61c, F62a and F62b are scripted, the other twenty-six name sheet-metal
         # settings or actions the emitter refuses.
-        self.assertEqual(len(queue),235)
+        # F63 to F70 add twenty-seven designs (thin, revolve extents, to-object, through-all, move, remove,
+        # projected-edge profiles); sixteen are scripted, the rest name their manual-build reason.
+        self.assertEqual(len(queue),262)
         # F13a/b script their coils with the section given in the coil itself.
-        self.assertEqual(sum(r['status']=='ok' for r in queue),167)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),68)
+        # The sixteen scripted F63 to F70 designs build: 167 + 16.
+        self.assertEqual(sum(r['status']=='ok' for r in queue),183)
+        # The other eleven F63 to F70 designs name their manual-build reason: 68 + 11.
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),79)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,
