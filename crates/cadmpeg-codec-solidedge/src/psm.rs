@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 use cadmpeg_core::decode::View;
 
 use crate::layout::{
-    cluster_header, object_frame, space_map_header, space_map_item, type_compact_record,
-    type_declaration, type_table_section_header as section_header,
+    cluster_header, object_frame, profile_list_header, space_map_header, space_map_item,
+    type_compact_record, type_declaration, type_table_section_header as section_header,
 };
 
 /// The space map of cluster 0.
@@ -284,3 +284,28 @@ fn declaration(bytes: &[u8], at: usize, expected: usize) -> Option<(String, usiz
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) const REFERENCE_ENTRY: usize = 20;
+
+/// The entries of the list whose header starts at `at`, and the offset after
+/// the list. `None` where the stored block is too short to hold the list.
+pub(crate) fn reference_list(bytes: &[u8], at: usize) -> Option<(Vec<u32>, usize)> {
+    let count = usize::try_from(View::u32_le_at(
+        bytes,
+        at.checked_add(profile_list_header::COUNT)?,
+    )?)
+    .ok()?;
+    let first = at.checked_add(profile_list_header::LEN)?;
+    let next = first.checked_add(count.checked_mul(REFERENCE_ENTRY)?)?;
+    if next > bytes.len() {
+        return None;
+    }
+    let mut ids = Vec::new();
+    for index in 0..count {
+        ids.push(View::u32_le_at(
+            bytes,
+            first.checked_add(index.checked_mul(REFERENCE_ENTRY)?)?,
+        )?);
+    }
+    Some((ids, next))
+}

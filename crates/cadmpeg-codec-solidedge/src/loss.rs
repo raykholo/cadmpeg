@@ -29,6 +29,11 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureExtentUnread,
     FeatureMultiProfileAssumed,
     FeaturePlaneLimitsAssumed,
+    FeatureSweepTraceAssumed,
+    FeatureConstructionAssumed,
+    FeatureConstructionUnread,
+    FeatureBooleanAssumed,
+    FeatureBooleanUnread,
     FeatureHelixPitchAssumed,
     FeatureDressupUnread,
     FeatureThreadUnread,
@@ -115,6 +120,19 @@ impl SolidEdgeLossCode {
             ),
             Self::FeatureHelixPitchAssumed => {
                 ("feature.helix-pitch-assumed", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureConstructionAssumed => {
+                ("feature.construction-assumed", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureConstructionUnread => {
+                ("feature.construction-unread", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureBooleanAssumed => {
+                ("feature.boolean-assumed", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureBooleanUnread => ("feature.boolean-unread", LossTaxonomy::RecordNotTyped),
+            Self::FeatureSweepTraceAssumed => {
+                ("feature.sweep-trace-assumed", LossTaxonomy::RecordNotTyped)
             }
             Self::FeaturePlaneLimitsAssumed => {
                 ("feature.plane-limits-assumed", LossTaxonomy::RecordNotTyped)

@@ -11,6 +11,7 @@
 //! <!-- /generated: capability solidedge -->
 
 mod assembly;
+mod body_ops;
 mod brep;
 mod chart;
 mod construction;
@@ -28,6 +29,7 @@ mod isocurve;
 mod layout;
 mod lofts;
 mod loss;
+mod native_curves;
 mod partition;
 mod parts_lite;
 mod patterns;

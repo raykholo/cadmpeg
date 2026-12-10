@@ -124,7 +124,7 @@
 
 **Question.** Which operations and body states do the Boolean feature slots select?
 
-**Known.** After the function name, `JMBooleanFunction` stores a reference plane at 72, a double of value `1` at 100, a double of value `1` or `2` at 156, and a part reference at 184. `JMMultibodyBooleanFunction` stores a topology proxy at 72, a topology proxy or reference plane at 104, a double of value `44` at 124, double slots with values `0` or `1` at 180 and 208, and a part reference at 236. `JMSplitFaceAssocFunc` stores a topology proxy at 72, a reference plane at 104, and a part reference at 244. These positions are bytes after the function name.
+**Known.** After the function name, `JMMultibodyBooleanFunction` stores a topology proxy at 72, a topology proxy or reference plane at 104, a double of value `44` at 124, double slots with values `0` or `1` at 180 and 208, and a part reference at 236. `JMSplitFaceAssocFunc` stores a topology proxy at 72, a reference plane at 104, and a part reference at 244. These positions are bytes after the function name.
 
 **Need.** Save union, subtraction and intersection operations with distinct target and tool bodies. Change only the operation, then only the target, then only the tool. Save a plane split with each retained side and with both sides retained. Compare the slots and body states before and after each operation.
 

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+mod native_operations;
+
 use std::io::Cursor;
 
 use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy, InspectOptions};

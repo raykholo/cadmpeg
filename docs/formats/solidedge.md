@@ -318,6 +318,11 @@ byte. The function names are:
 
 A `CLSID_JMGroup` feature is a mirror copy or a pattern.
 
+A `CLSID_JMConstruction` object uses the same counted-block and function-name
+grammar, with its block byte count at object offset 136. The function
+`JMSketch3DFeatureRecompute` constructs a spatial sketch.
+`SEDerivedCurveAssocFunction` copies selected curves from an earlier feature.
+
 ### 4.3 Feature state and folders
 
 The `u32` at object offset 8 of a `CLSID_JMPart` object is its state word.
@@ -465,6 +470,31 @@ trace curves as guides. A list that does not fit in the feature block adds
 `sketch.unread`; a profile that is not a stated sketch adds
 `feature.extent-unread`.
 
+### 5.4 Spatial construction curves
+
+`JMSketch3DFeatureRecompute` stores its straight-curve cache 422 bytes after
+the function name. A cache is a `u32` curve count followed by that many
+71-byte records. A line record has a six-byte prefix followed by the
+65-byte straight-edge geometry record of §7.6. The prefix is retained as
+native integers. Its points and lengths are metres. The complete cache states
+the solved spatial entities. This reading charges
+`feature.construction-assumed`.
+
+`SEDerivedCurveAssocFunction` stores its selected-edge list header 88 bytes
+after the function name. The header and 20-byte entries have the profile-list
+form of §5.3. Each entry names a topology proxy. Each proxy names its source
+feature with reference triples of §8.1. The derived curve copies every
+selected edge from that feature. This reading charges
+`feature.construction-assumed`.
+
+A sweep trace can name a topology proxy. All its straight-edge geometry
+records, in stored order, form the trace. Its reference triples name the
+preceding source features. A sweep with one trace list entry and one
+section list entry names its trace construction 472 bytes after the function
+name. That construction owns the selected trace. This reading charges
+`feature.sweep-trace-assumed`. Each selected edge retains its source feature,
+endpoints and direction.
+
 ## 6. Feature extents
 
 ### 6.1 Parameter slots
@@ -565,6 +595,23 @@ a left-hand helix and `2` for a right-hand helix. The height is the
 advance along the axis, equal to the pitch times the revolution count. The
 file stores all three values and does not state which two the user entered.
 The initial helix radius is the distance from the axis to the section.
+
+### 6.5 Plane Boolean features
+
+`JMBooleanFunction` stores these slots after the function name:
+
+| Offset | Object |
+| ---: | --- |
+| 72 | reference-plane tool |
+| 100 | operation selector: double `1`, plane intersection |
+| 128 | real-valued plane option |
+| 156 | kept-side selector: double `1`, normal side; `2`, opposite side |
+| 184 | target part feature |
+
+The tool has the reference-plane layout of §8.2. The target precedes the
+Boolean feature. The operation splits the target with the tool plane and
+keeps the selected side. The plane option is retained as a native real.
+This reading charges `feature.boolean-assumed`.
 
 ## 7. Holes, rounds, chamfers and thin walls
 
