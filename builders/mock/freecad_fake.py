@@ -212,3 +212,219 @@ def joint_modules():
 
     ju.Joint, ju.GroundedJoint, ua.getJointGroup = Joint, GroundedJoint, getJointGroup
     return ju, ua
+
+
+class RecordingGap(NotImplementedError):
+    """An API whose geometry or persistence the recorder cannot model faithfully."""
+
+
+class StrictAPI:
+    def __init__(self, name):
+        self.name = name
+
+    def __getattr__(self, name):
+        raise RecordingGap(self.name + '.' + name)
+
+
+class Matrix:
+    def __init__(self, *values):
+        if len(values) != 16:
+            raise RecordingGap('FreeCAD.Matrix: expected sixteen entries')
+        self.values = values
+
+    def multVec(self, p):
+        m = self.values
+        return Vector(m[0]*p.x + m[1]*p.y + m[2]*p.z + m[3],
+                      m[4]*p.x + m[5]*p.y + m[6]*p.z + m[7],
+                      m[8]*p.x + m[9]*p.y + m[10]*p.z + m[11])
+
+
+class LineSegment:
+    def __init__(self, start, end):
+        self.StartPoint, self.EndPoint = start, end
+
+
+class Circle:
+    def __init__(self, center, normal, radius):
+        self.Center, self.Axis, self.Radius = center, normal, radius
+
+
+class RecordingPlacement(Placement):
+    def __init__(self, base=None, rot=None):
+        self.matrix = base if isinstance(base, Matrix) else None
+        super().__init__(None if self.matrix else base, rot)
+
+    def multVec(self, v):
+        return self.matrix.multVec(v) if self.matrix else super().multVec(v)
+
+
+class RecordingObject(Obj):
+    def __init__(self, doc, type_id, name):
+        super().__init__(doc, type_id, name)
+        self.Tip = None
+        self.parent = None
+        self.Geometry = []
+        self.Construction = []
+        self.Constraints = []
+        self.State = []
+
+    def __getattr__(self, name):
+        raise RecordingGap(self.TypeId + '.' + name)
+
+    def addObject(self, obj):
+        self.Group.append(obj)
+        obj.parent = self
+
+    def newObject(self, type_id, name):
+        obj = self.Document.addObject(type_id, name)
+        self.addObject(obj)
+        return obj
+
+    def getParentGeoFeatureGroup(self):
+        return self.parent
+
+    def addGeometry(self, geometry, construction=False):
+        self.Geometry.append(geometry)
+        self.Construction.append(construction)
+        return len(self.Geometry) - 1
+
+    def addConstraint(self, constraint):
+        self.Constraints.append(constraint)
+        return len(self.Constraints) - 1
+
+    @property
+    def ConstraintCount(self):
+        return len(self.Constraints)
+
+    def renameConstraint(self, index, name):
+        pass
+
+    def delConstraint(self, index):
+        del self.Constraints[index]
+
+    def solve(self):
+        # Coordinates are supplied explicitly. This recorder does not solve constraints.
+        return 0
+
+    def isValid(self):
+        return self.Shape.isValid()
+
+
+class RecordingDocument(Doc):
+    def addObject(self, type_id, name):
+        supported = {'PartDesign::Body', 'Sketcher::SketchObject', 'PartDesign::Pad'}
+        if type_id not in supported:
+            raise RecordingGap(type_id + ' recompute geometry')
+        used = {o.Name for o in self.Objects}
+        stem, i = name, 0
+        while name in used:
+            i += 1
+            name = '%s%03d' % (stem, i)
+        obj = RecordingObject(self, type_id, name)
+        self.Objects.append(obj)
+        return obj
+
+    def saveAs(self, path):
+        import zipfile
+        with zipfile.ZipFile(path, 'w') as archive:
+            archive.writestr('Document.xml', '<Document/>')
+
+    def recompute(self):
+        for obj in self.Objects:
+            if obj.TypeId != 'PartDesign::Pad':
+                continue
+            if obj.Type != 'Length':
+                raise RecordingGap('PartDesign::Pad extent ' + obj.Type)
+            if 'TaperAngle' in obj.__dict__ or 'SideType' in obj.__dict__:
+                raise RecordingGap('PartDesign::Pad tapered or two-sided extent')
+            if obj.parent.Tip not in (None, obj):
+                raise RecordingGap('PartDesign::Pad union with previous solid')
+            sk = obj.Profile
+            geo = [g for g, construction in zip(sk.Geometry, sk.Construction) if not construction]
+            if len(geo) == 1 and isinstance(geo[0], Circle):
+                g = geo[0]
+                # Only signed coordinate-axis frames have an exact analytic box here.
+                center = sk.Placement.multVec(g.Center)
+                normal = sk.Placement.multVec(Vector(0, 0, 1)) - sk.Placement.multVec(Vector())
+                if sum(abs(abs(v)-1) < 1e-9 for v in (normal.x, normal.y, normal.z)) != 1:
+                    raise RecordingGap('PartDesign::Pad oblique circular profile')
+                area = math.pi * g.Radius**2
+                perimeter = 2 * math.pi * g.Radius
+                points = [sk.Placement.multVec(g.Center + Vector(x*g.Radius, y*g.Radius, 0))
+                          for x, y in ((-1,-1), (-1,1), (1,-1), (1,1))]
+                faces = 3
+            elif len(geo) == 4 and all(isinstance(g, LineSegment) for g in geo):
+                for a, b in zip(geo, geo[1:] + geo[:1]):
+                    if (a.EndPoint - b.StartPoint).Length > 1e-9:
+                        raise RecordingGap('PartDesign::Pad open profile')
+                points = [sk.Placement.multVec(g.StartPoint) for g in geo]
+                edges = [g.EndPoint - g.StartPoint for g in geo]
+                if any(abs(edges[i].dot(edges[(i+1) % 4])) > 1e-9 for i in range(4)):
+                    raise RecordingGap('PartDesign::Pad nonrectangular profile')
+                area = edges[0].Length * edges[1].Length
+                perimeter = sum(e.Length for e in edges)
+                faces = 6
+            else:
+                raise RecordingGap('PartDesign::Pad profile topology')
+            origin = sk.Placement.multVec(Vector())
+            normal = sk.Placement.multVec(Vector(0, 0, 1)) - origin
+            delta = normal * (obj.Length * (-1 if obj.Reversed else 1))
+            points += [p + delta for p in points[:]]
+            lo = tuple(min(getattr(p, axis) for p in points) for axis in ('x', 'y', 'z'))
+            hi = tuple(max(getattr(p, axis) for p in points) for axis in ('x', 'y', 'z'))
+            shape = Shape(area * obj.Length, lo, hi)
+            shape.Area = 2 * area + perimeter * obj.Length
+            # Face count is known, but selectors need geometric faces, not placeholders.
+            shape.face_count = faces
+            obj.Shape = obj.parent.Shape = shape
+            obj.parent.Tip = obj
+        return len(self.Objects)
+
+
+class RecordingApp(FakeApp):
+    Matrix, Placement = Matrix, RecordingPlacement
+
+    def newDocument(self, name, solver=None):
+        self.docs[name] = RecordingDocument(name, solver)
+        return self.docs[name]
+
+    def __getattr__(self, name):
+        raise RecordingGap('FreeCAD.' + name)
+
+
+def record_source(source):
+    """Execute emitted operations, checking analytic geometry independently of answer keys.
+
+    This is a geometry recorder, not an export or Assembly/TechDraw solver. Named
+    gaps remain pending; unexpected exceptions fail generation rather than being
+    misreported as an unsupported recipe.
+    """
+    from types import SimpleNamespace
+    from pathlib import Path
+    import tempfile
+    scope = {'FIXTURE_NO_MAIN': True, '__name__': 'freecad_recording'}
+    exec(compile(source, 'build_freecad.py', 'exec'), scope)
+    part = StrictAPI('Part')
+    part.LineSegment, part.Circle = LineSegment, Circle
+    sketcher = SimpleNamespace(Constraint=lambda *args: args)
+    rows = []
+    for recipe in scope['RECIPES']:
+        row = dict(id=recipe['id'], status='not_scripted', error=recipe['why_not'])
+        if recipe['scripted']:
+            app = RecordingApp()
+            try:
+                if recipe['kind'] != 'part':
+                    raise RecordingGap('FreeCAD ' + recipe['kind'] + ' persistence and read-back')
+                def export(objects, path):
+                    Path(path).write_text("ISO-10303-21;\nHEADER;\nFILE_NAME('mock','','','','','','');\n"
+                                          "FILE_DESCRIPTION(('mock'),'2;1');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n")
+                with tempfile.TemporaryDirectory(prefix='freecad-recording-') as folder:
+                    scope['build_design'](app, recipe, Path(folder), app, part, sketcher,
+                                          SimpleNamespace(export=export))
+                row.update(status='ok', error='')
+            except (RecordingGap, AttributeError) as exc:
+                row['error'] = 'recording mock cannot model ' + str(exc)
+            except scope['NotScripted'] as exc:
+                row['error'] = str(exc)
+        rows.append(row)
+    return rows

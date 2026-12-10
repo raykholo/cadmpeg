@@ -20,6 +20,10 @@ except ImportError:
 
 def neutral_temp_root():
     """A system temp folder outside the user's home: /var/tmp or /tmp, else the platform default."""
+    # A caller may confine recording artifacts to its worktree.
+    explicit = os.environ.get('TMPDIR')
+    if explicit and os.path.isdir(explicit) and os.access(explicit, os.W_OK):
+        return os.path.realpath(explicit)
     home = os.path.realpath(os.path.expanduser('~'))
     for candidate in ('/var/tmp', '/tmp', tempfile.gettempdir()):
         real = os.path.realpath(candidate)
@@ -48,11 +52,10 @@ def additional_results(app, spec):
                if app == 'freecad' else [d['id'] for d in core.iter_recipes(core.load_spec('alibre'))])
         return [dict(id=did, status='not_scripted', error='emitter pending') for did in dict.fromkeys(ids)]
     if app == 'freecad':
-        # The assembly stand-in does not implement the part, drawing or sheet-metal APIs.
-        # Do not turn an emitter capability declaration into execution evidence.
-        return [dict(id=did, status='not_scripted', error=entry['why_not'] or
-                     'recording mock lacks the complete FreeCAD build and read-back APIs')
-                for did, entry in emitter.capability(spec).items()]
+        module_spec = importlib.util.spec_from_file_location('freecad_recording', core.BUILDERS/'mock/freecad_fake.py')
+        mock = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(mock)
+        return mock.record_source(emitter.emit(spec)['builders/dist/freecad/build_freecad.py'])
     with tempfile.TemporaryDirectory(prefix='coverage-creo-', dir=neutral_temp_root()) as folder:
         folder = Path(folder)
         outputs = emitter.emit()

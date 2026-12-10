@@ -33,6 +33,44 @@ def load_runtime(source=None):
     return scope
 
 
+class RecordingGeometryTests(unittest.TestCase):
+    def test_rectangle_pad_geometry_and_refusal(self):
+        app = ff.RecordingApp()
+        doc = app.newDocument('analytic')
+        body = doc.addObject('PartDesign::Body', 'Body')
+        sketch = body.newObject('Sketcher::SketchObject', 'Sketch')
+        sketch.Placement = ff.RecordingPlacement(ff.Matrix(1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 30, 0, 0, 0, 1))
+        points = [ff.Vector(x, y) for x, y in ((0, 0), (4, 0), (4, 3), (0, 3))]
+        for a, b in zip(points, points[1:] + points[:1]):
+            sketch.addGeometry(ff.LineSegment(a, b), False)
+        pad = body.newObject('PartDesign::Pad', 'Pad')
+        pad.Profile, pad.Type, pad.Length, pad.Reversed = sketch, 'Length', 5, True
+        doc.recompute()
+        self.assertEqual(body.Shape.Volume, 60)
+        self.assertEqual(body.Shape.Area, 94)
+        self.assertEqual(body.Shape.lo, (10, 20, 25))
+        self.assertEqual(body.Shape.hi, (14, 23, 30))
+        self.assertIs(body.Tip, pad)
+        pad.TaperAngle = 3
+        with self.assertRaisesRegex(ff.RecordingGap, 'tapered'):
+            doc.recompute()
+
+    def test_circle_pad_geometry(self):
+        doc = ff.RecordingApp().newDocument('circle')
+        body = doc.addObject('PartDesign::Body', 'Body')
+        sketch = body.newObject('Sketcher::SketchObject', 'Sketch')
+        sketch.addGeometry(ff.Circle(ff.Vector(2, 3), ff.Vector(0, 0, 1), 2))
+        pad = body.newObject('PartDesign::Pad', 'Pad')
+        pad.Profile, pad.Type, pad.Length, pad.Reversed = sketch, 'Length', 5, False
+        doc.recompute()
+        self.assertAlmostEqual(body.Shape.Volume, 20 * math.pi)
+        self.assertAlmostEqual(body.Shape.Area, 28 * math.pi)
+        self.assertEqual(body.Shape.lo, (0, 1, 0))
+        self.assertEqual(body.Shape.hi, (4, 5, 5))
+        with self.assertRaisesRegex(ff.RecordingGap, 'PartDesign::Pocket'):
+            body.newObject('PartDesign::Pocket', 'Pocket')
+
+
 class EmitterTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
