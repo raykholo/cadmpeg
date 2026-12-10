@@ -459,6 +459,30 @@
   "scripted": false,
   "why_not": "no Creo.JS function for this design yet: write P18a in creo_recipes.creojs, or make p18a.prt by hand from its steps and run the builder again"
  },
+ "R01a": {
+  "scripted": false,
+  "why_not": "datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves"
+ },
+ "R01b": {
+  "scripted": false,
+  "why_not": "datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves"
+ },
+ "R01c": {
+  "scripted": false,
+  "why_not": "datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves"
+ },
+ "R02a": {
+  "scripted": false,
+  "why_not": "datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves"
+ },
+ "R02b": {
+  "scripted": false,
+  "why_not": "datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves"
+ },
+ "R02c": {
+  "scripted": false,
+  "why_not": "datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves"
+ },
  "S01a": {
   "scripted": false,
   "why_not": "no Creo.JS function for this design yet: write S01a in creo_recipes.creojs, or make s01a.prt by hand from its steps and run the builder again"

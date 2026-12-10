@@ -1,0 +1,314 @@
+{
+  "schema_version": 1,
+  "app": "creo",
+  "units": "mm",
+  "source": "recipes.html#creo-r",
+  "recipes": [
+    {
+      "id": "R01",
+      "rev": 1,
+      "app": "creo",
+      "title": "Sketch on a generated datum plane",
+      "source_text": "a: Create DTM1 offset 10 mm from FRONT toward +Z. On DTM1 sketch a fully dimensioned 40 \u00d7 30 rectangle centered on the default coordinate system's projection, orientation reference RIGHT, direction Right (40 along X, 30 along Y). Extrude 10 mm away from FRONT toward +Z, new body. Save R01a. b: Start again from a and change ONLY DTM1's offset to 20 mm; save R01b. c: Start again from a and change ONLY the orientation reference to TOP, direction Top; the section turns 90 degrees in the plane; save R01c. Same session and file within each set, one change per save.",
+      "base": null,
+      "scripted": false,
+      "why_not": "datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "creo",
+              "op": "sketch_placement_control",
+              "params": {
+                "sketch_plane": "DTM1",
+                "orientation_reference": "RIGHT",
+                "direction": "Right",
+                "section_rotation": 0,
+                "rectangle": [
+                  40,
+                  30
+                ],
+                "center": "default coordinate system projection",
+                "extrude": 10,
+                "new_body": true,
+                "datum": "DTM1",
+                "offset_from": "FRONT",
+                "offset": 10,
+                "extrude_direction": "+Z"
+              }
+            }
+          ]
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "params": {
+                  "sketch_plane": "DTM1",
+                  "orientation_reference": "RIGHT",
+                  "direction": "Right",
+                  "section_rotation": 0,
+                  "rectangle": [
+                    40,
+                    30
+                  ],
+                  "center": "default coordinate system projection",
+                  "extrude": 10,
+                  "new_body": true,
+                  "datum": "DTM1",
+                  "offset_from": "FRONT",
+                  "offset": 20,
+                  "extrude_direction": "+Z"
+                }
+              }
+            }
+          ],
+          "source_text": "Start again from a and change ONLY DTM1's offset to 20 mm; save R01b."
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "params": {
+                  "sketch_plane": "DTM1",
+                  "orientation_reference": "TOP",
+                  "direction": "Top",
+                  "section_rotation": 0,
+                  "rectangle": [
+                    40,
+                    30
+                  ],
+                  "center": "default coordinate system projection",
+                  "extrude": 10,
+                  "new_body": true,
+                  "datum": "DTM1",
+                  "offset_from": "FRONT",
+                  "offset": 10,
+                  "extrude_direction": "+Z"
+                }
+              }
+            }
+          ],
+          "source_text": "Start again from a and change ONLY the orientation reference to TOP, direction Top; the section turns 90 degrees in the plane; save R01c."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -20,
+              -15,
+              10
+            ],
+            [
+              20,
+              15,
+              20
+            ]
+          ],
+          "size": [
+            40,
+            30,
+            10
+          ]
+        },
+        "b": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -20,
+              -15,
+              20
+            ],
+            [
+              20,
+              15,
+              30
+            ]
+          ],
+          "size": [
+            40,
+            30,
+            10
+          ]
+        },
+        "c": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -15,
+              -20,
+              10
+            ],
+            [
+              15,
+              20,
+              20
+            ]
+          ],
+          "size": [
+            30,
+            40,
+            10
+          ]
+        }
+      }
+    },
+    {
+      "id": "R02",
+      "rev": 1,
+      "app": "creo",
+      "title": "Sketch on a default datum plane",
+      "source_text": "a: On default datum plane TOP sketch a fully dimensioned centered 40 \u00d7 30 rectangle, orientation reference RIGHT, direction Right (40 along X, 30 along Z). Extrude 10 mm toward +Y, new body; save R02a. b: Start again from a and ONLY delete default datum plane TOP. If Creo asks about children, keep the sketch's placement; save R02b. The volunteer notes what Creo asked. c: Start again from a and ONLY rotate the section orientation 90 degrees in the sketch, keeping TOP as the sketch plane; save R02c. Same session and file within each set, one change per save.",
+      "base": null,
+      "scripted": false,
+      "why_not": "datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "creo",
+              "op": "sketch_placement_control",
+              "params": {
+                "sketch_plane": "TOP",
+                "orientation_reference": "RIGHT",
+                "direction": "Right",
+                "section_rotation": 0,
+                "rectangle": [
+                  40,
+                  30
+                ],
+                "center": "default coordinate system projection",
+                "extrude": 10,
+                "new_body": true,
+                "extrude_direction": "+Y",
+                "delete_TOP": false
+              }
+            }
+          ]
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "params": {
+                  "sketch_plane": "TOP",
+                  "orientation_reference": "RIGHT",
+                  "direction": "Right",
+                  "section_rotation": 0,
+                  "rectangle": [
+                    40,
+                    30
+                  ],
+                  "center": "default coordinate system projection",
+                  "extrude": 10,
+                  "new_body": true,
+                  "extrude_direction": "+Y",
+                  "delete_TOP": true
+                }
+              }
+            }
+          ],
+          "source_text": "Start again from a and ONLY delete default datum plane TOP. If Creo asks about children, keep the sketch's placement; save R02b. The volunteer notes what Creo asked."
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "params": {
+                  "sketch_plane": "TOP",
+                  "orientation_reference": "RIGHT",
+                  "direction": "Right",
+                  "section_rotation": 90,
+                  "rectangle": [
+                    40,
+                    30
+                  ],
+                  "center": "default coordinate system projection",
+                  "extrude": 10,
+                  "new_body": true,
+                  "extrude_direction": "+Y",
+                  "delete_TOP": false
+                }
+              }
+            }
+          ],
+          "source_text": "Start again from a and ONLY rotate the section orientation 90 degrees in the sketch, keeping TOP as the sketch plane; save R02c."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -20,
+              0,
+              -15
+            ],
+            [
+              20,
+              10,
+              15
+            ]
+          ],
+          "size": [
+            40,
+            10,
+            30
+          ]
+        },
+        "b": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -20,
+              0,
+              -15
+            ],
+            [
+              20,
+              10,
+              15
+            ]
+          ],
+          "size": [
+            40,
+            10,
+            30
+          ]
+        },
+        "c": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -15,
+              0,
+              -20
+            ],
+            [
+              15,
+              10,
+              20
+            ]
+          ],
+          "size": [
+            30,
+            10,
+            40
+          ]
+        }
+      }
+    }
+  ]
+}
