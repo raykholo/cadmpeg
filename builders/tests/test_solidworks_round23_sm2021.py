@@ -360,7 +360,9 @@ class ReviewFixes(Base2021):
                     rows, app, entries = self.build((design_id,), revision)
                     # the mock's own file is the template path of NewDocument: it names the checkout, so it is not part of the sequence
                     # construction sets were made on main too, but its mock did not record them (W07 added that): they stay out of the pin
-                    made = [c for c in app.calls if c[0] != 'ConstructionGeometry']
+                    # the STEP schema setting (preference 78) is set and read back once per run since 2026.12.10.2: run setup, not a recipe's calls
+                    made = [c for c in app.calls if c[0] != 'ConstructionGeometry'
+                            and not (c[0] in ('GetUserPreferenceIntegerValue', 'SetUserPreferenceIntegerValue') and c[1:2] == (78,))]
                     calls = hashlib.sha256(repr(made).replace(sw.__file__, '<mock>').encode()).hexdigest()[:16]
                     mitigations = hashlib.sha256(json.dumps(rows[design_id]['mitigations'], sort_keys=True).encode()).hexdigest()[:16]
                     self.assertEqual({'status': rows[design_id]['status'], 'calls': calls, 'n': len(made), 'mitigations': mitigations}, recipes[design_id])

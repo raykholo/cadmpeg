@@ -181,6 +181,8 @@ class FusionTests(unittest.TestCase):
         # Sheet-metal flanges with every height datum (FlangeHeightDatumTypes, incl. TangentToBend), inside/outside bend
         # position and the Face settings: F52a, F53a-c, F54a/c, F55a-c, F58a/b, F59a/b.
         expected.update('F52a F53a F53b F53c F54a F54c F55a F55b F55c F58a F58b F59a F59b'.split())
+        # F64a-c now make open thin extrudes.
+        expected.update('F64a F64b F64c'.split())
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
         self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
         self.assertIn(('hole_depth', '6 mm', '118 deg'), log)

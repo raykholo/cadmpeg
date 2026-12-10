@@ -1,3 +1,6 @@
+## v1.92 — 2026-12-10
+- Add Inventor-only S16–S17 and P21–P32 (40 variants): each isolates one setting of sheet-metal Face and Contour Flange, Fillet, Chamfer, Coil, Extrusion, Rectangular and Circular Pattern, Revolution, Shell, Mirror, Split, Sweep and Loft, with analytic answer keys. Twins whose API route the builder lacks are not scripted and name the missing call.
+
 ## v1.91 — 2026-12-10
 - Add Fusion-only F63–F70: thin walls, revolve extents, entity targets, Through All operations, moves, Remove and projected-edge profiles with analytic answer keys. Unsupported API cases name their manual-build reason. The PDF is not rebuilt yet.
 
