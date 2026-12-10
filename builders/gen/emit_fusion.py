@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.10.4'
+BUILDER_VERSION = '2026.12.10.5'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -74,6 +74,8 @@ COMMON = {
     # A: assemblies. Fusion has joints, not assembly constraints: a mate or flush becomes a planar joint (the
     # faces touch or lie flush and still slide), an insert becomes a revolute joint about the shared axis.
     'A01': None, 'A07': None, 'A10': None,
+    'A27': None,
+    'A27a': 'The local Fusion archive exporter creates .f3d files; this emitter has no verified .f3z export path for a nested assembly archive.',
     'A02': None, 'A03': None, 'A05': None,
     'A04': ("Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, "
             "which does not set the angle between the planes of two faces"),

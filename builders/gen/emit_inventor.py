@@ -20,7 +20,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.10.2'
+BUILDER_VERSION = '2026.12.10.3'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -92,6 +92,11 @@ def _designs(spec):
             designs.append({"id": recipe["id"] + name, "ops": ops,
                             "scripted": variant.get("scripted", recipe.get("scripted", True)),
                             "why_not": variant.get("why_not", recipe.get("why_not", ""))})
+    # A27b is the Pin helper consumed by A27a, so emit it before the assembly.
+    if {"A27a", "A27b"} <= {d["id"] for d in designs}:
+        helper = next(d for d in designs if d["id"] == "A27b")
+        designs.remove(helper)
+        designs.insert(next(i for i, d in enumerate(designs) if d["id"] == "A27a"), helper)
     return designs
 
 
@@ -110,6 +115,11 @@ def min_versions(spec):
             return max([0] + [needs(v) for v in value])
         return 0
     return {d["id"]: needs(d["ops"]) for d in _designs(spec) if needs(d["ops"])}
+
+
+def design_ids(spec):
+    """Report designs in native dependency order, including the A27 Pin helper."""
+    return [d['id'] for d in _designs(spec)]
 
 
 def emit(spec):
@@ -2904,6 +2914,8 @@ def select_designs(designs, only):
     if unknown:
         raise ValueError("Unknown recipe identifier(s): " + ", ".join(unknown))
     wanted = set(only)
+    if "A27a" in wanted:
+        wanted.add("A27b")
     for design in designs:   # a drawing needs the model it shows in the same folder: build that model first
         if design["id"] in only:
             wanted.update(op["model"] for op in design["ops"] if op.get("type") == "drawing" and op.get("model") in known)
@@ -5229,6 +5241,10 @@ Function SelectDesigns(designs As Object, only As List(Of String)) As Object
     ' Only the listed recipes, in the builder's own order; an unknown id stops the run before anything is built.
     If only Is Nothing Then
         Return designs
+    End If
+    If only.Contains("A27a") AndAlso Not only.Contains("A27b") Then
+        only = New List(Of String)(only)
+        only.Add("A27b")
     End If
     Dim picked As New List(Of Object)()
     Dim known As New List(Of String)()

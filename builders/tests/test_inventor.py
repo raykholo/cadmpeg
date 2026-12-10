@@ -83,7 +83,7 @@ def feature_method(op):
 
 def is_asm2(design_id):
     """A11 to A26: the assembly recipes with placements, subassemblies, joints, mirror, flexible and iPart."""
-    return bool(re.fullmatch(r'A(1[1-9]|2[0-6])[a-z]', design_id))
+    return design_id == 'A27a' or bool(re.fullmatch(r'A(1[1-9]|2[0-6])[a-z]', design_id))
 
 
 def lint_vb(text):
@@ -1123,7 +1123,7 @@ class InventorAssemblyV2Tests(unittest.TestCase):
 
     def test_the_spec_has_every_design_and_the_expectations_match_it(self):
         self.assertEqual(sorted(d for d in self.designs if is_asm2(d)), ASM2_IDS)
-        self.assertEqual(len(ASM2_IDS), 44)
+        self.assertEqual(len(ASM2_IDS), 45)  # A27a adds the nested Pair placements.
 
     def test_every_design_builds_at_the_expected_placements_on_2016_and_newer(self):
         for major in (20, 22):

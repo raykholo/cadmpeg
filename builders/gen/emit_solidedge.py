@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.08.1'
+BUILDER_VERSION = '2026.12.10.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -1212,6 +1212,11 @@ def designs(spec):
         result.append(dict(d, why_not=reason(d), scripted=not bool(reason(d)), plan=plan(d),
                  progid='SolidEdge.DraftDocument' if draft else 'SolidEdge.AssemblyDocument' if any(o['type']=='assembly' for o in d['ops']) else 'SolidEdge.SheetMetalDocument' if any(o['type']=='sheetmetal' for o in d['ops']) else 'SolidEdge.PartDocument',
                  suffix='.dft' if draft else '.asm' if any(o['type']=='assembly' for o in d['ops']) else '.psm' if any(o['type']=='sheetmetal' for o in d['ops']) else '.par',**extra))
+    # A27b is the Pin helper consumed by A27a's subassembly.
+    if {'A27a', 'A27b'} <= {d['id'] for d in result}:
+        helper = next(d for d in result if d['id'] == 'A27b')
+        result.remove(helper)
+        result.insert(next(i for i, d in enumerate(result) if d['id'] == 'A27a'), helper)
     return result
 
 

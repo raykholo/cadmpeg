@@ -12,7 +12,8 @@ BUILDER_VERSION = '2026.12.10.1'
 
 
 def designs():
-    return (list(core.iter_recipes(core.load_spec('inventor'))) +
+    # A27 is limited to the five assembly programs named in the booklet.
+    return ([d for d in core.iter_recipes(core.load_spec('inventor')) if not d['id'].startswith('A27')] +
             list(core.iter_recipes(core.load_spec(core.BUILDERS/'spec/recipes/catia.json'))))
 
 

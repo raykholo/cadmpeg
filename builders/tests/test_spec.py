@@ -143,6 +143,14 @@ class SpecTests(unittest.TestCase):
                     self.assertFalse(caps[rid]['scripted'], (path.parent.name, rid))
                     self.assertTrue(caps[rid]['why_not'].strip(), (path.parent.name, rid))
 
+    def test_nested_pair_answer_key(self):
+        expected = json.loads((ROOT/'expect.json').read_text())
+        key = expected['assemblies']['A27a']
+        self.assertEqual({tuple(p['t']) for p in key['instances']},
+                         {(0, 0, 0), (15, 0, 0), (0, 25, 0), (0, 40, 0)})
+        self.assertEqual(key['levels'], 2)
+        self.assertAlmostEqual(expected['files']['A27a']['volume'], 4*math.pi*9*20)
+
     def test_exact_expectations_and_round_trip(self):
         expected = json.loads((ROOT/'expect.json').read_text())['files']
         for app, spec in self.specs.items():

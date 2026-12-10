@@ -165,6 +165,9 @@ def _designs(specs):
         if spec is None:
             continue
         for design in core.iter_recipes(spec):
+            # A27 is scoped to the five native assembly programs listed in its booklet entry.
+            if design['id'].startswith('A27'):
+                continue
             if design['id'][0] in FAMILIES and design['id'] not in seen:
                 if app in ('inventor', 'fusion'):
                     # The Inventor and Fusion specs' scripted flags and reasons describe their own APIs, not

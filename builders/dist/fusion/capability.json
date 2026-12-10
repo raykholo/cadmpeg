@@ -267,6 +267,14 @@
   "scripted": false,
   "why_not": "Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top table as the user is restricted')"
  },
+ "A27a": {
+  "scripted": false,
+  "why_not": "The local Fusion archive exporter creates .f3d files; this emitter has no verified .f3z export path for a nested assembly archive."
+ },
+ "A27b": {
+  "scripted": true,
+  "why_not": ""
+ },
  "D01a": {
   "scripted": false,
   "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build's Views has only add(base view), so the projected, isometric and detail twins have no call either."

@@ -442,6 +442,11 @@ def _designs(spec):
             elif _derived_placements(design['ops']):
                 design['placements'] = _derived_placements(design['ops'])
             designs.append(design)
+        # A27b supplies the Pin file opened by A27a's Pair subassembly.
+        if {'A27a', 'A27b'} <= {d['id'] for d in designs}:
+            helper = next(d for d in designs if d['id'] == 'A27b')
+            designs.remove(helper)
+            designs.insert(next(i for i, d in enumerate(designs) if d['id'] == 'A27a'), helper)
         return designs
     recipes = spec if isinstance(spec, list) else spec.get("recipes", [])
     if isinstance(recipes, dict):
@@ -494,6 +499,11 @@ def _designs(spec):
             result.append({"id": recipe["id"] + name, "ops": normalized,
                            "expect": _checked_expect(recipe.get("expect", {}).get(name)),
                            "scripted": recipe.get("scripted", True), "why_not": recipe.get("why_not", "")})
+    # A27b is the Pin helper that A27a opens from the native output folder.
+    if {'A27a', 'A27b'} <= {d['id'] for d in result}:
+        helper = next(d for d in result if d['id'] == 'A27b')
+        result.remove(helper)
+        result.insert(next(i for i, d in enumerate(result) if d['id'] == 'A27a'), helper)
     return result
 
 
@@ -503,7 +513,7 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.10.2'
+BUILDER_VERSION = '2026.12.10.3'
 LAST_PUBLISHED = '2026.12.10.1'
 
 
@@ -21479,6 +21489,11 @@ def min_versions(spec):
     scope = {'SUPPORTED_NAMES': sorted(SUPPORTED_OPS), '__name__': 'solidworks_gates', **SW_CONSTANTS}
     exec(PY_RUNTIME.replace('@@BUILDER_VERSION@@', BUILDER_VERSION), scope)
     return {d['id']: 1992 + gate[0] for d in _designs(spec) for gate in [scope['version_gate'](d)] if gate}
+
+
+def design_ids(spec):
+    """Report designs in native dependency order, including the A27 Pin helper."""
+    return [d['id'] for d in _designs(spec)]
 
 
 def emit(spec):

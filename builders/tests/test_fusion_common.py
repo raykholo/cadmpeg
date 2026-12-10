@@ -503,7 +503,7 @@ class CommonTests(unittest.TestCase):
     # A11 to A26 (assembly v2): placements, subassemblies, joints, mirror, patterns, suppression; the skips.
     ASM_SKIPS = {'A19c': 'cone limit', 'A23a': 'cloud DataFile', 'A23b': 'cloud DataFile', 'A23c': 'cloud DataFile',
                  'A24a': 'flexible', 'A24b': 'flexible', 'A26a': 'configurations are refused',
-                 'A26b': 'configurations are refused'}
+                 'A26b': 'configurations are refused', 'A27a': '.f3z export path'}  # A27a needs an archive path the emitter lacks.
     PART_SIZES = {'P01a': (20, 30, 10), 'P04a': (20, 30, 10), 'P04a-mirrored': (20, 30, 10), 'P16a': (5, 5, 20),
                   'P02a': (60, 60, 40)}
 
@@ -542,7 +542,7 @@ class CommonTests(unittest.TestCase):
 
     def test_asm_v2_table_decisions_and_skip_reasons(self):
         rows = {r['id']: r for r in emitter._rows(SPEC) if r['id'][:1] == 'A' and int(r['id'][1:3]) >= 11}
-        self.assertEqual(len(rows), 44)
+        self.assertEqual(len(rows), 46)  # A27a/b add the nested recipe and Pin helper.
         for did, row in rows.items():
             if did in self.ASM_SKIPS:
                 self.assertFalse(row['scripted'], did)

@@ -11,12 +11,12 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 151 | 82 | 69 |
-| Fusion | 534 | 383 | 151 |
-| Inventor | 273 | 251 | 22 |
+| Fusion | 536 | 384 | 152 |
+| Inventor | 275 | 253 | 22 |
 | NX | 149 | 34 | 115 |
-| Onshape | 225 | 203 | 22 |
-| Solid Edge | 268 | 249 | 19 |
-| SolidWorks | 208 | 184 | 24 |
+| Onshape | 227 | 205 | 22 |
+| Solid Edge | 270 | 251 | 19 |
+| SolidWorks | 210 | 186 | 24 |
 | FreeCAD | 355 | 0 | 355 |
 | Creo | 157 | 0 | 157 |
 | CATIA | 279 | 6 | 273 |
@@ -545,6 +545,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | S16c | — | not yet: Inventor-only isolation recipe: the booklet asks only Inventor volunteers for it. | scripted | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: sheetmetal build and read-back not implemented |
 | S17a | — | not yet: Inventor-only isolation recipe: the booklet asks only Inventor volunteers for it. | not yet: ContourFlangeDefinition thickness-side control is not used by this builder; the requested +Z material side cannot be… | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: sheetmetal build and read-back not implemented |
 | S17b | — | not yet: Inventor-only isolation recipe: the booklet asks only Inventor volunteers for it. | not yet: ContourFlangeDefinition thickness-side control is not used by this builder; the requested +Z material side cannot be… | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: sheetmetal build and read-back not implemented |
+| A27a | — | not yet: The local Fusion archive exporter creates .f3d files; this emitter has no verified .f3z export path for a nested asse… | scripted | — | scripted | scripted | scripted | — | — | — |
+| A27b | — | scripted | scripted | — | scripted | scripted | scripted | — | — | — |
 | D04a | — | scripted | scripted | — | — | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed |
 | D05a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: drawing build and read-back not implemented |
 | D06a | — | scripted | scripted | — | — | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed |
