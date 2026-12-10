@@ -80,7 +80,7 @@ The [DimensionType property page](https://support.industrysoftware.automation.si
 
 ## Remaining coverage review (2026-12-06)
 
-The builder retains 249 scripted designs out of 265. No remaining recipe is
+The builder retains 249 scripted designs out of 268. No remaining recipe is
 promoted by a member-name inventory alone: that inventory gives neither argument
 order nor body-selection semantics. Build and independent read-back must both be
 implemented before changing eligibility.

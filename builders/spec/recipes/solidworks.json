@@ -414,10 +414,13 @@
             }
           ],
           "source_text": "from d: edit the same variable-radius fillet on the vertical edge at x = +10, y = +15, changing only the two radii: R3 at its bottom end (z = 0, on the XY plane) and R1 at its top end (z = 10). Add no radius points between them and change nothing else. Save As P04e"
-        }
+        },
+        "f": {"from": "a", "edit": [{"index": 2, "suppress": true}], "source_text": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"},
+        "g": {"from": "b", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from b: suppress its fillet, change nothing else. Save As P04g", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"},
+        "h": {"from": "c", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"}
       },
       "id": "P04",
-      "rev": 5,
+      "rev": 6,
       "app": "solidworks",
       "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
       "source_text": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1 Reference drawing (PNG)How: Fillet command, Constant tab, select one edge.",
@@ -504,7 +507,10 @@
             ]
           ],
           "manual": "By symmetry, the evenly varying fillet has the same volume as P04d (about 5990.7 mm³), so we compare the volume by hand."
-        }
+        },
+        "f": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
+        "g": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
+        "h": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]}
       },
       "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."

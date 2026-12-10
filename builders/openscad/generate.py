@@ -57,6 +57,8 @@ def exclusion(rid,twin,text):
         return 'sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.'
     if rid[0]=='D':return 'drawings: native sheets, projected views and annotations are unavailable.'
     if rid[0]=='M':return 'CAM: native setups, tool libraries and machining operations are unavailable.'
+    if rid=='P04' and twin in 'fgh':
+        return 'history-only: a suppressed feature left in the tree (the fillet of P04a, b or c) is native feature history; OpenSCAD keeps only the resulting solid.'
     if rid in ('P04','F03','X14','X15','F27','F36','O05','O09') or (rid=='F32' and twin in 'bc'):
         return 'true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.'
     reasons={

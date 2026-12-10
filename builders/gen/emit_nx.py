@@ -129,6 +129,8 @@ def _assembly_reason(op):
 
 def reason(design):
     """'' when the journal builds this design, else the one-line reason it declines."""
+    if core.suppressed_reason(design['ops']):
+        return core.suppressed_reason(design['ops'])
     ctx, found = {}, []
     for op in design['ops']:
         why = _op_reason(op, ctx)

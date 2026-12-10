@@ -28,6 +28,12 @@ var RECIPES = {
   // P04d: (ctx) => ctx.notScripted('not written yet'),
   // P04e: from d: edit the same variable-radius fillet on the vertical edge at x = +10, y = +15, changing only the two radii: R3 at its bottom end (z = 0, on th
   // P04e: (ctx) => ctx.notScripted('not written yet'),
+  // P04f: from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f
+  // P04f: (ctx) => ctx.notScripted('not written yet'),
+  // P04g: the same from b: suppress its fillet, change nothing else. Save As P04g
+  // P04g: (ctx) => ctx.notScripted('not written yet'),
+  // P04h: the same from c: suppress its two-edge fillet, change nothing else. Save As P04h
+  // P04h: (ctx) => ctx.notScripted('not written yet'),
   // P05a: Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1
   // P05a: (ctx) => ctx.notScripted('not written yet'),
   // P05b: 1.5

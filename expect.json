@@ -5757,6 +5757,9 @@
    ],
    "manual": "By symmetry, the evenly varying fillet has the same volume as P04d (about 5990.7 mm³), so we compare the volume by hand."
   },
+  "P04f": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
+  "P04g": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
+  "P04h": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
   "F03d": {
    "volume": null,
    "bbox": [
@@ -11725,7 +11728,8 @@
     "booklet": "1.54",
     "kind": "wording",
     "what": "SolidWorks: d and e are made by deleting the fillet and adding a Variable Size fillet."
-   }
+   },
+   {"rev": 6, "booklet": "1.90", "kind": "added", "what": "f, g and h: P04a, b and c with the fillet suppressed (left in the tree, not deleted). a to e are unchanged."}
   ],
   "P05": [
    {

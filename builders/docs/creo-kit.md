@@ -10,7 +10,7 @@ Everything runs inside Creo: no PowerShell, no terminal, nothing to install.
 
 | File | What it is | Yours to edit? |
 |---|---|---|
-| `creo_fixtures.json` | Every Creo design (148, in 9 parts): file name, template, booklet steps, the Creo tools, the expected values, and for a twin the one number that changes | no (generated) |
+| `creo_fixtures.json` | Every Creo design (151, in 9 parts): file name, template, booklet steps, the Creo tools, the expected values, and for a twin the one number that changes | no (generated) |
 | `build_creo.html` | The builder: a Creo.JS page that checks your setup once, makes or opens each design, checks it against the answer key, blanks personal parameters, saves, exports STEP, writes `results.json` and `FixtureBuilder.log`, and makes the zip for us | no (generated) |
 | `creo_recipes.creojs` | One function per design. This is where your code goes | **yes** |
 | `pack_creo.ps1` | Optional: the same zip from Windows PowerShell, only if the page can't save files on your PC | no (generated) |

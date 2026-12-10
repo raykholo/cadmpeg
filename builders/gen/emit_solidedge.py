@@ -176,9 +176,18 @@ def ops_of(design):
 _R_BODY_SCOPE = "Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its design bodies, but neither has been run on our Solid Edge test PC yet, so a scoped cut is refused rather than built unchecked"
 
 
+def _suppressed_reason(ops):
+    try:
+        from . import core as _c
+    except ImportError:
+        import core as _c
+    return _c.suppressed_reason(ops)
+
+
 def reason(design):
     # Eligibility comes from the actual operation semantics, not stale lane flags.
     if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
+    if _suppressed_reason(ops_of(design)):return _suppressed_reason(ops_of(design))
     if any(o['type'] == 'thread' for o in ops_of(design)):
         return 'Thread feature adapter and standard-table designation lookup are not implemented in this builder.'
     ops = ops_of(design)

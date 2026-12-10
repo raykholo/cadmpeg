@@ -33,6 +33,9 @@ Sub CATMain()
   Run_P04c
   WriteResult "P04d", "not_scripted", "", "ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed"
   WriteResult "P04e", "not_scripted", "", "ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed"
+  WriteResult "P04f", "not_scripted", "", "fillet build and read-back not implemented"
+  WriteResult "P04g", "not_scripted", "", "fillet build and read-back not implemented"
+  WriteResult "P04h", "not_scripted", "", "fillet build and read-back not implemented"
   WriteResult "P05a", "not_scripted", "", "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
   WriteResult "P05b", "not_scripted", "", "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
   WriteResult "P05c", "not_scripted", "", "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
