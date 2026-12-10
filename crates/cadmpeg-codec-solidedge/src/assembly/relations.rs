@@ -13,9 +13,8 @@
 //! Every relation becomes a record of the native arena `assembly_relations`
 //! with its operand occurrences, the identifier of the pick object of each
 //! operand, its local plane point and normal, its offset or angle, its flag bits and its dimension object. The
-//! placement relations have no typed joint: a typed joint states a frame for
-//! each connector, and the full connector frame is not decoded. A document that
-//! holds such a relation adds `assembly.relation-not-typed` once. A relation
+//! fixed-offset planar relations with plane picks become typed joints. Other
+//! placement relations add `assembly.relation-not-typed` once. A relation
 //! that does not read, a relation list entry that does not read and a constant
 //! word with another value add `assembly.relation-unread`.
 //!
@@ -26,12 +25,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{
-    kinds, Construction, ConstructionInput, FrameValue, InputReference, InputRole,
+    kinds, Construction, ConstructionInput, FrameValue, InputReference, InputRole, PlaneValue,
     Relation as ConstructionRelation, Subject,
 };
+use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation};
 use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::ops::shared::{Joint, JointConnector, JointKind, JointMotion, JointOffset};
+use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
+use cadmpeg_ir::design::ops::shared::{
+    Alignment, Joint, JointConnector, JointKind, JointMotion, JointOffset,
+};
 use cadmpeg_ir::design::scope::DesignScope;
 use cadmpeg_ir::design::selection::{
     Anchor, Members, OccurrencePath, PathStep, PickContext, PickTarget, Picked, Picks,
@@ -41,6 +44,7 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::OccurrenceId;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::scalar::Length;
 use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 use serde::Serialize;
@@ -239,6 +243,94 @@ fn ground_connector(
         resolved,
         resolved_in: BTreeMap::new(),
     }))
+}
+
+fn plane_connector(operand: &OperandRecord) -> Option<JointConnector> {
+    let plane = operand.plane.as_ref()?;
+    let sign = if operand.reversed == Some(true) {
+        -1.0
+    } else {
+        1.0
+    };
+    let normal = UnitVector3::normalized(Vector3::new(
+        plane.normal[0] * sign,
+        plane.normal[1] * sign,
+        plane.normal[2] * sign,
+    ))?;
+    let n = Vector3::from(normal);
+    let seed = if n.x.abs() < 0.9 {
+        Vector3::new(1.0, 0.0, 0.0)
+    } else {
+        Vector3::new(0.0, 1.0, 0.0)
+    };
+    let x_axis = UnitVector3::normalized(seed.cross(n))?;
+    let selection = Selection {
+        at: Anchor::Current,
+        picks: Picks::Named(
+            Members::new(vec![Picked {
+                target: PickTarget::Native { within: None },
+                context: Some(PickContext::Occurrence(OccurrencePath(vec![PathStep {
+                    occurrence: StepRef::Occurrence(operand.occurrence.clone()),
+                    configuration: None,
+                }]))),
+                native: Some(NativeName {
+                    codec: cadmpeg_ir::codec_id!("solidedge"),
+                    value: NativeNameValue::Integers(vec![
+                        i64::from(operand.reference),
+                        i64::from(operand.pick?),
+                    ]),
+                }),
+                domain: None,
+                witness: None,
+                resolved: None,
+            }])
+            .ok()?,
+        ),
+        native: None,
+    };
+    Some(JointConnector::Plane(Construction {
+        inputs: vec![ConstructionInput {
+            role: None,
+            reference: Some(InputReference::Picks(selection)),
+            value: None,
+            reversed: operand.reversed,
+        }],
+        after: Vec::new(),
+        solution: None,
+        mode: None,
+        resolved: Some(PlaneValue {
+            origin: FinitePoint3::new(Point3::new(plane.point[0], plane.point[1], plane.point[2]))?,
+            normal,
+            x_axis,
+        }),
+        resolved_in: BTreeMap::new(),
+    }))
+}
+
+fn placement_joint(record: &RelationRecord) -> Option<Joint> {
+    let [first, second] = record.operands.as_slice() else {
+        return None;
+    };
+    let (kind, alignment) = match record.kind {
+        "planar" if record.flags? & 0x4 == 0 => (
+            JointKind::Coincident {
+                offset: Some(Dimension::Literal(Length::new(record.offset?)?)),
+            },
+            Some(if record.opposed? {
+                Alignment::Opposed
+            } else {
+                Alignment::Aligned
+            }),
+        ),
+        _ => return None,
+    };
+    Some(Joint {
+        connectors: [plane_connector(first)?, plane_connector(second)?],
+        kind,
+        alignment,
+        native_options: BTreeMap::new(),
+        source_settings: BTreeMap::new(),
+    })
 }
 
 fn joint_id(object: u32) -> FeatureId {
@@ -759,7 +851,28 @@ pub(super) fn project(
     for relation in &relations {
         ctx.charge_entities(1, "project Solid Edge assembly relation")?;
         let Some(reference) = relation.grounded else {
-            untyped += 1;
+            if let Some(joint) = placement_joint(&relation.record) {
+                let id = joint_id(relation.record.object);
+                roots.push(cadmpeg_ir::design::refs::Member::Feature(id.clone()));
+                ir.design.features.push(Feature {
+                    id,
+                    name: None,
+                    suppressed: relation.record.suppressed,
+                    definition: FeatureDefinition {
+                        operation: FeatureOperation::Joint(Box::new(joint)),
+                        assembly: None,
+                        refine: None,
+                        fuzzy_tolerance: None,
+                    },
+                    placement: None,
+                    component: None,
+                    driven_by: None,
+                    unstated: None,
+                    native_ref: cadmpeg_ir::native::native_record_id(relation.record.id.clone()),
+                });
+            } else {
+                untyped += 1;
+            }
             continue;
         };
         let Some(placed) = placements.get(&reference) else {
@@ -872,8 +985,8 @@ pub(super) fn project(
     }
     if untyped > 0 {
         losses.push(SolidEdgeLossCode::AssemblyRelationNotTyped.note(format!(
-            "{untyped} placement relation(s) are kept as native records only: a typed joint \
-             needs a frame for each connector and the complete connector frame is not decoded"
+            "{untyped} placement relation(s) are kept as native records only: \
+             the connector geometry or relation controls are not decoded"
         )));
     }
     if relations.is_empty() {

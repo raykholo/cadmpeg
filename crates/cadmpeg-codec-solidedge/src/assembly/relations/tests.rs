@@ -3,6 +3,9 @@
 
 use std::io::Cursor;
 
+use super::{placement_joint, OperandRecord, PlaneRecord, RelationRecord};
+use cadmpeg_ir::design::ops::shared::Alignment;
+
 use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
 use cadmpeg_ir::design::construction::{FrameValue, InputReference};
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
@@ -784,4 +787,49 @@ fn angular_operand_directions_are_independent() {
             assert_eq!(count(&result, "assembly.relation-unread"), 0);
         }
     }
+}
+
+#[test]
+fn plane_picks_state_coincident_joints() {
+    let result = decode(&[ground_first()]);
+    let occurrence = result.ir().model.occurrences[0].id.clone();
+    let operand = || OperandRecord {
+        occurrence: occurrence.clone(),
+        reference: FIRST,
+        pick: Some(PICKS[0]),
+        plane: Some(PlaneRecord {
+            point: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+        }),
+        reversed: Some(false),
+    };
+    let mut record = RelationRecord {
+        kind: "planar",
+        operands: vec![operand(), operand()],
+        offset: Some(5.0),
+        flags: Some(2),
+        opposed: Some(true),
+        ..RelationRecord::default()
+    };
+    let joint = placement_joint(&record).unwrap();
+    assert!(matches!(
+        joint.kind,
+        JointKind::Coincident { offset: Some(_) }
+    ));
+    assert_eq!(joint.alignment, Some(Alignment::Opposed));
+    record.flags = Some(4);
+    assert!(placement_joint(&record).is_none());
+    record.flags = Some(2);
+    record.operands[0].reversed = Some(true);
+    let joint = placement_joint(&record).unwrap();
+    let JointConnector::Plane(plane) = &joint.connectors[0] else {
+        panic!("expected a plane connector");
+    };
+    let normal = cadmpeg_ir::math::Vector3::from(plane.resolved.as_ref().unwrap().normal);
+    assert!((normal.z + 1.0).abs() <= EPS_VALUE);
+    record.kind = "angular";
+    assert!(placement_joint(&record).is_none());
+    record.kind = "planar";
+    record.operands[0].plane = None;
+    assert!(placement_joint(&record).is_none());
 }
