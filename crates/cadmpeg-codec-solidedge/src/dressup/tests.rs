@@ -495,15 +495,16 @@ fn variable_radius_round_states_a_station_at_each_vertex() {
 }
 
 #[test]
-fn variable_radius_stations_follow_the_vertex_order() {
+fn variable_radius_stations_follow_the_edge_direction() {
     let result = variable_round(
         [[0.02, -0.015, 0.02], [-0.02, -0.015, 0.02]],
         [0.005, 0.002],
         0.04,
     );
     let found = stations(&result);
-    assert!(near(found[0].0, 1.0) && near(found[0].1, 5.0));
-    assert!(near(found[1].0, 0.0) && near(found[1].1, 2.0));
+    assert!(near(found[0].0, 0.0) && near(found[0].1, 2.0));
+    assert!(near(found[1].0, 1.0) && near(found[1].1, 5.0));
+    assert_eq!(validation_errors(&result), Vec::<String>::new());
 }
 
 #[test]
@@ -834,4 +835,36 @@ fn round_of_a_straight_edge_states_the_edge_line() {
         other => panic!("expected an edge set, found {other:?}"),
     }
     assert!(!codes(&result).contains(&"feature.selection-unread".to_owned()));
+}
+
+fn validation_errors(result: &DecodeResult) -> Vec<String> {
+    let mut ir = result.ir().clone();
+    ir.source = None;
+    cadmpeg_ir::validate::validate_neutral(&ir)
+        .expect("validation runs")
+        .findings
+        .into_iter()
+        .filter(|finding| finding.severity >= cadmpeg_ir::report::Severity::Error)
+        .map(|finding| finding.message)
+        .collect()
+}
+
+#[test]
+fn hole_with_unread_targets_passes_neutral_validation() {
+    let result = hole_with(props(0, 0.004), 16.0, 1.0, &[[0.01, 0.02]], &[]);
+    assert!(
+        matches!(hole(&result).targets, Some(cadmpeg_ir::design::options::Targets::Selected(ref selection)) if selection.picks == cadmpeg_ir::design::selection::Picks::Unread)
+    );
+    assert_eq!(validation_errors(&result), Vec::<String>::new());
+}
+
+#[test]
+fn repeated_variable_radius_end_stays_unresolved() {
+    let result = variable_round(
+        [[-0.02, -0.015, 0.02], [-0.02, -0.015, 0.02]],
+        [0.002, 0.004],
+        0.04,
+    );
+    assert!(codes(&result).contains(&"feature.dressup-unread".to_owned()));
+    assert_eq!(validation_errors(&result), Vec::<String>::new());
 }

@@ -28,7 +28,7 @@ use cadmpeg_ir::design::ops::dressup::{
 };
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::SketchPlane;
-use cadmpeg_ir::design::options::{Thickness, WallSide};
+use cadmpeg_ir::design::options::{Targets, Thickness, WallSide};
 use cadmpeg_ir::design::selection::{Anchor, MemberOrder, Picks, Selection};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
@@ -314,7 +314,7 @@ fn variable_size(
         at.checked_add(SECTION_GAP)
             .ok_or_else(|| "a slot offset overflows".to_owned())
     })?;
-    let mut points = Vec::new();
+    let mut ordered = BTreeMap::new();
     for j in 0..count {
         let vertex = proxy_at(
             cluster,
@@ -344,7 +344,7 @@ fn variable_size(
         .ok_or_else(|| format!("vertex {j} has no radius"))?;
         let value = NonNegativeLength::new(radius * MM_PER_M)
             .ok_or_else(|| format!("the vertex radius {radius} is not a length"))?;
-        points.push(ValueStation {
+        let station = ValueStation {
             at: StationAt::Parameter {
                 along: Along::Chain {},
                 fraction: Some(Dimension::Literal(
@@ -352,10 +352,13 @@ fn variable_size(
                 )),
             },
             value: Some(Dimension::Literal(value)),
-        });
+        };
+        if ordered.insert(fraction == 1.0, station).is_some() {
+            return Err("more than one vertex names the same edge end".to_owned());
+        }
     }
     Ok(FilletSize::Variable(Stations {
-        points,
+        points: ordered.into_values().collect(),
         law: None,
         chain_start: None,
     }))
@@ -554,7 +557,7 @@ fn hole(
             extent: Some(extent),
             standard: None,
             thread,
-            targets: None,
+            targets: Some(Targets::Selected(unread())),
             series: Vec::new(),
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),

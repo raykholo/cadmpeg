@@ -104,13 +104,7 @@ fn twelve_records_state_a_rule() {
     let rules = &result.ir().design.sheet_metal_rules;
     assert_eq!(rules.len(), 1);
     let rule = &rules[0];
-    assert_eq!(
-        rule.native_ref,
-        Some(cadmpeg_ir::ids::Identity::compose(
-            &cadmpeg_ir::identity_namespace!("solidedge", "container", "stream"),
-            cadmpeg_ir::ids::IdentityKey::encode_key_text("CustomPropertyVariableInfo"),
-        ))
-    );
+    assert_eq!(rule.native_ref, None);
     let Some(Dimension::Literal(thickness)) = &rule.thickness else {
         panic!("expected a literal thickness");
     };
@@ -276,4 +270,34 @@ fn keys_follow_the_low_group_only_for_indices_2_and_3() {
     assert_eq!(super::expected_key(4), Some(0x0400_0000));
     assert_eq!(super::expected_key(0xFF), Some(0xFF00_0000));
     assert_eq!(super::expected_key(0x100), None);
+}
+
+fn validation_errors(result: &DecodeResult) -> Vec<String> {
+    let mut ir = result.ir().clone();
+    ir.source = None;
+    cadmpeg_ir::validate::validate_neutral(&ir)
+        .expect("validation runs")
+        .findings
+        .into_iter()
+        .filter(|finding| finding.severity >= cadmpeg_ir::report::Severity::Error)
+        .map(|finding| finding.message)
+        .collect()
+}
+
+#[test]
+fn sheet_metal_rule_passes_neutral_validation() {
+    let result = base_tab(0.002, 2.0, Some(variable_table(12, &records(0.0))));
+    assert!(codes(&result).contains(&"sheet-metal.rule-source-unstated".to_owned()));
+    assert_eq!(validation_errors(&result), Vec::<String>::new());
+}
+
+#[test]
+fn rule_without_feature_history_has_a_scope() {
+    let result = decode(crate::test_support::document(&[(
+        "CustomPropertyVariableInfo",
+        variable_table(12, &records(0.0)),
+    )]));
+    assert_eq!(result.ir().design.sheet_metal_rules.len(), 1);
+    assert_eq!(result.ir().design.scopes.len(), 1);
+    assert_eq!(validation_errors(&result), Vec::<String>::new());
 }

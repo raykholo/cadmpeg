@@ -264,10 +264,7 @@ fn rule(
         allowance,
         native_options,
         source_settings,
-        native_ref: Some(cadmpeg_ir::ids::Identity::compose(
-            &cadmpeg_ir::identity_namespace!("solidedge", "container", "stream"),
-            cadmpeg_ir::ids::IdentityKey::encode_key_text(STREAM),
-        )),
+        native_ref: None,
     }))
 }
 
@@ -290,6 +287,9 @@ pub(crate) fn project_rule<'a>(
         Ok(Some(rule)) => {
             ctx.charge_entities(1, "project Solid Edge sheet-metal rule")?;
             losses.extend(notes);
+            losses.push(SolidEdgeLossCode::SheetMetalRuleSourceUnstated.note(
+                "the variable table has no native record; the sheet-metal rule keeps its values without a native_ref",
+            ));
             ir.design.sheet_metal_rules.push(rule);
         }
         Ok(None) => {}
@@ -386,6 +386,40 @@ pub(crate) fn project_base_tabs(
 }
 
 pub(crate) mod flange;
+
+pub(crate) fn state_rule_scopes(ctx: &DecodeContext<'_>, ir: &mut CadIr) -> Result<(), CodecError> {
+    for rule in &ir.design.sheet_metal_rules {
+        if ir
+            .design
+            .scopes
+            .iter()
+            .any(|scope| scope.definition == rule.scope)
+        {
+            continue;
+        }
+        ctx.charge_entities(1, "project Solid Edge sheet-metal rule scope")?;
+        let unproduced = ir
+            .model
+            .product_definitions
+            .iter()
+            .find(|definition| definition.id == rule.scope)
+            .map(|definition| definition.bodies.iter().cloned().collect())
+            .unwrap_or_default();
+        ir.design
+            .scopes
+            .push(cadmpeg_ir::design::scope::DesignScope {
+                definition: rule.scope.clone(),
+                roots: Vec::new(),
+                active_configuration: None,
+                active_arrangements: Default::default(),
+                occurrences: Default::default(),
+                current: Vec::new(),
+                unproduced,
+                unstated: Some(cadmpeg_ir::topology::Unstated::Members),
+            });
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests;
