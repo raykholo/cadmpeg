@@ -8549,7 +8549,8 @@ emptied_files = []
 
 def sweep_expected(results):
     """The files the builder itself made in this run: results.json, the log, and every file a row lists."""
-    return {'results.json', 'selection.json', 'FixtureBuilder.log'} | {name for row in results for name in row.get('files', [])}
+    own = {'results.json', 'FixtureBuilder.log'} | ({'selection.json'} if ONLY_ACTIVE else set())  # selection.json only exists in a run with a design list
+    return own | {name for row in results for name in row.get('files', [])}
 
 
 def final_sweep():

@@ -2083,7 +2083,8 @@ emptied_files = []
 
 def sweep_expected(results):
     """The files the builder itself made in this run: results.json, the log, and every file a row lists."""
-    return {'results.json', 'selection.json', LOG_FILE} | {name for row in results for name in row.get('files', [])}
+    own = {'results.json', LOG_FILE} | ({'selection.json'} if ONLY_ACTIVE else set())
+    return own | {name for row in results for name in row.get('files', [])}
 
 def final_sweep():
     """On every exit of a run (done, an error, a crash part way): the output folder is swept once. The sweep before the zip counts as that
