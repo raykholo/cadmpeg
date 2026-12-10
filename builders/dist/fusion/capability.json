@@ -1523,6 +1523,146 @@
   "scripted": true,
   "why_not": ""
  },
+ "P21a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P21b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P21c": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P22a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P22b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P22c": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P23a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P23b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P23c": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P24a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P24b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P24c": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P24d": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P25a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P25b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P25c": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P26a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P26b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P26c": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P27a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P27b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P27c": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P28a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P28b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P29a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P29b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P30a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P30b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P30c": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P31a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P31b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P31c": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P32a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P32b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "P32c": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""
@@ -1710,6 +1850,26 @@
  "S15b": {
   "scripted": true,
   "why_not": ""
+ },
+ "S16a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "S16b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "S16c": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "S17a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "S17b": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
  },
  "X01a": {
   "scripted": true,

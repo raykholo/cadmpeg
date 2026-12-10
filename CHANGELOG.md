@@ -1,3 +1,19 @@
+## Inventor isolation recipes
+- S16: Face isolation with analytic geometry checks.
+- P21: Fillet isolation with analytic geometry checks.
+- P22: Chamfer isolation with analytic geometry checks.
+- P23: Coil isolation with analytic geometry checks.
+- P24: Extrusion isolation with analytic geometry checks.
+- P25: Rectangular Pattern isolation with analytic geometry checks.
+- P26: Revolution isolation with analytic geometry checks.
+- P27: Shell isolation with analytic geometry checks.
+- P28: Circular Pattern isolation with analytic geometry checks.
+- P29: Mirror isolation with analytic geometry checks.
+- P30: Split isolation with analytic geometry checks.
+- P31: Sweep isolation with analytic geometry checks.
+- P32: Loft isolation with analytic geometry checks.
+- S17: Contour Flange isolation with analytic geometry checks.
+
 ## v1.90 — 2026-12-10
 - P04 r6: three new twins f, g and h are P04a, b and c with the fillet suppressed (left in the tree, not deleted), so a reader can tell a suppressed feature from a missing one. The part is the plain 20 × 30 × 10 block (6000 mm³).
 

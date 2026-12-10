@@ -589,6 +589,146 @@
   "scripted": true,
   "why_not": ""
  },
+ "P21a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P21b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P21c": {
+  "scripted": false,
+  "why_not": "FilletFeatures.CreateFilletDefinition corner treatment is not implemented by this builder."
+ },
+ "P22a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P22b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P22c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P23a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P23b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P23c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P24a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P24b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P24c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P24d": {
+  "scripted": false,
+  "why_not": "ExtrudeDefinition.SetToExtent needs a terminal face in a separate reference body; this isolation builder does not create that reference body."
+ },
+ "P25a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P25b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P25c": {
+  "scripted": false,
+  "why_not": "RectangularPatternFeature.PatternElements suppression is not implemented by this builder."
+ },
+ "P26a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P26b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P26c": {
+  "scripted": false,
+  "why_not": "RevolveDefinition.SetTwoSideAngleExtent is not implemented by this builder."
+ },
+ "P27a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P27b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P27c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P28a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P28b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P29a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P29b": {
+  "scripted": false,
+  "why_not": "MirrorFeatures.CreateDefinition body selection is not implemented by this builder."
+ },
+ "P30a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P30b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P30c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P31a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P31b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P31c": {
+  "scripted": false,
+  "why_not": "SweepDefinition twist control is not implemented by this builder."
+ },
+ "P32a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P32b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P32c": {
+  "scripted": false,
+  "why_not": "LoftDefinition rail assignment is not implemented by this builder."
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""
@@ -778,6 +918,26 @@
  "S15b": {
   "scripted": true,
   "why_not": ""
+ },
+ "S16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S16b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S16c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S17a": {
+  "scripted": false,
+  "why_not": "ContourFlangeDefinition thickness-side control is not used by this builder; the requested +Z material side cannot be guaranteed."
+ },
+ "S17b": {
+  "scripted": false,
+  "why_not": "ContourFlangeDefinition thickness-side control is not used by this builder; the requested +Z material side cannot be guaranteed."
  },
  "X01a": {
   "scripted": true,

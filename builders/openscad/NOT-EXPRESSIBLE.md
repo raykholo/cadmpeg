@@ -290,6 +290,41 @@ These exclusions concern the required native feature semantics or unspecified ke
 - P19a: history-only: a cut that ends at a selected terminal face (To / Up to Surface) keeps that face reference in native feature history; OpenSCAD keeps only the resulting solid.
 - P20a: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
 - P20b: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
+- P21a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P21b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P21c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P22a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P22b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P22c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P23a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P23b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P23c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P24a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P24b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P24c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P24d: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P25a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P25b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P25c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P26a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P26b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P26c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P27a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P27b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P27c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P28a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P28b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P29a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P29b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P30a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P30b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P30c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P31a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P31b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P31c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P32a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P32b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P32c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
 - S01a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S01b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S02a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
@@ -338,6 +373,11 @@ These exclusions concern the required native feature semantics or unspecified ke
 - S14a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S15a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S15b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S16a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S16b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S16c: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S17a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S17b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - W01a: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
 - W01b: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
 - W01c: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
