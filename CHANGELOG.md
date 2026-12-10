@@ -1,3 +1,6 @@
+## v1.89 — 2026-12-09
+- New Fusion-only sheet-metal family F52 to F62, each recipe a tiny part with exact dimensions: Face from an L profile and from a profile with a hole (F52), Edge Flange height datum Outer, Inner and Tangent (F53), bend position and partial width (F54), two edges in one feature versus two features (F55), Unfold and Refold (F56), Bend from a sketch line (F57), Flat Pattern (F58), a rule with its own bend radius and K-factor (F59), corner relief in the flange and Corner Closure (F60), Hem closed, open and teardrop (F61), Contour Flange from an open Z and U profile (F62). Analytic volumes, bounding boxes and flat sizes are in expect.json; values that depend on a Fusion option we cannot derive stay manual.
+
 ## v1.88 — 2026-12-06
 - The booklet's program list says we build the standard Onshape and FreeCAD sets ourselves, and that Onshape users can still send their own designs.
 
