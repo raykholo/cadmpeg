@@ -773,16 +773,40 @@ class Application:
             failed = self.trip(name)
             if failed:
                 return failed
-            for param in feat.get("parameters", []):
-                for query in param.get("queries", []):
-                    path = query.get("path", [])
-                    if path and path[0] in asm["instances"]:
+            def valid_occurrences(value):
+                if isinstance(value, list):
+                    return all(valid_occurrences(v) for v in value)
+                if not isinstance(value, dict):
+                    return True
+                if value.get("btType") in ("BTMInferenceQueryWithOccurrence-1083", "BTMIndividualQueryWithOccurrence-811"):
+                    ids = value.get("deterministicIds", [])
+                    path = value.get("path", [])
+                    if value.get("queryString") and not ids:
+                        return False
+                    if ids:
+                        if not path or path[0] not in asm["instances"]:
+                            return False
                         source = asm["instances"][path[0]]
                         for child in path[1:]:
                             source = self.assemblies[source["elementId"]]["instances"][child]
                         studio = self.studios.get(source["elementId"])
-                        if studio:
-                            studio.resolve_queries(query)
+                        if studio is None:
+                            return False
+                        topology = studio.call("GET", "/bodydetails")[1]
+                        known = {e["id"] for b in topology.get("bodies", [])
+                                 for kind in ("faces", "edges", "vertices") for e in b.get(kind, [])}
+                        if not set(ids) <= known:
+                            return False
+                        for b in topology.get("bodies", []):
+                            for face in b.get("faces", []):
+                                surface = face.get("surface", {})
+                                if surface.get("type") == "PLANE":
+                                    studio.id_planes[face["id"]] = {
+                                        "origin": [1000 * x for x in surface["origin"]],
+                                        "normal": surface["normal"]}
+                return all(valid_occurrences(v) for v in value.values())
+            if not valid_occurrences(feat):
+                return 200, {"feature": feat, "featureState": {"featureStatus": "ERROR"}}
             if name == "connector":
                 path = feat["parameters"][1]["queries"][0]["path"]
                 if not path or path[0] not in asm["instances"]:
@@ -808,8 +832,8 @@ class Application:
                 if strategy["actionType"]["value"] != "COPY_AND_TRANSFORM":
                     return 400, {"message": "mock supports instance mirrors only"}
                 seed = asm["instances"][params["seedInstances"]["queries"][0]["path"][0]]
-                query = params["mirrorPlane"]["queries"][0]["queryString"]
-                connector = next(f for fid, f in asm["features"].items() if 'makeId("%s")' % fid in query)
+                query = params["mirrorPlane"]["queries"][0]
+                connector = asm["features"][query["featureId"]]
                 cp = {p["parameterId"]: p for p in connector["parameters"]}
                 face_id = cp["originQuery"]["queries"][0]["deterministicIds"][0]
                 face = self.studios[seed["elementId"]].id_planes[face_id]
@@ -830,9 +854,8 @@ class Application:
                 circular = params["patternType"]["value"] == "CIRCULAR"
                 if circular:
                     angle = float(params["angle"]["expression"].split()[0])
-                    query = params["axis"]["queries"][0]["queryString"]
-                    connector = next(f for fid, f in asm["features"].items()
-                                     if f["featureType"] == "mateConnector" and 'makeId("%s")' % fid in query)
+                    query = params["axis"]["queries"][0]
+                    connector = asm["features"][query["featureId"]]
                     cp = {p["parameterId"]: p for p in connector["parameters"]}
                     origin_query = cp["originQuery"]["queries"][0]
                     source = asm["instances"][origin_query["path"][0]]

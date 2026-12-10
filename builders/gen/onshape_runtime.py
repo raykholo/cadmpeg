@@ -4053,7 +4053,9 @@ def middle_z(box):
 
 
 def occurrence_selection(ids):
-    """811 and 1083 inherit queryString from BTMIndividualQueryBase-139 (OpenAPI)."""
+    """Assembly occurrences require source deterministic topology IDs."""
+    if any(isinstance(i, dict) for i in ids):
+        raise RuntimeError("assembly occurrence requires deterministicIds")
     query = ids_query(ids)
     return {k: v for k, v in query.items() if k != "btType"}
 
@@ -4067,10 +4069,13 @@ def occurrence_parameter(pid, path, ids):
 def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
     """A mate connector on an entity of an instance (face or circular edge: its centroid; origin: the Part Studio origin), moved
     by `offset` (along the connector's axes; for an origin connector the part's) and turned about its Z. All names: sitting."""
+    origin_query = ({"btType": "BTMFeatureQueryWithOccurrence-157", "featureId": ids[0]["featureId"],
+                     "path": list(path), "queryData": ""} if ids and isinstance(ids[0], dict) and "featureId" in ids[0]
+                    else {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind],
+                          "path": list(path), **occurrence_selection(ids)})
     params = [enum("originType", "Origin type", CONNECTOR_ORIGIN),
               {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": "originQuery", "queries": [
-                  {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
-                   **occurrence_selection(ids)}]},
+                  origin_query]},
               boolean("flipPrimary", bool(flip))]
     if any(abs(v) > TOL_MM for v in offset) or abs(turn_deg) > EPS_ANGLE:
         params.append(boolean("transform", True))
@@ -4265,13 +4270,78 @@ class AssemblyRun:
             check_expect({"volume": 2 * float(expected["volume"])}, measured)
         return builder, made[0]
 
-    @staticmethod
-    def origin_ids(builder):
-        if not hasattr(builder, "origin_ids_cache"):
-            builder.origin_ids_cache = builder.resolve([("origin", None)])[0]["ids"]
-        return builder.origin_ids_cache
+    def assembly_resolve(self, builder, selectors):
+        """Resolve occurrence picks against source topology, never FeatureScript text.
+
+        REST geometric lengths are metres; recipe picks and tolerances are mm.
+        Cache only during this assembly, after the source studio is complete.
+        """
+        cache = self.assembly_topology
+        key = (builder.did, builder.eid)
+        if key not in cache:
+            cache[key] = builder.rest("bodydetails", {"includeGeometricData": True})
+        def vector(v):
+            return [v[c] for c in "xyz"] if isinstance(v, dict) else list(v)
+        def position(v):
+            return [1000 * x for x in vector(v)]
+        def parallel(a, b):
+            return math.sqrt(dot(cross(a, b), cross(a, b))) <= 1e-7 * math.sqrt(dot(a, a) * dot(b, b))
+        def matches(kind, sel, entity):
+            if kind == "vertex":
+                point = entity.get("point")
+                return point is not None and math.dist(position(point), sel) <= TOL_MM
+            geo = entity.get("surface" if kind in ("face", "circle_axis") else "curve", {})
+            typ = geo.get("type")
+            origin = geo.get("origin")
+            axis = geo.get("normal", geo.get("axis", geo.get("direction")))
+            if origin is None or axis is None:
+                return False
+            origin, axis = position(origin), vector(axis)
+            if kind == "circle_axis":
+                point, direction = sel
+                direction = axis_vector(direction) if isinstance(direction, str) else direction
+                delta = [a-b for a,b in zip(point, origin)]
+                return typ == "CYLINDER" and parallel(axis, direction) and math.sqrt(dot(cross(delta, axis), cross(delta, axis)) / dot(axis, axis)) <= TOL_MM
+            point = sel["contains"] if kind == "face" else sel["through"]
+            delta = [a-b for a,b in zip(point, origin)]
+            if typ == "PLANE" and kind == "face":
+                normal = sel["normal"]
+                normal = axis_vector(normal) if isinstance(normal, str) else normal
+                return parallel(axis, normal) and abs(dot(delta, axis)) / math.sqrt(dot(axis, axis)) <= TOL_MM
+            radial = math.sqrt(dot(cross(delta, axis), cross(delta, axis)) / dot(axis, axis))
+            if typ == "CYLINDER" and kind == "face":
+                return abs(radial - 1000 * geo["radius"]) <= TOL_MM
+            if typ == "CIRCLE" and kind == "edge":
+                return abs(dot(delta, axis)) / math.sqrt(dot(axis, axis)) <= TOL_MM and abs(radial - 1000 * geo["radius"]) <= TOL_MM
+            if typ == "LINE" and kind == "edge" and "dir" in sel:
+                direction = sel["dir"]
+                direction = axis_vector(direction) if isinstance(direction, str) else direction
+                return parallel(axis, direction) and radial <= TOL_MM
+            return False
+        rows = []
+        for kind, sel in selectors:
+            if kind == "origin":
+                raise NotScripted("assembly origin pick requires a Part Studio origin mate connector; bodydetails has no origin entity")
+            collection = "faces" if kind in ("face", "circle_axis") else "edges" if kind == "edge" else "vertices"
+            ids = sorted({entity["id"] for body in cache[key].get("bodies", [])
+                          for entity in body.get(collection, []) if matches(kind, sel, entity)})
+            if len(ids) != 1:
+                raise RuntimeError("%s selector %s matched %d entities" % (kind, json.dumps(sel), len(ids)))
+            rows.append({"ids": ids})
+        return rows
+
+    def origin_ids(self, builder):
+        if not hasattr(builder, "assembly_origin_connector"):
+            # The cached connector filter accepts a mate connector. Resolve the
+            # studio origin inside the Part Studio, where queryString works.
+            builder.assembly_origin_connector = builder.add(feature("mateConnector", "Assembly origin", [
+                enum("originType", "Origin type", "ON_ENTITY"),
+                qlist("originQuery", [ids_query(builder.resolve([("origin", None)])[0]["ids"])]),
+                boolean("flipPrimary", False)]))
+        return [{"featureId": builder.assembly_origin_connector}]
 
     def build_assembly(self, plan, label, subs):
+        self.assembly_topology = {}
         for file, sub_plan in plan["subs"]:
             subs[file] = self.build_assembly(sub_plan, file, subs)
         # Appearance recipes own their source studios: never recolor another assembly's source.
@@ -4382,14 +4452,14 @@ class AssemblyRun:
             lo, hi = self.components[recipe]["expect"]["bbox"]
             point = [(a + b) / 2 for a, b in zip(lo, hi)]
             point[axis] = hi[axis]
-            row = self.studios[recipe][0].resolve([
+            row = self.assembly_resolve(self.studios[recipe][0], [
                 ("face", {"contains": point, "normal": "+" + "XYZ"[axis]})])[0]
             # A connector's XY plane is normal to the selected planar face.
             connector = self.feature(info, connector_feature(
                 "Mirror plane", "face", [info.ids[comp]], row["ids"],
                 [0, 0, offset - hi[axis]], 0, False))
             plane = occurrence_parameter("mirrorPlane", [], [])
-            plane["queries"][0]["queryString"] = 'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % connector
+            plane["queries"] = [{"btType": "BTMFeatureQueryWithOccurrence-157", "featureId": connector, "path": [], "queryData": ""}]
             seed = occurrence_parameter("seedInstances", [info.ids[comp]], [])
             strategy = {"btType": "BTMParameterArray-2025", "parameterId": "actionTypeArray", "items": [
                 {"btType": "BTMArrayParameterItem-1843", "parameters": [
@@ -4436,7 +4506,7 @@ class AssemblyRun:
             axis = "Z" if circular else pattern["dir1"]["axis"]
             point = [(a + b) / 2 for a, b in zip(lo, hi)]
             point["XYZ".index(axis)] = hi["XYZ".index(axis)]
-            row = builder.resolve([("face", {"contains": point, "normal": "+" + axis})])[0]
+            row = self.assembly_resolve(builder, [("face", {"contains": point, "normal": "+" + axis})])[0]
             seed = occurrence_parameter("seeds", [info.ids[comp]], [])
             d = circular or pattern["dir1"]
             before = {i["id"] for i in self.definition(info).get("instances") or []}
@@ -4447,8 +4517,7 @@ class AssemblyRun:
                 connector = self.feature(info, connector_feature(
                     "Circular pattern axis", "face", path, row["ids"], offset, 0.0, False))
                 axis_query = {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": "axis",
-                              "queries": [{"btType": "BTMIndividualQuery-138", "queryString":
-                                  'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % connector}]}
+                              "queries": [{"btType": "BTMFeatureQueryWithOccurrence-157", "featureId": connector, "path": [], "queryData": ""}]}
                 parameters = [enum("patternType", "Pattern type", "CIRCULAR"), seed, axis_query,
                               qty("angle", "%s deg" % d["angle"]), boolean("equalSpacing", True),
                               qty("instanceCount", str(d["count"]))]
@@ -4483,7 +4552,7 @@ class AssemblyRun:
                 queries = []
                 for side, pid in (("a", "firstEntityQuery"), ("b", "secondEntityQuery")):
                     comp = m[side]["component"]
-                    row = self.studios[info.recipes[comp]][0].resolve([("face", m[side]["face"])])[0]
+                    row = self.assembly_resolve(self.studios[info.recipes[comp]][0], [("face", m[side]["face"])])[0]
                     queries.append(occurrence_parameter(pid, [info.ids[comp]], row["ids"]))
                 self.feature(info, {"btType": "BTMGeometryMate-1260", "featureType": "geometryMate", "name": m["name"],
                                     "parameters": queries + [boolean("autoExtend", True),
@@ -4492,7 +4561,7 @@ class AssemblyRun:
             ends = []
             for side in ("a", "b"):
                 comp = m[side]["component"]
-                row = self.studios[info.recipes[comp]][0].resolve([(m["kind"], m[side][m["kind"]])])[0]
+                row = self.assembly_resolve(self.studios[info.recipes[comp]][0], [(m["kind"], m[side][m["kind"]])])[0]
                 ends.append(connector_feature(
                     "%s %s" % (m["name"], side), m["kind"], [info.ids[comp]], row["ids"],
                     [0.0, 0.0, m["offset"] if side == "a" else 0.0], 0.0, m["flip"] and side == "a"))
