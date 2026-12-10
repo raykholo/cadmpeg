@@ -763,6 +763,8 @@
             "distance",
             "through_all",
             "to_face",
+            "to_vertex",
+            "to_body",
             "between",
             "up_to_next"
           ]
