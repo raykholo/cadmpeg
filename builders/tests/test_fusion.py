@@ -178,6 +178,9 @@ class FusionTests(unittest.TestCase):
         expected.update(('F61b', 'F61c', 'F62a', 'F62b'))
         # F63–F70 add scripted thin, revolve, entity, All, move, remove and projection cases.
         expected.update('F63a F63b F63c F65a F65b F65c F66a F67a F67b F67c F68a F68d F69a F69b F70a F70b'.split())
+        # Sheet-metal flanges with every height datum (FlangeHeightDatumTypes, incl. TangentToBend), inside/outside bend
+        # position and the Face settings: F52a, F53a-c, F54a/c, F55a-c, F58a/b, F59a/b.
+        expected.update('F52a F53a F53b F53c F54a F54c F55a F55b F55c F58a F58b F59a F59b'.split())
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
         self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
         self.assertIn(('hole_depth', '6 mm', '118 deg'), log)
