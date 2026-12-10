@@ -267,6 +267,30 @@
   "scripted": false,
   "why_not": "assembly build and read-back not implemented"
  },
+ "C01a": {
+  "scripted": false,
+  "why_not": "Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setup is available here."
+ },
+ "C01b": {
+  "scripted": false,
+  "why_not": "Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setup is available here. No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Split can discard one side and is not a face split."
+ },
+ "C02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "C02b": {
+  "scripted": false,
+  "why_not": "No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Split can discard one side and is not a face split."
+ },
+ "C03a": {
+  "scripted": false,
+  "why_not": "No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Split can discard one side and is not a face split."
+ },
+ "C04a": {
+  "scripted": false,
+  "why_not": "Multiple-body pad setup and circular extrema read-back are not implemented; the existing single-body rectangular check cannot validate these controls."
+ },
  "D04a": {
   "scripted": false,
   "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed"

@@ -803,4 +803,11 @@ Name or handle for credit (optional):</div>
 
 
 <p class="licence">Dutchman CAD fixture recipes, © Dutchman contributors, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Credit: Dutchman CAD fixture recipes, dutchmancad.xyz, CC BY 4.0. Files you send stay private; CC0 1.0 only if you tick the public dedication.</p>
+<section id="catia-c"><h2>CATIA-only C01–C04: face framing controls</h2>
+<p>We reserve one CATPart per variant. These recipes are not yet checked on a real CATIA run. See <a href="builders/docs/catia.md">the CATIA guide</a> for support limits and coordinates.</p>
+<table><tr><th>Recipe</th><th>Controlled saves and geometric answer keys</th></tr>
+<tr><td>C01a/b</td><td>100 × 60 XY sheet, then x=40 interior line; area 6000, volume 0, faces 1 → 2.</td></tr>
+<tr><td>C02a/b</td><td>100 × 60 × 20 pad, then top-face-only division at x=40; volume 120000, faces 6 → 7.</td></tr>
+<tr><td>C03a</td><td>C02b geometry with profile and split curve before pad; volume 120000, 7 faces.</td></tr>
+<tr><td>C04a</td><td>C02a alongside a base-60 height-40 depth-20 triangular pad and radius-20 depth-20 circular pad; volume 144000 + 8000π, 14 faces, 3 bodies.</td></tr></table></section>
 </body></html>
