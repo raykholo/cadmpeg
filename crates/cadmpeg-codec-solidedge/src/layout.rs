@@ -392,3 +392,41 @@ pub(crate) mod parts_lite_body_entry {
     /// Offset of `name_count` (`u32`, little-endian). Spec §12.2.
     pub(crate) const NAME_COUNT: usize = 28;
 }
+
+/// Byte offsets for the `straight_edge_proxy` record.
+///
+/// Spec §7.6. Record length 559 B.
+pub(crate) mod straight_edge_proxy {
+    /// Record length in bytes. Spec §7.6.
+    pub(crate) const LEN: usize = 559;
+    /// Offset of `marker` (`u32`, little-endian). Spec §7.6.
+    pub(crate) const MARKER: usize = 360;
+    /// Offset of `flags` (`u32`, little-endian). Spec §7.6.
+    pub(crate) const FLAGS: usize = 364;
+    /// Offset of `creating_feature` (`u32`, little-endian). Spec §7.6.
+    pub(crate) const CREATING_FEATURE: usize = 368;
+}
+
+/// Byte offsets for the `thinwall_face_slots` record.
+///
+/// Spec §7.5. Record length 32 B.
+pub(crate) mod thinwall_face_slots {
+    /// Offset of `second` (`u32`, little-endian). Spec §7.5.
+    pub(crate) const SECOND: usize = 28;
+}
+
+/// Byte offsets for the `planar_proxy_geometry` record.
+///
+/// Spec §7.6. Record length 73 B.
+pub(crate) mod planar_proxy_geometry {
+    /// Offset of `kind` (`u8`). Spec §7.6.
+    pub(crate) const KIND: usize = 0;
+    /// Stated value of `kind` (`u8`). Spec §7.6.
+    pub(crate) const KIND_VALUE: u8 = 14;
+    /// Offset of `point` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const POINT: usize = 1;
+    /// Offset of `normal` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const NORMAL: usize = 25;
+    /// Offset of `axis` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const AXIS: usize = 49;
+}

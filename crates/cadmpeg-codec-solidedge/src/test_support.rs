@@ -1062,6 +1062,13 @@ pub(crate) enum Dress {
     },
     /// A `CLSID_JMTopologyProxy` that holds a vertex, in metres.
     Vertex([f64; 3]),
+    Plane {
+        len: usize,
+        at: usize,
+        origin: [f64; 3],
+        normal: [f64; 3],
+        axis: [f64; 3],
+    },
     /// A `CLSID_JMHolePropData`.
     Props(HoleProps),
 }
@@ -1117,6 +1124,28 @@ pub(crate) fn dressup_document(
                 }
                 for value in [0.0, *length, 0.0] {
                     bytes.extend_from_slice(&f64::to_le_bytes(value));
+                }
+                Some(Object {
+                    id,
+                    form: 19,
+                    flags: 0,
+                    body: bytes,
+                })
+            }
+            Dress::Plane {
+                len,
+                at,
+                origin,
+                normal,
+                axis,
+            } => {
+                let mut bytes = vec![0_u8; len - 8];
+                bytes[at - 18..at - 8]
+                    .copy_from_slice(&[0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02]);
+                bytes[at - 8] = 14;
+                for (index, value) in origin.iter().chain(normal).chain(axis).enumerate() {
+                    let start = at - 7 + index * 8;
+                    bytes[start..start + 8].copy_from_slice(&value.to_le_bytes());
                 }
                 Some(Object {
                     id,

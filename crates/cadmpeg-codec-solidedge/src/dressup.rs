@@ -5,8 +5,9 @@
 //! A feature whose slots do not resolve, or hold a value the specification
 //! does not state, stays unresolved and adds `feature.dressup-unread`. The
 //! edges a round or a chamfer selects are stated as picks with their line
-//! where the topology proxy stores a straight edge (§7.6). Every other
-//! selection is a topology proxy that the decoder does not read; it is stated
+//! where the topology proxy stores a straight edge (§7.6). Planar open-face
+//! proxies of thin walls supply surface witnesses. Every other selection
+//! is a topology proxy that the decoder does not read; it is stated
 //! as an unread selection and adds one `feature.selection-unread` note for
 //! the document. The stations of a variable-radius round read from the
 //! proxies of its vertices. Stored lengths are metres and stored angles are
@@ -29,7 +30,7 @@ use cadmpeg_ir::design::ops::dressup::{
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::SketchPlane;
 use cadmpeg_ir::design::options::{Thickness, WallSide};
-use cadmpeg_ir::design::selection::{Anchor, MemberOrder, Picks, Selection};
+use cadmpeg_ir::design::selection::{Anchor, MemberOrder, Members, Picks, Selection};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
@@ -45,7 +46,7 @@ use crate::extents::{
 use crate::features::{feature_id, function_span, Kind, Listed};
 use crate::layout::{hole_2d, hole_prop_data, hole_thread};
 use crate::loss::SolidEdgeLossCode;
-use crate::proxy::{edge_line, edge_selection, vertex_point};
+use crate::proxy::{creating_feature, edge_line, edge_selection, planar_pick, vertex_point};
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{profile_members, sketch_id, HOLE_2D_CLASS, PROFILE_AFTER_NAME_SHORT};
 
@@ -206,7 +207,12 @@ fn edges_of<O: MemberOrder>(
     after: usize,
 ) -> Result<(Selection<O>, bool), String> {
     let (proxy, _) = named(cluster, types, slot(object, end, after)?, "edge proxy")?;
-    Ok(edge_selection(&proxy))
+    let creating = creating_feature(proxy.bytes).filter(|id| {
+        cluster
+            .object(*id)
+            .is_some_and(|found| types.class_name(found.form, found.flags) == Some(PART_CLASS))
+    });
+    Ok(edge_selection(&proxy, creating))
 }
 
 /// The thread a tapped hole's properties object stores (§7.2): the diameters
@@ -711,8 +717,7 @@ fn chamfer(
     })
 }
 
-/// The thin wall of a `JMThinwallAssocFunctionNew` feature (§7.5). The open
-/// faces are stored as a topology proxy that is not read.
+/// The thin wall of a `JMThinwallAssocFunctionNew` feature (§7.5).
 fn thinwall(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -742,10 +747,37 @@ fn thinwall(
     if !is_proxy(cluster, types, object, end, THINWALL_FACES_AFTER_NAME) {
         return Err("the open-face slot names no topology proxy".to_owned());
     }
+    let mut picks = Vec::new();
+    let mut selection_unread = false;
+    let mut after = THINWALL_FACES_AFTER_NAME;
+    while is_proxy(cluster, types, object, end, after) {
+        let proxy = proxy_at(cluster, types, object, end, after, "open face")?;
+        if let Some(pick) = planar_pick(proxy.bytes) {
+            if !picks.contains(&pick) {
+                picks.push(pick);
+            }
+        } else {
+            selection_unread = true;
+        }
+        after = after
+            .checked_add(crate::layout::thinwall_face_slots::SECOND)
+            .ok_or_else(|| "open-face slot offset overflow".to_owned())?;
+    }
+    let named = if picks.is_empty() {
+        None
+    } else {
+        Members::new(picks).ok()
+    };
+    selection_unread |= named.is_none();
+    let removed = Selection {
+        at: Anchor::Input,
+        picks: named.map_or(Picks::Unread, Picks::Named),
+        native: None,
+    };
     Ok(Read {
         operation: FeatureOperation::Shell(Box::new(ShellFeature {
             bodies: None,
-            removed: unread(),
+            removed,
             thickness: Some(Thickness::OneSide {
                 value: Some(length(thickness, "wall thickness")?),
                 side: Some(WallSide::Inside),
@@ -756,7 +788,7 @@ fn thinwall(
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
         })),
-        selection_unread: true,
+        selection_unread,
         thread_unread: false,
     })
 }

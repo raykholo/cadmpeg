@@ -835,3 +835,63 @@ fn round_of_a_straight_edge_states_the_edge_line() {
     }
     assert!(!codes(&result).contains(&"feature.selection-unread".to_owned()));
 }
+
+#[test]
+fn thin_wall_reads_both_open_face_slots() {
+    let plane = |len, at, normal, axis| Dress::Plane {
+        len,
+        at,
+        origin: [0.0; 3],
+        normal,
+        axis,
+    };
+    let result = decode(dressup_document(
+        THINWALL,
+        None,
+        &[
+            (68, Dress::Value(Slot::Double(4.0))),
+            (96, Dress::Value(Slot::Dim(0.003))),
+            (124, plane(827, 108, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0])),
+            (152, plane(881, 162, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])),
+        ],
+    ));
+    let Picks::Named(faces) = &shell(&result).removed.picks else {
+        panic!("expected named faces")
+    };
+    assert_eq!(faces.as_slice().len(), 2);
+    assert!(!codes(&result).contains(&"feature.selection-unread".to_owned()));
+}
+
+#[test]
+fn thin_wall_keeps_a_read_face_beside_an_unread_face() {
+    let result = decode(dressup_document(
+        THINWALL,
+        None,
+        &[
+            (68, Dress::Value(Slot::Double(4.0))),
+            (96, Dress::Value(Slot::Dim(0.003))),
+            (124, Dress::Proxy),
+            (
+                152,
+                Dress::Plane {
+                    len: 881,
+                    at: 162,
+                    origin: [0.0; 3],
+                    normal: [1.0, 0.0, 0.0],
+                    axis: [0.0, 1.0, 0.0],
+                },
+            ),
+        ],
+    ));
+    let Picks::Named(faces) = &shell(&result).removed.picks else {
+        panic!("expected named face")
+    };
+    assert_eq!(faces.as_slice().len(), 1);
+    assert!(faces.as_slice()[0]
+        .witness
+        .as_ref()
+        .unwrap()
+        .surface
+        .is_some());
+    assert!(codes(&result).contains(&"feature.selection-unread".to_owned()));
+}

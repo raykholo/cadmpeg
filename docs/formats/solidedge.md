@@ -622,7 +622,13 @@ these object identifiers after the end of its function name:
 | ---: | --- |
 | 68 | the thin-wall type, a `Double Value Object` |
 | 96 | the wall thickness, a `CLSID_JDim` |
-| 124 | the `CLSID_JMTopologyProxy` of the open faces |
+| 124 | the `CLSID_JMTopologyProxy` of the first open face |
+| 152 | the `CLSID_JMTopologyProxy` of the second open face, when present |
+
+Open-face reference slots have a stride of 28 bytes. The first proxy has 827
+bytes and its planar geometry record starts at object offset 108. The second
+proxy has 881 bytes and its planar geometry record starts at object offset
+162. Each planar geometry record has 73 bytes.
 
 Type `4` hollows the body inward by the thickness, with the open faces
 removed.
@@ -643,6 +649,9 @@ bytes of the identifier give the geometry class:
 | `92 DA 66 66 16 3A` | circular edge | `u8` `15`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0` |
 | `16 66 43 6B 16 3A` | circular arc | `u8` `16`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0`, `f64` end angle |
 
+The planar geometry record stores its kind byte at offset 0, its point at
+offset 1, its unit normal at offset 25 and its unit vector at offset 49.
+
 The start vector of a circle or an arc is perpendicular to the axis, and its
 length is the radius. The point of the arc at angle `t` is the center plus the
 start vector turned by `t` radians about the axis in the right-handed sense.
@@ -655,6 +664,11 @@ A proxy of 559 bytes that selects a straight edge holds the geometry class
 identifier at object offset 104, so that its geometry record starts at offset
 120 and the edge start point, the unit direction and the length are at object
 offsets 121, 145 and 177.
+
+The straight-edge proxy stores a reference to the feature that created the
+edge: a `u32` marker `16` at offset 360, a `u32` flag word `0x80000000` at
+offset 364, and a `u32` `CLSID_JMPart` object identifier at offset 368. The
+identifier uses the cluster object scope (§3).
 
 ## 8. Patterns and mirrors
 

@@ -1172,3 +1172,133 @@ offset = 28
 type = "u32"
 source = "spec"
 anchor = "| 28 | `u32` name count `n` |"
+
+[[record]]
+name = "straight_edge_proxy"
+kind = "byte"
+size = 559
+section = "7.6"
+anchor = "The straight-edge proxy stores a reference"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
+
+[[record.gap]]
+offset = 0
+size = 360
+note = "Geometry and selection data."
+
+[[record.field]]
+name = "marker"
+offset = 360
+type = "u32"
+source = "spec"
+anchor = "a `u32` marker `16` at offset 360"
+
+[[record.field]]
+name = "flags"
+offset = 364
+type = "u32"
+source = "spec"
+anchor = "offset 364"
+
+[[record.field]]
+name = "creating_feature"
+offset = 368
+type = "u32"
+source = "spec"
+anchor = "object identifier at offset 368"
+
+[[record.gap]]
+offset = 372
+size = 187
+note = "Other selection data."
+
+[[record]]
+name = "thinwall_face_slots"
+kind = "byte"
+size = 32
+section = "7.5"
+anchor = "Open-face reference slots have a stride of 28 bytes."
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dressup.rs"
+
+[[record.field]]
+name = "first"
+offset = 0
+type = "u32"
+source = "derived"
+note = "First open-face identifier, relative to the first slot."
+anchor = "| 124 |"
+
+[[record.gap]]
+offset = 4
+size = 24
+note = "Slot metadata."
+
+[[record.field]]
+name = "second"
+offset = 28
+type = "u32"
+source = "derived"
+note = "Second open-face identifier: 152 minus 124."
+anchor = "| 152 |"
+
+[[record]]
+name = "thinwall_second_face_proxy"
+kind = "byte"
+size = 881
+section = "7.5"
+anchor = "proxy has 881 bytes"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
+
+[[record.gap]]
+offset = 0
+size = 162
+note = "Selection data and geometry class identifier."
+
+[[record.field]]
+name = "geometry"
+offset = 162
+type = "bytes[73]"
+source = "spec"
+anchor = "Each planar geometry record has 73 bytes."
+
+[[record.gap]]
+offset = 235
+size = 646
+note = "Other selection data."
+
+[[record]]
+name = "planar_proxy_geometry"
+kind = "byte"
+size = 73
+section = "7.6"
+anchor = "The planar geometry record stores its kind byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
+
+[[record.field]]
+name = "kind"
+offset = 0
+type = "u8"
+value = 14
+source = "spec"
+anchor = "| `76 E3 FE 7C 16 3A` |"
+
+[[record.field]]
+name = "point"
+offset = 1
+type = "f64[3]"
+source = "spec"
+anchor = "offset 1, its unit normal at offset 25"
+
+[[record.field]]
+name = "normal"
+offset = 25
+type = "f64[3]"
+source = "spec"
+anchor = "offset 1, its unit normal at offset 25"
+
+[[record.field]]
+name = "axis"
+offset = 49
+type = "f64[3]"
+source = "spec"
+anchor = "its unit vector at offset 49"

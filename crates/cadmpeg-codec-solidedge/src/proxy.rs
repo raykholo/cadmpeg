@@ -8,13 +8,16 @@
 
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::selection::{
-    Anchor, MemberOrder, Members, PickTarget, Picked, Picks, Selection, Witness,
+    Anchor, MemberOrder, Members, NativeOwner, PickTarget, Picked, Picks, Selection, Witness,
 };
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::extents::MM_PER_M;
+use crate::features::feature_id;
+use crate::layout::{planar_proxy_geometry as plane, straight_edge_proxy};
 use crate::psm::Object;
+use cadmpeg_ir::geometry::{analytic::PlaneSurface, InlineSurface};
 
 /// Bytes of one `f64`.
 const REAL: usize = 8;
@@ -103,6 +106,46 @@ pub(crate) fn vertex_point(bytes: &[u8]) -> Option<Vector3> {
     ))
 }
 
+pub(crate) fn creating_feature(bytes: &[u8]) -> Option<u32> {
+    (bytes.len() == straight_edge_proxy::LEN
+        && View::u32_le_at(bytes, straight_edge_proxy::MARKER) == Some(16)
+        && View::u32_le_at(bytes, straight_edge_proxy::FLAGS) == Some(0x80000000))
+    .then(|| View::u32_le_at(bytes, straight_edge_proxy::CREATING_FEATURE))
+    .flatten()
+}
+
+pub(crate) fn planar_pick(bytes: &[u8]) -> Option<Picked> {
+    let at = geometry_at(bytes)?;
+    if bytes.get(at.checked_add(plane::KIND)?) != Some(&plane::KIND_VALUE) {
+        return None;
+    }
+    let origin = vector(bytes, at.checked_add(plane::POINT)?)?;
+    let normal = vector(bytes, at.checked_add(plane::NORMAL)?)?;
+    let axis = vector(bytes, at.checked_add(plane::AXIS)?)?;
+    let origin = Point3::new(
+        origin.x * MM_PER_M,
+        origin.y * MM_PER_M,
+        origin.z * MM_PER_M,
+    );
+    let surface = PlaneSurface::try_new(origin, normal, axis).ok()?;
+    Some(Picked {
+        target: PickTarget::Native { within: None },
+        context: None,
+        native: None,
+        domain: None,
+        witness: Some(Witness {
+            point: None,
+            direction: UnitVector3::normalized(normal),
+            endpoints: None,
+            frame: None,
+            curves: Vec::new(),
+            surface: Some(InlineSurface::Plane(surface)),
+            body: None,
+        }),
+        resolved: None,
+    })
+}
+
 fn point(at: Vector3) -> Option<FinitePoint3> {
     FinitePoint3::new(Point3::new(at.x, at.y, at.z))
 }
@@ -110,10 +153,15 @@ fn point(at: Vector3) -> Option<FinitePoint3> {
 /// The selection of the edge a proxy object stores: one
 /// native pick whose witness holds the edge end points and direction.
 /// `Picks::Unread` where the object does not store a straight edge.
-pub(crate) fn edge_selection<O: MemberOrder>(proxy: &Object<'_>) -> (Selection<O>, bool) {
+pub(crate) fn edge_selection<O: MemberOrder>(
+    proxy: &Object<'_>,
+    creating: Option<u32>,
+) -> (Selection<O>, bool) {
     let read = edge_line(proxy.bytes).and_then(|line| {
         let pick = Picked {
-            target: PickTarget::Native { within: None },
+            target: PickTarget::Native {
+                within: creating.map(|id| NativeOwner::Feature(feature_id(id))),
+            },
             context: None,
             native: None,
             domain: None,

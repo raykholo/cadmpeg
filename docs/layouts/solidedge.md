@@ -513,3 +513,67 @@ Parsed by:
 | 20 | 4 | `body_id` | `u32` | little | spec | \| 20 \| `u32` body identifier \| |
 | 24 | 4 | `ordinal` | `u32` | little | spec | \| 24 \| `u32` entry ordinal \| |
 | 28 | 4 | `name_count` | `u32` | little | spec | \| 28 \| `u32` name count `n` \| |
+
+## `straight_edge_proxy`
+
+Spec §7.6 · layout: byte offsets · size: 559 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 360 | 4 | `marker` | `u32` | little | spec | a `u32` marker `16` at offset 360 |
+| 364 | 4 | `flags` | `u32` | little | spec | offset 364 |
+| 368 | 4 | `creating_feature` | `u32` | little | spec | object identifier at offset 368 |
+
+Unstated regions:
+
+- `0..360` (360 B): Geometry and selection data.
+- `372..559` (187 B): Other selection data.
+
+## `thinwall_face_slots`
+
+Spec §7.5 · layout: byte offsets · size: 32 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dressup.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `first` | `u32` | little | derived | First open-face identifier, relative to the first slot. |
+| 28 | 4 | `second` | `u32` | little | derived | Second open-face identifier: 152 minus 124. |
+
+Unstated regions:
+
+- `4..28` (24 B): Slot metadata.
+
+## `thinwall_second_face_proxy`
+
+Spec §7.5 · layout: byte offsets · size: 881 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 162 | 73 | `geometry` | `bytes[73]` | little | spec | Each planar geometry record has 73 bytes. |
+
+Unstated regions:
+
+- `0..162` (162 B): Selection data and geometry class identifier.
+- `235..881` (646 B): Other selection data.
+
+## `planar_proxy_geometry`
+
+Spec §7.6 · layout: byte offsets · size: 73 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `kind` | `u8` | little | spec | \| `76 E3 FE 7C 16 3A` \| · value `14` |
+| 1 | 24 | `point` | `f64[3]` | little | spec | offset 1, its unit normal at offset 25 |
+| 25 | 24 | `normal` | `f64[3]` | little | spec | offset 1, its unit normal at offset 25 |
+| 49 | 24 | `axis` | `f64[3]` | little | spec | its unit vector at offset 49 |
