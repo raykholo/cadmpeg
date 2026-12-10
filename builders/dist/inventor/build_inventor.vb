@@ -102,7 +102,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.12.09.1"
+Private Const BuilderVersion As String = "2026.12.10.1"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
@@ -2191,10 +2191,22 @@ Function BodiesVolume() As Double
     Return total
 End Function
 
-Function InteropCall(typeName As String, target As Object, method As String, args As Object(), Optional readProperty As Boolean = False) As Object
+Function InteropCall(typeName As String, target As Object, method As String, args As Object(), Optional readProperty As Boolean = False, Optional fallback As Func(Of Object) = Nothing) As Object
     ' Calls a member through the Inventor interop assembly's own type (a vtable call with typed arguments). The late-bound
     ' IDispatch route is refused with E_FAIL by some members on Inventor 2016.
     Dim interop As System.Reflection.Assembly = Nothing
+    If fallback IsNot Nothing Then
+        Dim gac As String = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows), "Microsoft.NET", "assembly", "GAC_MSIL", "Autodesk.Inventor.interop")
+        Dim folders As String() = If(System.IO.Directory.Exists(gac), System.IO.Directory.GetDirectories(gac, "v4.0_20.*"), New String() {})
+        If folders.Length = 0 Then
+            System.IO.File.AppendAllText(System.IO.Path.Combine(outputRoot, "run.log"), Stamp() & " interop late-bound fallback " & typeName & "." & method & vbCrLf)
+            Return fallback()
+        End If
+        Array.Sort(folders, Function(left As String, right As String) New Version(System.IO.Path.GetFileName(left).Split("_"c)(1)).CompareTo(New Version(System.IO.Path.GetFileName(right).Split("_"c)(1))))
+        Dim assemblyPath As String = System.IO.Path.Combine(folders(folders.Length - 1), "Autodesk.Inventor.Interop.dll")
+        System.IO.File.AppendAllText(System.IO.Path.Combine(outputRoot, "run.log"), Stamp() & " interop typed " & typeName & "." & method & vbCrLf)
+        interop = System.Reflection.Assembly.LoadFrom(assemblyPath)
+    Else
     For Each loaded As System.Reflection.Assembly In AppDomain.CurrentDomain.GetAssemblies()
         If loaded.GetName().Name = "Autodesk.Inventor.Interop" Then interop = loaded
     Next
@@ -2202,12 +2214,23 @@ Function InteropCall(typeName As String, target As Object, method As String, arg
         Dim bin As String = System.IO.Path.GetDirectoryName(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName)
         interop = System.Reflection.Assembly.LoadFrom(System.IO.Path.Combine(bin, "Public Assemblies", "Autodesk.Inventor.Interop.dll"))
     End If
+    End If
     Dim kind As Type = interop.GetType("Inventor." & typeName)
     Dim raw As Object() = New Object(args.Length - 1) {}
     For i As Integer = 0 To args.Length - 1
         raw(i) = ComProxy.Unwrap(args(i))
     Next
     Try
+        If fallback IsNot Nothing Then
+            Dim member As System.Reflection.MethodInfo = kind.GetMethod(method)
+            Dim parameters As System.Reflection.ParameterInfo() = member.GetParameters()
+            For i As Integer = 0 To raw.Length - 1
+                If parameters(i).ParameterType.IsEnum Then
+                    raw(i) = [Enum].ToObject(interop.GetType(parameters(i).ParameterType.FullName), raw(i))
+                End If
+            Next
+            Return ComProxy.Wrap(member.Invoke(ComProxy.Unwrap(target), raw))
+        End If
         Return ComProxy.Wrap(kind.InvokeMember(method, If(readProperty, System.Reflection.BindingFlags.GetProperty, System.Reflection.BindingFlags.InvokeMethod), Nothing, ComProxy.Unwrap(target), raw))
     Catch ex As System.Reflection.TargetInvocationException
         Throw ex.InnerException
@@ -3883,7 +3906,9 @@ Sub BuildOp(o As Object)
             ElseIf CStr(G(o, "direction", "inside")) = "both" Then
                 shell_shellDirection = 41219
             End If
-            Dim shell_definition As Object = f.ShellFeatures.CreateShellDefinition(Collection(shell_faces, "Face"), CDbl(o("thickness"))/10, shell_shellDirection)
+            Dim shell_removed As Object = Collection(shell_faces, "Face")
+            System.IO.File.AppendAllText(System.IO.Path.Combine(outputRoot, "run.log"), Stamp() & " step " & CStr(opIndex + 1) & " shell CreateShellDefinition" & vbCrLf)
+            Dim shell_definition As Object = InteropCall("ShellFeatures", f.ShellFeatures, "CreateShellDefinition", New Object() {shell_removed, CDbl(o("thickness"))/10, shell_shellDirection}, False, Function() f.ShellFeatures.CreateShellDefinition(shell_removed, CDbl(o("thickness"))/10, shell_shellDirection))
             result = f.ShellFeatures.Add(shell_definition)
         Case "loft"
             Dim loft_profiles As New List(Of Object)()
