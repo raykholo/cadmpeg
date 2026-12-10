@@ -176,6 +176,8 @@ class FusionTests(unittest.TestCase):
         # with its existing hem and contour_flange actions; every other twin names a datum, position, unfold, bend, corner or
         # rule value it refuses (F61a: a hem gap of 0), and is reported as not scripted.
         expected.update(('F61b', 'F61c', 'F62a', 'F62b'))
+        # F63–F70 add scripted thin, revolve, entity, All, move, remove and projection cases.
+        expected.update('F63a F63b F63c F65a F65b F65c F66a F67a F67b F67c F68a F68d F69a F69b F70a F70b'.split())
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
         self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
         self.assertIn(('hole_depth', '6 mm', '118 deg'), log)
@@ -192,7 +194,7 @@ class FusionTests(unittest.TestCase):
         api_names = {'Extrude':'extrude','Revolve':'revolve','Hole':'hole','Fillet':'fillet',
                      'Chamfer':'chamfer','Pattern_rect':'rectangularPattern','Pattern_circ':'circularPattern',
                      'Thread':'thread','Shell':'shell','Joint':'joint','JointOrigin':'jointOrigin',
-                     'MoveBody':'move',
+                     'MoveBody':'move', 'RemoveBody':'remove',
                      # Coils are built as a sweep along a helix wire.
                      'Coil':'sweep'}
         def native_sequence(features):

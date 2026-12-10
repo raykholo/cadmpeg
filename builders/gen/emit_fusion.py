@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.10.2'
+BUILDER_VERSION = '2026.12.10.3'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -1575,6 +1575,10 @@ def build(design, recipe, adsk, component=None):
                     raise NotScripted('Join with empty participantBodies refused: ' + str(exc) +
                                       '; follow the booklet manual steps and record this refusal') from exc
                 raise
+        elif kind == 'RemoveBody':
+            if spec['body'] >= root.bRepBodies.count:
+                raise RuntimeError('Remove body index is out of range')
+            obj = root.features.removeFeatures.add(root.bRepBodies.item(spec['body']))
         elif kind == 'MoveBody':
             bodies = root.bRepBodies
             if spec['body'] >= bodies.count:
@@ -3185,6 +3189,10 @@ def translate(ops):
                 if set(params)-{'at','angle','offset_z','point_ref'}:
                     reject('Joint-origin between-face or custom orientation semantics are not implemented')
                 result = dict(type='JointOrigin',params=params)
+            elif action == 'remove_body':
+                if (set(params) != {'body'} or type(params['body']) is not int or params['body'] < 0):
+                    reject('Remove body requires a nonnegative body index')
+                result = dict(type='RemoveBody', **params)
             elif action == 'move_body':
                 if (set(params) != {'body', 'translation'} or not isinstance(params['body'], int)
                         or params['body'] < 0 or len(params['translation']) != 3

@@ -120,6 +120,25 @@ def lint_vb(text):
 
 
 class InventorContractTests(unittest.TestCase):
+    def test_shell_uses_shared_typed_interop_with_logged_fallback(self):
+        vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
+        self.assertEqual(vb.count('Function InteropCall('), 1)
+        self.assertIn('System.IO.Directory.GetDirectories(gac, "v4.0_20.*")', vb)
+        self.assertIn('Array.Sort(folders, Function(left As String, right As String)', vb)
+        self.assertIn('System.Reflection.Assembly.LoadFrom(assemblyPath)', vb)
+        self.assertIn('kind.GetMethod(method)', vb)
+        self.assertIn('[Enum].ToObject(interop.GetType(parameters(i).ParameterType.FullName), raw(i))', vb)
+        self.assertIn('member.Invoke(ComProxy.Unwrap(target), raw)', vb)
+        self.assertIn('Throw ex.InnerException', vb)
+        shell = vb.split('        Case "shell"', 1)[1].split('        Case "loft"', 1)[0]
+        self.assertIn('InteropCall("ShellFeatures", f.ShellFeatures, "CreateShellDefinition"', shell)
+        self.assertIn('Function() f.ShellFeatures.CreateShellDefinition(shell_removed, CDbl(o("thickness"))/10, shell_shellDirection)', shell)
+        self.assertLess(shell.index('" shell CreateShellDefinition"'), shell.index('InteropCall('))
+        helper = vb.split('Function InteropCall(', 1)[1].split('End Function', 1)[0]
+        self.assertLess(helper.index('If folders.Length = 0 Then'), helper.index('Return fallback()'))
+        self.assertIn('interop late-bound fallback ', helper)
+        self.assertIn('interop typed ', helper)
+
     def test_sheet_metal_style_requires_cast_including_copies(self):
         module, design = self.real_design('S01a')
         app = mock.Application(design)
