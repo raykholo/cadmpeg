@@ -36,8 +36,8 @@
   },
   "freecad": {
     "designs": 355,
-    "scripted": 0,
-    "not_yet": 355
+    "scripted": 15,
+    "not_yet": 340
   },
   "creo": {
     "designs": 157,

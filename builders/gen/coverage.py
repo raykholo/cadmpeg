@@ -19,7 +19,7 @@ except ImportError:
 
 
 def neutral_temp_root():
-    """A system temp folder outside the user's home: /var/tmp or /tmp, else the platform default."""
+    """Honor an explicit recording scratch root, otherwise choose a writable system temp folder."""
     # A caller may confine recording artifacts to its worktree.
     explicit = os.environ.get('TMPDIR')
     if explicit and os.path.isdir(explicit) and os.access(explicit, os.W_OK):
@@ -55,7 +55,13 @@ def additional_results(app, spec):
         module_spec = importlib.util.spec_from_file_location('freecad_recording', core.BUILDERS/'mock/freecad_fake.py')
         mock = importlib.util.module_from_spec(module_spec)
         module_spec.loader.exec_module(mock)
-        return mock.record_source(emitter.emit(spec)['builders/dist/freecad/build_freecad.py'])
+        rows = mock.record_source(emitter.emit(spec)['builders/dist/freecad/build_freecad.py'])
+        if [row['id'] for row in rows] != list(emitter.capability(spec)):
+            raise ValueError('FreeCAD mock coverage omitted or reordered designs')
+        if any(row['status'] not in ('ok', 'not_scripted') or
+               (row['status'] == 'not_scripted' and not row['error'].strip()) for row in rows):
+            raise ValueError('FreeCAD mock execution failed')
+        return rows
     with tempfile.TemporaryDirectory(prefix='coverage-creo-', dir=neutral_temp_root()) as folder:
         folder = Path(folder)
         outputs = emitter.emit()
@@ -137,6 +143,12 @@ def mock_results(app, spec):
                 rows = scope['run'](application, folder)
         else:
             exec(compile(source, relative, 'exec'), scope)
+            if app == 'onshape':
+                # Like Fusion's recording batch, use a synthetic account when
+                # the caller confines artifacts to its lane under the real home.
+                scope['home_dir'] = lambda: str(Path(neutral_temp_root()) / 'mock-home')
+                scope['user_names'] = lambda: []
+                scope['account_folders'] = lambda: []
             rows = []
             for design in scope['DESIGNS']:
                 application = mock.Application(design)

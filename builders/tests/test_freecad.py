@@ -34,6 +34,25 @@ def load_runtime(source=None):
 
 
 class RecordingGeometryTests(unittest.TestCase):
+    def test_recording_runs_each_eligible_recipe_and_fails_unexpected_errors(self):
+        source = """
+class NotScripted(Exception):
+    pass
+RECIPES = [dict(id='declined', scripted=False, why_not='native thread unsupported'),
+           dict(id='built', scripted=True, why_not=''),
+           dict(id='gap', scripted=True, why_not='')]
+def build_design(app, recipe, out, fc, part, sketcher, importer):
+    if recipe['id'] == 'gap':
+        app.newDocument('gap').addObject('PartDesign::Fillet', 'Fillet')
+"""
+        rows = ff.record_source(source)
+        self.assertEqual([r['id'] for r in rows], ['declined', 'built', 'gap'])
+        self.assertEqual([r['status'] for r in rows], ['not_scripted', 'ok', 'not_scripted'])
+        self.assertEqual(rows[0]['error'], 'native thread unsupported')
+        self.assertIn('PartDesign::Fillet', rows[2]['error'])
+        with self.assertRaisesRegex(RuntimeError, 'geometry mismatch'):
+            ff.record_source(source + "\n    raise RuntimeError('geometry mismatch')\n")
+
     def test_rectangle_pad_geometry_and_refusal(self):
         app = ff.RecordingApp()
         doc = app.newDocument('analytic')
@@ -51,6 +70,11 @@ class RecordingGeometryTests(unittest.TestCase):
         self.assertEqual(body.Shape.lo, (10, 20, 25))
         self.assertEqual(body.Shape.hi, (14, 23, 30))
         self.assertIs(body.Tip, pad)
+        self.assertEqual(len(body.Shape.Faces), 6)
+        self.assertEqual(len(body.Shape.Edges), 12)
+        top = body.Shape.Faces[1]
+        self.assertEqual(top.normalAt(0, 0).z, -1)
+        self.assertEqual(top.distToShape(ff.Vertex(ff.Vector(12, 21, 25)))[0], 0)
         pad.TaperAngle = 3
         with self.assertRaisesRegex(ff.RecordingGap, 'tapered'):
             doc.recompute()
@@ -67,6 +91,11 @@ class RecordingGeometryTests(unittest.TestCase):
         self.assertAlmostEqual(body.Shape.Area, 28 * math.pi)
         self.assertEqual(body.Shape.lo, (0, 1, 0))
         self.assertEqual(body.Shape.hi, (4, 5, 5))
+        self.assertEqual(len(body.Shape.Faces), 3)
+        side = body.Shape.Faces[2]
+        point = ff.Vector(4, 3, 2)
+        self.assertEqual(side.distToShape(ff.Vertex(point))[0], 0)
+        self.assertEqual(side.normalAt(*side.Surface.parameter(point)).x, 1)
         with self.assertRaisesRegex(ff.RecordingGap, 'PartDesign::Pocket'):
             body.newObject('PartDesign::Pocket', 'Pocket')
 
@@ -1994,10 +2023,21 @@ if __name__ == '__main__':
 
 class CoverageEvidenceTest(unittest.TestCase):
     def test_capability_is_not_mock_execution(self):
-        from builders.gen import coverage, core
+        import coverage
         rows = coverage.mock_results('freecad', core.load_specs())
         self.assertEqual(len(rows), len(coverage.core.load_emitter('freecad').capability(core.load_specs())))
-        self.assertTrue(all(r['status'] == 'not_scripted' and r['error'] for r in rows))
+        # Execution moves P01a/P01b, P13a/P13b, P15a/P15b, P16a, P24a,
+        # S01a/S01b, S16a/S16b/S16c, X07a and E02a out of the blanket gap.
+        self.assertTrue(any(r['status'] == 'ok' for r in rows))
+        self.assertTrue(all(r['error'] for r in rows if r['status'] == 'not_scripted'))
+        with mock.patch.object(ff, 'record_source', side_effect=RuntimeError('recorder failed')):
+            # coverage imports a fresh mock module; patch its loader boundary to
+            # prove that a capability declaration cannot replace execution.
+            with mock.patch.object(coverage.core, 'load_emitter', return_value=emit_freecad), \
+                 mock.patch.object(coverage.importlib.util, 'module_from_spec', return_value=ff), \
+                 mock.patch('importlib.machinery.SourceFileLoader.exec_module'):
+                with self.assertRaisesRegex(RuntimeError, 'recorder failed'):
+                    coverage.mock_results('freecad', core.load_specs())
 
 
 class PdfSheetTextTest(unittest.TestCase):
