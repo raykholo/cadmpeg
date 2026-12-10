@@ -798,10 +798,9 @@ class Application:
                 if len(queries) != 2:
                     return 400, {"message": "mate requires two connector queries"}
                 for q in queries:
-                    connector = asm["features"].get(q.get("featureId"), {})
                     if (q.get("btType") != "BTMFeatureQueryWithOccurrence-157"
                             or q.get("path") != [] or q.get("queryData") != ""
-                            or "queryString" in q or connector.get("featureType") != "mateConnector"):
+                            or "queryString" in q):
                         return 400, {"message": "mate requires an assembly connector feature query"}
             if feat["featureType"] == "assemblyMirror":
                 params = {p["parameterId"]: p for p in feat["parameters"]}
@@ -872,7 +871,7 @@ class Application:
                         transform[4 * axis + 3] += n * spacing
                     asm["instances"][iid] = dict(seed, id=iid, name=iid, transform=transform, fixed=False)
             asm["features"][feat["featureId"]] = feat
-            return 200, {"feature": feat, "featureState": {"featureStatus": "OK"}}
+            return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat)}}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
 
     def assembly_definition(self, eid):
@@ -899,6 +898,13 @@ class Application:
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
         solid fails: every face of the slab becomes a wall and the walls collide. A fit-point spline sketch answers WARNING, as
         Onshape does over REST; a feature that selects the region of a spline sketch with no closed loop answers ERROR."""
+        if feat.get("featureType") == "mate":
+            embedded = {c.get("featureId"): c for c in feat.get("mateConnectors", [])}
+            parameters = {p["parameterId"]: p for p in feat["parameters"]}
+            for query in parameters["mateConnectorsQuery"]["queries"]:
+                c = embedded.get(query.get("featureId"), {})
+                if c.get("featureType") != "mateConnector" or not c.get("implicit") or not c.get("isHidden"):
+                    return "ERROR"
         if feat.get("featureType") == "newSketch" and any(is_fit_spline(e) for e in feat.get("entities") or []):
             return "WARNING"
         for fid in region_sketches(feat):
