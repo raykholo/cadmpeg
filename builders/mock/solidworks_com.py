@@ -3001,6 +3001,14 @@ class LocalChildHandle(Component):
 
 
 class Document:
+    def BlankSketch(self):
+        selected = self.app.selections
+        if len(selected) != 1 or not isinstance(selected[0][0], Feature) or selected[0][0].kind != 'Sketch':
+            raise AssertionError('BlankSketch requires exactly one selected sketch feature')
+        feature = selected[0][0]
+        self.app.record('BlankSketch', feature.Name)
+        feature.hidden = True
+
     @property
     def MaterialPropertyValues(self):
         return self.material
