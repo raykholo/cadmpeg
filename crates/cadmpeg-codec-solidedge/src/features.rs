@@ -19,6 +19,8 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 
+mod early;
+
 use crate::layout::{folder_object, group_feature_object, part_feature_object};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
@@ -143,7 +145,14 @@ pub(crate) fn has_feature_objects(cluster: &Cluster<'_>, types: &TypeTable) -> b
     cluster.objects().any(|object| {
         matches!(
             types.class_name(object.form, object.flags),
-            Some(PART_CLASS | GROUP_CLASS | OWNER_CLASS)
+            Some(
+                PART_CLASS
+                    | GROUP_CLASS
+                    | OWNER_CLASS
+                    | "PartObject"
+                    | "GrouFeatureObject"
+                    | "Construction object"
+            )
         )
     })
 }
@@ -651,22 +660,36 @@ pub(crate) fn project<'a>(
         ));
         return Ok(());
     };
-    let (last, listed) = match navigator(&cluster, &types) {
-        Navigator::Features { last, listed } => (last, listed),
-        Navigator::Absent => {
-            if has_feature_objects(&cluster, &types) {
-                losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note(
+    let current = navigator(&cluster, &types);
+    let early = if current == Navigator::Absent {
+        early::navigator(&cluster, &types)
+    } else {
+        None
+    };
+    let is_early = early.is_some();
+    let (last, listed) = if let Some(listed) = early {
+        losses.push(SolidEdgeLossCode::FeatureEarlyOrderAssumed.note(
+            "the early navigator identifies the graphic support; feature records use cluster order; rollback, group membership, suppression and operand fields are unread",
+        ));
+        (listed.last().map_or(0, |entry| entry.object), listed)
+    } else {
+        match current {
+            Navigator::Features { last, listed } => (last, listed),
+            Navigator::Absent => {
+                if has_feature_objects(&cluster, &types) {
+                    losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note(
                     "the document has feature objects and no part feature navigator; the feature \
                      order is not transferred",
                 ));
+                }
+                return Ok(());
             }
-            return Ok(());
-        }
-        Navigator::Unread => {
-            losses.push(SolidEdgeLossCode::FeatureStorageUnread.note(
-                "the feature navigator does not parse; the feature order is not transferred",
-            ));
-            return Ok(());
+            Navigator::Unread => {
+                losses.push(SolidEdgeLossCode::FeatureStorageUnread.note(
+                    "the feature navigator does not parse; the feature order is not transferred",
+                ));
+                return Ok(());
+            }
         }
     };
     let mut notes = Vec::new();
@@ -729,16 +752,18 @@ pub(crate) fn project<'a>(
     });
     ir.design.containers.push(container);
     ir.design.features.extend(features);
-    crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
-    crate::extents::project(&cluster, &types, &listed, ir, losses);
-    crate::sweeps::project(&cluster, &types, &listed, ir, losses);
-    crate::helix::project(&cluster, &types, &listed, ir, losses);
-    crate::sheet_metal::project_base_tabs(&cluster, &types, &listed, ir, losses);
-    crate::sheet_metal::flange::project(&cluster, &types, &listed, ir, losses);
-    crate::lofts::project(&cluster, &types, &listed, ir, losses);
-    crate::dressup::project(&cluster, &types, &listed, ir, losses);
-    crate::patterns::project(&cluster, &types, &listed, ir, losses);
-    crate::sketches::name_untyped_profiles(&listed, ir);
+    if !is_early {
+        crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
+        crate::extents::project(&cluster, &types, &listed, ir, losses);
+        crate::sweeps::project(&cluster, &types, &listed, ir, losses);
+        crate::helix::project(&cluster, &types, &listed, ir, losses);
+        crate::sheet_metal::project_base_tabs(&cluster, &types, &listed, ir, losses);
+        crate::sheet_metal::flange::project(&cluster, &types, &listed, ir, losses);
+        crate::lofts::project(&cluster, &types, &listed, ir, losses);
+        crate::dressup::project(&cluster, &types, &listed, ir, losses);
+        crate::patterns::project(&cluster, &types, &listed, ir, losses);
+        crate::sketches::name_untyped_profiles(&listed, ir);
+    }
     let pending = ir
         .design
         .features

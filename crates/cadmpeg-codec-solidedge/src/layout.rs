@@ -440,3 +440,23 @@ pub(crate) mod parts_lite_body_entry {
     /// Offset of `name_count` (`u32`, little-endian). Spec §13.2.
     pub(crate) const NAME_COUNT: usize = 28;
 }
+
+/// Byte offsets for the `early_navigator_view` record.
+///
+/// Spec §4.1.1. Record length 186 B.
+pub(crate) mod early_navigator_view {
+    /// Record length in bytes. Spec §4.1.1.
+    pub(crate) const LEN: usize = 186;
+    /// Offset of `name_count` (`u32`, little-endian). Spec §4.1.1.
+    pub(crate) const NAME_COUNT: usize = 107;
+    /// Offset of `name` (`bytes[31]`). Spec §4.1.1.
+    pub(crate) const NAME: usize = 111;
+    /// Stated value of `name` (`bytes[31]`). Spec §4.1.1.
+    pub(crate) const NAME_VALUE: [u8; 31] = *b"JMFeatureNavigatorPartModified\0";
+    /// Offset of `reference_marker` (`u32`, little-endian). Spec §4.1.1.
+    pub(crate) const REFERENCE_MARKER: usize = 174;
+    /// Offset of `reference_scope` (`u32`, little-endian). Spec §4.1.1.
+    pub(crate) const REFERENCE_SCOPE: usize = 178;
+    /// Offset of `graphic_support` (`u32`, little-endian). Spec §4.1.1.
+    pub(crate) const GRAPHIC_SUPPORT: usize = 182;
+}

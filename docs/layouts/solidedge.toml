@@ -1364,3 +1364,57 @@ offset = 520
 type = "u32"
 source = "spec"
 anchor = "| 520 | `Double Value Object`"
+
+[[record]]
+name = "early_navigator_view"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/early.rs"
+section = "4.1.1"
+anchor = "The early form uses a `Feature Navigator View` object."
+size = 186
+
+[[record.gap]]
+offset = 0
+size = 107
+note = "Object fields before the navigator name."
+
+[[record.field]]
+name = "name_count"
+offset = 107
+type = "u32"
+source = "spec"
+anchor = "107 counts the 31 bytes at offset 111"
+
+[[record.field]]
+name = "name"
+offset = 111
+type = "bytes[31]"
+value = [74, 77, 70, 101, 97, 116, 117, 114, 101, 78, 97, 118, 105, 103, 97, 116, 111, 114, 80, 97, 114, 116, 77, 111, 100, 105, 102, 105, 101, 100, 0]
+source = "spec"
+anchor = "`JMFeatureNavigatorPartModified` and one zero byte."
+
+[[record.gap]]
+offset = 142
+size = 32
+note = "Object fields before the graphic-support reference."
+
+[[record.field]]
+name = "reference_marker"
+offset = 174
+type = "u32"
+source = "spec"
+anchor = "174 and 178 are `16` and `0x80000000`."
+
+[[record.field]]
+name = "reference_scope"
+offset = 178
+type = "u32"
+source = "spec"
+anchor = "174 and 178 are `16` and `0x80000000`."
+
+[[record.field]]
+name = "graphic_support"
+offset = 182
+type = "u32"
+source = "spec"
+anchor = "The `u32` at 182 identifies the"

@@ -586,3 +586,23 @@ Unstated regions:
 - `440..464` (24 B): Other feature fields.
 - `468..492` (24 B): Other feature fields.
 - `496..520` (24 B): Other feature fields.
+
+## `early_navigator_view`
+
+Spec §4.1.1 · layout: byte offsets · size: 186 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 107 | 4 | `name_count` | `u32` | little | spec | 107 counts the 31 bytes at offset 111 |
+| 111 | 31 | `name` | `bytes[31]` | little | spec | `JMFeatureNavigatorPartModified` and one zero byte. · value `[74, 77, 70, 101, 97, 116, 117, 114, 101, 78, 97, 118, 105, 103, 97, 116, 111, 114, 80, 97, 114, 116, 77, 111, 100, 105, 102, 105, 101, 100, 0]` |
+| 174 | 4 | `reference_marker` | `u32` | little | spec | 174 and 178 are `16` and `0x80000000`. |
+| 178 | 4 | `reference_scope` | `u32` | little | spec | 174 and 178 are `16` and `0x80000000`. |
+| 182 | 4 | `graphic_support` | `u32` | little | spec | The `u32` at 182 identifies the |
+
+Unstated regions:
+
+- `0..107` (107 B): Object fields before the navigator name.
+- `142..174` (32 B): Object fields before the graphic-support reference.

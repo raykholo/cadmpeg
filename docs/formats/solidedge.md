@@ -251,7 +251,7 @@ and `Q` the flags of its space-map item. The class is declaration `f` when
 
 ### 4.1 Feature navigator object
 
-One cluster-0 object holds the ordered feature list. Its frame is followed by
+The inline form stores the ordered feature list in one cluster-0 object. Its frame is followed by
 a `u32` flag word and the GUID `{44F66D50-4DD1-11CE-BF4E-08003601C72A}` at
 object offset 12. The rest of the object has this sequence. All integers are
 little-endian `u32` values.
@@ -291,6 +291,27 @@ three entries are the three base reference planes, of class
 items in order. A feature is an object of class `CLSID_JMPart` or
 `CLSID_JMGroup`. A feature-tree folder is an object of class
 `CLSID_JMFeatureGroup`.
+
+### 4.1.1 Early navigator view
+
+The early form uses a `Feature Navigator View` object. Its `u32` at offset
+107 counts the 31 bytes at offset 111: ASCII
+`JMFeatureNavigatorPartModified` and one zero byte. The `u32` values at
+174 and 178 are `16` and `0x80000000`. The `u32` at 182 identifies the
+`Part Graphic Support Object` that owns the navigator data.
+
+The type declarations name feature records `PartObject`,
+`GrouFeatureObject`, and `Construction object`. Their function names are
+counted ASCII strings. The byte count includes a terminal zero byte when
+one is present. Function names start with `JM` and contain `Function` or
+end with `Func`.
+
+The reader selects the first such counted string in each feature record.
+It uses cluster object order for the timeline and charges
+`feature.early-order-assumed`. This reading retains each feature record,
+including records without a readable function. Group membership, rollback,
+suppression and operands remain unread. The early view and the inline
+navigator in §4.1 use separate record grammars.
 
 ### 4.2 Feature kind
 
