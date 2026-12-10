@@ -105,3 +105,13 @@ The probe is generated from `builders/gen/creo_probe.ps1` by `builders/gen/emit_
 ## Probe run
 
 In the builder page, tick **Probe run**, then click Run. Leave Creo alone while it tries P01a and P01b, then checks the unfinished revolve (P02a) and hole (P03a) routes. Send `probe-results.json` from the working folder. It records each command and check, including failures, and continues to the next step. These commands have never been tried in Creo; the first run tells us which ones need correcting. Normal runs guard each step and stop a recipe if its check fails.
+
+## Creo-only sketch placement controls
+
+R01a–c and R02a–c are manual controlled saves: datum plane and orientation reference edits are made by hand in Creo; the builder records them as controlled saves.
+See [the booklet](../../recipes.html#creo-r) for the exact edits.
+Same session and file within each set, one change per save; each b and c starts again from a.
+We use FRONT = XY, TOP = XZ, RIGHT = YZ. R01 offsets and extrudes toward +Z; R02 extrudes toward +Y.
+All six volumes are 12000 mm³; expect.json records their world bounding boxes.
+For R02b keep the sketch placement when deleting TOP and record any child-handling prompt.
+These saves have not yet been checked in Creo.

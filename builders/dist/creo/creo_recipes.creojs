@@ -308,4 +308,16 @@ var RECIPES = {
   // A26a: (ctx) => ctx.notScripted('not written yet'),
   // A26b: save with Default active (block 10 high, pin at (0, 0, 10))
   // A26b: (ctx) => ctx.notScripted('not written yet'),
+  // R01a: Sketch on a generated datum plane
+  // R01a: (ctx) => ctx.notScripted('not written yet'),
+  // R01b: Start again from a and change ONLY DTM1's offset to 20 mm; save R01b.
+  // R01b: (ctx) => ctx.notScripted('not written yet'),
+  // R01c: Start again from a and change ONLY the orientation reference to TOP, direction Top; the section turns 90 degrees in the plane; save R01c.
+  // R01c: (ctx) => ctx.notScripted('not written yet'),
+  // R02a: Sketch on a default datum plane
+  // R02a: (ctx) => ctx.notScripted('not written yet'),
+  // R02b: Start again from a and ONLY delete default datum plane TOP. If Creo asks about children, keep the sketch's placement; save R02b. The volunteer notes w
+  // R02b: (ctx) => ctx.notScripted('not written yet'),
+  // R02c: Start again from a and ONLY rotate the section orientation 90 degrees in the sketch, keeping TOP as the sketch plane; save R02c.
+  // R02c: (ctx) => ctx.notScripted('not written yet'),
 };
