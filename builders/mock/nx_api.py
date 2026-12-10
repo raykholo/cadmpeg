@@ -247,18 +247,28 @@ class Shell(Disposable):
 
 
 class SketchBuilder(Disposable):
-    FIELDS = ('PlaneReference',)
-    def Commit(self): return Sketch()
+    FIELDS = ('PlaneReference', 'PlaneOption')
+    def Commit(self):
+        assert self.PlaneOption == 1
+        return Sketch(self.PlaneReference)
 
 
 class Sketch(Rec):
     # Like NX 2512: geometry and constraints only go into the active sketch (NXException 910013 otherwise).
     active = False
+    def __init__(self, plane): self.plane = plane
     def Activate(self, reorient): assert reorient is False; self.active = True
     def Deactivate(self, reorient, level): assert reorient is False and level == 1 and self.active; self.active = False
     def AddGeometry(self, curve, inference):
         assert self.active, 'Sketch is not initialized'
         assert inference == 0
+        _, origin, normal = self.plane
+        if curve[0] == 'arc':
+            if any(abs(sum(axis[i] * normal[i] for i in range(3))) > 1e-8 for axis in curve[2:4]):
+                raise RuntimeError('Plane of arc must be parallel to sketch plane')
+        points = curve[1:3] if curve[0] == 'line' else [curve[1]]
+        if any(abs(sum((p[i] - origin[i]) * normal[i] for i in range(3))) > 1e-8 for p in points):
+            raise RuntimeError('Object not in the plane of the sketch')
     def CreateFixedConstraint(self, geometry):
         # Like NX 2512: a bare curve is refused; NX wants a Sketch.ConstraintGeometry.
         raise TypeError('First parameter is invalid. Expecting NXOpen.Sketch.ConstraintGeometry type.')
@@ -311,6 +321,8 @@ class Part(Rec):
         m = Disposable(); m.Volume = sum(b.volume for b in bodies); return m
     def SetUserAttribute(self, key, index, value, option): self.attributes[key] = value
     def SaveAs(self, name):
+        if Path(name).exists():
+            raise RuntimeError('File already exists')
         Path(name).write_bytes(b'NX mock part\n' + self._session.planted)
         self._session.saved[self.name] = (list(self.Bodies), list(self.placements))
         return Disposable()
@@ -347,7 +359,7 @@ def install():
     nx.Part = ns(Units=ns(Millimeters='mm'))
     nx.SmartObject = ns(UpdateOption=ns(WithinModeling=0))
     nx.Update = ns(Option=ns(Now=0))
-    nx.Sketch = ns(InferConstraintsOption=ns(InferNoConstraints=0), ViewReorient=ns(FalseValue=False, TrueValue=True),
+    nx.Sketch = ns(PlaneOption=ns(ExistingPlane=1), InferConstraintsOption=ns(InferNoConstraints=0), ViewReorient=ns(FalseValue=False, TrueValue=True),
                    UpdateLevel=ns(SketchOnly=0, Model=1))
     nx.Section = ns(Mode=ns(Create=0))
     nx.StepCreator = ns(ExportAsOption=ns(Ap214=214))
@@ -359,7 +371,7 @@ def install():
     nx.UF = uf
     nx.NXMessageBox = ns(DialogType=ns(Information='info', Error='error'))
     nx.UI = ns(GetUI=lambda: ns(NXMessageBox=ns(Show=lambda title, kind, text: session.shown.append(text))))
-    return {'NXOpen': nx, 'NXOpen.UF': uf}, session
+    return {'NXOpen': nx, 'NXOpen.UF': uf, 'NXOpen.Features': nx.Features}, session
 
 
 def run_source(source, folder, ident=None):

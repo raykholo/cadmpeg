@@ -348,3 +348,71 @@ class NxDoubleArgumentsTest(unittest.TestCase):
         self.assertEqual((p.X, p.Y, p.Z), (0.0, 10.0, 20.0))
         self.assertTrue(all(type(c) is float for c in (p.X, p.Y, p.Z, v.X, v.Y, v.Z)))
         self.assertTrue(all(type(c) is float for row in journal['rotation'](None) for c in row))
+
+
+class NX2512RegressionTests(unittest.TestCase):
+    def test_readback_namespace_order_and_vertex_fallback(self):
+        scope = load()
+        body = nx_api.Body([0, 0, 0, 2, 3, 4], 24, [0., 0., 0.], [2., 3., 4.])
+        missing = types.SimpleNamespace(Modl=types.SimpleNamespace())
+        box, approximate = scope['read_bounding_box'](missing, body)
+        self.assertEqual(box, [0, 0, 0, 2, 3, 4])
+        self.assertTrue(approximate)
+        with self.assertRaisesRegex(RuntimeError, 'face read-back unavailable'):
+            scope['read_face_data'](missing, body.GetFaces()[0])
+        self.assertEqual(len(scope['UF_DIAGNOSTIC']), 1)
+        general = types.SimpleNamespace(AskBoundingBox=lambda tag: tag, AskFaceData=lambda tag: 'face')
+        missing.ModlGeneral = general
+        self.assertFalse(scope['read_bounding_box'](missing, body)[1])
+        self.assertEqual(scope['read_face_data'](missing, body.GetFaces()[0]), 'face')
+        missing.Modl.AskBoundingBox = lambda tag: [1] * 6
+        self.assertEqual(scope['read_bounding_box'](missing, body), ([1] * 6, False))
+
+    def test_mock_rejects_geometry_outside_plane(self):
+        sketch = nx_api.Sketch(('plane', (0, 0, 5), (0, 0, 1)))
+        sketch.Activate(False)
+        with self.assertRaisesRegex(RuntimeError, 'Object not in the plane'):
+            sketch.AddGeometry(('line', (0, 0, 0), (1, 0, 0)), 0)
+        with self.assertRaisesRegex(RuntimeError, 'Plane of arc'):
+            sketch.AddGeometry(('arc', (0, 0, 5), (1, 0, 0), (0, 0, 1), 1, 0, 1), 0)
+
+    def test_non_xy_and_offset_sketches(self):
+        modules, session = nx_api.install()
+        scope = load()
+        for plane in ('XZ', 'YZ', {'base': 'XY', 'offset': 7}):
+            part = session.Parts.NewDisplay('plane', 'mm')
+            for entity in ({'type': 'line', 'a': [0, 0, 0], 'b': [2, 3, 4]},
+                           {'type': 'circle', 'c': [0, 0, 0], 'r': 2}):
+                scope['make_sketch'](part, modules['NXOpen'], dict(plane=plane, entities=[entity]))
+
+    def test_mock_refuses_second_save(self):
+        _, session = nx_api.install()
+        with tempfile.TemporaryDirectory(dir=TMP) as folder:
+            part = session.Parts.NewDisplay('unique', 'mm')
+            path = str(Path(folder) / 'unique.prt')
+            part.SaveAs(path)
+            with self.assertRaisesRegex(RuntimeError, 'File already exists'):
+                part.SaveAs(path)
+
+    def test_used_submodules_are_explicitly_imported(self):
+        text = source()
+        for name in ('Features', 'UF'):
+            self.assertIn('import NXOpen.' + name, text)
+
+
+    def test_failed_component_readback_does_not_save_again(self):
+        modules, session = nx_api.install()
+        scope = load()
+        calls = []
+        original = scope['save_and_export']
+        def save(*args):
+            calls.append(args[-1])
+            return original(*args)
+        scope['save_and_export'] = save
+        scope['verify_part'] = lambda *args: (_ for _ in ()).throw(RuntimeError('read-back mismatch'))
+        scope['DESIGNS'] = [d for d in scope['DESIGNS'] if d['id'] in ('P01a', 'A01a')]
+        with tempfile.TemporaryDirectory(dir=TMP) as folder, patch.dict(sys.modules, modules):
+            _, rows = scope['run'](session=session, parent=folder)
+        self.assertEqual(calls.count('P01a'), 1)
+        self.assertTrue(all(row['status'] == 'failed' for row in rows))
+        self.assertIn('component P01a failed earlier in this run', rows[-1]['error'])
