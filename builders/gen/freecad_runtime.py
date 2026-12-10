@@ -1100,6 +1100,14 @@ class Build:
         feat.Base = (base, names)
         feat.Radius = float(op['r'])
         self.recompute(feat, feat.Name)
+        if op.get('suppressed_in_tree'):
+            if not hasattr(feat, 'Suppressed'):
+                raise NotScripted('PartDesign::Fillet suppression requires FreeCAD 1.0 or newer: Suppressed property missing')
+            feat.Suppressed = True
+            self.recompute(feat, feat.Name)
+            if not feat.Suppressed:
+                raise RuntimeError('PartDesign::Fillet suppression read-back failed')
+            self.notes.append('not yet checked on a real FreeCAD run')
         if op.get('name'):
             self.named[op['name']] = feat
 

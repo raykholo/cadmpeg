@@ -15,7 +15,7 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.12.10.1'
+BUILDER_VERSION = '2026.12.10.2'
 LAST_PUBLISHED = '2026.11.26.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
@@ -106,7 +106,8 @@ def _suppressed_reason(ops):
         from . import core as _c
     except ImportError:
         import core as _c
-    return _c.suppressed_reason(ops)
+    # P04f/P04g/P04h use PartDesign::Fillet.Suppressed; other feature types still refuse.
+    return _c.suppressed_reason([op for op in ops if op.get('type') != 'fillet'])
 
 
 def _design_why(design):
@@ -230,6 +231,8 @@ def emit(specs):
         if not why:
             kind = 'assembly' if design['id'][0] == 'A' else 'part'
             row.update(kind=kind, ops=design['ops'], expect={k: v for k, v in design.get('expect', {}).items() if k in ('volume', 'bbox', 'flat', 'volume_by')})
+            if any(op.get('suppressed_in_tree') for op in design['ops']):
+                row['notes'] = ['not yet checked on a real FreeCAD run']
             if design.get('asm_expect') is not None:
                 row['asm_expect'] = design['asm_expect']
             if any(op.get('type') == 'drawing' for op in design['ops']):
