@@ -94,3 +94,5 @@ the application error and append the failing step, including native creation cal
 and geometric selectors, to help diagnose a volunteer run.
 
 We create shell definitions in the iLogic rule through the installed Inventor interop assembly to preserve numeric thickness and direction on Inventor 2016. The run log records the step before the call and whether typed interop or the late-bound fallback ran; the fallback is used when the matching interop folder is absent.
+
+P33 splits the top face with a sketch line, then with an offset YZ plane. The builder reuses native face splits; real CAD execution remains to be checked.

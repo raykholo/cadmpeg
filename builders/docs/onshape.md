@@ -178,3 +178,5 @@ Read-back now also compares explicit `solids`, `faces`, and `size` expectations.
 Topology counts come from SOLID entries and their faces in REST `bodydetails`;
 size comes from the measured bounds. Offline mock topology counts are answer-key
 fixtures, not evidence of a live Onshape execution. Live validation is still needed.
+
+P33 splits the top face with a sketch line, then with an offset YZ plane. Not scripted: the emitter has no split-line or split-face path.

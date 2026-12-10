@@ -389,3 +389,5 @@ Method swWrapMethods_Analytical; a fifth argument of 5) with the face selected a
 face is found by the radial direction at its point, since a cylinder has no single normal. Both routes make the same calls.
 
 We can select recipes with OnlyDesigns in the launcher settings: enter ids separated by spaces or commas, or leave it empty for all. Saved selections apply to unattended runs too. Assemblies include required parts; full rebuilds the selection and left skips recipes already built on this version. Filtered results carry only_designs in each row and selection.json records the selection even when there are no rows.
+
+P33 splits the top face with a sketch line, then with an offset YZ plane. Not scripted: the emitter has no split-line or split-face path.

@@ -1,3 +1,4 @@
+# P33 adds one design (scripted in Inventor; a named gap in SolidWorks).
 # F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Regression checks for native 2018 feature dispatch and assembly lifecycle."""
 import copy
@@ -43,7 +44,7 @@ class NativeRound2Tests(GeneratedSolidWorksTests):
     def test_scripted_count_and_explicit_vba_python_gaps(self):
         designs = self.scope['DESIGNS']
         # P17a-f add six not-scripted thread designs.
-        self.assertEqual(len(designs), 208)  # P04 r6 (booklet 1.90) adds f, g, h
+        self.assertEqual(len(designs), 209)  # P04 r6 (booklet 1.90) adds f, g, h
         self.assertEqual(sum(d['scripted'] for d in designs), 184)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(designs):

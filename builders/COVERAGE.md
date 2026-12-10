@@ -11,15 +11,15 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 151 | 82 | 69 |
-| Fusion | 534 | 383 | 151 |
-| Inventor | 273 | 251 | 22 |
+| Fusion | 535 | 384 | 151 |
+| Inventor | 274 | 252 | 22 |
 | NX | 149 | 34 | 115 |
-| Onshape | 225 | 203 | 22 |
+| Onshape | 226 | 203 | 23 |
 | Solid Edge | 268 | 249 | 19 |
-| SolidWorks | 208 | 184 | 24 |
-| FreeCAD | 355 | 0 | 355 |
+| SolidWorks | 209 | 184 | 25 |
+| FreeCAD | 356 | 0 | 356 |
 | Creo | 157 | 0 | 157 |
-| CATIA | 279 | 6 | 273 |
+| CATIA | 280 | 6 | 274 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo | CATIA |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -174,6 +174,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | A25d | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A25d in creo_recipes.creojs, or make a25d.asm by hand from its steps a… | not yet: assembly build and read-back not implemented |
 | A26a | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A26a in creo_recipes.creojs, or make a26a.asm by hand from its steps a… | not yet: assembly build and read-back not implemented |
 | A26b | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A26b in creo_recipes.creojs, or make a26b.asm by hand from its steps a… | not yet: assembly build and read-back not implemented |
+| P33a | — | scripted | scripted | — | not yet: Onshape emitter has no split-line or split-face path | — | not yet: Solidworks emitter has no split-line or split-face path | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
 | F01a | — | scripted | — | — | — | scripted | — | — | — | — |
 | F01b | — | scripted | — | — | — | scripted | — | — | — | — |
 | F02a | — | scripted | — | — | — | — | — | — | — | — |

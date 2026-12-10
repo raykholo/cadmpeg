@@ -169,6 +169,8 @@ class FusionTests(unittest.TestCase):
         expected.update(('F50a', 'F50b'))
         # F44a/b (sheet-metal Face, material side) and F47a-c (one Assemble > Constraint set with 1-3 rows),
         # mapped from the calls verified on a real Fusion (2707.1.23).
+        # P33 adds the sketch-tool and plane-tool face split.
+        expected.add('P33a')
         expected.update(('F44a', 'F44b', 'F47a', 'F47b', 'F47c'))
         # F46a–c are scripted body attribute designs (appearance, material, name after Hole).
         expected.update(('F46a', 'F46b', 'F46c'))
