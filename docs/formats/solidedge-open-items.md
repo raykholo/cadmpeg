@@ -128,7 +128,7 @@
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
 
-### DR-XXXX. Angular pick directions
+### DR-1267. Angular pick directions
 
 **Question.** How do the picked plane normals, operand direction bytes and angular side flags define the two directions whose dot product is the cosine of the stored angle?
 
