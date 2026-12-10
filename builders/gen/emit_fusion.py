@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.10.4'
+BUILDER_VERSION = '2026.12.10.5'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -304,6 +304,9 @@ def emit(spec, common=True):
             source = core.load_spec('fusion')
             source = next(r for r in source['recipes'] if r['id'] == row['id'][:-1])
             row['readback'] = copy.deepcopy(source['expect'][row['id'][-1]])   # only these rows check their solid after building
+    for row in rows:
+        if row['id'].startswith(('F52', 'F53', 'F54', 'F55', 'F58', 'F59')):
+            row['notes'] = ['not yet checked on a real Fusion run']
     # A recipe the target emitter refuses is never scripted, whatever the spec default says.
     for row in rows:
         if row.get("scripted", True):
@@ -1729,13 +1732,14 @@ def build(design, recipe, adsk, component=None):
             # Measured on Fusion 2706.1.17: a new design has no sheet-metal rule. A copy of the library rule is
             # made in the design (the first copy raises InternalValidationError smDataRoot but is made), its
             # numbers are set, and it becomes the component's active rule before the first flange.
+            rule_name = spec['rule'].get('name', 'Fixture rule')
             rules = design.designSheetMetalRules
             try:
-                rules.addByCopy(design.librarySheetMetalRules.itemByName('Steel (mm)'), 'Fixture rule')
+                rules.addByCopy(design.librarySheetMetalRules.itemByName('Steel (mm)'), rule_name)
             except RuntimeError as error:
                 if 'smDataRoot' not in str(error):
                     raise
-            rule = rules.itemByName('Fixture rule')
+            rule = rules.itemByName(rule_name)
             if rule is None:
                 raise RuntimeError('The sheet-metal rule was not made')
             settings = spec['rule']
@@ -1776,9 +1780,12 @@ def build(design, recipe, adsk, component=None):
             inp.angle = core.ValueInput.createByString(str(spec['angle']) + ' deg')
             # The recipes' default is the outer face and the bend inside the edge (S02a: volume 15428.32, bbox up to
             # 20 high, no wider than the plate); Fusion's own default bend position puts the bend outside the edge.
-            inp.heightDatumType = (fusion.FlangeHeightDatumTypes.OuterFacesFlangeHeightDatumType if spec['datum'] == 'default'
-                                   else fusion.FlangeHeightDatumTypes.InnerFacesFlangeHeightDatumType)
-            inp.bendPositionType = (fusion.BendPositionTypes.InsideBendPositionType if spec['position'] == 'default'
+            inp.heightDatumType = getattr(fusion.FlangeHeightDatumTypes, {
+                'default': 'OuterFacesFlangeHeightDatumType', 'outer_faces': 'OuterFacesFlangeHeightDatumType',
+                'alternative_default_record_option': 'InnerFacesFlangeHeightDatumType',
+                'inner_faces': 'InnerFacesFlangeHeightDatumType',
+                'tangent_to_side_faces': 'TangentToBendFlangeHeightDatumType'}[spec['datum']])
+            inp.bendPositionType = (fusion.BendPositionTypes.InsideBendPositionType if spec['position'] in ('default', 'inside')
                                     else fusion.BendPositionTypes.OutsideBendPositionType)
             if spec['bend_radius'] is not None:
                 if not inp.bendRadiusOverride.setOverride(V(spec['bend_radius'])):
@@ -2548,6 +2555,24 @@ def translate(ops):
         return value
     def sheet_op(action, a):
         corner_shapes = {'round': 'Round', 'square': 'Square', 'tear': 'Tear'}
+        if action == 'bend':
+            reject('Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a stationary side')
+        if action == 'corner':
+            reject('Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner')
+        if action == 'face' and ('k_factor' in a or 'rule_name' in a):
+            if a.get('profile') != 'last':
+                reject('No verified Profile member for point containment (Profile.containsPoint) selects the Face region with inner loops')
+            if (set(a) - {'profile', 'thickness', 'bend_radius', 'gap', 'k_factor', 'rule_name', 'thickness_source', 'material_side'}
+                    or last_support != 'XY' or a.get('thickness_source') != 'rule' or a.get('material_side') != 'side_one'):
+                reject('Unsupported sheet-metal Face settings')
+            k = a.get('k_factor')
+            if not isinstance(k, (int, float)) or isinstance(k, bool) or not 0 < k < 1:
+                reject('Sheet-metal K-factor must be between 0 and 1')
+            rule = dict(thickness=number(a['thickness'], 'thickness'), bend_radius=number(a['bend_radius'], 'bend radius'),
+                        gap=number(a['gap'], 'gap'), k_factor=k, corner_relief=None, corner_relief_size=None,
+                        name=a.get('rule_name', 'Fixture rule'))
+            sheet['rule'] = rule
+            return dict(type='SheetBase', rule=rule)
         if action == 'face':
             if (set(a) != {'profile', 'thickness', 'bend_radius', 'gap', 'thickness_source', 'material_side'}
                     or a['profile'] != 'last' or last_support != 'XY' or a['thickness_source'] != 'rule'
@@ -2613,10 +2638,10 @@ def translate(ops):
                 edge(pick)
             if a.get('direction') not in ('+Z', 'up'):
                 reject('A flange rises +Z (up)')
-            if a.get('height_datum', 'default') not in ('default', 'alternative_default_record_option'):
+            if a.get('height_datum', 'default') not in ('default', 'alternative_default_record_option', 'outer_faces', 'inner_faces', 'tangent_to_side_faces'):
                 reject('Unknown flange height datum')
-            if a.get('bend_position', 'default') not in ('default', 'alternative_default_record_option'):
-                reject('Unknown flange bend position')
+            if a.get('bend_position', 'default') not in ('default', 'alternative_default_record_option', 'inside', 'outside'):
+                reject('Unverified BendPositionTypes member for adjacent_to_side_faces on EdgeFlangeInput.bendPositionType')
             angle = a.get('angle', 90)
             if not (isinstance(angle, (int, float)) and 0 < angle < 180):
                 reject('Flange angle must be between 0 and 180 degrees')
@@ -3557,7 +3582,7 @@ def run_main(app, adsk):
                 if design.rootComponent.bRepBodies.count != 1:
                     raise RuntimeError('Expected one body')
             budget_step('after the features')
-            row['observations'] = [f['observations'] for f in geometry['features'] if f['observations']]
+            row['observations'] = list(recipe.get('notes', [])) + [f['observations'] for f in geometry['features'] if f['observations']]
             extra = []
             if translated['cam']:
                 notes, extra = build_cam(doc, design, translated['cam'], geometry['selectors'], adsk, out, recipe['id'])
