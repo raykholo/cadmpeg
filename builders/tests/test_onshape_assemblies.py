@@ -117,7 +117,9 @@ def params(feature):
 
 
 def connectors(client):
-    return [f for f in client.features if f['featureType'] == 'mateConnector']
+    return [c for path, f, status, out in client.assembly_feature_posts for c in
+            (f.get('mateConnectors', []) if f['featureType'] == 'mate' else
+             [f] if f['featureType'] == 'mateConnector' else [])]
 
 
 def mates(client):
@@ -168,7 +170,7 @@ class SpecTest(unittest.TestCase):
             seed = p['seedInstances']['queries'][0]['path'][0]
             self.assertEqual(p['seedInstances'], runtime.occurrence_parameter('seedInstances', [seed], []))
             self.assertEqual(p['mirrorPlane']['btType'], 'BTMParameterQueryWithOccurrenceList-67')
-            self.assertIn('qCreatedBy', p['mirrorPlane']['queries'][0]['queryString'])
+            self.assertEqual(p['mirrorPlane']['queries'][0]['btType'], 'BTMFeatureQueryWithOccurrence-157')
             self.assertEqual(p['actionTypeArray'], runtime.array('actionTypeArray', [[
                 {'btType': 'BTMParameterString-149', 'parameterId': 'seedInstanceKey', 'value': seed},
                 runtime.enum('actionType', 'Mirror action type', 'COPY_AND_TRANSFORM'),
@@ -322,7 +324,8 @@ class SpecTest(unittest.TestCase):
                 self.assertTrue(p['autoExtend']['value'])
                 for key in ('firstEntityQuery', 'secondEntityQuery'):
                     self.assertTrue(p[key]['queries'][0]['path'])
-                    self.assertTrue(p[key]['queries'][0]['queryString'])
+                    self.assertEqual(len(p[key]['queries'][0]['deterministicIds']), 1)
+                    self.assertNotIn('queryString', p[key]['queries'][0])
             else:
                 self.assertEqual(feature['featureType'], 'pattern')
                 self.assertEqual(p['patternType']['value'], 'LINEAR')
@@ -345,7 +348,8 @@ class SpecTest(unittest.TestCase):
                 self.assertEqual(len(direction_query['path']), 2)
                 self.assertEqual(direction_query['path'][0], seed_query['path'][0])
                 self.assertEqual(seed_query['deterministicIds'], [])
-                self.assertTrue(direction_query['queryString'])
+                self.assertEqual(len(direction_query['deterministicIds']), 1)
+                self.assertNotIn('queryString', direction_query)
                 for parameter in pinned['parameters']:
                     for query in parameter.get('queries', []):
                         if 'queryString' in query:
@@ -387,13 +391,12 @@ class SpecTest(unittest.TestCase):
             self.assertEqual(cp['translationX']['expression'], '-40.0 mm')
             self.assertEqual(cp['translationZ']['expression'], '-10.0 mm')
             self.assertEqual(len(cp['originQuery']['queries'][0]['path']), 2)
-            self.assertIn('qCreatedBy(makeId(', p['axis']['queries'][0]['queryString'])
+            self.assertEqual(p['axis']['queries'][0]['btType'], 'BTMFeatureQueryWithOccurrence-157')
             self.assertEqual(set(p), {'patternType', 'seeds', 'axis', 'angle', 'equalSpacing', 'instanceCount'})
             path = cp['originQuery']['queries'][0]['path']
             original_query = cp['originQuery']['queries'][0]
-            ids = [runtime.query_string(runtime.query_expression(original_query))]
+            ids = original_query['deterministicIds']
             clean = json.loads(json.dumps(connector))
-            params(clean)['originQuery']['queries'][0].pop('deterministicIds')
             self.assertEqual(clean, runtime.connector_feature(
                 'Circular pattern axis', 'face', path, ids, [-40.0, 0.0, -10.0], 0.0, False))
             key = runtime.derive_key(runtime.analyse_assembly(ROWS[rid]['ops'], ROWS[rid]['components']))
@@ -792,7 +795,7 @@ class PlacementReportTest(unittest.TestCase):
 
 
 class MateTest(unittest.TestCase):
-    def test_every_mate_references_connectors_returned_earlier_in_its_assembly(self):
+    def test_every_mate_references_its_embedded_connectors(self):
         count = 0
         for design_id in SCRIPTED:
             row, client, _ = build(design_id)
@@ -804,15 +807,51 @@ class MateTest(unittest.TestCase):
                 if feature['featureType'] == 'mateConnector':
                     ids.add(response['feature']['featureId'])
                 elif feature['featureType'] == 'mate':
+                    embedded = feature['mateConnectors']
+                    local_ids = {c['featureId'] for c in embedded}
+                    self.assertEqual(len(local_ids), 2)
+                    self.assertFalse(ids & local_ids)
+                    ids.update(local_ids)
+                    for c in embedded:
+                        self.assertTrue(c['implicit'])
+                        self.assertTrue(c['isHidden'])
+                        self.assertEqual(c['subFeatures'], [])
+                        self.assertFalse(c['suppressed'])
                     queries = params(feature)['mateConnectorsQuery']['queries']
                     self.assertEqual(len(queries), 2)
                     for query in queries:
-                        self.assertIn(query['featureId'], ids, design_id)
+                        self.assertIn(query['featureId'], local_ids, design_id)
                         self.assertEqual(query, {
                             'btType': 'BTMFeatureQueryWithOccurrence-157',
                             'featureId': query['featureId'], 'path': [], 'queryData': ''})
                     count += 1
         self.assertGreater(count, 0)
+
+    def test_mock_regeneration_rejects_external_or_missing_connector_ids(self):
+        for mate_type in ('PLANAR', 'SLIDER', 'FASTENED', 'REVOLUTE', 'BALL', 'CYLINDRICAL'):
+            with self.subTest(mate_type=mate_type):
+                _, client, _ = build('A02a')
+                feature = runtime.mate_feature('test', mate_type, [
+                    runtime.connector_feature('a', 'origin', ['instance'], [], [0, 0, 0], 0, False),
+                    runtime.connector_feature('b', 'origin', ['instance'], [], [0, 0, 0], 0, False)], False)
+                self.assertEqual(client.status(feature), 'OK')
+                params(feature)['mateConnectorsQuery']['queries'][0]['featureId'] = 'missing'
+                self.assertEqual(client.status(feature), 'ERROR')
+                connector = feature['mateConnectors'].pop()
+                params(feature)['mateConnectorsQuery']['queries'][0]['featureId'] = connector['featureId']
+                # A connector posted separately is outside the mate's scope.
+                for assembly in client.assemblies.values():
+                    assembly['features'][connector['featureId']] = connector
+                self.assertEqual(client.status(feature), 'ERROR')
+
+    def test_moved_or_turned_connectors_enable_transform(self):
+        for offset, turn, axis, enabled in (([0, 0, 0], 0, 'Z', False),
+                                           ([1, 0, 0], 0, 'Z', True),
+                                           ([0, 0, 0], 30, 'Z', True),
+                                           ([1, 0, 0], 0, 'X', True)):
+            feature = runtime.connector_feature('c', 'origin', [], [], offset, turn, False, axis)
+            self.assertEqual(params(feature).get('transform', {}).get('value', False), enabled)
+            self.assertLessEqual(sum(p['parameterId'] == 'transform' for p in feature['parameters']), 1)
 
     def test_mock_rejects_query_string_only_mated_entities(self):
         original = runtime.mate_feature
@@ -839,12 +878,13 @@ class MateTest(unittest.TestCase):
             self.assertNotIn('translationZ', params(b))
             [mate] = mates(client)
             self.assertEqual((mate['btType'], params(mate)['mateType']['value'], mate['suppressed']), ('BTMMate-64', 'PLANAR', False))
-            self.assertEqual(kinds(client)[-4:], ['connector', 'connector', 'mate', 'read'])
+            self.assertEqual(kinds(client)[-2:], ['mate', 'read'])
             # each connector is on the instance of its part, at the face the selector found in that part's Part Studio
             query = params(a)['originQuery']['queries'][0]
             self.assertEqual(query['btType'], 'BTMInferenceQueryWithOccurrence-1083')
             self.assertEqual(len(query['path']), 1)
-            self.assertIn('qContainsPoint(qUnion([qParallelPlanes(', query['queryString'])
+            self.assertEqual(len(query['deterministicIds']), 1)
+            self.assertNotIn('queryString', query)
             self.assertNotEqual(query['path'], params(b)['originQuery']['queries'][0]['path'])
             # the mate names the two connector features by the entities they created
             queries = params(mate)['mateConnectorsQuery']['queries']
@@ -891,8 +931,7 @@ class JointTest(unittest.TestCase):
     def test_a_joint_is_built_at_its_home_pose_then_moved_to_the_pose(self):
         # A15b: the block sits turned 30 degrees about Z; both parts start at the origin, the revolute mate is added, then it turns
         row, client, _ = build('A15b')
-        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'connector',
-                                         'connector', 'mate', 'transforms', 'read'])
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'mate', 'transforms', 'read'])
         [(t, rot)] = [(t, r) for r, t in self.posed(client)]
         self.assertEqual([round(c, 9) for c in t], [0.0, 0.0, 0.0])
         self.assertAlmostEqual(rot[0][0], math.cos(math.radians(30)), places=9)
@@ -911,7 +950,7 @@ class JointTest(unittest.TestCase):
         # the fixed block's connector sits where the moving part's origin is at home: 10 mm up its own Z
         fixed, moving = connectors(client)
         self.assertEqual(params(fixed)['translationZ']['expression'], '10.0 mm')
-        self.assertEqual(params(fixed)['originQuery']['queries'][0]['inferenceType'], 'POINT')
+        self.assertEqual(params(fixed)['originQuery']['queries'][0]['btType'], 'BTMFeatureQueryWithOccurrence-157')
         self.assertNotIn('translationZ', params(moving))
         self.assertEqual(params(mates(client)[0])['mateType']['value'], 'PLANAR')
 
@@ -963,8 +1002,11 @@ class JointTest(unittest.TestCase):
         evaluations = [m for m, p in client.log if p.endswith('/featurescript')]
         self.assertEqual(len(evaluations), 0)  # origins and measurements use ordinary REST requests
         a, b = connectors(client)
-        self.assertTrue(all('qCreatedBy(makeId("Origin"), EntityType.VERTEX)' in
-                            params(c)['originQuery']['queries'][0]['queryString'] for c in (a, b)))
+        source = [f for f in client.features if f['name'] == 'Assembly origin']
+        self.assertEqual(len(source), 2)
+        self.assertTrue(all(params(c)['originQuery']['queries'][0]['btType'] ==
+                            'BTMFeatureQueryWithOccurrence-157' for c in (a, b)))
+        self.assertTrue(all('Origin' in params(f)['originQuery']['queries'][0]['queryString'] for f in source))
 
     def test_a_slider_along_z_travels_along_the_axis_and_its_limits_start_at_zero(self):
         fixed = {'kind': 'part', 'grounded': True, 'name': 'base', 'R': runtime.IDENTITY, 't': [0.0, 0.0, 0.0]}
@@ -980,7 +1022,7 @@ class JointTest(unittest.TestCase):
         self.assertAlmostEqual(solved['turn_deg'], 0.0)
         # the limits are the recipe's, measured from the home pose (travel zero), not shifted by the travel
         self.assertEqual(solved['limits'], {'travel_mm': [-20, 20]})
-        mate = runtime.mate_feature('s', 'SLIDER', ['a', 'b'], False, solved['limits'], 'slider')
+        mate = runtime.mate_feature('s', 'SLIDER', [{}, {}], False, solved['limits'], 'slider')
         p = params(mate)
         self.assertEqual((p['minimumOffset']['expression'], p['maximumOffset']['expression']), ('-20.0 mm', '20.0 mm'))
         # a travel of zero is its own home pose
@@ -1025,7 +1067,7 @@ class CleanUpTest(unittest.TestCase):
         row, client, log = build('A25a', client)
         self.assertEqual(row['status'], 'failed')
         self.assertIn('adding pin_top failed (400)', row['error'])
-        self.assertIn("sent fields ['btType', 'featureType', 'name', 'parameters', 'suppressed', 'parameters=mateType,mateConnectorsQuery']",
+        self.assertIn("sent fields ['btType', 'featureType', 'mateConnectors', 'name', 'parameters', 'suppressed', 'parameters=mateType,mateConnectorsQuery']",
                       row['error'])
         made = client.made
         self.assertEqual(len(made), 4)  # the assembly and three Part Studios
@@ -1037,7 +1079,7 @@ class CleanUpTest(unittest.TestCase):
         self.assertNotIn('left in the document', log)
 
     def test_every_endpoint_that_fails_is_cleaned_up_after(self):
-        for endpoint in ('instances', 'transforms', 'connector', 'mate', 'read'):
+        for endpoint in ('instances', 'transforms', 'mate', 'read'):
             design_id = 'A15b' if endpoint in ('connector', 'mate') else 'A11a' if endpoint != 'occurrences' else 'A01a'
             client = mock_for([design_id])
             client.fail(endpoint, 500)
@@ -1388,3 +1430,85 @@ def setUpModule():
 
 def tearDownModule():
     lane_output_guard.stop()
+
+
+class OccurrenceTopologyRegressionTest(unittest.TestCase):
+    def test_all_mate_types_post_source_entity_ids_or_origin_features(self):
+        seen = set()
+        for rid in ('A02a', 'A03a', 'A05a', 'A06a', 'A14a', 'A15a', 'A16a', 'A17a', 'A18a', 'A19a'):
+            with self.subTest(recipe=rid):
+                row, client, _ = build(rid)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                for path, feature, status, response in client.assembly_feature_posts:
+                    self.assertEqual(response['featureState']['featureStatus'], 'OK')
+                    if feature['featureType'] == 'mate':
+                        seen.add(params(feature)['mateType']['value'])
+                    selected = feature.get('mateConnectors', [feature])
+                    for connector in selected:
+                        for parameter in connector.get('parameters', []):
+                            for query in parameter.get('queries', []):
+                                self.assertNotIn('queryString', query)
+                                if query['btType'] in ('BTMInferenceQueryWithOccurrence-1083', 'BTMIndividualQueryWithOccurrence-811'):
+                                    self.assertEqual(len(query['deterministicIds']), 1)
+        self.assertEqual(seen, {'PLANAR', 'REVOLUTE', 'SLIDER', 'FASTENED', 'CYLINDRICAL', 'BALL'})
+
+    def test_mock_errors_on_query_only_and_foreign_topology_including_embedded_connectors(self):
+        for rid in ('A02a', 'A05a', 'A06a', 'A07a', 'A20a', 'A21a', 'A22a'):
+            for corruption in ('query-only', 'unknown-id'):
+                with self.subTest(recipe=rid, corruption=corruption):
+                    client = mock_for([rid])
+                    original = client.call
+                    changed = []
+                    def corrupt(method, path, query=None, body=None):
+                        if method == 'POST' and '/assemblies/' in path and path.endswith('/features'):
+                            body = json.loads(json.dumps(body))
+                            def visit(value):
+                                if isinstance(value, list):
+                                    for v in value: visit(v)
+                                elif isinstance(value, dict):
+                                    if value.get('btType') in ('BTMInferenceQueryWithOccurrence-1083', 'BTMIndividualQueryWithOccurrence-811') and value.get('deterministicIds'):
+                                        changed.append(True)
+                                        if corruption == 'query-only':
+                                            value.pop('deterministicIds')
+                                            value['queryString'] = 'query=qEverything();'
+                                        else:
+                                            value['deterministicIds'] = ['not-in-source-studio']
+                                    for v in value.values(): visit(v)
+                            visit(body)
+                        result = original(method, path, query, body)
+                        if changed and method == 'POST' and path.endswith('/features') and '/assemblies/' in path:
+                            self.assertEqual(result[1]['featureState']['featureStatus'], 'ERROR')
+                        return result
+                    with mock.patch.object(client, 'call', side_effect=corrupt):
+                        row, _, _ = build(rid, client)
+                    self.assertTrue(changed)
+                    self.assertEqual(row['status'], 'failed')
+                    self.assertIn('ERROR', row['error'])
+
+    def test_origin_connector_is_created_once_per_source_studio(self):
+        builder = mock.Mock()
+        builder.resolve.return_value = [{'ids': [runtime.query_string('qCreatedBy(makeId("Origin"), EntityType.VERTEX)')]}]
+        builder.add.return_value = 'source-origin'
+        del builder.assembly_origin_connector
+        run = runtime.AssemblyRun.__new__(runtime.AssemblyRun)
+        self.assertEqual(run.origin_ids(builder), [{'featureId': 'source-origin'}])
+        self.assertEqual(run.origin_ids(builder), [{'featureId': 'source-origin'}])
+        builder.add.assert_called_once()
+        builder.resolve.assert_called_once_with([('origin', None)])
+        connector = runtime.connector_feature('origin', 'origin', ['part'], run.origin_ids(builder), [0,0,0], 0, False)
+        self.assertEqual(params(connector)['originQuery']['queries'], [{
+            'btType': 'BTMFeatureQueryWithOccurrence-157', 'featureId': 'source-origin', 'path': ['part'], 'queryData': ''}])
+
+    def test_vertex_connector_uses_point_inference_and_source_id(self):
+        row, client, _ = build('A01a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        eid, assembly = next(iter(client.assemblies.items()))
+        iid, instance = next(iter(assembly['instances'].items()))
+        studio = client.studios[instance['elementId']]
+        vertex = studio.call('GET', '/bodydetails')[1]['bodies'][0]['vertices'][0]
+        connector = runtime.connector_feature('vertex', 'vertex', [iid], [vertex['id']], [0,0,0], 0, False)
+        query = params(connector)['originQuery']['queries'][0]
+        self.assertEqual(query['inferenceType'], 'POINT')
+        status, result = client.call('POST', runtime.ASM_BASE % ('d'*24, 'w'*24, eid) + '/features', body={'feature': connector})
+        self.assertEqual(status, 200)
+        self.assertEqual(result['featureState']['featureStatus'], 'OK')
