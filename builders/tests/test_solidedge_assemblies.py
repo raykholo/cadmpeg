@@ -62,7 +62,7 @@ class AssemblyPlanTests(unittest.TestCase):
         self.assertEqual(calls(self.plan('A12a'), 'CheckFreeInSub'), [])
 
     def test_travel_range_is_negated_and_read_back_after_the_poses(self):
-        # Measured on z87: on aligned base planes a range lo..hi lets the part travel -hi..-lo.
+        # Measured on the test machine: on aligned base planes a range lo..hi lets the part travel -hi..-lo.
         for design_id, limits in [('A16a', (-20, 20)), ('A16c', (0, 40)), ('A17b', (0, 40))]:
             plan = self.plan(design_id)
             ranged = [c for c in calls(plan, 'PlaneAlign') if c[3][-1]]

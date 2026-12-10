@@ -1,7 +1,7 @@
 # F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Contract tests: generated Python executes against the recording COM model.
 
-Run: TMPDIR=/var/home/ray/builds/fixtures-lead/builders/inventor/tmp \
+Run: TMPDIR=$HOME/builds/builders/inventor/tmp \
      PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s builders/tests -p 'test_inventor*.py' -v
 """
 import copy
@@ -120,6 +120,34 @@ def lint_vb(text):
 
 
 class InventorContractTests(unittest.TestCase):
+    def test_sheet_metal_style_requires_cast_including_copies(self):
+        module, design = self.real_design('S01a')
+        app = mock.Application(design)
+        style = mock.GenericStyle(mock.Settings(app, "SheetMetalStyle"))
+        with self.assertRaises(AttributeError):
+            style.Thickness = "1 mm"
+        typed = module.sheet_metal_style(style)
+        typed.Thickness = "1 mm"
+        copied = typed.Copy("TestRule")
+        with self.assertRaises(AttributeError):
+            copied.Thickness = "2 mm"
+        module.sheet_metal_style(copied).Thickness = "2 mm"
+        # Dynamic dispatch already exposes the subtype's members.
+        dynamic = mock.Settings(app, "SheetMetalStyle")
+        self.assertIs(module.sheet_metal_style(dynamic), dynamic)
+
+    def test_failed_com_call_names_the_operation(self):
+        module, design = self.real_design('P01a')
+        builder = module.Builder.__new__(module.Builder)
+        builder.check_clock = lambda: None
+        builder.select = lambda selector: object()
+        def fail(*args):
+            raise RuntimeError("E_INVALIDARG")
+        builder.cd = types.SimpleNamespace(Constraints=types.SimpleNamespace(AddMateConstraint=fail))
+        op = {"type": "assembly", "constraint": {"type": "mate", "a": {}, "b": {}}}
+        with self.assertRaisesRegex(RuntimeError, r"E_INVALIDARG .*at AddMateConstraint"):
+            builder.run(op)
+
     def test_rpc_restarts_retry_once_and_continue_with_the_next_recipe(self):
         from unittest import mock as patching
         for code, crashes, on_close in ((-2147023174, 1, False),
@@ -239,6 +267,59 @@ class InventorContractTests(unittest.TestCase):
             __setattr__ = fail
         with self.assertRaisesRegex(RuntimeError, 'setting PartDocument.SubType failed'):
             module.sheet_metal_definition(Part())
+
+    def test_mock_refuses_extent_direction_and_operation_values_the_real_api_refuses(self):
+        # Inventor answers E_INVALIDARG; the mock raises ValueError at every entry point that takes them.
+        module, design = self.real_design('P01a')
+        app = mock.Application(design, major=22)
+        good_directions, good_operations = (20993, 20994, 20995), (20481, 20482, 20483, 20484, 20485)
+        bad = (0, 1, 20480, 20486, 20992, 20996, 20993.0, True, '20993', None)
+        # 20483 is kIntersectOperation (valid for operations, which the builder emits for op 'intersect') but no extent direction
+        bad_directions, bad_operations = bad + (20483,), bad + (20995,)
+        def definition(method='ExtrudeFeatures.CreateExtrudeDefinition'):
+            return mock.Definition(app, method, ())
+        for value in good_directions:
+            for attribute in ('Direction', 'ExtentDirection'):
+                setattr(definition(), attribute, value)
+            definition().SetThroughAllExtent(value)
+            definition().SetDistanceExtent(1.0, value)
+            definition().SetDistanceHeightExtent(1.0, value, 75522)
+        for value in good_operations:
+            definition().Operation = value
+            mock.Methods(app, 'ExtrudeFeatures').CreateExtrudeDefinition(object(), value)
+        for value in bad_directions:
+            with self.subTest(direction=value):
+                for attribute in ('Direction', 'ExtentDirection'):
+                    with self.assertRaisesRegex(ValueError, 'unknown PartFeatureExtentDirectionEnum'):
+                        setattr(definition(), attribute, value)
+                with self.assertRaises(ValueError):
+                    definition().SetThroughAllExtent(value)
+                with self.assertRaises(ValueError):
+                    definition().SetDistanceExtent(1.0, value)
+                with self.assertRaises(ValueError):
+                    definition().SetDistanceHeightExtent(1.0, value, 75522)
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'RevolveFeatures').AddByAngle(object(), object(), 1.0, value, 20481)
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'HoleFeatures').AddDrilledByThroughAllExtent(object(), 1.0, value)
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'HoleFeatures').AddDrilledByDistanceExtent(object(), 1.0, 1.0, value, 0, 0)
+        for value in bad_operations:
+            with self.subTest(operation=value):
+                with self.assertRaisesRegex(ValueError, 'unknown PartFeatureOperationEnum'):
+                    definition().Operation = value
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'ExtrudeFeatures').CreateExtrudeDefinition(object(), value)
+                for method in ('LoftFeatures.CreateLoftDefinition', 'SweepFeatures.CreateSweepDefinition'):
+                    owner, name = method.split('.')
+                    args = [object(), value] if owner == 'LoftFeatures' else [104449, object(), object(), value]
+                    with self.assertRaises(ValueError):
+                        getattr(mock.Methods(app, owner), name)(*args)
+                with self.assertRaises(ValueError):
+                    mock.Methods(app, 'RevolveFeatures').AddByAngle(object(), object(), 1.0, 20993, value)
+                for method in ('AddByPitchAndRevolution', 'AddSpiral'):
+                    with self.assertRaises(ValueError):
+                        getattr(mock.Methods(app, 'CoilFeatures'), method)(object(), object(), 1.0, 1.0, value, False, False)
 
     def execute(self, module, design, major=22, configure=None, status='ok'):
         app = mock.Application(design, major=major)
@@ -374,7 +455,8 @@ class InventorContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
             rows = module.run(app,directory,[design,{'id':'NEXT','scripted':False,'why_not':'fixture unsupported','ops':[]}])
         self.assertEqual(rows[0]['status'],'failed')
-        self.assertEqual(rows[0]['error'],'fixture application error')
+        self.assertIn('fixture application error', rows[0]['error'])
+        self.assertIn('(at ', rows[0]['error'])
         self.assertEqual(rows[1]['status'],'not_scripted')
         self.assertIn(('Document.Close',True),app.calls)
 
@@ -558,10 +640,10 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 229)  # P17 r2 adds six thread designs; P20 adds two.
+        self.assertEqual(len(module.DESIGNS), 233)  # P17 r2 adds six thread designs; P20 adds two; P04 r6 adds f, g, h.
         # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
         # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 225)  # P20a, P20b scripted; the three before A11, A23b; the ten drawing recipes are scripted now; P18a
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 226)  # P20a, P20b scripted; the three before A11, A23b; the ten drawing recipes are scripted now; P18a
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])

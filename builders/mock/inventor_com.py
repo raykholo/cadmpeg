@@ -44,6 +44,7 @@ ENUMS = {
 
 def validate_enum(group, value):
     if type(value) is not int or value not in ENUMS[group].values():
+        # the real API answers E_INVALIDARG; ValueError is what the builder's error handling already sees
         raise ValueError('unknown %s value: %r' % (group, value))
 
 
@@ -252,8 +253,10 @@ class Definition:
         if "Extrude" in name:
             object.__setattr__(self, "TaperAngle", 0.0)
     def __setattr__(self,name,value):
-        if name == "Direction":
+        if name in ("Direction", "ExtentDirection"):
             validate_enum("PartFeatureExtentDirectionEnum", value)
+        if name == "Operation":
+            validate_enum("PartFeatureOperationEnum", value)
         if name == "AffectedBodies" and hasattr(self,"app"):
             self.app.calls.append(("ExtrudeDefinition.AffectedBodies", value.Count))
         if name in ("Direction","BendRadius","MiterGap","NaturalYDirection","YCount","YSpacing","TaperAngle") and hasattr(self,"app"):
@@ -628,7 +631,7 @@ class Settings:
         object.__setattr__(self,name,value)
     def Copy(self,name):
         self.app.calls.append((self.name+".Copy",name))
-        return Settings(self.app,self.name)
+        return GenericStyle(Settings(self.app,self.name)) if self.name == "SheetMetalStyle" else Settings(self.app,self.name)
     def Activate(self):
         self.app.calls.append((self.name+".Activate",))
 
@@ -730,6 +733,18 @@ class GenericObject:
         if calls is not None:
             calls.append(("CastTo", name))
         return self._inner
+
+
+class GenericStyle(GenericObject):
+    BASE = "Style"
+    SUBTYPE_ONLY = ("Thickness", "BendRadius", "CornerReliefShape", "CornerReliefSize", "GapSize", "UnfoldMethod")
+    CASTS = ("SheetMetalStyle",)
+    def __setattr__(self, name, value):
+        if name in self.SUBTYPE_ONLY:
+            raise AttributeError("Style has no attribute " + name)
+        super().__setattr__(name, value)
+    def Copy(self, name):
+        return GenericStyle(self._inner.Copy(name))
 
 
 class GenericDocument(GenericObject):
@@ -847,7 +862,7 @@ class Document:
         self.ComponentDefinition.RepresentationsManager = NS(ActiveDesignViewRepresentation=representation("Default"), DesignViewRepresentations=NS(Add=add_view),
             LevelOfDetailRepresentations=NS(Count=1, Item=lod))
         self.ComponentDefinition.Parameters = NS(UserParameters=Methods(app,"UserParameters"))
-        self.ComponentDefinition.ActiveSheetMetalStyle = Settings(app,"SheetMetalStyle")
+        self.ComponentDefinition.ActiveSheetMetalStyle = GenericStyle(Settings(app,"SheetMetalStyle"))
         self.ComponentDefinition.Thickness = Settings(app,"Thickness")
         def unfold_method(name,value):
             app.calls.append(("UnfoldMethods.AddLinearUnfoldMethod",name,value))

@@ -1,4 +1,4 @@
-"""One version rule for every Fixture Builder (Ray, 2026-11-21): the date is real, never in the future."""
+"""One version rule for every Fixture Builder (our rule, 2026-11-21): the date is real, never in the future."""
 import datetime
 import pathlib
 import re

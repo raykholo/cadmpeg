@@ -126,7 +126,7 @@ Every other design appears in `results.json` as `not_scripted` with its reason, 
 
 The 2026-12-06 coverage review used the API evidence recorded in this repository; it did not run Alibre or discover a newly confirmed public member. No additional recipe meets both the build and read-back requirement. The six P17 thread recipes are included in the exclusion count below.
 
-We retain 82 scripted booklet designs and 66 exclusions: 36 sheet-metal designs and 30 other designs. The public calls and measured failures recorded above do not establish an exact implementation for any of those 30 remaining designs. We keep the recipe operations unchanged rather than substitute separate holes for a feature pattern, whole-feature color for one face, or a new part file for an embedded component.
+We retain 82 scripted booklet designs and 69 exclusions: 36 sheet-metal designs and 30 other designs. The public calls and measured failures recorded above do not establish an exact implementation for any of those 30 remaining designs. We keep the recipe operations unchanged rather than substitute separate holes for a feature pattern, whole-feature color for one face, or a new part file for an embedded component.
 
 The sheet-metal prerequisite is reported before later pattern or mirror operations, including S13b, S13c and S13d. This keeps all 36 sheet-metal gaps together rather than hiding three under the pattern group. None of these gaps has been promoted to scripted or assigned an unverified API call.
 

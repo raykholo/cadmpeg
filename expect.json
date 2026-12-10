@@ -266,6 +266,514 @@
    "bbox": null,
    "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
   },
+  "F52a": {
+   "volume": 1000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     40,
+     20,
+     2
+    ]
+   ],
+   "size": [
+    40,
+    20,
+    2
+   ],
+   "solids": 1,
+   "faces": 8
+  },
+  "F52b": {
+   "volume": 2842.92,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     50,
+     30,
+     2
+    ]
+   ],
+   "size": [
+    50,
+    30,
+    2
+   ],
+   "solids": 1,
+   "faces": 7
+  },
+  "F53a": {
+   "volume": 15428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1
+  },
+  "F53b": {
+   "volume": 15828.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     22
+    ]
+   ],
+   "solids": 1
+  },
+  "F53c": {
+   "volume": 16028.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     23
+    ]
+   ],
+   "solids": 1
+  },
+  "F54a": {
+   "volume": 16028.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     63,
+     20
+    ]
+   ],
+   "solids": 1
+  },
+  "F54b": {
+   "volume": null,
+   "bbox": null,
+   "solids": 1,
+   "manual": "Bend Position Adjacent to Side Faces: we assign no analytic value. We check one solid and the option named on the card."
+  },
+  "F54c": {
+   "volume": null,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check the flange faces span x 20 to 70. The relief at each end removes material we do not compute."
+  },
+  "F55a": {
+   "volume": 18856.64,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check the timeline holds one Edge Flange."
+  },
+  "F55b": {
+   "volume": 18856.64,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check the timeline holds two Edge Flanges."
+  },
+  "F55c": {
+   "volume": null,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check the timeline holds two Edge Flanges. The corner volume is not computed."
+  },
+  "F56a": {
+   "volume": 15390.62,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     76.953,
+     2
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check the timeline holds an Unfold after the Edge Flange."
+  },
+  "F56b": {
+   "volume": 15428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check the timeline holds an Unfold followed by a Refold."
+  },
+  "F56c": {
+   "volume": 18781.24,
+   "bbox": [
+    [
+     0,
+     -16.953,
+     0
+    ],
+    [
+     100,
+     76.953,
+     2
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check the timeline holds one Unfold of both bends."
+  },
+  "F57a": {
+   "volume": null,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     null
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check a Bend of 90 degrees from a sketch line at y = 40. Bounding box and bend position are written on the card."
+  },
+  "F57b": {
+   "volume": null,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     null
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check a Bend of 45 degrees."
+  },
+  "F57c": {
+   "volume": null,
+   "bbox": [
+    [
+     0,
+     0,
+     null
+    ],
+    [
+     100,
+     null,
+     null
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check the fold direction is opposite to F57a."
+  },
+  "F58a": {
+   "volume": 18856.64,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "flat": [
+    100,
+    93.91
+   ]
+  },
+  "F58b": {
+   "volume": 15256.64,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "flat": [
+    100,
+    75.81
+   ]
+  },
+  "F59a": {
+   "volume": 15256.64,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "flat": [
+    100,
+    75.81
+   ],
+   "manual": "We check the rule in use has thickness 2, bend radius 3, gap 0.5 and K-factor 0.35."
+  },
+  "F59b": {
+   "volume": 15256.64,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "flat": [
+    100,
+    76.28
+   ],
+   "manual": "We check the rule in use has K-factor 0.5."
+  },
+  "F60a": {
+   "volume": null,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check the corner shape named by the recipe in the Edge Flange feature."
+  },
+  "F60b": {
+   "volume": null,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check the corner shape named by the recipe in the Edge Flange feature."
+  },
+  "F60c": {
+   "volume": null,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check the corner shape named by the recipe in the Edge Flange feature."
+  },
+  "F60d": {
+   "volume": null,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check a corner closure feature with gap 0.5."
+  },
+  "F61a": {
+   "volume": null,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check a closed single Hem of length 8. Volume and gap are written on the card."
+  },
+  "F61b": {
+   "volume": null,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     20
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check an open single Hem of gap 3, length 8."
+  },
+  "F61c": {
+   "volume": null,
+   "bbox": null,
+   "solids": 1,
+   "manual": "We check a Teardrop Hem of gap 1, length 8."
+  },
+  "F62a": {
+   "volume": null,
+   "bbox": [
+    [
+     null,
+     0,
+     null
+    ],
+    [
+     null,
+     50,
+     null
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check a Contour Flange as the first feature, two 90 degree bends, width 50."
+  },
+  "F62b": {
+   "volume": null,
+   "bbox": [
+    [
+     null,
+     0,
+     null
+    ],
+    [
+     null,
+     50,
+     null
+    ]
+   ],
+   "solids": 1,
+   "manual": "We check a Contour Flange as the first feature, two 90 degree bends, width 50."
+  },
   "F51b": {
    "volume": null,
    "bbox": null,
@@ -354,6 +862,297 @@
     "seed_feature_name": "SeedBoss",
     "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
    }
+  },
+  "W03a": {
+   "volume": 5990,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7
+  },
+  "W03b": {
+   "volume": 5980,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7
+  },
+  "W03c": {
+   "volume": 5980,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7,
+   "manual": "Flip swaps the 1 and the 2 between the faces, so its numbers match your W03b on purpose; we check by hand that the 2 is on the other face. W03c must not be the same as W03b."
+  },
+  "W03d": {
+   "volume": 5976.91,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7
+  },
+  "W03e": {
+   "volume": 5976.91,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7,
+   "manual": "Flip moves the 2 to the other face, so its numbers match your W03d on purpose; we check by hand that the 2 runs along the other face. W03e must not be the same as W03d."
+  },
+  "W03f": {
+   "volume": null,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "Which face the 2 runs along can differ between the two edges, and the corner where the two chamfer faces meet is the app's, so no volume is checked. We check by hand that there are two chamfer faces (8 faces in all) and which face the 2 runs along on each edge. If the 2 is on the top face for both edges and the two chamfer faces meet in a mitre, the volume is 6000 − (146/3)·(2/√3) = 5943.80 mm³."
+  },
+  "W03g": {
+   "volume": 5999.83,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "faces": 7
+  },
+  "W04a": {
+   "volume": 6200,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     12
+    ]
+   ],
+   "solids": 1,
+   "faces": 11
+  },
+  "W04b": {
+   "volume": 5800,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "solids": 1,
+   "faces": 11
+  },
+  "W04c": {
+   "volume": null,
+   "bbox": [
+    [
+     -15,
+     -15,
+     0
+    ],
+    [
+     16,
+     15,
+     40
+    ]
+   ],
+   "solids": 1,
+   "manual": "No volume is checked: how far around the cylinder the 10 wide sketch reaches, measured on the round face, is the app's. We check by hand that there is one solid and that the boss stands 1 outside the cylinder at x = +16."
+  },
+  "W05a": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "solids": 1,
+   "faces": 6
+  },
+  "W05b": {
+   "volume": 5640,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "solids": 1,
+   "faces": 10
+  },
+  "W05c": {
+   "volume": 5640,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "solids": 1,
+   "faces": 10
+  },
+  "W07a": {
+     "volume": 12000,
+     "bbox": [
+        [
+           -20,
+           -15,
+           0
+        ],
+        [
+           20,
+           15,
+           10
+        ]
+     ]
+  },
+  "W06a": {
+   "solidworks_sheet": {
+    "thickness": 2,
+    "bend_radius": 1,
+    "k_factor": 0.44
+   },
+   "volume": 15428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ]
+  },
+  "W06b": {
+   "solidworks_sheet": {
+    "thickness": 2,
+    "bend_radius": 1,
+    "k_factor": 0.44
+   },
+   "volume": 15428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ]
+  },
+  "W06c": {
+   "solidworks_sheet": {
+    "thickness": 2,
+    "bend_radius": 1,
+    "k_factor": 0.44
+   },
+   "volume": 15428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ]
   },
   "P01a": {
    "volume": 6000,
@@ -827,6 +1626,7 @@
     ]
    ]
   },
+  "P19a": {"volume": 7916.813487, "bbox": [[-10, -10, 0], [10, 10, 30]], "faces": 4},
   "P16a": {
    "volume": 392.7,
    "size": [
@@ -5032,6 +5832,9 @@
    ],
    "manual": "By symmetry, the evenly varying fillet has the same volume as P04d (about 5990.7 mm³), so we compare the volume by hand."
   },
+  "P04f": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
+  "P04g": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
+  "P04h": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
   "F03d": {
    "volume": null,
    "bbox": [
@@ -5757,7 +6560,7 @@
   "W01a": {
    "volume": 792.06,
     "solidworks_volume": 791.888,
-    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)",
+    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (a volunteer, builder 2026.11.23.5)",
    "bbox": [
     [
      -11,
@@ -5780,7 +6583,7 @@
   "W01b": {
    "volume": 792.06,
     "solidworks_volume": 791.888,
-    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)",
+    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (a volunteer, builder 2026.11.23.5)",
    "bbox": [
     [
      -11,
@@ -5803,7 +6606,7 @@
   "W01c": {
    "volume": 792.06,
     "solidworks_volume": 791.888,
-    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)",
+    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (a volunteer, builder 2026.11.23.5)",
    "bbox": [
     [
      -11,
@@ -5826,7 +6629,7 @@
   "W01d": {
    "volume": 792.06,
     "solidworks_volume": 791.888,
-    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)",
+    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (a volunteer, builder 2026.11.23.5)",
    "bbox": [
     [
      -11,
@@ -5849,7 +6652,7 @@
   "W01e": {
    "volume": 792.06,
     "solidworks_volume": 791.888,
-    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)",
+    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (a volunteer, builder 2026.11.23.5)",
    "bbox": [
     [
      -11,
@@ -11000,7 +11803,8 @@
     "booklet": "1.54",
     "kind": "wording",
     "what": "SolidWorks: d and e are made by deleting the fillet and adding a Variable Size fillet."
-   }
+   },
+   {"rev": 6, "booklet": "1.90", "kind": "added", "what": "f, g and h: P04a, b and c with the fillet suppressed (left in the tree, not deleted). a to e are unchanged."}
   ],
   "P05": [
    {

@@ -21,7 +21,8 @@
         "solidedge",
         "onshape",
         "alibre",
-        "nx"
+        "nx",
+        "catia"
       ]
     },
     "units": {
@@ -1001,13 +1002,17 @@
           "enum": [
             "distance",
             "two_distances",
-            "distance_angle"
+            "distance_angle",
+            "vertex"
           ]
         },
         "d1": {
           "type": "number"
         },
         "d2": {
+          "type": "number"
+        },
+        "d3": {
           "type": "number"
         },
         "angle": {
@@ -1491,10 +1496,23 @@
           "type": "array",
           "items": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/dimension"
+                }
+              }
+            },
             "required": []
           },
           "minItems": 1
+        },
+        "dimensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dimension"
+          }
         },
         "dims": {
           "type": "boolean"
@@ -1503,6 +1521,23 @@
       "required": [
         "type",
         "dims"
+      ]
+    },
+    "dimension": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "linear",
+            "aligned",
+            "diameter",
+            "radius",
+            "angle"
+          ]
+        }
+      },
+      "required": [
+        "type"
       ]
     },
     "app_specific": {
@@ -1520,7 +1555,8 @@
             "solidworks",
             "fusion",
             "solidedge",
-            "onshape"
+            "onshape",
+            "catia"
           ]
         },
         "op": {
@@ -1638,6 +1674,9 @@
         },
         "delete": {
           "const": true
+        },
+        "suppress": {
+          "const": true
         }
       },
       "required": []
@@ -1727,7 +1766,8 @@
             "solidedge",
             "onshape",
             "alibre",
-            "nx"
+            "nx",
+            "catia"
           ]
         },
         "title": {

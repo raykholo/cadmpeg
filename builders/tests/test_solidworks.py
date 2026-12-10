@@ -179,11 +179,11 @@ class SolidWorksTests(unittest.TestCase):
                     'hem':'InsertSheetMetalHem2', 'corner_round':'InsertSheetMetalBreakCorner'}
                 feature_names_set_extra = set(sheet_names.values())
                 expected = []
-                feature_names_set = set(feature_names.values()) | {'FeatureCut4', 'AddMate5', 'MaterialPropertyValues', 'FeatureCircularPattern5'} | feature_names_set_extra
+                feature_names_set = set(feature_names.values()) | {'FeatureCut4', 'AddMate5', 'MaterialPropertyValues', 'FeatureCircularPattern5', 'InsertWrapFeature2', 'InsertPart3'} | feature_names_set_extra
                 feature_ops = []
                 for op in design['ops']:
                     kind = op['kind']
-                    if kind == 'sketch' or (kind == 'app_specific' and op['op'] in ('sketch3d', 'work_plane', 'parameter', 'configuration', 'display_state', 'helix_spiral', 'plane_normal_to_curve', 'world_axis')):
+                    if kind == 'sketch' or (kind == 'app_specific' and op['op'] in ('sketch3d', 'work_plane', 'parameter', 'configuration', 'display_state', 'helix_spiral', 'plane_normal_to_curve', 'world_axis', 'hide_sketch')):
                         continue
                     if kind == 'sheetmetal':
                         if op['action'] == 'flat_pattern':
@@ -197,6 +197,10 @@ class SolidWorksTests(unittest.TestCase):
                     name = feature_names[kind]
                     if kind == 'app_specific' and op['op'] == 'appearance':
                         name = 'MaterialPropertyValues'
+                    if kind == 'app_specific' and op['op'] == 'wrap':
+                        name = 'InsertWrapFeature2'
+                    if kind == 'app_specific' and op['op'] == 'insert_part':
+                        name = 'InsertPart3'
                     if kind == 'assembly':
                         if 'constraint' in op:
                             if op['constraint']['type'] == 'insert':
@@ -235,14 +239,17 @@ class SolidWorksTests(unittest.TestCase):
                 self.assertEqual([c[0] for c in calls if c[0] in feature_names_set], expected)
                 for op, call in zip(feature_ops, [c for c in calls if c[0] in feature_names_set]):
                     if op['kind'] == 'extrude':
-                        self.assertAlmostEqual(call[6], op['distance']*.001)
+                        if op.get('extent') == 'to_face':
+                            self.assertEqual(call[4], 4)  # swEndCondUpToSurface
+                        else:
+                            self.assertAlmostEqual(call[6], op['distance']*.001)
                     elif op['kind'] == 'fillet':
                         self.assertAlmostEqual(call[2], op['r']*.001)
                     elif op['kind'] == 'shell':
                         self.assertAlmostEqual(call[1], op['thickness']*.001)
                     elif op['kind'] == 'chamfer':
-                        self.assertAlmostEqual(call[6 if op['mode'] == 'two_distances' else 3], op['d1']*.001)
-                        self.assertEqual(call[1],4 | (1 if op.get('flip') else 0))
+                        self.assertAlmostEqual(call[6 if op['mode'] in ('two_distances', 'vertex') else 3], op['d1']*.001)
+                        self.assertEqual(call[1], 0 if op['mode'] == 'vertex' else 4 | (1 if op.get('flip') else 0))
                     elif op['kind'] == 'revolve':
                         self.assertAlmostEqual(call[9],op.get('angle',360)*3.141592653589793/180)
                 saves = [i for i,c in enumerate(calls) if c[0] == 'SaveAs']
@@ -270,7 +277,8 @@ class SolidWorksTests(unittest.TestCase):
                     self.assertEqual([(c[1],c[2],c[4]) for c in before if c[0]=='Add3'],
                         [(config,name,'') for config in configs for name in ('Author','Company','DrawnBy','CheckedBy')])
                     start = save+1
-                if not is_assembly and not is_drawing:
+                # W05a is an inserted part alone: no sketch, so no dimension to read back.
+                if not is_assembly and not is_drawing and any(o['kind'] == 'sketch' for o in design['ops']):
                     self.assertTrue(any(c[0]=='DimensionValue' for c in calls))
         self.assertEqual(app.preferences[78],203)
         self.assertEqual(app.calls[0], ('GetUserPreferenceToggle', 10))

@@ -8,7 +8,7 @@ try:
     from . import core, version_guard
 except ImportError:
     import core, version_guard
-BUILDER_VERSION = '2026.12.07.1'
+BUILDER_VERSION = '2026.12.10.1'
 LAST_PUBLISHED = '2026.11.28.1'
 SUPPORTED_OPS = ('sketch', 'extrude', 'revolve', 'fillet', 'chamfer', 'shell', 'sweep', 'loft', 'assembly')
 
@@ -129,6 +129,8 @@ def _assembly_reason(op):
 
 def reason(design):
     """'' when the journal builds this design, else the one-line reason it declines."""
+    if core.suppressed_reason(design['ops']):
+        return core.suppressed_reason(design['ops'])
     ctx, found = {}, []
     for op in design['ops']:
         why = _op_reason(op, ctx)

@@ -10,16 +10,16 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Alibre Design | 148 | 82 | 66 |
-| Fusion | 433 | 356 | 77 |
-| Inventor | 229 | 219 | 10 |
-| NX | 146 | 34 | 112 |
-| Onshape | 221 | 202 | 19 |
-| Solid Edge | 262 | 246 | 16 |
-| SolidWorks | 187 | 166 | 21 |
-| FreeCAD | 311 | 0 | 311 |
-| Creo | 148 | 0 | 148 |
-| CATIA | 229 | 5 | 224 |
+| Alibre Design | 151 | 82 | 69 |
+| Fusion | 467 | 361 | 106 |
+| Inventor | 233 | 220 | 13 |
+| NX | 149 | 34 | 115 |
+| Onshape | 225 | 203 | 22 |
+| Solid Edge | 268 | 249 | 19 |
+| SolidWorks | 208 | 184 | 24 |
+| FreeCAD | 315 | 0 | 315 |
+| Creo | 151 | 0 | 151 |
+| CATIA | 239 | 6 | 233 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo | CATIA |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -34,6 +34,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | P04c | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04c in creo_recipes.creojs, or make p04c.prt by hand from its steps a… | scripted |
 | P04d | scripted | scripted | scripted | not yet: Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public N… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04d in creo_recipes.creojs, or make p04d.prt by hand from its steps a… | not yet: ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed |
 | P04e | scripted | scripted | scripted | not yet: Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public N… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04e in creo_recipes.creojs, or make p04e.prt by hand from its steps a… | not yet: ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed |
+| P04f | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: no Creo.JS function for this design yet: write P04f in creo_recipes.creojs, or make p04f.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
+| P04g | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: no Creo.JS function for this design yet: write P04g in creo_recipes.creojs, or make p04g.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
+| P04h | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: no Creo.JS function for this design yet: write P04h in creo_recipes.creojs, or make p04h.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
 | P05a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05a in creo_recipes.creojs, or make p05a.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05b | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base P05a is not built: run P05a first (it is in an earlier part, or failed), in this same folder | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05c | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05c in creo_recipes.creojs, or make p05c.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
@@ -330,6 +333,36 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F51b | — | scripted | — | — | — | — | — | — | — | — |
 | F51c | — | scripted | — | — | — | — | — | — | — | — |
 | F51d | — | scripted | — | — | — | — | — | — | — | — |
+| F52a | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
+| F52b | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
+| F53a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F53b | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F53c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F54a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F54b | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F54c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F55a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F55b | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F55c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F56a | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
+| F56b | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
+| F56c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F57a | — | not yet: Sheet-metal bend is not implemented | — | — | — | — | — | — | — | — |
+| F57b | — | not yet: Sheet-metal bend is not implemented | — | — | — | — | — | — | — | — |
+| F57c | — | not yet: Sheet-metal bend is not implemented | — | — | — | — | — | — | — | — |
+| F58a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F58b | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
+| F59a | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
+| F59b | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
+| F60a | — | not yet: Sheet-metal corner is not implemented | — | — | — | — | — | — | — | — |
+| F60b | — | not yet: Sheet-metal corner is not implemented | — | — | — | — | — | — | — | — |
+| F60c | — | not yet: Sheet-metal corner is not implemented | — | — | — | — | — | — | — | — |
+| F60d | — | not yet: Sheet-metal corner_closure is not implemented | — | — | — | — | — | — | — | — |
+| F61a | — | not yet: Sheet-metal hem gap must be a positive number | — | — | — | — | — | — | — | — |
+| F61b | — | scripted | — | — | — | — | — | — | — | — |
+| F61c | — | scripted | — | — | — | — | — | — | — | — |
+| F62a | — | scripted | — | — | — | — | — | — | — | — |
+| F62b | — | scripted | — | — | — | — | — | — | — | — |
 | D01a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D01b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D01c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
@@ -348,9 +381,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | D09b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D10a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D19a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
-| D20a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
-| D20b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
-| D20c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| D20a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| D20b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| D20c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | M01a | — | scripted | — | — | — | — | — | — | — | — |
 | M01b | — | scripted | — | — | — | — | — | — | — | — |
 | M01c | — | scripted | — | — | — | — | — | — | — | — |
@@ -376,6 +409,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | M10a | — | scripted | — | — | — | — | — | — | — | — |
 | M11a | — | scripted | — | — | — | — | — | — | — | — |
 | M11b | — | scripted | — | — | — | — | — | — | — | — |
+| P19a | — | scripted | scripted | — | scripted | — | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | P20a | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | P20b | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | X01a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
@@ -481,6 +515,23 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | W02e | — | — | — | — | — | — | scripted | — | — | — |
 | W02f | — | — | — | — | — | — | scripted | — | — | — |
 | W02g | — | — | — | — | — | — | scripted | — | — | — |
+| W03a | — | — | — | — | — | — | scripted | — | — | — |
+| W03b | — | — | — | — | — | — | scripted | — | — | — |
+| W03c | — | — | — | — | — | — | scripted | — | — | — |
+| W03d | — | — | — | — | — | — | scripted | — | — | — |
+| W03e | — | — | — | — | — | — | scripted | — | — | — |
+| W03f | — | — | — | — | — | — | scripted | — | — | — |
+| W03g | — | — | — | — | — | — | scripted | — | — | — |
+| W04a | — | — | — | — | — | — | scripted | — | — | — |
+| W04b | — | — | — | — | — | — | scripted | — | — | — |
+| W04c | — | — | — | — | — | — | scripted | — | — | — |
+| W05a | — | — | — | — | — | — | scripted | — | — | — |
+| W05b | — | — | — | — | — | — | scripted | — | — | — |
+| W05c | — | — | — | — | — | — | scripted | — | — | — |
+| W06a | — | — | — | — | — | — | scripted | — | — | — |
+| W06b | — | — | — | — | — | — | scripted | — | — | — |
+| W06c | — | — | — | — | — | — | scripted | — | — | — |
+| W07a | — | — | — | — | — | — | scripted | — | — | — |
 | N01a | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N01b | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N02a | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
@@ -543,3 +594,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | N39b | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N40a | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N40b | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| C01a | — | — | — | — | — | — | — | — | — | not yet: Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setu… |
+| C01b | — | — | — | — | — | — | — | — | — | not yet: Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setu… |
+| C02a | — | — | — | — | — | — | — | — | — | scripted |
+| C02b | — | — | — | — | — | — | — | — | — | not yet: No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Spli… |
+| C03a | — | — | — | — | — | — | — | — | — | not yet: No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Spli… |
+| C04a | — | — | — | — | — | — | — | — | — | not yet: Multiple-body pad setup and circular extrema read-back are not implemented; the existing single-body rectangular chec… |

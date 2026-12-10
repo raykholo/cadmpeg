@@ -1,4 +1,5 @@
 import { telemetry, scheduled } from "./telemetry.js";
+import { setOrigin } from "../worker.js";
 import { publicScoreboard, publicDesigns, fixtureCards } from "./scoreboard.js";
 import { bounded, iso, validateSnapshot, validateLinks, publicSettings } from "./validation.js";
 import { card, crossings } from "./progress.js";
@@ -8,7 +9,7 @@ import { publicDemo } from "./showcase.js";
 import { iconResponse } from "./icons.js";
 import { portalRoute } from "./static-pages.js";
 import { linkedRole, isLinkedRolePath, refreshAll as refreshLinkedRoles } from "./linked-roles.js";
-// Progress pages live on their own host; the volunteer portal is fixtures.* (the name we announce; Ray 11-21).
+// Progress pages live on their own host; the volunteer portal is fixtures.* (the name we announce).
 // portal.* was its name for a while, so its GET links are moved permanently to the same path on the right host.
 const PROGRESS_HOST = "progress.dutchmancad.xyz";
 const PORTAL_HOST = "fixtures.dutchmancad.xyz";
@@ -109,12 +110,14 @@ const history = async (db, c) =>
 export default {
   // One daily cron: telemetry retention and the Contributor linked-role refresh run independently.
   async scheduled(event, env) {
+    setOrigin(env);
     const [telemetryRun, roles] = await Promise.allSettled([scheduled(event, env), refreshLinkedRoles(env)]);
     if (roles.status === "rejected") console.log("[linked-roles] Daily refresh failed.");
     if (telemetryRun.status === "rejected") throw telemetryRun.reason;
     return telemetryRun.value;
   },
   async fetch(req, env) {
+    setOrigin(env);
     const u = new URL(req.url),
       path = u.pathname;
     if (u.hostname === "dutchmancad.xyz") return telemetry(req, env);

@@ -507,6 +507,7 @@ pub fn title(recipe: &str) -> &'static str {
         "P16" => "Pin",
         "P17" => "Inch thread from the thread table",
         "P18" => "Pattern a cut on an earlier body",
+        "P19" => "Cut up to the opposite end face",
         "P20" => "Through-all cut with a body scope",
         "S01" => "Sheet face",
         "S02" => "Flange",
@@ -617,6 +618,17 @@ pub fn title(recipe: &str) -> &'static str {
         "F49" => "Split body, then chamfer one half",
         "F50" => "Sketches with and without a timeline entry",
         "F51" => "Two-sided extrude through all, tapered",
+        "F52" => "Sheet-metal face from an L profile",
+        "F53" => "Edge flange height datum",
+        "F54" => "Edge flange bend position and width",
+        "F55" => "Edge flange on several edges",
+        "F56" => "Unfold and refold a bend",
+        "F57" => "Bend from a sketch line",
+        "F58" => "Flat pattern of a two-flange part",
+        "F59" => "Sheet-metal rule with its own K-factor",
+        "F60" => "Flange corner relief and closure",
+        "F61" => "Hem on a flange edge",
+        "F62" => "Contour flange from an open sketch",
         "D01" => "Block drawing",
         "D02" => "Two sheets",
         "D03" => "Section view",
@@ -679,6 +691,11 @@ pub fn title(recipe: &str) -> &'static str {
         "M11" => "Post processor",
         "W01" => "Tube along a helix or spiral",
         "W02" => "Pattern seed pairs",
+        "W03" => "Chamfer forms",
+        "W04" => "Wrap",
+        "W05" => "Insert Part",
+        "W06" => "Sketch visibility",
+        "W07" => "Construction line, circle and arc in one sketch",
         "O01" => "Sketch curves",
         "O02" => "Extrude and cuts",
         "O03" => "Extrude up to a face and to the next",
@@ -700,7 +717,7 @@ pub fn section(recipe: &str) -> &'static str {
         Some('D') => "Drawings",
         Some('N') => "FreeCAD",
         Some('O') => "Onshape",
-        Some('W') if recipe == "W02" => "Feature history",
+        Some('W') if matches!(recipe, "W02" | "W03" | "W04" | "W05" | "W06" | "W07") => "Feature history",
         Some('W') => "Curves",
         Some('M') => "CAM",
         Some('X' | 'E') => "Feature history",
@@ -971,6 +988,11 @@ mod tests {
         assert!(has(sw, "W01") && !has(inv, "W01"));
         assert_eq!(section("W01"), "Curves");
         assert_eq!(section("W02"), "Feature history");
+        assert_eq!(section("W03"), "Feature history");
+        assert_eq!(section("W04"), "Feature history");
+        assert_eq!(section("W05"), "Feature history");
+        assert_eq!(section("W06"), "Feature history");
+        assert_eq!(section("W07"), "Feature history");
         assert!(!is_valid(
             &b,
             &Step::parse("solidworks-2024:S11a").expect("step")

@@ -34,7 +34,8 @@ def main():
     if args.status and not args.list:
         parser.error("--status requires --list")
     try:
-        token = (Path.home() / ".secrets/fixtures-report-reader-token").read_text().strip()
+        token_file = Path(os.environ.get("FIXTURES_REPORT_TOKEN_FILE") or Path.home() / ".config/fixture-portal/report-reader-token").expanduser()
+        token = token_file.read_text().strip()
         if not re.fullmatch(r"[0-9a-f]{64}", token):
             raise ValueError("invalid token file")
         base = os.environ.get("FIXTURES_REPORT_URL") or os.environ.get("FH_ADMIN_BASE_URL")

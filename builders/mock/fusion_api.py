@@ -2090,8 +2090,14 @@ class Cam:
         post = params['nc_program_post'].expression.strip("'")
         folder = params['nc_program_output_folder'].expression.strip("'")
         number = params['nc_program_name'].expression.strip("'")
+        # Fusion reads a backslash in a quoted expression as an escape (seen on Windows, 2026.12): a post path written with
+        # backslashes is not found, and an output folder written with them gets no file.
+        if '\\' in post:
+            raise RuntimeError('3 : Configuration file not found.')
         def post_process(options):
             self.log.append(('cam_post', Path(post).name))
+            if '\\' in folder:
+                return True
             Path(folder, number + '.nc').write_text('%\nO' + number + '\n(MOCK POST OUTPUT)\nG21\nG90\nM30\n%\n')
             return True
         return NS(postProcess=post_process, parameters=inp.parameters)

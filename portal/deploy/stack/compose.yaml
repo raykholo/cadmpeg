@@ -1,4 +1,4 @@
-# The fixtures portal's front: its own tailnet name (fixtures.<tailnet>.ts.net) and Caddy.
+# The fixtures portal's front: its own tailnet name (fixtures.<tailnet-host>) and Caddy.
 # Deploy dir: /opt/stacks/fixtures/ (this file, serve.json, Caddyfile, .env from .env.example).
 #
 # The portal itself runs on the host under systemd (DEPLOY.md), not in a container: its automatic

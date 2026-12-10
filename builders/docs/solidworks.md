@@ -125,7 +125,7 @@ A SolidWorks 2023 run of 2026.11.25.3 made A20a but not A20b (the mirror about Y
 Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder` was not ergonomic, and a computer that resets when it goes down loses a whole run (a full run took over an hour).
 
 - **The zip stays in the output folder by default.** See **Where the zip appears** above. The drawings package and launcher select the same file named by the finish box.
-- **Running in parts.** See below. A part builds about 20 recipes (187 recipes: 10 parts), in its own output folder, with its own zip, in about 5 minutes.
+- **Running in parts.** See below. A part builds about 20 recipes (208 recipes: 11 parts), in its own output folder, with its own zip, in about 5 minutes.
 - **A time budget of 2 minutes per recipe.** See below.
 - **It makes its own template when SolidWorks has none.** A fresh SolidWorks 2026 can have Default Templates empty and greyed out, with no `.prtdot` in `C:\ProgramData\SOLIDWORKS\SOLIDWORKS 2026\templates` or `lang\english`. For each kind the macro now tries, once per run, in order: the override in the macro, the default template, `ISldWorks.GetDocumentTemplate`, the File Locations folders, a recursive, case-insensitive search (8 levels, 20000 entries) of those folders, every `%ProgramData%\SOLIDWORKS*` folder, `%ProgramFiles%\SOLIDWORKS Corp` and `%PUBLIC%` (the standard file name wins), then SolidWorks' own new-document calls (`NewPart` or `NewAssembly`, then `NewDocument` with an empty template; for a drawing `NewDocument` with an empty template and an 11 x 17 in sheet), each checked with one test document that is closed again. For a part, as a last resort it opens a `.sldprt` that ships with SolidWorks read-only, deletes every feature after the origin, checks that no body is left and saves it as `FixtureBuilder-Part.prtdot` in a `template` folder under the neutral output folder (never under your user folder). The log (`FixtureBuilder.log`, step `template`) says what was used and where it looked. If nothing works the run stops at once and says: "SolidWorks has no <kind> template installed: run the SolidWorks installer > Modify and add templates". A template in a personal folder is still refused, as before.
 - **No PowerShell anywhere.** The zip is written by the macro itself (stored entries with a CRC-32, the same layout Compress-Archive made; the Shell's CopyHere stays only as the last fallback if that fails), the PDF check inflates the compressed streams in VBA (anything it cannot read is still held private), and the launcher downloads and uploads with WinHttp and computes its SHA-256 with Windows' own .NET through COM. The only program a macro starts is Explorer, to select your file.
@@ -150,11 +150,30 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 
 - **P18a, P20a and P20b cut into the part.** These cuts start on the top face and go down, but the builder asked SolidWorks for the reverse direction, so the cut found no material and SolidWorks returned no feature. They now cut down into the plate and blocks. W02f and W02g build exactly as before. Not yet checked on a real SolidWorks.
 
+### 2026.12.07.2
+
+- **W03a to W03g, chamfer forms.** Seven new parts on the 20 x 30 x 10 block: a Distance chamfer of 1 on the top edge along X at y = +15, two distances 1 and 2 (and the same with Flip), Angle-Distance 2 at 30 degrees (and the same with Flip), the Angle-Distance chamfer on that edge and the top edge along Y at x = +10 together, and a vertex chamfer 1, 1, 1 at the corner (10, 15, 10). Not yet checked on a real SolidWorks.
+- **W04a to W04c, Wrap.** Three new parts: a 10 x 10 rectangle sketched on the block's top face and wrapped Emboss 2, the same wrapped Deboss 2, and a 10 x 10 rectangle sketched on a plane tangent to a diameter 30 x 40 cylinder and wrapped Emboss 1 onto the round face. Not yet checked on a real SolidWorks.
+
+### 2026.12.08.1
+
+- **P19a, a cut up to a face.** A cylinder with an Extruded Cut from its top end face down to its bottom end face, end condition Up To Surface, so the terminal face reference stays in the feature history. Not yet checked on a real SolidWorks: if your run shows P19a failed, please send the zip as usual.
+
+### 2026.12.09.1
+
+- **W05a to W05c, Insert Part.** Three new parts whose first body is an inserted part, not a sketch. W05a is Insert Part of the saved P01a (the 20 x 30 x 10 block) at the origin with only Solid bodies transferred and the link to the file kept; W05b adds a 6 x 6 rectangle sketched on that block's top face and an Extruded Cut, Through All, down through it; W05c is W05b with Break link to original part ticked in Insert Part. They need P01a built first in the same run, like the assembly recipes (a run in parts builds it for you). Not yet checked on a real SolidWorks: if your run shows a W05 recipe failed, please send the zip as usual.
+
+### 2026.12.10.1
+
+- **W06a to W06c, sketch visibility.** On S02a, add the unused ShownSketch rectangle and HiddenSketch circle on the Front Plane. Leave both shown in a, hide HiddenSketch in b, and hide both in c. How: right-click the sketch in the FeatureManager tree > Hide (the eye icon). The body and answer key stay S02a’s. Not yet checked on a real SolidWorks.
+
+- **W07a, construction geometry.** On XY (Front Plane), sketch BodySketch: a centered 40 × 30 rectangle at (0, 0); Extruded Boss/Base 10 mm, new body, named Body. On XZ (Top Plane), sketch HandleSketch, unused by any feature. Use a sketch origin at world (60, 0, 0), with sketch x along X and sketch y along -Z: a construction line (-15, 0) to (15, 0), a construction circle at (0, 20), radius 5, a construction quarter arc about (0, 0), radius 10, from (10, 0) to (0, 10) through (7.071067812, 7.071067812), and a normal line (-15, 30) to (15, 30). All dimensions in mm. This places every handle entity clear of the block. How: 1. Sketch the rectangle on Front Plane and extrude it 10 mm; name the sketch BodySketch and the body feature Body. 2. Sketch on Top Plane, name it HandleSketch, and draw the line, circle, arc and normal line at the stated positions. 3. Select each of the first three entities and tick For construction in its PropertyManager. Leave the last line normal. 4. Close the sketch and save as W07a. We have not yet checked this save on a real SolidWorks.
+
 ## Running in parts
 
 Why: a full run takes an hour or more. If the computer resets in the middle (a virtual machine that comes back clean), everything not already sent is gone. In parts, each part is a few minutes, you send its zip as it finishes, and a reset loses only the part in progress.
 
-At the start (after the user name notice) the builder asks one question: **"Run in parts? Yes = part 1 of N (about 5 minutes each), No = everything at once"** (N is worked out from the recipe list: the recipes, in their usual order, are cut into chunks of about 20, so 187 recipes make 10 parts of 18 or 19). Yes asks which part in a second small box; the default is the next part this computer has not finished (remembered in the registry, `PartsDone`; part 1 on a fresh machine). It is not asked when the launcher's `settings` answer `PartPlan` already decides (`all`: everything at once, `parts`: no Yes/No, straight to which part), or in a queued run (`FIXTURE_UNATTENDED=1`, which builds the part its `PartPlan` names, else everything).
+At the start (after the user name notice) the builder asks one question: **"Run in parts? Yes = part 1 of N (about 5 minutes each), No = everything at once"** (N is worked out from the recipe list: the recipes, in their usual order, are cut into chunks of about 20, so 208 recipes make 11 parts of 18 or 19). Yes asks which part in a second small box; the default is the next part this computer has not finished (remembered in the registry, `PartsDone`; part 1 on a fresh machine). It is not asked when the launcher's `settings` answer `PartPlan` already decides (`all`: everything at once, `parts`: no Yes/No, straight to which part), or in a queued run (`FIXTURE_UNATTENDED=1`, which builds the part its `PartPlan` names, else everything).
 
 A part:
 
@@ -198,7 +217,7 @@ If a name remains, both macros ask once at the end, before making the zip. This 
 
 ### 2026.11.27.3
 
-The drawings package, after its first run on real SolidWorks (f15sim, SolidWorks 2026). D10a to D18a drew every view, section and dimension correctly; the run around them is what this release fixes.
+The drawings package, after its first run on real SolidWorks (a volunteer, SolidWorks 2026). D10a to D18a drew every view, section and dimension correctly; the run around them is what this release fixes.
 
 - **A run folder extracted inside a folder of its own name is found.** Windows' Extract All puts the builder zip's folder inside another folder with the same name. The drawings package now draws from the inner folder by itself (one level only) and says so in the log. When parts are missing, the log says what the folder does hold.
 - **A personal run folder is asked about, not refused.** One OK/Cancel box says which rule it tripped (never the path). OK draws, and those drawings are kept private (not published); Cancel draws nothing. Only a folder without a drive letter is still refused.
@@ -208,7 +227,7 @@ The drawings package, after its first run on real SolidWorks (f15sim, SolidWorks
 
 ### 2026.11.27.2
 
-- **The macro imports again.** In 2026.11.27.1 the not-scripted reasons of S04d and S04e were each over 1,023 characters on one line, the VBA editor's limit, so the import broke them inside the string and the macro did not compile (found by f15sim on SolidWorks 2026). Long text is now written in pieces joined with `& _` line continuations, and every line of all three macros is checked against the limit. Nothing else changes.
+- **The macro imports again.** In 2026.11.27.1 the not-scripted reasons of S04d and S04e were each over 1,023 characters on one line, the VBA editor's limit, so the import broke them inside the string and the macro did not compile (found by a volunteer on SolidWorks 2026). Long text is now written in pieces joined with `& _` line continuations, and every line of all three macros is checked against the limit. Nothing else changes.
 
 ### 2026.11.27.1
 
@@ -335,6 +354,14 @@ Both front ends rewrite `results.json` after each recipe, before closing its doc
 
 PDF privacy: compressed parts are decoded and checked; anything unreadable is held. Cancel never deletes files. If moving to the -private folder fails, files are kept in place and no zip is made.
 
+P19 uses a face-supported circle and a native Extruded Cut with Up To Surface.
+We select the terminal planar face with selection mark 1 and pass
+`swEndCondUpToSurface` (4) as the first end condition to `IFeatureManager.FeatureCut4`;
+we keep the profile selected at mark 0. The same end-reference selection is used
+for a boss through `FeatureExtrusion3`. We do not substitute a blind distance.
+Reference: [FeatureCut4](https://help.solidworks.com/2018/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFeatureManager~FeatureCut4.html)
+and [swEndConditions_e](https://help.solidworks.com/2018/english/api/swconst/SOLIDWORKS.Interop.swconst~SOLIDWORKS.Interop.swconst.swEndConditions_e.html).
+
 P20 builds two separate bosses (Merge result off) and one through-all cut.
 We use [FeatureCut4](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~FeatureCut4.html):
 UseFeatScope false cuts all bodies; the selected-body twin uses UseFeatScope
@@ -346,3 +373,12 @@ recipe cut with `direction: "-"` keeps the default and `"+"` reverses it. Before
 builder reversed `"-"` cuts like bosses: P18a, P20a and P20b cut away from the part and SolidWorks 2027
 returned no feature (batch 60). W02f and W02g, pockets cut down into the block, now say `"-"`; their
 builder calls are unchanged.
+
+W03 and W04 use two more calls. The vertex chamfer is
+[InsertFeatureChamfer](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertFeatureChamfer.html)
+with ChamferType swChamferVertex (3) and the three distances in VertexChamDist1, 2 and 3, the vertex selected
+alone; the several-edge chamfer selects each edge in turn (the second with Append). Wrap is
+[InsertWrapFeature2](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertWrapFeature2.html)
+(Type swWrapSketchType_Emboss or swWrapSketchType_Engrave, the Deboss of the PropertyManager; the depth; ReverseDir false;
+Method swWrapMethods_Analytical; a fifth argument of 5) with the face selected at mark 1 and the sketch at mark 4. A cylinder's
+face is found by the radial direction at its point, since a cylinder has no single normal. Both routes make the same calls.

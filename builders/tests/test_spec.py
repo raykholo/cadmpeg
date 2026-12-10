@@ -122,12 +122,39 @@ class SpecTests(unittest.TestCase):
             self.assertEqual([d['id'] for d in core.iter_recipes(spec)],
                              [rid+v for rid, _, _, vs in wanted for v in vs])
 
+    def test_a_suppressed_feature_is_refused_by_every_builder_never_built(self):
+        """P04f/g/h (booklet 1.90) suppress the fillet, leaving it in the tree. A builder that decides from the operations would
+        otherwise build the fillet and save the wrong part under the twin's name, so every builder must refuse them until it has
+        a suppress route; the assembly `suppressed` key (a suppressed component or mate) is a different thing and must not."""
+        self.assertEqual(core.suppressed_reason([{'type': 'fillet', 'suppressed_in_tree': True}]), core.SUPPRESSED_REASON)
+        self.assertEqual(core.suppressed_reason([{'type': 'component', 'suppressed': True}]), '')
+        for app, spec in self.specs.items():
+            for design in core.iter_recipes(spec):
+                if design['id'] in ('P04f', 'P04g', 'P04h'):
+                    self.assertTrue(any(o.get('suppressed_in_tree') for o in design['ops']), (app, design['id']))
+        for path in sorted((ROOT/'builders/dist').glob('*/capability.json')):
+            caps = json.loads(path.read_text())
+            caps = caps.get('designs', caps)
+            for rid in ('P04f', 'P04g', 'P04h'):
+                if rid in caps:
+                    self.assertFalse(caps[rid]['scripted'], (path.parent.name, rid))
+                    self.assertTrue(caps[rid]['why_not'].strip(), (path.parent.name, rid))
+
     def test_exact_expectations_and_round_trip(self):
         expected = json.loads((ROOT/'expect.json').read_text())['files']
         for app, spec in self.specs.items():
             self.assertEqual(core.validate_spec(json.loads(json.dumps(spec))), spec)
             for design in core.iter_recipes(spec):
                 self.assertEqual(design['expect'], expected.get(design['id'], {}), (app, design['id']))
+
+    def test_expect_json_has_no_stale_ids(self):
+        """Every id in expect.json is a recipe variant the booklet lists (a, plus each "b:" twin)."""
+        parser = Booklet()
+        parser.feed((ROOT/'recipes.html').read_text())
+        booklet = {rid+letter for _, rid, _, _, twins in parser.rows
+                   for letter in ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)}
+        stale = sorted(set(json.loads((ROOT/'expect.json').read_text())['files']) - booklet)
+        self.assertEqual(stale, [], 'expect.json ids with no variant in recipes.html')
 
     def test_geometry_and_twin_replacements(self):
         s = self.specs['inventor']
@@ -193,6 +220,32 @@ class SpecTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'cyclic'):
             core.validate_spec(spec)
 
+    def test_every_inherited_variant_names_an_existing_variant_and_no_chain_loops(self):
+        # Reads the raw spec data, not core.resolve_variant, so it cannot share a bug with the resolver.
+        for app, spec in self.specs.items():
+            variants = {r['id']+letter: (r, letter, v)
+                        for r in spec['recipes'] for letter, v in r['variants'].items()}
+            parent = {}
+            for key, (recipe, letter, v) in variants.items():
+                if v.get('from'):
+                    target = recipe['id']+v['from']
+                    self.assertIn(v['from'], recipe['variants'], '%s %s: from %s' % (app, key, v['from']))
+                    self.assertLess(list(recipe['variants']).index(v['from']),
+                                    list(recipe['variants']).index(letter),
+                                    '%s %s: from must name an earlier variant' % (app, key))
+                    parent[key] = target
+                else:
+                    base = v.get('base', recipe.get('base'))
+                    if base:
+                        self.assertIn(base, variants, '%s %s: base %s' % (app, key, base))
+                        parent[key] = base
+            for key in parent:
+                seen = [key]
+                while seen[-1] in parent:
+                    nxt = parent[seen[-1]]
+                    self.assertNotIn(nxt, seen, '%s: inheritance loop %s' % (app, ' -> '.join(seen + [nxt])))
+                    seen.append(nxt)
+
     def test_coverage_is_current_and_reports_pending(self):
         self.assertEqual((core.BUILDERS/'COVERAGE.md').read_text(),core.coverage_table(self.specs))
         with patch.object(core,'load_emitter',return_value=None):
@@ -249,8 +302,8 @@ class SpecTests(unittest.TestCase):
                 else:
                     expected = (len(emitter.design_ids(self.specs[app])) if hasattr(emitter, 'design_ids')
                             else len(list(core.iter_recipes(self.specs[app]))))
-                # Solid Edge also emits the common S, X, E, F and D designs its capability table selects (101).
-                expected += 112 if app == 'solidedge' else 0
+                # Solid Edge also emits the common S, X, E, F and D designs its capability table selects (115).
+                expected += 115 if app == 'solidedge' else 0
                 self.assertEqual(counts['designs'], expected)
                 self.assertEqual(counts['designs'], counts['scripted']+counts['not_yet'])
                 self.assertIn(f"| {counts['designs']} | {counts['scripted']} | {counts['not_yet']} |", table)
@@ -423,8 +476,25 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(core.validate_spec(spec), spec)
 
 
-if __name__ == '__main__':
-    unittest.main()
+class DocLinksTest(unittest.TestCase):
+    """Relative links and hrefs in the top-level and builder docs must point at files that exist."""
+
+    LINK = re.compile(r'\]\(\s*<?([^)\s>]+)|href\s*=\s*["\']([^"\']+)["\']')
+
+    def test_relative_links_resolve(self):
+        docs = [ROOT / 'README.md', ROOT / 'REVIEW-GUIDE.md'] + sorted((ROOT / 'builders' / 'docs').glob('*.md'))
+        broken = []
+        for doc in docs:
+            for m in self.LINK.finditer(doc.read_text(encoding='utf-8')):
+                target = (m.group(1) or m.group(2)).split('#')[0].split('?')[0]
+                if not target or re.match(r'[a-zA-Z][a-zA-Z0-9+.-]*:', target):
+                    continue
+                path = ROOT / target.lstrip('/') if target.startswith('/') else doc.parent / target
+                if not path.exists():
+                    broken.append(f'{doc.relative_to(ROOT)}: {target}')
+        self.assertEqual(broken, [])
+
+
 
 
 class DimensionKindsTest(unittest.TestCase):
@@ -446,3 +516,112 @@ class DimensionKindsTest(unittest.TestCase):
         self.assertEqual((q[0] - p[0]) * (s[0] - r[0]) + (q[1] - p[1]) * (s[1] - r[1]), 0)
         for x, y in (p, q, r, s):
             self.assertTrue(abs(x) <= 10 and abs(y) <= 15 and (abs(x) == 10 or abs(y) == 15), (x, y))
+
+
+# Count sentences in builders/docs/*.md that DocCountsTest recomputes. Each doc maps to the app
+# whose builders/dist/<app>/capability.json (and, for Creo, creo_fixtures.json) is the truth.
+# A sentence is checked only when one of these patterns matches it; anything else is ignored.
+#   "N scripted and M not expressible, out of T designs"      scripted / not scripted / designs
+#   "The other M designs are written to `results.json` as `not_scripted`"   not scripted
+#   "Not scripted, each with its reason in `results.json` (M of T designs)" not scripted / designs
+#   "retains N scripted designs out of T"                     scripted / designs
+#   "retain N scripted booklet designs and M exclusions"      scripted / not scripted
+#   "(T recipes: P parts)"                                    designs / parts of about 20
+#   "T recipes make P parts of A or B"                        designs / parts / chunk sizes
+#   "Every Creo design (T, in P parts)", "split into P parts",
+#   "Part 1 of P", "part-1-of-P", "\"part\": \"1/P\""         Creo designs / parts in the kit
+# Parts: the recipes are cut into chunks of about 20, so P = ceil(T / 20) (Creo: the kit's own list).
+PART_SIZE = 20
+DOC_APP = {'alibre': 'alibre', 'nx': 'nx', 'onshape': 'onshape', 'solidedge-api': 'solidedge',
+           'solidworks': 'solidworks', 'creo-kit': 'creo'}
+
+
+class DocCountsTest(unittest.TestCase):
+    def truth(self, app):
+        capability = json.loads((ROOT/'builders'/'dist'/app/'capability.json').read_text(encoding='utf-8'))
+        scripted = sum(1 for v in capability.values() if v['scripted'])
+        designs, parts = len(capability), -(-len(capability)//PART_SIZE)
+        if app == 'creo':
+            kit = json.loads((ROOT/'builders'/'dist'/'creo'/'creo_fixtures.json').read_text(encoding='utf-8'))
+            designs, parts = len(kit['designs']), len(kit['parts'])
+        return {'scripted': scripted, 'not': designs - scripted, 'designs': designs, 'parts': parts,
+                'sizes': (designs//parts, -(-designs//parts))}
+
+    def checks(self, doc, text, t):
+        """Yield (sentence, [(label, written, right)]) for every parseable count sentence."""
+        patterns = [
+            (r'(\d+) scripted and (\d+) not expressible, out of (\d+) designs',
+             ('scripted', 'not', 'designs')),
+            (r'The other (\d+) designs are written to `results\.json` as `not_scripted`', ('not',)),
+            (r'Not scripted, each with its reason in `results\.json` \((\d+) of (\d+) designs\)', ('not', 'designs')),
+            (r'retains (\d+) scripted designs out of (\d+)', ('scripted', 'designs')),
+            (r'retain (\d+) scripted booklet designs and (\d+) exclusions', ('scripted', 'not')),
+            (r'\((\d+) recipes: (\d+) parts\)', ('designs', 'parts')),
+            (r'(\d+) recipes make (\d+) parts of (\d+) or (\d+)', ('designs', 'parts', 'size0', 'size1')),
+            (r'Every Creo design \((\d+), in (\d+) parts\)', ('designs', 'parts')),
+            (r'split into (\d+) parts', ('parts',)),
+            (r'Part 1 of (\d+)', ('parts',)),
+            (r'part-1-of-(\d+)', ('parts',)),
+            (r'"part": "1/(\d+)"', ('parts',)),
+        ]
+        flat = re.sub(r'\s+', ' ', text)
+        for pattern, labels in patterns:
+            for m in re.finditer(pattern, flat):
+                rows = []
+                for label, written in zip(labels, m.groups()):
+                    right = t['sizes'][int(label[-1])] if label.startswith('size') else t[label]
+                    rows.append((label, int(written), right))
+                yield m.group(0), rows
+
+    def test_every_parseable_count_sentence_in_the_builder_docs_is_current(self):
+        wrong, seen = [], 0
+        for doc, app in sorted(DOC_APP.items()):
+            text = (ROOT/'builders'/'docs'/f'{doc}.md').read_text(encoding='utf-8')
+            for sentence, rows in self.checks(doc, text, self.truth(app)):
+                seen += 1
+                for label, written, right in rows:
+                    if written != right:
+                        wrong.append(f'builders/docs/{doc}.md: "{sentence}" has {label} = {written}, should be {right}')
+        self.assertGreater(seen, 10, 'the sentence patterns no longer match the docs')
+        self.assertEqual(wrong, [], '\n' + '\n'.join(wrong))
+
+
+class DimensionTypesDocumentedTest(unittest.TestCase):
+    """Every dimension type a recipe uses is documented in schema.md and allowed by schema.json."""
+
+    @staticmethod
+    def _used_types():
+        used = set()
+
+        def walk(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key == 'dimensions' and isinstance(value, list):
+                        used.update(d['type'] for d in value if isinstance(d, dict) and 'type' in d)
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+        for path in sorted((ROOT / 'builders/spec/recipes').glob('*.json')):
+            walk(json.loads(path.read_text()))
+        return used
+
+    def test_every_used_dimension_type_is_documented_and_allowed(self):
+        used = self._used_types()
+        self.assertTrue(used, 'no dimension types found in the recipes')
+        md = (ROOT / 'builders/spec/schema.md').read_text()
+        documented = re.search(r'Dimension `type`: ([^.]*)\.', md)
+        self.assertIsNotNone(documented, 'schema.md has no "Dimension `type`:" line')
+        documented = set(re.findall(r'`(\w+)`', documented.group(1)))
+        schema = json.loads((ROOT / 'builders/spec/schema.json').read_text())
+        allowed = set(schema['$defs']['dimension']['properties']['type']['enum'])
+        drawing = schema['$defs']['drawing']['properties']
+        self.assertEqual(drawing['dimensions']['items'], {'$ref': '#/$defs/dimension'})
+        self.assertEqual(drawing['sheets']['items']['properties']['dimensions']['items'], {'$ref': '#/$defs/dimension'})
+        self.assertEqual(used - documented, set(), 'used but not in schema.md')
+        self.assertEqual(used - allowed, set(), 'used but not allowed by schema.json')
+        self.assertEqual(documented, allowed, 'schema.md and schema.json disagree')
+
+
+if __name__ == '__main__':
+    unittest.main()

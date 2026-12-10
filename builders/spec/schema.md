@@ -23,6 +23,8 @@ design's `results.json` row as `answer_key_note`. The recipe's `expect` stays ve
 Ops use a `type` discriminator: sketch, extrude, revolve, hole, fillet,
 fillet_variable, chamfer, pattern_rect, pattern_circ, shell, loft, sweep, thread,
 sheetmetal, assembly, drawing, app_specific. Hole subtype uses `hole_type` because `type` discriminates the operation.
+A chamfer's `mode` is distance, two_distances, distance_angle or vertex; a vertex chamfer takes a `{vertex: [x,y,z]}`
+selector as `edge` and the three distances `d1`, `d2`, `d3` (one per edge at the vertex).
 The remaining keys are the parameters
 in CONTRACT.md. `name` optionally gives a stable reference. Coordinates are world
 XYZ millimeters (including sketch entities); angles are degrees. Sketch plane is
@@ -42,8 +44,9 @@ Tolerance is 1e-4 mm; zero or multiple matches must fail explicitly.
 
 Variant a has `ops`. Other variants use `from` (earlier letter in the same recipe)
 and `edit`, optionally followed by `ops`. An edit is `{index: N, set: {...}}`,
-`{name: "ref", set: {...}}`, `{index: N, replace: <op>}`, or
-`{index: N, delete: true}`. Indices are zero based in the **fully resolved**
+`{name: "ref", set: {...}}`, `{index: N, replace: <op>}`,
+`{index: N, delete: true}`, or `{index: N, suppress: true}` (the operation stays in the tree, suppressed: it gets
+`suppressed_in_tree: true` (not the assembly `suppressed` key); an emitter without a suppress route marks the design `scripted: false` with `why_not`). Indices are zero based in the **fully resolved**
 operation list (base recipe ops included). Edits apply in listed order; `set`
 updates top-level fields, replacing nested values. `ops` then append. A variant
 may instead contain a complete op list and no from, for a new-design twin; it

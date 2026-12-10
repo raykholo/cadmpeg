@@ -363,7 +363,7 @@ def _scan_archive(path, patterns, destination=None, label_patterns=None):
     return findings
 
 
-# Mechanical memory cap (11-22: eight parallel scans at ~1.15 GB each took fleet down to 4 GB free and
+# Mechanical memory cap (11-22: eight parallel scans at ~1.15 GB each took the host down to 4 GB free and
 # got another session's watchers OOM-killed). Every archive scan on this host, from any caller or pool,
 # holds one of SCAN_SLOTS flock slots; extra callers wait. Override with F3D_SCAN_SLOTS (max 3).
 import fcntl as _fcntl, os as _os, time as _time

@@ -61,6 +61,12 @@ SW_CONSTANTS = {
     'swFeatureFilletType_VariableRadius': 1, 'swCornerReliefBendType_TwoBend': 0,
     'swCornerCircularRelief': 0, 'swCornerSquareRelief': 1, 'swCornerTearRelief': 3,
     'swEndCondBlind': 0, 'swChamferAngleDistance': 1,
+    # W03 (vertex chamfer): swChamferType_e DistanceDistance 2, Vertex 3, EqualDistance 4 (swconst 32.1.0). W04 (Wrap): swWrapSketchType_e Emboss 0,
+    # Engrave (the Deboss of the PropertyManager) 1, Scribe 2 and swWrapMethods_e Analytical 0, SplineSurface 1, in the declaration order of the swconst
+    # 32.1.0 enums; the values were not read from the metadata, only the member names and their order.
+    'swChamferVertex': 3, 'swWrapSketchType_Emboss': 0, 'swWrapSketchType_Engrave': 1, 'swWrapMethods_Analytical': 0,
+    # W05 (Insert Part): swInsertPartOptions_e is a bitmask: ImportSolids 0x1 (Transfer: Solid bodies) and BreakLink 0x200 (Break link to original part).
+    'swInsertPartImportSolids': 1, 'swInsertPartBreakLink': 512,
     # Round 6. Values read from the swconst 25.5.0 (SolidWorks 2017) and 32.1.0 (2024) interop
     # assemblies (identical): swMateType_e Tangent 4; swMateAlign_e Aligned 0, AntiAligned 1;
     # swComponentVisibilityState_e Hidden 0, Visible 1; swDisplayStateOpts_e SpecifyDisplayState 3;
@@ -465,6 +471,8 @@ def _designs(spec):
                 index = next(i for i, o in enumerate(ops) if o.get("name", o.get("id")) == index)
             if edit.get("delete"):
                 del ops[index]
+            elif edit.get("suppress"):
+                ops[index]["suppressed_in_tree"] = True    # booklet 1.90: stays in the tree (core.py does the same)
             elif "replace" in edit:
                 ops[index] = copy.deepcopy(edit["replace"])
             else:
@@ -489,14 +497,14 @@ def _designs(spec):
     return result
 
 
-# The builder version is <date>.<n> (Ray, 2026-11-21); the rule lives in version_guard.py, shared by
+# The builder version is <date>.<n> (our rule, 2026-11-21); the rule lives in version_guard.py, shared by
 # every builder. The date is the real build date, or the last
 # published date when that is later (2026.11.22.1 and .2 were published a day early on 2026-11-21, and
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.07.1'
-LAST_PUBLISHED = '2026.12.06.1'
+BUILDER_VERSION = '2026.12.10.1'
+LAST_PUBLISHED = '2026.12.07.2'
 
 
 def next_version(last_published=None, today=None):
@@ -685,7 +693,7 @@ CORNER_SIZE_MEMBER = {0: 'SlotWidth', 1: 'SlotLength'}
 
 
 def record_mitigation(name, primary_failed=False, always=False):
-    # Mitigations log on every revision: SolidWorks 2023 (revision 31, cvl
+    # Mitigations log on every revision: SolidWorks 2023 (revision 31, a volunteer
     # 2026-11-24) hit the same failures they were written for on 2026.
     counts = mitigations.setdefault(name, dict(count=0))
     counts['count'] += 1
@@ -1982,7 +1990,7 @@ def preflight(design):
                         or not isinstance(params.get('value'), (int, float)) or params.get('units', 'mm') != 'mm':
                     raise NotScripted('parameter: needs an identifier name, a numeric value and units mm (a global variable)')
             elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state',
-                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis'):
+                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis', 'wrap', 'insert_part', 'hide_sketch'):
                 raise NotScripted('app_specific ' + op.get('op', 'unknown') + ': native feature/state adapter is not implemented')
             if op['op'] in ('configuration', 'display_state'):
                 state_preflight(op, design['ops'][:position])
@@ -1996,6 +2004,12 @@ def preflight(design):
                 plane_parameters(op['params'].get('plane', 'XY'))
             if op['op'] in ('helix_spiral', 'plane_normal_to_curve'):
                 helix_preflight(op, design['ops'][:position])
+            if op['op'] == 'wrap':
+                wrap_preflight(op, design['ops'][:position])
+            if op['op'] == 'hide_sketch':
+                hide_sketch_preflight(op, design['ops'][:position])
+            if op['op'] == 'insert_part':
+                insert_part_preflight(op, design['ops'][:position])
         if kind == 'hole':
             if not all(k in op for k in ('at', 'on_face', 'hole_type', 'dia')):
                 raise NotScripted('hole: requires explicit positions, planar support face, type and diameter')
@@ -2050,8 +2064,12 @@ def preflight(design):
                     raise NotScripted('unsupported sketch entity: ' + typ)
                 if typ == 'arc':
                     arc_middle(ent.get(typ, ent))
-        if kind == 'extrude' and op.get('extent', 'distance') not in ('distance', 'through_all'):
+        if kind == 'extrude' and op.get('extent') == 'to_face' and not op.get('to_face'):
+            raise NotScripted('extrude to_face needs a terminal face selector')
+        if kind == 'extrude' and op.get('extent', 'distance') not in ('distance', 'through_all', 'to_face'):
             raise NotScripted('extrude to_face requires an end-condition reference adapter')
+        if kind == 'chamfer':
+            chamfer_preflight(op)
         if kind == 'chamfer' and op.get('ref_face'):
             # Round 5: the face the first distance runs along, for angle-distance chamfers on an
             # axis-aligned edge of an axis-aligned planar face that contains it.
@@ -2070,6 +2088,61 @@ def preflight(design):
             refs = op.get('profiles', [op.get('profile', 'last'), op.get('path', 'last')])
             if any(isinstance(r, (dict, list)) for r in refs):
                 raise NotScripted('explicit sketch-region references require a contour adapter')
+
+
+def chamfer_preflight(op):
+    """W03: a chamfer on one edge (edge), on several (edges, selected one after the other) or on a vertex (mode vertex: three distances)."""
+    if op.get('mode') == 'vertex':
+        selector = op.get('edge', {})
+        if 'edges' in op or 'ref_face' in op or op.get('flip') or not isinstance(selector.get('vertex'), list) \
+                or any(not isinstance(op.get(k), (int, float)) for k in ('d1', 'd2', 'd3')):
+            raise NotScripted('chamfer vertex: needs one vertex selector as edge, the distances d1, d2 and d3, and no edges, ref_face or flip')
+    elif 'edges' in op:
+        if op.get('ref_face') or 'edge' in op or any('edge' not in e for e in op['edges']):
+            raise NotScripted('chamfer edges: several edge selectors are implemented without a ref_face and without a single edge')
+    elif 'edge' not in op or 'edge' not in op['edge']:
+        raise NotScripted('chamfer: needs an edge selector (or edges, or a vertex with mode vertex)')
+
+
+WRAP_TYPES = {'emboss': 'swWrapSketchType_Emboss', 'deboss': 'swWrapSketchType_Engrave'}
+
+
+def wrap_preflight(op, previous):
+    """W04: Wrap of an earlier sketch onto a planar face or a cylindrical face (a face selector; cylindrical: true for the round one)."""
+    params = op.get('params', {})
+    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', str(params.get('name', ''))):
+        raise NotScripted('wrap: needs an identifier name')
+    if params.get('type') not in WRAP_TYPES:
+        raise NotScripted('wrap: the type is emboss or deboss (scribe is not implemented)')
+    if not isinstance(params.get('depth'), (int, float)) or isinstance(params.get('depth'), bool) or params['depth'] <= 0:
+        raise NotScripted('wrap: needs a positive depth')
+    if not any(o['kind'] == 'sketch' and o.get('name') == params.get('sketch') for o in previous):
+        raise NotScripted('wrap: the sketch ' + repr(params.get('sketch')) + ' is not an earlier sketch')
+    if 'face' not in params.get('face', {}):
+        raise NotScripted('wrap: needs a face selector')
+
+
+def hide_sketch_preflight(op, previous):
+    name = op.get('params', {}).get('sketch')
+    if not name or not any(o.get('kind', o.get('type')) == 'sketch' and o.get('name') == name for o in previous):
+        raise NotScripted('hide_sketch: params.sketch must name an earlier sketch op')
+
+
+def insert_part_preflight(op, previous):
+    """W05: Insert Part of a saved recipe part (PartDoc.InsertPart3) as the first body: at the origin, Solid bodies only, the link kept or broken."""
+    params = op.get('params', {})
+    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', str(params.get('name', ''))):
+        raise NotScripted('insert_part: needs an identifier name')
+    if not re.fullmatch(r'[A-Z][0-9]+[a-z]', str(params.get('recipe', ''))):
+        raise NotScripted('insert_part: needs the id of a saved part recipe, like P01a')
+    if list(params.get('at', [0, 0, 0])) != [0, 0, 0]:
+        raise NotScripted('insert_part: only the origin is implemented (InsertPart3 has no location)')
+    if params.get('transfer', ['solid_bodies']) != ['solid_bodies']:
+        raise NotScripted('insert_part: only the Solid bodies transfer is implemented')
+    if not isinstance(params.get('break_link', False), bool):
+        raise NotScripted('insert_part: break_link is true or false')
+    if previous:
+        raise NotScripted('insert_part: it has to be the first operation (the inserted part is the base body)')
 
 
 def named_op(previous, name, op_name):
@@ -2557,6 +2630,9 @@ def hole_arguments(op):
 def chamfer_arguments(op):
     mode = op.get('mode', 'distance')
     options = 4 | (1 if op.get('flip') else 0)
+    if mode == 'vertex':
+        # swChamferVertex: the three distances (along the three edges at the vertex) are VertexChamDist1, 2 and 3; Width, Angle and OtherDist are unused.
+        return (0, 3, 0, 0, 0, op['d1']*MM, op['d2']*MM, op['d3']*MM)
     if mode == 'two_distances':
         # Revision 34.4.0 returned no feature for the legacy layout (distances
         # only in VertexChamDist1/2, Width=0) while distance-angle chamfers
@@ -3136,7 +3212,7 @@ class Builder:
         utility = self.app.GetMathUtility()
         math_point = check(utility.CreatePoint(double_array(xyz(point))), 'math point creation failed')
         transformed = check(math_point.MultiplyTransform(transform), 'math point transform failed')
-        # Revision 34.4.0 and 31.5.0 (cvl, SolidWorks 2023) both returned (0,0,0)
+        # Revision 34.4.0 and 31.5.0 (a volunteer, SolidWorks 2023) both returned (0,0,0)
         # for transformed points off the XY plane: recover on every revision.
         record_mitigation('arraydata-copy-always')
         values = tuple(float(v) for v in transformed.ArrayData)[:3]
@@ -3157,7 +3233,7 @@ class Builder:
         if not matrix_usable(matrix):
             return values
         local = matrix_point(matrix, model)
-        # All three coordinates: cvl's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
+        # All three coordinates: a volunteer's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
         if math.dist(local[:3], values[:3]) <= 1e-9:
             return values
         record_mitigation('localpoint-arraydata-mismatch')
@@ -3717,6 +3793,8 @@ class Builder:
                 if op.get('on_plane'):
                     c = self.profile_centre(c)
                 segment = check(create_entity(sm, 'CreateCircleByRadius', *c, r), 'circle creation failed')
+                if ent.get('construction'):
+                    segment.ConstructionGeometry = True
                 if op.get('dims', True):
                     # AddDimension2 creates the circle's diameter dimension.
                     self.dimension(segment, 2*r, (c[0]+r, c[1]+r, c[2]))
@@ -3744,6 +3822,8 @@ class Builder:
             elif kind == 'arc':
                 a, b, middle = self.point(ent['a']), self.point(ent['b']), self.point(arc_middle(ent))
                 segment = check(create_entity(sm, 'Create3PointArc', *a, *b, *middle), 'arc creation failed')
+                if ent.get('construction'):
+                    segment.ConstructionGeometry = True
                 if op.get('dims', True) and 'r' in ent:
                     self.dimension(segment, ent['r']*MM, middle)
         doc.ClearSelection2(True)
@@ -3773,6 +3853,31 @@ class Builder:
         if feature is not None:
             mitigations['fillet3-variable-doc-example']['fallback_ok'] += 1
         return feature
+
+    def wrap(self, params):
+        """W04: IFeatureManager.InsertWrapFeature2(Type, Thickness, ReverseDir, Method, 5) with the face to wrap onto at mark 1 and the sketch at mark 4
+        (the order and marks of a call verified live on SolidWorks 2025). Emboss builds outward from the face by the depth, deboss cuts inward;
+        ReverseDir stays False for both."""
+        global call_inputs
+        doc, fm = self.doc, self.doc.FeatureManager
+        doc.ClearSelection2(True)
+        select(doc, resolve(doc, params['face'], bool(params.get('cylindrical'))), False, 1)
+        check(self.reference(params['sketch']).Select2(True, 4), 'wrap sketch selection failed')
+        call_inputs = 'InsertWrapFeature2 type=%s depth(m)=%s' % (params['type'], params['depth']*MM)
+        wrap_type = {'emboss': swWrapSketchType_Emboss, 'deboss': swWrapSketchType_Engrave}[params['type']]
+        return check(fm.InsertWrapFeature2(wrap_type, params['depth']*MM, False, swWrapMethods_Analytical, 5),
+                     'InsertWrapFeature2 returned no feature: ' + call_inputs + selection_summary(doc))
+
+    def insert_part(self, params):
+        """W05: IPartDoc.InsertPart3(FileName, Options, ConfigName) of the run's own saved part, as the first feature of a new part. Options is the
+        swInsertPartOptions_e bitmask: ImportSolids (Transfer: Solid bodies; nothing else is transferred) and, when the recipe says so, BreakLink.
+        ConfigName is the active configuration of the new part: it is made from the same template as the saved part, so the names are the same."""
+        global call_inputs
+        path = self.folder / (params['recipe'] + '.sldprt')
+        options = swInsertPartImportSolids | (swInsertPartBreakLink if params.get('break_link') else 0)
+        config = str(check(self.doc.ConfigurationManager.ActiveConfiguration, 'no active configuration').Name)
+        call_inputs = 'InsertPart3 file=%s.sldprt options=%d config=%s' % (params['recipe'], options, config)
+        return check(api_interface(self.doc, 'PartDoc').InsertPart3(str(path), options, config), 'InsertPart3 returned no feature: ' + call_inputs)
 
     def chamfer_reference_face(self, op):
         """Angle-distance chamfer whose first distance must run along ref_face (flip=True: along the
@@ -7171,7 +7276,9 @@ class Builder:
                 check(profile.Select2(False, 0), 'profile selection failed')
             if kind == 'extrude':
                 depth = float(op.get('distance', 1))*MM
-                end = 1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0)
+                end = 4 if op.get('extent') == 'to_face' else (1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0))
+                if op.get('extent') == 'to_face':
+                    select(doc, resolve(doc, op['to_face']), True, 1)  # select() checks the selection itself
                 # FeatureCut4 cuts against the sketch normal by default, the reverse of
                 # FeatureExtrusion3, so a cut reverses for '+' and a boss for '-'.
                 reverse = op.get('direction') == ('+' if operation(op) == 'cut' else '-')
@@ -7262,8 +7369,20 @@ class Builder:
                     feature = self.display_state(params)
                 elif op['op'] == 'world_axis':
                     feature = self.world_axis(params['axis'])
+                elif op['op'] == 'wrap':
+                    feature = self.wrap(params)
+                elif op['op'] == 'insert_part':
+                    feature = self.insert_part(params)
                 elif op['op'] == 'work_plane':
                     feature = self.reference_plane(dict(base=params['plane'], offset=params.get('offset', 0)))
+                elif op['op'] == 'hide_sketch':
+                    name = params['sketch']
+                    feature = self.refs[name]
+                    call_inputs = 'BlankSketch sketch=' + name
+                    self.select_feature(feature, False, 0, 'sketch to hide', 'SKETCH')
+                    self.doc.BlankSketch()
+                    doc.ClearSelection2(True)
+                    feature = self.last or doc
                 elif op['op'] == 'appearance':
                     target = params.get('target', 'part')
                     if target == 'part':
@@ -7292,7 +7411,8 @@ class Builder:
             elif kind == 'chamfer' and op.get('ref_face'):
                 feature = self.chamfer_reference_face(op)
             elif kind == 'chamfer':
-                select(doc, resolve(doc, op['edge']))
+                for i, edge in enumerate(op['edges'] if 'edges' in op else [op['edge']]):
+                    select(doc, resolve(doc, edge), i > 0, 0)
                 if op.get('mode') == 'two_distances':
                     record_mitigation('chamfer-dd-both-slots')
                 feature = fm.InsertFeatureChamfer(*chamfer_arguments(op))
@@ -8890,6 +9010,8 @@ def design_dependencies(design, assemblies_only=False):
                 found.append(op['model'])
             if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
                 found.append(op['insert']['recipe'])
+            if op['kind'] == 'app_specific' and op.get('op') == 'insert_part':
+                found.append(op['params']['recipe'])
             for key in ('copy_part', 'part_configuration'):
                 if op['kind'] == 'assembly' and key in op:
                     found.append(op[key]['recipe'])
@@ -16559,6 +16681,34 @@ Private Function CylinderFace(ByVal x As Double, ByVal y As Double, ByVal z As D
     If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " entities (cylindrical faces only)"
 End Function
 
+Private Function VertexAt(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Object
+    ' The vertex at a point (W03): an IVertex has no closest-point query, so the end vertices of the edges are matched by position. Each vertex is
+    ' shared by several edges; they are one match.
+    Dim bodies As Variant, body As Variant, edges As Variant, edge As Variant, vertex As Object, found As Object, point As Variant, which As Long, count As Long
+    callInputs = "vertex point(m)=" & NumberList(Array(x, y, z))
+    bodies = PartDocument(doc).GetBodies2(0, False)
+    If Not IsEmpty(bodies) Then
+        For Each body In bodies
+            edges = body.GetEdges()
+            If Not IsEmpty(edges) Then
+                For Each edge In edges
+                    For which = 0 To 1
+                        If which = 0 Then Set vertex = edge.GetStartVertex() Else Set vertex = edge.GetEndVertex()
+                        If Not vertex Is Nothing Then
+                            point = vertex.GetPoint()
+                            If (point(0) - x) ^ 2 + (point(1) - y) ^ 2 + (point(2) - z) ^ 2 <= 0.0000001 ^ 2 Then
+                                If found Is Nothing Then Set found = vertex: count = 1
+                            End If
+                        End If
+                    Next which
+                Next edge
+            End If
+        Next body
+    End If
+    If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " vertices"
+    Set VertexAt = found
+End Function
+
 Private Function ComponentCylinderGeom(ByVal componentName As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     Dim assemblyDoc As Object, component As Object, entity As Object, message As String
     Set assemblyDoc = doc
@@ -16995,7 +17145,7 @@ Private Function CheckedLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z
     matrix = TransformValues(sketchTransform)
     If Not MatrixUsable(matrix) Then Exit Function
     localValues = MatrixPoint(matrix, x, y, z)
-    ' All three coordinates: cvl's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
+    ' All three coordinates: a volunteer's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
     If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2 + (localValues(2) - CDbl(values(2))) ^ 2) <= 0.000000001 Then Exit Function
     RecordMitigation "localpoint-arraydata-mismatch"
     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-arraydata-mismatch model(m)=" & NumberList(Array(x, y, z)) & _
@@ -20485,6 +20635,8 @@ def _vb(value):
 
 
 def _vb_geom(selector, cylinder=False):
+    if 'vertex' in selector and 'component' not in selector:
+        return 'VertexAt(' + ', '.join(map(_vb, [x*.001 for x in selector['vertex']])) + ')'
     kind = next(k for k in ('face','edge') if k in selector)
     query = selector[kind]
     p = query['contains' if kind == 'face' else 'through']
@@ -20498,6 +20650,8 @@ def _vb_geom(selector, cylinder=False):
         return 'ComponentCylinderGeom(' + ', '.join(map(_vb, [selector['component']] + args[1:])) + ')'
     if 'component' in selector:
         return 'ComponentGeom(' + ', '.join(map(_vb, [selector['component']] + args)) + ')'
+    if cylinder:
+        return 'CylinderFace(' + ', '.join(map(_vb, args[1:])) + ')'
     return 'Geom(' + ', '.join(map(_vb, args)) + ')'
 
 
@@ -20623,6 +20777,8 @@ def _vb_raw(ops, helpers):
                         # Round 11: verify first: it may move the profile point from the curve start to the curve end.
                         lines[-1:] = ['    VerifyProfilePlane', lines[-1].replace('= LocalPoint(', '= ProfileStartLocal('), '    ProfileCentre p']
                     lines.append('    Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), ' + _vb(ent['r']*.001) + ')')
+                    if ent.get('construction'):
+                        lines.append('    segment.ConstructionGeometry = True')
                     if op.get('dims', True):
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.002) + ', p(0) + 0.01, p(1) + 0.01, p(2)')
                     if op.get('pierce'):
@@ -20644,6 +20800,8 @@ def _vb_raw(ops, helpers):
                     middle = helpers['arc_middle'](ent)
                     lines.append('    middle = LocalPoint(' + ', '.join(_vb(x*.001) for x in middle) + ')')
                     lines.append('    Set segment = doc.SketchManager.Create3PointArc(p(0), p(1), p(2), q(0), q(1), q(2), middle(0), middle(1), middle(2))')
+                    if ent.get('construction'):
+                        lines.append('    segment.ConstructionGeometry = True')
                     if op.get('dims',True) and 'r' in ent:
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.001) + ', middle(0), middle(1), middle(2)')
             lines += ['    doc.ClearSelection2 True', '    doc.SketchManager.' + ('Insert3DSketch' if op.get('three_d') else 'InsertSketch') + ' True', '    Set feature = NewestFeature()']
@@ -20654,8 +20812,10 @@ def _vb_raw(ops, helpers):
         elif kind == 'extrude':
             lines.append('    Set feature = Ref(' + _vb(op.get('profile', 'last')) + ')')
             lines.append('    If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"')
+            if op.get('extent') == 'to_face':
+                lines.append('    Pick ' + _vb_geom(op['to_face']) + ', True, 1')
             depth = op.get('distance', 1)*.001
-            end = 1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0)
+            end = 4 if op.get('extent') == 'to_face' else (1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0))
             boolean = op.get('operation', op.get('op_type', op.get('op', 'new')))
             # FeatureCut4 cuts against the sketch normal by default, the reverse of
             # FeatureExtrusion3, so a cut reverses for '+' and a boss for '-'.
@@ -20913,6 +21073,14 @@ def _vb_raw(ops, helpers):
             parameters[params['name']] = float(params['value'])
             lines += ['    AddEquation ' + _vb('"%s" = %smm' % (params['name'], repr(float(params['value'])))),
                       '    Set feature = doc.FirstFeature()']
+        elif kind == 'app_specific' and op['op'] == 'hide_sketch':
+            name = op['params']['sketch']
+            lines += ['    callInputs = ' + _vb('BlankSketch sketch=' + name),
+                      '    Set feature = Ref(' + _vb(name) + ')',
+                      '    doc.ClearSelection2 True',
+                      '    SelectFeature feature, False, 0, "sketch to hide", "SKETCH"',
+                      '    doc.BlankSketch', '    doc.ClearSelection2 True',
+                      '    Set feature = lastFeature']
         elif kind == 'app_specific' and op['op'] == 'appearance':
             params = op['params']; target = params.get('target','part')
             expression = 'PartDocument(doc)' if target == 'part' else ('components(' + _vb(target['component']) + ')' if 'component' in target else _vb_geom(target))
@@ -20940,6 +21108,24 @@ def _vb_raw(ops, helpers):
             lines.append('    Set feature = PlaneNormalToCurve(Ref(' + _vb(params['curve']) + '), ' + ', '.join(_vb(float(v)*.001) for v in params['start_point']) + ')')
         elif kind == 'app_specific' and op['op'] == 'world_axis':
             lines.append('    Set feature = WorldAxis(' + ', '.join(map(_vb, helpers['axis'](op['params']['axis']))) + ')')
+        elif kind == 'app_specific' and op['op'] == 'insert_part':
+            # W05: InsertPart3(FileName, Options, ConfigName) of the run's own saved part; ConfigName is the new part's active configuration.
+            params = op['params']
+            options = 'swInsertPartImportSolids' + (' Or swInsertPartBreakLink' if params.get('break_link') else '')
+            lines += ['    callInputs = "InsertPart3 file=' + params['recipe'] + '.sldprt options=" & CStr(' + options + ')',
+                      '    Set feature = PartDocument(doc).InsertPart3(currentFolder & "\\" & ' + _vb(params['recipe'] + '.sldprt') + ', ' + options
+                      + ', CStr(doc.ConfigurationManager.ActiveConfiguration.Name))',
+                      '    If feature Is Nothing Then Err.Raise 5, , "InsertPart3 returned no feature: " & callInputs']
+        elif kind == 'app_specific' and op['op'] == 'wrap':
+            # W04: the face to wrap onto at mark 1, the sketch at mark 4, then InsertWrapFeature2(Type, Thickness, ReverseDir, Method, 5).
+            params = op['params']
+            wrap_type = {'emboss': 'swWrapSketchType_Emboss', 'deboss': 'swWrapSketchType_Engrave'}[params['type']]
+            lines += ['    Pick ' + _vb_geom(params['face'], bool(params.get('cylindrical'))) + ', False, 1',
+                      '    Set feature = Ref(' + _vb(params['sketch']) + ')',
+                      '    If Not feature.Select2(True, 4) Then Err.Raise 5, , "Wrap sketch selection failed"',
+                      '    callInputs = "InsertWrapFeature2 type=' + params['type'] + ' depth(m)=' + repr(params['depth']*.001) + '"',
+                      '    Set feature = doc.FeatureManager.InsertWrapFeature2(' + wrap_type + ', ' + _vb(params['depth']*.001) + ', False, swWrapMethods_Analytical, 5)',
+                      '    If feature Is Nothing Then Err.Raise 5, , "InsertWrapFeature2 returned no feature: " & callInputs & SelectionSummary()']
         elif kind == 'app_specific':
             params = op['params']
             value = dict(base=params['plane'], offset=params.get('offset',0)) if op['op'] == 'work_plane' else params['plane']
@@ -20962,7 +21148,8 @@ def _vb_raw(ops, helpers):
                 + list(helpers['axis'](ref['normal'])) + [op['d1']*.001, math.radians(op.get('angle', 45)), bool(op.get('flip'))]
             lines.append('    Set feature = ChamferByReferenceFace(' + ', '.join(map(_vb, args)) + ')')
         elif kind == 'chamfer':
-            lines.append('    Pick ' + _vb_geom(op['edge']) + ', False, 0')
+            for i, edge in enumerate(op['edges'] if 'edges' in op else [op['edge']]):
+                lines.append('    Pick ' + _vb_geom(edge) + ', ' + _vb(i > 0) + ', 0')
             args = helpers['chamfer_arguments'](op)
             if op.get('mode') == 'two_distances':
                 lines.append('    RecordMitigation "chamfer-dd-both-slots"')

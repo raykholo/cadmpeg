@@ -311,6 +311,18 @@
   "scripted": false,
   "why_not": "no Creo.JS function for this design yet: write P04e in creo_recipes.creojs, or make p04e.prt by hand from its steps and run the builder again"
  },
+ "P04f": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P04f in creo_recipes.creojs, or make p04f.prt by hand from its steps and run the builder again"
+ },
+ "P04g": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P04g in creo_recipes.creojs, or make p04g.prt by hand from its steps and run the builder again"
+ },
+ "P04h": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P04h in creo_recipes.creojs, or make p04h.prt by hand from its steps and run the builder again"
+ },
  "P05a": {
   "scripted": false,
   "why_not": "no Creo.JS function for this design yet: write P05a in creo_recipes.creojs, or make p05a.prt by hand from its steps and run the builder again"

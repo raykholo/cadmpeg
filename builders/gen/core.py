@@ -105,6 +105,8 @@ def resolve_variant(spec, recipe_id, variant='a'):
                 raise ValueError('operation index out of range: '+key)
             if edit.get('delete'):
                 del ops[index]
+            elif edit.get('suppress'):
+                ops[index]['suppressed_in_tree'] = True    # stays in the tree; an emitter that cannot suppress refuses the design
             elif 'replace' in edit:
                 ops[index] = copy.deepcopy(edit['replace'])
             else:
@@ -113,6 +115,15 @@ def resolve_variant(spec, recipe_id, variant='a'):
         cache[key] = ops
         return copy.deepcopy(ops)
     return expand(recipe_id, variant)
+
+
+SUPPRESSED_REASON = 'suppressing a feature (left in the tree) is not in this builder yet'
+
+
+def suppressed_reason(ops):
+    """The refusal for a design with a suppressed operation (an edit {suppress: true}), or ''. A builder that decides from the
+    operations must call this first: building the operation would make the feature it was told to suppress."""
+    return SUPPRESSED_REASON if any(isinstance(o, dict) and o.get('suppressed_in_tree') for o in ops or []) else ''
 
 
 def iter_recipes(spec):
@@ -193,7 +204,7 @@ def validate_spec(spec):
             for edit in v.get('edit', []):
                 if len(set(edit) & {'index', 'name'}) != 1:
                     raise ValueError('edit requires exactly one index or name')
-                if len(set(edit) & {'set', 'replace', 'delete'}) != 1:
+                if len(set(edit) & {'set', 'replace', 'delete', 'suppress'}) != 1:
                     raise ValueError('edit requires exactly one action')
             if not v.get('scripted', True) and not v.get('why_not', r.get('why_not', '')).strip():
                 raise ValueError('not scripted twin requires why_not')

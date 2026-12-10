@@ -414,10 +414,13 @@
             }
           ],
           "source_text": "from d: edit the same variable-radius fillet on the vertical edge at x = +10, y = +15, changing only the two radii: R3 at its bottom end (z = 0, on the XY plane) and R1 at its top end (z = 10). Add no radius points between them and change nothing else. Save As P04e"
-        }
+        },
+        "f": {"from": "a", "edit": [{"index": 2, "suppress": true}], "source_text": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"},
+        "g": {"from": "b", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from b: suppress its fillet, change nothing else. Save As P04g", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"},
+        "h": {"from": "c", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"}
       },
       "id": "P04",
-      "rev": 5,
+      "rev": 6,
       "app": "solidworks",
       "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
       "source_text": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1 Reference drawing (PNG)How: Fillet command, Constant tab, select one edge.",
@@ -504,7 +507,10 @@
             ]
           ],
           "manual": "By symmetry, the evenly varying fillet has the same volume as P04d (about 5990.7 mm³), so we compare the volume by hand."
-        }
+        },
+        "f": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
+        "g": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
+        "h": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]}
       },
       "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
@@ -2501,6 +2507,107 @@
             ]
           ],
           "manual": "Two solids; 15 faces: 9 on the perforated plate and 6 on the unchanged block. Feature order: plate, new-body block, seed cut on plate, linear feature pattern (3 total, +X pitch 10)."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "id": "P19",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Cylinder Ø20 × 30 centered on Z, z 0…30. On its top end face at z = 30, sketch a concentric Ø8 circle. Extrude Cut along the cylinder axis toward −Z, up to the opposite planar end face at z = 0.",
+      "source_text": "Inventor, SolidWorks, Fusion, FreeCAD and Onshape onlyCylinder Ø20 × 30 centered on Z, z 0…30. On its top end face at z = 30, sketch a concentric Ø8 circle. Extrude Cut along the cylinder axis toward −Z, up to the opposite planar end face at z = 0.How: Sketch on XY, circle centered at the origin, diameter 20; fully constrain and extrude 30 upward as a new body. Sketch on the top planar face, circle centered at (0, 0, 30), diameter 8; fully constrain. Extrude Cut toward −Z, end condition To / Up to Surface / Up to face, selecting the bottom planar face at (8, 0, 0), normal −Z. In Fusion use Extrude, Cut, To Object; in SolidWorks use Extruded Cut, Up To Surface; in Inventor use Extrude, Cut, To; in Onshape use Extrude, Remove, Up to face. Keep the terminal face reference in the feature history. We expect one solid, four faces, volume 2520π = 7916.813487 mm³, bounding box (−10, −10, 0)…(10, 10, 30).",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 10
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 30,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    8,
+                    0,
+                    30
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    30
+                  ],
+                  "r": 4
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "-",
+              "axis": "Z",
+              "op": "cut",
+              "extent": "to_face",
+              "to_face": {
+                "face": {
+                  "contains": [
+                    8,
+                    0,
+                    0
+                  ],
+                  "normal": "-Z"
+                }
+              }
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, Fusion, FreeCAD and Onshape onlyCylinder Ø20 × 30 centered on Z, z 0…30. On its top end face at z = 30, sketch a concentric Ø8 circle. Extrude Cut along the cylinder axis toward −Z, up to the opposite planar end face at z = 0.How: Sketch on XY, circle centered at the origin, diameter 20; fully constrain and extrude 30 upward as a new body. Sketch on the top planar face, circle centered at (0, 0, 30), diameter 8; fully constrain. Extrude Cut toward −Z, end condition To / Up to Surface / Up to face, selecting the bottom planar face at (8, 0, 0), normal −Z. In Fusion use Extrude, Cut, To Object; in SolidWorks use Extruded Cut, Up To Surface; in Inventor use Extrude, Cut, To; in Onshape use Extrude, Remove, Up to face. Keep the terminal face reference in the feature history. We expect one solid, four faces, volume 2520π = 7916.813487 mm³, bounding box (−10, −10, 0)…(10, 10, 30)."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 7916.813487,
+          "bbox": [
+            [
+              -10,
+              -10,
+              0
+            ],
+            [
+              10,
+              10,
+              30
+            ]
+          ],
+          "faces": 4
         }
       },
       "scripted": true
@@ -8186,7 +8293,7 @@
             }
           ],
           "solidworks_volume": 791.888,
-          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)"
+          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (a volunteer, builder 2026.11.23.5)"
         },
         "b": {
           "volume": 792.06,
@@ -8209,7 +8316,7 @@
             }
           ],
           "solidworks_volume": 791.888,
-          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)"
+          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (a volunteer, builder 2026.11.23.5)"
         },
         "c": {
           "volume": 792.06,
@@ -8232,7 +8339,7 @@
             }
           ],
           "solidworks_volume": 791.888,
-          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)"
+          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (a volunteer, builder 2026.11.23.5)"
         },
         "d": {
           "volume": 792.06,
@@ -8255,7 +8362,7 @@
             }
           ],
           "solidworks_volume": 791.888,
-          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)"
+          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (a volunteer, builder 2026.11.23.5)"
         },
         "e": {
           "volume": 792.06,
@@ -8278,7 +8385,7 @@
             }
           ],
           "solidworks_volume": 791.888,
-          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)"
+          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (a volunteer, builder 2026.11.23.5)"
         },
         "f": {
           "volume": 1580.51,
@@ -9102,6 +9209,933 @@
       },
       "scripted": true,
       "app_notes": "SolidWorks 2026; default part template, mm, XY base plane. Common offset plane and X/Z reference axes in every member."
+    },
+    {
+      "id": "W03",
+      "base": "P01a",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Chamfer forms on the block of P01a",
+      "source_text": "SolidWorks onlyChamfer forms on the block of P01a (sketch on XY, rectangle 20 × 30 centered on the origin, extrude 10 up, so x −10 to 10, y −15 to 15, z 0 to 10). a: chamfer the top edge along X at y = +15, z = 10, Distance 1. Every other twin changes one thing and says what it starts from. How: Chamfer command; Distance, Distance Distance and Angle Distance for the edge forms, Vertex for the corner form.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "chamfer",
+              "edge": {
+                "edge": {
+                  "through": [
+                    0,
+                    15,
+                    10
+                  ],
+                  "dir": "X"
+                }
+              },
+              "mode": "distance",
+              "d1": 1,
+              "flip": false
+            }
+          ],
+          "source_text": "Chamfer the top edge along X at y = +15, z = 10, Distance 1: Chamfer command, Distance mode, select one edge."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "mode": "two_distances",
+                "d1": 1,
+                "d2": 2
+              }
+            }
+          ],
+          "source_text": "from a, edit the chamfer to Distance Distance on the same edge: Distance 1 = 1, Distance 2 = 2. Leave the sides as your app puts them (don't press Flip) and change nothing else. Write on the card which face got the 2: the top face or the +Y end face"
+        },
+        "c": {
+          "from": "b",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "flip": true
+              }
+            }
+          ],
+          "source_text": "from b, edit the chamfer and press Flip once, so the 1 and the 2 swap faces, OK. Change nothing else, and write on the card which face got the 2"
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "mode": "distance_angle",
+                "d1": 2,
+                "angle": 30,
+                "ref_face": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the chamfer to Angle Distance on the same edge: Distance 2, Angle 30°. If your app asks for a face, pick the top face (z = 10). Leave the sides as they come (don't press Flip) and change nothing else. Write on the card which face the 2 runs along: the top face or the +Y end face"
+        },
+        "e": {
+          "from": "d",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "flip": true
+              }
+            }
+          ],
+          "source_text": "from d, edit the chamfer and press Flip once (or, if there is no Flip, pick the +Y end face instead of the top face), so the 2 runs along the other face. Change nothing else, and write on the card which face the 2 runs along"
+        },
+        "f": {
+          "from": "d",
+          "edit": [
+            {
+              "index": 2,
+              "replace": {
+                "type": "chamfer",
+                "edges": [
+                  {
+                    "edge": {
+                      "through": [
+                        0,
+                        15,
+                        10
+                      ],
+                      "dir": "X"
+                    }
+                  },
+                  {
+                    "edge": {
+                      "through": [
+                        10,
+                        0,
+                        10
+                      ],
+                      "dir": "Y"
+                    }
+                  }
+                ],
+                "mode": "distance_angle",
+                "d1": 2,
+                "angle": 30,
+                "flip": false
+              }
+            }
+          ],
+          "source_text": "from d, add the top edge along Y at x = +10 to the same Angle Distance chamfer (Distance 2, Angle 30°), so one chamfer takes both top edges that meet at the corner (10, 15, 10). Leave the sides as they come and change nothing else. Write on the card which face the 2 runs along on each of the two edges"
+        },
+        "g": {
+          "base": "P01a",
+          "ops": [
+            {
+              "type": "chamfer",
+              "edge": {
+                "vertex": [
+                  10,
+                  15,
+                  10
+                ]
+              },
+              "mode": "vertex",
+              "d1": 1,
+              "d2": 1,
+              "d3": 1
+            }
+          ],
+          "source_text": "from the block again, not from a: a Vertex chamfer on the corner (10, 15, 10) with Distance 1 on each of its three edges (1, 1, 1), and no edge chamfer"
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 5990,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7
+        },
+        "b": {
+          "volume": 5980,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7
+        },
+        "c": {
+          "volume": 5980,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7,
+          "manual": "Flip swaps the 1 and the 2 between the faces, so its numbers match your W03b on purpose; we check by hand that the 2 is on the other face. W03c must not be the same as W03b."
+        },
+        "d": {
+          "volume": 5976.91,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7
+        },
+        "e": {
+          "volume": 5976.91,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7,
+          "manual": "Flip moves the 2 to the other face, so its numbers match your W03d on purpose; we check by hand that the 2 runs along the other face. W03e must not be the same as W03d."
+        },
+        "f": {
+          "volume": null,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "manual": "Which face the 2 runs along can differ between the two edges, and the corner where the two chamfer faces meet is the app's, so no volume is checked. We check by hand that there are two chamfer faces (8 faces in all) and which face the 2 runs along on each edge. If the 2 is on the top face for both edges and the two chamfer faces meet in a mitre, the volume is 6000 − (146/3)·(2/√3) = 5943.80 mm³."
+        },
+        "g": {
+          "volume": 5999.83,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 7
+        }
+      },
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "id": "W04",
+      "base": "P01a",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Wrap: a 10 × 10 sketch wrapped onto a face",
+      "source_text": "SolidWorks onlyThe Wrap feature: a 10 × 10 rectangle sketch wrapped onto a face. a: on the block of P01a (sketch on XY, rectangle 20 × 30 centered on the origin, extrude 10 up), sketch a 10 × 10 rectangle centered on the top face (z = 10) and wrap it, Wrap type Emboss, depth 2. How: Sketch on the top face, Center Point Rectangle at (0, 0), dimension 10 and 10, exit the sketch. Insert → Features → Wrap: Emboss, Source Sketch the rectangle, Face for Wrap Sketch the top face, Thickness 2.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "w": 10,
+                  "h": 10
+                }
+              ],
+              "dims": true,
+              "name": "wrap_sketch",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "wrap",
+              "params": {
+                "name": "Wrap1",
+                "sketch": "wrap_sketch",
+                "face": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                },
+                "type": "emboss",
+                "depth": 2
+              }
+            }
+          ],
+          "source_text": "The block, a 10 × 10 rectangle sketched on the top face, and a Wrap of it: Emboss, depth 2."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "params": {
+                  "name": "Wrap1",
+                  "sketch": "wrap_sketch",
+                  "face": {
+                    "face": {
+                      "contains": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "normal": "+Z"
+                    }
+                  },
+                  "type": "deboss",
+                  "depth": 2
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the Wrap to Deboss, depth 2, so it cuts 2 into the top face; change nothing else"
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 15
+                }
+              ],
+              "dims": true,
+              "name": "cylinder_sketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "cylinder_sketch",
+              "distance": 40,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "YZ",
+                "offset": 15
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    15,
+                    0,
+                    20
+                  ],
+                  "w": 10,
+                  "h": 10
+                }
+              ],
+              "dims": true,
+              "name": "wrap_sketch"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "wrap",
+              "params": {
+                "name": "Wrap1",
+                "sketch": "wrap_sketch",
+                "face": {
+                  "face": {
+                    "contains": [
+                      15,
+                      0,
+                      20
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "type": "emboss",
+                "depth": 1,
+                "cylindrical": true
+              }
+            }
+          ],
+          "source_text": "a new part, not the block: a cylinder Ø30 × 40 (circle Ø30 on the XY plane centered on the origin, extruded 40 up). Sketch a 10 × 10 rectangle centered at (15, 0, 20) on a plane tangent to the cylinder (the Right plane offset 15, so it touches the cylinder along x = +15), and wrap it Emboss, depth 1, onto the round face"
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 6200,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              12
+            ]
+          ],
+          "solids": 1,
+          "faces": 11
+        },
+        "b": {
+          "volume": 5800,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "solids": 1,
+          "faces": 11
+        },
+        "c": {
+          "volume": null,
+          "bbox": [
+            [
+              -15,
+              -15,
+              0
+            ],
+            [
+              16,
+              15,
+              40
+            ]
+          ],
+          "solids": 1,
+          "manual": "No volume is checked: how far around the cylinder the 10 wide sketch reaches, measured on the round face, is the app's. We check by hand that there is one solid and that the boss stands 1 outside the cylinder at x = +16."
+        }
+      },
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "id": "W05",
+      "base": null,
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Insert Part: a part whose base body is an inserted part",
+      "source_text": "SolidWorks onlyA part whose first body is an inserted part, not a sketch: Insert Part of the saved P01a (the 20 × 30 × 10 block), then a cut through it. a: a new part with no sketch; Insert Part, the saved P01a, at the origin, bodies only (Solid bodies on; no planes, axes or sketches transferred), no move, link to the original part left on. How: 1. File → New → Part (the standard mm template). 2. Insert → Features → Part (older versions: Insert → Part), choose P01a.sldprt, Open. 3. In the Insert Part panel, under Transfer tick Solid bodies and clear every other box (Surface bodies, Axes, Planes, Sketches and the rest); under Locate Part leave Translation and Rotation at 0; leave Break link to original part clear. 4. OK. The FeatureManager tree shows one feature, P01a, and no sketch or Extrude. 5. Save as W05a.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "insert_part",
+              "params": {
+                "name": "InsertedPart",
+                "recipe": "P01a",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "transfer": [
+                  "solid_bodies"
+                ],
+                "break_link": false
+              }
+            }
+          ],
+          "source_text": "The inserted block alone: Insert Part of P01a at the origin, Solid bodies only, link kept; no sketch and no cut."
+        },
+        "b": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "w": 6,
+                  "h": 6
+                }
+              ],
+              "dims": true,
+              "name": "cut_sketch",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              }
+            },
+            {
+              "type": "extrude",
+              "profile": "cut_sketch",
+              "distance": 10,
+              "direction": "-",
+              "op": "cut",
+              "extent": "through_all"
+            }
+          ],
+          "source_text": "from a, on the top face of the inserted block (z = 10) sketch a 6 × 6 rectangle centered at (0, 0) (Center Point Rectangle, dimension 6 and 6), then Extruded Cut, Through All, down through the block; save as W05b"
+        },
+        "c": {
+          "from": "b",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "params": {
+                  "name": "InsertedPart",
+                  "recipe": "P01a",
+                  "at": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "transfer": [
+                    "solid_bodies"
+                  ],
+                  "break_link": true
+                }
+              }
+            }
+          ],
+          "source_text": "the same as b, but in the Insert Part panel tick Break link to original part before OK, so the file keeps no link to P01a: a new part, Insert Part as in a with that box ticked, then the sketch and cut of b; save as W05c"
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "solids": 1,
+          "faces": 6
+        },
+        "b": {
+          "volume": 5640,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "solids": 1,
+          "faces": 10
+        },
+        "c": {
+          "volume": 5640,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "solids": 1,
+          "faces": 10
+        }
+      },
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "id": "W06",
+      "base": "S02a",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "SolidWorks only: sketch visibility, a hidden sketch in the tree",
+      "source_text": "SolidWorks onlySketch visibility on S02a: the 100 × 60 base flange, thickness 2, and its one 90° Flange. Its Flat-Pattern holds Bend-Lines and Bounding-Box sketches. On XY (Front Plane), add ShownSketch, a 20 × 10 rectangle from (10, 10) to (30, 20), and HiddenSketch, a circle radius 5 at (60, 30). Neither sketch is used by a feature. a: leave both shown. How: right-click the sketch in the FeatureManager tree > Hide (the eye icon).",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    20,
+                    15,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 10
+                }
+              ],
+              "dims": true,
+              "name": "ShownSketch",
+              "feature_name": "ShownSketch"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    60,
+                    30,
+                    0
+                  ],
+                  "r": 5
+                }
+              ],
+              "dims": true,
+              "name": "HiddenSketch",
+              "feature_name": "HiddenSketch"
+            }
+          ],
+          "source_text": "Both sketches shown."
+        },
+        "b": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "hide_sketch",
+              "params": {
+                "sketch": "HiddenSketch"
+              }
+            }
+          ],
+          "source_text": "from a, hide HiddenSketch only; leave ShownSketch shown."
+        },
+        "c": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "hide_sketch",
+              "params": {
+                "sketch": "ShownSketch"
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "hide_sketch",
+              "params": {
+                "sketch": "HiddenSketch"
+              }
+            }
+          ],
+          "source_text": "from a, hide ShownSketch then HiddenSketch."
+        }
+      },
+      "expect": {
+        "a": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              20
+            ]
+          ]
+        },
+        "b": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              20
+            ]
+          ]
+        },
+        "c": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              20
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "id": "W07",
+      "base": null,
+      "rev": 1,
+      "app": "solidworks",
+      "title": "SolidWorks only: construction line, circle and arc in one sketch",
+      "source_text": "SolidWorks onlyConstruction line, circle and arc in one sketch. On XY (Front Plane), sketch BodySketch: a centered 40 × 30 rectangle at (0, 0); Extruded Boss/Base 10 mm, new body, named Body. On XZ (Top Plane), sketch HandleSketch, unused by any feature. Use a sketch origin at world (60, 0, 0), with sketch x along X and sketch y along -Z: a construction line (-15, 0) to (15, 0), a construction circle at (0, 20), radius 5, a construction quarter arc about (0, 0), radius 10, from (10, 0) to (0, 10) through (7.071067812, 7.071067812), and a normal line (-15, 30) to (15, 30). All dimensions in mm. This places every handle entity clear of the block. How: 1. Sketch the rectangle on Front Plane and extrude it 10 mm; name the sketch BodySketch and the body feature Body. 2. Sketch on Top Plane, name it HandleSketch, and draw the line, circle, arc and normal line at the stated positions. 3. Select each of the first three entities and tick For construction in its PropertyManager. Leave the last line normal. 4. Close the sketch and save as W07a.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "name": "BodySketch",
+              "feature_name": "BodySketch",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "BodySketch",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "Body",
+              "feature_name": "Body"
+            },
+            {
+              "type": "sketch",
+              "plane": "XZ",
+              "name": "HandleSketch",
+              "feature_name": "HandleSketch",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    45,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    75,
+                    0,
+                    0
+                  ],
+                  "construction": true
+                },
+                {
+                  "type": "circle",
+                  "c": [
+                    60,
+                    0,
+                    -20
+                  ],
+                  "r": 5,
+                  "construction": true
+                },
+                {
+                  "type": "arc",
+                  "a": [
+                    70,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    60,
+                    0,
+                    -10
+                  ],
+                  "c": [
+                    60,
+                    0,
+                    0
+                  ],
+                  "r": 10,
+                  "construction": true
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    45,
+                    0,
+                    -30
+                  ],
+                  "b": [
+                    75,
+                    0,
+                    -30
+                  ]
+                }
+              ]
+            }
+          ],
+          "source_text": "On XY (Front Plane), sketch BodySketch: a centered 40 × 30 rectangle at (0, 0); Extruded Boss/Base 10 mm, new body, named Body. On XZ (Top Plane), sketch HandleSketch, unused by any feature. Use a sketch origin at world (60, 0, 0), with sketch x along X and sketch y along -Z: a construction line (-15, 0) to (15, 0), a construction circle at (0, 20), radius 5, a construction quarter arc about (0, 0), radius 10, from (10, 0) to (0, 10) through (7.071067812, 7.071067812), and a normal line (-15, 30) to (15, 30). All dimensions in mm. This places every handle entity clear of the block. How: 1. Sketch the rectangle on Front Plane and extrude it 10 mm; name the sketch BodySketch and the body feature Body. 2. Sketch on Top Plane, name it HandleSketch, and draw the line, circle, arc and normal line at the stated positions. 3. Select each of the first three entities and tick For construction in its PropertyManager. Leave the last line normal. 4. Close the sketch and save as W07a."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -20,
+              -15,
+              0
+            ],
+            [
+              20,
+              15,
+              10
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "World coordinates stay XYZ; XZ is Top Plane, sketch x=X and y=-Z. Handle coordinates are translated 60 mm along X to clear the body."
     },
     {
       "base": null,

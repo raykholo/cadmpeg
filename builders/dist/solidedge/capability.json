@@ -389,6 +389,18 @@
   "scripted": true,
   "why_not": ""
  },
+ "D20a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D20b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D20c": {
+  "scripted": true,
+  "why_not": ""
+ },
  "E01a": {
   "scripted": true,
   "why_not": ""
@@ -560,6 +572,18 @@
  "P04e": {
   "scripted": true,
   "why_not": ""
+ },
+ "P04f": {
+  "scripted": false,
+  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+ },
+ "P04g": {
+  "scripted": false,
+  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+ },
+ "P04h": {
+  "scripted": false,
+  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
  },
  "P05a": {
   "scripted": true,

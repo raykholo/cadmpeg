@@ -395,6 +395,18 @@
   "scripted": true,
   "why_not": ""
  },
+ "P04f": {
+  "scripted": false,
+  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+ },
+ "P04g": {
+  "scripted": false,
+  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+ },
+ "P04h": {
+  "scripted": false,
+  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+ },
  "P05a": {
   "scripted": true,
   "why_not": ""
@@ -528,6 +540,10 @@
   "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
  },
  "P18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P19a": {
   "scripted": true,
   "why_not": ""
  },
@@ -751,6 +767,74 @@
   "why_not": ""
  },
  "W02g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W03d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W03e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W03f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W03g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W05c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W06c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W07a": {
   "scripted": true,
   "why_not": ""
  }

@@ -18,11 +18,11 @@ except ImportError:
     from se_regions import region_profiles
     import solidedge_draft
 
-# Builder version YYYY.MM.DD.N (Ray, 2026-11-21): date = max(today UTC, last published date), never in the future,
+# Builder version YYYY.MM.DD.N (our rule, 2026-11-21): date = max(today UTC, last published date), never in the future,
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.07.4'
+BUILDER_VERSION = '2026.12.08.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -40,7 +40,7 @@ def check_version_date(version=None, today=None, last_published=None):
 # is emitted; a design Solid Edge cannot express exactly is listed in NOT_EXPRESSIBLE with a plain reason and is
 # reported as not scripted. The answer keys come with the definition unchanged.
 COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08 X09 X10 X11 X12 X13 X14 X15 E01 E02 E03 D04 D05 D06 D07'.split()] +
-                      [(r, 'fusion') for r in 'F01 F04 F10 F42 D01 D02 D03 D08 D09 D10 D19'.split()] +
+                      [(r, 'fusion') for r in 'F01 F04 F10 F42 D01 D02 D03 D08 D09 D10 D19 D20'.split()] +
                       [(r, 'inventor') for r in 'D11 D12 D13 D14 D15 D16 D17 D18'.split()] +
                       [(r, 'inventor') for r in 'S08 S09 S10 S11 S12 S14 S15'.split()])
 
@@ -176,9 +176,18 @@ def ops_of(design):
 _R_BODY_SCOPE = "Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its design bodies, but neither has been run on our Solid Edge test PC yet, so a scoped cut is refused rather than built unchecked"
 
 
+def _suppressed_reason(ops):
+    try:
+        from . import core as _c
+    except ImportError:
+        import core as _c
+    return _c.suppressed_reason(ops)
+
+
 def reason(design):
     # Eligibility comes from the actual operation semantics, not stale lane flags.
     if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
+    if _suppressed_reason(ops_of(design)):return _suppressed_reason(ops_of(design))
     if any(o['type'] == 'thread' for o in ops_of(design)):
         return 'Thread feature adapter and standard-table designation lookup are not implemented in this builder.'
     ops = ops_of(design)
@@ -4356,7 +4365,7 @@ __DRAFT_VB__
     Public Sub Run(ByVal output As String, ByVal payload As String)
         Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
         Dim oldAlerts As Boolean = CBool(app.DisplayAlerts)
-        ' Measured on Solid Edge 2026 (z87): the first drawing of a run failed its readback with RPC_E_CALL_REJECTED (Solid
+        ' Measured on Solid Edge 2026 (test machine): the first drawing of a run failed its readback with RPC_E_CALL_REJECTED (Solid
         ' Edge still busy); the same recipe passed in other runs. A message filter retries a call Solid Edge rejects as busy.
         Dim oldFilter As IOleMessageFilter = Nothing
         Dim filtered As Boolean = (BusyRetryFilter.Register(oldFilter) = 0)
@@ -4427,7 +4436,12 @@ __DRAFT_VB__
                         If nativeSuffix=".asm" Then
                             stepName="privacy/initial assembly save"
                             BlankProperties(doc)
-                            doc.SaveAs(Path.Combine(RunFolder,id & nativeSuffix))
+                            ' Measured on Solid Edge 2026 (2026-12-07, A08a/A08b): an assembly saved again in place keeps a stale
+                            ' record in its slack after a family of assemblies is made: a cut-off path (drive, Users, one letter, then binary), which
+                            ' the privacy scan rightly cannot tell from a user folder; every in-place Save keeps it, and a SaveAs to a new
+                            ' file writes the assembly without it (3 of 3 probe saves each way). So the first
+                            ' save goes to a scratch name and the final SaveAs below makes the real file; the scratch file is removed.
+                            doc.SaveAs(Path.Combine(RunFolder,id & ".initial" & nativeSuffix))
                         End If
                         BuildDesign(doc, id)
                         If nativeSuffix=".asm" Then row("measured")=New Dictionary(Of String,Object) From {{"components",CInt(doc.Occurrences.Count)},{"relationships",CInt(doc.Relations3d.Count)},{"joints",jointRecords.ToArray()}}
@@ -4449,6 +4463,7 @@ __DRAFT_VB__
                         BlankProperties(doc)
                         stepName = "SaveAs/native"
                         doc.SaveAs(Path.Combine(RunFolder, id & nativeSuffix))
+                        If nativeSuffix=".asm" Then File.Delete(Path.Combine(RunFolder,id & ".initial" & nativeSuffix))
                         stepName = "privacy/STEP"
                         BlankProperties(doc)
                         stepName = "SaveAs/STEP"
