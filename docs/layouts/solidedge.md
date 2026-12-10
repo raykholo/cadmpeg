@@ -1095,7 +1095,7 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 0 | 2 | `kind` | `u16` | little | spec | The dimension numeric base |
+| 0 | 2 | `kind` | `u16` | little | spec | 257 selects linear, 258 radius, 259 angular and 261 diameter. |
 | 63 | 4 | `text_offset_x` | `f32` | little | spec | The text offset is two f32 fields |
 | 67 | 4 | `text_offset_y` | `f32` | little | spec | The text offset is two f32 fields |
 | 136 | 4 | `reference_count` | `u32` | little | spec | The dimension numeric base |
@@ -1133,8 +1133,8 @@ Parsed by:
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 8 | `measured` | `f64` | little | spec | The dimension numeric base |
-| 16 | 8 | `linear_anchor_x` | `f64` | little | spec | Linear anchor coordinates |
-| 24 | 8 | `linear_anchor_y` | `f64` | little | spec | Linear anchor coordinates |
+| 16 | 8 | `anchor_x` | `f64` | little | spec | Anchor coordinates |
+| 24 | 8 | `anchor_y` | `f64` | little | spec | Anchor coordinates |
 | 65 | 8 | `radial_copy` | `f64` | little | spec | The dimension numeric base |
 | 89 | 8 | `linear_copy` | `f64` | little | spec | The dimension numeric base |
 

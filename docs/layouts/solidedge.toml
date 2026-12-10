@@ -2593,6 +2593,7 @@ offset = 0
 type = "u16"
 source = "spec"
 anchor = "The dimension numeric base"
+note = "257 selects linear, 258 radius, 259 angular and 261 diameter."
 
 [[record.gap]]
 offset = 2
@@ -2683,18 +2684,18 @@ size = 8
 note = "Unresolved dimension fields."
 
 [[record.field]]
-name = "linear_anchor_x"
+name = "anchor_x"
 offset = 16
 type = "f64"
 source = "spec"
-anchor = "Linear anchor coordinates"
+anchor = "Anchor coordinates"
 
 [[record.field]]
-name = "linear_anchor_y"
+name = "anchor_y"
 offset = 24
 type = "f64"
 source = "spec"
-anchor = "Linear anchor coordinates"
+anchor = "Anchor coordinates"
 
 [[record.gap]]
 offset = 32
