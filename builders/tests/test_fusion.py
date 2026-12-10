@@ -177,6 +177,8 @@ class FusionTests(unittest.TestCase):
         # rule value it refuses (F61a: a hem gap of 0), and is reported as not scripted.
         expected.update(('F61b', 'F61c', 'F62a', 'F62b'))
         # F63–F70 add scripted thin, revolve, entity, All, move, remove and projection cases.
+        # F66b/c and F68b/c now use native To Object and rotation moves.
+        expected.update('F66b F66c F68b F68c'.split())
         expected.update('F63a F63b F63c F65a F65b F65c F66a F67a F67b F67c F68a F68d F69a F69b F70a F70b'.split())
         # F64a-c now make open thin extrudes.
         expected.update('F64a F64b F64c'.split())

@@ -11,7 +11,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 151 | 82 | 69 |
-| Fusion | 534 | 383 | 151 |
+| Fusion | 534 | 387 | 147 |
 | Inventor | 273 | 251 | 22 |
 | NX | 149 | 34 | 115 |
 | Onshape | 225 | 203 | 22 |
@@ -377,14 +377,14 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F65b | — | scripted | — | — | — | — | — | — | — | — |
 | F65c | — | scripted | — | — | — | — | — | — | — | — |
 | F66a | — | scripted | — | — | — | — | — | — | — | — |
-| F66b | — | not yet: ToEntityExtentDefinition.create with BRepVertex requires a vertex selector absent from this builder. | — | — | — | — | — | — | — | — |
-| F66c | — | not yet: ToEntityExtentDefinition.create with BRepBody requires a body target selector absent from this builder. | — | — | — | — | — | — | — | — |
+| F66b | — | scripted | — | — | — | — | — | — | — | — |
+| F66c | — | scripted | — | — | — | — | — | — | — | — |
 | F67a | — | scripted | — | — | — | — | — | — | — | — |
 | F67b | — | scripted | — | — | — | — | — | — | — | — |
 | F67c | — | scripted | — | — | — | — | — | — | — | — |
 | F68a | — | scripted | — | — | — | — | — | — | — | — |
-| F68b | — | not yet: Matrix3D.setToRotation is not used by the Fusion builder. | — | — | — | — | — | — | — | — |
-| F68c | — | not yet: Matrix3D.setToRotation is not used by the Fusion builder. | — | — | — | — | — | — | — | — |
+| F68b | — | scripted | — | — | — | — | — | — | — | — |
+| F68c | — | scripted | — | — | — | — | — | — | — | — |
 | F68d | — | scripted | — | — | — | — | — | — | — | — |
 | F69a | — | scripted | — | — | — | — | — | — | — | — |
 | F69b | — | scripted | — | — | — | — | — | — | — | — |

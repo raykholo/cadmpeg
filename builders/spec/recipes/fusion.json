@@ -11118,15 +11118,132 @@
         },
         "b": {
           "source_text": "As F45a: target slab x/y ±10 z12…16; source XY rectangle 8 × 10, To Object vertex (10,10,12), +Z, zero offset, New Body.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "ToEntityExtentDefinition.create with BRepVertex requires a vertex selector absent from this builder."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 12
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    12
+                  ],
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "distance": 4,
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 8,
+                  "h": 10
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "start": "profile",
+              "extent": "to_vertex",
+              "to_vertex": {
+                "body": 0,
+                "point": [
+                  10,
+                  10,
+                  12
+                ]
+              }
+            }
+          ],
+          "scripted": true,
+          "notes": "not yet checked on a real Fusion run"
         },
         "c": {
           "source_text": "From b change only target to the whole slab body; nearest boundary z12.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "ToEntityExtentDefinition.create with BRepBody requires a body target selector absent from this builder."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 12
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    12
+                  ],
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "distance": 4,
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 8,
+                  "h": 10
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "start": "profile",
+              "extent": "to_body",
+              "to_body": 0
+            }
+          ],
+          "scripted": true,
+          "notes": "not yet checked on a real Fusion run"
         }
       },
       "expect": {
@@ -11461,15 +11578,122 @@
         },
         "b": {
           "source_text": "Same original block; instead rotate +90° about world Z through origin.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "Matrix3D.setToRotation is not used by the Fusion builder."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "extent": "distance",
+              "op": "new"
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "move_body",
+              "params": {
+                "body": 0,
+                "rotation": {
+                  "angle": 90,
+                  "axis": [
+                    0,
+                    0,
+                    1
+                  ],
+                  "origin": [
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              }
+            }
+          ],
+          "scripted": true,
+          "notes": "not yet checked on a real Fusion run"
         },
         "c": {
           "source_text": "From b add X25 translation after rotation.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "Matrix3D.setToRotation is not used by the Fusion builder."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "extent": "distance",
+              "op": "new"
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "move_body",
+              "params": {
+                "body": 0,
+                "rotation": {
+                  "angle": 90,
+                  "axis": [
+                    0,
+                    0,
+                    1
+                  ],
+                  "origin": [
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "move_body",
+              "params": {
+                "body": 0,
+                "translation": [
+                  25,
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "scripted": true,
+          "notes": "not yet checked on a real Fusion run"
         },
         "d": {
           "source_text": "From a add centered 8 × 6 Through All +Z cut before Move. Move must retain cut dimensions.",
