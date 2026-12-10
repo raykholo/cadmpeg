@@ -11,6 +11,7 @@
 //! <!-- /generated: capability solidedge -->
 
 mod assembly;
+mod body_names;
 mod body_ops;
 mod brep;
 mod chart;

@@ -613,6 +613,34 @@ Boolean feature. The operation splits the target with the tool plane and
 keeps the selected side. The plane option is retained as a native real.
 This reading charges `feature.boolean-assumed`.
 
+### 6.6 Multibody intersections
+
+`JMMultibodyBooleanFunction` stores these object references after its function
+name:
+
+| Offset | Object |
+| ---: | --- |
+| 72 | first design-body proxy |
+| 104 | second design-body proxy or reference-plane tool |
+| 124 | operation selector, a double of value `44` |
+| 152 | real-valued option |
+| 180 | first flag, a double |
+| 208 | second flag, a double |
+| 236 | part reference |
+
+With two design bodies and flags `0`, `0`, operation `44` intersects the
+bodies, keeps the second body's identity, and consumes the first body.
+With a plane and flags `1`, `1`, it splits the first body by the plane and
+keeps both pieces as bodies.
+
+### 6.7 Face splits
+
+`JMSplitFaceAssocFunc` stores a selected-face proxy at 72, a reference-plane
+tool at 104 and a target part reference at 244 bytes after its function name.
+The proxy names the preceding target feature and stores each selected planar
+support with the §7.6 geometry grammar. The operation intersects the selected
+faces with the tool plane and retains all pieces as faces of the same body.
+
 ## 7. Holes, rounds, chamfers and thin walls
 
 ### 7.1 Dimension values
@@ -768,6 +796,9 @@ offset, and its geometry record follows it as above. The geometry record of a
 straight-edge proxy of size `S` starts at offset `S` - 439. A proxy of 563
 bytes stores an 8-byte header extension. A proxy of 575 bytes stores two more
 `(u32 0, u32 n << 16)` pairs in its name list.
+
+A design-body proxy stores the design-body identifier of §13.1 as a little-endian `u32` at object offset 21. This name
+selects one body, independently of the features the proxy also references.
 
 ## 8. Patterns and mirrors
 
@@ -1198,7 +1229,8 @@ a closed construction body to a design body changes the role number from 96 to
 
 The `fields` list of the attribute holds one REAL_VALUES node of two values.
 The first value is a whole number, the body identifier. The second value is
-the entry ordinal of §13.2.
+the entry ordinal of §13.2. The body identifier names a
+design body independently of its display label.
 
 The feature that creates a construction body is an object of class
 `CLSID_JMConstruction`. The object stays in the document when the body is

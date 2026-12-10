@@ -568,3 +568,58 @@ pub(crate) mod sweep_proxy_slots {
     /// Offset of `source` (`u32`, little-endian). Spec §5.4.
     pub(crate) const SOURCE: usize = 472;
 }
+
+/// Byte offsets for the `proxy_plane` record.
+///
+/// Spec §7.6. Record length 73 B.
+pub(crate) mod proxy_plane {
+    /// Stated value of `kind` (`u8`). Spec §7.6.
+    pub(crate) const KIND_VALUE: u8 = 14;
+    /// Offset of `origin` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const ORIGIN: usize = 1;
+    /// Offset of `normal` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const NORMAL: usize = 25;
+    /// Offset of `u_axis` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const U_AXIS: usize = 49;
+}
+
+/// Byte offsets for the `split_face_slots` record.
+///
+/// Spec §6.7. Record length 248 B.
+pub(crate) mod split_face_slots {
+    /// Offset of `faces` (`u32`, little-endian). Spec §6.7.
+    pub(crate) const FACES: usize = 72;
+    /// Offset of `tool` (`u32`, little-endian). Spec §6.7.
+    pub(crate) const TOOL: usize = 104;
+    /// Offset of `target` (`u32`, little-endian). Spec §6.7.
+    pub(crate) const TARGET: usize = 244;
+}
+
+/// Byte offsets for the `proxy_design_body_name` record.
+///
+/// Spec §7.6. Record length 25 B.
+pub(crate) mod proxy_design_body_name {
+    /// Record length in bytes. Spec §7.6.
+    #[cfg(test)]
+    pub(crate) const LEN: usize = 25;
+    /// Offset of `identifier` (`u32`, little-endian). Spec §7.6.
+    pub(crate) const IDENTIFIER: usize = 21;
+}
+
+/// Byte offsets for the `multibody_slots` record.
+///
+/// Spec §6.6. Record length 240 B.
+pub(crate) mod multibody_slots {
+    /// Offset of `first_body` (`u32`, little-endian). Spec §6.6.
+    pub(crate) const FIRST_BODY: usize = 72;
+    /// Offset of `second_input` (`u32`, little-endian). Spec §6.6.
+    pub(crate) const SECOND_INPUT: usize = 104;
+    /// Offset of `operation` (`u32`, little-endian). Spec §6.6.
+    pub(crate) const OPERATION: usize = 124;
+    /// Offset of `option` (`u32`, little-endian). Spec §6.6.
+    pub(crate) const OPTION: usize = 152;
+    /// Offset of `flag_a` (`u32`, little-endian). Spec §6.6.
+    pub(crate) const FLAG_A: usize = 180;
+    /// Offset of `flag_b` (`u32`, little-endian). Spec §6.6.
+    pub(crate) const FLAG_B: usize = 208;
+}

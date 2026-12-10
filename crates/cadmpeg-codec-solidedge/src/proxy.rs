@@ -10,12 +10,15 @@ use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::selection::{
     Anchor, MemberOrder, Members, NativeOwner, PickTarget, Picked, Picks, Selection, Witness,
 };
+use cadmpeg_ir::geometry::{analytic::PlaneSurface, InlineSurface};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 use std::collections::BTreeSet;
 
 use crate::extents::MM_PER_M;
-use crate::layout::{feature_reference, line_cache_header, line_cache_record, proxy_line};
+use crate::layout::{
+    feature_reference, line_cache_header, line_cache_record, proxy_line, proxy_plane,
+};
 use crate::psm::Object;
 
 /// Bytes of one `f64`.
@@ -60,6 +63,10 @@ fn geometry_at(bytes: &[u8]) -> Option<usize> {
         .windows(GEOMETRY_TAIL.len())
         .position(|window| window == GEOMETRY_TAIL)
         .map(|at| at + GEOMETRY_TAIL.len())
+}
+
+pub(crate) fn has_geometry(bytes: &[u8]) -> bool {
+    geometry_at(bytes).is_some()
 }
 
 /// Three consecutive finite `f64` at `at`, in metres.
@@ -184,6 +191,67 @@ pub(crate) fn edge_selections<O: MemberOrder>(
         at: Anchor::Input,
         picks: Picks::Named(
             Members::new(picks).map_err(|_| "the proxy repeats an edge".to_owned())?,
+        ),
+        native: None,
+    })
+}
+
+pub(crate) fn face_selections<O: MemberOrder>(
+    bytes: &[u8],
+    source: u32,
+) -> Result<Selection<O>, String> {
+    let mut picks = Vec::new();
+    for (at, window) in bytes.windows(GEOMETRY_TAIL.len()).enumerate() {
+        if window != GEOMETRY_TAIL {
+            continue;
+        }
+        let at = at
+            .checked_add(GEOMETRY_TAIL.len())
+            .ok_or_else(|| "the plane offset overflows".to_owned())?;
+        if bytes.get(at) != Some(&proxy_plane::KIND_VALUE) {
+            return Err("a selected face proxy is not planar".to_owned());
+        }
+        let get = |offset| {
+            at.checked_add(offset)
+                .and_then(|at| vector(bytes, at))
+                .ok_or_else(|| "a selected plane is incomplete".to_owned())
+        };
+        let p = get(proxy_plane::ORIGIN)?;
+        let normal = get(proxy_plane::NORMAL)?;
+        let u = get(proxy_plane::U_AXIS)?;
+        let plane = PlaneSurface::try_new(
+            Point3::new(p.x * MM_PER_M, p.y * MM_PER_M, p.z * MM_PER_M),
+            normal,
+            u,
+        )
+        .map_err(str::to_owned)?;
+        picks.push(Picked {
+            target: PickTarget::Native {
+                within: Some(NativeOwner::Feature(crate::features::feature_id(source))),
+            },
+            context: None,
+            native: None,
+            domain: None,
+            resolved: None,
+            witness: Some(Witness {
+                point: None,
+                direction: None,
+                endpoints: None,
+                frame: None,
+                curves: Vec::new(),
+                surface: Some(InlineSurface::Plane(plane)),
+                body: None,
+            }),
+        });
+    }
+    if picks.is_empty() {
+        return Err("the face proxy stores no planes".to_owned());
+    }
+    Ok(Selection {
+        at: Anchor::Input,
+        picks: Picks::Named(
+            Members::new(picks)
+                .map_err(|_| "the face proxy has repeated planar witnesses".to_owned())?,
         ),
         native: None,
     })

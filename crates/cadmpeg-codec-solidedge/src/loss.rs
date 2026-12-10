@@ -34,6 +34,8 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureConstructionUnread,
     FeatureBooleanAssumed,
     FeatureBooleanUnread,
+    FeatureSplitFaceAssumed,
+    FeatureMultibodyBooleanAssumed,
     FeatureHelixPitchAssumed,
     FeatureDressupUnread,
     FeatureThreadUnread,
@@ -129,6 +131,13 @@ impl SolidEdgeLossCode {
             }
             Self::FeatureBooleanAssumed => {
                 ("feature.boolean-assumed", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureMultibodyBooleanAssumed => (
+                "feature.multibody-boolean-assumed",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::FeatureSplitFaceAssumed => {
+                ("feature.split-face-assumed", LossTaxonomy::RecordNotTyped)
             }
             Self::FeatureBooleanUnread => ("feature.boolean-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureSweepTraceAssumed => {

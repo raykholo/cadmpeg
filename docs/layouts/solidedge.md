@@ -750,3 +750,78 @@ Parsed by:
 Unstated regions:
 
 - `0..472` (472 B): The trace and section lists precede other sweep operands.
+
+## `proxy_plane`
+
+Spec §7.6 · layout: byte offsets · size: 73 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `kind` | `u8` | little | derived | Field order and widths follow the stated geometry or slot grammar. · value `14` |
+| 1 | 24 | `origin` | `f64[3]` | little | derived | Field order and widths follow the stated geometry or slot grammar. |
+| 25 | 24 | `normal` | `f64[3]` | little | derived | Field order and widths follow the stated geometry or slot grammar. |
+| 49 | 24 | `u_axis` | `f64[3]` | little | derived | Field order and widths follow the stated geometry or slot grammar. |
+
+## `split_face_slots`
+
+Spec §6.7 · layout: byte offsets · size: 248 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/body_ops.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 72 | 4 | `faces` | `u32` | little | derived | Field order and widths follow the stated geometry or slot grammar. |
+| 104 | 4 | `tool` | `u32` | little | derived | Field order and widths follow the stated geometry or slot grammar. |
+| 244 | 4 | `target` | `u32` | little | derived | Field order and widths follow the stated geometry or slot grammar. |
+
+Unstated regions:
+
+- `0..72` (72 B): The enclosing record stores other fields in this span.
+- `76..104` (28 B): The enclosing record stores other fields in this span.
+- `108..244` (136 B): The enclosing record stores other fields in this span.
+
+## `proxy_design_body_name`
+
+Spec §7.6 · layout: byte offsets · size: 25 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/body_names.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 21 | 4 | `identifier` | `u32` | little | spec | identifier of §13.1 as a little-endian `u32` at object offset 21. |
+
+Unstated regions:
+
+- `0..21` (21 B): The enclosing record stores other fields in this span.
+
+## `multibody_slots`
+
+Spec §6.6 · layout: byte offsets · size: 240 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/body_ops.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 72 | 4 | `first_body` | `u32` | little | spec | `JMMultibodyBooleanFunction` stores these object references |
+| 104 | 4 | `second_input` | `u32` | little | spec | `JMMultibodyBooleanFunction` stores these object references |
+| 124 | 4 | `operation` | `u32` | little | spec | `JMMultibodyBooleanFunction` stores these object references |
+| 152 | 4 | `option` | `u32` | little | spec | `JMMultibodyBooleanFunction` stores these object references |
+| 180 | 4 | `flag_a` | `u32` | little | spec | `JMMultibodyBooleanFunction` stores these object references |
+| 208 | 4 | `flag_b` | `u32` | little | spec | `JMMultibodyBooleanFunction` stores these object references |
+| 236 | 4 | `part` | `u32` | little | spec | `JMMultibodyBooleanFunction` stores these object references |
+
+Unstated regions:
+
+- `0..72` (72 B): The enclosing record stores other fields in this span.
+- `76..104` (28 B): The enclosing record stores other fields in this span.
+- `108..124` (16 B): The enclosing record stores other fields in this span.
+- `128..152` (24 B): The enclosing record stores other fields in this span.
+- `156..180` (24 B): The enclosing record stores other fields in this span.
+- `184..208` (24 B): The enclosing record stores other fields in this span.
+- `212..236` (24 B): The enclosing record stores other fields in this span.

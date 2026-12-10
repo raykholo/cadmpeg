@@ -182,7 +182,10 @@ pub(crate) fn project(
                         .len()
                         .checked_add(1)
                         .ok_or_else(|| CodecError::malformed("spatial entity count overflows"))?;
-                    ctx.charge_entities(count, "project Solid Edge spatial sketch")?;
+                    ctx.charge_entities(
+                        cadmpeg_core::decode::u64_from_index(count),
+                        "project Solid Edge spatial sketch",
+                    )?;
                     ir.design.features[index].definition.operation =
                         FeatureOperation::SpatialSketch(sketch.id.clone());
                     ir.design.spatial_sketches.push(sketch);
