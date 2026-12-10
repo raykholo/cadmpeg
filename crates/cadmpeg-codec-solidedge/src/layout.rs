@@ -474,3 +474,31 @@ pub(crate) mod keypoint_extent {
     /// Offset of `distance` (`f64`, little-endian). Spec §6.3.
     pub(crate) const DISTANCE: usize = 280;
 }
+
+/// Byte offsets for the `proxy_plane` record.
+///
+/// Spec §7.6. Record length 73 B.
+pub(crate) mod proxy_plane {
+    /// Record length in bytes. Spec §7.6.
+    pub(crate) const LEN: usize = 73;
+    /// Offset of `kind` (`u8`). Spec §7.6.
+    pub(crate) const KIND: usize = 0;
+    /// Stated value of `kind` (`u8`). Spec §7.6.
+    pub(crate) const KIND_VALUE: u8 = 14;
+    /// Offset of `point` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const POINT: usize = 1;
+    /// Offset of `normal` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const NORMAL: usize = 25;
+    /// Offset of `u_axis` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const U_AXIS: usize = 49;
+}
+
+/// Byte offsets for the `extrude_planes` record.
+///
+/// Spec §6.2. Record length 300 B.
+pub(crate) mod extrude_planes {
+    /// Offset of `first` (`u32`, little-endian). Spec §6.2.
+    pub(crate) const FIRST: usize = 268;
+    /// Offset of `second` (`u32`, little-endian). Spec §6.2.
+    pub(crate) const SECOND: usize = 296;
+}

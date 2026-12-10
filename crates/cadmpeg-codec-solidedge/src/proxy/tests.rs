@@ -114,3 +114,49 @@ fn proxies_of_563_and_575_bytes_read_by_their_geometry_record() {
         assert!((line.length - 40.0).abs() <= EPS_MM);
     }
 }
+
+#[test]
+fn planar_face_selection_keeps_the_carrier_in_millimetres() {
+    use cadmpeg_ir::design::selection::{Picks, SetSelection};
+    use cadmpeg_ir::geometry::InlineSurface;
+    let mut bytes = vec![0_u8; 89];
+    bytes[6..16].copy_from_slice(&super::GEOMETRY_TAIL);
+    bytes[16] = 14;
+    for (index, value) in [0.001_f64, 0.002, 0.003, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0]
+        .into_iter()
+        .enumerate()
+    {
+        let at = 17 + index * 8;
+        bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    let object = crate::psm::Object {
+        id: 1,
+        form: 0,
+        flags: 0,
+        bytes: &bytes,
+    };
+    let (selection, stated): (SetSelection, bool) = super::face_selection(&object);
+    assert!(stated);
+    let Picks::Named(members) = selection.picks else {
+        panic!("expected plane pick")
+    };
+    let Some(InlineSurface::Plane(plane)) = members.as_slice()[0]
+        .witness
+        .as_ref()
+        .unwrap()
+        .surface
+        .as_ref()
+    else {
+        panic!("expected plane carrier")
+    };
+    assert!((plane.origin().get().z - 3.0).abs() <= EPS_MM);
+    bytes[65..73].copy_from_slice(&0.0_f64.to_le_bytes());
+    let invalid = crate::psm::Object {
+        id: 1,
+        form: 0,
+        flags: 0,
+        bytes: &bytes,
+    };
+    let (_, stated): (SetSelection, bool) = super::face_selection(&invalid);
+    assert!(!stated);
+}

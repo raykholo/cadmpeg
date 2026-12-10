@@ -5,9 +5,9 @@
 //! A feature whose slots do not resolve, or hold a value the specification
 //! does not state, stays unresolved and adds `feature.dressup-unread`. The
 //! edges a round or a chamfer selects are stated as picks with their line
-//! where the topology proxy stores a straight edge (§7.6). Every other
-//! selection is a topology proxy that the decoder does not read; it is stated
-//! as an unread selection and adds one `feature.selection-unread` note for
+//! where the topology proxy stores a straight edge (§7.6). Planar-face
+//! proxies state chamfer reference faces and shell openings. Other
+//! selections stay unread and add one `feature.selection-unread` note for
 //! the document. The stations of a variable-radius round read from the
 //! proxies of its vertices. Stored lengths are metres and stored angles are
 //! radians; the design states millimetres, except the thread diameters, which
@@ -45,7 +45,7 @@ use crate::extents::{
 use crate::features::{feature_id, function_span, Kind, Listed};
 use crate::layout::{hole_2d, hole_prop_data, hole_thread};
 use crate::loss::SolidEdgeLossCode;
-use crate::proxy::{edge_line, edge_selection, vertex_point};
+use crate::proxy::{edge_line, edge_selection, face_selection, vertex_point};
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{profile_members, sketch_id, HOLE_2D_CLASS, PROFILE_AFTER_NAME_SHORT};
 
@@ -668,7 +668,7 @@ fn chamfer(
     )?;
     let second =
         |what: &str| measure_slot(cluster, types, object, end, CHAMFER_SECOND_AFTER_NAME, what);
-    let (size, reference) = if is(kind, CHAMFER_EQUAL) {
+    let (size, mut reference) = if is(kind, CHAMFER_EQUAL) {
         (ChamferSize::Distance(length(first, "setback")?), None)
     } else if is(kind, CHAMFER_TWO_DISTANCES) {
         (
@@ -690,8 +690,23 @@ fn chamfer(
         return Err(format!("the chamfer type {kind} is not 41, 42 or 43"));
     };
     let has_reference = reference.is_some();
-    if has_reference && slot(object, end, CHAMFER_REFERENCE_AFTER_NAME).is_err() {
-        return Err("the block has no reference slot".to_owned());
+    let mut reference_stated = !has_reference;
+    if has_reference {
+        if slot(object, end, CHAMFER_REFERENCE_AFTER_NAME).is_err() {
+            return Err("the block has no reference slot".to_owned());
+        }
+        if let Ok(proxy) = proxy_at(
+            cluster,
+            types,
+            object,
+            end,
+            CHAMFER_REFERENCE_AFTER_NAME,
+            "reference face",
+        ) {
+            let (selection, stated) = face_selection(&proxy);
+            reference = Some(selection);
+            reference_stated = stated;
+        }
     }
     Ok(Read {
         operation: FeatureOperation::Chamfer(Box::new(Chamfer {
@@ -706,13 +721,12 @@ fn chamfer(
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
         })),
-        selection_unread: !stated || has_reference,
+        selection_unread: !stated || !reference_stated,
         thread_unread: false,
     })
 }
 
-/// The thin wall of a `JMThinwallAssocFunctionNew` feature (§7.5). The open
-/// faces are stored as a topology proxy that is not read.
+/// The thin wall of a `JMThinwallAssocFunctionNew` feature (§7.5).
 fn thinwall(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -742,10 +756,19 @@ fn thinwall(
     if !is_proxy(cluster, types, object, end, THINWALL_FACES_AFTER_NAME) {
         return Err("the open-face slot names no topology proxy".to_owned());
     }
+    let proxy = proxy_at(
+        cluster,
+        types,
+        object,
+        end,
+        THINWALL_FACES_AFTER_NAME,
+        "open face",
+    )?;
+    let (removed, stated) = face_selection(&proxy);
     Ok(Read {
         operation: FeatureOperation::Shell(Box::new(ShellFeature {
             bodies: None,
-            removed: unread(),
+            removed,
             thickness: Some(Thickness::OneSide {
                 value: Some(length(thickness, "wall thickness")?),
                 side: Some(WallSide::Inside),
@@ -756,7 +779,7 @@ fn thinwall(
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
         })),
-        selection_unread: true,
+        selection_unread: !stated,
         thread_unread: false,
     })
 }

@@ -1954,3 +1954,26 @@ pub(crate) fn trimmed_chart_partition() -> Vec<u8> {
     bytes.extend_from_slice(&[0, 1, 0, 1]);
     bytes
 }
+
+pub(crate) fn plane_extent_document(frame: &ProfileFrame, members: &[Member2d]) -> Vec<u8> {
+    let mut body = part_body_with_profile("JMProtrusionFunction", 72, EXTENT_SET + 1);
+    let end = body.len() - 76;
+    body.resize(end + 304, 0);
+    body[end + 64..end + 68].copy_from_slice(&1_u32.to_le_bytes());
+    body[end + 100..end + 104].copy_from_slice(&500_u32.to_le_bytes());
+    let mut extra = profile_group(EXTENT_SET, frame, 1, 200, members);
+    extra.push(slot_object(500, Slot::Double(15.0)).unwrap());
+    for (id, after, z) in [(501_u32, 268, 0.02_f64), (502, 296, -0.01)] {
+        body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
+        let mut plane = vec![0_u8; 53];
+        plane[21..29].copy_from_slice(&z.to_le_bytes());
+        plane[45..53].copy_from_slice(&1.0_f64.to_le_bytes());
+        extra.push(Object {
+            id,
+            form: 0,
+            flags: 0x2000,
+            body: plane,
+        });
+    }
+    feature_with_streams(body, extra, &EXTENT_CLASSES, &[])
+}

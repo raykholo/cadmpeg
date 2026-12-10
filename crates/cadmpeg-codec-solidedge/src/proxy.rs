@@ -10,10 +10,12 @@ use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::selection::{
     Anchor, MemberOrder, Members, PickTarget, Picked, Picks, Selection, Witness,
 };
+use cadmpeg_ir::geometry::{analytic::PlaneSurface, InlineSurface};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::extents::MM_PER_M;
+use crate::layout::proxy_plane;
 use crate::psm::Object;
 
 /// Bytes of one `f64`.
@@ -101,6 +103,48 @@ pub(crate) fn vertex_point(bytes: &[u8]) -> Option<Vector3> {
         point.y * MM_PER_M,
         point.z * MM_PER_M,
     ))
+}
+
+/// The planar face selected by a topology proxy (§7.6).
+pub(crate) fn face_selection<O: MemberOrder>(proxy: &Object<'_>) -> (Selection<O>, bool) {
+    let read = (|| {
+        let at = geometry_at(proxy.bytes)?;
+        if proxy
+            .bytes
+            .get(at..at.checked_add(proxy_plane::LEN)?)?
+            .get(proxy_plane::KIND)
+            != Some(&proxy_plane::KIND_VALUE)
+        {
+            return None;
+        }
+        let origin = vector(proxy.bytes, at.checked_add(proxy_plane::POINT)?)? * MM_PER_M;
+        let normal = vector(proxy.bytes, at.checked_add(proxy_plane::NORMAL)?)?;
+        let u_axis = vector(proxy.bytes, at.checked_add(proxy_plane::U_AXIS)?)?;
+        let surface =
+            PlaneSurface::try_new(Point3::new(origin.x, origin.y, origin.z), normal, u_axis)
+                .ok()?;
+        Members::new(vec![Picked {
+            target: PickTarget::Native { within: None },
+            context: None,
+            native: None,
+            domain: None,
+            witness: Some(Witness {
+                surface: Some(InlineSurface::Plane(surface)),
+                ..Witness::default()
+            }),
+            resolved: None,
+        }])
+        .ok()
+    })();
+    let stated = read.is_some();
+    (
+        Selection {
+            at: Anchor::Input,
+            picks: read.map_or(Picks::Unread, Picks::Named),
+            native: None,
+        },
+        stated,
+    )
 }
 
 fn point(at: Vector3) -> Option<FinitePoint3> {

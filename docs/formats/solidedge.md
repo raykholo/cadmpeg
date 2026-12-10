@@ -472,7 +472,7 @@ as `u32` object identifiers after the end of its function name (§4.2):
 | 184 | the depth of an extruded feature, or the axis of a revolved feature |
 | 212 | the sweep angle of a revolved feature |
 
-For a cutout, the `u32` 64 bytes after the name is the profile entry
+For an extruded feature, the `u32` 64 bytes after the name is the profile entry
 count `n`. Counts `1`, `2` and `4` select a parameter displacement of
 20·(`n` - 1) bytes. Apply the displacement to the extent kind, side,
 profile side and depth slots. The first profile stays at position 72.
@@ -486,8 +486,9 @@ states. Lengths are metres and angles are radians.
 The extent kind is a `Double Value Object`. Value `13` is a finite extent,
 value `14` ends at the next face, value `15` runs between two limiting
 planes, and value `16` is an extent through all material. A feature of kind
-`15` names no side and no depth object; the decoder does not read its
-limiting planes and charges `feature.extent-unread`.
+`15` names its limiting `ReferencePlaneObject` objects 268 and 296 bytes
+after the function name. The two planes bound the span along the profile
+normal. The side and depth slots do not govern this span.
 
 The side is a `Double Value Object`. Value `2` extends the feature along the
 profile normal `A` (§5.1), value `1` extends it against the normal, and
@@ -684,6 +685,8 @@ these object identifiers after the end of its function name:
 Type `4` hollows the body inward by the thickness, with the open faces
 removed.
 
+A planar open-face proxy supplies the shell's removed-face selection.
+
 ### 7.6 Topology proxies
 
 A `CLSID_JMTopologyProxy` object holds the geometry of the entity it selects,
@@ -699,6 +702,10 @@ bytes of the identifier give the geometry class:
 | `72 C7 D4 1D 15 3A` | vertex | `f64` point (3) |
 | `92 DA 66 66 16 3A` | circular edge | `u8` `15`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0` |
 | `16 66 43 6B 16 3A` | circular arc | `u8` `16`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0`, `f64` end angle |
+
+A planar-face proxy supplies a native pick with a plane surface witness.
+The witness retains the point, normal and first in-plane axis. Chamfer
+reference faces and thin-wall open faces use this selection.
 
 The start vector of a circle or an arc is perpendicular to the axis, and its
 length is the radius. The point of the arc at angle `t` is the center plus the
