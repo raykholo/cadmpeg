@@ -290,41 +290,41 @@ These exclusions concern the required native feature semantics or unspecified ke
 - P19a: history-only: a cut that ends at a selected terminal face (To / Up to Surface) keeps that face reference in native feature history; OpenSCAD keeps only the resulting solid.
 - P20a: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
 - P20b: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
-- P21a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P21b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P21c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P22a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P22b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P22c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P23a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P23b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P23c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P24a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P24b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P24c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P24d: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P25a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P25b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P25c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P26a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P26b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P26c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P27a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P27b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P27c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P28a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P28b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P29a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P29b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P30a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P30b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P30c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P31a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P31b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P31c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P32a: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P32b: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
-- P32c: Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.
+- P21a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P21b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P21c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P22a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P22b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P22c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P23a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P23b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P23c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P24a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P24b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P24c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P24d: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P25a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P25b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P25c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P26a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P26b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P26c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P27a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P27b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P27c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P28a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P28b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P29a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P29b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P30a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P30b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P30c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P31a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P31b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P31c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P32a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P32b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P32c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
 - S01a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S01b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S02a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.

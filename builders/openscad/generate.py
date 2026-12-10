@@ -62,7 +62,7 @@ def exclusion(rid,twin,text):
     if rid in ('P04','F03','X14','X15','F27','F36','O05','O09') or (rid=='F32' and twin in 'bc'):
         return 'true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.'
     if rid in { 'P'+str(n) for n in range(21,33) }:
-        return 'Inventor feature isolation requires native feature history and topology unavailable in OpenSCAD.'
+        return 'history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.'
     reasons={
         'E02':'overlapping independent bodies must retain separate volumes; OpenSCAD STL unions the overlap.',
         'E03':'native Split Solid/Split Face or a zero-thickness surface tool is the distinguishing feature; STL discards that topology.',

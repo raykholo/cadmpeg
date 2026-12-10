@@ -106,6 +106,10 @@ COMMON.update({'S%02d' % n: None for n in (1, 2, 3, 4, 5, 6, 7, 13)})
 COMMON.update(SHEET_BLOCKERS)
 COMMON.update({'S08': None, 'S14': None, 'S15': None})
 COMMON['S02i'] = BEND_TRANSITION
+# P21-P32 and S16-S17 isolate one Inventor feature setting each for the Inventor exporter; the booklet marks them
+# Inventor only, so Fusion volunteers are not asked for them.
+COMMON.update({rid: 'Inventor-only isolation recipe: the booklet asks only Inventor volunteers for it.'
+               for rid in ['P%02d' % n for n in range(21, 33)] + ['S16', 'S17']})
 COMMON['S03f'] = ("Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part "
                   "identical to the same flanges with the default relief (S03f and S03a both 17300.05 mm3); Fusion cuts a "
                   "bend relief only at the free end of a bend, and the corner has its own relief")
