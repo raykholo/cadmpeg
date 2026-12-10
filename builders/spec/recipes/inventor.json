@@ -421,8 +421,7 @@
             }
           ],
           "source_text": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f",
-          "scripted": false,
-          "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+          "notes": "not yet checked on a real Inventor run"
         },
         "g": {
           "from": "b",
@@ -433,8 +432,7 @@
             }
           ],
           "source_text": "the same from b: suppress its fillet, change nothing else. Save As P04g",
-          "scripted": false,
-          "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+          "notes": "not yet checked on a real Inventor run"
         },
         "h": {
           "from": "c",
@@ -445,8 +443,7 @@
             }
           ],
           "source_text": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h",
-          "scripted": false,
-          "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+          "notes": "not yet checked on a real Inventor run"
         }
       },
       "id": "P04",
