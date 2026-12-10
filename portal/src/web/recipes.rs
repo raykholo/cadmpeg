@@ -1046,7 +1046,7 @@ fn twin_block(d: &Data, r: &Recipe, letter: char, id: &str) -> String {
     } else {
         String::new()
     };
-    // A volunteer's remade drawing (portal/recipe-drawings.json), credited to the handle they chose.
+    // A volunteer's remade drawing (FH_DATA/drawings/volunteer/list.json), credited to the handle they chose.
     let volunteer = super::volunteer_drawing_links(id);
     let drawing = if volunteer.is_empty() {
         drawing

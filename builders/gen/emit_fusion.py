@@ -17,13 +17,13 @@ except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
     import core, version_guard
 
-# The builder version is <date>.<n> (Ray, 2026-11-21); the rule lives in version_guard.py. The date is
+# The builder version is <date>.<n> (our rule, 2026-11-21); the rule lives in version_guard.py. The date is
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.07.4'
+BUILDER_VERSION = '2026.12.10.2'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -60,6 +60,7 @@ COMMON = {
     # P: every part recipe. Fusion makes all of them with its own features.
     **dict.fromkeys('P%02d' % n for n in range(1, 18)),
     'P18': None,
+    'P19': None,
     'P20': None,
     # X: extra features. The coil has no create call (CoilFeatures only lists and reads); it is built as a sweep of
     # the profile along a helix wire, which gives the same solid. The flat spiral has no helix wire.
@@ -250,6 +251,8 @@ def _recipes(spec):
             changes = edit.get("set", edit.get("changes", edit.get("params", {})))
             if edit.get("delete"):
                 del ops[index]
+            elif edit.get("suppress"):
+                ops[index]["suppressed_in_tree"] = True    # booklet 1.90: stays in the tree (core.py does the same)
             elif "replace" in edit:
                 ops[index] = copy.deepcopy(edit["replace"])
             else:
@@ -2405,8 +2408,11 @@ def build_cam(doc, design, cam_features, selectors, adsk, out, recipe_id):
                     cam_set(nc_input.parameters, 'nc_program_name', "'" + str(p['number']) + "'", record, label)
                     cam_set(nc_input.parameters, 'nc_program_comment', "'" + p['comment'] + "'", record, label)
                     cam_set(nc_input.parameters, 'nc_program_unit', "'Millimeters'", record, label)
-                    cam_set(nc_input.parameters, 'nc_program_post', "'" + post_path + "'", record, label)
-                    cam_set(nc_input.parameters, 'nc_program_output_folder', "'" + str(post_out) + "'", record, label)
+                    # A quoted path in a parameter expression reads a backslash as an escape: on Windows C:\ProgramData\... became a post that
+                    # does not exist ("3 : Configuration file not found") and an output folder nothing was written to. Forward slashes work
+                    # on every system.
+                    cam_set(nc_input.parameters, 'nc_program_post', "'" + Path(post_path).as_posix() + "'", record, label)
+                    cam_set(nc_input.parameters, 'nc_program_output_folder', "'" + post_out.as_posix() + "'", record, label)
                     cam_set(nc_input.parameters, 'nc_program_openInEditor', 'false', record, label)
                     nc_input.operations = [op for op, _ in operations]
                     program = cam.ncPrograms.add(nc_input)
@@ -3457,8 +3463,13 @@ def run_main(app, adsk):
     ident = privacy_identity()
     safe_default = privacy_default_parent(ident, Path.home() / 'FixtureBuilder' / 'out')
     parent = Path(globals().get('FIXTURE_OUTPUT') or safe_default)
+    # A queue job on our own test machine may name exactly one output folder whose path has a user name, by setting
+    # FIXTURE_OUTPUT_EXACT_OK to the same string as FIXTURE_OUTPUT. Only that folder; the check of every written file for the
+    # user folder path still runs, so nothing that carries it is kept. Volunteers' runs never set it.
+    exact_ok = globals().get('FIXTURE_OUTPUT_EXACT_OK')
     try:
-        privacy_check_output(parent, ident, safe_default)
+        if not (exact_ok and globals().get('FIXTURE_OUTPUT') and str(exact_ok) == str(globals().get('FIXTURE_OUTPUT'))):
+            privacy_check_output(parent, ident, safe_default)
     except RuntimeError as exc:
         if not unattended():
             try:

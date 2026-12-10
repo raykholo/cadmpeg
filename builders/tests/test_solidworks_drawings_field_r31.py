@@ -1,4 +1,4 @@
-"""Field run of the drawings package (f15sim, SolidWorks 2026): D19a's component names as the view writes them, and a failed drawing whose files
+"""Field run of the drawings package (a volunteer, SolidWorks 2026): D19a's component names as the view writes them, and a failed drawing whose files
 cannot be removed (the row keeps the original failure; the drawing is closed before its files are removed)."""
 from pathlib import Path
 import re

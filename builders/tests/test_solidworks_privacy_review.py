@@ -79,24 +79,24 @@ class RootForms(Review):
         self.assertIn('Replace(EscapeRegex(root), "\\\\", "[\\\\/]+")', vba)
 
 
-RAY = dict(USERPROFILE='C:\\Users\\ray', USERNAME='ray', PUBLIC='C:\\Users\\Public')
+SAM = dict(USERPROFILE='C:\\Users\\sam', USERNAME='sam', PUBLIC='C:\\Users\\Public')
 
 
 class ThreeCharacterNames(Review):
     """Decision 3: a name of 3 or more characters is a word (no letter or digit next to it); 1 and 2 characters stay whole-segment."""
 
-    def test_ray_is_refused_and_scrubbed_inside_a_folder_name(self):
-        self.env(**RAY)
-        self.assertIn('contains your Windows user name', self.scope['personal_path_reason']('D:\\Dropbox (Ray)\\Fixtures'))
-        self.assertEqual(self.scrub('D:\\Dropbox (Ray)\\Fixtures', **RAY), 'D:\\Dropbox (<user>)\\Fixtures')
-        self.assertIn('contains your Windows user name', self.scope['personal_path_reason']('D:\\ray-work\\x'))
+    def test_sam_is_refused_and_scrubbed_inside_a_folder_name(self):
+        self.env(**SAM)
+        self.assertIn('contains your Windows user name', self.scope['personal_path_reason']('D:\\Dropbox (Sam)\\Fixtures'))
+        self.assertEqual(self.scrub('D:\\Dropbox (Sam)\\Fixtures', **SAM), 'D:\\Dropbox (<user>)\\Fixtures')
+        self.assertIn('contains your Windows user name', self.scope['personal_path_reason']('D:\\sam-work\\x'))
 
-    def test_ray_is_not_found_inside_a_longer_word(self):
-        self.env(**RAY)
+    def test_sam_is_not_found_inside_a_longer_word(self):
+        self.env(**SAM)
         self.assertEqual(self.scope['personal_path_reason']('D:\\array\\Fixtures'), '')
-        self.assertEqual(self.scrub('D:\\array\\Fixtures and ray2', **RAY), 'D:\\array\\Fixtures and ray2')
+        self.assertEqual(self.scrub('D:\\array\\Fixtures and sam2', **SAM), 'D:\\array\\Fixtures and sam2')
         self.assertFalse(self.scope['name_inside_components']('ab'))
-        self.assertTrue(self.scope['name_inside_components']('ray'))
+        self.assertTrue(self.scope['name_inside_components']('sam'))
 
     def test_the_common_words_stay_whole_segment_names(self):
         for word in ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'the', 'and', 'pro', 'dev', 'lab',
@@ -147,10 +147,10 @@ class JsonStaysValid(Review):
     """Finding 4: the sweep's tail ate the backslash of a JSON-escaped quote and left results.json unparsable; the writers scrub BEFORE the JSON."""
 
     def test_the_sweep_leaves_a_path_followed_by_an_escaped_quote_valid_json(self):
-        self.env(**RAY)
+        self.env(**SAM)
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
             path = Path(folder) / 'results.json'
-            path.write_text(json.dumps([{'id': 'A', 'error': 'cannot open C:\\Users\\bob\\x.sldprt"q" and D:\\ray\\w\\"z"'}]), encoding='utf-8')
+            path.write_text(json.dumps([{'id': 'A', 'error': 'cannot open C:\\Users\\bob\\x.sldprt"q" and D:\\sam\\w\\"z"'}]), encoding='utf-8')
             raw = path.read_text(encoding='utf-8')
             self.assertIn('\\"q\\"', raw)
             self.assertEqual(self.scope['sweep_file'](path), '')
@@ -159,7 +159,7 @@ class JsonStaysValid(Review):
         self.assertIn('q', rows[0]['error'])
 
     def test_a_path_ending_in_a_doubled_backslash_before_the_closing_quote_stays_valid(self):
-        self.env(**RAY)
+        self.env(**SAM)
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
             path = Path(folder) / 'results.json'
             path.write_text(json.dumps({'error': 'folder C:\\Users\\bob\\Documents\\'}), encoding='utf-8')
@@ -244,7 +244,7 @@ class OwnFiles(Review):
     the row; the compressed .sld* files are not scanned."""
 
     def sweep(self, name, data, expected=None, **env):
-        self.env(**(env or RAY))
+        self.env(**(env or SAM))
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
             path = Path(folder) / name
             path.write_bytes(data)
@@ -252,11 +252,11 @@ class OwnFiles(Review):
             return note, (path.read_bytes() if path.exists() else None)
 
     def test_an_own_file_is_never_a_stray_whatever_the_case_of_its_extension(self):
-        note, left = self.sweep('P01a.SLDPRT', b'..\\ray\\..', expected={'P01a.sldprt'})
-        self.assertEqual((note, left), ('', b'..\\ray\\..'))
-        note, left = self.sweep('p01a.sldprt', b'..\\ray\\..', expected={'P01A.SLDPRT'})
-        self.assertEqual((note, left), ('', b'..\\ray\\..'))
-        note, left = self.sweep('other.sldprt', b'..\\ray\\..', expected={'P01a.sldprt'})
+        note, left = self.sweep('P01a.SLDPRT', b'..\\sam\\..', expected={'P01a.sldprt'})
+        self.assertEqual((note, left), ('', b'..\\sam\\..'))
+        note, left = self.sweep('p01a.sldprt', b'..\\sam\\..', expected={'P01A.SLDPRT'})
+        self.assertEqual((note, left), ('', b'..\\sam\\..'))
+        note, left = self.sweep('other.sldprt', b'..\\sam\\..', expected={'P01a.sldprt'})
         self.assertIn('removed (stray file, name found)', note)
 
     def test_an_own_dxf_is_scrubbed_as_text(self):
@@ -266,32 +266,32 @@ class OwnFiles(Review):
         self.assertIn(b'<user>', left)
 
     def test_an_own_pdf_with_a_name_is_removed_and_a_clean_one_stays(self):
-        note, left = self.sweep('D05a.pdf', b'%PDF-1.4 /Author (ray) /Producer (x)', expected={'D05a.pdf'})
+        note, left = self.sweep('D05a.pdf', b'%PDF-1.4 /Author (sam) /Producer (x)', expected={'D05a.pdf'})
         self.assertIn('D05a.pdf removed', note)
         self.assertIsNone(left)
         note, left = self.sweep('D05a.pdf', b'%PDF-1.4 /Author (Fixture Builder)', expected={'D05a.pdf'})
         self.assertEqual((note, left), ('', b'%PDF-1.4 /Author (Fixture Builder)'))
 
     def test_the_sld_files_are_not_scanned(self):
-        note, left = self.sweep('A11a.SLDASM', b'\x00\\ray\\ binary', expected={'A11a.sldasm'})
+        note, left = self.sweep('A11a.SLDASM', b'\x00\\sam\\ binary', expected={'A11a.sldasm'})
         self.assertEqual(note, '')
         self.assertTrue(left)
 
     def test_an_export_with_cleanable_metadata_is_scrubbed_and_kept(self):
-        self.env(**RAY)
+        self.env(**SAM)
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
             pdf = Path(folder) / 'D05a.pdf'
-            pdf.write_bytes(b'%PDF << /Author (ray) >>')
+            pdf.write_bytes(b'%PDF << /Author (sam) >>')
             self.scope['export_guard'](pdf)
             self.assertTrue(pdf.exists())
-            self.assertNotIn(b'ray', pdf.read_bytes())
+            self.assertNotIn(b'sam', pdf.read_bytes())
             self.assertIn('pdf-metadata-scrubbed', self.scope['mitigations'])
             dxf = Path(folder) / 'D05a.dxf'
             dxf.write_text('1\nC:\\Users\\bob\\x\n')
             self.scope['export_guard'](dxf)
             self.assertNotIn('bob', dxf.read_text())
             part = Path(folder) / 'P01a.sldprt'
-            part.write_bytes(b'\\ray\\')
+            part.write_bytes(b'\\sam\\')
             self.scope['export_guard'](part)             # compressed: never scanned
             self.assertTrue(part.exists())
 
@@ -310,7 +310,7 @@ class EmptiedFiles(Review):
     """Finding 9: a text file the sweep had to empty or delete is named in the finish message, so the volunteer knows the zip is incomplete."""
 
     def test_the_finish_message_names_the_emptied_files(self):
-        self.env(**RAY)
+        self.env(**SAM)
         rows = [{'status': 'ok'}]
         plain = self.scope['finish_message'](rows, 'C:\\z.zip')
         self.assertNotIn('emptied', plain)
@@ -330,9 +330,9 @@ class EmptiedFiles(Review):
         self.assertTrue(text.endswith('C:\\z.zip'))
 
     def test_a_stray_removed_for_a_name_is_not_an_emptied_file(self):
-        self.env(**RAY)
+        self.env(**SAM)
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
-            (Path(folder) / 'x.bin').write_bytes(b'\\ray\\')
+            (Path(folder) / 'x.bin').write_bytes(b'\\sam\\')
             self.scope['privacy_sweep'](Path(folder))
         self.assertEqual(self.scope['finish_message']([{'status': 'ok'}], 'z').count('emptied'), 0)
 

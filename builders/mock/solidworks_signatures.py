@@ -53,7 +53,7 @@ METHODS = {
         'CloseAllDocuments': 'B',
     },
     'IModelDoc2': {
-        'GetEquationMgr': '', 'FirstFeature': '', 'ClearSelection2': 'B', 'AddDimension2': 'DDD',
+        'GetEquationMgr': '', 'FirstFeature': '', 'BlankSketch': '', 'ClearSelection2': 'B', 'AddDimension2': 'DDD',
         'InsertFeatureShell': 'DB', 'InsertAxis2': 'B', 'FeatureByPositionReverse': 'I',
         'EditSketch': '', 'GraphicsRedraw2': '', 'GetConfigurationNames': '',
         'GetTitle': '', 'EditRebuild3': '',
@@ -78,7 +78,8 @@ METHODS = {
     # PitchValue) -> Int32 (swSetHelixRegionParameterStatus_e), InsertRecord(Index) -> Boolean, AddLastRecord(HelixPointValue) -> Boolean.
     'IHelixFeatureData': {'GetRegionParameterAtIndex': 'II', 'SetRegionParameterAtIndex': 'IID', 'InsertRecord': 'I', 'AddLastRecord': 'O'},
     # Round 20: IPartDoc.GetPartBox(VisibleOnly As Boolean) -> Variant (6 doubles, metres).
-    'IPartDoc': {'GetBodies2': 'IB', 'GetPartBox': 'B'},
+    # W05: IPartDoc.InsertPart3(FileName As String, Options As swInsertPartOptions_e, ConfigName As String) -> IFeature (the 2024 help page; Options is a bitmask).
+    'IPartDoc': {'GetBodies2': 'IB', 'GetPartBox': 'B', 'InsertPart3': 'SIS'},
     'IAssemblyDoc': {'GetComponentByName': 'S', 'AddComponent5': 'SISBSDDD', 'AddMate5': 'IIBDDDDDDDDBBIL',
                      'FixComponent': '', 'UnfixComponent': '',
                      # Round 6: IAssemblyDoc.GetComponents(TopLevelOnly) -> array of IComponent2.

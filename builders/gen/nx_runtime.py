@@ -27,6 +27,43 @@ UNIT = {'X': (1, 0, 0), 'Y': (0, 1, 0), 'Z': (0, 0, 1)}
 MEASURED = {}   # saved part or assembly id -> (volume, bbox) as measured in this run
 
 
+SAVED = set()  # native paths written this run, including parts whose read-back failed
+APPROXIMATE = set()
+UF_DIAGNOSTIC = []
+
+
+def uf_readback(uf, name, tag):
+    for owner in ('Modl', 'ModlGeneral'):
+        try:
+            return getattr(getattr(uf, owner), name)(tag)
+        except AttributeError:
+            if not UF_DIAGNOSTIC:
+                UF_DIAGNOSTIC.append('; '.join(owner_name + ': ' + ', '.join(
+                    n for n in dir(getattr(uf, owner_name, None))
+                    if any(word in n for word in ('Bound', 'Box', 'Face')))
+                    for owner_name in ('Modl', 'ModlGeneral')))
+    return None
+
+
+def read_bounding_box(uf, body):
+    box = uf_readback(uf, 'AskBoundingBox', body.Tag)
+    if box is not None:
+        return box, False
+    points = [(p.X, p.Y, p.Z) for edge in body.GetEdges() for p in edge.GetVertices()]
+    if not points:
+        raise RuntimeError('bounding box read-back unavailable')
+    return ([min(p[i] for p in points) for i in range(3)] +
+            [max(p[i] for p in points) for i in range(3)]), True
+
+
+def read_face_data(uf, face):
+    data = uf_readback(uf, 'AskFaceData', face.Tag)
+    # Colour and tag alone cannot establish a planar face's position or normal.
+    if data is None:
+        raise RuntimeError('face read-back unavailable')
+    return data
+
+
 def p3(nx, xyz):
     """An NX Point3d. NX 2512's Python binding refuses int coordinates ("Expecting double type, found int"),
     so every coordinate goes in as a float."""
@@ -50,7 +87,14 @@ def plane_of(plane):
     return list(plane['origin']), plane['normal']
 
 
-def make_curves(part, nx, normal, entity):
+def make_curves(part, nx, normal, entity, origin=(0, 0, 0)):
+    # Recipe coordinates use world in-plane axes; discard the perpendicular coordinate.
+    entity = dict(entity)
+    axis = 'XYZ'.index(normal)
+    for key in ('a', 'b', 'c', 'p1', 'p2'):
+        if key in entity:
+            point = list(entity[key]); point[axis] = origin[axis]
+            entity[key] = point
     iu, iv = IN_PLANE[normal]
     u, v = UNIT['XYZ'[iu]], UNIT['XYZ'[iv]]
     kind = entity['type']
@@ -86,16 +130,24 @@ def make_sketch(part, nx, op):
     sb = part.Sketches.CreateSketchInPlaceBuilder2(None)
     try:
         sb.PlaneReference = plane
+        sb.PlaneOption = nx.Sketch.PlaneOption.ExistingPlane
         sketch = sb.Commit()
     finally:
         sb.Destroy()
     curves = []
     for entity in op['entities']:
-        curves += make_curves(part, nx, normal, entity)
-    for curve in curves:
-        sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
-        sketch.CreateFixedConstraint(curve)
-    sketch.Update()
+        curves += make_curves(part, nx, normal, entity, origin)
+    # NX 2512 (12-09 volunteer run): geometry goes only into the ACTIVE sketch; a sketch fresh from Commit() answers
+    # "NXException 910013: Sketch is not initialized" until it is activated. Deactivate updates the model.
+    sketch.Activate(nx.Sketch.ViewReorient.FalseValue)
+    try:
+        # No constraints: the curves are added where they were made and nothing is solved, so they stay put.
+        # (NX 2512, 12-09 volunteer run: CreateFixedConstraint takes a Sketch.ConstraintGeometry, not a curve.)
+        for curve in curves:
+            sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
+        sketch.Update()
+    finally:
+        sketch.Deactivate(nx.Sketch.ViewReorient.FalseValue, nx.Sketch.UpdateLevel.Model)
     return dict(curves=curves, origin=origin, normal=normal)
 
 
@@ -131,7 +183,7 @@ def find_face(uf, body, selector):
     point, sign, axis = selector['contains'], -1 if selector['normal'][0] == '-' else 1, 'XYZ'.index(selector['normal'][1])
     found = []
     for face in body.GetFaces():
-        data = uf.Modl.AskFaceData(face.Tag)
+        data = read_face_data(uf, face)
         # (type, point on the plane, plane normal, box, radius, radius data, normal flag: 1 same as the plane normal, -1 opposite)
         origin, normal, flag = data[1], data[2], data[6]
         out = [n * flag for n in normal]
@@ -258,7 +310,10 @@ def save_and_export(session, nx, out, part, ident):
     part.SetUserAttribute('Author', -1, '', nx.Update.Option.Now)
     part.SetUserAttribute('Company', -1, '', nx.Update.Option.Now)
     native = out / (ident + '.prt')
+    if str(native) in SAVED or native.exists():
+        raise RuntimeError(native.name + ' was already saved in this run; not saved again')
     status = part.SaveAs(str(native))
+    SAVED.add(str(native))
     status.Dispose()
     step = session.DexManager.CreateStepCreator()
     try:
@@ -311,7 +366,10 @@ def build_part(session, nx, out, row):
             volume = measure.Volume
         finally:
             measure.Dispose()
-        boxes = [uf.Modl.AskBoundingBox(body.Tag) for body in bodies]
+        readings = [read_bounding_box(uf, body) for body in bodies]
+        boxes = [box for box, approximate in readings]
+        if any(approximate for box, approximate in readings):
+            APPROXIMATE.add(row['id'])
         bbox = [min(b[i] for b in boxes) for i in range(3)] + [max(b[i] for b in boxes) for i in range(3, 6)]
         verify_part(row, volume, bbox, len(bodies))
         MEASURED[row['id']] = (volume, bbox)
@@ -357,6 +415,10 @@ def build_assembly(session, nx, out, row):
                 if key not in MEASURED:
                     # Run in parts: the part this assembly places was built in another part. Build it here too, so this part's
                     # zip is complete on its own. (It has no row of its own here; its files ride in the zip.)
+                    if str(out / (key + '.prt')) in SAVED:
+                        # Built and saved earlier in this run, but its own check failed (so it was never measured): building it
+                        # again would only save over its file. The assembly fails with the component's failure instead.
+                        raise RuntimeError('component ' + key + ' failed earlier in this run; not built again')
                     needed = BY_ID.get(key)
                     if needed is None:
                         raise RuntimeError('component missing')
@@ -372,6 +434,8 @@ def build_assembly(session, nx, out, row):
                 matrix.Zx, matrix.Zy, matrix.Zz = r[0][2], r[1][2], r[2][2]
                 component, load = part.ComponentAssembly.AddComponent(base, 'Entire Part', ins.get('name', key), p3(nx, at), matrix, -1)
                 load.Dispose()
+                if key in APPROXIMATE:
+                    APPROXIMATE.add(ident)
                 vol, box = MEASURED[key]
                 volume += vol
                 corners = [[box[0 if i == 0 else 3], box[1 if j == 0 else 4], box[2 if k == 0 else 5]] for i in (0, 1) for j in (0, 1) for k in (0, 1)]
@@ -451,6 +515,8 @@ def failure_detail(exc, ident):
 
 def run(session=None, parent=None, ident=None):
     import NXOpen as nx
+    import NXOpen.Features
+    import NXOpen.UF
     session = session or nx.Session.GetSession()
     ident = ident or privacy_identity()
     designs = DESIGNS
@@ -469,6 +535,9 @@ def run(session=None, parent=None, ident=None):
     ho_preflight([lambda: ho_output_probe(out, 'Set FIXTURE_OUTPUT to another folder.')])
     rows, held = [], set()
     MEASURED.clear()
+    SAVED.clear()
+    APPROXIMATE.clear()
+    UF_DIAGNOSTIC.clear()
     release = 'unknown'
     for name in ('UGII_VERSION', 'UGII_FULL_VERSION'):
         try:
@@ -494,11 +563,15 @@ def run(session=None, parent=None, ident=None):
                 else:
                     row['volume'], row['bbox'] = (build_assembly if design['id'][0] == 'A' else build_part)(session, nx, out, design)
                 row['status'] = 'ok'
+                if design['id'] in APPROXIMATE:
+                    row.update(status='approximate', error='bounding box approximate: edge vertices only')
             except BudgetExceeded as exc:
                 budget_row(row, exc)
             except Exception as exc:
                 row.update(status='failed', error='NX operation failed: ' + failure_detail(exc, ident))
             finally:
+                if design['id'] in APPROXIMATE and row['status'] != 'approximate':
+                    row['error'] += '; bounding box approximate: edge vertices only'
                 budget_stop()
     finally:
         kinds = sweep(out, ident, held)
@@ -507,6 +580,7 @@ def run(session=None, parent=None, ident=None):
                 row.update(status='failed', error='privacy hold')
         (out/'results.json').write_text(json.dumps(rows, indent=2)+'\n', encoding='utf-8')
         (out/'FixtureBuilder.log').write_text('NX release: '+release+'\nPrivacy fields: '+', '.join(sorted(kinds))+'\n'
+                                              + ('UF read-back members: ' + UF_DIAGNOSTIC[0] + '\n' if UF_DIAGNOSTIC else '')
                                               + (ho_part_label(part_no, part_count) + '\n' if part_no else ''), encoding='utf-8')
         sweep(out, ident, held)
     # Only scanned files enter the archive; archive lives beside the run folder.

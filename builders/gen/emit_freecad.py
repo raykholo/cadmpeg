@@ -15,7 +15,7 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.12.07.2'
+BUILDER_VERSION = '2026.12.10.1'
 LAST_PUBLISHED = '2026.11.26.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
@@ -101,10 +101,20 @@ def _sheet_op_why(op, seen_unfold):
     return ''
 
 
+def _suppressed_reason(ops):
+    try:
+        from . import core as _c
+    except ImportError:
+        import core as _c
+    return _c.suppressed_reason(ops)
+
+
 def _design_why(design):
     """Reason this design is not scripted, or '' when it is."""
     if not design['scripted']:
         return design['why_not'] or 'marked not scripted in the recipe spec'
+    if _suppressed_reason(design['ops']):
+        return _suppressed_reason(design['ops'])
     seen_unfold = False
     for op in _walk(design['ops']):
         t = op.get('type')

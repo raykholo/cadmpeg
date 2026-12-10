@@ -137,6 +137,7 @@ class FusionCamTests(unittest.TestCase):
             for value in seen:
                 self.assertNotIn(str(Path.home()), value, name)
                 self.assertIn('FixtureBuilder-nc', value, name)
+                self.assertNotIn('\\', value, name)          # a backslash is an escape in a Fusion expression (Windows: post not found)
         self.assertFalse(Path(tempfile.gettempdir()).joinpath('FixtureBuilder-nc').exists())
 
     def test_the_settings_each_recipe_names_reach_fusion(self):

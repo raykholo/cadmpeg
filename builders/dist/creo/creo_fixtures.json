@@ -899,6 +899,229 @@
    "why_not": ""
   },
   {
+   "expect": {
+    "bbox": [
+     [
+      -10,
+      -15,
+      0
+     ],
+     [
+      10,
+      15,
+      10
+     ]
+    ],
+    "volume": 6000
+   },
+   "file": "p04f.prt",
+   "id": "P04f",
+   "kind": "part",
+   "ops": [
+    {
+     "dims": true,
+     "entities": [
+      {
+       "c": [
+        0,
+        0,
+        0
+       ],
+       "h": 30,
+       "type": "rect_center",
+       "w": 20
+      }
+     ],
+     "plane": "XY",
+     "type": "sketch"
+    },
+    {
+     "direction": "+",
+     "distance": 10,
+     "extent": "distance",
+     "op": "new",
+     "profile": "last",
+     "type": "extrude"
+    },
+    {
+     "edges": [
+      {
+       "edge": {
+        "dir": "Z",
+        "through": [
+         10,
+         15,
+         5
+        ]
+       }
+      }
+     ],
+     "r": 2,
+     "suppressed_in_tree": true,
+     "type": "fillet"
+    }
+   ],
+   "step": "p04f.step",
+   "steps": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1 Reference drawing (PNG)How: Fillet command, Constant tab, select one edge.",
+   "template": "mmns_part_solid_abs",
+   "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
+   "twin_change": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f",
+   "twin_of": "P04a",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -10,
+      -15,
+      0
+     ],
+     [
+      10,
+      15,
+      10
+     ]
+    ],
+    "volume": 6000
+   },
+   "file": "p04g.prt",
+   "id": "P04g",
+   "kind": "part",
+   "ops": [
+    {
+     "dims": true,
+     "entities": [
+      {
+       "c": [
+        0,
+        0,
+        0
+       ],
+       "h": 30,
+       "type": "rect_center",
+       "w": 20
+      }
+     ],
+     "plane": "XY",
+     "type": "sketch"
+    },
+    {
+     "direction": "+",
+     "distance": 10,
+     "extent": "distance",
+     "op": "new",
+     "profile": "last",
+     "type": "extrude"
+    },
+    {
+     "edges": [
+      {
+       "edge": {
+        "dir": "Z",
+        "through": [
+         10,
+         15,
+         5
+        ]
+       }
+      }
+     ],
+     "r": 3,
+     "suppressed_in_tree": true,
+     "type": "fillet"
+    }
+   ],
+   "step": "p04g.step",
+   "steps": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1 Reference drawing (PNG)How: Fillet command, Constant tab, select one edge.",
+   "template": "mmns_part_solid_abs",
+   "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
+   "twin_change": "the same from b: suppress its fillet, change nothing else. Save As P04g",
+   "twin_of": "P04b",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -10,
+      -15,
+      0
+     ],
+     [
+      10,
+      15,
+      10
+     ]
+    ],
+    "volume": 6000
+   },
+   "file": "p04h.prt",
+   "id": "P04h",
+   "kind": "part",
+   "ops": [
+    {
+     "dims": true,
+     "entities": [
+      {
+       "c": [
+        0,
+        0,
+        0
+       ],
+       "h": 30,
+       "type": "rect_center",
+       "w": 20
+      }
+     ],
+     "plane": "XY",
+     "type": "sketch"
+    },
+    {
+     "direction": "+",
+     "distance": 10,
+     "extent": "distance",
+     "op": "new",
+     "profile": "last",
+     "type": "extrude"
+    },
+    {
+     "edges": [
+      {
+       "edge": {
+        "dir": "Z",
+        "through": [
+         10,
+         15,
+         5
+        ]
+       }
+      },
+      {
+       "edge": {
+        "dir": "Z",
+        "through": [
+         -10,
+         15,
+         5
+        ]
+       }
+      }
+     ],
+     "r": 2,
+     "suppressed_in_tree": true,
+     "type": "fillet"
+    }
+   ],
+   "step": "p04h.step",
+   "steps": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1 Reference drawing (PNG)How: Fillet command, Constant tab, select one edge.",
+   "template": "mmns_part_solid_abs",
+   "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
+   "twin_change": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h",
+   "twin_of": "P04c",
+   "why_not": ""
+  },
+  {
    "builds_on": "P01a",
    "expect": {
     "bbox": [
@@ -17691,16 +17914,19 @@
    "P04c",
    "P04d",
    "P04e",
+   "P04f",
+   "P04g",
+   "P04h",
    "P05a",
    "P05b",
    "P05c",
    "P05d",
    "P05e",
-   "P05f",
-   "P06a",
-   "P06b"
+   "P05f"
   ],
   [
+   "P06a",
+   "P06b",
    "P07a",
    "P07b",
    "P08a",
@@ -17718,10 +17944,10 @@
    "P14a",
    "P14b",
    "P15a",
-   "P15b",
-   "P16a"
+   "P15b"
   ],
   [
+   "P16a",
    "P17a",
    "P17b",
    "P17c",

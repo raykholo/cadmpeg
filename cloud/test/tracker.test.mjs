@@ -7,6 +7,8 @@ import { modelStatus } from "../src/showcase.js";
 import { galleryStatus } from "../src/progress.js";
 import { pair, project, registration } from "../test-support/fixtures.mjs";
 import { tracker } from "../test-support/tracker.mjs";
+import { setOrigin } from "../worker.js";
+setOrigin({ PORTAL_ORIGIN: "https://origin.example" });
 function assertIntro(html) {
   assert.match(html, /This page shows Dutchman's conversion progress on designs people chose to share/);
   assert.match(html, /Every public design Dutchman converts, with its numbers/);

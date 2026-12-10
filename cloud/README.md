@@ -111,7 +111,7 @@ local machine.
 - Config: `DISCORD_CLIENT_ID` is a plain var in `wrangler.toml`. Secrets `DISCORD_CLIENT_SECRET`, `GITHUB_TOKEN`
   (read-only, can search PRs in dutchman-cad) and `LINKED_ROLES_KEY` (base64, 32 bytes). If any is missing,
   `/linked-role` answers 503 "not set up yet" and the cron skips.
-- Scripts, run on aurora, never by tests: `scripts/linked-roles-secrets <github-token-file> [--rotate]` puts the three
+- Scripts, run on the deploy host, never by tests: `scripts/linked-roles-secrets <github-token-file> [--rotate]` puts the three
   secrets without printing them and refuses to replace an existing `LINKED_ROLES_KEY` unless `--rotate` (which drops
   every stored record: people link again). `scripts/linked-roles-register-metadata` registers the `merged_prs`
   field ("Merged PRs", type 2, integer greater-than-or-equal) with the bot token and prints only the status and keys.
@@ -341,8 +341,8 @@ cloud/scripts/check-live-run compare /tmp/before.json
 ```
 
 `check-live-run` runs `check-live.py` where a browser exists: here when a Playwright python and the Chromium binary are present
-(`~/.local/share/check-live-venv`, pinned `playwright==1.57.0` driving `~/.cache/ms-playwright/chromium-1255`; set up on the fleet VM), otherwise on the fleet
-VM over ssh (the check only reads the public page; aurora has no Playwright, so its deploys use this path). The browser run is capped at 2 GB and
+(`~/.local/share/check-live-venv`, pinned `playwright==1.57.0` driving `~/.cache/ms-playwright/chromium-1255`; set up on the check host), otherwise on the check
+host over ssh (`CHECK_LIVE_SSH`, an ssh host alias; the check only reads the public page, and a deploy host without Playwright uses this path). The browser run is capped at 2 GB and
 CPU 200% and times out at 300 s. Exit 0 = ran and passed (save: recorded), 1 = ran and FAILED, **2 = could not run: do not deploy** (a loud banner says so).
 Never skip it silently: if it cannot run, fix that or have the owner say to skip it. Test: `cloud/scripts/check-live-run-test.sh`.
 
@@ -350,9 +350,9 @@ The comparison fails when a measure a card showed before is gone or now says "no
 measured", when a Gallery card has no picture (or the Gallery says "No preview" or
 "Picture coming"), or when the scoreboard table is clipped at 1440 px.
 
-Run these commands on aurora, which holds the API token and both progress secrets. The
+Run these commands on the deploy host, which holds the API token and both progress secrets (in `$SECRETS_DIR`, default `~/.config/fixtures-secrets`). The
 API token file must authorize this Worker, its custom domain, and D1. The command
-below uses aurora's `~/.secrets/cloudflare-dutchman-token`, the token that already
+below uses `$SECRETS_DIR/cloudflare-dutchman-token`, the token that already
 deploys this Worker. It must also carry D1 edit permission; if `d1 create` answers
 with an authentication error, the token needs that permission added first. Never print or paste secret values into shell
 history; leave shell tracing disabled.
@@ -360,12 +360,13 @@ history; leave shell tracing disabled.
 ```sh
 cd <checkout>/cloud
 set +x
-export CLOUDFLARE_API_TOKEN="$(cat ~/.secrets/cloudflare-dutchman-token)"
+export CLOUDFLARE_API_TOKEN="$(cat "${SECRETS_DIR:-$HOME/.config/fixtures-secrets}/cloudflare-dutchman-token")"
 npx --yes wrangler@4 d1 create dutchman-progress
 ${EDITOR:-vi} wrangler.toml
 npx --yes wrangler@4 d1 migrations apply dutchman-progress --remote
-npx --yes wrangler@4 secret put PUSH_SECRET < ~/.secrets/dutchman-progress-push
-npx --yes wrangler@4 secret put READ_SECRET < ~/.secrets/dutchman-progress-read
+npx --yes wrangler@4 secret put PUSH_SECRET < "${SECRETS_DIR:-$HOME/.config/fixtures-secrets}/dutchman-progress-push"
+npx --yes wrangler@4 secret put READ_SECRET < "${SECRETS_DIR:-$HOME/.config/fixtures-secrets}/dutchman-progress-read"
+export PORTAL_ORIGIN=https://<portal-origin-host>   # the portal's private origin; deploy-checked passes it to wrangler as --var
 cloud/scripts/deploy-checked   # prints the plan; then --go <token>: wrangler deploy with the live check around it; never a bare `wrangler deploy`
 unset CLOUDFLARE_API_TOKEN
 ```
@@ -376,4 +377,6 @@ uses the existing custom domain and compatibility date from `meta.json`.
 All three custom domains are listed in `wrangler.toml`; keep all three in the
 configuration when deploying. Do not deploy
 `cloud/worker.js` directly: that file preserves the original proxy and is imported
-by the new entry point.
+by the new entry point. The proxy's target is the `PORTAL_ORIGIN` variable (`https://host`, no path), which is not
+stored in this repository: `deploy-checked` refuses to run without it and passes it as `wrangler deploy --var
+PORTAL_ORIGIN:<value>`; a bare `wrangler deploy` would drop it. Without it the Worker shows the paused page.

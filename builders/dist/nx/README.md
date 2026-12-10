@@ -6,9 +6,13 @@ Download [FixtureBuilderNX.py](https://fixtures.dutchmancad.xyz/builders/nx/Fixt
 
 When it finishes, NX's Information window and a message box show the result and end with `Attach this file in the DM:` and the full path of the zip, which the journal has copied to your **Desktop** (the Desktop folder as the operating system names it) and shown in Explorer or Finder. Send that file. No extra Python packages are needed. This version has been tested with a recording mock only, never on a real NX; please note your NX release when returning results. NX (any listed release; note which). No release is refused.
 
+## 2026.12.10.2
+
+We explicitly import the NXOpen submodules we use, select the existing sketch plane and create curves on that plane. We try both UF modelling namespaces for read-back and log the available bounding and face members once when a binding is missing. Edge-vertex bounds are labelled approximate in results, including assemblies that use them; unavailable face data is reported explicitly. We track saved native files separately from verified measurements so a failed read-back cannot cause a second save of a component.
+
 ## What it makes
 
-34 scripted and 112 not expressible, out of 146 designs. The journal makes millimeter parts and assemblies, one `.prt` and one AP214 `.stp` each, with fixed (not dimension-driven) sketches:
+34 scripted and 115 not expressible, out of 149 designs. The journal makes millimeter parts and assemblies, one `.prt` and one AP214 `.stp` each, with fixed (not dimension-driven) sketches:
 
 - Parts: P01a/b, P02a/b (revolve about Z), P04a to P04c (constant radius edge blend), P05a to P05c (symmetric and two-distance chamfer), P06a/b (shell, top face removed), P10a/b (sweep along a guide), P11a/b (loft), P13a/b, P14a/b (spatial polyline sweep guides), P15a/b (appearance), P16a.
 - Assemblies: components placed by position and turn only, in A01a, A11a to A11c, A12a, A12c, A13a, A13b, A20a, A20b and A23a. A subassembly is saved as its own `.prt` named after the design (for example `A12a-A12-sub.prt`). No constraints are made, so the first part is not fixed in place: the journal records placement, not degrees of freedom.
@@ -17,12 +21,14 @@ Every recipe measures the actual solid volume and bounding box (minimum XYZ foll
 
 ## NOT EXPRESSIBLE
 
-The other 112 designs are written to `results.json` as `not_scripted` with their reason; no approximate replacement feature is made.
+The other 115 designs are written to `results.json` as `not_scripted` with their reason; no approximate replacement feature is made.
 
 - Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature.
   *7:* P03a P03b P07a P07b P08a P08b P17c
 - Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public NX Open documentation.
   *2:* P04d P04e
+- suppressing a feature (left in the tree) is not in this builder yet
+  *3:* P04f P04g P04h
 - Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed in public NX Open documentation.
   *3:* P05d P05e P05f
 - Sketches on a model face need face selection; only datum planes are made.

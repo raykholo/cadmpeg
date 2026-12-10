@@ -1,7 +1,7 @@
 Language="VBSCRIPT"
-' Builder version: 2026.12.06.2
+' Builder version: 2026.12.10.1
 Option Explicit
-Const BuilderVersion = "2026.12.06.2"
+Const BuilderVersion = "2026.12.10.1"
 Dim output, report, stage, first
 Sub CATMain()
   Dim fs, parent, base, number
@@ -10,7 +10,7 @@ Sub CATMain()
   Set fs = CreateObject("Scripting.FileSystemObject")
   If Not fs.FolderExists(output) Then Err.Raise 5, , "Output folder must exist"
   parent = output
-  base = "FixtureBuilder-CATIA-2026.12.06.2"
+  base = "FixtureBuilder-CATIA-2026.12.10.1"
   output = fs.BuildPath(parent, base)
   number = 1
   Do While fs.FolderExists(output) Or fs.FileExists(output)
@@ -33,6 +33,9 @@ Sub CATMain()
   Run_P04c
   WriteResult "P04d", "not_scripted", "", "ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed"
   WriteResult "P04e", "not_scripted", "", "ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed"
+  WriteResult "P04f", "not_scripted", "", "fillet build and read-back not implemented"
+  WriteResult "P04g", "not_scripted", "", "fillet build and read-back not implemented"
+  WriteResult "P04h", "not_scripted", "", "fillet build and read-back not implemented"
   WriteResult "P05a", "not_scripted", "", "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
   WriteResult "P05b", "not_scripted", "", "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
   WriteResult "P05c", "not_scripted", "", "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
@@ -67,6 +70,7 @@ Sub CATMain()
   WriteResult "P17e", "not_scripted", "", "thread build and read-back not implemented"
   WriteResult "P17f", "not_scripted", "", "app_specific build and read-back not implemented; thread build and read-back not implemented"
   WriteResult "P18a", "not_scripted", "", "pattern_rect build and read-back not implemented"
+  WriteResult "P19a", "not_scripted", "", "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
   WriteResult "P20a", "not_scripted", "", "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
   WriteResult "P20b", "not_scripted", "", "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
   WriteResult "X01a", "not_scripted", "", "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
@@ -251,6 +255,12 @@ Sub CATMain()
   WriteResult "D16a", "not_scripted", "", "drawing build and read-back not implemented"
   WriteResult "D17a", "not_scripted", "", "drawing build and read-back not implemented"
   WriteResult "D18a", "not_scripted", "", "drawing build and read-back not implemented"
+  WriteResult "C01a", "not_scripted", "", "Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setup is available here."
+  WriteResult "C01b", "not_scripted", "", "Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setup is available here. No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Split can discard one side and is not a face split."
+  Run_C02a
+  WriteResult "C02b", "not_scripted", "", "No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Split can discard one side and is not a face split."
+  WriteResult "C03a", "not_scripted", "", "No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Split can discard one side and is not a face split."
+  WriteResult "C04a", "not_scripted", "", "Multiple-body pad setup and circular extrema read-back are not implemented; the existing single-body rectangular check cannot validate these controls."
   report.WriteLine "]"
   report.Close
 End Sub
@@ -309,6 +319,15 @@ Function FindEdge(doc, point, axis)
   If matches <> 1 Then Err.Raise 5, , "Exact geometric edge selector must match one edge"
   Set FindEdge = found
 End Function
+
+Sub CheckFaces(doc, expected)
+  Dim sel
+  Set sel = doc.Selection
+  sel.Clear
+  sel.Search "Topology.Face,all"
+  If sel.Count2 <> expected Then Err.Raise 5, , "Face count mismatch"
+  sel.Clear
+End Sub
 
 Sub CheckBlock(doc, volume, expectedLo, expectedHi, bodies)
   Dim spa, measured, sel, ref, i, k, p(2), lo(2), hi(2)
@@ -372,6 +391,7 @@ Sub Run_P01a()
   If Err.Number = 0 Then
     stage = "Check volume, bodies, vertex bounds"
     CheckBlock doc, 6000, Array(-10, -15, 0), Array(10, 15, 10), 1
+
   End If
   If Err.Number = 0 Then
     stage = "SaveAs CATPart"
@@ -420,6 +440,7 @@ Sub Run_P01b()
   If Err.Number = 0 Then
     stage = "Check volume, bodies, vertex bounds"
     CheckBlock doc, 7200, Array(-10, -15, 0), Array(10, 15, 12), 1
+
   End If
   If Err.Number = 0 Then
     stage = "SaveAs CATPart"
@@ -470,6 +491,7 @@ Sub Run_P04a()
   If Err.Number = 0 Then
     stage = "Check volume, bodies, vertex bounds"
     CheckBlock doc, 5991.42, Array(-10, -15, 0), Array(10, 15, 10), 1
+
   End If
   If Err.Number = 0 Then
     stage = "SaveAs CATPart"
@@ -520,6 +542,7 @@ Sub Run_P04b()
   If Err.Number = 0 Then
     stage = "Check volume, bodies, vertex bounds"
     CheckBlock doc, 5980.69, Array(-10, -15, 0), Array(10, 15, 10), 1
+
   End If
   If Err.Number = 0 Then
     stage = "SaveAs CATPart"
@@ -572,6 +595,7 @@ Sub Run_P04c()
   If Err.Number = 0 Then
     stage = "Check volume, bodies, vertex bounds"
     CheckBlock doc, 5982.83, Array(-10, -15, 0), Array(10, 15, 10), 1
+
   End If
   If Err.Number = 0 Then
     stage = "SaveAs CATPart"
@@ -582,6 +606,56 @@ Sub Run_P04c()
     Err.Clear
   Else
     WriteResult "P04c", "ok", "", ""
+  End If
+  If IsObject(doc) Then doc.Close
+  Err.Clear
+End Sub
+
+Sub Run_C02a()
+  On Error Resume Next
+  Dim doc, part, body, sketch, factory, edge, pad, ref, blend
+  stage = "Documents.Add Part"
+  Set doc = CATIA.Documents.Add("Part")
+  If Err.Number = 0 Then
+    stage = "Part.MainBody / Sketches.Add PlaneXY"
+    Set part = doc.Part
+    Set body = part.MainBody
+    Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)
+  End If
+  If Err.Number = 0 Then
+    stage = "Sketch.OpenEdition / Factory2D.CreateLine"
+    Set factory = sketch.OpenEdition()
+  Set edge = factory.CreateLine(0.0, 0.0, 100.0, 0.0)
+  Set edge = factory.CreateLine(100.0, 0.0, 100.0, 60.0)
+  Set edge = factory.CreateLine(100.0, 60.0, 0.0, 60.0)
+  Set edge = factory.CreateLine(0.0, 60.0, 0.0, 0.0)
+    sketch.CloseEdition
+    part.Update
+  End If
+  If Err.Number = 0 Then
+    stage = "ShapeFactory.AddNewPad"
+    Set pad = part.ShapeFactory.AddNewPad(sketch, 20)
+    part.Update
+  End If
+  If Err.Number = 0 Then
+    stage = "Exact geometric edge selection / constant radius fillet"
+
+  End If
+  If Err.Number = 0 Then
+    stage = "Check volume, bodies, vertex bounds"
+    CheckBlock doc, 120000, Array(0, 0, 0), Array(100, 60, 20), 1
+    CheckFaces doc, 6
+
+  End If
+  If Err.Number = 0 Then
+    stage = "SaveAs CATPart"
+    doc.SaveAs output & "\C02a.CATPart"
+  End If
+  If Err.Number <> 0 Then
+    WriteResult "C02a", "failed", stage, CStr(Err.Number) & ": " & Err.Description
+    Err.Clear
+  Else
+    WriteResult "C02a", "ok", "", ""
   End If
   If IsObject(doc) Then doc.Close
   Err.Clear

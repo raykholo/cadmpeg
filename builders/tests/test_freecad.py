@@ -21,7 +21,7 @@ import emit_freecad  # noqa: E402
 import freecad_fake as ff  # noqa: E402
 
 # P17 r2 adds six thread designs to the P family.
-FAMILY_COUNTS = {'P': 47, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 33, 'N': 62}
+FAMILY_COUNTS = {'P': 51, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 33, 'N': 62}
 
 
 def load_runtime(source=None):
@@ -165,6 +165,10 @@ class EmitterTests(unittest.TestCase):
             if rid.startswith('P17'):
                 self.assertFalse(row['scripted'], rid)
                 self.assertEqual(row['why_not'], emit_freecad.UNSUPPORTED_OPS['thread'], rid)
+            elif rid in ('P04f', 'P04g', 'P04h'):
+                # Booklet 1.90: the fillet is suppressed, left in the tree; FreeCAD has no suppress route yet, so it declines.
+                self.assertFalse(row['scripted'], rid)
+                self.assertIn('suppressing a feature', row['why_not'], rid)
             # P20 is a five-program design (cut Feature scope); FreeCAD declines it with a reason.
             elif rid[0] in 'PX' and not rid.startswith('P20'):
                 self.assertTrue(row['scripted'], rid)
@@ -316,7 +320,7 @@ class RuntimeHelperTests(unittest.TestCase):
         self.assertNotIn('alice', text)
         self.assertNotIn('box1', text)
         # a short word inside another word is left alone
-        self.assertEqual(self.rt['scrub_text']('array', '', 'ray', ''), 'array')
+        self.assertEqual(self.rt['scrub_text']('array', '', 'sam', ''), 'array')
 
     def test_step_header_is_neutralised(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
@@ -804,7 +808,7 @@ class AssemblyJointTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get('FREECADCMD') and os.environ.get('FIXTURE_REAL_SHEETMETAL'),
                      'set FREECADCMD and FIXTURE_REAL_SHEETMETAL=1 (the pinned SheetMetal add-on installed) to run S in real FreeCAD')
 class RealSheetMetalRun(unittest.TestCase):
-    """Runs the generated script in headless FreeCAD for the S recipes (mini256 does this; no mock)."""
+    """Runs the generated script in headless FreeCAD for the S recipes (the FreeCAD test host does this; no mock)."""
 
     def test_every_scripted_s_recipe_builds_and_matches_its_expected_size(self):
         import subprocess
@@ -1547,7 +1551,7 @@ class PrivacyTests(unittest.TestCase):
         scrub = self.rt['privacy_scrub_text']
         self.assertEqual(scrub('D:\\alice-work\\out\\a.log', WIN), 'D:\\user-folder\\out\\a.log')
         self.assertEqual(scrub('/Volumes/alice-ssd/out', POSIX), '/Volumes/user-folder/out')
-        for ident in (dict(WIN, user='ray'), dict(POSIX, user='ray')):          # short names: whole words only
+        for ident in (dict(WIN, user='sam'), dict(POSIX, user='sam')):          # short names: whole words only
             self.assertEqual(scrub('D:\\crayon\\array\\x', ident), 'D:\\crayon\\array\\x')
         common = dict(POSIX, user='work')                                         # a common word is no name inside a folder name
         self.assertEqual(scrub('/srv/network/x', common), '/srv/network/x')
@@ -1557,7 +1561,7 @@ class PrivacyTests(unittest.TestCase):
                 check(bad, WIN, 'C:\\Users\\Public\\FixtureOut')
         with self.assertRaises(RuntimeError):
             check('/Volumes/alice-ssd/out', POSIX, '~/x')
-        check('D:\\crayon\\out', dict(WIN, user='ray'), 'x')
+        check('D:\\crayon\\out', dict(WIN, user='sam'), 'x')
         check('/srv/network/out', common, 'x')
 
     def test_any_users_folder_is_scrubbed_including_8_3_short_names_and_a_sentence_end(self):
@@ -1689,7 +1693,7 @@ class PrivacyTests(unittest.TestCase):
         scan = self.rt['privacy_scan_file']
         (d / 'big.bin').write_bytes(os.urandom((64 << 20) + 1))      # binary, past the raw-hunt size
         self.assertIn('scan-cap', scan(d / 'big.bin', WIN)[0])
-        (d / 'bomb.z').write_bytes(zlib.compress(bytes(40 << 20)))                                     # inflates past the read limit
+        (d / 'bomb.z').write_bytes(zlib.compress(bytes(80 << 20)))                                     # inflates past the read limit
         self.assertIn('scan-cap', scan(d / 'bomb.z', WIN)[0])
         data = b'x'
         for n in range(5):                                                                              # zips nested past the depth limit
@@ -1824,6 +1828,32 @@ class PrivacyTests(unittest.TestCase):
             (d / 'u.txt').write_text('x ' + text)
             self.assertIn('unc', self.rt['privacy_scan_file'](d / 'u.txt', WIN)[0], text)
         self.assertEqual(scrub('see https://example.com/a/b', WIN), 'see https://example.com/a/b')
+
+    def test_binary_noise_is_no_unc_server(self):
+        # Seen on Fusion 2026.12 (Windows): a mesh stream held '//--/,,/' and an inflated preview PNG '//-0/-'; both failed the run.
+        d = self.tmp()
+        for blob in (b'\x01\x3f//--/,,/++/**/))', b'\x00\x00//-0/-\x00\x00', b'\x07\\\\--\\,,\x00'):
+            (d / 'm.bin').write_bytes(blob)
+            self.assertNotIn('unc', self.rt['privacy_scan_file'](d / 'm.bin', WIN)[0], blob)
+
+    def test_a_binary_member_keeps_its_length_with_the_profile_folder_masked(self):
+        # Seen on Fusion 2026.12 (Windows): OGS/DefaultScene/world, a binary display cache inside the .f3d, holds the path Fusion runs from
+        # (C:/Users/<name>/AppData/Local/...) in UTF-16; the file was dropped. Only that path step is masked, same length, so the cache keeps its layout.
+        d = self.tmp()
+        cache = b'\x00\x01\x02' + 'C:/Users/alice/AppData/Local/x/y.dll'.encode('utf-16-le') + b'\xff' * 7
+        with zipfile.ZipFile(d / 'p.f3d', 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/world', cache)
+            z.writestr('other.bin', b'\x00\x09plain binary')
+        self.assertTrue(self.rt['privacy_clean_zip'](d / 'p.f3d', WIN))
+        with zipfile.ZipFile(d / 'p.f3d') as z:
+            world = z.read('FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/world')
+            self.assertEqual(z.read('other.bin'), b'\x00\x09plain binary')
+        self.assertEqual(len(world), len(cache))
+        self.assertIn('C:/Public/xxxx/AppData'.encode('utf-16-le'), world)
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'p.f3d', WIN)[0], set())
+        # a name outside a profile path is not touched here, so the scan still refuses the file (fail closed)
+        stray = b'\x00\x01' + 'by alice today'.encode('utf-16-le') + b'\xff'
+        self.assertEqual(self.rt['privacy_scrub_binary'](stray, WIN), stray)
 
     def test_a_name_of_four_or_more_characters_is_found_at_any_word_edge(self):
         d = self.tmp()

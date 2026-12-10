@@ -8,14 +8,17 @@ try:
 except ImportError:
     import core
 
-BUILDER_VERSION = '2026.12.06.2'
+BUILDER_VERSION = '2026.12.10.1'
 
 
 def designs():
-    return list(core.iter_recipes(core.load_spec('inventor')))
+    return (list(core.iter_recipes(core.load_spec('inventor'))) +
+            list(core.iter_recipes(core.load_spec(core.BUILDERS/'spec/recipes/catia.json'))))
 
 
 def reason(d):
+    if d['recipe_id'].startswith('C'):
+        return '' if d['scripted'] else d['why_not']
     ops = d['ops']
     if d['id'] in ('P01a', 'P01b', 'P04a', 'P04b', 'P04c'):
         return ''
@@ -67,6 +70,8 @@ def emit():
                 else:
                     finish.append('    blend.AddObjectToFillet ref')
             finish.append('    part.Update')
+        face_check = ('    CheckFaces doc, '+str(d['expect']['faces'])+'\n'
+                      if 'faces' in d['expect'] else '')
         routines.append('''Sub Run_@@ID@@()
   On Error Resume Next
   Dim doc, part, body, sketch, factory, edge, pad, ref, blend
@@ -97,6 +102,7 @@ def emit():
   If Err.Number = 0 Then
     stage = "Check volume, bodies, vertex bounds"
     CheckBlock doc, @@VOLUME@@, Array(@@LO@@), Array(@@HI@@), 1
+@@FACE_CHECK@@
   End If
   If Err.Number = 0 Then
     stage = "SaveAs CATPart"
@@ -111,7 +117,7 @@ def emit():
   If IsObject(doc) Then doc.Close
   Err.Clear
 End Sub
-'''.replace('@@ID@@',did).replace('@@LINES@@','\n'.join(lines)).replace('@@DEPTH@@',str(d['ops'][1]['distance'])).replace('@@VOLUME@@',str(d['expect']['volume'])).replace('@@LO@@', ', '.join(map(str, d['expect']['bbox'][0]))).replace('@@HI@@', ', '.join(map(str, d['expect']['bbox'][1]))).replace('@@FINISH@@', '\n'.join(finish)))
+'''.replace('@@FACE_CHECK@@', face_check).replace('@@ID@@',did).replace('@@LINES@@','\n'.join(lines)).replace('@@DEPTH@@',str(d['ops'][1]['distance'])).replace('@@VOLUME@@',str(d['expect']['volume'])).replace('@@LO@@', ', '.join(map(str, d['expect']['bbox'][0]))).replace('@@HI@@', ', '.join(map(str, d['expect']['bbox'][1]))).replace('@@FINISH@@', '\n'.join(finish)))
     runtime = '''Language="VBSCRIPT"
 Option Explicit
 Dim output, report, stage, first
@@ -193,6 +199,15 @@ Function FindEdge(doc, point, axis)
   If matches <> 1 Then Err.Raise 5, , "Exact geometric edge selector must match one edge"
   Set FindEdge = found
 End Function
+
+Sub CheckFaces(doc, expected)
+  Dim sel
+  Set sel = doc.Selection
+  sel.Clear
+  sel.Search "Topology.Face,all"
+  If sel.Count2 <> expected Then Err.Raise 5, , "Face count mismatch"
+  sel.Clear
+End Sub
 
 Sub CheckBlock(doc, volume, expectedLo, expectedHi, bodies)
   Dim spa, measured, sel, ref, i, k, p(2), lo(2), hi(2)

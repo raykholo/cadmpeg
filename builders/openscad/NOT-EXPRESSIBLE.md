@@ -206,6 +206,36 @@ These exclusions concern the required native feature semantics or unspecified ke
 - F51b: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.
 - F51c: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.
 - F51d: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.
+- F52a: history-only: a sheet-metal Face from an L profile or a profile with a hole, with the rule K-factor, is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F52b: history-only: a sheet-metal Face from an L profile or a profile with a hole, with the rule K-factor, is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F53a: history-only: the Edge Flange Height Datum choice (outer, inner, tangent to side faces) is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F53b: history-only: the Edge Flange Height Datum choice (outer, inner, tangent to side faces) is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F53c: history-only: the Edge Flange Height Datum choice (outer, inner, tangent to side faces) is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F54a: history-only: the Edge Flange Bend Position and part-width settings are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F54b: history-only: the Edge Flange Bend Position and part-width settings are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F54c: history-only: the Edge Flange Bend Position and part-width settings are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F55a: history-only: one Edge Flange holding two edges, against two separate Edge Flange features, is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F55b: history-only: one Edge Flange holding two edges, against two separate Edge Flange features, is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F55c: history-only: one Edge Flange holding two edges, against two separate Edge Flange features, is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F56a: history-only: Unfold and Refold of sheet-metal bends are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F56b: history-only: Unfold and Refold of sheet-metal bends are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F56c: history-only: Unfold and Refold of sheet-metal bends are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F57a: history-only: a sheet-metal Bend made from a sketch line is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F57b: history-only: a sheet-metal Bend made from a sketch line is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F57c: history-only: a sheet-metal Bend made from a sketch line is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F58a: history-only: a sheet-metal Flat Pattern feature is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F58b: history-only: a sheet-metal Flat Pattern feature is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F59a: history-only: a sheet-metal rule with its own values, used by the part, is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F59b: history-only: a sheet-metal rule with its own values, used by the part, is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F60a: history-only: the corner settings of an Edge Flange and the Corner Closure feature are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F60b: history-only: the corner settings of an Edge Flange and the Corner Closure feature are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F60c: history-only: the corner settings of an Edge Flange and the Corner Closure feature are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F60d: history-only: the corner settings of an Edge Flange and the Corner Closure feature are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F61a: history-only: a sheet-metal Hem and its type, gap and length are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F61b: history-only: a sheet-metal Hem and its type, gap and length are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F61c: history-only: a sheet-metal Hem and its type, gap and length are native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F62a: history-only: a Contour Flange from an open sketch is native sheet-metal history; OpenSCAD keeps only the resulting solid.
+- F62b: history-only: a Contour Flange from an open sketch is native sheet-metal history; OpenSCAD keeps only the resulting solid.
 - M01a: CAM: native setups, tool libraries and machining operations are unavailable.
 - M01b: CAM: native setups, tool libraries and machining operations are unavailable.
 - M01c: CAM: native setups, tool libraries and machining operations are unavailable.
@@ -242,6 +272,9 @@ These exclusions concern the required native feature semantics or unspecified ke
 - P04c: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
 - P04d: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
 - P04e: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- P04f: history-only: a suppressed feature left in the tree (the fillet of P04a, b or c) is native feature history; OpenSCAD keeps only the resulting solid.
+- P04g: history-only: a suppressed feature left in the tree (the fillet of P04a, b or c) is native feature history; OpenSCAD keeps only the resulting solid.
+- P04h: history-only: a suppressed feature left in the tree (the fillet of P04a, b or c) is native feature history; OpenSCAD keeps only the resulting solid.
 - P11a: history-only: native square-to-circle Loft correspondence is kernel-defined; hull is not the specified loft.
 - P11b: history-only: native square-to-circle Loft correspondence is kernel-defined; hull is not the specified loft.
 - P14a: history-only: native 3D path Sweep corner transition is kernel-defined; a hull of cylinders does not reproduce it.
@@ -254,6 +287,7 @@ These exclusions concern the required native feature semantics or unspecified ke
 - P17e: history-only: an ANSI Unified thread is chosen from the native thread table by designation and class (1/4-20 UNC 2A), cosmetic or modeled; OpenSCAD has no thread feature and keeps only the resulting solid.
 - P17f: history-only: an ANSI Unified thread is chosen from the native thread table by designation and class (1/4-20 UNC 2A), cosmetic or modeled; OpenSCAD has no thread feature and keeps only the resulting solid.
 - P18a: history-only: a feature pattern whose seed cut is made after a second body exists is native history (feature order, seed and pattern scope); OpenSCAD keeps only the resulting solids.
+- P19a: history-only: a cut that ends at a selected terminal face (To / Up to Surface) keeps that face reference in native feature history; OpenSCAD keeps only the resulting solid.
 - P20a: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
 - P20b: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
 - S01a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
@@ -329,6 +363,13 @@ These exclusions concern the required native feature semantics or unspecified ke
 - W04a: history-only: the Wrap feature record (Emboss or Deboss wrapped from a sketch onto a face) is native history; OpenSCAD has no wrap and keeps only the resulting solid.
 - W04b: history-only: the Wrap feature record (Emboss or Deboss wrapped from a sketch onto a face) is native history; OpenSCAD has no wrap and keeps only the resulting solid.
 - W04c: history-only: the Wrap feature record (Emboss or Deboss wrapped from a sketch onto a face) is native history; OpenSCAD has no wrap and keeps only the resulting solid.
+- W05a: history-only: the Insert Part feature (its link to the source part file and its Transfer choices) is native history; OpenSCAD keeps only the resulting solid.
+- W05b: history-only: the Insert Part feature (its link to the source part file and its Transfer choices) is native history; OpenSCAD keeps only the resulting solid.
+- W05c: history-only: the Insert Part feature (its link to the source part file and its Transfer choices) is native history; OpenSCAD keeps only the resulting solid.
+- W06a: history-only: sketch visibility is native feature history; OpenSCAD keeps only the resulting solid.
+- W06b: history-only: sketch visibility is native feature history; OpenSCAD keeps only the resulting solid.
+- W06c: history-only: sketch visibility is native feature history; OpenSCAD keeps only the resulting solid.
+- W07a: history-only: construction sketch entities are native sketch history; OpenSCAD keeps only the resulting solid.
 - X09a: history-only: interpolating spline degree, knots and closure tangents are app-defined; four points do not specify an exact OpenSCAD curve.
 - X10a: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.
 - X10b: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.

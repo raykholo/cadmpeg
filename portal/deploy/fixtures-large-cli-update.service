@@ -1,4 +1,4 @@
-# User unit on aurora: keeps the large-file worker's solidcraft-cli on the version the portal VM
+# User unit on the build host: keeps the large-file worker's solidcraft-cli on the version the portal VM
 # reports (large-follow-vm.sh), never ahead of it, with the same checks as the VM's
 # solidcraft-cli-update (checksum, reference files). See DEPLOY.md.
 [Unit]

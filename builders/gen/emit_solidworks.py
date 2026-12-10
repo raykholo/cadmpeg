@@ -65,6 +65,8 @@ SW_CONSTANTS = {
     # Engrave (the Deboss of the PropertyManager) 1, Scribe 2 and swWrapMethods_e Analytical 0, SplineSurface 1, in the declaration order of the swconst
     # 32.1.0 enums; the values were not read from the metadata, only the member names and their order.
     'swChamferVertex': 3, 'swWrapSketchType_Emboss': 0, 'swWrapSketchType_Engrave': 1, 'swWrapMethods_Analytical': 0,
+    # W05 (Insert Part): swInsertPartOptions_e is a bitmask: ImportSolids 0x1 (Transfer: Solid bodies) and BreakLink 0x200 (Break link to original part).
+    'swInsertPartImportSolids': 1, 'swInsertPartBreakLink': 512,
     # Round 6. Values read from the swconst 25.5.0 (SolidWorks 2017) and 32.1.0 (2024) interop
     # assemblies (identical): swMateType_e Tangent 4; swMateAlign_e Aligned 0, AntiAligned 1;
     # swComponentVisibilityState_e Hidden 0, Visible 1; swDisplayStateOpts_e SpecifyDisplayState 3;
@@ -469,6 +471,8 @@ def _designs(spec):
                 index = next(i for i, o in enumerate(ops) if o.get("name", o.get("id")) == index)
             if edit.get("delete"):
                 del ops[index]
+            elif edit.get("suppress"):
+                ops[index]["suppressed_in_tree"] = True    # booklet 1.90: stays in the tree (core.py does the same)
             elif "replace" in edit:
                 ops[index] = copy.deepcopy(edit["replace"])
             else:
@@ -493,14 +497,14 @@ def _designs(spec):
     return result
 
 
-# The builder version is <date>.<n> (Ray, 2026-11-21); the rule lives in version_guard.py, shared by
+# The builder version is <date>.<n> (our rule, 2026-11-21); the rule lives in version_guard.py, shared by
 # every builder. The date is the real build date, or the last
 # published date when that is later (2026.11.22.1 and .2 were published a day early on 2026-11-21, and
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.07.2'
-LAST_PUBLISHED = '2026.12.07.1'
+BUILDER_VERSION = '2026.12.10.1'
+LAST_PUBLISHED = '2026.12.07.2'
 
 
 def next_version(last_published=None, today=None):
@@ -689,7 +693,7 @@ CORNER_SIZE_MEMBER = {0: 'SlotWidth', 1: 'SlotLength'}
 
 
 def record_mitigation(name, primary_failed=False, always=False):
-    # Mitigations log on every revision: SolidWorks 2023 (revision 31, cvl
+    # Mitigations log on every revision: SolidWorks 2023 (revision 31, a volunteer
     # 2026-11-24) hit the same failures they were written for on 2026.
     counts = mitigations.setdefault(name, dict(count=0))
     counts['count'] += 1
@@ -1986,7 +1990,7 @@ def preflight(design):
                         or not isinstance(params.get('value'), (int, float)) or params.get('units', 'mm') != 'mm':
                     raise NotScripted('parameter: needs an identifier name, a numeric value and units mm (a global variable)')
             elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state',
-                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis', 'wrap'):
+                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis', 'wrap', 'insert_part', 'hide_sketch'):
                 raise NotScripted('app_specific ' + op.get('op', 'unknown') + ': native feature/state adapter is not implemented')
             if op['op'] in ('configuration', 'display_state'):
                 state_preflight(op, design['ops'][:position])
@@ -2002,6 +2006,10 @@ def preflight(design):
                 helix_preflight(op, design['ops'][:position])
             if op['op'] == 'wrap':
                 wrap_preflight(op, design['ops'][:position])
+            if op['op'] == 'hide_sketch':
+                hide_sketch_preflight(op, design['ops'][:position])
+            if op['op'] == 'insert_part':
+                insert_part_preflight(op, design['ops'][:position])
         if kind == 'hole':
             if not all(k in op for k in ('at', 'on_face', 'hole_type', 'dia')):
                 raise NotScripted('hole: requires explicit positions, planar support face, type and diameter')
@@ -2056,7 +2064,9 @@ def preflight(design):
                     raise NotScripted('unsupported sketch entity: ' + typ)
                 if typ == 'arc':
                     arc_middle(ent.get(typ, ent))
-        if kind == 'extrude' and op.get('extent', 'distance') not in ('distance', 'through_all'):
+        if kind == 'extrude' and op.get('extent') == 'to_face' and not op.get('to_face'):
+            raise NotScripted('extrude to_face needs a terminal face selector')
+        if kind == 'extrude' and op.get('extent', 'distance') not in ('distance', 'through_all', 'to_face'):
             raise NotScripted('extrude to_face requires an end-condition reference adapter')
         if kind == 'chamfer':
             chamfer_preflight(op)
@@ -2110,6 +2120,29 @@ def wrap_preflight(op, previous):
         raise NotScripted('wrap: the sketch ' + repr(params.get('sketch')) + ' is not an earlier sketch')
     if 'face' not in params.get('face', {}):
         raise NotScripted('wrap: needs a face selector')
+
+
+def hide_sketch_preflight(op, previous):
+    name = op.get('params', {}).get('sketch')
+    if not name or not any(o.get('kind', o.get('type')) == 'sketch' and o.get('name') == name for o in previous):
+        raise NotScripted('hide_sketch: params.sketch must name an earlier sketch op')
+
+
+def insert_part_preflight(op, previous):
+    """W05: Insert Part of a saved recipe part (PartDoc.InsertPart3) as the first body: at the origin, Solid bodies only, the link kept or broken."""
+    params = op.get('params', {})
+    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', str(params.get('name', ''))):
+        raise NotScripted('insert_part: needs an identifier name')
+    if not re.fullmatch(r'[A-Z][0-9]+[a-z]', str(params.get('recipe', ''))):
+        raise NotScripted('insert_part: needs the id of a saved part recipe, like P01a')
+    if list(params.get('at', [0, 0, 0])) != [0, 0, 0]:
+        raise NotScripted('insert_part: only the origin is implemented (InsertPart3 has no location)')
+    if params.get('transfer', ['solid_bodies']) != ['solid_bodies']:
+        raise NotScripted('insert_part: only the Solid bodies transfer is implemented')
+    if not isinstance(params.get('break_link', False), bool):
+        raise NotScripted('insert_part: break_link is true or false')
+    if previous:
+        raise NotScripted('insert_part: it has to be the first operation (the inserted part is the base body)')
 
 
 def named_op(previous, name, op_name):
@@ -3179,7 +3212,7 @@ class Builder:
         utility = self.app.GetMathUtility()
         math_point = check(utility.CreatePoint(double_array(xyz(point))), 'math point creation failed')
         transformed = check(math_point.MultiplyTransform(transform), 'math point transform failed')
-        # Revision 34.4.0 and 31.5.0 (cvl, SolidWorks 2023) both returned (0,0,0)
+        # Revision 34.4.0 and 31.5.0 (a volunteer, SolidWorks 2023) both returned (0,0,0)
         # for transformed points off the XY plane: recover on every revision.
         record_mitigation('arraydata-copy-always')
         values = tuple(float(v) for v in transformed.ArrayData)[:3]
@@ -3200,7 +3233,7 @@ class Builder:
         if not matrix_usable(matrix):
             return values
         local = matrix_point(matrix, model)
-        # All three coordinates: cvl's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
+        # All three coordinates: a volunteer's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
         if math.dist(local[:3], values[:3]) <= 1e-9:
             return values
         record_mitigation('localpoint-arraydata-mismatch')
@@ -3760,6 +3793,8 @@ class Builder:
                 if op.get('on_plane'):
                     c = self.profile_centre(c)
                 segment = check(create_entity(sm, 'CreateCircleByRadius', *c, r), 'circle creation failed')
+                if ent.get('construction'):
+                    segment.ConstructionGeometry = True
                 if op.get('dims', True):
                     # AddDimension2 creates the circle's diameter dimension.
                     self.dimension(segment, 2*r, (c[0]+r, c[1]+r, c[2]))
@@ -3787,6 +3822,8 @@ class Builder:
             elif kind == 'arc':
                 a, b, middle = self.point(ent['a']), self.point(ent['b']), self.point(arc_middle(ent))
                 segment = check(create_entity(sm, 'Create3PointArc', *a, *b, *middle), 'arc creation failed')
+                if ent.get('construction'):
+                    segment.ConstructionGeometry = True
                 if op.get('dims', True) and 'r' in ent:
                     self.dimension(segment, ent['r']*MM, middle)
         doc.ClearSelection2(True)
@@ -3830,6 +3867,17 @@ class Builder:
         wrap_type = {'emboss': swWrapSketchType_Emboss, 'deboss': swWrapSketchType_Engrave}[params['type']]
         return check(fm.InsertWrapFeature2(wrap_type, params['depth']*MM, False, swWrapMethods_Analytical, 5),
                      'InsertWrapFeature2 returned no feature: ' + call_inputs + selection_summary(doc))
+
+    def insert_part(self, params):
+        """W05: IPartDoc.InsertPart3(FileName, Options, ConfigName) of the run's own saved part, as the first feature of a new part. Options is the
+        swInsertPartOptions_e bitmask: ImportSolids (Transfer: Solid bodies; nothing else is transferred) and, when the recipe says so, BreakLink.
+        ConfigName is the active configuration of the new part: it is made from the same template as the saved part, so the names are the same."""
+        global call_inputs
+        path = self.folder / (params['recipe'] + '.sldprt')
+        options = swInsertPartImportSolids | (swInsertPartBreakLink if params.get('break_link') else 0)
+        config = str(check(self.doc.ConfigurationManager.ActiveConfiguration, 'no active configuration').Name)
+        call_inputs = 'InsertPart3 file=%s.sldprt options=%d config=%s' % (params['recipe'], options, config)
+        return check(api_interface(self.doc, 'PartDoc').InsertPart3(str(path), options, config), 'InsertPart3 returned no feature: ' + call_inputs)
 
     def chamfer_reference_face(self, op):
         """Angle-distance chamfer whose first distance must run along ref_face (flip=True: along the
@@ -7228,7 +7276,9 @@ class Builder:
                 check(profile.Select2(False, 0), 'profile selection failed')
             if kind == 'extrude':
                 depth = float(op.get('distance', 1))*MM
-                end = 1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0)
+                end = 4 if op.get('extent') == 'to_face' else (1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0))
+                if op.get('extent') == 'to_face':
+                    select(doc, resolve(doc, op['to_face']), True, 1)  # select() checks the selection itself
                 # FeatureCut4 cuts against the sketch normal by default, the reverse of
                 # FeatureExtrusion3, so a cut reverses for '+' and a boss for '-'.
                 reverse = op.get('direction') == ('+' if operation(op) == 'cut' else '-')
@@ -7321,8 +7371,18 @@ class Builder:
                     feature = self.world_axis(params['axis'])
                 elif op['op'] == 'wrap':
                     feature = self.wrap(params)
+                elif op['op'] == 'insert_part':
+                    feature = self.insert_part(params)
                 elif op['op'] == 'work_plane':
                     feature = self.reference_plane(dict(base=params['plane'], offset=params.get('offset', 0)))
+                elif op['op'] == 'hide_sketch':
+                    name = params['sketch']
+                    feature = self.refs[name]
+                    call_inputs = 'BlankSketch sketch=' + name
+                    self.select_feature(feature, False, 0, 'sketch to hide', 'SKETCH')
+                    self.doc.BlankSketch()
+                    doc.ClearSelection2(True)
+                    feature = self.last or doc
                 elif op['op'] == 'appearance':
                     target = params.get('target', 'part')
                     if target == 'part':
@@ -8950,6 +9010,8 @@ def design_dependencies(design, assemblies_only=False):
                 found.append(op['model'])
             if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
                 found.append(op['insert']['recipe'])
+            if op['kind'] == 'app_specific' and op.get('op') == 'insert_part':
+                found.append(op['params']['recipe'])
             for key in ('copy_part', 'part_configuration'):
                 if op['kind'] == 'assembly' and key in op:
                     found.append(op[key]['recipe'])
@@ -17083,7 +17145,7 @@ Private Function CheckedLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z
     matrix = TransformValues(sketchTransform)
     If Not MatrixUsable(matrix) Then Exit Function
     localValues = MatrixPoint(matrix, x, y, z)
-    ' All three coordinates: cvl's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
+    ' All three coordinates: a volunteer's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
     If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2 + (localValues(2) - CDbl(values(2))) ^ 2) <= 0.000000001 Then Exit Function
     RecordMitigation "localpoint-arraydata-mismatch"
     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-arraydata-mismatch model(m)=" & NumberList(Array(x, y, z)) & _
@@ -20715,6 +20777,8 @@ def _vb_raw(ops, helpers):
                         # Round 11: verify first: it may move the profile point from the curve start to the curve end.
                         lines[-1:] = ['    VerifyProfilePlane', lines[-1].replace('= LocalPoint(', '= ProfileStartLocal('), '    ProfileCentre p']
                     lines.append('    Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), ' + _vb(ent['r']*.001) + ')')
+                    if ent.get('construction'):
+                        lines.append('    segment.ConstructionGeometry = True')
                     if op.get('dims', True):
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.002) + ', p(0) + 0.01, p(1) + 0.01, p(2)')
                     if op.get('pierce'):
@@ -20736,6 +20800,8 @@ def _vb_raw(ops, helpers):
                     middle = helpers['arc_middle'](ent)
                     lines.append('    middle = LocalPoint(' + ', '.join(_vb(x*.001) for x in middle) + ')')
                     lines.append('    Set segment = doc.SketchManager.Create3PointArc(p(0), p(1), p(2), q(0), q(1), q(2), middle(0), middle(1), middle(2))')
+                    if ent.get('construction'):
+                        lines.append('    segment.ConstructionGeometry = True')
                     if op.get('dims',True) and 'r' in ent:
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.001) + ', middle(0), middle(1), middle(2)')
             lines += ['    doc.ClearSelection2 True', '    doc.SketchManager.' + ('Insert3DSketch' if op.get('three_d') else 'InsertSketch') + ' True', '    Set feature = NewestFeature()']
@@ -20746,8 +20812,10 @@ def _vb_raw(ops, helpers):
         elif kind == 'extrude':
             lines.append('    Set feature = Ref(' + _vb(op.get('profile', 'last')) + ')')
             lines.append('    If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"')
+            if op.get('extent') == 'to_face':
+                lines.append('    Pick ' + _vb_geom(op['to_face']) + ', True, 1')
             depth = op.get('distance', 1)*.001
-            end = 1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0)
+            end = 4 if op.get('extent') == 'to_face' else (1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0))
             boolean = op.get('operation', op.get('op_type', op.get('op', 'new')))
             # FeatureCut4 cuts against the sketch normal by default, the reverse of
             # FeatureExtrusion3, so a cut reverses for '+' and a boss for '-'.
@@ -21005,6 +21073,14 @@ def _vb_raw(ops, helpers):
             parameters[params['name']] = float(params['value'])
             lines += ['    AddEquation ' + _vb('"%s" = %smm' % (params['name'], repr(float(params['value'])))),
                       '    Set feature = doc.FirstFeature()']
+        elif kind == 'app_specific' and op['op'] == 'hide_sketch':
+            name = op['params']['sketch']
+            lines += ['    callInputs = ' + _vb('BlankSketch sketch=' + name),
+                      '    Set feature = Ref(' + _vb(name) + ')',
+                      '    doc.ClearSelection2 True',
+                      '    SelectFeature feature, False, 0, "sketch to hide", "SKETCH"',
+                      '    doc.BlankSketch', '    doc.ClearSelection2 True',
+                      '    Set feature = lastFeature']
         elif kind == 'app_specific' and op['op'] == 'appearance':
             params = op['params']; target = params.get('target','part')
             expression = 'PartDocument(doc)' if target == 'part' else ('components(' + _vb(target['component']) + ')' if 'component' in target else _vb_geom(target))
@@ -21032,6 +21108,14 @@ def _vb_raw(ops, helpers):
             lines.append('    Set feature = PlaneNormalToCurve(Ref(' + _vb(params['curve']) + '), ' + ', '.join(_vb(float(v)*.001) for v in params['start_point']) + ')')
         elif kind == 'app_specific' and op['op'] == 'world_axis':
             lines.append('    Set feature = WorldAxis(' + ', '.join(map(_vb, helpers['axis'](op['params']['axis']))) + ')')
+        elif kind == 'app_specific' and op['op'] == 'insert_part':
+            # W05: InsertPart3(FileName, Options, ConfigName) of the run's own saved part; ConfigName is the new part's active configuration.
+            params = op['params']
+            options = 'swInsertPartImportSolids' + (' Or swInsertPartBreakLink' if params.get('break_link') else '')
+            lines += ['    callInputs = "InsertPart3 file=' + params['recipe'] + '.sldprt options=" & CStr(' + options + ')',
+                      '    Set feature = PartDocument(doc).InsertPart3(currentFolder & "\\" & ' + _vb(params['recipe'] + '.sldprt') + ', ' + options
+                      + ', CStr(doc.ConfigurationManager.ActiveConfiguration.Name))',
+                      '    If feature Is Nothing Then Err.Raise 5, , "InsertPart3 returned no feature: " & callInputs']
         elif kind == 'app_specific' and op['op'] == 'wrap':
             # W04: the face to wrap onto at mark 1, the sketch at mark 4, then InsertWrapFeature2(Type, Thickness, ReverseDir, Method, 5).
             params = op['params']

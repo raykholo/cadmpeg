@@ -57,17 +57,31 @@ def exclusion(rid,twin,text):
         return 'sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.'
     if rid[0]=='D':return 'drawings: native sheets, projected views and annotations are unavailable.'
     if rid[0]=='M':return 'CAM: native setups, tool libraries and machining operations are unavailable.'
+    if rid=='P04' and twin in 'fgh':
+        return 'history-only: a suppressed feature left in the tree (the fillet of P04a, b or c) is native feature history; OpenSCAD keeps only the resulting solid.'
     if rid in ('P04','F03','X14','X15','F27','F36','O05','O09') or (rid=='F32' and twin in 'bc'):
         return 'true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.'
     reasons={
         'E02':'overlapping independent bodies must retain separate volumes; OpenSCAD STL unions the overlap.',
         'E03':'native Split Solid/Split Face or a zero-thickness surface tool is the distinguishing feature; STL discards that topology.',
         'P18':'a feature pattern whose seed cut is made after a second body exists is native history (feature order, seed and pattern scope); OpenSCAD keeps only the resulting solids.',
+        'P19':'a cut that ends at a selected terminal face (To / Up to Surface) keeps that face reference in native feature history; OpenSCAD keeps only the resulting solid.',
         'P20':'the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.',
         'F48':'revolving one of two sketch regions that share an edge tests which region the program picks in a sketch; OpenSCAD has no sketch regions and keeps only the resulting solid.',
         'F51':'a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.',
         'F11':'a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.',
         'P15':'a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.',
+        'F52':'a sheet-metal Face from an L profile or a profile with a hole, with the rule K-factor, is native sheet-metal history; OpenSCAD keeps only the resulting solid.',
+        'F53':'the Edge Flange Height Datum choice (outer, inner, tangent to side faces) is native sheet-metal history; OpenSCAD keeps only the resulting solid.',
+        'F54':'the Edge Flange Bend Position and part-width settings are native sheet-metal history; OpenSCAD keeps only the resulting solid.',
+        'F55':'one Edge Flange holding two edges, against two separate Edge Flange features, is native sheet-metal history; OpenSCAD keeps only the resulting solid.',
+        'F56':'Unfold and Refold of sheet-metal bends are native sheet-metal history; OpenSCAD keeps only the resulting solid.',
+        'F57':'a sheet-metal Bend made from a sketch line is native sheet-metal history; OpenSCAD keeps only the resulting solid.',
+        'F58':'a sheet-metal Flat Pattern feature is native sheet-metal history; OpenSCAD keeps only the resulting solid.',
+        'F59':'a sheet-metal rule with its own values, used by the part, is native sheet-metal history; OpenSCAD keeps only the resulting solid.',
+        'F60':'the corner settings of an Edge Flange and the Corner Closure feature are native sheet-metal history; OpenSCAD keeps only the resulting solid.',
+        'F61':'a sheet-metal Hem and its type, gap and length are native sheet-metal history; OpenSCAD keeps only the resulting solid.',
+        'F62':'a Contour Flange from an open sketch is native sheet-metal history; OpenSCAD keeps only the resulting solid.',
         'F44':'a sheet-metal Face feature and the side its material goes to are native sheet-metal rules; OpenSCAD keeps only the resulting solid.',
         'F49':'a Split Body whose upper half a later chamfer picks is native feature history; OpenSCAD keeps only the resulting solid.',
         'F47':'assembly constraints between existing occurrences are native joint state; OpenSCAD keeps only the resulting solid.',
@@ -82,6 +96,9 @@ def exclusion(rid,twin,text):
         'W02':'the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.',
         'W03':'the twins differ in native chamfer form settings (which face carries a distance, Flip, a vertex chamfer); an STL carries no feature history to compare.',
         'W04':'the Wrap feature record (Emboss or Deboss wrapped from a sketch onto a face) is native history; OpenSCAD has no wrap and keeps only the resulting solid.',
+        'W07':'construction sketch entities are native sketch history; OpenSCAD keeps only the resulting solid.',
+        'W06':'sketch visibility is native feature history; OpenSCAD keeps only the resulting solid.',
+        'W05':'the Insert Part feature (its link to the source part file and its Transfer choices) is native history; OpenSCAD keeps only the resulting solid.',
         'P14':'native 3D path Sweep corner transition is kernel-defined; a hull of cylinders does not reproduce it.',
         'P11':'native square-to-circle Loft correspondence is kernel-defined; hull is not the specified loft.',
         'O08':'native square-to-circle Loft correspondence is kernel-defined; hull is not the specified loft.',

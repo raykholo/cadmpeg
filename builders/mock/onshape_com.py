@@ -579,11 +579,13 @@ class Application:
                 ids = [o.get("option") for o in options]
                 if (body.get("btType") != "BTConfigurationUpdateCall-2933"
                         or parameter.get("btType") != "BTMConfigurationParameterEnum-105"
-                        or parameter.get("parameterType") != "ENUM"
+                        or parameter.get("enumName") != "ConfigInput_conf"
+                        or "parameterType" in parameter
                         or ids != ["Default", "Tall"]
                         or any(o.get("btType") != "BTMEnumOption-592" for o in options)
                         or parameter.get("defaultValue") not in ids
                         or active != [{"btType": "BTMParameterEnum-145",
+                                       "enumName": "ConfigInput_conf",
                                        "parameterId": "ConfigInput",
                                        "value": parameter.get("defaultValue")}]):
                     return 400, {"message": "invalid configuration table: expected typed enum input and currentConfiguration"}

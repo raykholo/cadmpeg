@@ -7,6 +7,8 @@ import { galleryCards, renderDetail } from '../src/render.js';
 import { renderHome, renderFixtures, renderShowcase } from '../src/pages.js';
 import { fixtureCards, publicScoreboard, renderPath } from '../src/scoreboard.js';
 import { tracker } from '../test-support/tracker.mjs';
+import { setOrigin } from "../worker.js";
+setOrigin({ PORTAL_ORIGIN: "https://origin.example" });
 
 const feed = () => ({ dutchman: { version: 'test-version', commit: 'test-commit' }, generated_at: '2026-11-20T12:00:00Z',
   private: { title: 'PRIVATE AGGREGATE' }, totals: { title: 'PRIVATE TOTAL' },
@@ -40,7 +42,7 @@ test('optional project metadata validates bounds, paths, and paired visible coun
 });
 test('project render and version fallback, with all project slugs', () => {
   const s=project(); s.variants.main.commit='123456789abcdef';
-  const cards=['voron','orbiter','tripteron','salad-fork','public-50'].map(key=>({reg:{...reg,key,title:key},history:[s]}));
+  const cards=['voron','orbiter','gantry','salad-fork','public-50'].map(key=>({reg:{...reg,key,title:key},history:[s]}));
   assert.equal(galleryCards(cards).length,5);
   assert.match(renderHome(cards),/Dutchman build 12345678/);
   assert.doesNotMatch(renderHome(cards),/<img|not recorded/);
@@ -90,7 +92,7 @@ test('Worker gets public scoreboard via existing origin with short cache, routes
   const fixtureHtml=await fixtures.text();
   assert.match(fixtureHtml,/Recipe A01a/); assert.match(fixtureHtml,/SolidWorks: Geometry only/);
   assert.doesNotMatch(html+fixtureHtml,/PRIVATE|synthetic-confidential|synthetic-private/);
-  assert.equal(calls[0].url,'https://fixtures.tailb5574c.ts.net/scoreboard/score.json');
+  assert.equal(calls[0].url,'https://origin.example/scoreboard/score.json');
   assert.equal(calls[0].init.cf.cacheTtl,60);
   assert.equal(calls[0].init.headers.get('X-Forwarded-Host'),'progress.dutchmancad.xyz');
   assert.equal((await fetch('/d/fixture/SolidWorks/A01')).status,200);

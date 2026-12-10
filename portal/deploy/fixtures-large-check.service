@@ -1,4 +1,4 @@
-# User unit on aurora. See DEPLOY.md for the env file and token.
+# User unit on the build host. See DEPLOY.md for the env file and token.
 [Unit]
 Description=Check large private CAD fixture pairs
 After=network-online.target

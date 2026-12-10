@@ -108,7 +108,7 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertFalse((ROOT / 'dist' / 'alibre' / 'build_alibre.ps1').exists())
 
     def test_every_design_is_scripted_or_has_a_reason(self):
-        self.assertEqual(len(DESIGNS), 148)  # P17 r2 adds six shared thread designs.
+        self.assertEqual(len(DESIGNS), 151)  # P17 r2 adds six shared thread designs; P04 r6 (booklet 1.90) adds f, g, h.
         for i, d in DESIGNS.items():
             if 'not_scripted' in d:
                 self.assertGreater(len(d['not_scripted']), 40, i)
@@ -172,11 +172,12 @@ class AlibreBuilderTest(unittest.TestCase):
             ('A09a', 'A09b'): ('no plain equivalent to a named view representation', 'visibility'),
             ('A23b',): ('IADOccurrences.AddEmptyPart', 'own part file'),
             ('A24a', 'A24b'): ('IADOccurrence.IsFlexible', 'HasError', 'leave the child where it is'),
+            ('P04f', 'P04g', 'P04h'): ('suppressing a feature (left in the tree)',),
         }
         audited = {i for ids in groups for i in ids}
         self.assertEqual(audited, {i for i, d in DESIGNS.items()
                                    if not i.startswith('S') and 'not_scripted' in d})
-        self.assertEqual(len(audited), 30)  # +1: P18a; P17 r2 adds six thread blockers.
+        self.assertEqual(len(audited), 33)  # +1: P18a; P17 r2 adds six thread blockers; P04 r6 adds the three suppressed twins.
         for ids, facts in groups.items():
             for i in ids:
                 for fact in facts:
@@ -1185,7 +1186,7 @@ class AlibreConstraintFixtureTest(unittest.TestCase):
         self.assertFalse(set(MATES) & set(DESIGNS))
         self.assertEqual([i for i, d in MATES.items() if 'not_scripted' in d], ['M05b'])
         # the booklet's own list is untouched: the fixtures are built after every booklet design
-        self.assertEqual(len(DESIGNS), 148)  # P17 r2 adds six shared thread designs.
+        self.assertEqual(len(DESIGNS), 151)  # P17 r2 adds six shared thread designs; P04 r6 (booklet 1.90) adds f, g, h.
         self.assertEqual(emit_alibre.design_ids(SPEC), list(DESIGNS))
         self.assertEqual([d['id'] for d in emit_alibre.all_designs(SPEC)], list(DESIGNS) + list(MATES) + list(SELECTION))
         self.assertEqual(re.findall(r'"id":"(M\d\d[a-z])"', SCRIPT), list(MATES))
@@ -1261,7 +1262,7 @@ class AlibreSelectionFixtureTest(unittest.TestCase):
         self.assertEqual(list(SELECTION), ['T01a', 'T02a', 'T03a', 'T03b', 'T04a', 'T04b', 'T05a', 'T05b', 'T05c'])
         self.assertFalse(set(SELECTION) & (set(DESIGNS) | set(MATES)))
         self.assertEqual([i for i, d in SELECTION.items() if 'not_scripted' in d], [])
-        self.assertEqual(len(DESIGNS), 148)   # the booklet's own list is untouched; P17 r2 adds six shared thread designs.
+        self.assertEqual(len(DESIGNS), 151)   # the booklet's own list is untouched; P17 r2 adds six shared thread designs; P04 r6 adds f, g, h.
 
     def picks(self, i):
         return SELECTION[i]['expect']['selections']

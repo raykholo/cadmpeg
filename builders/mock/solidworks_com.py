@@ -84,7 +84,7 @@ ENUMS = {
                                               'swVariablePitchHelixRegionParameter_Height': 2, 'swVariablePitchHelixRegionParameter_Diameter': 3},
     'swHelixDefinedBy_e': {'swHelixDefinedBy_PitchAndRevolution': 0, 'swHelixDefinedBy_HeightAndRevolution': 1,
                            'swHelixDefinedBy_HeightAndPitch': 2, 'swHelixDefinedBy_Spiral': 3},
-    'swEndConditions_e': {'swEndCondBlind': 0, 'swEndCondThroughAll': 1, 'swEndCondMidPlane': 6},
+    'swEndConditions_e': {'swEndCondBlind': 0, 'swEndCondThroughAll': 1, 'swEndCondUpToSurface': 4, 'swEndCondMidPlane': 6},
     'swStartConditions_e': {'swStartSketchPlane': 0},
     'swFeatureFilletOptions_e': {'swFeatureFilletPropagate': 1, 'swFeatureFilletUniformRadius': 2,
         'swFeatureFilletVarRadiusType': 4, 'swFeatureFilletCornerType': 32,
@@ -95,6 +95,16 @@ ENUMS = {
     'swChamferType_e': {'swChamferAngleDistance': 1, 'swChamferDistanceDistance': 2, 'swChamferVertex': 3, 'swChamferEqualDistance': 4},
     'swWrapSketchType_e': {'swWrapSketchType_Emboss': 0, 'swWrapSketchType_Engrave': 1, 'swWrapSketchType_Scribe': 2},
     'swWrapMethods_e': {'swWrapMethods_Analytical': 0, 'swWrapMethods_SplineSurface': 1},
+    # W05: swInsertPartOptions_e, every member of the documented bitmask (the transfer choices of the Insert Part panel and BreakLink).
+    'swInsertPartOptions_e': {'swInsertPartImportSolids': 1, 'swInsertPartImportSurfaces': 2, 'swInsertPartImportAxes': 4, 'swInsertPartImportPlanes': 8,
+                              'swInsertPartImportCosmeticThreads': 16, 'swInsertPartImportAbsorbedSketchs': 32, 'swInsertPartImportUnabsorbedSketchs': 64,
+                              'swInsertPartImportCustomProperties': 128, 'swInsertPartImportCoordinateSystem': 256, 'swInsertPartBreakLink': 512,
+                              'swInsertPartImportModelDimensions': 1024, 'swInsertPartImportCutListProperties': 2048, 'swInsertPartImportHoleWzdData': 4096,
+                              'swInsertPartImportSMInfo': 8192, 'swInsertPartImportIndProps': 16384, 'swInsertPartImportCustomToFileProperties': 32768,
+                              'swInsertPartImportCustomToCutlistProperties': 65536, 'swInsertPartImportDimXpertAnnotations': 131072,
+                              'swInsertPartDontZoomAll': 262144, 'swInsertPartImportMaterial': 524288,
+                              'swInsertPartImportPropagateVisualPropertiesFromOriginalPart': 1048576, 'swInsertPartImportPoints': 2097152,
+                              'swInsertPartImportPartMaterial': 4194304, 'swInsertPartImportGraphicBodies': 8388608},
     'swFeatureChamferOption_e': {'swFeatureChamferFlipDirection': 1, 'swFeatureChamferTangentPropagation': 4},
     'swWzdGeneralHoleTypes_e': {'swWzdCounterBore': 0, 'swWzdCounterSink': 1, 'swWzdHole': 2},
     'swWzdHoleStandards_e': {'swStandardISO': 8},
@@ -178,7 +188,7 @@ ENUMS = {
                          'swAddMateError_IncorrectGearRatios': 6},
 }
 BITMASKS = {'swOpenDocOptions_e', 'swCreateSectionViewAtOptions_e', 'swFeatureFilletOptions_e', 'swFeatureChamferOption_e', 'swRefPlaneReferenceConstraints_e',
-            'swDeleteSelectionOptions_e', 'swConfigurationOptions2_e'}
+            'swDeleteSelectionOptions_e', 'swConfigurationOptions2_e', 'swInsertPartOptions_e'}
 
 
 def validate_enum(group, value):
@@ -233,6 +243,7 @@ ENUM_ARGUMENTS = {
         2: 'swWzdHoleStandardFastenerTypes_e', 4: 'swEndConditions_e'},
     'InsertFeatureChamfer': {0: 'swFeatureChamferOption_e', 1: 'swChamferType_e'},
     'InsertWrapFeature2': {0: 'swWrapSketchType_e', 3: 'swWrapMethods_e'},
+    'InsertPart3': {1: 'swInsertPartOptions_e'},
     'InsertProtrusionBlend2': {4: 'swTangencyType_e', 5: 'swTangencyType_e', 13: 'swThinWallType_e', 17: 'swGuideCurveInfluence_e'},
     'InsertProtrusionSwept3': {2: 'swTwistControlType_e', 5: 'swTangencyType_e',
         6: 'swTangencyType_e', 10: 'swThinWallType_e', 11: 'SweepPathAlign'},
@@ -491,10 +502,20 @@ class Feature:
 
     def __init__(self, app, kind, next_feature=None):
         self.app, self.kind, self.next = app, kind, next_feature
-        self.ConstructionGeometry = False
+        self._construction_geometry = False
         # Round 9: IFeature.Name; unique per feature, like the tree's "Helix/Spiral1".
         app.feature_serial = getattr(app, 'feature_serial', 0) + 1
         self.Name = '%s%d' % (kind, app.feature_serial)
+
+    @property
+    def ConstructionGeometry(self):
+        return self._construction_geometry
+
+    @ConstructionGeometry.setter
+    def ConstructionGeometry(self, value):
+        self._construction_geometry = value
+        if value:  # only a construction set is recorded, so every recipe without construction keeps main's call sequence
+            self.app.record('ConstructionGeometry', self.kind, value)
 
     def GetTypeName2(self):
         return self.kind
@@ -1336,7 +1357,7 @@ class MathPoint:
         # detected): in-plane coordinates zero while the normal one is not.
         if getattr(self.app, 'partial_zero_math_points', False):
             local = (0.0, 0.0, 0.001)
-        # cvl's revision 31.5.0 W01f: plausible in-plane values but off the sketch plane in z.
+        # a volunteer's revision 31.5.0 W01f: plausible in-plane values but off the sketch plane in z.
         if getattr(self.app, 'z_off_math_points', False):
             local = (local[0], local[1], local[2] - 7.93266968436604e-4)
         return MathPoint(self.app, local)
@@ -2990,6 +3011,14 @@ class LocalChildHandle(Component):
 
 
 class Document:
+    def BlankSketch(self):
+        selected = self.app.selections
+        if len(selected) != 1 or not isinstance(selected[0][0], Feature) or selected[0][0].kind != 'Sketch':
+            raise AssertionError('BlankSketch requires exactly one selected sketch feature')
+        feature = selected[0][0]
+        self.app.record('BlankSketch', feature.Name)
+        feature.hidden = True
+
     @property
     def MaterialPropertyValues(self):
         return self.material
@@ -3614,6 +3643,21 @@ class Document:
             if isinstance(entity, CentrePoint):
                 entity.pierced = True
 
+    def InsertPart3(self, path, options, config):
+        """W05: IPartDoc.InsertPart3. The part is a new, empty one (the inserted part is the base body), the file is a saved part of the run, the
+        Solid bodies transfer is on, and the configuration name is the one the part has (app.insert_part_rejects: answer Nothing, as a refused file)."""
+        self.app.record('InsertPart3', pathlib.Path(path).name, options, config)
+        if not options & 1 or not str(path).endswith('.sldprt') or config != self.state.active or not config:
+            raise AssertionError('InsertPart3 needs a part file, Solid bodies and the active configuration name: %r %r %r' % (path, options, config))
+        if getattr(self, 'inserted_part', None):
+            raise AssertionError('the mock inserts a part only as the first feature of a new part')
+        if self.app.insert_part_rejects or not pathlib.Path(path).exists():
+            return None
+        self.inserted_part = (pathlib.Path(path).name, options)
+        self.latest = Feature(self.app, 'CompFeature')
+        self.latest.Name = pathlib.Path(path).stem
+        return self.latest
+
     def InsertAxis2(self, automatic):
         self.app.record('InsertAxis2', automatic)
         if self.app.insert_axis_makes_nothing:
@@ -3635,7 +3679,7 @@ class Document:
         return self.mate_box['group']
 
     def FeatureByPositionReverse(self, index):
-        # Field 2026.11.25.1, f15sim SW 2026: in an assembly a reference plane from InsertRefPlane goes ABOVE the Mates folder
+        # Field 2026.11.25.1, a volunteer, SW 2026: in an assembly a reference plane from InsertRefPlane goes ABOVE the Mates folder
         # (MateGroup): A20's newest feature right after the offset plane was "MateGroup", so the mirror was handed the Mates
         # folder. A reference axis from a 3D sketch line (InsertAxis2) goes below it: A21c's pattern direction, taken as the
         # newest feature, built and placed correctly in the same run. Only those two cases are modelled.
@@ -4806,6 +4850,7 @@ class Application:
         # Round 23: InsertAxis2 answers True and makes no axis (insert_axis_makes_nothing); DeleteSelection2 answers False and deletes nothing for a selected
         # feature of one of these kinds (delete_selection_fails_kinds, e.g. {'MateFeature'}).
         self.insert_axis_makes_nothing, self.delete_selection_fails_kinds = False, set()
+        self.insert_part_rejects = False        # W05: InsertPart3 answers Nothing
         # (concentric_mate_moves_flexible_child: the field-expected behaviour of the temporary Concentric mate of A24 - a top-level Concentric mate between a
         # child face of a flexible instance and a top-level axis moves the child. Off by default: the earlier ladders' tests then reach the later rungs as before.)
         self.concentric_mate_moves_flexible_child = False

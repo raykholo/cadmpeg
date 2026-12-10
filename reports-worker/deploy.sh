@@ -3,8 +3,8 @@ set -euo pipefail
 # Disable inherited tracing before reading credentials.
 set +x
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-credential="$HOME/.secrets/cloudflare-dutchman-token"
-pull_token="$HOME/.secrets/dutchman-reports-pull-token"
+credential="${SECRETS_DIR:-$HOME/.config/fixtures-secrets}/cloudflare-dutchman-token"
+pull_token="${SECRETS_DIR:-$HOME/.config/fixtures-secrets}/dutchman-reports-pull-token"
 if [[ ! -s "$credential" ]]; then
   printf '%s\n' 'Missing Cloudflare credential file.' >&2
   exit 1

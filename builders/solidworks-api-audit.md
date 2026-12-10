@@ -4,7 +4,7 @@
 
 ### Round-3 field run and its three causes
 
-f15sim's run of 2026.11.21.3 on SolidWorks 2026 (revision 34.4.0): 40 ok,
+a volunteer's run of 2026.11.21.3 on SolidWorks 2026 (revision 34.4.0): 40 ok,
 12 failed, 47 not scripted, no regressions. The 12 failures had three causes.
 
 * Second selection (P04c, A02a/b, A03a/b, A04a/b, A05a/b). Every row logged
@@ -137,7 +137,7 @@ allowance must be K-factor). The measured values are logged per recipe
 (`step=expect check`). Values marked manual, hints, differs_from and flat stay
 for a person.
 
-### What f15sim's run will confirm
+### What a volunteer's run will confirm
 
 The mock records dispatch shape only; nothing here has run on SolidWorks. The
 next run shows whether: Select4 now succeeds by count with no MultiSelect2 in
@@ -528,7 +528,7 @@ axis marks, radians, and generated VBA lint/dispatch/handler checks.
 
 ## Round 5 (base flange, variable fillet, Corner Relief, chamfer reference face, equations), builder 2026.11.22.2
 
-### What f15sim's round-4 run showed (SolidWorks 2026, revision 34.4.0, builder 2026.11.22.1)
+### What a volunteer's round-4 run showed (SolidWorks 2026, revision 34.4.0, builder 2026.11.22.1)
 
 42 ok, 35 failed, 22 not scripted. The 35 failures were:
 
@@ -589,7 +589,7 @@ The existing wrong-side check (measured extremes, one `EditUndo2` and a rebuild 
 mock's `swEndConditions_e` validation of argument 9 (DirToUse) was removed: DirToUse is not an end condition.
 
 Confidence that attempt 1 fixes the field failure: **medium-low**. The corrections are reasoned, not documented; attempts 2 and 3
-exist because of that. What f15sim confirms: which attempt returned the feature (the `mitigations` field of the row names it).
+exist because of that. What a volunteer confirms: which attempt returned the feature (the `mitigations` field of the row names it).
 
 ### 2. Variable fillet through feature data
 
@@ -621,7 +621,7 @@ Relief type mapping, exact: round -> `swCornerCircularRelief` 0, square -> `swCo
 `TangentToBend`, `AddFilletedCorners`, `CornerFilletDiameter`; none is documented as "diameter" or "side". The builder sets
 `RatioToThickness = False` and `SlotLength = SlotWidth = corner_relief_size` for round and square, nothing for tear, reads each corner
 back with `GetCornerAtIndex` and fails if the value did not stick, and writes an `option` line to the log saying so. Whether a
-4 mm relief really comes out 4 mm is for f15sim: compare S03a with S03d (size 5) in the flat pattern. S03f's `bend_relief round` goes
+4 mm relief really comes out 4 mm is for a volunteer: compare S03a with S03d (size 5) in the flat pattern. S03f's `bend_relief round` goes
 to the edge flange's `AutoReliefType` (Obround) as before. S05a also checks the folded flat pattern as before.
 
 **P05e/f: chamfer by reference face.** `InsertFeatureChamfer(Options, swChamferAngleDistance, Width, Angle, 0, 0, 0, 0)` with the
@@ -656,7 +656,7 @@ reason.
 `baseflange-doc-example`, `baseflange-featuredata`, `fillet-variable-featuredata`, `chamfer-ref-face-flip-retry` (all logged on every
 revision, with `primary-failed` and `fallback-ok` counts).
 
-### What the next f15sim run will confirm
+### What the next volunteer run will confirm
 
 1. Which base-flange attempt succeeds (S01 to S13 rows, `mitigations`), or the full three-part error.
 2. P04d/e: whether the feature-data route builds, or which of the item-count / not-a-vertex guards fired.
@@ -982,7 +982,7 @@ Mock and signatures: `IAssemblyDoc.GetComponentByName` (S), `IBaseFlangeFeatureD
 
 ### Field result of 2026.11.22.5
 
-f15sim, SolidWorks 2026 (revision 34.4.0): 75 ok, 20 failed, 4 not scripted, no regressions against the run before it. The 4 not scripted
+A volunteer, SolidWorks 2026 (revision 34.4.0): 75 ok, 20 failed, 4 not scripted, no regressions against the run before it. The 4 not scripted
 are S02i, S04c, S04d and S04e (unchanged, reasons in Round 7). The 20 failures and what this round does about each:
 
 | Recipes | Field error | Cause found | Change |
@@ -1431,3 +1431,45 @@ from the named second boss through IFeature.GetFaces, then IFace2.GetBody,
 and select it with IBody2.Select2(append, ISelectData). Both front ends use
 these same arguments. The recording mock checks the body-selection mark;
 the regression test checks both scope flags and the through-all end condition.
+
+## W05 (Insert Part: a part whose first body is an inserted part), builder 2026.12.09.1
+
+Why: a SolidWorks part whose base body is an inserted part stops in conversion because nothing before its first cut makes a body. The saved file
+holds the inserted-part feature's own objects (the component feature, its reference planes and faces) instead of a sketch and an Extrude, so the
+feature has to be decoded from controlled saves. W05a is the inserted block alone, W05b adds a 6 x 6 Through All cut on its top face, W05c is W05b
+with the link to the source part broken.
+
+Call: `IPartDoc.InsertPart3(FileName As String, Options As swInsertPartOptions_e, ConfigName As String) As IFeature` ("Inserts the specified
+part in the specified configuration into this part"; Options is a bitmask, "Part insertion options"). Members used, by value:
+swInsertPartImportSolids 0x1 (Transfer: Solid bodies) and swInsertPartBreakLink 0x200 (Break link to original part). The other 22 members of the
+enum (surfaces 0x2, axes 0x4, planes 0x8, sketches 0x20/0x40, material, properties, ...) are never set, which is "bodies only: no planes, axes or
+sketches transferred". Source of the values: the documented swInsertPartOptions_e list (24 members, listed in full in the mock's `ENUMS`), read
+from a public text copy of the swconst help page (the member names and values agree with two public macros that pass 1 for ImportSolids);
+help.solidworks.com itself did not answer a plain fetch and the swconst assembly was not at hand, so the values were not read from the interop.
+A published derived-part macro (CodeStack) calls `InsertPart3(path, swInsertPartImportSolids, activeConfigName)`, which is the shape used here. That the member exists on a SolidWorks 2018 type library was not checked.
+
+Choices:
+- **FileName** is the run's own saved P01a.sldprt in the output folder (the same file the assembly recipes place), so W05 needs P01a built first;
+  `design_dependencies` lists it, which makes a run in parts build P01a first and a missing P01a a `not_scripted` row that names it.
+- **ConfigName** is the active configuration of the new part. It is made from the same template as P01a, so it names P01a's configuration too
+  ("Default" in the English template); a localized template gives both the same localized name.
+- **Location.** InsertPart3 has no location argument: the part lands on its own origin, which is the recipe's "at the origin, no move". An
+  offset or rotation would need the Insert Part panel's Locate Part group and is refused in preflight (`insert_part: only the origin`).
+- **Why break the link for c, not a second source part.** The break link is one more bit of the same Options value on the same source part, so
+  W05b and W05c differ only by that bit: the saved geometry and the feature tree are the same and the only difference in the file is whether the
+  inserted part keeps a reference to P01a.sldprt. A second source (P02a, a ring with a hole) would change the geometry and put the 6 x 6 cut
+  where there is no material, so the pair would not isolate one thing. InsertPart3 supports the flag cleanly; no second call is needed.
+- **The cut** is the ordinary route: a sketch on the top face of the inserted body (found by the geometric face selector like any face) and
+  FeatureCut4 with end condition Through All, direction down (the cut direction rule of 2026.12.07.1).
+
+Recording mock: `InsertPart3` checks that Solid bodies is on, that the file is a saved .sldprt that exists, that the configuration name is the
+document's active one and that nothing was inserted before; `app.insert_part_rejects` makes it answer Nothing (the builder then fails the row with
+"InsertPart3 returned no feature", the call inputs and the selection summary). Signature: `IPartDoc.InsertPart3` = `SIS`.
+
+Not checked on a real SolidWorks: that InsertPart3 with the config name returns a feature on every release from 2018, that Break link leaves a
+file without an external reference, and the face and volume counts of the answer key (6000 and 6 faces; 5640 and 10 faces: the block less a
+6 x 6 x 10 pocket through it, which adds the four walls of the hole).
+
+## W06: sketch visibility
+
+Both routes select the named earlier sketch and call IModelDoc2.BlankSketch() with no arguments or return value, then clear selection. The recording mock requires one sketch and marks it hidden. We do not read visibility back through an unconfirmed API. Not yet checked on a real SolidWorks.

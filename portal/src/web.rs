@@ -9,6 +9,7 @@ use crate::steps::{self, App, Kind, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
 mod builder;
+pub(crate) use builder::refile_link_pairs;
 pub use builder::{move_batch, refile_pairs, rerecord_batch, RefileArgs};
 mod bulk;
 mod remeasure;
@@ -189,7 +190,7 @@ async fn bot_scoreboard(State(st): St) -> R {
 async fn bot_leaderboard(State(st): St) -> R {
     let c = st.conn()?;
     let tests: Vec<String> = format!(
-        "demo,newbie-preview,ray-test,{}",
+        "demo,newbie-preview,owner-test,{}",
         db::setting(&c, "test_accounts")?.unwrap_or_default()
     )
     .split(',')
@@ -339,7 +340,7 @@ struct UploadsQuery {
 async fn bot_uploads(State(st): St, Query(q): Query<UploadsQuery>) -> R {
     let c = st.conn()?;
     let tests = format!(
-        "demo,newbie-preview,ray-test,{}",
+        "demo,newbie-preview,owner-test,{}",
         db::setting(&c, "test_accounts")?.unwrap_or_default()
     );
     let mut s = c
@@ -586,6 +587,7 @@ impl AppState {
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
+    init_volunteer_drawings(&state.data_dir);
     // The sign-in layer wraps the whole router, so it can map /me/… to the volunteer before
     // routing.
     Router::new()
@@ -953,7 +955,7 @@ async fn builders_index(State(st): St) -> R {
     Ok(builder_page(
         "Fixture Builders",
         &format!(
-            r#"<div class="builder-home"><p class="eyebrow">Build a batch in your CAD</p><h1>Fixture Builders</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you and saves native files, STEP copies and a zip.</p><p>Please use a licensed copy.</p><section aria-labelledby="choose-builder"><h2 id="choose-builder">Builders</h2><p>Save and close your own work first. Leave your CAD alone while the script runs. Read the full guide for output settings and limits. Partial batches help too.</p>{cards}</section><p><a href="/#next">Ready to upload? What happens next →</a></p>{hand}</div>"#,
+            r#"<div class="builder-home"><p class="eyebrow">Build a batch in your CAD</p><h1>Fixture Builders</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you and saves native files, STEP copies and a zip.</p><p>Please use a licensed copy.</p><section aria-labelledby="choose-builder"><h2 id="choose-builder">Builders</h2><p>Save and close your own work first. Leave your CAD alone while the script runs. Read the full guide for output settings and limits. Partial batches help too. CATIA V5 is the exception for now: its macro hasn't been checked on a real CATIA run yet, so send only its <code>results.json</code>.</p>{cards}</section><p><a href="/#next">Ready to upload? What happens next →</a></p>{hand}</div>"#,
             cards = builder_cards(),
             hand = hand_programs(&st.content().booklet.version),
         ),
@@ -1268,7 +1270,7 @@ async fn reference_drawing(State(st): St, Path(file): Path<String>) -> R {
         .into_response())
 }
 
-/// One drawing a volunteer made for a recipe file, as listed in `recipe-drawings.json`.
+/// One drawing a volunteer made for a recipe file, as listed in `FH_DATA/drawings/volunteer/list.json`.
 #[derive(serde::Deserialize)]
 struct VolunteerDrawing {
     recipe: String,
@@ -1277,26 +1279,39 @@ struct VolunteerDrawing {
     made_in: String,
 }
 
-/// The listed volunteer drawings (the file is compiled in; the PDFs live in `drawings/volunteer/`).
-fn volunteer_drawings() -> &'static [VolunteerDrawing] {
-    static LIST: std::sync::OnceLock<Vec<VolunteerDrawing>> = std::sync::OnceLock::new();
-    LIST.get_or_init(|| {
-        serde_json::from_str(include_str!("../recipe-drawings.json")).unwrap_or_default()
-    })
+/// Volunteers' remade drawings are not in the repository (it is public and they carry no CC0 grant):
+/// they and their list live only in the portal's data folder, `FH_DATA/drawings/volunteer/`
+/// (`list.json` beside the PDFs). No folder or no list = no volunteer drawings.
+fn volunteer_dir(data_dir: &std::path::Path) -> std::path::PathBuf {
+    data_dir.join("drawings").join("volunteer")
 }
 
-/// Only a PDF named in `recipe-drawings.json` is served from `drawings/volunteer/`.
+fn volunteer_drawings_in(dir: &std::path::Path) -> Vec<VolunteerDrawing> {
+    std::fs::read_to_string(dir.join("list.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+static VOLUNTEER_DRAWINGS: std::sync::OnceLock<Vec<VolunteerDrawing>> = std::sync::OnceLock::new();
+
+/// Read the list once, from the data folder the site starts with (`router`).
+fn init_volunteer_drawings(data_dir: &std::path::Path) {
+    VOLUNTEER_DRAWINGS.get_or_init(|| volunteer_drawings_in(&volunteer_dir(data_dir)));
+}
+
+/// The listed volunteer drawings, for the recipe pages' links.
+fn volunteer_drawings() -> &'static [VolunteerDrawing] {
+    VOLUNTEER_DRAWINGS.get().map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// Only a PDF named in the data folder's `list.json` is served from beside it.
 async fn volunteer_drawing(State(st): St, Path(file): Path<String>) -> R {
-    if !volunteer_drawings().iter().any(|d| d.file == file) {
+    let dir = volunteer_dir(&st.data_dir);
+    if !volunteer_drawings_in(&dir).iter().any(|d| d.file == file) {
         return Err(not_found());
     }
-    let path = st
-        .booklet_path
-        .parent()
-        .ok_or_else(not_found)?
-        .join("drawings")
-        .join("volunteer")
-        .join(&file);
+    let path = dir.join(&file);
     let bytes = std::fs::read(path).map_err(|_| not_found())?;
     Ok((
         [
@@ -1311,8 +1326,11 @@ async fn volunteer_drawing(State(st): St, Path(file): Path<String>) -> R {
 
 /// "Volunteer drawing" links for one recipe file, each credited to the handle the volunteer chose.
 fn volunteer_drawing_links(file_id: &str) -> String {
-    volunteer_drawings()
-        .iter()
+    volunteer_links_from(volunteer_drawings(), file_id)
+}
+
+fn volunteer_links_from(list: &[VolunteerDrawing], file_id: &str) -> String {
+    list.iter()
         .filter(|d| d.recipe == file_id)
         .map(|d| {
             format!(
@@ -1805,7 +1823,7 @@ async fn root(State(st): St) -> Html<String> {
             r##"<main class="builder-home">
 <section class="builder-hero" aria-labelledby="intro"><p class="eyebrow">CAD Fixture Recipes</p><h1 id="intro">Your CAD.<br>Our test parts.<br>One script.</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you.</p><p>Download, run, then upload the zip. No coding needed.</p><a class="btn" href="#programs">Choose your program ↓</a></section>
 <section id="programs" aria-labelledby="program-heading"><h2 id="program-heading">Builders</h2><p>Please use a licensed copy.</p><p>Save and close your own work first. Leave your CAD alone while the script runs. The builders save native files, STEP copies and a zip. Partial batches help too.</p>{cards}</section>
-<section id="next" aria-labelledby="next-heading"><p class="eyebrow">From your machine to the test collection</p><h2 id="next-heading">What happens next</h2><ol class="next-steps"><li><h3>Upload your files</h3><p>Join <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b> for your private contributor link. Send the builder's zip to <b>Dutchy</b> in a direct message and say you used the Fixture Builder; Dutchy reads your program version from the zip. Prefer not to use Discord? Post the zip yourself to your private link's <b>/builder</b> address (multipart field <b>bundle</b>, optional <b>consent</b> private or cc0); it answers with a JSON receipt. (Your private page's <b>bulk upload</b> address is only for CAM design files.)</p></li><li><h3>Privacy comes first</h3><p>Before a Fusion file is released as CC0 it is checked for names, paths and email addresses. A file that does not pass is kept, but stays private.</p></li><li><h3>You choose what becomes public</h3><p>Choose <b>CC0</b> consent to make your files public. Without it, files stay private for testing. Public files appear on the <a href="/scoreboard">progress scoreboard</a>.</p></li></ol></section>
+<section id="next" aria-labelledby="next-heading"><p class="eyebrow">From your machine to the test collection</p><h2 id="next-heading">What happens next</h2><ol class="next-steps"><li><h3>Upload your files</h3><p>Join <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b> for your private contributor link. Send the builder's zip to <b>Dutchy</b> in a direct message and say you used the Fixture Builder; Dutchy reads your program version from the zip. CATIA V5 is the exception for now: its macro hasn't been checked on a real CATIA run yet, so send only its <code>results.json</code>. Prefer not to use Discord? Post the zip yourself to your private link's <b>/builder</b> address (multipart field <b>bundle</b>, optional <b>consent</b> private or cc0); it answers with a JSON receipt. (Your private page's <b>bulk upload</b> address is only for CAM design files.)</p></li><li><h3>Privacy comes first</h3><p>Before a Fusion file is released as CC0 it is checked for names, paths and email addresses. A file that does not pass is kept, but stays private.</p></li><li><h3>You choose what becomes public</h3><p>Choose <b>CC0</b> consent to make your files public. Without it, files stay private for testing. Public files appear on the <a href="/scoreboard">progress scoreboard</a>.</p></li></ol></section>
 <section aria-labelledby="why"><h2 id="why">Why it matters</h2><p>Open CAD readers need small files with known shapes to test against. These standard parts help cadmpeg and SolidCraft read native CAD files correctly, one feature at a time. Each program and version adds a useful test.</p>{progress}<p><a href="/recipes">Browse every recipe, its numbers and its status in each program →</a> · <a href="/scoreboard">See the progress scoreboard →</a></p></section>
 {hand}
 <footer class="builder-footer"><a href="https://fixtures.dutchmancad.xyz">fixtures.dutchmancad.xyz</a><p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></footer></main>"##,
@@ -7893,6 +7911,8 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 
 #[cfg(test)]
 mod tests {
+    /// Pages must never carry a private tailnet host; the needle is built so this file does not spell one.
+    const TAILNET_SUFFIX: &str = concat!(".ts", ".net");
     fn test_booklet() -> &'static crate::booklet::Booklet {
         static BOOKLET: std::sync::OnceLock<crate::booklet::Booklet> = std::sync::OnceLock::new();
         BOOKLET.get_or_init(|| crate::booklet::parse(include_str!("../../recipes.html")).unwrap())
@@ -8043,7 +8063,7 @@ mod tests {
             std::fs::read_to_string(dir.join("index.html")).unwrap(),
             "<html>Fixture history</html>"
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -8060,7 +8080,7 @@ mod tests {
             scoreboard_get(&st, "/scoreboard").await.status(),
             StatusCode::NOT_FOUND
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[cfg(unix)]
@@ -8092,7 +8112,7 @@ mod tests {
             scoreboard_get(&st, "/scoreboard").await.status(),
             StatusCode::NOT_FOUND
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     async fn chunk_post(
@@ -8176,7 +8196,7 @@ mod tests {
         assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
         assert_eq!(response.headers()["x-robots-tag"], "noindex");
         assert!(pair_json(response).await["error"].is_string());
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -8335,7 +8355,7 @@ mod tests {
                 .path()
                 .extension()
                 .is_some_and(|ext| ext == "body" || ext == "json")));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -8403,7 +8423,7 @@ mod tests {
                 .unwrap(),
             1
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -8414,7 +8434,7 @@ mod tests {
         let link = pair_json(upload_link_create(&st, "12345678901234567").await).await;
         let url = link["url"].as_str().unwrap();
         assert!(url.starts_with(&format!("{}/u/", crate::base_url())));
-        assert!(!link.to_string().contains("tailb5574c"));
+        assert!(!link.to_string().contains(TAILNET_SUFFIX));
         let private_path = &url[url.find("/u/").unwrap()..];
         for path in [
             "/".to_string(),
@@ -8436,7 +8456,7 @@ mod tests {
                     .to_vec(),
             )
             .unwrap();
-            assert!(!html.contains("tailb5574c"), "{path}");
+            assert!(!html.contains(TAILNET_SUFFIX), "{path}");
             assert!(!html.contains("untrusted-origin.invalid"));
             assert!(!html.contains("attacker.invalid"));
             assert!(
@@ -8447,7 +8467,7 @@ mod tests {
                 assert!(html.contains("content=\"https://fixtures.dutchmancad.xyz/og.png"));
             }
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -8575,7 +8595,7 @@ mod tests {
                 .status(),
             StatusCode::NOT_FOUND
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -8679,7 +8699,7 @@ mod tests {
                 .status(),
             StatusCode::METHOD_NOT_ALLOWED
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -8709,7 +8729,7 @@ mod tests {
                 .status(),
             StatusCode::OK
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -8763,7 +8783,7 @@ mod tests {
             router(st.clone()).oneshot(req).await.unwrap().status(),
             StatusCode::BAD_REQUEST
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     fn pair_state() -> Arc<AppState> {
@@ -9156,7 +9176,7 @@ mod tests {
             );
         }
         assert_eq!(post(17, false).await.0, StatusCode::TOO_MANY_REQUESTS);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -9226,7 +9246,7 @@ mod tests {
         );
         assert!(message.contains("limit of 200 pairs"), "{message}");
         assert!(message.contains(" UTC (in about 19 hours)"), "{message}");
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -9258,7 +9278,7 @@ mod tests {
             let body = pair_json(response).await;
             assert_eq!(status, StatusCode::CREATED, "cut={cut:?}: {body}");
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     async fn upload_link_create(st: &Arc<AppState>, user: &str) -> Response {
@@ -9460,7 +9480,7 @@ mod tests {
                 .unwrap(),
             1
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -9478,7 +9498,7 @@ mod tests {
         assert_eq!(pair["discord_username"], "draft.user");
         assert_eq!(pair["discord_display_name"], "Alex <CAD>");
         let html =
-            owner_text(owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await).await;
+            owner_text(owner_call(&st, "/owner/pairs/1", Some("owner@github")).await).await;
         assert!(html.contains("Alex &lt;CAD&gt; <small>@draft.user</small>"));
         assert!(!html.contains("12345678901234567"));
         let duplicate = pair_upload(
@@ -9518,7 +9538,7 @@ mod tests {
         )
         .await;
         assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     async fn put_result(st: &Arc<AppState>, id: i64, token: Option<&str>, body: &str) -> Response {
@@ -9637,7 +9657,7 @@ mod tests {
                 "{path}"
             );
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -9659,7 +9679,7 @@ mod tests {
                 .status(),
             StatusCode::OK
         );
-        let owner = Some("raykholo@github");
+        let owner = Some("owner@github");
         let detail = owner_text(owner_call(&st, "/owner/pairs/1", owner).await).await;
         assert!(detail.contains("Their result"));
         assert!(detail.contains("Reported problem"));
@@ -9689,7 +9709,7 @@ mod tests {
             owner_call(&st, "/owner/pairs/1", None).await.status(),
             StatusCode::NOT_FOUND
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -9707,17 +9727,17 @@ mod tests {
                 .unwrap();
         }
         let hidden =
-            owner_text(owner_call(&st, "/owner/pairs", Some("raykholo@github")).await).await;
+            owner_text(owner_call(&st, "/owner/pairs", Some("owner@github")).await).await;
         assert!(hidden.contains("0 submissions"));
         assert!(!hidden.contains("internal-bundle.zip"));
         let shown =
-            owner_text(owner_call(&st, "/owner/pairs?tests=1", Some("raykholo@github")).await)
+            owner_text(owner_call(&st, "/owner/pairs?tests=1", Some("owner@github")).await)
                 .await;
         assert!(shown.contains("2 submissions"));
         assert!(shown.contains("internal-bundle.zip"));
         assert!(shown.contains("href=\"/owner/pairs/1\""));
         assert!(shown.contains("href=\"/owner/pairs/2\""));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -9848,7 +9868,7 @@ mod tests {
                 }
             }
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -10003,7 +10023,7 @@ mod tests {
         // Wait for the accepted bundles before removing their data directories.
         let _ = bundle_finished(&st, 1).await;
         let _ = bundle_finished(&st, 2).await;
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     async fn report_link_create(st: &Arc<AppState>, report: &str) -> Response {
@@ -10135,7 +10155,7 @@ mod tests {
             bot_call(&st, &third, None, None).await.status(),
             StatusCode::OK
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
     #[tokio::test]
     async fn upload_links_report_expiry_private_page_refund_and_parallel_claim() {
@@ -10229,7 +10249,7 @@ mod tests {
             assert_eq!(response.status(), StatusCode::GONE);
             assert_eq!(upload_link_html(response).await, unknown);
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
     #[tokio::test]
     async fn upload_links_report_bundle_pairs_keep_message_id() {
@@ -10255,7 +10275,7 @@ mod tests {
             pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
         assert_eq!(pair["report_id"], report);
         assert!(pair["report_group"].is_null());
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -10305,7 +10325,7 @@ mod tests {
                 .unwrap(),
             "bundle.failure"
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -10412,7 +10432,7 @@ mod tests {
             StatusCode::CREATED
         );
         upload_links_no_volunteer(&st);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
     #[tokio::test]
     async fn upload_links_pages_hide_unknown_and_revoked_tokens_without_expiry() {
@@ -10480,7 +10500,7 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         upload_links_no_volunteer(&st);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
     #[tokio::test]
     async fn upload_links_single_sets_use_discord_intake_and_receipts_page() {
@@ -10663,7 +10683,40 @@ mod tests {
         .await;
         assert_eq!(queued["pairs"].as_array().unwrap().len(), 4);
         upload_links_no_volunteer(&st);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
+    }
+
+    #[tokio::test]
+    async fn upload_links_builder_zip_autofiles_and_deduplicates() {
+        let st = pair_state();
+        let path = upload_link_path(&st).await;
+        let results = builder_results(&[
+            ("P01a", "ok"), ("P02a", "failed"), ("P03a", "not_scripted"),
+        ]);
+        let native = br#"{"format":"sldprt","version":"2026"}"#;
+        let zip = bundle_zip(&[
+            ("results.json", results.as_bytes()),
+            ("FixtureBuilder.log", BUILDER_LOG.as_bytes()),
+            ("P01a.SLDPRT", native),
+            ("own.SLDPRT", br#"{"format":"sldprt","version":"2025"}"#),
+        ]);
+        for id in 1..=2 {
+            let mut body = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"run.zip\"\r\n\r\n".to_vec();
+            body.extend(&zip);
+            body.extend(b"\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"consent\"\r\n\r\ncc0\r\n--pairs-boundary--\r\n");
+            let r = pair_call(&st, "POST", &format!("{path}/bundle"), None,
+                "multipart/form-data; boundary=pairs-boundary", axum::body::Body::from(body)).await;
+            assert_eq!(r.status(), StatusCode::OK);
+            assert_eq!(bundle_finished(&st, id).await.0, "done");
+            let c = st.conn().unwrap();
+            let batch: (i64, i64, i64, String, String, String) = c.query_row(
+                "SELECT built,failed,not_scripted,via,b.consent,v.discord_user_id FROM builder_batches b JOIN volunteers v ON v.id=b.volunteer_id",
+                [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).unwrap();
+            assert_eq!(batch, (1,1,1,"link".into(),"cc0".into(),"12345678901234567".into()));
+            assert_eq!(c.query_row("SELECT COUNT(*) FROM builder_batches", [], |r| r.get::<_,i64>(0)).unwrap(), 1);
+            assert_eq!(c.query_row("SELECT COUNT(*) FROM pairs WHERE refiled IS NULL AND note_of IS NULL", [], |r| r.get::<_,i64>(0)).unwrap(), 1);
+        }
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -10751,7 +10804,7 @@ mod tests {
         assert_eq!(feed["receipts"][1]["consent"], "cc0");
         assert_eq!(feed["receipts"][0]["file_name"], "<bundle>.zip");
         upload_links_no_volunteer(&st);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
     #[tokio::test]
     async fn upload_links_storage_is_per_person_across_replacements_and_refunds_failures() {
@@ -10839,7 +10892,7 @@ mod tests {
             StatusCode::OK
         );
         upload_links_no_volunteer(&st);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
     #[tokio::test]
     async fn upload_links_daily_upload_cap_is_per_person_and_rolls_over() {
@@ -10912,7 +10965,7 @@ mod tests {
             51
         );
         upload_links_no_volunteer(&st);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
     #[tokio::test]
     async fn upload_links_file_cap_is_streamed_and_rejects_over_500_mb() {
@@ -10976,7 +11029,7 @@ mod tests {
             0
         );
         drop(c);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -11041,7 +11094,7 @@ mod tests {
             1
         );
         upload_links_no_volunteer(&st);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
     #[tokio::test]
     async fn upload_links_migrate_hash_only_rows_and_preserve_old_urls_and_counts() {
@@ -11119,7 +11172,7 @@ mod tests {
                 .unwrap(),
             200
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
     #[test]
     fn bundle_consent_migration_preserves_ownership_files_and_test_flags() {
@@ -11266,7 +11319,7 @@ mod tests {
         assert_eq!(db::bytes_for(&c, v.id).unwrap(), MAX_BYTES_PER_VOLUNTEER);
         assert_eq!(c.query_row("SELECT COUNT(*) FROM pairs WHERE volunteer_id IS NULL AND link_id=1 AND discord_user_id='12345678901234567'",[],|r|r.get::<_,i64>(0)).unwrap(),11);
         drop(c);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     fn bundle_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -11647,7 +11700,7 @@ mod tests {
             bundle_upload(&st, &path, zip).await.status(),
             StatusCode::BAD_REQUEST
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
     #[tokio::test]
     async fn bundle_upload_checks_file_cap_and_quota_after_streaming() {
@@ -11711,7 +11764,7 @@ mod tests {
                 .count(),
             0
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -11777,7 +11830,7 @@ mod tests {
                 .len()
                 > 100 * 1024 * 1024
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -11885,7 +11938,7 @@ mod tests {
             .unwrap()
             .contains(&esc(note)));
         assert!(
-            owner_text(owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await)
+            owner_text(owner_call(&st, "/owner/pairs/1", Some("owner@github")).await)
                 .await
                 .contains(&esc(note))
         );
@@ -11945,7 +11998,7 @@ mod tests {
         let page = bot_call(&st, &link, None, None).await;
         assert_eq!(page.status(), StatusCode::OK);
         assert!(owner_text(page).await.contains(&esc(note)));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -12004,12 +12057,12 @@ mod tests {
                 expected
             );
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     fn owner_state() -> Arc<AppState> {
         let mut st = pair_state();
-        Arc::get_mut(&mut st).unwrap().owner_logins = vec!["raykholo@github".into()];
+        Arc::get_mut(&mut st).unwrap().owner_logins = vec!["owner@github".into()];
         st
     }
 
@@ -12039,14 +12092,14 @@ mod tests {
             }
         }
         assert_eq!(
-            owner_call(&st, "/owner/pairs", Some("raykholo@github"))
+            owner_call(&st, "/owner/pairs", Some("owner@github"))
                 .await
                 .status(),
             StatusCode::OK
         );
         let req = axum::http::Request::get("/owner/pairs")
-            .header("Tailscale-User-Name", "raykholo@github")
-            .header("X-Forwarded-User", "raykholo@github")
+            .header("Tailscale-User-Name", "owner@github")
+            .header("X-Forwarded-User", "owner@github")
             .header(header::AUTHORIZATION, "Bearer bot-secret")
             .body(axum::body::Body::empty())
             .unwrap();
@@ -12055,7 +12108,7 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         let req = axum::http::Request::get("/owner/pairs")
-            .header("Tailscale-User-Login", "raykholo@github")
+            .header("Tailscale-User-Login", "owner@github")
             .header("Tailscale-User-Login", "other@github")
             .body(axum::body::Body::empty())
             .unwrap();
@@ -12065,12 +12118,12 @@ mod tests {
         );
         Arc::get_mut(&mut st).unwrap().owner_logins.clear();
         assert_eq!(
-            owner_call(&st, "/owner/pairs", Some("raykholo@github"))
+            owner_call(&st, "/owner/pairs", Some("owner@github"))
                 .await
                 .status(),
             StatusCode::NOT_FOUND
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -12116,7 +12169,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, bytes).unwrap();
         }
-        let page = owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await;
+        let page = owner_call(&st, "/owner/pairs/1", Some("owner@github")).await;
         assert_eq!(page.status(), StatusCode::OK);
         assert_eq!(page.headers()[header::CACHE_CONTROL], "no-store");
         let html = owner_text(page).await;
@@ -12146,7 +12199,7 @@ mod tests {
             ("bundles/1/zip", "zip"),
             ("bundles/1/0", "entry"),
         ] {
-            let r = owner_call(&st, &format!("/owner/{path}"), Some("raykholo@github")).await;
+            let r = owner_call(&st, &format!("/owner/{path}"), Some("owner@github")).await;
             assert_eq!(r.status(), StatusCode::OK, "{path}");
             assert!(r.headers()[header::CONTENT_DISPOSITION]
                 .to_str()
@@ -12156,17 +12209,17 @@ mod tests {
             assert_eq!(owner_text(r).await, bytes);
         }
         assert_eq!(
-            owner_call(&st, "/owner/pairs/1/preview", Some("raykholo@github"))
+            owner_call(&st, "/owner/pairs/1/preview", Some("owner@github"))
                 .await
                 .status(),
             StatusCode::NOT_FOUND
         );
         std::fs::write(st.data_dir.join("pairs/1/preview.png"), b"existing PNG").unwrap();
-        let r = owner_call(&st, "/owner/pairs/1/preview", Some("raykholo@github")).await;
+        let r = owner_call(&st, "/owner/pairs/1/preview", Some("owner@github")).await;
         assert_eq!(r.headers()[header::CONTENT_TYPE], "image/png");
         assert_eq!(owner_text(r).await, "existing PNG");
         let html =
-            owner_text(owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await).await;
+            owner_text(owner_call(&st, "/owner/pairs/1", Some("owner@github")).await).await;
         assert!(html.contains("src=\"/owner/pairs/1/preview\""));
         let r = pair_call(
             &st,
@@ -12182,7 +12235,7 @@ mod tests {
             rows["pairs"][0]["view_url"],
             format!("{}/owner/pairs/1", crate::admin_base_url())
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -12192,7 +12245,7 @@ mod tests {
             owner_seed(&st, id, "new", "Inventor", "private");
         }
         owner_seed(&st, 53, "pass", "Fusion", "cc0");
-        let html = owner_text(owner_call(&st, "/owner/pairs", Some("raykholo@github")).await).await;
+        let html = owner_text(owner_call(&st, "/owner/pairs", Some("owner@github")).await).await;
         assert!(
             html.find("href=\"/owner/pairs/53\"").unwrap()
                 < html.find("href=\"/owner/pairs/52\"").unwrap()
@@ -12200,7 +12253,7 @@ mod tests {
         assert!(!html.contains("href=\"/owner/pairs/3\""));
         assert!(html.contains("Next"));
         let html =
-            owner_text(owner_call(&st, "/owner/pairs?page=2", Some("raykholo@github")).await).await;
+            owner_text(owner_call(&st, "/owner/pairs?page=2", Some("owner@github")).await).await;
         assert!(html.contains("href=\"/owner/pairs/1\""));
         assert!(!html.contains("href=\"/owner/pairs/4\""));
         assert!(html.contains("Previous"));
@@ -12214,7 +12267,7 @@ mod tests {
                 owner_call(
                     &st,
                     &format!("/owner/pairs?{query}"),
-                    Some("raykholo@github"),
+                    Some("owner@github"),
                 )
                 .await,
             )
@@ -12233,7 +12286,7 @@ mod tests {
                 owner_call(
                     &st,
                     &format!("/owner/pairs?{query}"),
-                    Some("raykholo@github"),
+                    Some("owner@github"),
                 )
                 .await,
             )
@@ -12244,13 +12297,13 @@ mod tests {
             owner_call(
                 &st,
                 "/owner/pairs?program=Inventor&page=2",
-                Some("raykholo@github"),
+                Some("owner@github"),
             )
             .await,
         )
         .await;
         assert!(html.contains("program=Inventor&amp;page=1"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -12357,7 +12410,7 @@ mod tests {
         .await
         .is_err());
         server.abort();
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -12397,6 +12450,561 @@ mod tests {
             assert!(!allowed(ext));
         }
         assert_eq!(crate::pairs::MAX_PAIR_BYTES, 500_000_000);
+        cleanup_state(&st).await;
+    }
+
+    async fn link_post(st: &Arc<AppState>, path: &str, ctype: &str, accept: Option<&str>) -> Response {
+        use tower::ServiceExt;
+        let mut req = axum::http::Request::post(path).header(header::CONTENT_TYPE, ctype);
+        if let Some(a) = accept {
+            req = req.header(header::ACCEPT, a);
+        }
+        router(st.clone())
+            .oneshot(req.body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+    fn link_rows(st: &AppState, table: &str) -> i64 {
+        st.conn()
+            .unwrap()
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn upload_links_hostile_tokens_never_open_a_link() {
+        let st = pair_state();
+        let path = upload_link_path(&st).await;
+        let token = path.strip_prefix("/u/").unwrap().to_string();
+        // The digest stored in the database is not a credential either.
+        let stored: Vec<u8> = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT token_hash FROM upload_links", [], |r| r.get(0))
+            .unwrap();
+        let hex: String = stored.iter().map(|b| format!("{b:02x}")).collect();
+        let long = "a".repeat(5000);
+        let hostile = [
+            "..%2f..%2fetc%2fpasswd".to_string(),
+            "%2e%2e".into(),
+            "%2e%2e%2f%2e%2e".into(),
+            "..%5c..%5cwindows".into(),
+            "javascript:alert(1)".into(),
+            "JaVaScRiPt%3Aalert%281%29".into(),
+            "https:%2F%2Fevil.example%2Fu%2Fx".into(),
+            "%2F%2Fevil.example".into(),
+            "%00".into(),
+            format!("{token}%00"),
+            "%F0%9F%94%91".into(),
+            "%20".into(),
+            long.clone(),
+            hex,
+            token.to_uppercase(),
+            token.to_lowercase().replace(&token[..1], "_"),
+            format!("{token}%20"),
+            format!("%20{token}"),
+            format!("{token}x"),
+            token[..token.len() - 1].to_string(),
+            token[1..].to_string(),
+            format!("{token}{token}"),
+            format!("{token}%2f..%2f{token}"),
+        ];
+        for bad_token in &hostile {
+            let p = format!("/u/{bad_token}");
+            for json in [None, Some("application/json")] {
+                let r = bot_call(&st, &p, None, None).await;
+                assert_ne!(r.status(), StatusCode::OK, "GET {p}");
+                assert!(
+                    matches!(r.status(), StatusCode::GONE | StatusCode::NOT_FOUND),
+                    "GET {p}: {}",
+                    r.status()
+                );
+                for suffix in ["files", "bundle", "volunteer"] {
+                    let r = link_post(&st, &format!("{p}/{suffix}"), "multipart/form-data; boundary=pairs-boundary", json).await;
+                    assert!(
+                        matches!(r.status(), StatusCode::GONE | StatusCode::NOT_FOUND),
+                        "POST {p}/{suffix}: {}",
+                        r.status()
+                    );
+                }
+            }
+        }
+        // A real token only opens as the exact string, and only with no trailing segment.
+        for ok_suffix in ["", "/"] {
+            let r = bot_call(&st, &format!("{path}{ok_suffix}"), None, None).await;
+            assert!(r.status() == StatusCode::OK || r.status() == StatusCode::NOT_FOUND);
+        }
+        assert_eq!(bot_call(&st, &path, None, None).await.status(), StatusCode::OK);
+        for extra in ["/extra", "/files/x", "/../x"] {
+            assert_eq!(
+                bot_call(&st, &format!("{path}{extra}"), None, None).await.status(),
+                StatusCode::NOT_FOUND,
+                "{extra}"
+            );
+        }
+        // Nothing above reserved a slot, charged bytes, or made a request or receipt.
+        for table in ["upload_link_uploads", "upload_receipts", "volunteer_requests", "pairs"] {
+            assert_eq!(link_rows(&st, table), 0, "{table}");
+        }
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT uploads_used+bytes_used FROM upload_links", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_minting_refuses_malformed_requests() {
+        let st = pair_state();
+        let id = "12345678901234567";
+        let big = format!(r#"{{"discord_user_id":"{id}","username":"{}"}}"#, "a".repeat(3000));
+        let mut bodies: Vec<(&str, String)> = vec![
+            ("/api/bot/upload-links", "not json".into()),
+            ("/api/bot/upload-links", String::new()),
+            ("/api/bot/upload-links", "{}".into()),
+            ("/api/bot/upload-links", "[]".into()),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"x","extra":1}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"x","new":"yes"}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}"}}"#)),
+            ("/api/bot/upload-links", big.clone()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":"123","username":"x"}"#.into()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":"1234567890123456a","username":"x"}"#.into()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":"123456789012345678901","username":"x"}"#.into()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":"../../1234567890","username":"x"}"#.into()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":"12345678901234567 ","username":"x"}"#.into()),
+            ("/api/bot/upload-links", r#"{"discord_user_id":null,"username":"x"}"#.into()),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":""}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"   "}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"a\nb"}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"a\u0000b"}}"#)),
+            ("/api/bot/upload-links", format!(r#"{{"discord_user_id":"{id}","username":"{}"}}"#, "x".repeat(101))),
+        ];
+        for report in ["", "../etc/passwd", "a b", "a/b", "é", "a%2fb", "<script>", &"r".repeat(65)] {
+            bodies.push((
+                "/api/bot/report-links",
+                serde_json::json!({"discord_user_id":id,"username":"x","report_id":report}).to_string(),
+            ));
+        }
+        bodies.push(("/api/bot/report-links", format!(r#"{{"discord_user_id":"{id}","username":"x"}}"#)));
+        bodies.push(("/api/bot/report-links", format!(r#"{{"discord_user_id":"{id}","username":"x","report_id":"r","new":true}}"#)));
+        bodies.push(("/api/bot/report-links", r#"{"discord_user_id":"1","username":"x","report_id":"r"}"#.into()));
+        for (route, body) in &bodies {
+            let r = bot_call(&st, route, Some("bot-secret"), Some(body)).await;
+            assert!(
+                r.status().is_client_error() && r.status() != StatusCode::NOT_FOUND,
+                "{route} {body:.80}: {}",
+                r.status()
+            );
+            assert!(!r.headers().contains_key(header::LOCATION));
+        }
+        assert_eq!(link_rows(&st, "upload_links"), 0);
+        assert_eq!(link_rows(&st, "upload_link_replacements"), 0);
+        // The longest accepted values still work, and the token never appears in a refusal.
+        let ok = bot_call(
+            &st,
+            "/api/bot/report-links",
+            Some("bot-secret"),
+            Some(&serde_json::json!({"discord_user_id":"12345678901234567890","username":"x".repeat(100),"report_id":"A-b_c.9".repeat(9) + "a"}).to_string()),
+        )
+        .await;
+        assert_eq!(ok.status(), StatusCode::CREATED);
+        // Without the bot secret the mint routes do not exist for the caller.
+        for token in [None, Some("wrong"), Some("")] {
+            for route in ["/api/bot/upload-links", "/api/bot/report-links"] {
+                let r = bot_call(&st, route, token, Some(&format!(r#"{{"discord_user_id":"{id}","username":"x","report_id":"r"}}"#))).await;
+                assert_eq!(r.status(), StatusCode::NOT_FOUND, "{route} {token:?}");
+            }
+            for route in ["/api/bot/upload-receipts", "/api/bot/volunteer-requests"] {
+                assert_eq!(bot_call(&st, route, token, None).await.status(), StatusCode::NOT_FOUND);
+            }
+        }
+        assert_eq!(link_rows(&st, "upload_links"), 1);
+        for query in ["limit=0", "limit=101", "limit=-1", "limit=x", "after=x", "after=99999999999999999999"] {
+            for route in ["/api/bot/upload-receipts", "/api/bot/volunteer-requests"] {
+                let r = bot_call(&st, &format!("{route}?{query}"), Some("bot-secret"), None).await;
+                assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{route}?{query}");
+            }
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_belong_to_one_member_and_never_cross() {
+        let st = pair_state();
+        let (a, b) = ("12345678901234567", "22345678901234567");
+        let url = |v: &serde_json::Value| v["url"].as_str().unwrap().to_string();
+        let path_of = |u: &str| u[u.find("/u/").unwrap()..].to_string();
+        let a1 = pair_json(upload_link_create(&st, a).await).await;
+        let b1 = pair_json(upload_link_create(&st, b).await).await;
+        assert_ne!(url(&a1), url(&b1));
+        // Asking again returns your own link, never the other member's.
+        assert_eq!(url(&pair_json(upload_link_create(&st, a).await).await), url(&a1));
+        assert_eq!(url(&pair_json(upload_link_create(&st, b).await).await), url(&b1));
+        let (pa, pb) = (path_of(&url(&a1)), path_of(&url(&b1)));
+        // A file sent through A's link is credited to A and invisible on B's page.
+        let r = upload_link_files(
+            &st,
+            &pa,
+            &[("native", "member-a-secret.prt", r#"{"format":"creo","version":"1"}"#)],
+            &[],
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let page_a = upload_link_html(bot_call(&st, &pa, None, None).await).await;
+        let page_b = upload_link_html(bot_call(&st, &pb, None, None).await).await;
+        assert!(page_a.contains("member-a-secret.prt"));
+        assert!(!page_b.contains("member-a-secret"));
+        assert!(page_b.contains("Nothing sent yet"));
+        let owners: Vec<String> = st
+            .conn()
+            .unwrap()
+            .prepare("SELECT discord_user_id FROM upload_receipts")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(owners, vec![a.to_string()]);
+        // Quota is per member: A's charge leaves B's counters untouched.
+        let used: Vec<(String, i64)> = st
+            .conn()
+            .unwrap()
+            .prepare("SELECT discord_user_id,uploads_used FROM upload_links ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(used, vec![(a.to_string(), 1), (b.to_string(), 0)]);
+        // B asking to volunteer files the request under B only.
+        let r = link_post(&st, &format!("{pb}/volunteer"), "application/json", Some("application/json")).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let who: Vec<String> = st
+            .conn()
+            .unwrap()
+            .prepare("SELECT discord_user_id FROM volunteer_requests")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(who, vec![b.to_string()]);
+        // Replacing B's link revokes B's old one and leaves A's working.
+        let b2 = pair_json(upload_link_replace(&st, b).await).await;
+        assert_ne!(url(&b2), url(&b1));
+        assert_eq!(bot_call(&st, &pb, None, None).await.status(), StatusCode::GONE);
+        assert_eq!(bot_call(&st, &pa, None, None).await.status(), StatusCode::OK);
+        assert_eq!(bot_call(&st, &path_of(&url(&b2)), None, None).await.status(), StatusCode::OK);
+        // Report links: the same report id for two members stays separate, and minting
+        // one never revokes the other's or a member's standing link.
+        let ra = pair_json(report_link_create(&st, "same-report").await).await;
+        let rb = pair_json(
+            bot_call(
+                &st,
+                "/api/bot/report-links",
+                Some("bot-secret"),
+                Some(&serde_json::json!({"discord_user_id":b,"username":"b","report_id":"same-report"}).to_string()),
+            )
+            .await,
+        )
+        .await;
+        let (ra, rb) = (path_of(&url(&ra)), path_of(&url(&rb)));
+        assert_ne!(ra, rb);
+        for p in [&pa, &ra, &rb, &path_of(&url(&b2))] {
+            assert_eq!(bot_call(&st, p, None, None).await.status(), StatusCode::OK, "{p}");
+        }
+        // A report link is not a standing link: it cannot ask to volunteer.
+        let r = link_post(&st, &format!("{ra}/volunteer"), "application/json", Some("application/json")).await;
+        assert_eq!(r.status(), StatusCode::GONE);
+        assert_eq!(link_rows(&st, "volunteer_requests"), 1);
+        // No upload-link token works as a bot or volunteer credential.
+        let token = pa.strip_prefix("/u/").unwrap();
+        for route in ["/api/bot/upload-receipts", "/api/bot/volunteer-requests", "/api/bot/upload-links"] {
+            assert_eq!(bot_call(&st, route, Some(token), None).await.status(), StatusCode::NOT_FOUND);
+        }
+        upload_links_no_volunteer(&st);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_open_refuses_forged_cookies_hosts_and_bad_sign_ins() {
+        use crate::pairs::open::*;
+        use axum::http::HeaderMap;
+        use tower::ServiceExt;
+        let st = pair_state();
+        let now = db::now();
+        for token in ["", "!!!", "AAAA", "AAAAAAAAAAAAAAAAAAAA", "a=b", "%00"] {
+            assert!(unseal(&st, "session", token, now).is_none(), "{token}");
+        }
+        assert!(unseal(&st, "session", &"A".repeat(4097), now).is_none());
+        assert!(unseal(&st, "session", &"A".repeat(4096), now).is_none());
+        let user = serde_json::json!({"id":"12345678901234567","username":"designer"});
+        let good = seal(&st, "session", user.clone(), now + 600);
+        assert!(unseal(&st, "session", &good, now).is_some());
+        // Tampering with any byte, or a different server key, breaks it.
+        let mut flipped = good.clone().into_bytes();
+        let last = flipped.len() - 2;
+        flipped[last] = if flipped[last] == b'A' { b'B' } else { b'A' };
+        assert!(unseal(&st, "session", &String::from_utf8(flipped).unwrap(), now).is_none());
+        let mut other = pair_state();
+        Arc::get_mut(&mut other).unwrap().admin_token = "another-server-key-another-server-key".into();
+        assert!(unseal(&other, "session", &good, now).is_none());
+        assert!(!valid_state(&st, "", "", now));
+        let state = seal(&st, "state", serde_json::json!("nonce"), now + 600);
+        assert!(!valid_state(&st, &state, "", now));
+        assert!(!valid_state(&st, &state, "nonc", now));
+        assert!(!valid_state(&st, &state, "nonce2", now));
+        assert!(!valid_state(&st, &seal(&st, "state", serde_json::json!(5), now + 600), "5", now));
+        // Which cookie signs you in: only the exact name, with a good seal.
+        let conf = Config {
+            client_id: "client".into(),
+            secret: Some("secret".into()),
+            token_url: String::new(),
+            user_url: String::new(),
+        };
+        let signed_in = |cookies: &[String]| {
+            let mut h = HeaderMap::new();
+            for c in cookies {
+                h.append(header::COOKIE, c.parse().unwrap());
+            }
+            let body = page_with(&st, h, &conf);
+            async move { upload_link_html(body).await.contains(r#"action="/upload""#) }
+        };
+        assert!(signed_in(&[format!("__Host-fx_upload={good}")]).await);
+        assert!(signed_in(&[format!("a=b; __Host-fx_upload={good}; c=d")]).await);
+        assert!(signed_in(&["x=y".into(), format!("__Host-fx_upload={good}")]).await);
+        for bad_cookie in [
+            String::new(),
+            "__Host-fx_upload=".into(),
+            "__Host-fx_upload=garbage".into(),
+            format!("x__Host-fx_upload={good}"),
+            format!("__Host-fx_upload_state={good}"),
+            format!("fx_upload={good}"),
+            format!("__Host-fx_upload {good}"),
+            format!("__Host-fx_upload={state}"),
+            format!("__Host-fx_upload={}", seal(&st, "session", user.clone(), now - 1)),
+            format!("__Host-fx_upload={}", seal(&st, "session", serde_json::json!({"id":5}), now + 600)),
+            format!("__Host-fx_upload={}", seal(&st, "session", serde_json::json!("12345678901234567"), now + 600)),
+            format!("__Host-fx_upload={}", seal(&st, "session", user.clone(), now + 600).replace('A', "")[..4].to_string()),
+        ] {
+            assert!(!signed_in(&[bad_cookie.clone()]).await, "{bad_cookie}");
+        }
+        // The first cookie of a name wins, so a planted second one cannot replace a bad first.
+        assert!(!signed_in(&["__Host-fx_upload=garbage".into(), format!("__Host-fx_upload={good}")]).await);
+        // Uploads: wrong site, no session, forged session; none stores anything.
+        let conf = Arc::new(conf);
+        let (handler_st, handler_conf) = (st.clone(), conf.clone());
+        let app = axum::Router::new()
+            .route(
+                "/upload",
+                axum::routing::post(
+                    move |headers: HeaderMap,
+                          mp: Result<
+                        axum::extract::Multipart,
+                        axum::extract::multipart::MultipartRejection,
+                    >| {
+                        let (st, conf) = (handler_st.clone(), handler_conf.clone());
+                        async move { upload_with(&st, headers, mp, &conf).await }
+                    },
+                ),
+            )
+            .layer(axum::extract::DefaultBodyLimit::max(crate::pairs::MAX_PAIR_BYTES));
+        let send = |cookie: Option<String>, origin: Option<&str>| {
+            let mut req = axum::http::Request::post("/upload").header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            );
+            if let Some(c) = cookie {
+                req = req.header(header::COOKIE, c);
+            }
+            if let Some(o) = origin {
+                req = req.header(header::ORIGIN, o);
+            }
+            let body = pair_body(&[("native", "part.prt", r#"{"format":"creo","version":"1"}"#)], &[]);
+            let app = app.clone();
+            async move {
+                app.oneshot(req.body(axum::body::Body::from(body)).unwrap())
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        };
+        let cookie = Some(format!("__Host-fx_upload={good}"));
+        for origin in [
+            "https://evil.example",
+            "null",
+            "http://fixtures.dutchmancad.xyz",
+            "https://fixtures.dutchmancad.xyz.evil.example",
+            "https://fixtures.dutchmancad.xyz:8443",
+            "https://FIXTURES.dutchmancad.xyz.",
+            "",
+        ] {
+            assert_eq!(send(cookie.clone(), Some(origin)).await, StatusCode::FORBIDDEN, "{origin}");
+        }
+        assert_eq!(send(None, Some("https://fixtures.dutchmancad.xyz")).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(send(Some("__Host-fx_upload=garbage".into()), None).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(send(Some(format!("__Host-fx_upload_state={good}")), None).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(link_rows(&st, "pairs"), 0);
+        assert_eq!(link_rows(&st, "open_upload_attempts"), 0);
+        assert_eq!(send(cookie, Some("https://fixtures.dutchmancad.xyz")).await, StatusCode::OK);
+        assert_eq!(link_rows(&st, "pairs"), 1);
+        // The configuration, not the cookie, decides whether the page is open at all.
+        let closed = Config { client_id: String::new(), secret: Some("s".into()), ..Config { client_id: String::new(), secret: None, token_url: String::new(), user_url: String::new() } };
+        assert!(!closed.open());
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, format!("__Host-fx_upload={good}").parse().unwrap());
+        let body = upload_link_html(page_with(&st, h, &closed)).await;
+        assert!(body.contains("not open yet") && !body.contains("<form"));
+        let blank = Config::read(&st.data_dir.join("none"), String::new());
+        assert!(!blank.open());
+        let path = st.data_dir.join("secret");
+        for contents in ["", "  \n\t\n"] {
+            std::fs::write(&path, contents).unwrap();
+            assert!(!Config::read(&path, "client".into()).open());
+        }
+        std::fs::write(&path, "  spaced-secret \n").unwrap();
+        assert_eq!(Config::read(&path, "c".into()).secret.as_deref(), Some("spaced-secret"));
+        assert!(!Config::read(&path, String::new()).open());
+        assert_eq!(Config::read(&path, "c".into()).token_url, "https://discord.com/api/oauth2/token");
+        // A directory or binary file as the secret path is a closed page, not a crash.
+        assert!(!Config::read(&st.data_dir, "c".into()).open());
+        std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+        assert!(!Config::read(&path, "c".into()).open());
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_open_callback_and_state_store_refuse_hostile_input() {
+        use crate::pairs::open::*;
+        use axum::http::HeaderMap;
+        let st = pair_state();
+        let now = db::now();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = axum::Router::new()
+            .route("/token-ok", axum::routing::post(|| async { axum::Json(serde_json::json!({"access_token":"t"})) }))
+            .route("/token-none", axum::routing::post(|| async { axum::Json(serde_json::json!({"nope":1})) }))
+            .route("/token-403", axum::routing::post(|| async { StatusCode::FORBIDDEN }))
+            .route("/token-junk", axum::routing::post(|| async { "not json" }))
+            .route("/user-bad-id", axum::routing::get(|| async { axum::Json(serde_json::json!({"id":"../1","username":"x"})) }))
+            .route("/user-bad-name", axum::routing::get(|| async { axum::Json(serde_json::json!({"id":"12345678901234567","username":"a\nb"})) }))
+            .route("/user-empty-name", axum::routing::get(|| async { axum::Json(serde_json::json!({"id":"12345678901234567","username":"  "})) }))
+            .route("/user-shape", axum::routing::get(|| async { axum::Json(serde_json::json!({"id":12345678901234567u64})) }))
+            .route("/user-500", axum::routing::get(|| async { StatusCode::INTERNAL_SERVER_ERROR }));
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let conf = |token: &str, user: &str| Config {
+            client_id: "client".into(),
+            secret: Some("secret".into()),
+            token_url: format!("http://{addr}/{token}"),
+            user_url: format!("http://{addr}/{user}"),
+        };
+        for (token, user) in [
+            ("token-none", "user-500"),
+            ("token-403", "user-500"),
+            ("token-junk", "user-500"),
+            ("token-ok", "user-500"),
+            ("token-ok", "user-bad-id"),
+            ("token-ok", "user-bad-name"),
+            ("token-ok", "user-empty-name"),
+            ("token-ok", "user-shape"),
+            ("token-ok", "missing"),
+        ] {
+            let r = exchange(&conf(token, user), "code").await;
+            assert!(r.is_err(), "{token} {user}");
+            assert!(r.err().unwrap().0.is_client_error());
+        }
+        let dead = Config { token_url: "http://127.0.0.1:1/token".into(), ..conf("token-ok", "user-500") };
+        assert!(exchange(&dead, "code").await.is_err());
+        // Callback: every refusal happens before the Discord call and sets no session.
+        let state = seal(&st, "state", serde_json::json!("nonce"), now + 600);
+        let with = |cookie: Option<String>| {
+            let mut h = HeaderMap::new();
+            if let Some(c) = cookie {
+                h.insert(header::COOKIE, c.parse().unwrap());
+            }
+            h
+        };
+        let conf_ok = conf("token-none", "user-500");
+        let long = "s".repeat(129);
+        let big = "c".repeat(4097);
+        for (cookie, code, st_arg) in [
+            (Some(format!("__Host-fx_upload_state={state}")), None, Some("nonce")),
+            (Some(format!("__Host-fx_upload_state={state}")), Some(""), Some("nonce")),
+            (Some(format!("__Host-fx_upload_state={state}")), Some(big.as_str()), Some("nonce")),
+            (Some(format!("__Host-fx_upload_state={state}")), Some("code"), None),
+            (Some(format!("__Host-fx_upload_state={state}")), Some("code"), Some(long.as_str())),
+            (Some(format!("__Host-fx_upload_state={state}")), Some("code"), Some("other")),
+            (Some(format!("__Host-fx_upload_state={state}")), Some("code"), Some("")),
+            (None, Some("code"), Some("nonce")),
+            (Some("__Host-fx_upload_state=junk".into()), Some("code"), Some("nonce")),
+            (Some(format!("__Host-fx_upload={state}")), Some("code"), Some("nonce")),
+            // Valid cookie but the server never issued this state (or it expired).
+            (Some(format!("__Host-fx_upload_state={state}")), Some("code"), Some("nonce")),
+        ] {
+            let r = callback_with(
+                &st,
+                with(cookie.clone()),
+                Callback { code: code.map(Into::into), state: st_arg.map(Into::into) },
+                &conf_ok,
+            )
+            .await;
+            let err = r.expect_err(&format!("{cookie:?} {code:?} {st_arg:?}"));
+            assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        }
+        // A closed page answers without touching the state or the network.
+        let closed = Config { client_id: String::new(), ..conf("token-ok", "user-500") };
+        let r = callback_with(&st, with(None), Callback { code: None, state: None }, &closed).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        assert!(!r.headers().contains_key(header::SET_COOKIE));
+        // A stored state is single use, and an expired one is refused.
+        st.conn().unwrap().execute_batch("CREATE TABLE IF NOT EXISTS upload_oauth_states(state TEXT PRIMARY KEY, expires INTEGER NOT NULL)").unwrap();
+        st.conn().unwrap().execute("INSERT INTO upload_oauth_states VALUES('nonce',?1)", [now - 1]).unwrap();
+        let r = callback_with(
+            &st,
+            with(Some(format!("__Host-fx_upload_state={state}"))),
+            Callback { code: Some("code".into()), state: Some("nonce".into()) },
+            &conf_ok,
+        )
+        .await;
+        assert_eq!(r.expect_err("expired").0, StatusCode::BAD_REQUEST);
+        server.abort();
+        // State store: expired rows are swept, the table is capped, a repeat state is refused.
+        let c = st.conn().unwrap();
+        c.execute("DELETE FROM upload_oauth_states", []).unwrap();
+        drop(c);
+        reserve_state(&st, "old", now - 700).unwrap();
+        reserve_state(&st, "fresh", now).unwrap();
+        assert_eq!(link_rows(&st, "upload_oauth_states"), 1, "the expired state is swept");
+        assert!(reserve_state(&st, "fresh", now).is_err());
+        {
+            let c = st.conn().unwrap();
+            let mut insert = c.prepare("INSERT INTO upload_oauth_states VALUES(?1,?2)").unwrap();
+            for i in 0..1999 {
+                insert.execute(rusqlite::params![format!("s{i}"), now + 600]).unwrap();
+            }
+        }
+        assert_eq!(reserve_state(&st, "one-too-many", now).unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(link_rows(&st, "upload_oauth_states"), 2000);
+        // Attempt limits count per account, hostile account strings included.
+        for account in ["", "x' OR '1'='1", "../../x", &"a".repeat(10_000)] {
+            for _ in 0..5 {
+                claim(&st, account, 50_000).unwrap();
+            }
+            assert_eq!(claim(&st, account, 50_000).unwrap_err().0, StatusCode::TOO_MANY_REQUESTS);
+        }
+        claim(&st, "unrelated", 50_000).unwrap();
+        // Extensions are matched exactly, so look-alikes and paths are refused.
+        for ext in ["", "Zip", "step ", ".step", "step.exe", "zip\0", "../zip", "exe", "html", "svg"] {
+            assert!(!allowed(ext), "{ext:?}");
+        }
+        for ext in ["step", "stp", "zip", "ipt", "f3d", "prt"] {
+            assert!(allowed(ext), "{ext}");
+        }
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
@@ -12547,7 +13155,7 @@ mod tests {
                 .await;
         assert_eq!(status["url"], URL);
         assert!(status["open"].is_boolean());
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -12612,7 +13220,7 @@ mod tests {
             router(st.clone()).oneshot(request).await.unwrap().status(),
             StatusCode::PAYLOAD_TOO_LARGE
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
         let request = axum::http::Request::post(format!("{path}/files"))
             .header(
                 header::CONTENT_TYPE,
@@ -12833,6 +13441,13 @@ mod tests {
         assert!(incoming().is_empty());
         server.abort();
         let _ = server.await;
+        cleanup_state(&st).await;
+    }
+
+    // Upload responses do not join the best-effort thumbnail writer. Await its
+    // actual task (including staging cleanup), rather than a file appearing.
+    async fn cleanup_state(st: &Arc<AppState>) {
+        crate::pairs::thumbnails::wait_for_tests(&st.data_dir).await;
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
@@ -13037,11 +13652,11 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            owner_text(owner_call(&st, &owner_path, Some("raykholo@github")).await).await,
+            owner_text(owner_call(&st, &owner_path, Some("owner@github")).await).await,
             "G0 X0"
         );
         let html = owner_text(
-            owner_call(&st, &format!("/owner/pairs/{id}"), Some("raykholo@github")).await,
+            owner_call(&st, &format!("/owner/pairs/{id}"), Some("owner@github")).await,
         )
         .await;
         assert!(html.contains("sample__fanuc.nc"));
@@ -13129,7 +13744,7 @@ mod tests {
             pair_json(r).await["companions"].as_array().unwrap().len(),
             7
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     async fn assert_supplementary_design_counts(st: &Arc<AppState>, expected: usize) {
@@ -13199,10 +13814,10 @@ mod tests {
         pair_upload(&st, &[("native", "extra.cad", "extra")], &fields).await;
         crate::pairs::pair_note_of(&mut st.conn().unwrap(), 6, 1).unwrap();
         assert_supplementary_design_counts(&st, 1).await;
-        let html = owner_text(owner_call(&st, "/owner/pairs", Some("raykholo@github")).await).await;
+        let html = owner_text(owner_call(&st, "/owner/pairs", Some("owner@github")).await).await;
         assert!(html.contains("1 submissions"));
         assert!(!html.contains("index.csv"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -13277,7 +13892,7 @@ mod tests {
         // The latest design, rather than an older design or a note, receives new supplements.
         let r = pair_upload(&st, &[("native", "preview.svg", "<svg/>")], &fields).await;
         assert_eq!(pair_json(r).await["note_of"], 6);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -13324,7 +13939,7 @@ mod tests {
         let r = pair_upload(&st, &[("native", "third.svg", "<svg>third</svg>")], &fields).await;
         assert_eq!(pair_json(r).await["note_of"], 1);
         assert_supplementary_design_counts(&st, 1).await;
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -13375,7 +13990,7 @@ mod tests {
         );
         drop(c);
         assert_supplementary_design_counts(&st, 1).await;
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -13426,7 +14041,7 @@ mod tests {
         .unwrap();
         assert!(crate::pairs::uploader_result::all_for_test(&c).is_empty());
         drop(c);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -13560,7 +14175,7 @@ mod tests {
             .status(),
             StatusCode::NOT_FOUND
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -13643,7 +14258,7 @@ mod tests {
             .status(),
             StatusCode::CREATED
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -13720,7 +14335,7 @@ mod tests {
             .status(),
             StatusCode::TOO_MANY_REQUESTS
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     async fn pair_attach(
@@ -13816,7 +14431,7 @@ mod tests {
                 owner_call(
                     &st,
                     &format!("/owner/pairs/{id}/preview"),
-                    Some("raykholo@github"),
+                    Some("owner@github"),
                 )
                 .await,
             ] {
@@ -13855,7 +14470,7 @@ mod tests {
             std::fs::read(st.data_dir.join("pairs/1/preview.png")).unwrap(),
             checker
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -13945,7 +14560,7 @@ mod tests {
                 .file_name()
                 .to_string_lossy()
                 .starts_with(".incoming-")));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -14010,7 +14625,7 @@ mod tests {
                 .count(),
             1
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -14109,7 +14724,7 @@ mod tests {
         )
         .await;
         assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -14200,7 +14815,7 @@ mod tests {
             sent["note"],
             format!("Saved without the STEP: {STEP_NO_SOLIDS}")
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -14225,7 +14840,7 @@ mod tests {
                 .unwrap()
                 .is_empty());
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -14333,7 +14948,7 @@ mod tests {
                 .file_name()
                 .to_string_lossy()
                 .starts_with(".incoming")));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -14442,7 +15057,7 @@ mod tests {
             std::fs::read_to_string(st.data_dir.join("pairs/1/step.step")).unwrap(),
             step.2
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -14526,7 +15141,7 @@ mod tests {
         .unwrap();
         assert!(html.contains("href=\"/owner/pairs/1\""));
         assert!(html.contains("href=\"/owner/pairs/2\""));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -14593,7 +15208,7 @@ mod tests {
                 StatusCode::CREATED
             );
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -14869,7 +15484,7 @@ mod tests {
                 .status(),
             StatusCode::NOT_FOUND
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -15064,7 +15679,7 @@ mod tests {
         assert!(html.contains("<th>STEP</th>"));
         assert!(html.contains("<td>AP242</td>"));
         assert!(html.contains("<td>Future_Schema</td>"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -15244,7 +15859,7 @@ mod tests {
         )
         .await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -15401,7 +16016,7 @@ mod tests {
             .unwrap()
             .iter()
             .all(|p| p["source_program"] == "Future CAD <2027>"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -15477,7 +16092,7 @@ mod tests {
         )
         .await;
         assert_eq!(unknown["pairs"].as_array().unwrap().len(), 1);
-        let r = owner_call(&st, "/owner/pairs/2/native", Some("raykholo@github")).await;
+        let r = owner_call(&st, "/owner/pairs/2/native", Some("owner@github")).await;
         assert_eq!(r.status(), StatusCode::OK);
         assert_eq!(
             r.headers()[header::CONTENT_TYPE],
@@ -15488,7 +16103,7 @@ mod tests {
             .to_str()
             .unwrap()
             .starts_with("attachment;"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -15539,7 +16154,7 @@ mod tests {
                 .unwrap()
                 .starts_with("attachment;"));
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -15611,7 +16226,7 @@ mod tests {
                 .count(),
             0
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -15715,7 +16330,7 @@ mod tests {
         )
         .await;
         assert_eq!(r.status(), StatusCode::CONFLICT);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -15815,7 +16430,7 @@ mod tests {
             .status(),
             StatusCode::BAD_REQUEST
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -16084,7 +16699,7 @@ mod tests {
         let listed = pair_json(bot_call(&st, "/api/check/pairs", token, None).await).await;
         assert_eq!(listed["versions"]["cadmpeg"], "cadmpeg 1");
         assert_eq!(listed["versions"]["solidcraft_cli"], "solidcraft-cli 1");
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -16291,7 +16906,7 @@ mod tests {
                 .status(),
             StatusCode::NOT_FOUND
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -16411,7 +17026,7 @@ mod tests {
         let requeued =
             pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
         assert_eq!(requeued["checked_at"], p["checked_at"]);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -16579,7 +17194,7 @@ mod tests {
         assert!(!version_stale(&v, App::from_key("fusion").unwrap()));
         let receipt = pair_json(cam_batch(&st, &v.token, &[("M01a.f3d", b"dummy")]).await).await;
         assert_eq!(receipt["files"][0]["stored"], true);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -16624,7 +17239,7 @@ mod tests {
                 assert_eq!(pair_json(response).await, error);
             }
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -16657,7 +17272,7 @@ mod tests {
         assert_eq!(error["status"], 500);
         assert!(error["message"].as_str().unwrap().contains("Try again"));
         assert_eq!(error["fix_url"], format!("/v/{}", v.token));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -16750,7 +17365,7 @@ mod tests {
                 .status(),
             StatusCode::BAD_REQUEST
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -16936,7 +17551,7 @@ mod tests {
                 StatusCode::OK
             );
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -17366,7 +17981,7 @@ esac
             std::fs::read_to_string(st.data_dir.join("native.f3d")).unwrap(),
             eval
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -17627,7 +18242,7 @@ esac
             fake_upload(&c, fusion.id, "fusion:F01a");
             db::set_setting(&c, "test_accounts", "private-configured").unwrap();
         }
-        for handle in ["demo", "newbie-preview", "ray-test", "private-configured"] {
+        for handle in ["demo", "newbie-preview", "owner-test", "private-configured"] {
             let v = bot_volunteer(
                 &st,
                 handle,
@@ -17709,7 +18324,7 @@ esac
             "private-",
             "demo",
             "newbie-preview",
-            "ray-test",
+            "owner-test",
             "discord",
             "handle",
             "name",
@@ -18580,7 +19195,7 @@ esac
             let c = st.conn().unwrap();
             assert_eq!(c.query_row("SELECT recipe FROM builder_results WHERE batch_id=?1 AND kind='drawing'", [j["batch_id"].as_i64().unwrap()], |r| r.get::<_, String>(0)).unwrap(), expected);
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -19852,7 +20467,7 @@ esac
                 .file_name()
                 .to_string_lossy()
                 .starts_with("incoming-")));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -19959,7 +20574,7 @@ esac
         }
         assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 3);
         assert_eq!(count(&st, "SELECT COUNT(*) FROM pairs"), 0);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -20212,7 +20827,7 @@ esac
             .as_str()
             .unwrap_or_default()
             .contains("already submitted"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -20249,7 +20864,7 @@ esac
         assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
         let r = zip_upload(&st, bundle_zip(&refs[..2]), &DISCORD).await;
         assert_eq!(r.status(), StatusCode::CREATED);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -20307,7 +20922,7 @@ esac
             reply["id"].as_i64().unwrap(),
         );
         assert!(reason.contains("not split"), "{reason}");
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -20348,7 +20963,7 @@ esac
         assert_eq!(state(4).0, "new");
         // A drawing is checked by hand: it stays new, but says why.
         assert_eq!(state(5), ("new".into(), "drawing, checked by hand".into()));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -20429,7 +21044,7 @@ esac
             .execute("UPDATE pairs SET native_ext='ipt' WHERE id=400", [])
             .unwrap();
         assert!(c(400).unwrap_err().contains("not a zip"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -20437,7 +21052,7 @@ esac
         let st = pair_state();
         let discord = [
             ("discord_user_id", "423456789012345678"),
-            ("discord_username", "f15sim_like"),
+            ("discord_username", "volunteer_like"),
         ];
         let mut ids = Vec::new();
         for (name, consent) in [
@@ -20607,7 +21222,7 @@ esac
         let err = refile_pairs(&st, &ids[..1], &args).await.unwrap_err();
         assert!(err.contains("already refiled"), "{err}");
         assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_batches"), 1);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -21022,7 +21637,7 @@ esac
             }
             for text in [
                 "portal.",
-                "ts.net",
+                TAILNET_SUFFIX,
                 "fonts.googleapis",
                 "CC BY",
                 "contributor-private-name",
@@ -21319,7 +21934,7 @@ esac
             );
         }
         assert!(include_str!("../deploy/stack/Caddyfile").contains("/builders /builders/*"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -21350,7 +21965,7 @@ esac
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(axum::body::to_bytes(response.into_body(), macro_bytes.len()).await.unwrap().as_ref(), macro_bytes);
         assert_eq!(owner_call(&st, "/builders/solidworks-cam/unknown.bas", None).await.status(), StatusCode::NOT_FOUND);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -21401,7 +22016,7 @@ esac
                 "{path}"
             );
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -21509,7 +22124,7 @@ esac
             );
         }
         assert!(include_str!("../deploy/stack/Caddyfile").contains("/builders /builders/*"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -21561,24 +22176,31 @@ esac
             );
         }
         assert!(include_str!("../deploy/stack/Caddyfile").contains("/drawings/*"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
     async fn volunteer_drawings_are_served_only_when_listed_and_linked_with_credit() {
-        let mut st = pair_state();
-        let state = Arc::get_mut(&mut st).unwrap();
-        state.booklet_path = state.data_dir.join("recipes.html");
-        std::fs::create_dir_all(state.data_dir.join("drawings/volunteer")).unwrap();
-        for name in ["P01a-cvl.pdf", "unlisted.pdf"] {
-            std::fs::write(state.data_dir.join("drawings/volunteer").join(name), b"pdf").unwrap();
+        // Synthetic names only: real volunteer drawings are never in the repository.
+        let st = pair_state();
+        let dir = volunteer_dir(&st.data_dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("list.json"),
+            r#"[{"recipe": "P01b", "file": "P01b-example.pdf", "credit": "a volunteer", "made_in": "SolidWorks"},
+                {"recipe": "P03a", "file": "P03a-example.pdf", "credit": "a volunteer", "made_in": "SolidWorks"}]"#,
+        )
+        .unwrap();
+        for name in ["P01b-example.pdf", "unlisted.pdf"] {
+            std::fs::write(dir.join(name), b"pdf").unwrap();
         }
-        let ok = owner_call(&st, "/drawings/volunteer/P01a-cvl.pdf", None).await;
+        let ok = owner_call(&st, "/drawings/volunteer/P01b-example.pdf", None).await;
         assert_eq!(ok.status(), StatusCode::OK);
         assert_eq!(ok.headers()[header::CONTENT_TYPE], "application/pdf");
         for path in [
             "/drawings/volunteer/unlisted.pdf",
-            "/drawings/volunteer/P99a-cvl.pdf",
+            "/drawings/volunteer/P99a-example.pdf",
+            "/drawings/volunteer/list.json",
             "/drawings/volunteer/%2e%2e%2fP01a.pdf",
         ] {
             assert_eq!(
@@ -21587,28 +22209,15 @@ esac
                 "{path}"
             );
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
-
-        let b = crate::booklet::parse(include_str!("../tests/fixtures/reference-drawings.html"))
-            .unwrap();
-        let link = drawing_link(&b, &Step::parse("inventor:P01b").unwrap());
-        assert!(link.contains("Reference drawing") && link.contains("base P01a"));
-        assert!(link.contains(r#"href="/drawings/volunteer/P01b-cvl.pdf""#));
-        assert!(link.contains("by .cvl"));
-        let only = drawing_link(&b, &Step::parse("inventor:P03a").unwrap());
-        assert!(only.contains("Volunteer drawing") && !only.contains("Reference drawing"));
-        // Every listed drawing is a real file, one per recipe file, with a handle as credit.
-        let mut seen = std::collections::HashSet::new();
-        for d in volunteer_drawings() {
-            assert!(seen.insert(&d.recipe), "{} listed twice", d.recipe);
-            assert!(!d.credit.is_empty());
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../drawings/volunteer")
-                .join(&d.file);
-            if path.parent().is_some_and(|p| p.exists()) {
-                assert!(path.exists(), "{} is listed but missing", d.file);
-            }
-        }
+        let list = volunteer_drawings_in(&dir);
+        cleanup_state(&st).await;
+        assert_eq!(list.len(), 2);
+        let link = volunteer_links_from(&list, "P01b");
+        assert!(link.contains(r#"href="/drawings/volunteer/P01b-example.pdf""#));
+        assert!(link.contains("Volunteer drawing") && link.contains("by a volunteer"));
+        assert!(volunteer_links_from(&list, "P02a").is_empty());
+        // No folder, or no list in it: no volunteer drawings, no error.
+        assert!(volunteer_drawings_in(std::path::Path::new("/nonexistent")).is_empty());
         assert!(include_str!("../deploy/stack/Caddyfile").contains("/drawings/*"));
     }
 
@@ -22212,7 +22821,7 @@ esac
         let s = Step::parse("inventor-2025:P04c").unwrap();
         let html = outcome_html(&u, &o, &v, &s, &content);
         assert!(
-            html.contains("Updated since your file</b> (r1 to r5)"),
+            html.contains("Updated since your file</b> (r1 to r6)"),
             "{html}"
         );
         assert!(html.contains("<li>r2: Every twin starts from a"));
@@ -23347,6 +23956,22 @@ esac
         assert!(changes(Some(&assumed), &verified).contains(&"All 29 parts placed".into()));
         verified.steps.placements.as_mut().unwrap().placed = 28;
         assert!(!milestones(&verified).contains(&"placed"));
+        for status in ["partial", "verified"] {
+            let mut zero = old.clone();
+            zero.steps.step_match.status = status.into();
+            zero.steps.placements = Some(crate::progress::Placements {
+                placed: 0,
+                total: 0,
+                assumed: 0,
+            });
+            assert!(!milestones(&zero).contains(&"placed"));
+            assert!(!changes(None, &zero)
+                .iter()
+                .any(|s| s.contains("parts placed")));
+            assert!(!changes(Some(&confirmed), &zero)
+                .iter()
+                .any(|s| s.contains("parts placed")));
+        }
         let mut single = next.clone();
         single.steps.placements = None;
         assert!(!milestones(&single).contains(&"placed"));
@@ -23378,7 +24003,7 @@ esac
         let volunteer = bot_volunteer(&st, "progress-maker", Some("maker"), "");
         {
             let c = st.conn().unwrap();
-            c.execute("INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,step_sha256,step_size,native_name,step_name,created,updated) VALUES(1,'12345678901234567','discord','Fusion','f3z',?1,3,?2,3,'Tripteron.f3z','Tripteron.step',0,0)",rusqlite::params!["a".repeat(64),"b".repeat(64)]).unwrap();
+            c.execute("INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,step_sha256,step_size,native_name,step_name,created,updated) VALUES(1,'12345678901234567','discord','Fusion','f3z',?1,3,?2,3,'Gantry.f3z','Gantry.step',0,0)",rusqlite::params!["a".repeat(64),"b".repeat(64)]).unwrap();
             for (id, test) in [(2, 0), (3, 1)] {
                 c.execute("INSERT INTO pairs(id,volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated,is_test) VALUES(?1,?2,'portal','Fusion','f3d',?3,3,0,0,?4)",rusqlite::params![id,volunteer.id,id.to_string().repeat(64),test]).unwrap();
             }
@@ -23433,7 +24058,7 @@ esac
         assert!(cards["cards"][0]["measured_at"].is_null());
         let url = cards["cards"][0]["url"].as_str().unwrap();
         assert!(url.starts_with(&format!("{}/s/", crate::progress_base_url())));
-        assert!(!cards.to_string().contains("tailb5574c"));
+        assert!(!cards.to_string().contains(TAILNET_SUFFIX));
         let path = format!("/s/{}", url.rsplit('/').next().unwrap());
         assert_eq!(path.len(), 46);
         let again =
@@ -23617,7 +24242,7 @@ esac
         assert!(html.contains("<li>🔄 8 of 29 parts confirmed in place, 21 assumed</li>"));
         assert!(!html.contains("✅ Every part placed"));
         assert!(html.contains("Track support"));
-        assert!(!html.contains("tailb5574c"));
+        assert!(!html.contains(TAILNET_SUFFIX));
         assert!(html.contains("data:image/png;base64,"));
         assert!(html.contains("❌ not yet"));
         assert!(html.contains("🟡 geometry only"));
@@ -23646,6 +24271,39 @@ esac
                 .await
                 .unwrap()
         );
+        // Empty assemblies never display placement completion, even with verified shape.
+        for (time, status) in [
+            ("2026-11-18T23:31:00Z", "partial"),
+            ("2026-11-18T23:32:00Z", "verified"),
+        ] {
+            let mut zero = v.clone();
+            zero["measured_at"] = serde_json::json!(time);
+            zero["steps"]["step_match"]["status"] = serde_json::json!(status);
+            zero["steps"]["placements"] = serde_json::json!({"placed":0,"total":0,"assumed":0});
+            assert_eq!(
+                bot_call(
+                    &st,
+                    "/api/check/progress/1",
+                    Some("worker-secret"),
+                    Some(&zero.to_string())
+                )
+                .await
+                .status(),
+                StatusCode::NO_CONTENT
+            );
+            let response = bot_call(&st, &path, None, None).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let html = String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 100000)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            assert!(html.contains("🟡 Nothing to place yet: 0 of 0"));
+            assert!(!html.contains("Every part placed"));
+            assert!(!html.contains("All 0 parts placed"));
+        }
         // Updated snapshots drive the card, reached milestones, and plain latest change.
         let mut next = v.clone();
         next["measured_at"] = serde_json::json!("2026-11-19T00:00:00Z");
@@ -23700,7 +24358,7 @@ esac
             db::progress_snapshots(&st.conn().unwrap(), 1)
                 .unwrap()
                 .len(),
-            2
+            4 // Initial, two empty-assembly measurements, and the final update.
         );
         // A replacement is atomic and removes obsolete loss-link entries.
         for (body, status) in [
@@ -23772,7 +24430,7 @@ esac
             assert!(html.contains(crate::html::ICON_TAGS), "{path}");
         }
         assert!(include_str!("../../recipes.html").contains(crate::html::ICON_TAGS));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
     #[tokio::test]
     async fn fonts_are_self_hosted_and_no_page_asks_google() {
@@ -23830,7 +24488,7 @@ esac
             assert!(!html.contains("fonts.googleapis.com"));
             assert!(!html.contains("fonts.gstatic.com"));
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     // ---------- the public Recipes section ----------
@@ -23944,7 +24602,7 @@ esac
         std::fs::remove_dir_all(st.data_dir.join("scoreboard")).unwrap();
         let bare = owner_text(scoreboard_get(&st, "/recipes").await).await;
         assert!(bare.contains("href=\"/recipes/P04\"") && !bare.contains("Results as of"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -24039,7 +24697,7 @@ esac
         // The link works: the scoreboard route serves the released file.
         let file = scoreboard_get(&st, "/scoreboard/files/inventor-2025_P04a.ipt").await;
         assert_eq!(file.status(), StatusCode::OK);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -24070,7 +24728,7 @@ esac
         assert!(
             html.contains("A person checks this by hand: We check the bend transition by hand.")
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -24107,7 +24765,7 @@ esac
             scoreboard_get(&st, "/recipes/P04").await.status(),
             StatusCode::OK
         );
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[cfg(unix)]
@@ -24122,7 +24780,7 @@ esac
         std::os::unix::fs::symlink(&elsewhere, st.data_dir.join("scoreboard")).unwrap();
         let html = owner_text(scoreboard_get(&st, "/recipes/P04").await).await;
         assert!(!html.contains("/scoreboard/files/") && html.contains("none yet"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -24163,7 +24821,7 @@ esac
         }
         let lines = remeasure(&st, Some(v.id), Some("001z"), true).await.unwrap();
         assert!(!lines.iter().any(|line| line.contains(" (upload")));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -24198,7 +24856,7 @@ esac
             assert_eq!(r.headers()[header::LOCATION], format!("/recipes/{}#{expected}", &expected[..3]));
         }
         assert_eq!(scoreboard_get(&st, "/recipes/001z").await.status(), StatusCode::NOT_FOUND);
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -24236,7 +24894,7 @@ esac
         assert_eq!(r.status(), StatusCode::OK);
         assert!(!r.headers().contains_key(header::SET_COOKIE));
         assert!(include_str!("../deploy/stack/Caddyfile").contains("/recipes /recipes/*"));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[test]
@@ -24261,7 +24919,7 @@ esac
         assert!(front.contains("href=\"/recipes\""));
         let page = owner_text(scoreboard_get(&st, "/recipes/P04").await).await;
         assert!(page.contains("href=\"/booklet.pdf\"") && page.contains("href=\"/recipes\""));
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     #[tokio::test]
@@ -24277,7 +24935,7 @@ esac
         ] {
             assert!(page.contains(rule), "{rule}");
         }
-        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        cleanup_state(&st).await;
     }
 
     async fn route_get(
@@ -24503,6 +25161,97 @@ esac
         for path in ["/recipes", "/recipes/P04"] {
             let r = route_get(&st, "POST", path, None).await;
             assert_eq!(r.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_report_links_are_single_use_expiring_and_not_volunteer_links() {
+        let st = pair_state();
+        let path = report_link_path(&st, "desktop.report-1").await;
+        let page = upload_link_html(bot_call(&st, &path, None, None).await).await;
+        assert!(!page.contains("Nothing sent yet"));
+        // A report link cannot be turned into a volunteer request.
+        assert_eq!(
+            pair_call(
+                &st,
+                "POST",
+                &format!("{path}/volunteer"),
+                None,
+                "application/json",
+                axum::body::Body::empty()
+            )
+            .await
+            .status(),
+            StatusCode::GONE
+        );
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM volunteer_requests", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        // Expiry closes it, even though it was never used.
+        st.conn()
+            .unwrap()
+            .execute("UPDATE upload_links SET report_expires=?1", [db::now() - 1])
+            .unwrap();
+        assert_eq!(
+            bot_call(&st, &path, None, None).await.status(),
+            StatusCode::GONE
+        );
+        // One accepted upload closes a live report link.
+        let path = report_link_path(&st, "desktop.report-2").await;
+        assert_eq!(
+            upload_link_files(
+                &st,
+                &path,
+                &[("native", "once.prt", r#"{"format":"creo","version":"r"}"#)],
+                &[]
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            bot_call(&st, &path, None, None).await.status(),
+            StatusCode::GONE
+        );
+        assert_eq!(
+            upload_link_files(
+                &st,
+                &path,
+                &[("native", "twice.prt", r#"{"format":"creo","version":"r2"}"#)],
+                &[]
+            )
+            .await
+            .status(),
+            StatusCode::GONE
+        );
+        // Receipts carry the report id and are always private.
+        let r = bot_call(&st, "/api/bot/upload-receipts", Some("bot-secret"), None).await;
+        let v = pair_json(r).await;
+        let receipts = v["receipts"].as_array().unwrap();
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(receipts[0]["report_id"], "desktop.report-2");
+        assert_eq!(receipts[0]["consent"], "private");
+        // Receipt and request listings validate their cursor and limit.
+        for p in [
+            "/api/bot/upload-receipts?limit=0",
+            "/api/bot/upload-receipts?limit=101",
+            "/api/bot/upload-receipts?after=-1",
+            "/api/bot/upload-receipts?after=abc",
+            "/api/bot/volunteer-requests?limit=0",
+            "/api/bot/volunteer-requests?after=-5",
+            "/api/bot/volunteer-requests?limit=x",
+        ] {
+            assert_eq!(
+                bot_call(&st, p, Some("bot-secret"), None).await.status(),
+                StatusCode::BAD_REQUEST,
+                "{p}"
+            );
         }
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
