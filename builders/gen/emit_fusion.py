@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.10.3'
+BUILDER_VERSION = '2026.12.10.4'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -122,6 +122,11 @@ def common_rows(spec, common=True):
     shared = core.load_spec(COMMON_SOURCE)
     rows = [copy.deepcopy(r) for r in shared['recipes'] if r['id'][0] in COMMON_FAMILIES and r['id'] not in own]
     for recipe in rows:
+        if recipe['id'] == 'P04':
+            for key in ('f', 'g', 'h'):
+                recipe['variants'][key].pop('scripted', None)
+                recipe['variants'][key].pop('why_not', None)
+                recipe['variants'][key]['notes'] = 'TimelineObject.isSuppressed: not yet checked on a real Fusion run'
         if recipe['id'] == 'P17':
             for variant in recipe['variants'].values():
                 variant.pop('scripted', None)
@@ -260,6 +265,8 @@ def _recipes(spec):
         ops += copy.deepcopy(v.get("ops", []))
         result = dict(id=key, ops=ops, scripted=v.get("scripted", recipe.get("scripted", True)),
                       why_not=v.get("why_not", recipe.get("why_not", "")))
+        if v.get("notes"):
+            result["notes"] = v["notes"]
         resolved[key] = result
         return copy.deepcopy(result)
 
@@ -289,9 +296,9 @@ def emit(spec, common=True):
     rows = _rows(spec, common)
     # These newly enabled appearance twins must preserve their specified solid.
     for row in rows:
-        if row['id'] in ('F11a', 'F11b'):
+        if row['id'] in ('F11a', 'F11b', 'F64a', 'F64b', 'F64c'):
             source = core.load_spec('fusion')
-            source = next(r for r in source['recipes'] if r['id'] == 'F11')
+            source = next(r for r in source['recipes'] if r['id'] == row['id'][:-1])
             row['readback'] = copy.deepcopy(source['expect'][row['id'][-1]])   # only these rows check their solid after building
     # A recipe the target emitter refuses is never scripted, whatever the spec default says.
     for row in rows:
@@ -1507,12 +1514,12 @@ def build(design, recipe, adsk, component=None):
                 if target_face.appearance is None or target_face.appearance.name != obj.name:
                     raise RuntimeError('Face appearance read-back failed')
         elif kind == 'Extrude':
-            if spec.get('surface'):
+            if spec.get('surface') or spec.get('open_profile'):
                 lines = [c for c in sketches[-1].sketchCurves if not c.isConstruction]
                 if len(lines) != 1:
                     raise RuntimeError('A surface extrude needs a sketch with exactly one curve')
                 inp = root.features.extrudeFeatures.createInput(root.createOpenProfile(lines[0], False), operation(spec))
-                inp.isSolid = False
+                inp.isSolid = not spec.get('surface', False)
             else:
                 inp = root.features.extrudeFeatures.createInput(selected_profiles(spec.get('profile', 'last')), operation(spec))
             start = spec.get('start', 'profile')
@@ -2041,6 +2048,11 @@ def build(design, recipe, adsk, component=None):
         if (design.designType != fusion.DesignTypes.DirectDesignType and hasattr(obj, 'healthState')
                 and obj.healthState != fusion.FeatureHealthStates.HealthyFeatureHealthState):
             raise RuntimeError('Feature is not healthy')
+        if spec.get('suppressed_in_tree'):
+            obj.timelineObject.isSuppressed = True
+            if not obj.timelineObject.isSuppressed:
+                raise RuntimeError('Feature suppression read-back failed')
+            observations['suppressed_in_tree'] = True
         if spec.get('name'):
             named[spec['name']] = obj
         records.append({'type':kind, 'name':obj.name, 'recipe':spec, 'observations':observations})
@@ -2464,7 +2476,7 @@ def translate(ops):
     allowed = {
         'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression', 'project', 'fillets', 'text'},
         'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper', 'taper2', 'extent2', 'participant_bodies',
-                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface', 'body_scope', 'thin', 'thickness', 'wall_location'},
+                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface', 'body_scope', 'thin', 'thickness', 'wall_location', 'open_profile'},
         'revolve': {'profile', 'axis', 'angle', 'op', 'direction', 'extent', 'angle2', 'to_plane'},
         'hole': {'at', 'on_face', 'face', 'hole_type', 'dia', 'through_all', 'extent',
                  'cb_dia', 'cb_depth', 'cs_dia', 'cs_angle', 'depth', 'tip', 'tip_angle', 'to_face'},
@@ -2704,7 +2716,7 @@ def translate(ops):
             if kind == 'app_specific':
                 reject('Native Fusion ' + str(op.get('op')) + ' feature/history semantics are not implemented')
             reject('Fusion operation not implemented: ' + str(kind))
-        extra = set(op) - allowed[kind] - {'type', 'name'}
+        extra = set(op) - allowed[kind] - {'type', 'name', 'suppressed_in_tree'}
         if extra:
             reject('Unsupported ' + kind + ' settings: ' + ', '.join(sorted(extra)))
         result = None
@@ -2793,6 +2805,8 @@ def translate(ops):
             if 'width_expression' in op:
                 result['width_expression'] = op['width_expression']
         elif kind == 'extrude':
+            if op.get('open_profile') and not op.get('thin'):
+                reject('An open solid profile requires thin extrude')
             if op.get('thin'):
                 if op.get('wall_location') != 'center' or op.get('thickness', 0) <= 0 or op.get('surface'):
                     reject('Thin extrude requires positive thickness and center wall location on a solid profile')
@@ -3331,6 +3345,10 @@ def translate(ops):
         if op.get('name'):
             result['name'] = op['name']
             names.add(op['name'])
+        if op.get('suppressed_in_tree'):
+            if kind != 'fillet':
+                reject('Suppression is implemented only for fillets')
+            result['suppressed_in_tree'] = True
         features.append(result)
     if not features:
         reject('Recipe has no implemented operations')

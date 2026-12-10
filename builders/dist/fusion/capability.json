@@ -1240,24 +1240,24 @@
   "why_not": "ThinExtrudeWallLocation inside/outside enum is not used in the repository."
  },
  "F64a": {
-  "scripted": false,
-  "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+  "scripted": true,
+  "why_not": ""
  },
  "F64b": {
-  "scripted": false,
-  "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+  "scripted": true,
+  "why_not": ""
  },
  "F64c": {
-  "scripted": false,
-  "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+  "scripted": true,
+  "why_not": ""
  },
  "F64d": {
   "scripted": false,
-  "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+  "why_not": "ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested inside/outside Y bounds."
  },
  "F64e": {
   "scripted": false,
-  "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+  "why_not": "ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested inside/outside Y bounds."
  },
  "F65a": {
   "scripted": true,
@@ -1472,16 +1472,16 @@
   "why_not": ""
  },
  "P04f": {
-  "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P04g": {
-  "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P04h": {
-  "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P05a": {
   "scripted": true,
