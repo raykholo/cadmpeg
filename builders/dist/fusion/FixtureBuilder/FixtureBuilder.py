@@ -24,7 +24,7 @@ import time
 import zipfile
 from pathlib import Path
 
-BUILDER_VERSION = '2026.12.10.1'
+BUILDER_VERSION = '2026.12.10.2'
 # Run in parts: 'all' runs every recipe in one go. Put a part number here (or in part.txt beside this script, or
 # FIXTURE_PART) to run only that part: about 20 recipes, its own folder and zip, "part k of N" in results.json.
 RUN_PART = 'all'
@@ -2082,8 +2082,11 @@ def build_cam(doc, design, cam_features, selectors, adsk, out, recipe_id):
                     cam_set(nc_input.parameters, 'nc_program_name', "'" + str(p['number']) + "'", record, label)
                     cam_set(nc_input.parameters, 'nc_program_comment', "'" + p['comment'] + "'", record, label)
                     cam_set(nc_input.parameters, 'nc_program_unit', "'Millimeters'", record, label)
-                    cam_set(nc_input.parameters, 'nc_program_post', "'" + post_path + "'", record, label)
-                    cam_set(nc_input.parameters, 'nc_program_output_folder', "'" + str(post_out) + "'", record, label)
+                    # A quoted path in a parameter expression reads a backslash as an escape: on Windows C:\ProgramData\... became a post that
+                    # does not exist ("3 : Configuration file not found") and an output folder nothing was written to. Forward slashes work
+                    # on every system.
+                    cam_set(nc_input.parameters, 'nc_program_post', "'" + Path(post_path).as_posix() + "'", record, label)
+                    cam_set(nc_input.parameters, 'nc_program_output_folder', "'" + post_out.as_posix() + "'", record, label)
                     cam_set(nc_input.parameters, 'nc_program_openInEditor', 'false', record, label)
                     nc_input.operations = [op for op, _ in operations]
                     program = cam.ncPrograms.add(nc_input)
@@ -3325,6 +3328,10 @@ PRIVACY_TEXT_EXT = ('.step', '.stp', '.log', '.json', '.txt', '.dxf', '.xml', '.
 # folder under the user's home; it is scrubbed like any text member (and emptied when it is not text this block can read)
 PRIVACY_LOG_EXT = ('.messagelog',)
 PRIVACY_ZIP_EXT = ('.fcstd', '.f3d', '.f3z', '.zip')
+# Binary zip members that are a display cache, where a profile path step is masked at the same length (privacy_scrub_binary)
+# instead of the file being dropped: Fusion's OGS scene cache records the folder Fusion runs from. Any other binary member
+# holding a path still fails its row.
+PRIVACY_BINARY_CACHE = ('/OGS/',)
 PRIVACY_NEUTRAL = 'Fixture Builder'
 # document properties that hold a person's name (FreeCAD: CreatedBy, LastModifiedBy, Company; Fusion metadata: author and account fields)
 PRIVACY_NAME_PROPS = ('CreatedBy', 'LastModifiedBy', 'Company', 'Author', 'Creator', 'Owner', 'LastSavedBy', 'ModifiedBy', 'UserName',
@@ -3516,6 +3523,37 @@ def privacy_scrub_bytes(data, ident, props=False):
     return data if new == text else new.encode(enc)
 
 
+def privacy_scrub_binary(data, ident):
+    """A binary member (Fusion's display cache, OGS/DefaultScene/world, holds the path Fusion runs from, under the profile folder):
+    the step Users\\<profile folder> becomes Public\\xxx..., and home/<name> becomes Shared/xx..., in UTF-8 and UTF-16 (either byte
+    order), the same number of bytes, so the member keeps every length and offset; Public and Shared are the folders the scan
+    already exempts. Only that path step changes: a name anywhere else stays, and the scan after this still finds it (fail closed)."""
+    names = [n for n in privacy_names(ident, host=False) if n]
+    leaf = re.split(r'[\\/]', (ident.get('home') or '').rstrip('\\/'))[-1]
+    if leaf and leaf not in names:
+        names.append(leaf)
+    if not names or not data:
+        return data
+    out = data
+    for enc in ('utf-8', 'utf-16-le', 'utf-16-be'):
+        e = lambda t: t.encode(enc, 'surrogatepass')
+        unit = len(e('x'))
+        sep = b'(?:' + re.escape(e('\\')) + b'|' + re.escape(e('/')) + b')'
+        for name in sorted(names, key=len, reverse=True):
+            for word, neutral in (('Users', 'Public'), ('home', 'Shared')):
+                pat = re.compile(b'(' + re.escape(e(word)) + b')(' + sep + b'+)' + re.escape(e(name)) + b'(?=' + sep + b')', re.I)
+
+                def swap(m, neutral=neutral):
+                    size = len(m.group(0))
+                    head = e(neutral) + m.group(2)
+                    fill = size - len(head)
+                    if fill < 0 or fill % unit:
+                        return m.group(0)            # cannot keep the length: left as it was, so the scan refuses the file
+                    return head + e('x') * (fill // unit)
+                out = pat.sub(swap, out)
+    return out
+
+
 def _privacy_profile_value(value, ident):
     return privacy_scrub_text(value, ident) != value or bool(re.search('onedrive', value, re.I))
 
@@ -3571,6 +3609,12 @@ def privacy_clean_zip(path, ident, fcstd=False):
                     data = None                 # unreadable here: its packed bytes are copied untouched
                 if data and info.filename.lower().endswith(PRIVACY_LOG_EXT) and not _privacy_is_text(info.filename, data):
                     new, changed = b'', True        # a log in a form this block cannot scrub (binary, utf-16 without a mark) is emptied
+                elif data and any(c in '/' + info.filename for c in PRIVACY_BINARY_CACHE) and not _privacy_is_text(info.filename, data):
+                    new = privacy_scrub_binary(data, ident)  # same length: a binary member keeps its layout
+                    if new == data:
+                        new = None
+                    else:
+                        changed = True
                 elif data is not None and _privacy_is_text(info.filename, data):
                     new = data
                     if fcstd and info.filename.lower().endswith('.xml'):
@@ -3716,8 +3760,11 @@ def privacy_patterns(ident):
     pats.append(('posix-home', [b'/home/', b'/users/'], re.compile(
         rb'/home/(?!(?:Public|Default|All Users|Shared)(?![\w~-]|\.\w))[^/\0\s]{1,64}'), False))
     pats.append(('onedrive', [b'onedrive'], re.compile(rb'OneDrive', re.I), False))
+    # A server name starts with a letter or digit and holds a letter, and the share starts with a printable character: binary data
+    # (mesh floats, preview pixels) is full of '//--/,' and '//-0/-', which are no server.
     pats.append(('unc', [b'\\\\', b'//'], re.compile(
-        rb'(?:(?<![\\\w:])\\{2,4}(?:\?\\{1,2}UNC\\{1,2})?[A-Za-z0-9._$-]{2,}\\{1,2}[^\\\0\s]|(?:(?<![\w/])smb:|(?<![:\w/]))//[A-Za-z0-9._-]{2,}/[^/\0\s])'), False))
+        rb'(?:(?<![\\\w:])\\{2,4}(?:\?\\{1,2}UNC\\{1,2})?(?=[A-Za-z0-9._$-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9._$-]+\\{1,2}[\x21-\x5b\x5d-\x7e\x80-\xff]'
+        rb'|(?:(?<![\w/])smb:|(?<![:\w/]))//(?=[A-Za-z0-9._-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9._-]+/[\x21-\x2e\x30-\x7e\x80-\xff])'), False))
     components = {n.lower() for n in privacy_component_names(ident, host=True)}
     for name in privacy_names(ident):
         kind = 'host-name' if name == ident.get('host') and name != ident.get('user') else 'user-name'
@@ -3754,7 +3801,7 @@ def privacy_kinds(buf, pats):
 
 _ZLIB_HEADER = re.compile(rb'\x78[\x01\x5e\x9c\xda]')
 PRIVACY_RAW_MAX = 64 << 20         # headerless deflate is hunted in blobs up to this size; a bigger binary blob is a scan cap
-PRIVACY_OUT_MAX = 1 << 23          # inflated bytes read from one stream; a stream with more is a scan cap
+PRIVACY_OUT_MAX = 1 << 26          # inflated bytes read from one stream (64 MB: a big preview image inflates past 8 MB); more is a scan cap
 PRIVACY_SECONDS = 120              # time one file's scan may take; longer is a scan cap
 
 
