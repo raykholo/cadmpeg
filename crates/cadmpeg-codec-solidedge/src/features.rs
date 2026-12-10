@@ -611,9 +611,10 @@ fn assembly_copies(
         .map(|object| Listed {
             object: object.id,
             kind: Kind::Other("CLSID_JAssemblyCopyFeature".into()),
+            suppressed: None,
         })
         .collect();
-    let Some(mut features) = timeline(&listed, losses) else {
+    let Some(Timeline { mut features, .. }) = timeline(&listed, &BTreeMap::new(), losses) else {
         return;
     };
     if features.is_empty() {
