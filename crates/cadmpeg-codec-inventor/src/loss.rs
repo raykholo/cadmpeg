@@ -145,10 +145,15 @@ pub(crate) enum InventorLossCode {
     FeatureSurfaceExtrusionSolidBoundAssumed,
     /// An extrusion target face retains its stored surface record without a resolved body-face identity.
     FeatureExtrusionTargetFaceNative,
-    /// Rectangular patterns retain construction operands outside the fixed-spacing feature form.
+    /// Rectangular patterns retain unresolved construction operands.
     FeatureRectangularPatternOperandsNative,
     /// A rectangular pattern with the Adjust or Optimized option is read as translated copies of its seeds.
     FeatureRectangularPatternComputationAssumed,
+    FeatureRectangularPatternControlsVersionAssumed,
+    FeatureRectangularPatternPathLengthNative,
+    FeatureRectangularPatternControlTwoNative,
+    FeatureRectangularPatternFittedSingleCountNative,
+
     /// Thread annotations retain class, handedness, termination, and unresolved sizing operands natively.
     FeatureThreadDefinitionPartial,
     /// Thicken selections, construction controls, or thickness side remain native.
@@ -442,6 +447,18 @@ impl InventorLossCode {
             Self::SketchMidpointCurveNative => "sketch.midpoint-curve-native",
             Self::FeatureProfileBodyUndecoded => "feature.profile-body-undecoded",
             Self::FeatureLabelNameReplaced => "feature.label-name-replaced",
+            Self::FeatureRectangularPatternControlsVersionAssumed => {
+                "feature.rectangular-pattern-controls-version-assumed"
+            }
+            Self::FeatureRectangularPatternPathLengthNative => {
+                "feature.rectangular-pattern-path-length-native"
+            }
+            Self::FeatureRectangularPatternControlTwoNative => {
+                "feature.rectangular-pattern-control-two-native"
+            }
+            Self::FeatureRectangularPatternFittedSingleCountNative => {
+                "feature.rectangular-pattern-fitted-single-count-native"
+            }
             Self::FeatureRectangularPatternOperandsNative => {
                 "feature.rectangular-pattern-operands-native"
             }
@@ -682,6 +699,10 @@ impl InventorLossCode {
             | Self::FeatureExtrusionTargetFaceNative
             | Self::FeatureRectangularPatternOperandsNative
             | Self::FeatureRectangularPatternComputationAssumed
+            | Self::FeatureRectangularPatternControlsVersionAssumed
+            | Self::FeatureRectangularPatternPathLengthNative
+            | Self::FeatureRectangularPatternControlTwoNative
+            | Self::FeatureRectangularPatternFittedSingleCountNative
             | Self::FeatureThreadDefinitionPartial
             | Self::FeatureThickenOperandsNative
             | Self::FeatureThickenConstructionNative
@@ -912,6 +933,10 @@ mod tests {
                 "feature.extrusion-target-face-native",
                 "feature.rectangular-pattern-operands-native",
                 "feature.rectangular-pattern-computation-assumed",
+                "feature.rectangular-pattern-controls-version-assumed",
+                "feature.rectangular-pattern-path-length-native",
+                "feature.rectangular-pattern-control-two-native",
+                "feature.rectangular-pattern-fitted-single-count-native",
                 "feature.thread-definition-partial",
                 "feature.thicken-operands-native",
                 "feature.thicken-construction-native",

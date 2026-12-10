@@ -213,6 +213,38 @@ pub(super) fn project(
                 crate::feature::pattern::spacing_slots(pattern),
                 &binding,
             ) {
+                if let FeatureOperation::Pattern(value) = &mut definition.operation {
+                    if let PatternLayout::Linear(layout) = &mut value.layout {
+                        for (run, fitted) in [Some(&mut layout.first), layout.second.as_mut()]
+                            .into_iter()
+                            .zip(crate::feature::pattern::fitted_directions(
+                                pattern,
+                                property_records,
+                            ))
+                        {
+                            if let (Some(run), true) = (run, fitted) {
+                                if let Spacing::Pitch { count, pitch } = &run.run.spacing {
+                                    let span = match pitch {
+                                        Some(Dimension::Literal(value)) => match count {
+                                            Some(Dimension::Literal(count)) => {
+                                                cadmpeg_ir::scalar::Length::new(
+                                                    value.get() * f64::from(count - 1),
+                                                )
+                                                .map(Dimension::Literal)
+                                            }
+                                            _ => None,
+                                        },
+                                        value => value.clone(),
+                                    };
+                                    run.run.spacing = Spacing::Span {
+                                        count: count.clone(),
+                                        span,
+                                    };
+                                }
+                            }
+                        }
+                    }
+                }
                 losses.extend(crate::feature::pattern::computation_assumed_loss(
                     pattern,
                     property_records,

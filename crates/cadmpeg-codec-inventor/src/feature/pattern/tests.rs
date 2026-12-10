@@ -481,7 +481,10 @@ fn project_fixture_with_spacings(
     });
     let Some(projected) = projected else {
         let losses = native_losses(std::iter::once(source), Nodes::EMPTY, &properties);
-        assert_eq!(losses.len(), 1);
+        assert_eq!(
+            losses.len(),
+            1 + control_losses(source, &properties, false).len()
+        );
         assert_eq!(
             losses[0].code.local_code(),
             "feature.rectangular-pattern-operands-native"
@@ -638,15 +641,17 @@ fn project_fixture_with_spacings(
         assert!(!reads(&altered, &index, &operands));
     }
 
-    assert!(native_losses(
+    let notes = native_losses(
         std::iter::once(source),
         Nodes {
             nodes: &[Node::feature(&source.identity, source.id(), 0, None).expect("node")],
-            operations: &std::collections::BTreeMap::from([(source.id(), feature.clone())])
+            operations: &std::collections::BTreeMap::from([(source.id(), feature.clone())]),
         },
         &properties,
-    )
-    .is_empty());
+    );
+    assert!(notes.iter().all(
+        |note| note.code.local_code() == "feature.rectangular-pattern-controls-version-assumed"
+    ));
     for number in 0..source.property_slots.len() {
         let mut payload = (**source).clone();
         payload.property_slots[number] =
@@ -675,7 +680,7 @@ fn project_fixture_with_spacings(
     };
     for number in [2, 5]
         .into_iter()
-        .chain((0..axes).flat_map(|axis| [6, 8, 10, 12].map(|offset| base + offset + axis)))
+        .chain((0..axes).flat_map(|axis| [8, 10].map(|offset| base + offset + axis)))
     {
         let mut payload = (**source).clone();
         payload.property_slots[number] = reference(99);
@@ -1115,7 +1120,7 @@ fn rectangular_pattern_direction_controls_keep_unsettled_modes_native() {
     for version in [19, 25] {
         let base = if version >= 21 { 18 } else { 12 };
         for axis in 0..2 {
-            for offset in [6, 8, 10, 12] {
+            for offset in [8, 10] {
                 let source = pattern(version, true);
                 let mut payload = (*source).clone();
                 payload.property_slots[base + offset + axis] = reference(99);
@@ -1775,3 +1780,116 @@ fn pattern_seeds_require_their_exact_record_family() {
 mod body_seeds;
 mod line_chains;
 mod omissions;
+
+#[test]
+fn rectangular_pattern_settled_controls() {
+    for version in [19, 20, 25] {
+        for axis in 0..2 {
+            for (controls, admitted, pitch, symmetric) in [
+                ([false, false, false, false], true, false, false),
+                ([true, false, false, false], true, true, false),
+                ([false, false, false, true], true, false, true),
+                ([true, true, false, false], false, false, false),
+                ([false, false, true, false], false, false, false),
+                ([true, false, false, true], false, false, false),
+            ] {
+                let source = pattern(version, true);
+                let mut payload = (*source).clone();
+                let base = direction_base(version);
+                for (offset, enabled) in [6, 8, 10, 12].into_iter().zip(controls) {
+                    if enabled {
+                        payload.property_slots[base + offset + axis] = reference(99);
+                    }
+                }
+                let source = Located::new(payload, source.identity.type_id.clone(), segment(), 20);
+                let result = project_fixture(&source, |_, _, properties| {
+                    properties.push(test_property(
+                        98,
+                        PmDcFeaturePropertyKind::Boolean {
+                            name: String::new(),
+                            name_value: 0,
+                            value: true,
+                        },
+                    ));
+                    let losses = control_losses(&source, properties, admitted);
+                    if controls[2] {
+                        assert!(losses.iter().any(|n| n.code.local_code()
+                            == "feature.rectangular-pattern-control-two-native"));
+                    }
+                    if controls[0] && controls[1] {
+                        assert!(losses.iter().any(|n| n.code.local_code()
+                            == "feature.rectangular-pattern-path-length-native"));
+                    }
+                    if admitted {
+                        assert_eq!(losses.len(), if version == 20 { 0 } else { 2 });
+                    }
+                });
+                assert_eq!(result.is_some(), admitted);
+                if let Some(Operation::Pattern {
+                    law:
+                        PatternLaw::Linear {
+                            spacing,
+                            count,
+                            symmetric: first_symmetric,
+                            second: Some(second),
+                            ..
+                        },
+                    ..
+                }) = result
+                {
+                    let (spacing, count, actual_symmetric) = if axis == 0 {
+                        (spacing, count, first_symmetric)
+                    } else {
+                        (second.spacing, second.count, second.symmetric)
+                    };
+                    let extent = if axis == 0 { 6.0 } else { 4.0 };
+                    assert!(
+                        (spacing.get()
+                            - if pitch {
+                                extent / f64::from(count - 1)
+                            } else {
+                                extent
+                            })
+                        .abs()
+                            < 1e-12
+                    );
+                    assert_eq!(actual_symmetric, symmetric);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn rectangular_pattern_fitted_count_one_stays_native() {
+    let source = pattern(20, true);
+    let mut payload = (*source).clone();
+    payload.property_slots[18] = reference(99);
+    let source = Located::new(payload, source.identity.type_id.clone(), segment(), 20);
+    assert!(project_fixture(&source, |_, _, properties| {
+        properties.push(test_property(
+            98,
+            PmDcFeaturePropertyKind::Boolean {
+                name: String::new(),
+                name_value: 0,
+                value: true,
+            },
+        ));
+        for property in properties.iter_mut() {
+            if property.identity.record_ordinal == 86 {
+                property.edit(|p| {
+                    p.kind = PmDcFeaturePropertyKind::RdxVariable {
+                        name: String::new(),
+                        name_value: 0,
+                        nominal_value: 1,
+                        model_value: 1,
+                    }
+                });
+            }
+        }
+        assert!(control_losses(&source, properties, false).iter().any(
+            |n| n.code.local_code() == "feature.rectangular-pattern-fitted-single-count-native"
+        ));
+    })
+    .is_none());
+}

@@ -691,17 +691,21 @@ fn axis(
     )?)
     .ok()?;
     let direction = direction(source, base + 4 + axis, index, operands)?;
-    if [6, 8, 10, 12]
-        .into_iter()
-        .any(|offset| bool_at(source, base + offset + axis, index) != Some(false))
-    {
-        return None;
-    }
+    let controls = [6, 8, 10, 12].map(|offset| bool_at(source, base + offset + axis, index));
+    let (spacing, symmetric) = match controls {
+        [Some(false), Some(false), Some(false), Some(false)] => (spacing, false),
+        [Some(true), Some(false), Some(false), Some(false)] if count > 1 => (
+            PositiveLength::new(spacing.get() / f64::from(count - 1))?,
+            false,
+        ),
+        [Some(false), Some(false), Some(false), Some(true)] => (spacing, true),
+        _ => return None,
+    };
     Some(super::operation::LinearAxis {
         direction,
         spacing,
         count,
-        symmetric: false,
+        symmetric,
     })
 }
 
@@ -891,7 +895,7 @@ impl LinearConstruction<'_> {
             count: self.first.count,
             second: self.second,
             omitted: omitted_instances,
-            symmetric: false,
+            symmetric: self.first.symmetric,
         }))
     }
 }
@@ -1057,7 +1061,10 @@ pub(crate) fn native_losses<'a>(
         })
         .map(|(node, _)| node.record.as_str())
         .collect::<HashSet<_>>();
-    sources
+    let sources = sources.collect::<Vec<_>>();
+    let mut losses: Vec<_> = sources
+        .iter()
+        .copied()
         .filter(|source| {
             source.family == PmDcPatternFamily::Rectangular
                 && !projected.contains(source.id().as_str())
@@ -1074,7 +1081,15 @@ pub(crate) fn native_losses<'a>(
                 source.id()
             ))
         })
-        .collect()
+        .collect();
+    for source in sources {
+        losses.extend(control_losses(
+            source,
+            properties,
+            projected.contains(source.id().as_str()),
+        ));
+    }
+    losses
 }
 
 /// The assumption note for the Adjust or Optimized option of a stated
@@ -1103,3 +1118,79 @@ pub(crate) fn computation_assumed_loss(
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+pub(crate) fn control_losses(
+    source: &PmDcPatternFeature,
+    properties: &[PmDcFeatureProperty],
+    projected: bool,
+) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    use crate::loss::InventorLossCode as Code;
+    let mut losses = Vec::new();
+    if source.family != PmDcPatternFamily::Rectangular {
+        return losses;
+    }
+    let base = direction_base(source.save_version_major);
+    for axis in 0..2 {
+        if axis == 1 && slot(source, base + 1).is_none_or(|reference| reference.index() == 0) {
+            continue;
+        }
+        let boolean = |offset| match unique_property(source, base + offset + axis, properties)?.kind
+        {
+            PmDcFeaturePropertyKind::Boolean { value, .. } => Some(value),
+            _ => None,
+        };
+        let controls = [6, 8, 10, 12].map(boolean);
+        let code = match controls {
+            [_, _, Some(true), _] => Some(Code::FeatureRectangularPatternControlTwoNative),
+            [Some(true), Some(true), _, _] => Some(Code::FeatureRectangularPatternPathLengthNative),
+            [Some(true), Some(false), Some(false), Some(false)]
+                if matches!(
+                    unique_property(source, base + axis, properties).map(|p| &p.kind),
+                    Some(PmDcFeaturePropertyKind::RdxVariable { model_value: 1, .. })
+                ) =>
+            {
+                Some(Code::FeatureRectangularPatternFittedSingleCountNative)
+            }
+            _ if projected
+                && controls.iter().all(Option::is_some)
+                && source.save_version_major != 20 =>
+            {
+                Some(Code::FeatureRectangularPatternControlsVersionAssumed)
+            }
+            _ => None,
+        };
+        if let Some(code) = code {
+            losses.push(code.note(format!(
+                "Rectangular pattern {} direction {axis}: {}.",
+                source.id(),
+                match code {
+                    Code::FeatureRectangularPatternControlTwoNative =>
+                        "control 2 has no construction rule",
+                    Code::FeatureRectangularPatternPathLengthNative =>
+                        "fit to path length retains its path operand natively",
+                    Code::FeatureRectangularPatternFittedSingleCountNative =>
+                        "fitted distance requires at least two instances",
+                    _ => "direction controls assume the segment-major-20 encoding",
+                }
+            )));
+        }
+    }
+    losses
+}
+
+pub(crate) fn fitted_directions(
+    source: &PmDcPatternFeature,
+    properties: &[PmDcFeatureProperty],
+) -> [bool; 2] {
+    [0, 1].map(|axis| {
+        matches!(
+            unique_property(
+                source,
+                direction_base(source.save_version_major) + 6 + axis,
+                properties
+            )
+            .map(|p| &p.kind),
+            Some(PmDcFeaturePropertyKind::Boolean { value: true, .. })
+        )
+    })
+}

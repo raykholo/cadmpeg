@@ -51,9 +51,6 @@ fn run(
     count: u32,
     symmetric: bool,
 ) -> Projected<PatternRun<Length>> {
-    if symmetric {
-        return Err("the alternating symmetric pattern indices have no equivalent v11 run");
-    }
     Ok(PatternRun {
         spacing: Spacing::Pitch {
             count: Some(Dimension::Literal(count)),
@@ -61,7 +58,14 @@ fn run(
                 Length::new(spacing.get()).ok_or("the pattern pitch is invalid")?,
             )),
         },
-        sides: Some(RunSides::One),
+        sides: Some(if symmetric {
+            RunSides::Symmetric {
+                count: Some(cadmpeg_ir::design::options::SymmetricMeasure::Total),
+                extent: None,
+            }
+        } else {
+            RunSides::One
+        }),
         seed: None,
         increments: Vec::new(),
     })

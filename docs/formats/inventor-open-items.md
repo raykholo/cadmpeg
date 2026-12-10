@@ -633,3 +633,11 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 **Known.** The ten-slot solid Bend Part vector has a boundary patch in slot 0, radius in slot 1, angle in slot 2 or arc length in slot 3, side in slot 5, body selection in slot 8, and dimensions in slot 9. Slots 4 and 6 are false; slot 7 is true. Side false selects positive and true selects negative. The boundary patch contains a profile selection of type `3b2477a4d1118f96000826bd0663dc09`. The body selection contains a surface-body wrapper. The size-mode selector is the null pattern of slots 2 and 3.
 
 **Need.** Save a solid bend with each remaining control changed separately. Reverse the sketch line and sketch plane separately. Compare the property vector, profile entity link and fixed material region. Vary the radius reference surface independently.
+
+### DE-44. Rectangular-pattern direction controls across segment versions
+
+**Question.** What does direction control 2 select, where is the natural-direction flip stored, and how do other segment versions encode these controls?
+
+**Known.** A rectangular-pattern property vector has direction-slot base 12 through segment major 20 and 18 from major 21. For direction index i, Boolean controls 0 through 3 occupy base + 6 + i, base + 8 + i, base + 10 + i, and base + 12 + i. In major 20, all false selects spacing, control 0 alone selects fitted distance, controls 0 and 1 select path-length fitting, and control 3 alone selects midplane. Fitted pitch is the spacing-slot extent divided by count minus one. Midplane places copies on both sides of the seed. The cached-line operand has a reversal-Boolean reference. The relation between that reference and the natural-direction flip remains unresolved. Other versions use the major-20 control reading with `feature.rectangular-pattern-controls-version-assumed`.
+
+**Need.** Build a synthetic boss pattern along one edge. Change control 2 and natural direction separately. Compare the direction-control references and cached-line reversal reference. Repeat the spacing, fitted-distance, path-length, and midplane settings in each other segment version and compare the property vectors.

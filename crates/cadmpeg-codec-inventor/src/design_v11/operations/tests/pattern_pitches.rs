@@ -216,13 +216,13 @@ fn refused_rectangular_patterns_stay_unresolved_without_computation_assumption()
     for mode in [1, 2] {
         let mut fixture = crate::feature::pattern::tests::projected_pattern(23, false, mode);
         let operation::Operation::Pattern {
-            law: operation::PatternLaw::Linear { symmetric, .. },
+            law: operation::PatternLaw::Linear { direction, .. },
             ..
         } = &mut fixture.operation
         else {
             panic!("linear pattern")
         };
-        *symmetric = true;
+        *direction = None;
         let mut ir = part(&fixture.operation);
         ir.node.record = fixture.source.id();
         let operations = BTreeMap::from([(fixture.source.id(), fixture.operation.clone())]);
@@ -247,4 +247,55 @@ fn refused_rectangular_patterns_stay_unresolved_without_computation_assumption()
             loss.code.local_code() != "feature.rectangular-pattern-computation-assumed"
         }));
     }
+}
+
+#[test]
+fn fitted_pattern_binds_extent_as_span() {
+    let mut fixture = crate::feature::pattern::tests::projected_pattern(20, false, 0);
+    for property in &mut fixture.properties {
+        if property.identity.record_ordinal == 90 {
+            property.edit(|property| {
+                let crate::feature::PmDcFeaturePropertyKind::Boolean { value, .. } =
+                    &mut property.kind
+                else {
+                    panic!("Boolean")
+                };
+                *value = true;
+            });
+        }
+    }
+    let operation::Operation::Pattern {
+        law: operation::PatternLaw::Linear { spacing, .. },
+        ..
+    } = &mut fixture.operation
+    else {
+        panic!("pattern")
+    };
+    *spacing = positive(3.0);
+    let mut ir = part(&fixture.operation);
+    ir.node.record = fixture.source.id();
+    let operations = BTreeMap::from([(fixture.source.id(), fixture.operation.clone())]);
+    let reads = crate::design_v11::Reads {
+        parameters: &fixture.reads,
+        ..crate::design_v11::Reads::EMPTY
+    };
+    let losses = project_patterns_over(
+        &mut ir,
+        &[],
+        std::slice::from_ref(&fixture.source),
+        &fixture.properties,
+        &fixture.parameters,
+        &operations,
+        reads,
+    );
+    assert!(losses.is_empty());
+    let FeatureOperation::Pattern(value) = &ir.design.features[0].definition.operation else {
+        panic!("pattern")
+    };
+    let PatternLayout::Linear(layout) = &value.layout else {
+        panic!("linear")
+    };
+    assert!(
+        matches!(&layout.first.run.spacing, Spacing::Span { count: Some(Dimension::Literal(3)), span: Some(Dimension::Parameter(id)) } if id == &fixture.reads[0].id)
+    );
 }

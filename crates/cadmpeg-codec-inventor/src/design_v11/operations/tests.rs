@@ -1414,13 +1414,13 @@ fn body_move_without_translation_keeps_one_rotation() {
 }
 
 #[test]
-fn unsupported_symmetric_indices_stay_native() {
+fn absent_pattern_direction_stay_native() {
     let recorded = operation::Operation::Pattern {
         seeds: vec![operation::Seed::Feature(feature_id(
             "inventor:design:feature#seed",
         ))],
         law: operation::PatternLaw::Linear {
-            direction: Some(direction(1.0, 0.0, 0.0)),
+            direction: None,
             spacing: positive(3.0),
             count: 3,
             symmetric: true,
@@ -1914,5 +1914,40 @@ fn symmetric_revolve_uses_the_stored_total_angle() {
             )),
             measure: Some(SymmetricMeasure::Total),
         })
+    );
+}
+
+#[test]
+fn midplane_pattern_preserves_total_count() {
+    let recorded = operation::Operation::Pattern {
+        seeds: vec![operation::Seed::Feature(feature_id(
+            "inventor:design:feature#seed",
+        ))],
+        law: operation::PatternLaw::Linear {
+            direction: Some(direction(1.0, 0.0, 0.0)),
+            spacing: positive(3.0),
+            count: 3,
+            symmetric: true,
+            second: None,
+            omitted: Vec::new(),
+        },
+    };
+    let (ir, losses) = projected(&recorded);
+    assert!(losses.is_empty());
+    let FeatureOperation::Pattern(value) = &ir.design.features[0].definition.operation else {
+        panic!("pattern")
+    };
+    let PatternLayout::Linear(layout) = &value.layout else {
+        panic!("linear")
+    };
+    assert!(matches!(
+        layout.first.run.sides,
+        Some(cadmpeg_ir::design::ops::shared::RunSides::Symmetric {
+            count: Some(SymmetricMeasure::Total),
+            ..
+        })
+    ));
+    assert!(
+        matches!(layout.first.run.spacing, Spacing::Pitch { count: Some(Dimension::Literal(3)), pitch: Some(Dimension::Literal(value)) } if value == length(3.0))
     );
 }
