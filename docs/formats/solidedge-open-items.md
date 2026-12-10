@@ -119,3 +119,17 @@
 **Known.** The declaration has a sequential index, marker `1`, and a relation word that is `0xFFFF` or finite. Both forms have the same name and trailing-text boundaries. Compact links retain their declaration-index reading. Older-release documents store finite relation words in about one declaration in twenty-three. In assembly documents the word is finite on the `JAsmRefPlane` and `ReferencePlaneObject` declarations once the document holds a user reference plane, and `0xFFFF` before; a second plane, another template or an added face style leaves it unchanged. Its value there equals the index of the `Style Manager` declaration. That declaration has the same index in documents from every assembly and weldment template of one release, so the saves do not separate a declaration index from a fixed code.
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
+
+### DR-1270. Cutout extent selectors
+
+**Question.** What extent does kind `72` select, and what direction does side
+`6` select for a through-all cutout?
+
+**Known.** The extent-kind and side slots of `JMCutoutFunction` reference
+`Double Value Object` records. Kind `16` occurs with side `6`. Kind `72`
+occurs with side `1` or `3`. `JMProtrusionFunction` also stores kind `72`
+with side `2` or `3`.
+
+**Need.** Save a cutout with each through-all direction and a protrusion
+with each limiting-face option. Change only the direction or limit between
+saves. Compare the extent-kind, side and limiting-object slots.
