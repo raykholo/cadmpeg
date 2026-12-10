@@ -19,7 +19,8 @@ class RecipeGapsTests(unittest.TestCase):
         scripted = {r['id'] for r in base.emitter._recipes(self.designs()) if r['scripted']}
         self.assertGreaterEqual(len(scripted), 10)
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, scripted, rows)
-        self.assertEqual(sum(c[0] == 'thin_extrude' for c in log), 3)
+        # F63a-c plus F64a-c (a thin extrude of an open profile, centred) since Fusion 2026.12.10.4
+        self.assertEqual(sum(c[0] == 'thin_extrude' for c in log), 6)
         self.assertEqual(sum(c[0] == 'free_move' for c in log), 2)
         self.assertEqual(sum(c[0] == 'remove_body' for c in log), 2)
         self.assertEqual(sum(c[0] == 'project' for c in log), 2)
