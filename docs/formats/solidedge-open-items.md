@@ -127,3 +127,11 @@
 **Known.** The 402-byte form stores a marker at offset 112, a target identifier at 116, a repeated target at 166 and a finite scalar at 170. Extruded protrusions and cutouts store their finite depth through this form. Builder documents with set depths store their depths in the standard form.
 
 **Need.** A part saved in the release that writes the 402-byte form, with one extrusion depth changed and the set value recorded. Compare the scalar at 170 with the set value.
+
+### DR-XXXX. Additional extrusion extent forms
+
+**Question.** What selects the shifted cutout parameter slots, what does extent kind `72` select, and does through-all cutout side `6` extend on both sides?
+
+**Known.** The parameter slots of §6.1 can hold extent kind `72` with side `1`, `2` or `3`. A through-all cutout can store side `6`. The decoder reads that side as through all on both sides and charges `feature.extent-side-assumed`. Cutout objects can store double-value references at name-relative positions `120`, `148` and `176`, or `160`, `188` and `216`, instead of the §6.1 positions. The field that selects those positions is unknown.
+
+**Need.** Save a through-all cutout with each direction and compare its side code and removed material. Save an extrusion of kind `72` and change only its limit. Save each shifted cutout form with one extent control changed; compare its feature header and parameter slots with the §6.1 form.

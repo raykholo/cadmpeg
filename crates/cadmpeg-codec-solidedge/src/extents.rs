@@ -253,6 +253,10 @@ fn length(metres: f64) -> Result<Dimension<Length>, String> {
         .ok_or_else(|| "a stored length is not finite".to_owned())
 }
 
+fn cutout_side_assumed(cut: bool, kind: f64, side: f64) -> bool {
+    cut && is(kind, KIND_THROUGH_ALL) && is(side, 6.0)
+}
+
 fn extrude(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -270,7 +274,7 @@ fn extrude(
         );
     }
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
-    let both = is(side, SIDE_BOTH);
+    let both = is(side, SIDE_BOTH) || cutout_side_assumed(cut, kind, side);
     let against = is(side, SIDE_AGAINST);
     if !both && !against && !is(side, SIDE_ALONG) {
         return Err(format!("the side value {side} is not 1, 2 or 3"));
@@ -657,6 +661,17 @@ pub(crate) fn project(
         };
         match read {
             Ok(operation) => {
+                if matches!(shape, Shape::Extrude { cut: true })
+                    && double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
+                        .is_ok_and(|kind| is(kind, KIND_THROUGH_ALL))
+                    && double_slot(cluster, types, &object, end, SIDE_AFTER_NAME, "side")
+                        .is_ok_and(|side| is(side, 6.0))
+                {
+                    losses.push(
+                        SolidEdgeLossCode::FeatureExtentSideAssumed
+                            .note("cutout side code 6 is read as through all on both sides"),
+                    );
+                }
                 if matches!(shape, Shape::Extrude { .. })
                     && double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
                         .is_ok_and(|kind| is(kind, KIND_FINITE))
