@@ -52,6 +52,11 @@ class RecipeGapsTests(unittest.TestCase):
             spec = copy.deepcopy(recipes['F66'])
             spec['variants'] = {'b': spec['variants']['b']}
             spec['variants']['b']['ops'][-1]['to_vertex']['point'] = point
+            # A fresh output folder: the first run's F66b output would otherwise count as already built.
+            import tempfile
+            from pathlib import Path
+            self.tmp = tempfile.TemporaryDirectory(dir=Path(self.tmp.name).parent)
+            self.addCleanup(self.tmp.cleanup)
             _, result, _, _, _ = self.execute({'recipes': [spec]})
             self.assertEqual(result[0]['status'], 'failed', result)
         import copy
@@ -62,6 +67,8 @@ class RecipeGapsTests(unittest.TestCase):
             body.vertices.extend(list(body.vertices))
         spec = copy.deepcopy(recipes['F66'])
         spec['variants'] = {'b': spec['variants']['b']}
+        self.tmp = tempfile.TemporaryDirectory(dir=Path(self.tmp.name).parent)
+        self.addCleanup(self.tmp.cleanup)
         with patch.object(base.mock.Body, '__init__', duplicate):
             _, result, _, _, _ = self.execute({'recipes': [spec]})
         self.assertIn('not unique', result[0]['error'])

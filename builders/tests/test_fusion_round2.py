@@ -241,9 +241,10 @@ class FusionRoundTwoTests(unittest.TestCase):
         # F13a/b script their coils with the section given in the coil itself.
         # The sixteen scripted F63 to F70 designs build: 167 + 16.
         # F64a-c move from refused to scripted centered open-profile thin extrudes.
-        self.assertEqual(sum(r['status']=='ok' for r in queue),186)
-        # The other eleven F63 to F70 designs name their manual-build reason: 68 + 11.
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),76)
+        # F66b/c (extrude to a vertex) and F68b/c (move by rotation) are scripted: 186 + 4.
+        self.assertEqual(sum(r['status']=='ok' for r in queue),190)
+        # The other F63 to F70 designs name their manual-build reason: 76 - 4.
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),72)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,
