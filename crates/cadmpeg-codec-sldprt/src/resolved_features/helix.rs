@@ -70,6 +70,7 @@ pub(crate) fn fitted(
             Some(())
         })()
         .is_some();
+        eprintln!("HXDBG helix {} explicit={explicit}", record.id);
         if explicit {
             continue;
         }
@@ -81,6 +82,7 @@ pub(crate) fn fitted(
             let angle = parse_angle_rad(parameters.get("D7")?)?;
             Some((rise, turns, angle))
         })() else {
+            eprintln!("HXDBG params missing");
             continue;
         };
         let clockwise = record
@@ -109,12 +111,14 @@ pub(crate) fn fitted(
                 }
             }
         }
+        eprintln!("HXDBG meshes {}", meshes.len());
         let [points] = meshes.as_slice() else {
             continue;
         };
         let Some((origin, mut axis, radius, fitted_rise)) =
             fit_helix_polyline(ctx, points, revolutions, clockwise)?
         else {
+            eprintln!("HXDBG fit failed n={} cw={clockwise}", points.len());
             continue;
         };
         let flip_axis = fitted_rise * rise.get() < 0.0;

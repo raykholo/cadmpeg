@@ -420,6 +420,7 @@ pub(crate) fn control_vertices(
     bytes: &[u8],
     header: &StreamHeader,
 ) -> Result<Option<Vec<Point3>>, CodecError> {
+    eprintln!("HXDBG cv schema {}", header.schema.value());
     if !header.schema.value().as_bytes().ends_with(b"_13006") {
         return Ok(None);
     }
@@ -427,6 +428,7 @@ pub(crate) fn control_vertices(
         CodecError::Malformed("SLDPRT construction scan length overflows".into())
     })?);
     let Some((mut head, start, max_type)) = body_boundary(bytes, header, &work) else {
+        eprintln!("HXDBG cv no body boundary");
         return Ok(None);
     };
     let mut seen = std::collections::HashSet::new();
@@ -436,19 +438,23 @@ pub(crate) fn control_vertices(
             return Ok(None);
         }
         let Some(curve) = referenced_node(bytes, start, 134, head, max_type, &work) else {
+            eprintln!("HXDBG cv no curve node");
             return Ok(None);
         };
         let Some(nurbs) = referenced_node(bytes, start, 136, curve.target, max_type, &work) else {
+            eprintln!("HXDBG cv no nurbs node");
             return Ok(None);
         };
         let Some(vertices) = referenced_node(bytes, start, 45, nurbs.target, max_type, &work)
         else {
+            eprintln!("HXDBG cv no vertex node");
             return Ok(None);
         };
         if nurbs.dimension != 3
             || nurbs.count.checked_mul(3) != Some(vertices.count)
             || selected.replace(vertices).is_some()
         {
+            eprintln!("HXDBG cv dim/count/dup");
             return Ok(None);
         }
         head = curve.next;
@@ -480,6 +486,7 @@ pub(crate) fn control_vertices(
             return Ok(None);
         }
     }
+    eprintln!("HXDBG cv ok {}", points.len());
     Ok(Some(points))
 }
 
