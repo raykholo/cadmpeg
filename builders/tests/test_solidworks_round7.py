@@ -24,7 +24,7 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 from builders.tests.test_solidworks_round4 import Round4Base
 
 BUILT = ('D04a', 'D05a')
-STILL_NOT = ('S02i', 'S04c', 'S04d', 'S04e') + tuple('P17' + v for v in 'abcdef') + tuple('P04' + v for v in 'fgh')    # P04f-h (booklet 1.90): the suppressed fillet has no route yet
+STILL_NOT = ('S02i', 'S04c', 'S04d', 'S04e') + tuple('P17' + v for v in 'abcdef') + tuple('P04' + v for v in 'fgh') + ('P33a',)    # P33a: no split-face path; P04f-h (booklet 1.90): the suppressed fillet has no route yet
 COMPANIONS = ('D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a', 'D19a')    # drawing companions: the drawing is not made here yet
 AUDIT = Path(__file__).resolve().parents[1] / 'solidworks-api-audit.md'
 NEW_MEMBERS = {

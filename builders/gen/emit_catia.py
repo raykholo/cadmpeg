@@ -8,7 +8,7 @@ try:
 except ImportError:
     import core
 
-BUILDER_VERSION = '2026.12.10.1'
+BUILDER_VERSION = '2026.12.10.2'
 
 
 def designs():

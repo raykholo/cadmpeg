@@ -390,7 +390,7 @@ class SignaturesAndRegressionTests(Round4Base):
         # Round 9 scripted W01a to W01h (helix and spiral); four sheet-metal recipes remain.
         # Round 19b scripted A20 to A24 and A26 (15 designs), so only the four sheet-metal recipes remain.
         # P17a-f remain not scripted: the thread adapters are not implemented. P04f-h (booklet 1.90): no suppress route yet.
-        self.assertEqual(still, {'P04f', 'P04g', 'P04h', 'P17a', 'P17b', 'P17c', 'P17d', 'P17e', 'P17f', 'F42a', 'S02i', 'S04c', 'S04d', 'S04e', 'D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a', 'D19a'})
+        self.assertEqual(still, {'P04f', 'P04g', 'P04h', 'P33a', 'P17a', 'P17b', 'P17c', 'P17d', 'P17e', 'P17f', 'F42a', 'S02i', 'S04c', 'S04d', 'S04e', 'D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a', 'D19a'})
 
 
 if __name__ == '__main__':

@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.10.6'
+BUILDER_VERSION = '2026.12.10.7'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -61,7 +61,7 @@ COMMON = {
     **dict.fromkeys('P%02d' % n for n in range(1, 18)),
     'P18': None,
     'P19': None,
-    'P20': None,
+    'P20': None, 'P33': None,
     # X: extra features. The coil has no create call (CoilFeatures only lists and reads); it is built as a sweep of
     # the profile along a helix wire, which gives the same solid. The flat spiral has no helix wire.
     **dict.fromkeys('X%02d' % n for n in range(1, 16)),
@@ -1436,9 +1436,10 @@ def build(design, recipe, adsk, component=None):
                 inp = splits.createInput(solids[0], surface or plane_at(spec['tool']), True)
             else:
                 splits = root.features.splitFaceFeatures
-                inp = splits.createInput(collection([face_at(f) for f in spec['faces']]), plane_at(spec['tool']), True)
+                tool = named[spec['tool']] if isinstance(spec['tool'], str) else plane_at(spec['tool'])
+                inp = splits.createInput(collection([face_at(f) for f in spec['faces']]), tool, True)
             obj = splits.add(inp)
-            if isinstance(spec['tool'], str):
+            if isinstance(spec['tool'], str) and spec['method'] != 'face':
                 # The surface did its work; an open sheet left in the design would also stop the body measuring.
                 root.features.removeFeatures.add(surface)
             if spec['method'] == 'trim':
@@ -3321,7 +3322,7 @@ def translate(ops):
                     reject('Fusion splits a body or faces with a plane or a surface body')
                 if isinstance(tool, str):
                     # A surface made earlier in the recipe (an extrude marked surface) is the tool.
-                    if tool not in names or method == 'face':
+                    if tool not in names:
                         reject('A split tool by name must be an earlier surface, and splits a body, not faces')
                 else:
                     plane(tool)

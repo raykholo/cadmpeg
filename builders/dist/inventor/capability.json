@@ -729,6 +729,10 @@
   "scripted": false,
   "why_not": "LoftDefinition rail assignment is not implemented by this builder."
  },
+ "P33a": {
+  "scripted": true,
+  "why_not": ""
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""
