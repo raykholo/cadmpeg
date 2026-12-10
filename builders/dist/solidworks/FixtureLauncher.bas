@@ -71,6 +71,10 @@ Public Sub settings()
     answer = LCase$(Trim$(answer))
     If answer = "left" Or answer = "full" Then SaveSetting SETTINGS_APP, SETTINGS_SECTION, "RunMode", answer
     ' Running in parts: the builder asks "Run in parts?" at the start of each run unless this answer decides it (the builder reads PartPlan).
+    If Len(Environ$("FIXTURE_UNATTENDED")) = 0 Then
+        answer = InputBox("Only these designs (ids separated by spaces; empty = all)", "Dutchman Fixtures", GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OnlyDesigns", ""))
+        SaveSetting SETTINGS_APP, SETTINGS_SECTION, "OnlyDesigns", answer
+    End If
     answer = InputBox("Run in parts. Leave empty to be asked each run (the usual choice), or type all (never ask, everything at once) or parts (never ask Yes or No, go straight to which part).", "Dutchman Fixtures", _
         GetSetting(SETTINGS_APP, SETTINGS_SECTION, "PartPlan", ""))
     answer = LCase$(Trim$(answer))

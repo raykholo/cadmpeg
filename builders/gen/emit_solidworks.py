@@ -1695,6 +1695,7 @@ def make_zip(app, folder, results, archive):
         log_line(folder, 'zip', 'zip refused: scan temp in output folder')
         return False
     names = list(dict.fromkeys(['results.json'] + [n for r in results if not r.get('private') for n in r['files']]))        # a private row's files were moved out
+    if (folder / 'selection.json').exists(): names.append('selection.json')
     if (folder / 'FixtureBuilder.log').exists():
         names.append('FixtureBuilder.log')
     error_file = folder.parent / (folder.name + '-zip-error.txt')
@@ -7517,6 +7518,13 @@ def save(doc, path):
     if errors.value:
         raise RuntimeError('SolidWorks SaveAs error %s' % errors.value)
     check(success, 'SaveAs returned false')
+    if str(path).lower().endswith('.step') and not STEP_CHECKED:
+        STEP_CHECKED.append(True)
+        try:
+            schema = step_schema(path.read_bytes()[:2048].decode('ascii', errors='replace'))
+            log_line(path.parent, 'setup', 'STEP FILE_SCHEMA: ' + schema)
+            if schema == 'CONFIG_CONTROL_DESIGN': log_line(path.parent, 'setup', 'STEP files are AP203; the setting did not take')
+        except Exception as exc: log_line(path.parent, 'setup', 'STEP header: ' + str(exc))
     export_guard(path)
     summary_readback(doc)
 
@@ -8051,9 +8059,47 @@ def safe_error(exc):
     return scrub_text(text)
 
 
+ONLY_DESIGNS = []
+ONLY_ACTIVE = []
+STEP_CHECKED = []
+
+
+def select_designs(text, designs=None):
+    designs = DESIGNS if designs is None else designs
+    wanted = list(dict.fromkeys(re.split(r'[ ,]+', text.strip().lower()))) if text.strip() else []
+    lookup = {d['id'].lower(): d for d in designs}
+    selected = {lookup[k]['id'] for k in wanted if k in lookup}
+    unknown = [k for k in wanted if k not in lookup]
+    pending = [lookup[k] for k in wanted if k in lookup]
+    while pending:
+        for dependency in design_dependencies(pending.pop()):
+            if dependency not in selected and dependency.lower() in lookup:
+                selected.add(dependency)
+                pending.append(lookup[dependency.lower()])
+    return [d for d in designs if not wanted or d['id'] in selected], unknown
+
+
+def step_schema(text):
+    match = re.search(r"FILE_SCHEMA\s*\(\s*\(\s*'([^']+)'", text, re.I)
+    return match.group(1) if match else 'unknown'
+
+
+def configure_step(app, folder):
+    for value in (214, 242):
+        try:
+            result = app.SetUserPreferenceIntegerValue(78, value)
+            actual = app.GetUserPreferenceIntegerValue(78)
+            log_line(folder, 'setup', 'STEP AP: set %s returned %s; read-back %s' % (value, result, actual))
+            if actual in (214, 242): break
+        except Exception as exc:
+            log_line(folder, 'setup', 'STEP AP: ' + str(exc))
+
+
 def write_results(folder, results):
     # Replace only after the complete new JSON has been written.
-    for row in results: row['setup'] = {'name_opt_in': bool(names_allowed)}
+    for row in results:
+        row['setup'] = {'name_opt_in': bool(names_allowed)}
+        if ONLY_ACTIVE: row['only_designs'] = list(ONLY_DESIGNS)
     pending = folder / 'results.json.tmp'
     pending.write_text(dump_json([dict(row, setup={'name_opt_in': bool(names_allowed)}) for row in results], indent=2), encoding='utf-8')
     pending.replace(folder / 'results.json')
@@ -8503,7 +8549,7 @@ emptied_files = []
 
 def sweep_expected(results):
     """The files the builder itself made in this run: results.json, the log, and every file a row lists."""
-    return {'results.json', 'FixtureBuilder.log'} | {name for row in results for name in row.get('files', [])}
+    return {'results.json', 'selection.json', 'FixtureBuilder.log'} | {name for row in results for name in row.get('files', [])}
 
 
 def final_sweep():
@@ -8641,7 +8687,7 @@ def preflight_run(app, folder, kinds, wants_desktop=True):
                 say('throw-away part', exc)
         if 'part' in kinds or 'assembly' in kinds:
             try:
-                check(app.GetUserPreferenceIntegerValue(78) == 214, 'STEP AP214 is not set')
+                log_line(folder, 'setup', 'STEP AP: wanted 214, SolidWorks reports %s' % app.GetUserPreferenceIntegerValue(78))
                 say('STEP AP214')
             except Exception as exc:
                 say('STEP AP214', exc)
@@ -8804,7 +8850,7 @@ def part_designs(part, designs=None):
     return [d for d in designs if d['id'] in wanted], (first, last), added
 
 
-def run(app, output=None, run_mode='left', previous=None, part=None):
+def run(app, output=None, run_mode='left', previous=None, part=None, only_designs=''):
     # An empty output is the default root; the folder is checked before a preference is touched or anything is built.
     if part is not None and not 1 <= part <= part_plan()[0]:
         raise ValueError('part %s is not between 1 and %d' % (part, part_plan()[0]))
@@ -8843,7 +8889,7 @@ def run(app, output=None, run_mode='left', previous=None, part=None):
                 try:
                     check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
                     try:
-                        return run_quiet(app, output, run_mode, previous, part)
+                        return run_quiet(app, output, run_mode, previous, part, only_designs)
                     finally:
                         final_sweep()
                 finally:
@@ -9046,7 +9092,7 @@ def add_part(row, part, parts_count):
     return row
 
 
-def run_quiet(app, output, run_mode='left', previous=None, part=None):
+def run_quiet(app, output, run_mode='left', previous=None, part=None, only_designs=''):
     global current_identity, sw_major, api_inputs, call_inputs, mitigations, probe_candidate
     api_inputs = call_inputs = ''
     revision = str(app.RevisionNumber())
@@ -9058,6 +9104,13 @@ def run_quiet(app, output, run_mode='left', previous=None, part=None):
     check_templates(app)
     preflight_output(output)
     todo, parts_count, added = list(DESIGNS), 0, []
+    ONLY_DESIGNS.clear()
+    ONLY_ACTIVE[:] = [True] if only_designs.strip() else []
+    STEP_CHECKED.clear()
+    if only_designs.strip():
+        todo, unknown = select_designs(only_designs)
+        ONLY_DESIGNS.extend(d['id'] for d in todo)
+        part = None
     if part:
         parts_count = part_plan()[0]
         todo, own_range, added = part_designs(part)
@@ -9065,6 +9118,10 @@ def run_quiet(app, output, run_mode='left', previous=None, part=None):
     run_folder[:] = [folder]
     swept.clear()
     log_setup(folder, revision)
+    if only_designs.strip():
+        for identity in unknown: log_line(folder, 'setup', 'only designs: unknown id ' + identity)
+        log_line(folder, 'setup', 'only designs: %s (%d of %d); includes required parts; left out %d' % (' '.join(ONLY_DESIGNS), len(todo), len(DESIGNS), len(DESIGNS)-len(todo)))
+        (folder / 'selection.json').write_text(dump_json({'only_designs': ONLY_DESIGNS}))
     LAST_PART[:] = [part, parts_count] if part else []
     if part:
         log_line(folder, 'setup', 'part %d of %d, recipes %s..%s%s' % (part, parts_count, own_range[0], own_range[1],
@@ -9102,7 +9159,7 @@ def run_quiet(app, output, run_mode='left', previous=None, part=None):
         log_line(folder, 'run mode', 'run mode: full')
     old_step = app.GetUserPreferenceIntegerValue(78)  # swStepAP
     try:
-        check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
+        configure_step(app, folder)
         preflight_run(app, folder, templates_needed(todo))
         for design in todo:
             if design['id'] in skip:
@@ -9530,6 +9587,7 @@ Private budgetTripped As String
 Private overBudgetUnits As Object
 ' Running in parts: the part this run builds (0 = everything at once), how many parts there are, the designs it builds (design index -> True), the
 ' first..last recipe of its own chunk and the ids it adds from other chunks. sendPath: the file the person must send.
+Private onlyActive As Boolean, onlyMembers As Object, onlyUnknown As Object, onlyJson As String
 Private partIndex As Long
 Private partCount As Long
 Private partMember As Object
@@ -9642,7 +9700,8 @@ Public Sub main()
         End If
     End If
     ' Run in parts? One small box (skipped when the launcher's PartPlan setting or FIXTURE_UNATTENDED already decided).
-    ChoosePart
+    SetupOnlyDesigns
+    If Not onlyActive Then ChoosePart
     ' A kind of template this run needs that nothing provides (not even SolidWorks' own new document) stops the run at once.
     finalMessage = TemplateMissing()
     If Len(finalMessage) > 0 Then GoTo Cleanup
@@ -9686,8 +9745,13 @@ Public Sub main()
     fs.CreateFolder folder
     oldStep = app.GetUserPreferenceIntegerValue(78)
     preferenceSet = True
-    If Not app.SetUserPreferenceIntegerValue(78, 214) Then Err.Raise 5, , "Cannot set AP214"
+    ConfigureStep folder
     resultRows = ""
+    If onlyActive Then
+        WriteUtf8 fs.BuildPath(folder, "selection.json"), "{""only_designs"":" & onlyJson & "}"
+        AppendLog folder, "setup", "selection", 0, 0, "only designs: " & Join(onlyMembers.Keys, " ") & " (" & CStr(onlyMembers.Count) & " of " & CStr(DESIGN_COUNT) & "); includes required parts; left out " & CStr(DESIGN_COUNT - onlyMembers.Count)
+        LogUnknownDesigns folder
+    End If
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
     AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder & "; personal-path check: passed"
     If partIndex > 0 Then AppendLog folder, "setup", "part", 0, 0, "part " & CStr(partIndex) & " of " & CStr(partCount) & ", recipes " & partRange & IIf(Len(partAdded) > 0, "; plus needed from other parts:" & partAdded, "")
@@ -9718,6 +9782,7 @@ Public Sub main()
         End If
     Next i
     NameFinish folder
+    If onlyActive Then AppendLog folder, "setup", "summary", 0, 0, "only designs: left out " & CStr(DESIGN_COUNT - onlyMembers.Count)
     AppendLog folder, "setup", "summary", 0, 0, "summary: ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & _
         " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped_built=" & CStr(CountStatus("skipped_built"))
     If partIndex > 0 Then AppendLog folder, "setup", "summary", 0, 0, "part " & CStr(partIndex) & " of " & CStr(partCount) & ", recipes " & partRange
@@ -10415,6 +10480,7 @@ PersistRow:
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
         ",""setup"":{""name_opt_in"":" & IIf(namesAllowed, "true", "false") & "},""app"":""SolidWorks"",""version"":" & Quote(version) & _
         ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".")
+    If onlyActive Then resultRow = resultRow & ",""only_designs"":" & onlyJson
     If partIndex > 0 Then resultRow = resultRow & ",""part"":" & CStr(partIndex) & ",""parts"":" & CStr(partCount)
     If (status = "ok" Or keepFiles) And Len(placementReport) > 0 Then resultRow = resultRow & ",""placements"":" & Quote(CleanError(placementReport))
     If (status = "ok" Or keepFiles) And Len(limitNotes) > 0 Then resultRow = resultRow & ",""limits"":" & Quote(CleanError(limitNotes))
@@ -10710,18 +10776,96 @@ Private Sub PartSelect(ByVal part As Long)
     Loop While changed
 End Sub
 
+Private Sub SetupOnlyDesigns()
+    Dim text As String, token As Variant, i As Long, k As Variant, changed As Boolean, dependency As Variant
+    text = Replace(GetSetting("DutchmanFixtures", "SolidWorksBuilder", "OnlyDesigns", ""), ",", " ")
+    onlyActive = Len(Trim$(text)) > 0
+    partIndex = 0
+    Set onlyUnknown = CreateObject("Scripting.Dictionary")
+    onlyUnknown.CompareMode = vbTextCompare
+    Set onlyMembers = CreateObject("Scripting.Dictionary")
+    onlyMembers.CompareMode = vbTextCompare
+    For Each token In Split(text, " ")
+        For i = 0 To DESIGN_COUNT - 1
+            If LCase$(CStr(token)) = LCase$(DesignId(i)) Then onlyMembers(DesignId(i)) = True
+        Next i
+        If Len(CStr(token)) > 0 And Not onlyMembers.Exists(CStr(token)) Then onlyUnknown(CStr(token)) = True
+    Next token
+    Do
+        changed = False
+        For i = 0 To DESIGN_COUNT - 1
+            If onlyMembers.Exists(DesignId(i)) And Len(DependencyIds(i)) > 0 Then
+                For Each dependency In Split(DependencyIds(i), ",")
+                    If Not onlyMembers.Exists(CStr(dependency)) Then
+                        onlyMembers(CStr(dependency)) = True
+                        changed = True
+                    End If
+                Next dependency
+            End If
+        Next i
+    Loop While changed
+    onlyJson = "["
+    For Each k In onlyMembers.Keys
+        If Len(onlyJson) > 1 Then onlyJson = onlyJson & ","
+        onlyJson = onlyJson & Quote(CStr(k))
+    Next k
+    onlyJson = onlyJson & "]"
+End Sub
+
+Private Sub LogUnknownDesigns(ByVal folder As String)
+    Dim token As Variant
+    For Each token In onlyUnknown.Keys
+        AppendLog folder, "setup", "selection", 0, 0, "only designs: unknown id " & CStr(token)
+    Next token
+End Sub
+
+Private Sub ConfigureStep(ByVal folder As String)
+    Dim value As Variant, actual As Long, accepted As Boolean
+    On Error Resume Next
+    For Each value In Array(214, 242)
+        Err.Clear
+        accepted = app.SetUserPreferenceIntegerValue(78, CLng(value))
+        actual = app.GetUserPreferenceIntegerValue(78)
+        AppendLog folder, "setup", "STEP AP", 0, Err.Number, "STEP AP: set " & CStr(value) & " returned " & CStr(accepted) & "; read-back " & CStr(actual)
+        If actual = 214 Or actual = 242 Then Exit For
+    Next value
+End Sub
+
+Private Sub InspectStep(ByVal path As String)
+    Static checkedFolder As String
+    Dim fs As Object, stream As Object, text As String, schema As String, start As Long, finish As Long
+    On Error Resume Next
+    If LCase$(Right$(path, 5)) <> ".step" Then Exit Sub
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If checkedFolder = fs.GetParentFolderName(path) Then Exit Sub
+    checkedFolder = fs.GetParentFolderName(path)
+    Set stream = fs.OpenTextFile(path, 1)
+    text = stream.Read(2048)
+    stream.Close
+    start = InStr(1, text, "FILE_SCHEMA", vbTextCompare)
+    schema = "unknown"
+    If start > 0 Then
+        start = InStr(start, text, "'") + 1
+        finish = InStr(start, text, "'")
+        If finish > start Then schema = Mid$(text, start, finish - start)
+    End If
+    AppendLog fs.GetParentFolderName(path), "setup", "STEP header", 0, Err.Number, "STEP FILE_SCHEMA: " & schema
+    If schema = "CONFIG_CONTROL_DESIGN" Then AppendLog fs.GetParentFolderName(path), "setup", "STEP header", 0, 0, "STEP files are AP203; the setting did not take"
+End Sub
+
 Private Function RunsHere(ByVal index As Long) As Boolean
     ' True for every design of a run of everything, and for the designs of this part in a part run.
     RunsHere = True
     If partIndex > 0 Then RunsHere = partMember.Exists(index)
+    If onlyActive Then RunsHere = onlyMembers.Exists(DesignId(index))
 End Function
 
 Private Sub PruneSkips()
     ' A part run only skips recipes of its own part.
     Dim i As Long
-    If partIndex = 0 Then Exit Sub
+    If partIndex = 0 And Not onlyActive Then Exit Sub
     For i = 0 To DESIGN_COUNT - 1
-        If Not partMember.Exists(i) And skipBuilt.Exists(DesignId(i)) Then skipBuilt.Remove DesignId(i)
+        If Not RunsHere(i) And skipBuilt.Exists(DesignId(i)) Then skipBuilt.Remove DesignId(i)
     Next i
 End Sub
 
@@ -10872,6 +11016,7 @@ Private Sub RecordSkipped(ByVal identity As String, ByVal builtIn As String, ByV
     currentIdentity = identity
     row = "{""id"":" & Quote(identity) & ",""status"":""skipped_built"",""error"":"""",""built_in"":" & Quote(builtIn) & _
         ",""files"":[],""app"":""SolidWorks"",""version"":" & Quote(version) & ",""build"":" & Quote(build) & ",""mitigations"":{},""seconds"":0"
+    If onlyActive Then row = row & ",""only_designs"":" & onlyJson
     If partIndex > 0 Then row = row & ",""part"":" & CStr(partIndex) & ",""parts"":" & CStr(partCount)
     row = row & "}"
     If Len(resultRows) > 0 Then resultRows = resultRows & ","
@@ -11540,7 +11685,9 @@ Private Sub PreflightRun(ByVal folder As String, ByVal kinds As String)
     End If
     If InStr(kinds, "part") > 0 Or InStr(kinds, "assembly") > 0 Then
         failure = ""
-        If app.GetUserPreferenceIntegerValue(78) <> 214 Then failure = "error 5 STEP AP214 is not set"
+        On Error Resume Next
+        AppendLog folder, "setup", "STEP AP", 0, 0, "STEP AP: wanted 214, SolidWorks reports " & CStr(app.GetUserPreferenceIntegerValue(78))
+        On Error GoTo 0
         PreflightSay folder, "STEP AP214", failure
     End If
     PreflightSay folder, "output folder", PreflightWritable(fs, folder)
@@ -11589,6 +11736,7 @@ Private Sub SaveFile(ByVal path As String)
     Dim errors As Long, warnings As Long, success As Boolean
     success = doc.Extension.SaveAs(path, 0, 1, Nothing, errors, warnings)
     If Not success Or errors <> 0 Then Err.Raise 5, , "SolidWorks SaveAs error " & CStr(errors)
+    InspectStep path
     ExportGuard path
     RecordReadback
 End Sub

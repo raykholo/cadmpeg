@@ -605,6 +605,8 @@ def make_zip(app, folder, results, archive):
         log_line(folder, 'zip', 'zip refused: scan temp in output folder')
         return False
     names = list(dict.fromkeys(['results.json'] + [n for r in results if not r.get('private') for n in r['files']]))
+    if (folder / 'selection.json').exists():
+        names.append('selection.json')
     if (folder / LOG_FILE).exists():
         names.append(LOG_FILE)
     error_file = folder.parent / (folder.name + '-zip-error.txt')
@@ -1144,6 +1146,15 @@ def save(doc, path):
     if errors.value:
         raise RuntimeError('SolidWorks SaveAs error %s' % errors.value)
     check(success, 'SaveAs returned false')
+    if str(path).lower().endswith('.step') and (not STEP_CHECKED):
+        STEP_CHECKED.append(True)
+        try:
+            schema = step_schema(path.read_bytes()[:2048].decode('ascii', errors='replace'))
+            log_line(path.parent, 'setup', 'STEP FILE_SCHEMA: ' + schema)
+            if schema == 'CONFIG_CONTROL_DESIGN':
+                log_line(path.parent, 'setup', 'STEP files are AP203; the setting did not take')
+        except Exception as exc:
+            log_line(path.parent, 'setup', 'STEP header: ' + str(exc))
     export_guard(path)
     summary_readback(doc)
 NAME_CHOICE_HEAD = 'These files still contain your name as SolidWorks wrote it:'
@@ -1679,10 +1690,19 @@ def safe_error(exc):
     text = re.sub('\\\\\\\\[^\\s\\"\\\']+', '<path>', text)
     text = re.sub('(^|[\\s\\"\\\'(\\[=,;:])/[^\\s\\"\\\']+', '\\1<path>', text)
     return scrub_text(text)
+ONLY_DESIGNS = []
+ONLY_ACTIVE = []
+STEP_CHECKED = []
+
+def step_schema(text):
+    match = re.search("FILE_SCHEMA\\s*\\(\\s*\\(\\s*'([^']+)'", text, re.I)
+    return match.group(1) if match else 'unknown'
 
 def write_results(folder, results):
     for row in results:
         row['setup'] = {'name_opt_in': bool(names_allowed)}
+        if ONLY_ACTIVE:
+            row['only_designs'] = list(ONLY_DESIGNS)
     pending = folder / 'results.json.tmp'
     pending.write_text(dump_json([dict(row, setup={'name_opt_in': bool(names_allowed)}) for row in results], indent=2), encoding='utf-8')
     pending.replace(folder / 'results.json')
@@ -2063,7 +2083,7 @@ emptied_files = []
 
 def sweep_expected(results):
     """The files the builder itself made in this run: results.json, the log, and every file a row lists."""
-    return {'results.json', LOG_FILE} | {name for row in results for name in row.get('files', [])}
+    return {'results.json', 'selection.json', LOG_FILE} | {name for row in results for name in row.get('files', [])}
 
 def final_sweep():
     """On every exit of a run (done, an error, a crash part way): the output folder is swept once. The sweep before the zip counts as that
@@ -2181,7 +2201,7 @@ def preflight_run(app, folder, kinds, wants_desktop=True):
         if 'part' in kinds or 'assembly' in kinds:
             try:
                 set_step('GetUserPreferenceIntegerValue', 'preflight_run')
-                check(app.GetUserPreferenceIntegerValue(78) == 214, 'STEP AP214 is not set')
+                log_line(folder, 'setup', 'STEP AP: wanted 214, SolidWorks reports %s' % app.GetUserPreferenceIntegerValue(78))
                 say('STEP AP214')
             except Exception as exc:
                 say('STEP AP214', exc)

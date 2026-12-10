@@ -382,3 +382,5 @@ alone; the several-edge chamfer selects each edge in turn (the second with Appen
 (Type swWrapSketchType_Emboss or swWrapSketchType_Engrave, the Deboss of the PropertyManager; the depth; ReverseDir false;
 Method swWrapMethods_Analytical; a fifth argument of 5) with the face selected at mark 1 and the sketch at mark 4. A cylinder's
 face is found by the radial direction at its point, since a cylinder has no single normal. Both routes make the same calls.
+
+We can select recipes with OnlyDesigns in the launcher settings: enter ids separated by spaces or commas, or leave it empty for all. Saved selections apply to unattended runs too. Assemblies include required parts; full rebuilds the selection and left skips recipes already built on this version. Filtered results carry only_designs in each row and selection.json records the selection even when there are no rows.
