@@ -16,7 +16,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | NX | 149 | 34 | 115 |
 | Onshape | 225 | 203 | 22 |
 | Solid Edge | 268 | 249 | 19 |
-| SolidWorks | 204 | 180 | 24 |
+| SolidWorks | 207 | 183 | 24 |
 | FreeCAD | 315 | 0 | 315 |
 | Creo | 151 | 0 | 151 |
 | CATIA | 239 | 6 | 233 |
@@ -528,6 +528,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | W05a | — | — | — | — | — | — | scripted | — | — | — |
 | W05b | — | — | — | — | — | — | scripted | — | — | — |
 | W05c | — | — | — | — | — | — | scripted | — | — | — |
+| W06a | — | — | — | — | — | — | scripted | — | — | — |
+| W06b | — | — | — | — | — | — | scripted | — | — | — |
+| W06c | — | — | — | — | — | — | scripted | — | — | — |
 | N01a | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N01b | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N02a | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |

@@ -53,7 +53,7 @@ METHODS = {
         'CloseAllDocuments': 'B',
     },
     'IModelDoc2': {
-        'GetEquationMgr': '', 'FirstFeature': '', 'ClearSelection2': 'B', 'AddDimension2': 'DDD',
+        'GetEquationMgr': '', 'FirstFeature': '', 'BlankSketch': '', 'ClearSelection2': 'B', 'AddDimension2': 'DDD',
         'InsertFeatureShell': 'DB', 'InsertAxis2': 'B', 'FeatureByPositionReverse': 'I',
         'EditSketch': '', 'GraphicsRedraw2': '', 'GetConfigurationNames': '',
         'GetTitle': '', 'EditRebuild3': '',
