@@ -75,7 +75,7 @@ pub fn read_sheet(dump: &Value) -> Sheet {
             .flat_map(|f| parameters.iter().filter(move |p| owns(f, p)))
             .filter(|p| p["name"] == name)
             .filter(|p| {
-                if length && name != "Thickness" {
+                if length {
                     p["value"]["kind"] == "length"
                 } else {
                     matches!(
@@ -85,13 +85,23 @@ pub fn read_sheet(dump: &Value) -> Sheet {
                 }
             })
             .filter_map(|p| p["value"]["value"].as_f64())
-            .filter(|n| n.is_finite())
+            .filter(|n| n.is_finite() && (length || (0.0..=1.0).contains(n)))
             .collect()
     };
     let unique = |v: Vec<f64>| -> Option<f64> {
         let first = *v.first()?;
         v.iter().all(|n| close(*n, first, 1e-8)).then_some(first)
     };
+    // A flange with only an untyped allowance expression can be a historical
+    // owner. When a typed bend is also exposed, use that bend and the sheet's
+    // unitless allowance rather than combining settings from different owners.
+    let use_bend = !values("EdgeBend", "D1", true).is_empty()
+        && features.iter().any(|f| {
+            f["suppressed"] != true && feature_kind(f) == Some("Edge-Flange")
+                && !parameters.iter().any(|p| owns(f, p) && p["name"] == "D2"
+                    && matches!(p["value"]["kind"].as_str(), Some("real" | "integer"))
+                    && p["value"]["value"].as_f64().is_some())
+        });
     // The flange owns its radius; EdgeBend's anonymous D slots can instead be flange
     // offsets. Use its typed length only when no Edge-Flange radius is exposed.
     let flange = values("Edge-Flange", "D1", true);
@@ -99,7 +109,9 @@ pub fn read_sheet(dump: &Value) -> Sheet {
     let has_bends = features.iter().any(|f| {
         f["suppressed"] != true && matches!(feature_kind(f), Some("Edge-Flange" | "EdgeBend"))
     });
-    let radius = if !flange.is_empty() {
+    let radius = if use_bend {
+        bend
+    } else if !flange.is_empty() {
         flange
     } else if !bend.is_empty() {
         bend
@@ -120,7 +132,7 @@ pub fn read_sheet(dump: &Value) -> Sheet {
         });
     let flanges: Vec<_> = features
         .iter()
-        .filter(|f| f["suppressed"] != true && feature_kind(f) == Some("Edge-Flange"))
+        .filter(|f| !use_bend && f["suppressed"] != true && feature_kind(f) == Some("Edge-Flange"))
         .collect();
     let flange_k: Vec<Option<f64>> = flanges
         .iter()
@@ -503,6 +515,15 @@ mod tests {
     }
 
     #[test]
+    fn display_unit_thickness_is_unknown_and_untyped_override_blocks_fallback() {
+        let f = vec![feat(1, "Sheet-Metal")];
+        assert_eq!(read_sheet(&dump(f.clone(), vec![param(1, "Thickness", "real", 0.08)])).thickness, None);
+        let typed = param(1, "Thickness", "length", 2.0);
+        assert_eq!(read_sheet(&dump(f.clone(), vec![typed.clone()])).thickness, Some(2.0));
+        assert_eq!(read_sheet(&dump(f, vec![typed, param(1, "D7", "real", 0.2)])).thickness, None);
+    }
+
+    #[test]
     fn feature_kind_unwraps_operation_and_native_definitions() {
         let op = json!({"id": 1, "definition": {"kind": "operation",
             "value": {"value": {"kind": "Sheet-Metal"}}}});
@@ -534,8 +555,8 @@ mod tests {
     #[test]
     fn parameter_kinds_and_values_are_filtered() {
         let f = vec![feat(1, "Sheet-Metal")];
-        // Thickness accepts length, real and integer; anything else is dropped.
-        for (kind, ok) in [("length", true), ("real", true), ("integer", true), ("angle", false), ("string", false)] {
+        // Thickness requires explicit length units, including for numeric scalars.
+        for (kind, ok) in [("length", true), ("real", false), ("integer", false), ("angle", false), ("string", false)] {
             let s = read_sheet(&dump(f.clone(), vec![param(1, "Thickness", kind, 2.0)]));
             assert_eq!(s.thickness.is_some(), ok, "{kind}");
         }
@@ -584,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn edge_flange_radius_wins_and_edge_bend_is_the_fallback() {
+    fn typed_bend_wins_over_a_flange_without_typed_allowance() {
         let f = vec![feat(1, "Sheet-Metal"), feat(2, "Edge-Flange"), feat(3, "EdgeBend")];
         let p = vec![
             param(1, "D1", "length", 9.0),
@@ -592,11 +613,28 @@ mod tests {
             param(3, "D1", "length", 4.0),
         ];
         let s = read_sheet(&dump(f, p));
-        assert_eq!(s.bend_radius, Some(3.0));
+        // Without a typed flange allowance, the typed bend is the reliable owner.
+        assert_eq!(s.bend_radius, Some(4.0));
 
         let f = vec![feat(1, "Sheet-Metal"), feat(3, "EdgeBend")];
         let p = vec![param(1, "D1", "length", 9.0), param(3, "D1", "length", 4.0)];
         assert_eq!(read_sheet(&dump(f, p)).bend_radius, Some(4.0));
+    }
+
+    #[test]
+    fn historical_flange_does_not_override_typed_bend_and_sheet_allowance() {
+        let f = vec![feat(1, "Sheet-Metal"), feat(2, "Edge-Flange"), feat(3, "EdgeBend")];
+        let p = vec![
+            param(1, "D2", "real", 0.35),
+            param(2, "D1", "length", 8.0),
+            json!({"owner": 2, "name": "D2", "expression": "0.65"}),
+            param(3, "D1", "length", 2.5),
+            param(3, "D2", "real", 0.6),
+        ];
+        let s = read_sheet(&dump(f, p));
+        assert_eq!(s.bend_radius, Some(2.5));
+        assert_eq!(s.k_factor, Some(0.35));
+        assert!(!s.bend_radius_incomplete && !s.k_factor_incomplete);
     }
 
     #[test]
