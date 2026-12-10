@@ -14,7 +14,8 @@ pub(crate) fn streams() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     view[layout::GRAPHIC_SUPPORT..layout::GRAPHIC_SUPPORT + 4]
         .copy_from_slice(&2_u32.to_le_bytes());
     let function = b"JMProtrusionFunction\0";
-    let mut part = vec![0; 11];
+    let mut part = vec![0; 124];
+    part.extend_from_slice(&0_u32.to_le_bytes());
     part.extend_from_slice(&(function.len() as u32).to_le_bytes());
     part.extend_from_slice(function);
     let objects = [

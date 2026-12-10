@@ -606,3 +606,50 @@ Unstated regions:
 
 - `0..107` (107 B): Object fields before the navigator name.
 - `142..174` (32 B): Object fields before the graphic-support reference.
+
+## `early_part_function`
+
+Spec §4.1.1 · layout: byte offsets · size: 136 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 132 | 4 | `block_count` | `u32` | little | spec | A `PartObject` stores a `u32` block byte count at offset 132 |
+
+Unstated regions:
+
+- `0..132` (132 B): Fields before the counted block.
+
+## `early_construction_function`
+
+Spec §4.1.1 · layout: byte offsets · size: 140 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 136 | 4 | `block_count` | `u32` | little | spec | 136 and its block at 140. |
+
+Unstated regions:
+
+- `0..136` (136 B): Fields before the counted block.
+
+## `early_group_function`
+
+Spec §4.1.1 · layout: byte offsets · size: 327 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 224 | 4 | `first_count` | `u32` | little | spec | The `GrouFeatureObject` function-name count lies at object offsets 224 |
+| 323 | 4 | `last_count` | `u32` | little | spec | through 323, inclusive; its name starts four bytes later. |
+
+Unstated regions:
+
+- `0..224` (224 B): Fields before the first admitted count position.
+- `228..323` (95 B): Intermediate candidate count positions; the fields mark scan bounds.

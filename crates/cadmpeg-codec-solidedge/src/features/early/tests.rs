@@ -45,13 +45,28 @@ fn early_view_requires_graphic_support_class() {
 #[test]
 fn function_requires_count_and_accepts_unterminated_text() {
     let name = b"JMLoftedSurfaceAssocFunc";
-    let mut bytes = vec![0; 8];
+    let mut bytes = vec![0; 136];
+    bytes.extend_from_slice(&0_u32.to_le_bytes());
     bytes.extend_from_slice(&(name.len() as u32).to_le_bytes());
     bytes.extend_from_slice(name);
     assert_eq!(
-        counted_function(&bytes).as_deref(),
+        counted_function(&bytes, "Construction object").as_deref(),
         Some("JMLoftedSurfaceAssocFunc")
     );
-    bytes[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert_eq!(counted_function(&bytes), None);
+    bytes[140..144].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(counted_function(&bytes, "Construction object"), None);
+}
+
+#[test]
+fn group_function_scan_stays_inside_declared_range() {
+    let name = b"JMMirrorCopyFunction";
+    for at in [223_usize, 224, 323, 324] {
+        let mut bytes = vec![0; at];
+        bytes.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(name);
+        assert_eq!(
+            counted_function(&bytes, "GrouFeatureObject").is_some(),
+            (224..=323).contains(&at)
+        );
+    }
 }

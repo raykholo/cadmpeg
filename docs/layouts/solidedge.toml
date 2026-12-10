@@ -1418,3 +1418,75 @@ offset = 182
 type = "u32"
 source = "spec"
 anchor = "The `u32` at 182 identifies the"
+
+[[record]]
+name = "early_part_function"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/early.rs"
+section = "4.1.1"
+anchor = "A `PartObject` stores a `u32` block byte count at offset 132"
+size = 136
+
+[[record.gap]]
+offset = 0
+size = 132
+note = "Fields before the counted block."
+
+[[record.field]]
+name = "block_count"
+offset = 132
+type = "u32"
+source = "spec"
+anchor = "A `PartObject` stores a `u32` block byte count at offset 132"
+
+[[record]]
+name = "early_construction_function"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/early.rs"
+section = "4.1.1"
+anchor = "136 and its block at 140."
+size = 140
+
+[[record.gap]]
+offset = 0
+size = 136
+note = "Fields before the counted block."
+
+[[record.field]]
+name = "block_count"
+offset = 136
+type = "u32"
+source = "spec"
+anchor = "136 and its block at 140."
+
+[[record]]
+name = "early_group_function"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/early.rs"
+section = "4.1.1"
+anchor = "The `GrouFeatureObject` function-name count lies at object offsets 224"
+size = 327
+
+[[record.gap]]
+offset = 0
+size = 224
+note = "Fields before the first admitted count position."
+
+[[record.field]]
+name = "first_count"
+offset = 224
+type = "u32"
+source = "spec"
+anchor = "The `GrouFeatureObject` function-name count lies at object offsets 224"
+
+[[record.gap]]
+offset = 228
+size = 95
+note = "Intermediate candidate count positions; the fields mark scan bounds."
+
+[[record.field]]
+name = "last_count"
+offset = 323
+type = "u32"
+source = "spec"
+anchor = "through 323, inclusive; its name starts four bytes later."

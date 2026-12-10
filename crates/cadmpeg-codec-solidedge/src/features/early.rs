@@ -35,7 +35,7 @@ pub(super) fn navigator(cluster: &Cluster<'_>, types: &TypeTable) -> Option<Vec<
                 ) {
                     return None;
                 }
-                let kind = counted_function(object.bytes).map_or_else(
+                let kind = counted_function(object.bytes, class).map_or_else(
                     || Kind::Other(class.to_owned()),
                     |name| Kind::Function(Some(name)),
                 );
@@ -49,24 +49,36 @@ pub(super) fn navigator(cluster: &Cluster<'_>, types: &TypeTable) -> Option<Vec<
     )
 }
 
-fn counted_function(bytes: &[u8]) -> Option<String> {
-    let limit = bytes.len().checked_sub(4)?;
-    for at in crate::layout::object_frame::LEN..limit {
-        let count = usize::try_from(View::u32_le_at(bytes, at)?).ok()?;
-        let start = at.checked_add(4)?;
-        let Some(end) = start.checked_add(count) else {
-            continue;
-        };
-        let Some(raw) = bytes.get(start..end) else {
-            continue;
-        };
-        let name = raw.strip_suffix(&[0]).unwrap_or(raw);
-        if name.starts_with(b"JM")
-            && name.iter().all(u8::is_ascii_alphanumeric)
-            && (name.windows(8).any(|part| part == b"Function") || name.ends_with(b"Func"))
-        {
-            return String::from_utf8(name.to_vec()).ok();
+fn counted_function(bytes: &[u8], class: &str) -> Option<String> {
+    use crate::layout::{
+        early_construction_function as construction, early_group_function as group,
+        early_part_function as part,
+    };
+    match class {
+        "PartObject" => function_after_block(bytes, part::BLOCK_COUNT),
+        "Construction object" => function_after_block(bytes, construction::BLOCK_COUNT),
+        "GrouFeatureObject" => {
+            (group::FIRST_COUNT..=group::LAST_COUNT).find_map(|at| function_at(bytes, at))
         }
+        _ => None,
+    }
+}
+
+fn function_after_block(bytes: &[u8], at: usize) -> Option<String> {
+    let count = usize::try_from(View::u32_le_at(bytes, at)?).ok()?;
+    function_at(bytes, at.checked_add(4)?.checked_add(count)?)
+}
+
+fn function_at(bytes: &[u8], at: usize) -> Option<String> {
+    let count = usize::try_from(View::u32_le_at(bytes, at)?).ok()?;
+    let start = at.checked_add(4)?;
+    let raw = bytes.get(start..start.checked_add(count)?)?;
+    let name = raw.strip_suffix(&[0]).unwrap_or(raw);
+    if name.starts_with(b"JM")
+        && name.iter().all(u8::is_ascii_alphanumeric)
+        && (name.windows(8).any(|part| part == b"Function") || name.ends_with(b"Func"))
+    {
+        return String::from_utf8(name.to_vec()).ok();
     }
     None
 }

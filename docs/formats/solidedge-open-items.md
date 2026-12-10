@@ -119,3 +119,11 @@
 **Known.** The declaration has a sequential index, marker `1`, and a relation word that is `0xFFFF` or finite. Both forms have the same name and trailing-text boundaries. Compact links retain their declaration-index reading. Older-release documents store finite relation words in about one declaration in twenty-three. In assembly documents the word is finite on the `JAsmRefPlane` and `ReferencePlaneObject` declarations once the document holds a user reference plane, and `0xFFFF` before; a second plane, another template or an added face style leaves it unchanged. Its value there equals the index of the `Style Manager` declaration. That declaration has the same index in documents from every assembly and weldment template of one release, so the saves do not separate a declaration index from a fixed code.
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
+
+### DR-1262. Early navigator form
+
+**Question.** Where does the early form store the feature order, group membership, rollback position, suppression and feature operands? Which fields locate the group function's preceding counted block?
+
+**Known.** A `Feature Navigator View` object stores the counted name `JMFeatureNavigatorPartModified` at offset 111 and a scoped graphic-support reference at 182. Its marker and scope at 174 and 178 are `16` and `0x80000000`. The reference names `Part Graphic Support Object`. Feature records have classes `PartObject`, `GrouFeatureObject` and `Construction object`. A counted block at 132 in a part record or 136 in a construction record precedes its counted function name. In a group record the function-name count lies at offsets 224 through 323; a counted block at a variable position precedes it. Function names start with `JM` and contain `Function` or end with `Func`. The reader retains these records, assumes cluster order, and charges `feature.early-order-assumed`. A record without a readable function remains a native operation.
+
+**Need.** A document saved in the early release with one feature moved in the tree, one suppressed, and one feature parameter changed. Compare the navigator, graphic-support, group and feature records before and after each change.

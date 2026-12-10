@@ -306,12 +306,23 @@ counted ASCII strings. The byte count includes a terminal zero byte when
 one is present. Function names start with `JM` and contain `Function` or
 end with `Func`.
 
-The reader selects the first such counted string in each feature record.
-It uses cluster object order for the timeline and charges
+A `PartObject` stores a `u32` block byte count at offset 132, followed
+by that block at 136. The next `u32` counts the function name. A
+`Construction object` uses the same sequence with its block byte count at
+136 and its block at 140.
+
+The `GrouFeatureObject` function-name count lies at object offsets 224
+through 323, inclusive; its name starts four bytes later. A counted block
+precedes the function-name count. The position of that block varies. The
+reader searches only this count-offset interval and selects the first
+counted function name. The group header grammar remains open in
+[DR-1262](solidedge-open-items.md#dr-1262-early-navigator-form).
+
+The reader uses cluster object order for the timeline and charges
 `feature.early-order-assumed`. This reading retains each feature record,
 including records without a readable function. Group membership, rollback,
-suppression and operands remain unread. The early view and the inline
-navigator in §4.1 use separate record grammars.
+suppression and operands remain unread (DR-1262). The early view and the
+inline navigator in §4.1 use separate record grammars.
 
 ### 4.2 Feature kind
 

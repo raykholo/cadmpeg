@@ -460,3 +460,29 @@ pub(crate) mod early_navigator_view {
     /// Offset of `graphic_support` (`u32`, little-endian). Spec §4.1.1.
     pub(crate) const GRAPHIC_SUPPORT: usize = 182;
 }
+
+/// Byte offsets for the `early_part_function` record.
+///
+/// Spec §4.1.1. Record length 136 B.
+pub(crate) mod early_part_function {
+    /// Offset of `block_count` (`u32`, little-endian). Spec §4.1.1.
+    pub(crate) const BLOCK_COUNT: usize = 132;
+}
+
+/// Byte offsets for the `early_construction_function` record.
+///
+/// Spec §4.1.1. Record length 140 B.
+pub(crate) mod early_construction_function {
+    /// Offset of `block_count` (`u32`, little-endian). Spec §4.1.1.
+    pub(crate) const BLOCK_COUNT: usize = 136;
+}
+
+/// Byte offsets for the `early_group_function` record.
+///
+/// Spec §4.1.1. Record length 327 B.
+pub(crate) mod early_group_function {
+    /// Offset of `first_count` (`u32`, little-endian). Spec §4.1.1.
+    pub(crate) const FIRST_COUNT: usize = 224;
+    /// Offset of `last_count` (`u32`, little-endian). Spec §4.1.1.
+    pub(crate) const LAST_COUNT: usize = 323;
+}
