@@ -29,6 +29,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureExtentUnread,
     FeatureExtentDimensionAssumed,
     FeatureExtentSideAssumed,
+    FeatureExtentKeypointAssumed,
     FeatureHelixPitchAssumed,
     FeatureDressupUnread,
     FeatureThreadUnread,
@@ -118,6 +119,10 @@ impl SolidEdgeLossCode {
             }
             Self::FeatureExtentDimensionAssumed => (
                 "feature.extent-dimension-assumed",
+                LossTaxonomy::TopologyGaugeSubstituted,
+            ),
+            Self::FeatureExtentKeypointAssumed => (
+                "feature.extent-keypoint-assumed",
                 LossTaxonomy::TopologyGaugeSubstituted,
             ),
             Self::FeatureExtentSideAssumed => (

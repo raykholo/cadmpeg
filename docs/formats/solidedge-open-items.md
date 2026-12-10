@@ -130,8 +130,8 @@
 
 ### DR-1264. Additional extrusion extent forms
 
-**Question.** What selects the shifted cutout parameter slots, what does extent kind `72` select, and does through-all cutout side `6` extend on both sides?
+**Question.** What references govern extent kind `72` side `1`, and does through-all cutout side `6` extend on both sides?
 
-**Known.** The parameter slots of §6.1 can hold extent kind `72` with side `1`, `2` or `3`. A through-all cutout can store side `6`. The decoder reads that side as through all on both sides and charges `feature.extent-side-assumed`. Cutout objects can store double-value references at name-relative positions `120`, `148` and `176`, or `160`, `188` and `216`, instead of the §6.1 positions. The field that selects those positions is unknown.
+**Known.** The parameter slots of §6.1 can hold extent kind `72` with side `1`, `2` or `3`. A through-all cutout can store side `6`. The decoder reads that side as through all on both sides and charges `feature.extent-side-assumed`. Cutout objects can store double-value references at name-relative positions `120`, `148` and `176`, or `160`, `188` and `216`, instead of the §6.1 positions. The profile entry count at name-relative position `64` selects those positions: count `2` adds 20 bytes and count `4` adds 60 bytes. Kind `72` names a `CLSID_JMKeyPointExtent` at the depth slot. Its finite scalar at object offset `280` agrees with a one-sided depth for side `2` and a depth on each side for side `3`. The decoder applies that reading with `feature.extent-keypoint-assumed`. Side `1` remains unread because its scalar does not establish the limiting body planes.
 
-**Need.** Save a through-all cutout with each direction and compare its side code and removed material. Save an extrusion of kind `72` and change only its limit. Save each shifted cutout form with one extent control changed; compare its feature header and parameter slots with the §6.1 form.
+**Need.** Save a through-all cutout with each direction and compare its side code and removed material. Save an extrusion of kind `72` with side `1` and change only its selected keypoint. Compare the extent object, its topology proxy and the limiting body planes.

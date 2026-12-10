@@ -257,6 +257,49 @@ fn cutout_side_assumed(cut: bool, kind: f64, side: f64) -> bool {
     cut && is(kind, KIND_THROUGH_ALL) && is(side, 6.0)
 }
 
+fn extrude_slot_shift(object: &Object<'_>, end: usize, cut: bool) -> Result<usize, String> {
+    if !cut {
+        return Ok(0);
+    }
+    let count = slot(object, end, crate::layout::extrude_profiles::COUNT)?;
+    match count {
+        0 | 1 => Ok(0),
+        2 | 4 => Ok((count as usize - 1) * 20),
+        _ => Err("the extent profile lists an unsupported count".to_owned()),
+    }
+}
+
+fn keypoint_depth(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+    side: f64,
+) -> Result<f64, String> {
+    if !is(side, SIDE_ALONG) && !is(side, SIDE_BOTH) {
+        return Err("the extent kind 72 side is not 2 or 3".to_owned());
+    }
+    let (target, class) = named(
+        cluster,
+        types,
+        slot(object, end, DEPTH_AFTER_NAME)?,
+        "keypoint extent",
+    )?;
+    if class != "CLSID_JMKeyPointExtent" {
+        return Err(format!("the keypoint extent object is of class {class}"));
+    }
+    let depth = real_at(
+        &target,
+        crate::layout::keypoint_extent::DISTANCE,
+        "keypoint extent",
+    )?;
+    Ok(if is(side, SIDE_BOTH) {
+        depth * 2.0
+    } else {
+        depth
+    })
+}
+
 fn extrude(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -265,6 +308,9 @@ fn extrude(
     cut: bool,
     profile: &Profile,
 ) -> Result<FeatureOperation, String> {
+    let end = end
+        .checked_add(extrude_slot_shift(object, end, cut)?)
+        .ok_or_else(|| "the extent slot is truncated".to_owned())?;
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
     if is(kind, KIND_FROM_TO) {
         return Err(
@@ -279,22 +325,26 @@ fn extrude(
     if !both && !against && !is(side, SIDE_ALONG) {
         return Err(format!("the side value {side} is not 1, 2 or 3"));
     }
-    let span = if is(kind, KIND_FINITE) {
-        let depth = measure_slot(cluster, types, object, end, DEPTH_AFTER_NAME, "depth").or_else(
-            |reason| {
-                let (found, class) = named(
-                    cluster,
-                    types,
-                    slot(object, end, DEPTH_AFTER_NAME)?,
-                    "depth",
-                )?;
-                if class == DIMENSION_CLASS {
-                    crate::dimension::assumed_value(found.bytes).ok_or(reason)
-                } else {
-                    Err(reason)
-                }
-            },
-        )?;
+    let span = if is(kind, KIND_FINITE) || is(kind, 72.0) {
+        let depth = if is(kind, 72.0) {
+            keypoint_depth(cluster, types, object, end, side)?
+        } else {
+            measure_slot(cluster, types, object, end, DEPTH_AFTER_NAME, "depth").or_else(
+                |reason| {
+                    let (found, class) = named(
+                        cluster,
+                        types,
+                        slot(object, end, DEPTH_AFTER_NAME)?,
+                        "depth",
+                    )?;
+                    if class == DIMENSION_CLASS {
+                        crate::dimension::assumed_value(found.bytes).ok_or(reason)
+                    } else {
+                        Err(reason)
+                    }
+                },
+            )?
+        };
         if depth <= 0.0 {
             return Err(format!("the depth {depth} is not positive"));
         }
@@ -661,6 +711,19 @@ pub(crate) fn project(
         };
         match read {
             Ok(operation) => {
+                let end = match shape {
+                    Shape::Extrude { cut } => {
+                        end + extrude_slot_shift(&object, end, cut).unwrap_or(0)
+                    }
+                    Shape::Revolve => end,
+                };
+                if matches!(shape, Shape::Extrude { .. })
+                    && double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
+                        .is_ok_and(|kind| is(kind, 72.0))
+                {
+                    losses.push(SolidEdgeLossCode::FeatureExtentKeypointAssumed
+                        .note("keypoint extent sides 2 and 3 use the stored distance; side 3 uses it on each side"));
+                }
                 if matches!(shape, Shape::Extrude { cut: true })
                     && double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
                         .is_ok_and(|kind| is(kind, KIND_THROUGH_ALL))

@@ -458,3 +458,19 @@ pub(crate) mod dimension_short {
     /// Offset of `value` (`f64`, little-endian). Spec §7.1.
     pub(crate) const VALUE: usize = 170;
 }
+
+/// Byte offsets for the `extrude_profiles` record.
+///
+/// Spec §6.1. Record length 68 B.
+pub(crate) mod extrude_profiles {
+    /// Offset of `count` (`u32`, little-endian). Spec §6.1.
+    pub(crate) const COUNT: usize = 64;
+}
+
+/// Byte offsets for the `keypoint_extent` record.
+///
+/// Spec §6.3. Record length 288 B.
+pub(crate) mod keypoint_extent {
+    /// Offset of `distance` (`f64`, little-endian). Spec §6.3.
+    pub(crate) const DISTANCE: usize = 280;
+}

@@ -606,3 +606,33 @@ Unstated regions:
 - `0..112` (112 B): Fields before the marker.
 - `120..166` (46 B): Fields before the repeated target.
 - `178..402` (224 B): Fields after the scalar.
+
+## `extrude_profiles`
+
+Spec §6.1 · layout: byte offsets · size: 68 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 64 | 4 | `count` | `u32` | little | spec | For a cutout, the `u32` 64 bytes after the name is the profile entry |
+
+Unstated regions:
+
+- `0..64` (64 B): Name-relative prefix.
+
+## `keypoint_extent`
+
+Spec §6.3 · layout: byte offsets · size: 288 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 280 | 8 | `distance` | `f64` | little | spec | The keypoint extent distance is the `f64` at object offset `280`. |
+
+Unstated regions:
+
+- `0..280` (280 B): Reference fields before the distance.

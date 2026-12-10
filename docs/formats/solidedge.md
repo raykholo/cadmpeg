@@ -472,6 +472,11 @@ as `u32` object identifiers after the end of its function name (§4.2):
 | 184 | the depth of an extruded feature, or the axis of a revolved feature |
 | 212 | the sweep angle of a revolved feature |
 
+For a cutout, the `u32` 64 bytes after the name is the profile entry
+count `n`. Counts `1`, `2` and `4` select a parameter displacement of
+20·(`n` - 1) bytes. Apply the displacement to the extent kind, side,
+profile side and depth slots. The first profile stays at position 72.
+
 An identifier `0` names no object. A `Double Value Object` stores its value
 as the `f64` at object offset 8. A `CLSID_JDim` stores its value as §7.1
 states. Lengths are metres and angles are radians.
@@ -502,6 +507,8 @@ The depth of a finite extruded feature is a `CLSID_JDim` or a
 profile plane. A feature extended to both sides extends by half the depth to
 each side. A feature of kind `14` or `16` keeps the depth object of its
 last finite state; the extent does not use it.
+
+The keypoint extent distance is the `f64` at object offset `280`.
 
 ### 6.4 Revolve axis and angle
 
