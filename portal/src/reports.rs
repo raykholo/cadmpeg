@@ -1478,6 +1478,13 @@ mod tests {
             .unwrap()
             .iter()
             .any(|(m, p, _)| m == "GET" && p.ends_with("/bundle")));
+        // Pull only stores and groups: follow-ups require an explicit status or ask action.
+        assert_eq!(
+            c.query_row("SELECT COUNT(*) FROM report_notices", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert!(f.calls.lock().unwrap().iter().all(|(method, _, _)| method != "POST"));
         assert_eq!(groups(&c, 0, 50).unwrap().len(), 1);
         assert_eq!(groups(&c, 0, 50).unwrap()[0]["count"], 2);
         assert!(groups(&c, 0, 50).unwrap()[0].get("consent").is_none());
