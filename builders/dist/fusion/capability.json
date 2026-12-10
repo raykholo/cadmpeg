@@ -1099,6 +1099,126 @@
   "scripted": true,
   "why_not": ""
  },
+ "F52a": {
+  "scripted": false,
+  "why_not": "Unsupported sheet-metal Face settings"
+ },
+ "F52b": {
+  "scripted": false,
+  "why_not": "Unsupported sheet-metal Face settings"
+ },
+ "F53a": {
+  "scripted": false,
+  "why_not": "Unknown flange height datum"
+ },
+ "F53b": {
+  "scripted": false,
+  "why_not": "Unknown flange height datum"
+ },
+ "F53c": {
+  "scripted": false,
+  "why_not": "Unknown flange height datum"
+ },
+ "F54a": {
+  "scripted": false,
+  "why_not": "Unknown flange height datum"
+ },
+ "F54b": {
+  "scripted": false,
+  "why_not": "Unknown flange height datum"
+ },
+ "F54c": {
+  "scripted": false,
+  "why_not": "Unknown flange height datum"
+ },
+ "F55a": {
+  "scripted": false,
+  "why_not": "Unknown flange height datum"
+ },
+ "F55b": {
+  "scripted": false,
+  "why_not": "Unknown flange height datum"
+ },
+ "F55c": {
+  "scripted": false,
+  "why_not": "Unknown flange height datum"
+ },
+ "F56a": {
+  "scripted": false,
+  "why_not": "Sheet-metal unfold is not implemented"
+ },
+ "F56b": {
+  "scripted": false,
+  "why_not": "Sheet-metal unfold is not implemented"
+ },
+ "F56c": {
+  "scripted": false,
+  "why_not": "Unknown flange height datum"
+ },
+ "F57a": {
+  "scripted": false,
+  "why_not": "Sheet-metal bend is not implemented"
+ },
+ "F57b": {
+  "scripted": false,
+  "why_not": "Sheet-metal bend is not implemented"
+ },
+ "F57c": {
+  "scripted": false,
+  "why_not": "Sheet-metal bend is not implemented"
+ },
+ "F58a": {
+  "scripted": false,
+  "why_not": "Unknown flange height datum"
+ },
+ "F58b": {
+  "scripted": false,
+  "why_not": "Unsupported sheet-metal Face settings"
+ },
+ "F59a": {
+  "scripted": false,
+  "why_not": "Unsupported sheet-metal Face settings"
+ },
+ "F59b": {
+  "scripted": false,
+  "why_not": "Unsupported sheet-metal Face settings"
+ },
+ "F60a": {
+  "scripted": false,
+  "why_not": "Sheet-metal corner is not implemented"
+ },
+ "F60b": {
+  "scripted": false,
+  "why_not": "Sheet-metal corner is not implemented"
+ },
+ "F60c": {
+  "scripted": false,
+  "why_not": "Sheet-metal corner is not implemented"
+ },
+ "F60d": {
+  "scripted": false,
+  "why_not": "Sheet-metal corner_closure is not implemented"
+ },
+ "F61a": {
+  "scripted": false,
+  "why_not": "Sheet-metal hem gap must be a positive number"
+ },
+ "F61b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F61c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F62a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F62b": {
+  "scripted": true,
+  "why_not": ""
+ },
  "M01a": {
   "scripted": true,
   "why_not": ""

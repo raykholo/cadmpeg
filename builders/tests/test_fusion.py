@@ -172,6 +172,10 @@ class FusionTests(unittest.TestCase):
         expected.update(('F44a', 'F44b', 'F47a', 'F47b', 'F47c'))
         # F46a–c are scripted body attribute designs (appearance, material, name after Hole).
         expected.update(('F46a', 'F46b', 'F46c'))
+        # F52 to F62 (Fusion sheet metal): the emitter maps the hems with a gap (F61b, F61c) and the contour flange (F62a, F62b)
+        # with its existing hem and contour_flange actions; every other twin names a datum, position, unfold, bend, corner or
+        # rule value it refuses (F61a: a hem gap of 0), and is reported as not scripted.
+        expected.update(('F61b', 'F61c', 'F62a', 'F62b'))
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
         self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
         self.assertIn(('hole_depth', '6 mm', '118 deg'), log)
@@ -348,6 +352,19 @@ class FusionTests(unittest.TestCase):
         _, run, log, _, _ = self.execute(spec)
         self.assertEqual([r['status'] for r in run], ['not_scripted', 'not_scripted'])
         self.assertFalse(log)
+
+    def test_sheet_metal_f52_to_f62_actions_the_emitter_lacks_are_refused_cleanly(self):
+        spec = json.loads(SPEC.read_text())
+        by_id = {d['id']: d for d in emitter._recipes(spec)}
+        wanted = {'F53a': 'Unknown flange height datum', 'F56a': 'unfold is not implemented', 'F57a': 'bend is not implemented',
+                  'F60a': 'corner is not implemented', 'F60d': 'corner_closure is not implemented',
+                  'F61a': 'hem gap must be a positive number', 'F52a': 'Unsupported sheet-metal Face settings'}
+        _, rows, _, _, _ = self.execute(spec)
+        status = {r['id']: r for r in rows}
+        for rid, message in wanted.items():
+            self.assertIn(rid, by_id)
+            self.assertEqual(status[rid]['status'], 'not_scripted', rid)
+            self.assertIn(message, status[rid]['error'], rid)
 
     def test_drawing_recipes_are_not_scripted_in_the_spec(self):
         spec = json.loads(SPEC.read_text())
