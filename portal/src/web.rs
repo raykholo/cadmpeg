@@ -22821,7 +22821,7 @@ esac
         let s = Step::parse("inventor-2025:P04c").unwrap();
         let html = outcome_html(&u, &o, &v, &s, &content);
         assert!(
-            html.contains("Updated since your file</b> (r1 to r5)"),
+            html.contains("Updated since your file</b> (r1 to r6)"),
             "{html}"
         );
         assert!(html.contains("<li>r2: Every twin starts from a"));

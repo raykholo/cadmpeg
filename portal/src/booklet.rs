@@ -425,7 +425,7 @@ mod tests {
         let p04 = b.recipe("P04").expect("P04");
         assert_eq!(
             p04.twins.iter().map(|t| t.letter).collect::<String>(),
-            "bcde"
+            "bcdefgh"
         );
         assert!(p04.figs.contains(&1));
         let s02 = b.recipe("S02").expect("S02");
