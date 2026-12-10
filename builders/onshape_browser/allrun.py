@@ -86,6 +86,13 @@ def drawing_ids():
     return {d["id"] for d in build_onshape.DESIGNS if d.get("model")}
 
 
+def drawing_requests():
+    """Reserve includes the model; session identity and document setup precede it."""
+    sys.path.insert(0, str(D))
+    import build_onshape
+    return build_onshape.DRAWING_CALL_RESERVE + 2
+
+
 def built_ids():
     """Recipes with a bundle, plus recipes a sitting reported ok: a drawing companion writes no bundle."""
     found = set()
@@ -204,13 +211,13 @@ def requests_last_day():
     return sum(requests for _, requests in daily_sittings())
 
 
-def next_batch_time():
+def next_batch_time(minimum=SMOKE_REQUESTS):
     """First expiry that leaves room for the minimum useful sitting."""
     rows = daily_sittings()
     used = sum(requests for _, requests in rows)
     for at, requests in rows:
         used -= requests
-        if DAILY_BUDGET - used >= SMOKE_REQUESTS:
+        if DAILY_BUDGET - used >= minimum:
             return at + DAY_S
     return time.time() + DAY_S
 
@@ -298,6 +305,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     log("allrun started (pid %d)" % os.getpid())
     failures_in_a_row = 0
+    drawing_last = False
     while True:
         ids, version = recipe_ids()
         drawing = drawing_ids()
@@ -323,6 +331,10 @@ def main():
             return 0
         max_requests = min(SITTING_REQUESTS, DAILY_BUDGET - state["requests_24h"])
         if max_requests < SMOKE_REQUESTS:
+            pending_drawings = [i for i in remaining if i in drawing]
+            if pending_drawings and not needs_smoke:
+                log("sitting: none; drawing deferred to next day: %s (needs %d requests, %d available)" % (
+                    " ".join(pending_drawings), drawing_requests(), DAILY_BUDGET - state["requests_24h"]))
             wake = next_batch_time()
             next_at = datetime.fromtimestamp(wake, timezone.utc).isoformat()
             write_state(phase="daily batch done", next_batch_at=next_at, **state)
@@ -355,13 +367,29 @@ def main():
             write_state(phase="smoke", sitting=[SMOKE_RECIPE], **state)
             run_smoke(version, max_requests=max_requests)
             continue
-        # A drawing companion needs most of a sitting's request budget (the builder's drawing reserve): at most one
-        # per sitting, built first.
         drawings = [i for i in ready if i in drawing]
         others = [i for i in ready if i not in drawing]
-        batch = (drawings[:1] + others)[:PER_SITTING]
+        required = drawing_requests() if drawings else 0
+        available = DAILY_BUDGET - state["requests_24h"]
+        deferred = ""
+        if drawings and available < required:
+            deferred = "; drawing deferred to next day: %s (needs %d requests, %d available)" % (
+                " ".join(drawings), required, available)
+        if drawings and available >= required and not (drawing_last and others):
+            # Keep a large reserve in one sitting rather than splitting it away.
+            # A drawing-only sitting avoids spending the other recipes' allowance.
+            max_requests = max(max_requests, required)
+            batch = drawings[:1] if required > min(SITTING_REQUESTS, available) else (drawings[:1] + others)[:PER_SITTING]
+        else:
+            batch = others[:PER_SITTING]
+        log("sitting: %s%s" % (" ".join(batch) or "none", deferred))
+        if not batch:
+            wake = next_batch_time(required)
+            write_state(phase="daily batch done", next_batch_at=datetime.fromtimestamp(wake, timezone.utc).isoformat(), **state)
+            time.sleep(max(0, wake - time.time()))
+            continue
+        drawing_last = batch[0] in drawing
         write_state(phase="building", sitting=batch, **state)
-        log("sitting: %s" % " ".join(batch))
         name, proof = run_sitting(batch, max_requests=max_requests)
         results = proof.get("results") or []
         record_failures(results)

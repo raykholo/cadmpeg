@@ -117,7 +117,7 @@ LAST_FINISH = []
 LAST_FOLDER = []
 LAST_SEND = []
 LAST_PART = []
-BUILDER_VERSION = '2026.12.10.1'
+BUILDER_VERSION = '2026.12.10.2'
 PART_SIZE = 20
 BUDGET_SECONDS = 120
 BUDGET_FILE = 'overbudget.txt'
@@ -1159,6 +1159,8 @@ def make_zip(app, folder, results, archive):
         log_line(folder, 'zip', 'zip refused: scan temp in output folder')
         return False
     names = list(dict.fromkeys(['results.json'] + [n for r in results if not r.get('private') for n in r['files']]))
+    if (folder / 'selection.json').exists():
+        names.append('selection.json')
     if (folder / 'FixtureBuilder.log').exists():
         names.append('FixtureBuilder.log')
     error_file = folder.parent / (folder.name + '-zip-error.txt')
@@ -7285,6 +7287,15 @@ def save(doc, path):
     if errors.value:
         raise RuntimeError('SolidWorks SaveAs error %s' % errors.value)
     check(success, 'SaveAs returned false')
+    if str(path).lower().endswith('.step') and (not STEP_CHECKED):
+        STEP_CHECKED.append(True)
+        try:
+            schema = step_schema(path.read_bytes()[:2048].decode('ascii', errors='replace'))
+            log_line(path.parent, 'setup', 'STEP FILE_SCHEMA: ' + schema)
+            if schema == 'CONFIG_CONTROL_DESIGN':
+                log_line(path.parent, 'setup', 'STEP files are AP203; the setting did not take')
+        except Exception as exc:
+            log_line(path.parent, 'setup', 'STEP header: ' + str(exc))
     export_guard(path)
     summary_readback(doc)
 NAME_CHOICE_HEAD = 'These files still contain your name as SolidWorks wrote it:'
@@ -7820,10 +7831,46 @@ def safe_error(exc):
     text = re.sub('\\\\\\\\[^\\s\\"\\\']+', '<path>', text)
     text = re.sub('(^|[\\s\\"\\\'(\\[=,;:])/[^\\s\\"\\\']+', '\\1<path>', text)
     return scrub_text(text)
+ONLY_DESIGNS = []
+ONLY_ACTIVE = []
+STEP_CHECKED = []
+
+def select_designs(text, designs=None):
+    designs = DESIGNS if designs is None else designs
+    wanted = list(dict.fromkeys(re.split('[ ,]+', text.strip().lower()))) if text.strip() else []
+    lookup = {d['id'].lower(): d for d in designs}
+    selected = {lookup[k]['id'] for k in wanted if k in lookup}
+    unknown = [k for k in wanted if k not in lookup]
+    pending = [lookup[k] for k in wanted if k in lookup]
+    while pending:
+        for dependency in design_dependencies(pending.pop()):
+            if dependency not in selected and dependency.lower() in lookup:
+                selected.add(dependency)
+                pending.append(lookup[dependency.lower()])
+    return ([d for d in designs if not wanted or d['id'] in selected], unknown)
+
+def step_schema(text):
+    match = re.search("FILE_SCHEMA\\s*\\(\\s*\\(\\s*'([^']+)'", text, re.I)
+    return match.group(1) if match else 'unknown'
+
+def configure_step(app, folder):
+    for value in (214, 242):
+        try:
+            set_step('SetUserPreferenceIntegerValue', 'configure_step')
+            result = app.SetUserPreferenceIntegerValue(78, value)
+            set_step('GetUserPreferenceIntegerValue', 'configure_step')
+            actual = app.GetUserPreferenceIntegerValue(78)
+            log_line(folder, 'setup', 'STEP AP: set %s returned %s; read-back %s' % (value, result, actual))
+            if actual in (214, 242):
+                break
+        except Exception as exc:
+            log_line(folder, 'setup', 'STEP AP: ' + str(exc))
 
 def write_results(folder, results):
     for row in results:
         row['setup'] = {'name_opt_in': bool(names_allowed)}
+        if ONLY_ACTIVE:
+            row['only_designs'] = list(ONLY_DESIGNS)
     pending = folder / 'results.json.tmp'
     pending.write_text(dump_json([dict(row, setup={'name_opt_in': bool(names_allowed)}) for row in results], indent=2), encoding='utf-8')
     pending.replace(folder / 'results.json')
@@ -8204,7 +8251,8 @@ emptied_files = []
 
 def sweep_expected(results):
     """The files the builder itself made in this run: results.json, the log, and every file a row lists."""
-    return {'results.json', 'FixtureBuilder.log'} | {name for row in results for name in row.get('files', [])}
+    own = {'results.json', 'FixtureBuilder.log'} | ({'selection.json'} if ONLY_ACTIVE else set())
+    return own | {name for row in results for name in row.get('files', [])}
 
 def final_sweep():
     """On every exit of a run (done, an error, a crash part way): the output folder is swept once. The sweep before the zip counts as that
@@ -8331,7 +8379,9 @@ def preflight_run(app, folder, kinds, wants_desktop=True):
         if 'part' in kinds or 'assembly' in kinds:
             try:
                 set_step('GetUserPreferenceIntegerValue', 'preflight_run')
-                check(app.GetUserPreferenceIntegerValue(78) == 214, 'STEP AP214 is not set')
+                actual = app.GetUserPreferenceIntegerValue(78)
+                log_line(folder, 'setup', 'STEP AP: wanted 214, SolidWorks reports %s' % actual)
+                check(actual in (214, 242), 'STEP AP214 is not set (SolidWorks reports %s)' % actual)
                 say('STEP AP214')
             except Exception as exc:
                 say('STEP AP214', exc)
@@ -8482,7 +8532,7 @@ def part_designs(part, designs=None):
     first, last = (chunk[0]['id'], chunk[-1]['id']) if chunk else ('-', '-')
     return ([d for d in designs if d['id'] in wanted], (first, last), added)
 
-def run(app, output=None, run_mode='left', previous=None, part=None):
+def run(app, output=None, run_mode='left', previous=None, part=None, only_designs=''):
     if part is not None and (not 1 <= part <= part_plan()[0]):
         raise ValueError('part %s is not between 1 and %d' % (part, part_plan()[0]))
     run_folder.clear()
@@ -8528,7 +8578,7 @@ def run(app, output=None, run_mode='left', previous=None, part=None):
                     set_step('SetUserPreferenceIntegerValue', 'run')
                     check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
                     try:
-                        return run_quiet(app, output, run_mode, previous, part)
+                        return run_quiet(app, output, run_mode, previous, part, only_designs)
                     finally:
                         final_sweep()
                 finally:
@@ -8696,7 +8746,7 @@ def add_part(row, part, parts_count):
         row.update(part=part, parts=parts_count)
     return row
 
-def run_quiet(app, output, run_mode='left', previous=None, part=None):
+def run_quiet(app, output, run_mode='left', previous=None, part=None, only_designs=''):
     global current_identity, sw_major, api_inputs, call_inputs, mitigations, probe_candidate
     api_inputs = call_inputs = ''
     set_step('RevisionNumber', 'run_quiet')
@@ -8709,6 +8759,13 @@ def run_quiet(app, output, run_mode='left', previous=None, part=None):
     check_templates(app)
     preflight_output(output)
     todo, parts_count, added = (list(DESIGNS), 0, [])
+    ONLY_DESIGNS.clear()
+    ONLY_ACTIVE[:] = [True] if only_designs.strip() else []
+    STEP_CHECKED.clear()
+    if only_designs.strip():
+        todo, unknown = select_designs(only_designs)
+        ONLY_DESIGNS.extend((d['id'] for d in todo))
+        part = None
     if part:
         parts_count = part_plan()[0]
         todo, own_range, added = part_designs(part)
@@ -8716,6 +8773,11 @@ def run_quiet(app, output, run_mode='left', previous=None, part=None):
     run_folder[:] = [folder]
     swept.clear()
     log_setup(folder, revision)
+    if only_designs.strip():
+        for identity in unknown:
+            log_line(folder, 'setup', 'only designs: unknown id ' + identity)
+        log_line(folder, 'setup', 'only designs: %s (%d of %d); includes required parts; left out %d' % (' '.join(ONLY_DESIGNS), len(todo), len(DESIGNS), len(DESIGNS) - len(todo)))
+        (folder / 'selection.json').write_text(dump_json({'only_designs': ONLY_DESIGNS}))
     LAST_PART[:] = [part, parts_count] if part else []
     if part:
         log_line(folder, 'setup', 'part %d of %d, recipes %s..%s%s' % (part, parts_count, own_range[0], own_range[1], '; plus %d needed from other parts: %s' % (len(added), ' '.join(added)) if added else ''))
@@ -8752,8 +8814,7 @@ def run_quiet(app, output, run_mode='left', previous=None, part=None):
     set_step('GetUserPreferenceIntegerValue', 'run_quiet')
     old_step = app.GetUserPreferenceIntegerValue(78)
     try:
-        set_step('SetUserPreferenceIntegerValue', 'run_quiet')
-        check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
+        configure_step(app, folder)
         preflight_run(app, folder, templates_needed(todo))
         for design in todo:
             if design['id'] in skip:
