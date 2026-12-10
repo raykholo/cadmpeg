@@ -49,3 +49,13 @@ fn read(bytes: &[u8], form: &Form) -> Option<f64> {
 pub(crate) fn value(bytes: &[u8]) -> Option<f64> {
     FORMS.iter().find_map(|form| read(bytes, form))
 }
+
+pub(crate) fn early_value(bytes: &[u8]) -> Option<f64> {
+    use crate::layout::{early_dimension, early_dimension_compact};
+    let at = match bytes.len() {
+        early_dimension::LEN => early_dimension::VALUE,
+        early_dimension_compact::LEN => early_dimension_compact::VALUE,
+        _ => return None,
+    };
+    View::f64_le_at(bytes, at).filter(|value| value.is_finite())
+}

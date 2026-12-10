@@ -508,6 +508,17 @@ An identifier `0` names no object. A `Double Value Object` stores its value
 as the `f64` at object offset 8. A `CLSID_JDim` stores its value as §7.1
 states. Lengths are metres and angles are radians.
 
+The early `PartObject` extrusion operand positions use the same distances
+from the end of the counted function name. Their interpretation is assumed
+(DR-1262). A `JDim Object` of 332 bytes stores its depth at offset 142;
+a form of 296 bytes stores it at offset 130. Both values are `f64` metres.
+An early `Profile Object` uses the frame of §5.1 and names a `Profile2d Object`
+at offset 127 or 148. Its `Line Object`, `Circle Object` and `Arc Object`
+members use the curve fields of §5.2. `JMExtrudedSurfaceAssocFunc` uses
+profile, kind and side slots at 72, 100 and 128 bytes after the name and
+a depth slot at 156; its output is a sheet.
+The reader charges `feature.early-operands-assumed` for these field positions.
+
 ### 6.2 Extent kind and side
 
 The extent kind is a `Double Value Object`. Value `13` is a finite extent,

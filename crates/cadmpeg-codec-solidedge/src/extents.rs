@@ -28,7 +28,7 @@ use cadmpeg_ir::scalar::{Angle, Length};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::construction;
-use crate::features::{feature_id, function_span, Kind, Listed};
+use crate::features::{feature_id, operand_span, Kind, Listed};
 use crate::layout::{double_value, ref_axis};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
@@ -80,15 +80,25 @@ const REAL: usize = 8;
 #[derive(Clone, Copy)]
 enum Shape {
     /// An extruded protrusion (`cut` false) or cutout (`cut` true).
-    Extrude { cut: bool },
+    Extrude { cut: bool, sheet: bool },
     /// A revolved protrusion.
     Revolve,
 }
 
 fn shape(function: &str) -> Option<Shape> {
     Some(match function {
-        "JMProtrusionFunction" => Shape::Extrude { cut: false },
-        "JMCutoutFunction" => Shape::Extrude { cut: true },
+        "JMProtrusionFunction" => Shape::Extrude {
+            cut: false,
+            sheet: false,
+        },
+        "JMCutoutFunction" => Shape::Extrude {
+            cut: true,
+            sheet: false,
+        },
+        "JMExtrudedSurfaceAssocFunc" => Shape::Extrude {
+            cut: false,
+            sheet: true,
+        },
         "JMRevolvedProtrusionFunction" => Shape::Revolve,
         _ => return None,
     })
@@ -214,6 +224,8 @@ pub(crate) fn measure_slot(
     match class {
         DOUBLE_CLASS => real_at(&found, double_value::VALUE, what),
         DIMENSION_CLASS => dimension_value(&found, what),
+        "JDim Object" => crate::dimension::early_value(found.bytes)
+            .ok_or_else(|| format!("the {what} object is not a readable early dimension")),
         other => Err(format!("the {what} object is of class {other}")),
     }
 }
@@ -259,6 +271,7 @@ fn extrude(
     object: &Object<'_>,
     end: usize,
     cut: bool,
+    sheet: bool,
     profile: &Profile,
 ) -> Result<FeatureOperation, String> {
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
@@ -276,7 +289,14 @@ fn extrude(
         return Err(format!("the side value {side} is not 1, 2 or 3"));
     }
     let span = if is(kind, KIND_FINITE) {
-        let depth = measure_slot(cluster, types, object, end, DEPTH_AFTER_NAME, "depth")?;
+        let depth = measure_slot(
+            cluster,
+            types,
+            object,
+            end,
+            if sheet { 156 } else { DEPTH_AFTER_NAME },
+            "depth",
+        )?;
         if depth <= 0.0 {
             return Err(format!("the depth {depth} is not positive"));
         }
@@ -320,7 +340,14 @@ fn extrude(
         fit: None,
         outside: None,
         sheet_cut: None,
-        output: output(cut),
+        output: if sheet {
+            SolidOutput {
+                body: Some(BodyForm::Sheet),
+                boolean: None,
+            }
+        } else {
+            output(cut)
+        },
         native_options: BTreeMap::new(),
         source_settings: BTreeMap::new(),
     })))
@@ -584,10 +611,13 @@ pub(crate) fn project(
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+        if !matches!(
+            types.class_name(object.form, object.flags),
+            Some(PART_CLASS | "PartObject" | "Construction object")
+        ) {
             continue;
         }
-        let Some((_, end)) = function_span(&object) else {
+        let Some((_, end)) = operand_span(&object, types) else {
             continue;
         };
         let id = feature_id(entry.object);
@@ -595,7 +625,9 @@ pub(crate) fn project(
             continue;
         };
         let read = match shape {
-            Shape::Extrude { cut } => extrude(cluster, types, &object, end, cut, &profile),
+            Shape::Extrude { cut, sheet } => {
+                extrude(cluster, types, &object, end, cut, sheet, &profile)
+            }
             Shape::Revolve => revolve(cluster, types, &object, end, &profile),
         };
         match read {

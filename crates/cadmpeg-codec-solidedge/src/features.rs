@@ -330,6 +330,13 @@ pub(crate) fn function_span(object: &Object<'_>) -> Option<(String, usize)> {
     Some((String::from_utf8(name.to_vec()).ok()?, end))
 }
 
+pub(crate) fn operand_span(object: &Object<'_>, types: &TypeTable) -> Option<(String, usize)> {
+    match types.class_name(object.form, object.flags)? {
+        class @ ("PartObject" | "Construction object") => early::operand_span(object.bytes, class),
+        _ => function_span(object),
+    }
+}
+
 /// The operation family of a function name. The families are the decoder's
 /// reading of each function: a protrusion and a cutout extrude, a thin wall
 /// shells, and a base tab and a flange are sheet-metal features.
@@ -669,7 +676,7 @@ pub(crate) fn project<'a>(
     let is_early = early.is_some();
     let (last, listed) = if let Some(listed) = early {
         losses.push(SolidEdgeLossCode::FeatureEarlyOrderAssumed.note(
-            "the early navigator identifies the graphic support; feature records use cluster order; rollback, group membership, suppression and operand fields are unread",
+            "the early navigator identifies the graphic support; feature records use cluster order; rollback, group membership and suppression are unread",
         ));
         (listed.last().map_or(0, |entry| entry.object), listed)
     } else {
@@ -752,7 +759,20 @@ pub(crate) fn project<'a>(
     });
     ir.design.containers.push(container);
     ir.design.features.extend(features);
-    if !is_early {
+    if is_early {
+        let extrusions: Vec<Listed> = listed
+            .iter()
+            .filter(|entry| matches!(&entry.kind, Kind::Function(Some(name)) if matches!(name.as_str(), "JMProtrusionFunction" | "JMCutoutFunction" | "JMExtrudedSurfaceAssocFunc")))
+            .cloned()
+            .collect();
+        if !extrusions.is_empty() {
+            losses.push(SolidEdgeLossCode::FeatureEarlyOperandsAssumed.note(
+                "early extrusion operands use the profile and extent slots after the counted function name; their field positions are assumed (DR-1262)",
+            ));
+            crate::sketches::project(ctx, &cluster, &types, &extrusions, ir, losses)?;
+            crate::extents::project(&cluster, &types, &extrusions, ir, losses);
+        }
+    } else {
         crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
         crate::extents::project(&cluster, &types, &listed, ir, losses);
         crate::sweeps::project(&cluster, &types, &listed, ir, losses);

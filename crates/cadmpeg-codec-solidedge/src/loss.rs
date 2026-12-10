@@ -18,6 +18,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureStorageUnread,
     FeatureTypeRelationUnread,
     FeatureEarlyOrderAssumed,
+    FeatureEarlyOperandsAssumed,
     FeatureNavigatorAbsent,
     FeatureOperandsPending,
     FeatureKindUnknown,
@@ -89,6 +90,10 @@ impl SolidEdgeLossCode {
             Self::FeatureStorageUnread => {
                 ("feature.storage-unread", LossTaxonomy::DecodeDiagnostic)
             }
+            Self::FeatureEarlyOperandsAssumed => (
+                "feature.early-operands-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::FeatureEarlyOrderAssumed => (
                 "feature.early-order-assumed",
                 LossTaxonomy::MetadataNotTransferred,

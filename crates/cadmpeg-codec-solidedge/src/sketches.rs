@@ -27,7 +27,7 @@ use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector3};
 
 use crate::construction;
 use crate::extents::profile_selection;
-use crate::features::{feature_id, function_span, Kind, Listed};
+use crate::features::{feature_id, operand_span, Kind, Listed};
 use crate::layout::{arc_2d, circle_2d, hole_2d, line_2d, profile, profile_2d};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
@@ -142,6 +142,7 @@ fn profile_offsets(function: &str) -> &'static [usize] {
         "JMProtrusionFunction"
         | "JMCutoutFunction"
         | "JMRevolvedProtrusionFunction"
+        | "JMExtrudedSurfaceAssocFunc"
         | "JMBaseTabFunction" => &[PROFILE_AFTER_NAME],
         "JMHelixProtrusionFunction" => &[PROFILE_AFTER_NAME_HELIX],
         "JMHoleFunction" | "JMFlangeFunction" | "JMFastPatternFunction" => {
@@ -276,9 +277,9 @@ fn member(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Member {
         return Member::Unread;
     };
     let read = match class {
-        LINE_CLASS => line(object.bytes),
-        CIRCLE_CLASS => circle(object.bytes),
-        ARC_CLASS => arc(object.bytes),
+        LINE_CLASS | "Line Object" => line(object.bytes),
+        CIRCLE_CLASS | "Circle Object" => circle(object.bytes),
+        ARC_CLASS | "Arc Object" => arc(object.bytes),
         HOLE_2D_CLASS => hole_position(object.bytes),
         KEYPOINT_CLASS => return Member::Keypoint,
         _ => return Member::Other,
@@ -303,19 +304,44 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         .object(id)
         .ok_or_else(|| "the cluster holds no such object".to_owned())?;
     match types.class_name(object.form, object.flags) {
-        Some(PROFILE_CLASS) => {}
+        Some(PROFILE_CLASS | "Profile Object") => {}
         Some(class) => return Err(format!("the object is of class {class}, not a profile")),
         None => return Err("the object has no class".to_owned()),
     }
     let frame = frame(object.bytes).ok_or_else(|| "its frame does not read".to_owned())?;
-    let members_id = View::u32_le_at(object.bytes, profile::PROFILE_2D)
-        .ok_or_else(|| "the profile object is too short".to_owned())?;
+    let members_id = [
+        profile::PROFILE_2D,
+        crate::layout::early_profile_members::MEMBERS,
+    ]
+    .into_iter()
+    .take(
+        if types.class_name(object.form, object.flags) == Some("Profile Object") {
+            2
+        } else {
+            1
+        },
+    )
+    .filter_map(|at| View::u32_le_at(object.bytes, at))
+    .find(|id| {
+        cluster.object(*id).is_some_and(|list| {
+            matches!(
+                types.class_name(list.form, list.flags),
+                Some(PROFILE_2D_CLASS | "Profile2d Object")
+            )
+        })
+    })
+    .ok_or_else(|| "the profile has no readable member-list reference".to_owned())?;
     if id.checked_add(1) != Some(members_id) {
         return Err("its member list is not the next object".to_owned());
     }
     let list = cluster
         .object(members_id)
-        .filter(|list| types.class_name(list.form, list.flags) == Some(PROFILE_2D_CLASS))
+        .filter(|list| {
+            matches!(
+                types.class_name(list.form, list.flags),
+                Some(PROFILE_2D_CLASS | "Profile2d Object")
+            )
+        })
         .ok_or_else(|| "its member list is not a profile-2d object".to_owned())?;
     let ids = member_ids(&list).ok_or_else(|| "its member list does not read".to_owned())?;
     let mut profile = Profile {
@@ -373,9 +399,12 @@ pub(crate) fn profile_members(
         return None;
     }
     let members_id = View::u32_le_at(object.bytes, profile::PROFILE_2D)?;
-    let list = cluster
-        .object(members_id)
-        .filter(|list| types.class_name(list.form, list.flags) == Some(PROFILE_2D_CLASS))?;
+    let list = cluster.object(members_id).filter(|list| {
+        matches!(
+            types.class_name(list.form, list.flags),
+            Some(PROFILE_2D_CLASS | "Profile2d Object")
+        )
+    })?;
     member_ids(&list)
 }
 
@@ -484,7 +513,7 @@ fn profile_words(
     types: &TypeTable,
     object: &Object<'_>,
 ) -> Vec<Result<u32, ()>> {
-    let Some((function, end)) = function_span(object) else {
+    let Some((function, end)) = operand_span(object, types) else {
         return Vec::new();
     };
     if function == SWEEP_FUNCTION {
@@ -538,7 +567,10 @@ pub(crate) fn project(
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+        if !matches!(
+            types.class_name(object.form, object.flags),
+            Some(PART_CLASS | "PartObject" | "Construction object")
+        ) {
             continue;
         }
         for stored in profile_words(cluster, types, &object) {

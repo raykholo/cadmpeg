@@ -653,3 +653,50 @@ Unstated regions:
 
 - `0..224` (224 B): Fields before the first admitted count position.
 - `228..323` (95 B): Intermediate candidate count positions; the fields mark scan bounds.
+
+## `early_dimension`
+
+Spec §6.1 · layout: byte offsets · size: 332 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 142 | 8 | `value` | `f64` | little | spec | a form of 296 bytes stores it at offset 130. Both values are `f64` metres. |
+
+Unstated regions:
+
+- `0..142` (142 B): The early dimension prefix.
+- `150..332` (182 B): The early dimension suffix.
+
+## `early_dimension_compact`
+
+Spec §6.1 · layout: byte offsets · size: 296 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 130 | 8 | `value` | `f64` | little | spec | a form of 296 bytes stores it at offset 130. Both values are `f64` metres. |
+
+Unstated regions:
+
+- `0..130` (130 B): The early dimension prefix.
+- `138..296` (158 B): The early dimension suffix.
+
+## `early_profile_members`
+
+Spec §6.1 · layout: byte offsets · size: 152 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 148 | 4 | `members` | `u32` | little | spec | at offset 127 or 148. |
+
+Unstated regions:
+
+- `0..148` (148 B): The profile prefix includes the frame.

@@ -59,3 +59,82 @@ pub(crate) fn streams() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         ),
     )
 }
+
+pub(crate) fn extrusion_document(depth: f64, compact: bool, function: &str) -> Vec<u8> {
+    use super::{part_body_with_profile, profile_group, Member2d, ProfileFrame};
+    let (view, _, _) = streams();
+    let mut classes = super::EXTENT_CLASSES;
+    classes[0] = "Feature Navigator View";
+    classes[1] = "PartObject";
+    classes[2] = "Part Graphic Support Object";
+    classes[6] = "Profile Object";
+    classes[7] = "Profile2d Object";
+    classes[8] = "Line Object";
+    classes[15] = "JDim Object";
+    let mut body = part_body_with_profile(function, 72, 101);
+    let end = body.len() - 76;
+    body.resize(end + 188, 0);
+    let depth_slot = if function == "JMExtrudedSurfaceAssocFunc" {
+        156
+    } else {
+        184
+    };
+    for (after, id) in [(100, 400_u32), (128, 401), (depth_slot, 402)] {
+        body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
+    }
+    let mut objects = vec![
+        Object {
+            id: 1,
+            form: 0,
+            flags: 0x2000,
+            body: view[16..8 + layout::LEN].to_vec(),
+        },
+        Object {
+            id: 2,
+            form: 2,
+            flags: 0x2000,
+            body: vec![],
+        },
+        Object {
+            id: 10,
+            form: 1,
+            flags: 0x2000,
+            body,
+        },
+    ];
+    objects.extend(profile_group(
+        100,
+        &ProfileFrame {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            x_axis: [1.0, 0.0, 0.0],
+        },
+        1,
+        200,
+        &[Member2d::Line([0.0, 0.0, 0.01, 0.0])],
+    ));
+    for (id, value) in [(400, 13_f64), (401, 2.0)] {
+        objects.push(Object {
+            id,
+            form: 14,
+            flags: 0x2000,
+            body: value.to_le_bytes().to_vec(),
+        });
+    }
+    let (size, at) = if compact { (296, 130) } else { (332, 142) };
+    let mut dimension = vec![0; size - 8];
+    dimension[at - 8..at].copy_from_slice(&depth.to_le_bytes());
+    objects.push(Object {
+        id: 402,
+        form: 15,
+        flags: 0x2000,
+        body: dimension,
+    });
+    objects.sort_by_key(|object| object.id);
+    let (cluster, map) = cluster_and_map(&objects);
+    super::document(&[
+        ("PSMcluster0", cluster),
+        ("PSMspacemap/0x00000000", map),
+        ("PSMtypetable", type_table(&classes, &[])),
+    ])
+}

@@ -83,5 +83,18 @@ fn function_at(bytes: &[u8], at: usize) -> Option<String> {
     None
 }
 
+pub(super) fn operand_span(bytes: &[u8], class: &str) -> Option<(String, usize)> {
+    let at = match class {
+        "PartObject" => crate::layout::early_part_function::BLOCK_COUNT,
+        "Construction object" => crate::layout::early_construction_function::BLOCK_COUNT,
+        _ => return None,
+    };
+    let block = usize::try_from(View::u32_le_at(bytes, at)?).ok()?;
+    let count_at = at.checked_add(4)?.checked_add(block)?;
+    let count = usize::try_from(View::u32_le_at(bytes, count_at)?).ok()?;
+    let end = count_at.checked_add(4)?.checked_add(count)?;
+    Some((function_at(bytes, count_at)?, end))
+}
+
 #[cfg(test)]
 mod tests;

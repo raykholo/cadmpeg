@@ -486,3 +486,31 @@ pub(crate) mod early_group_function {
     /// Offset of `last_count` (`u32`, little-endian). Spec §4.1.1.
     pub(crate) const LAST_COUNT: usize = 323;
 }
+
+/// Byte offsets for the `early_dimension` record.
+///
+/// Spec §6.1. Record length 332 B.
+pub(crate) mod early_dimension {
+    /// Record length in bytes. Spec §6.1.
+    pub(crate) const LEN: usize = 332;
+    /// Offset of `value` (`f64`, little-endian). Spec §6.1.
+    pub(crate) const VALUE: usize = 142;
+}
+
+/// Byte offsets for the `early_dimension_compact` record.
+///
+/// Spec §6.1. Record length 296 B.
+pub(crate) mod early_dimension_compact {
+    /// Record length in bytes. Spec §6.1.
+    pub(crate) const LEN: usize = 296;
+    /// Offset of `value` (`f64`, little-endian). Spec §6.1.
+    pub(crate) const VALUE: usize = 130;
+}
+
+/// Byte offsets for the `early_profile_members` record.
+///
+/// Spec §6.1. Record length 152 B.
+pub(crate) mod early_profile_members {
+    /// Offset of `members` (`u32`, little-endian). Spec §6.1.
+    pub(crate) const MEMBERS: usize = 148;
+}

@@ -1490,3 +1490,73 @@ offset = 323
 type = "u32"
 source = "spec"
 anchor = "through 323, inclusive; its name starts four bytes later."
+
+[[record]]
+name = "early_dimension"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+section = "6.1"
+anchor = "A `JDim Object` of 332 bytes stores its depth at offset 142;"
+size = 332
+
+[[record.gap]]
+offset = 0
+size = 142
+note = "The early dimension prefix."
+
+[[record.field]]
+name = "value"
+offset = 142
+type = "f64"
+source = "spec"
+anchor = "a form of 296 bytes stores it at offset 130. Both values are `f64` metres."
+
+[[record.gap]]
+offset = 150
+size = 182
+note = "The early dimension suffix."
+
+[[record]]
+name = "early_dimension_compact"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+section = "6.1"
+anchor = "A `JDim Object` of 332 bytes stores its depth at offset 142;"
+size = 296
+
+[[record.gap]]
+offset = 0
+size = 130
+note = "The early dimension prefix."
+
+[[record.field]]
+name = "value"
+offset = 130
+type = "f64"
+source = "spec"
+anchor = "a form of 296 bytes stores it at offset 130. Both values are `f64` metres."
+
+[[record.gap]]
+offset = 138
+size = 158
+note = "The early dimension suffix."
+
+[[record]]
+name = "early_profile_members"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches.rs"
+section = "6.1"
+anchor = "at offset 127 or 148."
+size = 152
+
+[[record.gap]]
+offset = 0
+size = 148
+note = "The profile prefix includes the frame."
+
+[[record.field]]
+name = "members"
+offset = 148
+type = "u32"
+source = "spec"
+anchor = "at offset 127 or 148."

@@ -1734,3 +1734,37 @@ fn geometry_depth_decode_states_no_design_records() {
     assert!(ir.design.sheet_metal_rules.is_empty());
     assert!(ir.scope_violations().is_empty());
 }
+
+#[test]
+fn early_extrusion_projects_dimension_depth_and_assumption() {
+    use cadmpeg_ir::design::dimension::Dimension;
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    use cadmpeg_ir::design::ops::shared::{Limit, Span};
+    for (compact, function) in [
+        (false, "JMProtrusionFunction"),
+        (true, "JMCutoutFunction"),
+        (false, "JMExtrudedSurfaceAssocFunc"),
+    ] {
+        let bytes = test_support::early::extrusion_document(0.025, compact, function);
+        let result = SolidEdgeCodec
+            .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+            .unwrap();
+        let FeatureOperation::Extrude(extrude) =
+            &result.ir().design.features[0].definition.operation
+        else {
+            panic!("expected extrusion")
+        };
+        let Some(Span::Between { end, .. }) = &extrude.span else {
+            panic!("expected finite span")
+        };
+        let Limit::Amount(Dimension::Literal(depth)) = end.as_ref() else {
+            panic!("expected literal depth")
+        };
+        assert!((depth.get() - 25.0).abs() < 1e-9);
+        assert!(result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.code.local_code() == "feature.early-operands-assumed"));
+    }
+}
