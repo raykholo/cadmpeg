@@ -974,7 +974,7 @@ note = "§8.2 states the mirror plane identifier at 325 + 4·c, after the seed l
 [[record]]
 name = "reference_plane"
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/construction.rs"
 section = "8.2"
 anchor = "The mirror plane is a `ReferencePlaneObject`, the plane about which the seed"
 size = 61
@@ -1364,3 +1364,66 @@ offset = 520
 type = "u32"
 source = "spec"
 anchor = "| 520 | `Double Value Object`"
+
+[[record]]
+name = "profile_list_header"
+kind = "byte"
+section = "5.3"
+anchor = "12-byte profile-list header"
+size = 12
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches.rs"
+
+[[record.field]]
+name = "marker"
+offset = 0
+type = "u32"
+value = 0x80000010
+source = "spec"
+anchor = "contains the `u32` marker `0x80000010`, the `u32` count, and the `u32`"
+
+[[record.field]]
+name = "count"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "contains the `u32` marker `0x80000010`, the `u32` count, and the `u32`"
+
+[[record.field]]
+name = "references"
+offset = 8
+type = "u32"
+value = 0x80000000
+source = "spec"
+anchor = "marker `0x80000000`. Each entry is a profile identifier"
+
+[[record]]
+name = "extrusion_limits"
+kind = "byte"
+section = "6.1"
+anchor = "A plane-limited extrusion stores its limiting plane identifiers"
+size = 300
+parsed_by = "crates/cadmpeg-codec-solidedge/src/extents.rs"
+
+[[record.gap]]
+offset = 0
+size = 268
+note = "The preceding parameter slots are described separately."
+
+[[record.field]]
+name = "start"
+offset = 268
+type = "u32"
+source = "spec"
+anchor = "268 and 296 bytes after the function name, in start and end order."
+
+[[record.gap]]
+offset = 272
+size = 24
+note = "The start plane reference has a 24-byte suffix."
+
+[[record.field]]
+name = "end"
+offset = 296
+type = "u32"
+source = "spec"
+anchor = "268 and 296 bytes after the function name, in start and end order."

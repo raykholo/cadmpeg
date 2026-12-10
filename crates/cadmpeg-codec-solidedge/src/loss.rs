@@ -27,6 +27,8 @@ pub(crate) enum SolidEdgeLossCode {
     SketchUnread,
     SketchRelationsUnread,
     FeatureExtentUnread,
+    FeatureMultiProfileAssumed,
+    FeaturePlaneLimitsAssumed,
     FeatureHelixPitchAssumed,
     FeatureDressupUnread,
     FeatureThreadUnread,
@@ -114,6 +116,13 @@ impl SolidEdgeLossCode {
             Self::FeatureHelixPitchAssumed => {
                 ("feature.helix-pitch-assumed", LossTaxonomy::RecordNotTyped)
             }
+            Self::FeaturePlaneLimitsAssumed => {
+                ("feature.plane-limits-assumed", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureMultiProfileAssumed => (
+                "feature.multi-profile-assumed",
+                LossTaxonomy::RecordNotTyped,
+            ),
             Self::FeatureExtentUnread => ("feature.extent-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureDressupUnread => ("feature.dressup-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureThreadUnread => ("feature.thread-unread", LossTaxonomy::RecordNotTyped),

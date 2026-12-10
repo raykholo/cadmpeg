@@ -1734,3 +1734,177 @@ fn geometry_depth_decode_states_no_design_records() {
     assert!(ir.design.sheet_metal_rules.is_empty());
     assert!(ir.scope_violations().is_empty());
 }
+
+#[test]
+fn extrusion_reads_all_profiles_and_the_parameters_after_the_list() {
+    use cadmpeg_ir::design::dimension::Dimension;
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    use cadmpeg_ir::design::ops::shared::{Limit, Span};
+    use cadmpeg_ir::design::selection::{PickTarget, Picks};
+    use test_support::{Member2d, ProfileFrame, Slot, Slots};
+
+    let frame = ProfileFrame {
+        origin: [0.0, 0.0, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        x_axis: [1.0, 0.0, 0.0],
+    };
+    let first = [Member2d::Circle([0.0, 0.0, 0.004])];
+    let second = [Member2d::Circle([0.020, 0.0, 0.003])];
+    let bytes = test_support::extrusion::document(
+        "JMProtrusionFunction",
+        &[(&frame, &first), (&frame, &second)],
+        Slots {
+            kind: Slot::Double(13.0),
+            side: Slot::Double(2.0),
+            third: Slot::Dim(0.025),
+            angle: Slot::Empty,
+        },
+        &[],
+    );
+    let result = SolidEdgeCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    assert_eq!(result.ir().design.sketches.len(), 2);
+    let FeatureOperation::Extrude(extrude) = &result.ir().design.features[0].definition.operation
+    else {
+        panic!("expected an extrusion");
+    };
+    let Picks::Named(picks) = &extrude.profile.picks else {
+        panic!("expected named profiles");
+    };
+    assert_eq!(picks.as_slice().len(), 2);
+    for (pick, sketch) in picks.as_slice().iter().zip(&result.ir().design.sketches) {
+        assert_eq!(pick.target, PickTarget::Sketch(sketch.id.clone()));
+    }
+    let Some(Span::Between { start, end }) = &extrude.span else {
+        panic!("expected a finite span");
+    };
+    assert_eq!(**start, Limit::AtOrigin);
+    let Limit::Amount(Dimension::Literal(depth)) = &**end else {
+        panic!("expected a depth");
+    };
+    assert!((depth.get() - 25.0).abs() < 1e-9);
+    assert!(!result.report().losses.iter().any(|note| {
+        matches!(
+            note.code.local_code(),
+            "feature.extent-unread" | "feature.operands-pending"
+        )
+    }));
+    assert_eq!(
+        result
+            .report()
+            .losses
+            .iter()
+            .filter(|note| { note.code.local_code() == "feature.multi-profile-assumed" })
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn extrusion_with_different_profile_planes_keeps_its_native_profiles() {
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    use test_support::{Member2d, ProfileFrame, Slot, Slots};
+
+    let xy = ProfileFrame {
+        origin: [0.0, 0.0, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        x_axis: [1.0, 0.0, 0.0],
+    };
+    let xz = ProfileFrame {
+        origin: [0.0, 0.0, 0.0],
+        normal: [0.0, -1.0, 0.0],
+        x_axis: [1.0, 0.0, 0.0],
+    };
+    let curves = [Member2d::Circle([0.0, 0.0, 0.004])];
+    let bytes = test_support::extrusion::document(
+        "JMProtrusionFunction",
+        &[(&xy, &curves), (&xz, &curves)],
+        Slots {
+            kind: Slot::Double(13.0),
+            side: Slot::Double(2.0),
+            third: Slot::Dim(0.025),
+            angle: Slot::Empty,
+        },
+        &[],
+    );
+    let result = SolidEdgeCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    assert_eq!(result.ir().design.sketches.len(), 2);
+    let FeatureOperation::Native { native_options, .. } =
+        &result.ir().design.features[0].definition.operation
+    else {
+        panic!("expected the native profile selections");
+    };
+    assert_eq!(native_options.len(), 2);
+    assert!(result.report().losses.iter().any(|note| {
+        note.code.local_code() == "feature.extent-unread"
+            && note.message.contains("different planes")
+    }));
+}
+
+#[test]
+fn extrusion_reads_limiting_planes_and_their_direction() {
+    use cadmpeg_ir::design::dimension::Dimension;
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    use cadmpeg_ir::design::ops::shared::{Limit, Span};
+    use cadmpeg_ir::design::ops::swept::ExtrudeDirection;
+    use test_support::{Member2d, ProfileFrame};
+
+    let frame = ProfileFrame {
+        origin: [0.0; 3],
+        normal: [0.0, 0.0, 1.0],
+        x_axis: [1.0, 0.0, 0.0],
+    };
+    let curves = [Member2d::Circle([0.0, 0.0, 0.004])];
+    for (start, end, reversed) in [(0.010, 0.035, false), (0.035, 0.010, true)] {
+        let bytes = test_support::extrusion::plane_limited_document(
+            &frame,
+            &curves,
+            [0.0, 0.0, start],
+            [0.0, 0.0, end],
+        );
+        let result = SolidEdgeCodec
+            .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+            .unwrap();
+        let FeatureOperation::Extrude(extrude) =
+            &result.ir().design.features[0].definition.operation
+        else {
+            panic!("expected a plane-limited extrusion");
+        };
+        assert_eq!(
+            extrude.direction,
+            Some(ExtrudeDirection::ProfileNormal {
+                reversed: Some(Dimension::Literal(reversed))
+            })
+        );
+        let Some(Span::Between {
+            start: first,
+            end: last,
+        }) = &extrude.span
+        else {
+            panic!("expected two limits");
+        };
+        for (limit, z) in [(&**first, start * 1000.0), (&**last, end * 1000.0)] {
+            let Limit::ToPlane(plane) = limit else {
+                panic!("expected a plane limit");
+            };
+            assert!((plane.resolved.as_ref().unwrap().origin.get().z - z).abs() < 1e-9);
+        }
+        assert_eq!(
+            result
+                .report()
+                .losses
+                .iter()
+                .filter(|note| note.code.local_code() == "feature.plane-limits-assumed")
+                .count(),
+            1
+        );
+        assert!(!result
+            .report()
+            .losses
+            .iter()
+            .any(|note| note.code.local_code() == "feature.operands-pending"));
+    }
+}

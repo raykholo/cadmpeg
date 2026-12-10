@@ -29,7 +29,7 @@ use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::construction;
 use crate::features::{feature_id, function_span, Kind, Listed};
-use crate::layout::{double_value, ref_axis};
+use crate::layout::{double_value, extrusion_limits, ref_axis};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
@@ -66,6 +66,7 @@ const SIDE_BOTH: f64 = 3.0;
 pub(crate) const EPS_CODE: f64 = 1e-9;
 /// A stored axis direction has unit length within this distance.
 const EPS_AXIS_UNIT: f64 = 1e-6;
+const EPS_LIMIT_PARALLEL: f64 = 1e-6;
 /// A profile point lies on the axis when its sense value is within this
 /// bound, in square millimetres.
 const EPS_ON_AXIS: f64 = 1e-9;
@@ -230,18 +231,25 @@ pub(crate) fn output(cut: bool) -> SolidOutput {
 }
 
 pub(crate) fn profile_selection(sketch: &SketchId) -> Result<OrderedSelection, String> {
-    let pick = Picked {
-        target: PickTarget::Sketch(sketch.clone()),
-        context: None,
-        native: None,
-        domain: None,
-        witness: None,
-        resolved: None,
-    };
+    profiles_selection(std::slice::from_ref(sketch))
+}
+
+fn profiles_selection(sketches: &[SketchId]) -> Result<OrderedSelection, String> {
+    let picks = sketches
+        .iter()
+        .map(|sketch| Picked {
+            target: PickTarget::Sketch(sketch.clone()),
+            context: None,
+            native: None,
+            domain: None,
+            witness: None,
+            resolved: None,
+        })
+        .collect();
     Ok(Selection {
         at: Anchor::Input,
         picks: Picks::Named(
-            Members::new(vec![pick]).map_err(|_| "the profile selection is invalid".to_owned())?,
+            Members::new(picks).map_err(|_| "the profile selection is invalid".to_owned())?,
         ),
         native: None,
     })
@@ -259,15 +267,13 @@ fn extrude(
     object: &Object<'_>,
     end: usize,
     cut: bool,
-    profile: &Profile,
+    profile: OrderedSelection,
+    normal: Vector3,
 ) -> Result<FeatureOperation, String> {
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
     if is(kind, KIND_FROM_TO) {
-        return Err(
-            "the extent runs between two limiting planes (kind 15); the planes are \
-                    not read"
-                .to_owned(),
-        );
+        return plane_limited_extrude(cluster, types, object, end, cut, profile, normal)
+            .map_err(|reason| format!("the kind 15 limiting planes do not read: {reason}"));
     }
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
     let both = is(side, SIDE_BOTH);
@@ -309,13 +315,70 @@ fn extrude(
         return Err(format!("the extent kind {kind} is not 13, 14 or 16"));
     };
     Ok(FeatureOperation::Extrude(Box::new(Extrude {
-        profile: profile_selection(&profile.id)?,
+        profile,
         loops: None,
         direction: Some(ExtrudeDirection::ProfileNormal {
             reversed: Some(Dimension::Literal(against)),
         }),
         origin: Some(ExtrudeOrigin::ProfilePlane),
         span: Some(span),
+        draft: None,
+        fit: None,
+        outside: None,
+        sheet_cut: None,
+        output: output(cut),
+        native_options: BTreeMap::new(),
+        source_settings: BTreeMap::new(),
+    })))
+}
+
+fn plane_limited_extrude(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+    cut: bool,
+    profile: OrderedSelection,
+    normal: Vector3,
+) -> Result<FeatureOperation, String> {
+    let plane = |after, what| {
+        let (object, class) = named(cluster, types, slot(object, end, after)?, what)?;
+        if class != "ReferencePlaneObject" {
+            return Err(format!("the {what} object is of class {class}"));
+        }
+        construction::reference_plane(&object)
+    };
+    let start = plane(extrusion_limits::START, "start plane")?;
+    let finish = plane(extrusion_limits::END, "end plane")?;
+    let first = start
+        .resolved
+        .as_ref()
+        .ok_or_else(|| "the start plane has no frame".to_owned())?;
+    let last = finish
+        .resolved
+        .as_ref()
+        .ok_or_else(|| "the end plane has no frame".to_owned())?;
+    let parallel = |axis| (normal.dot(Vector3::from(axis)).abs() - 1.0).abs() <= EPS_LIMIT_PARALLEL;
+    if !parallel(first.normal) || !parallel(last.normal) {
+        return Err("a limiting plane is not parallel to the profile".to_owned());
+    }
+    let a = first.origin.get();
+    let b = last.origin.get();
+    let distance = normal.dot(Vector3::new(b.x - a.x, b.y - a.y, b.z - a.z));
+    if distance == 0.0 {
+        return Err("the limiting planes coincide".to_owned());
+    }
+    Ok(FeatureOperation::Extrude(Box::new(Extrude {
+        profile,
+        loops: None,
+        direction: Some(ExtrudeDirection::ProfileNormal {
+            reversed: Some(Dimension::Literal(distance < 0.0)),
+        }),
+        origin: Some(ExtrudeOrigin::ProfilePlane),
+        span: Some(Span::Between {
+            start: Box::new(Limit::ToPlane(start)),
+            end: Box::new(Limit::ToPlane(finish)),
+        }),
         draft: None,
         fit: None,
         outside: None,
@@ -564,6 +627,36 @@ pub(crate) fn profile_of(ir: &CadIr, owner: &FeatureId) -> Option<Profile> {
     })
 }
 
+fn extrusion_profiles(
+    ir: &CadIr,
+    owner: &FeatureId,
+    object: &Object<'_>,
+    end: usize,
+) -> Result<(OrderedSelection, usize), String> {
+    let (ids, shift) = crate::sketches::extrusion_profiles(object, end)
+        .ok_or_else(|| "the extrusion profile list does not read".to_owned())?;
+    let mut sketches = Vec::new();
+    let mut plane = None;
+    for id in ids {
+        let id = crate::sketches::sketch_id(id);
+        let sketch = ir
+            .design
+            .sketches
+            .iter()
+            .find(|s| s.owner == *owner && s.id == id)
+            .ok_or_else(|| "an extrusion profile is not a stated sketch".to_owned())?;
+        if plane.is_some_and(|plane| plane != &sketch.plane) {
+            return Err("the extrusion profiles have different planes".to_owned());
+        }
+        plane = Some(&sketch.plane);
+        sketches.push(id);
+    }
+    let shifted = end
+        .checked_add(shift)
+        .ok_or_else(|| "the extrusion parameter offset overflows".to_owned())?;
+    Ok((profiles_selection(&sketches)?, shifted))
+}
+
 /// State the extent of each extrude and revolve feature whose profile is a
 /// stated sketch. A feature that does not read keeps its unresolved operation
 /// and adds `feature.extent-unread`.
@@ -594,12 +687,51 @@ pub(crate) fn project(
         let Some(profile) = profile_of(ir, &id) else {
             continue;
         };
+        let multiple = matches!(shape, Shape::Extrude { .. })
+            && crate::sketches::extrusion_profiles(&object, end)
+                .is_some_and(|(_, shift)| shift > 0);
+        let plane_limited = matches!(shape, Shape::Extrude { .. })
+            && crate::sketches::extrusion_profiles(&object, end)
+                .and_then(|(_, shift)| end.checked_add(shift))
+                .is_some_and(|shifted| {
+                    double_slot(
+                        cluster,
+                        types,
+                        &object,
+                        shifted,
+                        KIND_AFTER_NAME,
+                        "extent kind",
+                    )
+                    .is_ok_and(|kind| is(kind, KIND_FROM_TO))
+                });
         let read = match shape {
-            Shape::Extrude { cut } => extrude(cluster, types, &object, end, cut, &profile),
+            Shape::Extrude { cut } => {
+                extrusion_profiles(ir, &id, &object, end).and_then(|(selection, shifted)| {
+                    extrude(
+                        cluster,
+                        types,
+                        &object,
+                        shifted,
+                        cut,
+                        selection,
+                        Vector3::from(profile.frame.z_axis),
+                    )
+                })
+            }
             Shape::Revolve => revolve(cluster, types, &object, end, &profile),
         };
         match read {
             Ok(operation) => {
+                if plane_limited {
+                    losses.push(SolidEdgeLossCode::FeaturePlaneLimitsAssumed.note(
+                        "the two limiting plane slots state the start and end of the extrusion",
+                    ));
+                }
+                if multiple {
+                    losses.push(SolidEdgeLossCode::FeatureMultiProfileAssumed.note(
+                        "the listed coplanar profiles share the extrusion extent and direction",
+                    ));
+                }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = operation;
                 }

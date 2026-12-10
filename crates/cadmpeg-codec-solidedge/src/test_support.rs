@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+pub(crate) mod extrusion;
+
 use cadmpeg_container::compound::CompoundClassId;
 use cadmpeg_test_support::bytes::{put_u16, put_u32};
 
@@ -1008,25 +1010,7 @@ pub(crate) fn extent_document_with_streams(
     slots: Slots,
     streams: &[(&str, Vec<u8>)],
 ) -> Vec<u8> {
-    let mut body = part_body_with_profile(function, 72, EXTENT_SET + 1);
-    let end = body.len() - 72 - 4;
-    body.resize(end + 216 + 4, 0);
-    let mut extra = profile_group(EXTENT_SET, frame, 1, 200, members);
-    let table = [
-        (100, slots.kind),
-        (128, slots.side),
-        (184, slots.third),
-        (212, slots.angle),
-    ];
-    for (index, (after, slot)) in table.into_iter().enumerate() {
-        let id = SLOT_OBJECT + u32::try_from(index).unwrap();
-        if let Some(object) = slot_object(id, slot) {
-            let at = end + after;
-            body[at..at + 4].copy_from_slice(&id.to_le_bytes());
-            extra.push(object);
-        }
-    }
-    feature_with_streams(body, extra, &EXTENT_CLASSES, streams)
+    extrusion::document(function, &[(frame, members)], slots, streams)
 }
 
 /// A `CustomPropertyVariableInfo` stream that lists `records` as (index,

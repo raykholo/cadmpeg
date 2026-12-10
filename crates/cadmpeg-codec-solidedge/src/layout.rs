@@ -440,3 +440,31 @@ pub(crate) mod parts_lite_body_entry {
     /// Offset of `name_count` (`u32`, little-endian). Spec §13.2.
     pub(crate) const NAME_COUNT: usize = 28;
 }
+
+/// Byte offsets for the `profile_list_header` record.
+///
+/// Spec §5.3. Record length 12 B.
+pub(crate) mod profile_list_header {
+    /// Record length in bytes. Spec §5.3.
+    pub(crate) const LEN: usize = 12;
+    /// Offset of `marker` (`u32`, little-endian). Spec §5.3.
+    pub(crate) const MARKER: usize = 0;
+    /// Stated value of `marker` (`u32`). Spec §5.3.
+    pub(crate) const MARKER_VALUE: u32 = 0x8000_0010;
+    /// Offset of `count` (`u32`, little-endian). Spec §5.3.
+    pub(crate) const COUNT: usize = 4;
+    /// Offset of `references` (`u32`, little-endian). Spec §5.3.
+    pub(crate) const REFERENCES: usize = 8;
+    /// Stated value of `references` (`u32`). Spec §5.3.
+    pub(crate) const REFERENCES_VALUE: u32 = 0x8000_0000;
+}
+
+/// Byte offsets for the `extrusion_limits` record.
+///
+/// Spec §6.1. Record length 300 B.
+pub(crate) mod extrusion_limits {
+    /// Offset of `start` (`u32`, little-endian). Spec §6.1.
+    pub(crate) const START: usize = 268;
+    /// Offset of `end` (`u32`, little-endian). Spec §6.1.
+    pub(crate) const END: usize = 296;
+}

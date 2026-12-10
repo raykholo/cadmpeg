@@ -436,7 +436,7 @@ Unstated regions:
 Spec §8.2 · layout: byte offsets · size: 61 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+- `crates/cadmpeg-codec-solidedge/src/construction.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -586,3 +586,33 @@ Unstated regions:
 - `440..464` (24 B): Other feature fields.
 - `468..492` (24 B): Other feature fields.
 - `496..520` (24 B): Other feature fields.
+
+## `profile_list_header`
+
+Spec §5.3 · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `marker` | `u32` | little | spec | contains the `u32` marker `0x80000010`, the `u32` count, and the `u32` · value `2147483664` |
+| 4 | 4 | `count` | `u32` | little | spec | contains the `u32` marker `0x80000010`, the `u32` count, and the `u32` |
+| 8 | 4 | `references` | `u32` | little | spec | marker `0x80000000`. Each entry is a profile identifier · value `2147483648` |
+
+## `extrusion_limits`
+
+Spec §6.1 · layout: byte offsets · size: 300 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 268 | 4 | `start` | `u32` | little | spec | 268 and 296 bytes after the function name, in start and end order. |
+| 296 | 4 | `end` | `u32` | little | spec | 268 and 296 bytes after the function name, in start and end order. |
+
+Unstated regions:
+
+- `0..268` (268 B): The preceding parameter slots are described separately.
+- `272..296` (24 B): The start plane reference has a 24-byte suffix.

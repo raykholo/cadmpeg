@@ -409,6 +409,16 @@ name. The identifier names a
 `CLSID_JProfile` object, or a `CLSID_JPatternProfile` object for a pattern
 profile. At most one feature names a profile.
 
+An extruded protrusion or cutout can store a list of `n` profiles. Its
+12-byte profile-list header starts 60 bytes after the function name and
+contains the `u32` marker `0x80000010`, the `u32` count, and the `u32`
+marker `0x80000000`. Each entry is a profile identifier and a 16-byte class
+identifier. The first profile identifier is 72 bytes after the name; each
+next entry starts 20 bytes after the preceding entry. The extent slots of
+§6.1 move by 20·(`n` − 1) bytes. The profiles share the extrusion direction
+and extent. The decoder charges `feature.multi-profile-assumed` for that
+reading. Each profile is stated as a sketch and selected by the extrusion.
+
 A feature with function `JMLoftedProtrusionFunction` stores the identifiers
 of its section profiles in loft order. The first is the `u32` 72 bytes after
 the end of its function name. Each later one is 20 bytes after the one
@@ -472,6 +482,13 @@ as `u32` object identifiers after the end of its function name (§4.2):
 | 184 | the depth of an extruded feature, or the axis of a revolved feature |
 | 212 | the sweep angle of a revolved feature |
 
+A plane-limited extrusion stores its limiting plane identifiers
+268 and 296 bytes after the function name, in start and end order.
+Each names a `ReferencePlaneObject` with the point and normal of §8.2.
+The planes are parallel to the profile. The decoder charges
+`feature.plane-limits-assumed` for their start and end order and states the
+direction from the signed separation along the profile normal.
+
 An identifier `0` names no object. A `Double Value Object` stores its value
 as the `f64` at object offset 8. A `CLSID_JDim` stores its value as §7.1
 states. Lengths are metres and angles are radians.
@@ -481,8 +498,8 @@ states. Lengths are metres and angles are radians.
 The extent kind is a `Double Value Object`. Value `13` is a finite extent,
 value `14` ends at the next face, value `15` runs between two limiting
 planes, and value `16` is an extent through all material. A feature of kind
-`15` names no side and no depth object; the decoder does not read its
-limiting planes and charges `feature.extent-unread`.
+`15` names no side and no depth object; its limiting planes are stored as
+§6.1 states.
 
 The side is a `Double Value Object`. Value `2` extends the feature along the
 profile normal `A` (§5.1), value `1` extends it against the normal, and
