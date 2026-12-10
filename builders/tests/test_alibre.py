@@ -376,7 +376,7 @@ class AlibreBuilderTest(unittest.TestCase):
         # the open session may not show a configuration or an edited source: STEP decides, with the vertex heights in the message
         self.assertIn('vertex heights: ', SCRIPT)
         self.assertNotIn("after the update, not", SCRIPT)
-        self.assertEqual(emit_alibre.LAST_PUBLISHED, '2026.12.07.2')
+        self.assertEqual(emit_alibre.LAST_PUBLISHED, '2026.12.07.1')
         self.assertGreater(version_guard.parse_version(emit_alibre.BUILDER_VERSION), version_guard.parse_version(emit_alibre.LAST_PUBLISHED))
 
     def test_alibre_291_object_gone_fixes(self):
