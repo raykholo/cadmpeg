@@ -226,9 +226,10 @@ class FusionRoundTwoTests(unittest.TestCase):
         self.assertEqual(len(queue),262)
         # F13a/b script their coils with the section given in the coil itself.
         # The sixteen scripted F63 to F70 designs build: 167 + 16.
-        self.assertEqual(sum(r['status']=='ok' for r in queue),183)
+        # F52a, F53a-c, F54a/c, F55a-c, F58a/b and F59a/b now use the flange path.
+        self.assertEqual(sum(r['status']=='ok' for r in queue),196)
         # The other eleven F63 to F70 designs name their manual-build reason: 68 + 11.
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),79)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),66)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,

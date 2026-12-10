@@ -1581,8 +1581,14 @@ def sheet_metal(root, log):
             t = thickness()
             if inp.kind == 'base':
                 sketch = inp.edges[0].sketch
-                shape = next(e for e in sketch.entities if e[0] == 'rectangle')
-                a, b = [sketch.sketchToModelSpace(p) for p in shape[1:]]
+                shape = next((e for e in sketch.entities if e[0] == 'rectangle'), None)
+                if shape:
+                    a, b = [sketch.sketchToModelSpace(p) for p in shape[1:]]
+                else:
+                    points = [sketch.sketchToModelSpace(v.geometry) for line in sketch.sketchCurves.sketchLines
+                              for v in (line.startSketchPoint, line.endSketchPoint)]
+                    a = Point(min(p.x for p in points), min(p.y for p in points), 0)
+                    b = Point(max(p.x for p in points), max(p.y for p in points), 0)
                 body = Body((min(a.x, b.x), min(a.y, b.y), -t if getattr(inp, 'orientation', 0) == 1 else 0), (max(a.x, b.x), max(a.y, b.y), 0 if getattr(inp, 'orientation', 0) == 1 else t))
                 body.isSheetMetal = True
                 root.bRepBodies.append(body)

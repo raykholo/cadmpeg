@@ -358,9 +358,9 @@ class FusionTests(unittest.TestCase):
     def test_sheet_metal_f52_to_f62_actions_the_emitter_lacks_are_refused_cleanly(self):
         spec = json.loads(SPEC.read_text())
         by_id = {d['id']: d for d in emitter._recipes(spec)}
-        wanted = {'F53a': 'Unknown flange height datum', 'F56a': 'unfold is not implemented', 'F57a': 'bend is not implemented',
+        wanted = {'F56a': 'unfold is not implemented', 'F57a': 'bend is not implemented',
                   'F60a': 'corner is not implemented', 'F60d': 'corner_closure is not implemented',
-                  'F61a': 'hem gap must be a positive number', 'F52a': 'Unsupported sheet-metal Face settings'}
+                  'F61a': 'hem gap must be a positive number', 'F52b': 'No verified Profile member'}
         _, rows, _, _, _ = self.execute(spec)
         status = {r['id']: r for r in rows}
         for rid, message in wanted.items():
