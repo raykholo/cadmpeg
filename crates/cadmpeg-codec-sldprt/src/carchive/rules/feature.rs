@@ -3,6 +3,8 @@
 //! parameters, dimensions, bodies, fillets, sheet metal, patterns and
 //! geometry records.
 
+use cadmpeg_core::decode::View;
+
 use super::super::reader::{bad, MarkOwner, ParameterRecord, Ptr, Reader, Res, Stop, V};
 use super::{ctx, sketch};
 use crate::layout::axis_tail_version_15000_prefix as tail_prefix;
@@ -19,7 +21,9 @@ use crate::layout::corner_relief_tail as relief_tail;
 use crate::layout::cut_list_folder_tail as cut_tail;
 use crate::layout::cut_list_sort_head as sort_head;
 use crate::layout::detail_cabinet_link_tail as cabinet_link;
+use crate::layout::detail_folder_item_tail as folder_item_tail;
 use crate::layout::display_object_lead as display_lead;
+use crate::layout::extrusion_drafted_compact_tail as compact_drafted_tail;
 use crate::layout::extrusion_drafted_short_tail as drafted_tail;
 use crate::layout::flange_edge_data_lead as edge_lead;
 use crate::layout::flange_edge_zeros as edge_zeros;
@@ -492,6 +496,15 @@ pub(crate) fn block(reader: &mut Reader<'_>, class: &str, endtag: bool) -> Res<V
             break;
         }
     }
+    if selected.is_none()
+        && class == "moDetailFolder_c"
+        && reader
+            .pu16(kind + BLOCK_END + folder_item_tail::ONE)
+            .is_ok_and(|word| word == folder_item_tail::ONE_VALUE)
+        && objat(reader, kind + BLOCK_END + folder_item_tail::LEN)
+    {
+        selected = Some(BLOCK_END + folder_item_tail::LEN);
+    }
     let length = selected.unwrap_or(preferred);
     if length != preferred || selected.is_none() {
         reader.layout_assumptions.push(format!(
@@ -567,9 +580,18 @@ pub(crate) fn bodyhead(reader: &mut Reader<'_>, class: &str) -> Res<V> {
     let head_ = reader.u16()?;
     reader.expect_bytes(&[0, 0], "")?;
     let count_ = reader.u16()?;
-    for _ in 0..count_ {
-        reader.ptr(None)?;
-    }
+    let inputs = if class == "moBaseBody_c" {
+        let mut inputs = reader.object_list_storage(u32::from(count_))?;
+        for input in &mut inputs {
+            *input = V::from(reader.ptr(None)?);
+        }
+        Some(inputs)
+    } else {
+        for _ in 0..count_ {
+            reader.ptr(None)?;
+        }
+        None
+    };
     let flag = reader.u32()?;
     if flag != 0 && flag != 1 {
         return Err(bad(format!("{class} head f")));
@@ -584,9 +606,9 @@ pub(crate) fn bodyhead(reader: &mut Reader<'_>, class: &str) -> Res<V> {
         reader.expect_bytes(&[0, 0], "")?;
     }
     let mask = reader.u32()?;
-    let mut big_m = Vec::new();
-    for _ in 0..mask {
-        big_m.push(V::from(reader.u32()?));
+    let mut big_m = reader.u32_list_storage(mask)?;
+    for value in &mut big_m {
+        *value = V::from(reader.u32()?);
     }
     let kind = reader.u32()?;
     let groups = reader.u32()?;
@@ -612,7 +634,7 @@ pub(crate) fn bodyhead(reader: &mut Reader<'_>, class: &str) -> Res<V> {
             }
             bodies.push(reader.ptr(None)?);
         }
-        return Ok(V::map([
+        let mut head = V::map([
             ("h", V::from(head_)),
             ("n", V::from(count_)),
             ("f", V::from(flag)),
@@ -620,23 +642,37 @@ pub(crate) fn bodyhead(reader: &mut Reader<'_>, class: &str) -> Res<V> {
             ("t", V::from(kind)),
             ("g", V::from(groups)),
             ("bodies", V::from(bodies)),
-        ]));
+        ]);
+        if let Some(inputs) = inputs {
+            head.set("N", V::from(inputs));
+            head.set("M", V::from(big_m));
+        }
+        return Ok(head);
     }
     let entry = reader.u32()?;
     let x_value = reader.u16()?;
+    let mut padding = V::None;
     if x_value == 0 {
         reader.expect_bytes(&[1, 0], "")?;
-        if !reader.eq(reader.p + 18, &[1, 0, 0, 0])
+        let count = if reader.compact_base_body && class == "moBaseBody_c" {
+            use crate::layout::feature_body_head_compact_end as end;
+            end::LAST_ONE - end::DATA
+        } else if !reader.eq(reader.p + 18, &[1, 0, 0, 0])
             && reader.zeros(reader.p, 14)
             && reader.eq(reader.p + 14, &[1, 0, 0, 0])
         {
-            reader.skip(14);
+            14
         } else {
-            reader.skip(18);
+            18
+        };
+        if class == "moBaseBody_c" {
+            padding = V::Bytes(reader.read_bytes(count)?);
+        } else {
+            reader.skip(count);
         }
         reader.expect_bytes(&[1, 0, 0, 0], "")?;
     }
-    Ok(V::map([
+    let mut head = V::map([
         ("h", V::from(head_)),
         ("n", V::from(count_)),
         ("f", V::from(flag)),
@@ -646,7 +682,12 @@ pub(crate) fn bodyhead(reader: &mut Reader<'_>, class: &str) -> Res<V> {
         ("e", V::from(entry)),
         ("x", V::from(x_value)),
         ("M", V::List(big_m)),
-    ]))
+    ]);
+    if let Some(inputs) = inputs {
+        head.set("N", V::from(inputs));
+        head.set("XData", padding);
+    }
+    Ok(head)
 }
 
 /// `isver`: a u32 that looks like a `SolidWorks` version.
@@ -1218,9 +1259,13 @@ pub(crate) fn inkfolder(r: &mut Reader<'_>) -> Res<V> {
     Ok(n)
 }
 
-/// `moMaterialFolder_c`.
+/// `moMaterialFolder_c`: the folder, a Unicode `CString` and a u32, or
+/// nothing when the next object starts at once.
 pub(crate) fn matfolder(r: &mut Reader<'_>) -> Res<V> {
     let n = feature(r, "moMaterialFolder_c")?;
+    if objat(r, r.p) {
+        return Ok(n);
+    }
     r.cstring()?;
     r.u32()?;
     Ok(n)
@@ -1609,9 +1654,13 @@ pub(crate) fn histfolder(r: &mut Reader<'_>) -> Res<V> {
     Ok(n)
 }
 
-/// `moFavoriteFolder_c`.
+/// `moFavoriteFolder_c`: the folder, then u32 `0` and u32 `1`, or u32 `1`
+/// alone before an object, or nothing when the next object starts at once.
 pub(crate) fn favfolder(r: &mut Reader<'_>, _c: &str) -> Res<V> {
     let n = feature(r, "moFavoriteFolder_c")?;
+    if objat(r, r.p) {
+        return Ok(n);
+    }
     if r.eq(r.p, &[1, 0, 0, 0]) && objat(r, r.p + 4) {
         r.skip(4);
         return Ok(n);
@@ -2067,12 +2116,21 @@ fn featpattern_body(reader: &mut Reader<'_>) -> Res<V> {
     }
     reader.skip(11);
     reader.ptr(Some(&["suObList"]))?;
-    reader.skip(if class == "moCirPattern_c" { 228 } else { 192 });
+    let block = pattern_block(reader, class);
+    reader.skip(block.length);
     reader.ptr(Some(&["suObList"]))?;
-    reader.expect_zeros(
-        if class == "moMirrorPattern_c" { 13 } else { 11 },
-        "pattern zero run",
-    )?;
+    if block.flagged {
+        reader.expect_zeros(11, "pattern zero run")?;
+        reader.expect_bytes(&[1], "pattern flag byte")?;
+        if class == "moMirrorPattern_c" {
+            reader.expect_zeros(2, "pattern zero run after flag")?;
+        }
+    } else {
+        reader.expect_zeros(
+            if class == "moMirrorPattern_c" { 13 } else { 11 },
+            "pattern zero run",
+        )?;
+    }
     display_objects(reader)?;
     if class == "moLPattern_c" {
         reader.u32()?;
@@ -2087,7 +2145,12 @@ fn featpattern_body(reader: &mut Reader<'_>) -> Res<V> {
         let mut x_value = vec![0; 13];
         x_value.extend_from_slice(&[1, 0, 0, 0, 1, 0, 0, 0]);
         x_value.extend_from_slice(&[0; 12]);
-        reader.expect_bytes(&x_value, "lpattern 1 1")?;
+        if block.flagged && reader.zeros(reader.p, x_value.len()) {
+            // The later form writes the two u32 words as zero.
+            reader.skip(x_value.len());
+        } else {
+            reader.expect_bytes(&x_value, "lpattern 1 1")?;
+        }
         display_objects(reader)?;
         let mut zeros_ = 0;
         while reader.p + zeros_ < reader.len() && reader.byte(reader.p + zeros_)? == 0 {
@@ -2112,6 +2175,10 @@ fn featpattern_body(reader: &mut Reader<'_>) -> Res<V> {
             return Err(bad("cirpattern flag byte"));
         }
         reader.note_pattern_axis(&tail, flag);
+        if block.flagged && reader.eq(reader.p, &[0]) && isclass(reader, reader.p + 1, DISPLAY)? {
+            // The later form writes one zero byte before the display objects.
+            reader.skip(1);
+        }
         display_objects(reader)?;
         reader.expect_bytes(
             &[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -2135,6 +2202,41 @@ fn featpattern_body(reader: &mut Reader<'_>) -> Res<V> {
         return Ok(count);
     }
     Err(bad("pattern form not read (EV-17)"))
+}
+
+/// The fixed block of a feature pattern, between its third and fourth
+/// `suObList`.
+struct PatternBlock {
+    /// Its length in bytes.
+    length: usize,
+    /// Whether the pattern writes the later form: a block of 197 bytes for a
+    /// mirror pattern (192 in the earlier form), 233 for a circular pattern
+    /// (228) and 233 for a linear pattern (192), and a flag byte `01` after the
+    /// eleven zero bytes that follow the fourth `suObList`.
+    flagged: bool,
+}
+
+/// The block of the pattern `class` whose third `suObList` has just been
+/// read: the first length of the class's two forms at which the fourth
+/// `suObList` follows.
+fn pattern_block(reader: &Reader<'_>, class: &str) -> PatternBlock {
+    let (earlier, later) = match class {
+        "moCirPattern_c" => (228, 233),
+        "moLPattern_c" => (192, 233),
+        _ => (192, 197),
+    };
+    for length in [earlier, later] {
+        if isclass(reader, reader.p + length, &["suObList"]).unwrap_or(false) {
+            return PatternBlock {
+                length,
+                flagged: length == later,
+            };
+        }
+    }
+    PatternBlock {
+        length: earlier,
+        flagged: false,
+    }
 }
 
 /// `while isclass(r, r.p, DISPLAY): objs.append(r.ptr()[1])`.
@@ -2568,12 +2670,20 @@ pub(crate) fn extrusion(reader: &mut Reader<'_>, class: &str) -> Res<V> {
         && objat(reader, reader.p + 40)
     {
         drafted_block(reader)?;
+    } else if block_after_zero_word(reader) {
+        // Four zero bytes precede the 76-byte block in `swVersion` 20000.
+        reader.skip(4);
+        reader.skip(76);
     } else if !is76(reader, reader.p) {
         let mut joined = reader.slice(reader.p, 4).to_vec();
         joined.extend_from_slice(reader.slice(reader.p + 6, 74));
         if reader.eq(reader.p + 4, &[0, 0]) && is76_bytes(&joined) && objat(reader, reader.p + 78) {
             reader.skip(78);
-        } else if drafted_block_behind(reader)? || short_block_behind(reader) {
+        } else if drafted_block_behind(reader)?
+            || short_block_behind(reader)
+            || block74_at(reader)
+            || vertex_block_at(reader)?
+        {
             // The reader stands inside the block's first bytes.
         } else {
             return Err(bad("extrusion 76-byte block"));
@@ -2592,11 +2702,26 @@ pub(crate) fn extrusion(reader: &mut Reader<'_>, class: &str) -> Res<V> {
     Ok(V::map([("n", count), ("dims", V::from(dims))]))
 }
 
+/// Whether four zero bytes, then the 76-byte block of an extrusion and an object, follow at the reader,
+/// with no block at the reader itself.
+fn block_after_zero_word(reader: &Reader<'_>) -> bool {
+    !is76(reader, reader.p)
+        && reader.zeros(reader.p, 4)
+        && is76(reader, reader.p + 4)
+        && objat(reader, reader.p + 80)
+}
+
 /// Length of the short extrusion block of older files.
 const SHORT_BLOCK: usize = 72;
 /// Bytes that a drafted extrusion's block leads with before the reader's position, in files that
 /// write two zero bytes more than the favourite handle's tail accounts for.
 const DRAFTED_BLOCK_LEAD: usize = 2;
+/// i32 `-12345`, little-endian.
+const MINUS_12345: [u8; 4] = (-12345i32).to_le_bytes();
+/// Where the vertex of an up-to-vertex extrusion's block stands.
+const VERTEX_POINT: usize = 58;
+/// Length of the extrusion block that lacks the 76-byte block's first two zero bytes.
+const BLOCK74: usize = 74;
 /// Bytes that a short extrusion block leads with before the reader's position.
 const SHORT_BLOCK_LEAD: usize = 4;
 /// The distances from the reader back to the start of a short extrusion block: the lead of the
@@ -2604,6 +2729,25 @@ const SHORT_BLOCK_LEAD: usize = 4;
 const SHORT_BLOCK_LEADS: [usize; 2] = [SHORT_BLOCK_LEAD, 0];
 
 fn drafted_tail_len(reader: &Reader<'_>) -> Res<Option<usize>> {
+    if ver_or(reader, 99999) == 10000
+        && reader.zeros(
+            reader.p + compact_drafted_tail::LEADING_ZEROS,
+            compact_drafted_tail::FLAG,
+        )
+        && reader.pu32(reader.p + compact_drafted_tail::FLAG)? == compact_drafted_tail::FLAG_VALUE
+        && reader.zeros(
+            reader.p + compact_drafted_tail::TRAILING_ZEROS,
+            compact_drafted_tail::LEN - compact_drafted_tail::TRAILING_ZEROS,
+        )
+        && objat(reader, reader.p + compact_drafted_tail::LEN)
+        && isclass(
+            reader,
+            reader.p + compact_drafted_tail::LEN,
+            &["moFromEndSpec_c"],
+        )?
+    {
+        return Ok(Some(compact_drafted_tail::LEN));
+    }
     let t = reader.slice(reader.p, 34);
     let sub = |a: usize, b: usize| t.get(a.min(t.len())..b.min(t.len())).unwrap_or(&[]);
     let head = sub(drafted_tail::LEADING_ZEROS, drafted_tail::FLAG) == [0; 22]
@@ -2624,6 +2768,9 @@ fn drafted_tail_len(reader: &Reader<'_>) -> Res<Option<usize>> {
 fn drafted_block(reader: &mut Reader<'_>) -> Res<()> {
     reader.skip(40);
     reader.ptr(None)?;
+    if isclass(reader, reader.p, DISPLAY)? {
+        reader.ptr(Some(DISPLAY))?;
+    }
     let Some(tail) = drafted_tail_len(reader)? else {
         return Err(bad("drafted extrusion block tail"));
     };
@@ -2695,6 +2842,49 @@ fn short_block_behind(reader: &mut Reader<'_>) -> bool {
         }
     }
     false
+}
+
+/// A 74-byte extrusion block at the reader that ends at an object: the 76-byte block without its
+/// first two zero bytes. Moves the reader behind it and returns whether it was there.
+fn block74_at(reader: &mut Reader<'_>) -> bool {
+    let mut joined = vec![0, 0];
+    joined.extend_from_slice(reader.slice(reader.p, BLOCK74));
+    if is76_bytes(&joined) && objat(reader, reader.p + BLOCK74) {
+        reader.p += BLOCK74;
+        return true;
+    }
+    false
+}
+
+/// The block of an extrusion that ends at a vertex, at the reader: `00 00 01 00 00`, five zero
+/// bytes, a little-endian u16, fourteen zero bytes, three i32 `-12345`, u32 `0`, a little-endian
+/// u32 identifier, twelve zero bytes, the vertex as three f64, then the 74-byte block and an
+/// object. Moves the reader behind it and returns whether it was there.
+fn vertex_block_at(reader: &mut Reader<'_>) -> Res<bool> {
+    let at = reader.p;
+    if !(reader.eq(at, &[0, 0, 1, 0, 0])
+        && reader.zeros(at + 5, 5)
+        && reader.zeros(at + 12, 14)
+        && (0..3).all(|i| reader.eq(at + 26 + 4 * i, &MINUS_12345))
+        && reader.zeros(at + 38, 4)
+        && reader.zeros(at + 46, 12))
+    {
+        return Ok(false);
+    }
+    let mut point = [0.0; 3];
+    for (i, value) in point.iter_mut().enumerate() {
+        *value = reader.pf64(at + VERTEX_POINT + 8 * i)?;
+    }
+    if !point.iter().all(|value| value.is_finite()) {
+        return Ok(false);
+    }
+    let saved = reader.p;
+    reader.p = at + VERTEX_POINT + 24;
+    if block74_at(reader) {
+        return Ok(true);
+    }
+    reader.p = saved;
+    Ok(false)
 }
 
 /// Whether a 72-byte extrusion block that ends at an object starts at `start`.
@@ -3576,7 +3766,14 @@ pub(crate) fn favhandle(r: &mut Reader<'_>) -> Res<V> {
     } else {
         None
     };
-    r.skip(short.unwrap_or(l));
+    // Files of `swVersion` 20000 write four more zero bytes before the next object.
+    let later = (ver_or(r, 0) >= 20000
+        && fl & 0x10080 == 0
+        && !objat(r, r.p + l)
+        && r.zeros(r.p + l, 4)
+        && objat(r, r.p + l + 4))
+    .then_some(l + 4);
+    r.skip(short.or(later).unwrap_or(l));
     if fl & 0x10000 != 0 {
         r.skip(35);
         if fl & 1 != 0 && r.eq(r.p, &[0, 0, 0, 0, 0xff, 0xfe, 0xff]) {
@@ -3631,14 +3828,117 @@ pub(crate) fn favhandle(r: &mut Reader<'_>) -> Res<V> {
 /// when present, a `CString`, a u32 and the name. The next object follows
 /// directly.
 pub(crate) fn basebody(r: &mut Reader<'_>) -> Res<V> {
+    let (owner, mut properties) = basebody_head(r)?;
+    let result = basebody_tail(r, &mut properties);
+    if let Some(name) = owner {
+        r.base_bodies.push(super::super::reader::BaseBody {
+            lane: String::new(),
+            name,
+            properties,
+            assumed: false,
+            tail_unread: result.is_err(),
+        });
+    }
+    result
+}
+
+pub(crate) fn basebody_head(
+    r: &mut Reader<'_>,
+) -> Res<(Option<String>, std::collections::BTreeMap<String, String>)> {
     feature(r, "moBaseBody_c")?;
-    bodyhead(r, "moBaseBody_c")?;
+    let owner = r.open.last().and_then(|(_, at)| r.names.get(at)).cloned();
+    Ok((owner, basebody_head_fields(r)?))
+}
+
+pub(crate) fn basebody_head_fields(
+    r: &mut Reader<'_>,
+) -> Res<std::collections::BTreeMap<String, String>> {
+    let head = bodyhead(r, "moBaseBody_c")?;
+    let mut properties = std::collections::BTreeMap::new();
+    for key in ["h", "n", "f", "m", "t", "g", "e", "x"] {
+        if let Some(value) = head.get(key).as_int() {
+            properties.insert(format!("BaseBodyHead_{key}"), value.to_string());
+        }
+    }
+    if let V::Bytes(bytes) = head.get("XData") {
+        properties.insert("BaseBodyHead_XData".into(), r.hex_bytes(bytes)?);
+    }
+    if let V::List(inputs) = head.get("N") {
+        for (index, input) in inputs.iter().enumerate() {
+            let reference = match input {
+                V::Ptr(pointer) => match &**pointer {
+                    Ptr::Null => Some(0),
+                    Ptr::Ref { index, .. } => Some(*index),
+                    Ptr::Obj { .. } => None,
+                },
+                _ => None,
+            };
+            if let Some(reference) = reference {
+                properties.insert(format!("BaseBodyHead_N_Ref_{index}"), reference.to_string());
+            }
+            if let V::Ptr(pointer) = input {
+                if let Ptr::Obj { class, value } = &**pointer {
+                    if &**class == "moAtom_c" {
+                        properties.insert(
+                            format!("BaseBodyHead_N_Atom_Class_{index}"),
+                            class.to_string(),
+                        );
+                        for key in ["header", "data"] {
+                            if let V::Bytes(bytes) = value.get(key) {
+                                properties.insert(
+                                    format!("BaseBodyHead_N_Atom_{key}_{index}"),
+                                    r.hex_bytes(bytes)?,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let V::List(values) = head.get("M") {
+        for (index, value) in values.iter().enumerate() {
+            if let Some(value) = value.as_int() {
+                properties.insert(format!("BaseBodyHead_M_{index}"), value.to_string());
+            }
+        }
+    }
+    Ok(properties)
+}
+
+pub(crate) fn atom(r: &mut Reader<'_>) -> Res<V> {
+    use crate::layout::{atom_compact_null_header as compact, atom_data};
+
+    let header = if r.compact_base_body {
+        let bytes = r.read_bytes(compact::LEN)?;
+        if View::u16_le_at(&bytes, compact::NAME_TAG) != Some(0) {
+            return Err(bad("compact atom name pointer is not null"));
+        }
+        bytes
+    } else {
+        let at = r.p;
+        named(r)?;
+        r.copy_bytes(at, r.p - at)?
+    };
+    let data = r.read_bytes(atom_data::LEN)?;
+    Ok(V::map([
+        ("header", V::Bytes(header)),
+        ("data", V::Bytes(data)),
+    ]))
+}
+
+pub(crate) fn basebody_tail(
+    r: &mut Reader<'_>,
+    properties: &mut std::collections::BTreeMap<String, String>,
+) -> Res<V> {
     r.ptr(Some(PMARK))?;
     let mut nm = V::None;
     if r.eq(r.p, &FFFEFF) {
-        r.cstring()?;
-        r.u32()?;
-        nm = V::from(r.cstring()?);
+        properties.insert("BaseBodyTrailerText".into(), r.cstring()?);
+        properties.insert("BaseBodyTrailerWord".into(), r.u32()?.to_string());
+        let name = r.cstring()?;
+        properties.insert("BaseBodyTrailerName".into(), name.clone());
+        nm = V::from(name);
     }
     Ok(V::map([("name", nm)]))
 }
