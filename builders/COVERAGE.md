@@ -11,7 +11,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 148 | 82 | 66 |
-| Fusion | 434 | 357 | 77 |
+| Fusion | 464 | 361 | 103 |
 | Inventor | 230 | 220 | 10 |
 | NX | 146 | 34 | 112 |
 | Onshape | 222 | 203 | 19 |
@@ -330,6 +330,36 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F51b | — | scripted | — | — | — | — | — | — | — | — |
 | F51c | — | scripted | — | — | — | — | — | — | — | — |
 | F51d | — | scripted | — | — | — | — | — | — | — | — |
+| F52a | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
+| F52b | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
+| F53a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F53b | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F53c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F54a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F54b | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F54c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F55a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F55b | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F55c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F56a | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
+| F56b | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
+| F56c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F57a | — | not yet: Sheet-metal bend is not implemented | — | — | — | — | — | — | — | — |
+| F57b | — | not yet: Sheet-metal bend is not implemented | — | — | — | — | — | — | — | — |
+| F57c | — | not yet: Sheet-metal bend is not implemented | — | — | — | — | — | — | — | — |
+| F58a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F58b | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
+| F59a | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
+| F59b | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
+| F60a | — | not yet: Sheet-metal corner is not implemented | — | — | — | — | — | — | — | — |
+| F60b | — | not yet: Sheet-metal corner is not implemented | — | — | — | — | — | — | — | — |
+| F60c | — | not yet: Sheet-metal corner is not implemented | — | — | — | — | — | — | — | — |
+| F60d | — | not yet: Sheet-metal corner_closure is not implemented | — | — | — | — | — | — | — | — |
+| F61a | — | not yet: Sheet-metal hem gap must be a positive number | — | — | — | — | — | — | — | — |
+| F61b | — | scripted | — | — | — | — | — | — | — | — |
+| F61c | — | scripted | — | — | — | — | — | — | — | — |
+| F62a | — | scripted | — | — | — | — | — | — | — | — |
+| F62b | — | scripted | — | — | — | — | — | — | — | — |
 | D01a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D01b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D01c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |

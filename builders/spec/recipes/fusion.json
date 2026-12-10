@@ -8783,6 +8783,1663 @@
         "a": {
           "ops": [
             {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    40,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    40,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    40,
+                    10,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    40,
+                    10,
+                    0
+                  ],
+                  "b": [
+                    10,
+                    10,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    10,
+                    10,
+                    0
+                  ],
+                  "b": [
+                    10,
+                    20,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    10,
+                    20,
+                    0
+                  ],
+                  "b": [
+                    0,
+                    20,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    20,
+                    0
+                  ],
+                  "b": [
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "sheetmetal",
+              "action": "face",
+              "app": {
+                "profile": "last",
+                "thickness": 2,
+                "bend_radius": 1,
+                "gap": 0.5,
+                "k_factor": 0.44,
+                "thickness_source": "rule",
+                "material_side": "side_one"
+              }
+            }
+          ],
+          "source_text": "Fusion onlySheet-metal Face from a closed profile that is not a plain rectangle, rule thickness 2, bend radius 1, gap 0.5, K-factor 0.44, material on Side One (+Z). Sketch on XY, fully dimensioned from the origin: an L with corners (0, 0), (40, 0), (40, 10), (10, 10), (10, 20), (0, 20). One solid, volume 1000 mm³, 8 planar faces, bounding box (0, 0, 0)…(40, 20, 2). Face on a plain rectangle and the Side Two choice are in F44a and F44b.How: New design, units mm, history on. Sheet Metal → Sheet Metal Rules: in the rule marked in use, check the K-factor is 0.44 and set it if not (Fusion's default rule has it; the library rules do not all). Create Sketch on XY, six Lines closing the L, dimensioned from the origin (40, 10, 10, 10, 20). Finish Sketch. Sheet Metal → Create → Face, select the L region, Side One. Keep the Face in the timeline. If Face cannot take this profile, upload nothing and write the message on the card."
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    50,
+                    30,
+                    0
+                  ]
+                },
+                {
+                  "type": "circle",
+                  "c": [
+                    25,
+                    15,
+                    0
+                  ],
+                  "r": 5
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "sheetmetal",
+              "action": "face",
+              "app": {
+                "profile": {
+                  "pick": [
+                    5,
+                    5,
+                    0
+                  ]
+                },
+                "thickness": 2,
+                "bend_radius": 1,
+                "gap": 0.5,
+                "k_factor": 0.44,
+                "thickness_source": "rule",
+                "material_side": "side_one"
+              }
+            }
+          ],
+          "source_text": "a new design, the same rule: a rectangle with opposite corners (0, 0) and (50, 30) and a circle Ø10 centered at (25, 15), both dimensioned from the origin. One Face selecting the region between the rectangle and the circle, Side One. One solid, volume 2842.92 mm³, 7 planar or cylindrical faces (top, bottom, four sides, one hole wall), bounding box (0, 0, 0)…(50, 30, 2)"
+        }
+      },
+      "id": "F52",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Sheet-metal Face from an L profile and a profile with a hole",
+      "source_text": "Fusion onlySheet-metal Face from a closed profile that is not a plain rectangle, rule thickness 2, bend radius 1, gap 0.5, K-factor 0.44, material on Side One (+Z). Sketch on XY, fully dimensioned from the origin: an L with corners (0, 0), (40, 0), (40, 10), (10, 10), (10, 20), (0, 20). One solid, volume 1000 mm³, 8 planar faces, bounding box (0, 0, 0)…(40, 20, 2). Face on a plain rectangle and the Side Two choice are in F44a and F44b.How: New design, units mm, history on. Sheet Metal → Sheet Metal Rules: in the rule marked in use, check the K-factor is 0.44 and set it if not (Fusion's default rule has it; the library rules do not all). Create Sketch on XY, six Lines closing the L, dimensioned from the origin (40, 10, 10, 10, 20). Finish Sketch. Sheet Metal → Create → Face, select the L region, Side One. Keep the Face in the timeline. If Face cannot take this profile, upload nothing and write the message on the card.",
+      "expect": {
+        "a": {
+          "volume": 1000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              40,
+              20,
+              2
+            ]
+          ],
+          "size": [
+            40,
+            20,
+            2
+          ],
+          "solids": 1,
+          "faces": 8
+        },
+        "b": {
+          "volume": 2842.92,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              50,
+              30,
+              2
+            ]
+          ],
+          "size": [
+            50,
+            30,
+            2
+          ],
+          "solids": 1,
+          "faces": 7
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "F07a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "flange",
+              "app": {
+                "height": 20,
+                "angle": 90,
+                "direction": "up",
+                "height_datum": "outer_faces",
+                "bend_position": "inside",
+                "edge": {
+                  "edge": {
+                    "through": [
+                      50,
+                      60,
+                      2
+                    ],
+                    "dir": "X"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "Fusion onlyF07a (check its rule has K-factor 0.44) + one Edge Flange on the top edge at y = 60, height 20, angle 90°, going up, bend position Inside, with the Height Datum named by the twin. a: Height Datum Outer Faces (the 20 runs from the bottom face z = 0, so the top of the wall is z = 20). Volume 15428.32 mm³, bounding box (0, 0, 0)…(100, 60, 20).How: Flange command, Edge selection, pick the one edge. Distance 20, Height Datum and Bend Position set explicitly even when they already read as named. Leave every other option as it comes. If a datum name differs in your release, write the name you used on the card. Other flange heights, angles and relief shapes are in F08."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "up",
+                  "height_datum": "inner_faces",
+                  "bend_position": "inside",
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        2
+                      ],
+                      "dir": "X"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "from the base again: Height Datum Inner Faces (the 20 runs from the plate top face z = 2, so the wall top is z = 22). Volume 15828.32 mm³, bounding box (0, 0, 0)…(100, 60, 22)"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "up",
+                  "height_datum": "tangent_to_side_faces",
+                  "bend_position": "inside",
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        2
+                      ],
+                      "dir": "X"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "from the base again: Height Datum Tangent to Side Faces (the 20 runs from the line where the bend ends and the straight wall starts, z = 3, so the wall top is z = 23). Volume 16028.32 mm³, bounding box (0, 0, 0)…(100, 60, 23)"
+        }
+      },
+      "id": "F53",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Edge Flange with each height datum",
+      "source_text": "Fusion onlyF07a (check its rule has K-factor 0.44) + one Edge Flange on the top edge at y = 60, height 20, angle 90°, going up, bend position Inside, with the Height Datum named by the twin. a: Height Datum Outer Faces (the 20 runs from the bottom face z = 0, so the top of the wall is z = 20). Volume 15428.32 mm³, bounding box (0, 0, 0)…(100, 60, 20).How: Flange command, Edge selection, pick the one edge. Distance 20, Height Datum and Bend Position set explicitly even when they already read as named. Leave every other option as it comes. If a datum name differs in your release, write the name you used on the card. Other flange heights, angles and relief shapes are in F08.",
+      "expect": {
+        "a": {
+          "volume": 15428.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1
+        },
+        "b": {
+          "volume": 15828.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              22
+            ]
+          ],
+          "solids": 1
+        },
+        "c": {
+          "volume": 16028.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              23
+            ]
+          ],
+          "solids": 1
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "F07a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "flange",
+              "app": {
+                "height": 20,
+                "angle": 90,
+                "direction": "up",
+                "height_datum": "outer_faces",
+                "bend_position": "outside",
+                "edge": {
+                  "edge": {
+                    "through": [
+                      50,
+                      60,
+                      2
+                    ],
+                    "dir": "X"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "Fusion onlyF07a (check its rule has K-factor 0.44) + one Edge Flange on the top edge at y = 60, height 20, angle 90°, going up, Height Datum Outer Faces, with the bend position or width named by the twin. a: Bend Position Outside (the bend starts at the edge, so the wall sits at y 61…63 and the plate stays 60 long). Volume 16028.32 mm³, bounding box (0, 0, 0)…(100, 63, 20). The default position, Inside, is F53a.How: Flange command, Edge selection, then Bend Position. Width Extents: type Width for c. If a name differs in your release, write the name you used on the card."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "up",
+                  "height_datum": "outer_faces",
+                  "bend_position": "adjacent_to_side_faces",
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        2
+                      ],
+                      "dir": "X"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "from the base: Bend Position Adjacent to Side Faces (named Tangent to Side Face in some releases; if the list has neither, upload nothing for b and say so). We check the part is one solid and read its bounding box (we assign no analytic value)"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "up",
+                  "height_datum": "outer_faces",
+                  "bend_position": "inside",
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        2
+                      ],
+                      "dir": "X"
+                    }
+                  },
+                  "width_type": "width",
+                  "offset": 20,
+                  "width": 50,
+                  "from_corner": [
+                    0,
+                    60,
+                    2
+                  ]
+                }
+              }
+            }
+          ],
+          "source_text": "from F53a: Width Extents type Width, Offset 20 from the corner at x = 0, Width 50, so the flange spans x 20…70 and the plate keeps its full 100 × 60 outline. Bounding box (0, 0, 0)…(100, 60, 20); the bend reliefs at both ends of the flange remove material that we do not compute, so we assign no volume"
+        }
+      },
+      "id": "F54",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Edge Flange bend position and part width",
+      "source_text": "Fusion onlyF07a (check its rule has K-factor 0.44) + one Edge Flange on the top edge at y = 60, height 20, angle 90°, going up, Height Datum Outer Faces, with the bend position or width named by the twin. a: Bend Position Outside (the bend starts at the edge, so the wall sits at y 61…63 and the plate stays 60 long). Volume 16028.32 mm³, bounding box (0, 0, 0)…(100, 63, 20). The default position, Inside, is F53a.How: Flange command, Edge selection, then Bend Position. Width Extents: type Width for c. If a name differs in your release, write the name you used on the card.",
+      "expect": {
+        "a": {
+          "volume": 16028.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              63,
+              20
+            ]
+          ],
+          "solids": 1
+        },
+        "b": {
+          "volume": null,
+          "bbox": null,
+          "solids": 1,
+          "manual": "Bend Position Adjacent to Side Faces: we assign no analytic value. We check one solid and the option named on the card."
+        },
+        "c": {
+          "volume": null,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check the flange faces span x 20 to 70. The relief at each end removes material we do not compute."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "F07a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "flange",
+              "app": {
+                "height": 20,
+                "angle": 90,
+                "direction": "up",
+                "height_datum": "outer_faces",
+                "bend_position": "inside",
+                "edges": [
+                  {
+                    "edge": {
+                      "through": [
+                        50,
+                        0,
+                        2
+                      ],
+                      "dir": "X"
+                    }
+                  },
+                  {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        2
+                      ],
+                      "dir": "X"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "Fusion onlyF07a (check its rule has K-factor 0.44) + one Edge Flange feature that holds both opposite edges, y = 0 and y = 60, height 20, angle 90°, up, Height Datum Outer Faces, Bend Position Inside. Both walls stand on the long edges; the flat plate between the bends runs y 3…57. Volume 18856.64 mm³, bounding box (0, 0, 0)…(100, 60, 20), one Edge Flange in the timeline. The two edges that meet at a corner are F08c.How: Flange command, Edge selection: pick the edge at y = 0, then add the edge at y = 60 in the same command. Check the timeline shows one Edge Flange."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "up",
+                  "height_datum": "outer_faces",
+                  "bend_position": "inside",
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        0,
+                        2
+                      ],
+                      "dir": "X"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "flange",
+              "app": {
+                "height": 20,
+                "angle": 90,
+                "direction": "up",
+                "height_datum": "outer_faces",
+                "bend_position": "inside",
+                "edge": {
+                  "edge": {
+                    "through": [
+                      50,
+                      60,
+                      2
+                    ],
+                    "dir": "X"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "from the base: the same two flanges as two separate Edge Flange features, one edge each, the same height, datum and position. Same volume and bounding box as a; the timeline shows two Edge Flanges"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "up",
+                  "height_datum": "outer_faces",
+                  "bend_position": "inside",
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        2
+                      ],
+                      "dir": "X"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "flange",
+              "app": {
+                "height": 20,
+                "angle": 90,
+                "direction": "up",
+                "height_datum": "outer_faces",
+                "bend_position": "inside",
+                "edge": {
+                  "edge": {
+                    "through": [
+                      100,
+                      30,
+                      2
+                    ],
+                    "dir": "Y"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "from the base: the edges at y = 60 and x = 100 (they meet at (100, 60)) as two separate Edge Flange features, one edge each, Outer Faces, Inside, height 20. Bounding box (0, 0, 0)…(100, 60, 20); the corner is made by two features, so we assign no volume, and the file differs from F08c only in using two features instead of one"
+        }
+      },
+      "id": "F55",
+      "rev": 1,
+      "app": "fusion",
+      "title": "One Edge Flange on two opposite edges",
+      "source_text": "Fusion onlyF07a (check its rule has K-factor 0.44) + one Edge Flange feature that holds both opposite edges, y = 0 and y = 60, height 20, angle 90°, up, Height Datum Outer Faces, Bend Position Inside. Both walls stand on the long edges; the flat plate between the bends runs y 3…57. Volume 18856.64 mm³, bounding box (0, 0, 0)…(100, 60, 20), one Edge Flange in the timeline. The two edges that meet at a corner are F08c.How: Flange command, Edge selection: pick the edge at y = 0, then add the edge at y = 60 in the same command. Check the timeline shows one Edge Flange.",
+      "expect": {
+        "a": {
+          "volume": 18856.64,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check the timeline holds one Edge Flange."
+        },
+        "b": {
+          "volume": 18856.64,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check the timeline holds two Edge Flanges."
+        },
+        "c": {
+          "volume": null,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check the timeline holds two Edge Flanges. The corner volume is not computed."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "F08a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "unfold",
+              "app": {
+                "stationary_face": {
+                  "face": {
+                    "contains": [
+                      50,
+                      30,
+                      2
+                    ],
+                    "normal": "+Z"
+                  }
+                },
+                "bends": "all"
+              }
+            }
+          ],
+          "source_text": "Fusion onlyF08a + Unfold of its one bend, the plate base kept in place (Stationary Face the plate top at z = 2). The flange lies flat in the plate plane: flat length 57 + 2.953 + 17 = 76.953 mm along +Y, width 100, thickness 2. Volume 15390.62 mm³, bounding box (0, 0, 0)…(100, 76.953, 2). Rule K-factor 0.44.How: Sheet Metal → Modify → Unfold: Stationary Face the top face of the plate (z = 2), then select the bend. OK. Save it unfolded."
+        },
+        "b": {
+          "from": "a",
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "refold",
+              "app": {
+                "stationary_face": {
+                  "face": {
+                    "contains": [
+                      50,
+                      30,
+                      2
+                    ],
+                    "normal": "+Z"
+                  }
+                },
+                "bends": "all"
+              }
+            }
+          ],
+          "source_text": "from a: Refold the same bend (all bends of the Unfold), same stationary face. The part returns to F08a: volume 15428.32 mm³, bounding box (0, 0, 0)…(100, 60, 20)"
+        },
+        "c": {
+          "base": "F55a",
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "unfold",
+              "app": {
+                "stationary_face": {
+                  "face": {
+                    "contains": [
+                      50,
+                      30,
+                      2
+                    ],
+                    "normal": "+Z"
+                  }
+                },
+                "bends": "all"
+              }
+            }
+          ],
+          "source_text": "from F55a: Unfold both bends in one Unfold, Stationary Face the plate top (z = 2). Flat length: plate 54 + 2 × 2.953 + 2 × 17 = 93.906 mm along Y, width 100, thickness 2. Volume 18781.24 mm³, bounding box (0, −16.953, 0)…(100, 76.953, 2)"
+        }
+      },
+      "id": "F56",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Unfold and Refold of a bend",
+      "source_text": "Fusion onlyF08a + Unfold of its one bend, the plate base kept in place (Stationary Face the plate top at z = 2). The flange lies flat in the plate plane: flat length 57 + 2.953 + 17 = 76.953 mm along +Y, width 100, thickness 2. Volume 15390.62 mm³, bounding box (0, 0, 0)…(100, 76.953, 2). Rule K-factor 0.44.How: Sheet Metal → Modify → Unfold: Stationary Face the top face of the plate (z = 2), then select the bend. OK. Save it unfolded.",
+      "expect": {
+        "a": {
+          "volume": 15390.62,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              76.953,
+              2
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check the timeline holds an Unfold after the Edge Flange."
+        },
+        "b": {
+          "volume": 15428.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check the timeline holds an Unfold followed by a Refold."
+        },
+        "c": {
+          "volume": 18781.24,
+          "bbox": [
+            [
+              0,
+              -16.953,
+              0
+            ],
+            [
+              100,
+              76.953,
+              2
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check the timeline holds one Unfold of both bends."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "F07a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    50,
+                    30,
+                    2
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    40,
+                    2
+                  ],
+                  "b": [
+                    100,
+                    40,
+                    2
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "sheetmetal",
+              "action": "bend",
+              "app": {
+                "profile": "last",
+                "angle": 90,
+                "direction": "up",
+                "moving_side": "+Y",
+                "bend_radius": "rule",
+                "bend_position": "default"
+              }
+            }
+          ],
+          "source_text": "Fusion onlySheet-metal Bend from a sketch line, on the plate of F07a (check its rule has K-factor 0.44). On the top face (z = 2) sketch one line from (0, 40) to (100, 40), dimensioned from the origin, and finish the sketch. Bend: the line, angle 90°, the part of the plate with y > 40 folds up (+Z), radius from the rule (1), every other option as it comes. One solid; the bounding box starts at (0, 0, 0) and ends at x = 100. We assign no other value: write down the bend position option (Inside, Outside or the one Fusion shows) and the folded bounding box on the card.How: Sheet Metal → Create → Bend. Select the sketch line, set the angle and the fold direction. If this release has no Bend command, upload nothing and say so. The bend of an existing flange is F08; unfolding is F56."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "app": {
+                  "profile": "last",
+                  "angle": 45,
+                  "direction": "up",
+                  "moving_side": "+Y",
+                  "bend_radius": "rule",
+                  "bend_position": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "from a: angle 45° (everything else unchanged). Bounding box starts at (0, 0, 0), ends at x = 100"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "app": {
+                  "profile": "last",
+                  "angle": 90,
+                  "direction": "down",
+                  "moving_side": "+Y",
+                  "bend_radius": "rule",
+                  "bend_position": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "from a: the same Bend with the fold direction flipped (the y > 40 part folds down, −Z). Bounding box starts at x = 0, y = 0, ends at x = 100"
+        }
+      },
+      "id": "F57",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Sheet-metal Bend from a sketch line",
+      "source_text": "Fusion onlySheet-metal Bend from a sketch line, on the plate of F07a (check its rule has K-factor 0.44). On the top face (z = 2) sketch one line from (0, 40) to (100, 40), dimensioned from the origin, and finish the sketch. Bend: the line, angle 90°, the part of the plate with y > 40 folds up (+Z), radius from the rule (1), every other option as it comes. One solid; the bounding box starts at (0, 0, 0) and ends at x = 100. We assign no other value: write down the bend position option (Inside, Outside or the one Fusion shows) and the folded bounding box on the card.How: Sheet Metal → Create → Bend. Select the sketch line, set the angle and the fold direction. If this release has no Bend command, upload nothing and say so. The bend of an existing flange is F08; unfolding is F56.",
+      "expect": {
+        "a": {
+          "volume": null,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              null
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check a Bend of 90 degrees from a sketch line at y = 40. Bounding box and bend position are written on the card."
+        },
+        "b": {
+          "volume": null,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              null
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check a Bend of 45 degrees."
+        },
+        "c": {
+          "volume": null,
+          "bbox": [
+            [
+              0,
+              0,
+              null
+            ],
+            [
+              100,
+              null,
+              null
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check the fold direction is opposite to F57a."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "F55a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "flat_pattern",
+              "app": {
+                "save_state": "folded"
+              }
+            }
+          ],
+          "source_text": "Fusion onlyCreate Flat Pattern on F55a, then Finish Flat Pattern and save. Rule K-factor 0.44. The folded part is unchanged (volume 18856.64 mm³, bounding box (0, 0, 0)…(100, 60, 20)). The flat pattern is a 100 × 93.91 mm rectangle: 54 + 2 × 2.953 (the two bends) + 2 × 17 (the two walls), thickness 2. A flat pattern of one flange is F09a.How: Sheet Metal → Create → Create Flat Pattern, the plate top face as the stationary face. Finish Flat Pattern, save. Keep the flat pattern in the browser; do not delete it."
+        },
+        "b": {
+          "base": "F59a",
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "flat_pattern",
+              "app": {
+                "save_state": "folded"
+              }
+            }
+          ],
+          "source_text": "from F59a: the same, Create Flat Pattern, Finish, save. Folded volume 15256.64 mm³, bounding box (0, 0, 0)…(100, 60, 20); the flat pattern is 100 × 75.81 mm"
+        }
+      },
+      "id": "F58",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Flat Pattern of a two-flange part and of a custom rule",
+      "source_text": "Fusion onlyCreate Flat Pattern on F55a, then Finish Flat Pattern and save. Rule K-factor 0.44. The folded part is unchanged (volume 18856.64 mm³, bounding box (0, 0, 0)…(100, 60, 20)). The flat pattern is a 100 × 93.91 mm rectangle: 54 + 2 × 2.953 (the two bends) + 2 × 17 (the two walls), thickness 2. A flat pattern of one flange is F09a.How: Sheet Metal → Create → Create Flat Pattern, the plate top face as the stationary face. Finish Flat Pattern, save. Keep the flat pattern in the browser; do not delete it.",
+      "expect": {
+        "a": {
+          "volume": 18856.64,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "flat": [
+            100,
+            93.91
+          ]
+        },
+        "b": {
+          "volume": 15256.64,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "flat": [
+            100,
+            75.81
+          ]
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    100,
+                    60,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "sheetmetal",
+              "action": "face",
+              "app": {
+                "profile": "last",
+                "thickness": 2,
+                "bend_radius": 3,
+                "gap": 0.5,
+                "k_factor": 0.35,
+                "thickness_source": "rule",
+                "material_side": "side_one",
+                "rule_name": "F59rule"
+              }
+            },
+            {
+              "type": "sheetmetal",
+              "action": "flange",
+              "app": {
+                "height": 20,
+                "angle": 90,
+                "direction": "up",
+                "height_datum": "outer_faces",
+                "bend_position": "inside",
+                "edge": {
+                  "edge": {
+                    "through": [
+                      50,
+                      60,
+                      2
+                    ],
+                    "dir": "X"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "Fusion onlySheet-metal rule with its own values, used by the part. New rule named F59rule: thickness 2, bend radius 3, gap 0.5, K-factor 0.35, set as the rule in use before the first sheet-metal feature. Face from the rectangle x 0…100, y 0…60 on XY, then one Edge Flange on the top edge at y = 60, height 20, 90°, up, Outer Faces, Bend Position Inside. The inner bend radius is 3, so the bend is centered at y = 55, z = 5 and the plate between the walls is 55 long; the straight wall is 15 tall. Volume 15256.64 mm³, bounding box (0, 0, 0)…(100, 60, 20). The flat pattern length is 55 + 5.812 + 15 = 75.81 mm.How: Sheet Metal → Sheet Metal Rules: make a new rule (copy of the one in use, rename it F59rule), set Thickness 2, Bend Radius 3, Gap 0.5 and the unfold method K Factor 0.35, then make it the rule in use. Sketch the rectangle, Face (thickness from the rule), then Flange as in F53. Do not set a bend radius on the Flange itself: it must come from the rule."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "app": {
+                  "profile": "last",
+                  "thickness": 2,
+                  "bend_radius": 3,
+                  "gap": 0.5,
+                  "k_factor": 0.5,
+                  "thickness_source": "rule",
+                  "material_side": "side_one",
+                  "rule_name": "F59rule"
+                }
+              }
+            }
+          ],
+          "source_text": "from a: edit the rule F59rule and change only the K-factor to 0.5. The folded part is unchanged (volume 15256.64 mm³, same bounding box); the flat pattern length is 55 + 6.283 + 15 = 76.28 mm. With K-factor 0.5 the flat volume 100 × 2 × 76.283 equals the folded volume 15256.64 mm³"
+        }
+      },
+      "id": "F59",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Sheet-metal rule with its own values",
+      "source_text": "Fusion onlySheet-metal rule with its own values, used by the part. New rule named F59rule: thickness 2, bend radius 3, gap 0.5, K-factor 0.35, set as the rule in use before the first sheet-metal feature. Face from the rectangle x 0…100, y 0…60 on XY, then one Edge Flange on the top edge at y = 60, height 20, 90°, up, Outer Faces, Bend Position Inside. The inner bend radius is 3, so the bend is centered at y = 55, z = 5 and the plate between the walls is 55 long; the straight wall is 15 tall. Volume 15256.64 mm³, bounding box (0, 0, 0)…(100, 60, 20). The flat pattern length is 55 + 5.812 + 15 = 75.81 mm.How: Sheet Metal → Sheet Metal Rules: make a new rule (copy of the one in use, rename it F59rule), set Thickness 2, Bend Radius 3, Gap 0.5 and the unfold method K Factor 0.35, then make it the rule in use. Sketch the rectangle, Face (thickness from the rule), then Flange as in F53. Do not set a bend radius on the Flange itself: it must come from the rule.",
+      "expect": {
+        "a": {
+          "volume": 15256.64,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "flat": [
+            100,
+            75.81
+          ],
+          "manual": "We check the rule in use has thickness 2, bend radius 3, gap 0.5 and K-factor 0.35."
+        },
+        "b": {
+          "volume": 15256.64,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "flat": [
+            100,
+            76.28
+          ],
+          "manual": "We check the rule in use has K-factor 0.5."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "F08c",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "corner",
+              "app": {
+                "feature": "last_flange",
+                "corner": [
+                  100,
+                  60,
+                  2
+                ],
+                "relief_shape": "round",
+                "relief_size": 3
+              }
+            }
+          ],
+          "source_text": "Fusion onlyF08c (edges y = 60 and x = 100, one Edge Flange, height 20) with the corner at (100, 60) edited. The corner is edited in the Edge Flange feature itself (its Corner settings), not in the rule: F08g and F08h edit the rule. a: corner relief shape Round, size 3. Bounding box (0, 0, 0)…(100, 60, 20), one solid; we read the volume and write it on the card, and assign none.How: Right-click the Edge Flange in the timeline, Edit Feature, Corner settings: tick the override, choose the shape and size. If your release has no per-feature corner settings, upload nothing and write that on the card. For d: Sheet Metal → Modify → Corner Closure (named Corner Seam in some releases)."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "corner",
+              "app": {
+                "feature": "last_flange",
+                "corner": [
+                  100,
+                  60,
+                  2
+                ],
+                "relief_shape": "square",
+                "relief_size": 3
+              }
+            }
+          ],
+          "source_text": "from F08c again: corner relief shape Square, size 3"
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "corner",
+              "app": {
+                "feature": "last_flange",
+                "corner": [
+                  100,
+                  60,
+                  2
+                ],
+                "relief_shape": "tear_or_nearest",
+                "relief_size": 3
+              }
+            }
+          ],
+          "source_text": "from F08c again: corner relief shape Tear (or the nearest name, written on the card)"
+        },
+        "d": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "corner_closure",
+              "app": {
+                "corner": [
+                  100,
+                  60,
+                  2
+                ],
+                "gap": 0.5,
+                "closure_type": "default"
+              }
+            }
+          ],
+          "source_text": "from F08c again: a Corner Closure on the corner at (100, 60), gap 0.5, closure type as it comes (write its name on the card). The bounding box of b, c and d is the same as a"
+        }
+      },
+      "id": "F60",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Corner of a two-edge Edge Flange",
+      "source_text": "Fusion onlyF08c (edges y = 60 and x = 100, one Edge Flange, height 20) with the corner at (100, 60) edited. The corner is edited in the Edge Flange feature itself (its Corner settings), not in the rule: F08g and F08h edit the rule. a: corner relief shape Round, size 3. Bounding box (0, 0, 0)…(100, 60, 20), one solid; we read the volume and write it on the card, and assign none.How: Right-click the Edge Flange in the timeline, Edit Feature, Corner settings: tick the override, choose the shape and size. If your release has no per-feature corner settings, upload nothing and write that on the card. For d: Sheet Metal → Modify → Corner Closure (named Corner Seam in some releases).",
+      "expect": {
+        "a": {
+          "volume": null,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check the corner shape named by the recipe in the Edge Flange feature."
+        },
+        "b": {
+          "volume": null,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check the corner shape named by the recipe in the Edge Flange feature."
+        },
+        "c": {
+          "volume": null,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check the corner shape named by the recipe in the Edge Flange feature."
+        },
+        "d": {
+          "volume": null,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check a corner closure feature with gap 0.5."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "F08a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "hem",
+              "app": {
+                "edge": {
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        20
+                      ],
+                      "dir": "X"
+                    }
+                  },
+                  "feature": "flange_free_edge"
+                },
+                "hem_type": "single",
+                "direction": "-Y",
+                "gap": 0,
+                "length": 8
+              }
+            }
+          ],
+          "source_text": "Fusion onlyF08a + single Hem on the flange free edge (z = 20), folded toward −Y over the flange, hem length 8, with the gap named by the twin. a: closed hem, gap 0 (if 0 is refused, the smallest gap Fusion accepts, written on the card). Bounding box (0, 0, 0)…(100, 60, 20), one solid. We assign no volume: write the volume and the gap on the card. Hem types in the shared recipes are S04.How: Sheet Metal → Create → Hem. Select the flange top edge, type Flat (the single hem), set Gap and Length. Direction as in S04: toward −Y."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "hem",
+              "app": {
+                "edge": {
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        20
+                      ],
+                      "dir": "X"
+                    }
+                  },
+                  "feature": "flange_free_edge"
+                },
+                "hem_type": "single",
+                "direction": "-Y",
+                "gap": 3,
+                "length": 8
+              }
+            }
+          ],
+          "source_text": "from F08a again: open hem, single, gap 3, length 8 (the folded layer stands 3 away from the wall). Bounding box (0, 0, 0)…(100, 60, 20)"
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "hem",
+              "app": {
+                "edge": {
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        20
+                      ],
+                      "dir": "X"
+                    }
+                  },
+                  "feature": "flange_free_edge"
+                },
+                "hem_type": "teardrop",
+                "direction": "-Y",
+                "gap": 1,
+                "length": 8
+              }
+            }
+          ],
+          "source_text": "from F08a again: type Teardrop, gap 1, length 8, other values as they come. One solid; we assign no bounding box"
+        }
+      },
+      "id": "F61",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Single hem on a flange free edge",
+      "source_text": "Fusion onlyF08a + single Hem on the flange free edge (z = 20), folded toward −Y over the flange, hem length 8, with the gap named by the twin. a: closed hem, gap 0 (if 0 is refused, the smallest gap Fusion accepts, written on the card). Bounding box (0, 0, 0)…(100, 60, 20), one solid. We assign no volume: write the volume and the gap on the card. Hem types in the shared recipes are S04.How: Sheet Metal → Create → Hem. Select the flange top edge, type Flat (the single hem), set Gap and Length. Direction as in S04: toward −Y.",
+      "expect": {
+        "a": {
+          "volume": null,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check a closed single Hem of length 8. Volume and gap are written on the card."
+        },
+        "b": {
+          "volume": null,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check an open single Hem of gap 3, length 8."
+        },
+        "c": {
+          "volume": null,
+          "bbox": null,
+          "solids": 1,
+          "manual": "We check a Teardrop Hem of gap 1, length 8."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XZ",
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    40,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    40,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    40,
+                    0,
+                    30
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    40,
+                    0,
+                    30
+                  ],
+                  "b": [
+                    70,
+                    0,
+                    30
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "sheetmetal",
+              "action": "contour_flange",
+              "app": {
+                "thickness": 2,
+                "bend_radius": 1,
+                "gap": 0.5,
+                "k_factor": 0.44,
+                "profile": "last",
+                "width": 50,
+                "axis": "Y",
+                "thickness_side": "default"
+              }
+            }
+          ],
+          "source_text": "Fusion onlyContour Flange from an open sketch, rule thickness 2, bend radius 1, gap 0.5, K-factor 0.44, as the first feature (not Face or Flange). On XZ sketch an open Z with corners (0, 0), (40, 0), (40, 30), (70, 30), z up, three lines dimensioned from the origin. Contour Flange, select the sketch, Distance 50 along Y, material side as it comes (write which). One solid, two bends of 90° with radius 1; the width along Y is exactly 50, bounding box y 0…50, z starts at 0 or −2 depending on the side. The single-bend L is in S08.How: Sheet Metal → Create → Contour Flange (not Flange). Pick the open sketch, Distance 50, Side/Position as it comes. Tell us the side and the bounding box on the card."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "replace": {
+                "type": "sketch",
+                "plane": "XZ",
+                "entities": [
+                  {
+                    "type": "line",
+                    "a": [
+                      0,
+                      0,
+                      30
+                    ],
+                    "b": [
+                      0,
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "type": "line",
+                    "a": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "b": [
+                      40,
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "type": "line",
+                    "a": [
+                      40,
+                      0,
+                      0
+                    ],
+                    "b": [
+                      40,
+                      0,
+                      30
+                    ]
+                  }
+                ],
+                "dims": true
+              }
+            }
+          ],
+          "source_text": "from a: a new design with an open U: lines (0, 30), (0, 0), (40, 0), (40, 30), same rule, Distance 50. Two 90° bends of radius 1 on the same side; width along Y exactly 50, bounding box y 0…50"
+        }
+      },
+      "id": "F62",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Contour Flange from an open sketch",
+      "source_text": "Fusion onlyContour Flange from an open sketch, rule thickness 2, bend radius 1, gap 0.5, K-factor 0.44, as the first feature (not Face or Flange). On XZ sketch an open Z with corners (0, 0), (40, 0), (40, 30), (70, 30), z up, three lines dimensioned from the origin. Contour Flange, select the sketch, Distance 50 along Y, material side as it comes (write which). One solid, two bends of 90° with radius 1; the width along Y is exactly 50, bounding box y 0…50, z starts at 0 or −2 depending on the side. The single-bend L is in S08.How: Sheet Metal → Create → Contour Flange (not Flange). Pick the open sketch, Distance 50, Side/Position as it comes. Tell us the side and the bounding box on the card.",
+      "expect": {
+        "a": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              0,
+              null
+            ],
+            [
+              null,
+              50,
+              null
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check a Contour Flange as the first feature, two 90 degree bends, width 50."
+        },
+        "b": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              0,
+              null
+            ],
+            [
+              null,
+              50,
+              null
+            ]
+          ],
+          "solids": 1,
+          "manual": "We check a Contour Flange as the first feature, two 90 degree bends, width 50."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
               "type": "drawing",
               "model": "F01a",
               "standard": "ISO",
