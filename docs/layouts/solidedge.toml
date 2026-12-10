@@ -1364,3 +1364,55 @@ offset = 520
 type = "u32"
 source = "spec"
 anchor = "| 520 | `Double Value Object`"
+
+[[record]]
+name = "dimension_short"
+kind = "byte"
+size = 402
+section = "7.1"
+anchor = "The short dimension form has 402 bytes."
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+
+[[record.gap]]
+offset = 0
+size = 112
+note = "Fields before the marker."
+
+[[record.field]]
+name = "marker"
+offset = 112
+type = "u32"
+value = 1
+source = "spec"
+anchor = "The short dimension form has 402 bytes."
+
+[[record.field]]
+name = "target"
+offset = 116
+type = "u32"
+source = "spec"
+anchor = "The short dimension form has 402 bytes."
+
+[[record.gap]]
+offset = 120
+size = 46
+note = "Fields before the repeated target."
+
+[[record.field]]
+name = "target_repeat"
+offset = 166
+type = "u32"
+source = "spec"
+anchor = "The short dimension form has 402 bytes."
+
+[[record.field]]
+name = "value"
+offset = 170
+type = "f64"
+source = "spec"
+anchor = "The short dimension form has 402 bytes."
+
+[[record.gap]]
+offset = 178
+size = 224
+note = "Fields after the scalar."

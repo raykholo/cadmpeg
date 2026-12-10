@@ -558,6 +558,12 @@ the object it dimensions at offset `p`, then a `u32` type code. The `u32` at
 `p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in
 the 459-byte and 466-byte layouts and 144 in the 455-byte layout.
 
+The short dimension form has 402 bytes. Its marker is at offset 112,
+its target identifier is at offset 116, its repeated target is at offset
+166, and its scalar is at offset 170. The extent reader assumes that this
+scalar is the dimension value and charges
+`feature.extent-dimension-assumed`.
+
 ### 7.2 Holes
 
 A `CLSID_JMPart` feature with function `JMHoleFunction` stores these object

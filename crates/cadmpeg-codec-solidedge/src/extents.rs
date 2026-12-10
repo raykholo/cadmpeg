@@ -276,7 +276,21 @@ fn extrude(
         return Err(format!("the side value {side} is not 1, 2 or 3"));
     }
     let span = if is(kind, KIND_FINITE) {
-        let depth = measure_slot(cluster, types, object, end, DEPTH_AFTER_NAME, "depth")?;
+        let depth = measure_slot(cluster, types, object, end, DEPTH_AFTER_NAME, "depth").or_else(
+            |reason| {
+                let (found, class) = named(
+                    cluster,
+                    types,
+                    slot(object, end, DEPTH_AFTER_NAME)?,
+                    "depth",
+                )?;
+                if class == DIMENSION_CLASS {
+                    crate::dimension::assumed_value(found.bytes).ok_or(reason)
+                } else {
+                    Err(reason)
+                }
+            },
+        )?;
         if depth <= 0.0 {
             return Err(format!("the depth {depth} is not positive"));
         }
@@ -564,6 +578,49 @@ pub(crate) fn profile_of(ir: &CadIr, owner: &FeatureId) -> Option<Profile> {
     })
 }
 
+pub(crate) fn extent_condition(reason: &str) -> &'static str {
+    if reason.contains("profile lists")
+        || reason.contains("path profile")
+        || reason.contains("section profile")
+    {
+        "extent profile list is incomplete"
+    } else if reason.contains("start-end") {
+        "extent start-end code is unsupported"
+    } else if reason.contains("hand value") {
+        "extent hand code is unsupported"
+    } else if reason.contains("pitch times") {
+        "extent height differs from pitch times revolutions"
+    } else if reason.contains("height, pitch") {
+        "extent height, pitch or revolutions is not positive"
+    } else if reason.contains("not in the cluster") {
+        "extent object is absent from the cluster"
+    } else if reason.contains("not a readable dimension") {
+        "extent dimension layout is unreadable"
+    } else if reason.contains("side value") {
+        "extent side code is unsupported"
+    } else if reason.contains("extent kind") {
+        "extent kind code is unsupported"
+    } else if reason.contains("limiting planes") {
+        "extent kind 15 limiting planes are unread"
+    } else if reason.contains("names no object") {
+        "extent slot names no object"
+    } else if reason.contains("no slot") {
+        "extent slot is truncated"
+    } else if reason.contains("no class") || reason.contains("of class") {
+        "extent object class is unsupported"
+    } else if reason.contains("depth") {
+        "extent depth is not positive"
+    } else if reason.contains("sweep angle") {
+        "extent sweep angle is outside its domain"
+    } else if reason.contains("profile") {
+        "extent profile cannot determine rotation sense"
+    } else if reason.contains("axis") {
+        "extent axis is invalid"
+    } else {
+        "extent scalar is not finite"
+    }
+}
+
 /// State the extent of each extrude and revolve feature whose profile is a
 /// stated sketch. A feature that does not read keeps its unresolved operation
 /// and adds `feature.extent-unread`.
@@ -600,15 +657,32 @@ pub(crate) fn project(
         };
         match read {
             Ok(operation) => {
+                if matches!(shape, Shape::Extrude { .. })
+                    && double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
+                        .is_ok_and(|kind| is(kind, KIND_FINITE))
+                    && slot(&object, end, DEPTH_AFTER_NAME)
+                        .ok()
+                        .and_then(|id| cluster.object(id))
+                        .filter(|found| {
+                            types.class_name(found.form, found.flags) == Some(DIMENSION_CLASS)
+                        })
+                        .is_some_and(|found| {
+                            crate::dimension::value(found.bytes).is_none()
+                                && crate::dimension::assumed_value(found.bytes).is_some()
+                        })
+                {
+                    losses.push(
+                        SolidEdgeLossCode::FeatureExtentDimensionAssumed
+                            .note("the short dimension scalar is read as the extent measure"),
+                    );
+                }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = operation;
                 }
             }
-            Err(reason) => losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
-                "the extent of feature object {:#x} ({function}) does not read: {reason}; the \
-                 feature stays unresolved",
-                entry.object
-            ))),
+            Err(reason) => {
+                losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(extent_condition(&reason)))
+            }
         }
     }
 }

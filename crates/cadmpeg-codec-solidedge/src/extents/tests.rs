@@ -317,7 +317,11 @@ fn unknown_extent_kind_stays_unresolved_with_a_loss() {
         .filter(|loss| loss.code.local_code() == "feature.extent-unread")
         .collect();
     assert_eq!(notes.len(), 1);
-    assert!(notes[0].message.contains("0xa"), "{}", notes[0].message);
+    assert!(
+        notes[0].message.contains("kind code is unsupported"),
+        "{}",
+        notes[0].message
+    );
     assert!(codes(&result).contains(&"feature.operands-pending".to_owned()));
 }
 

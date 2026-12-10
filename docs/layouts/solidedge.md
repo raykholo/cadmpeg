@@ -586,3 +586,23 @@ Unstated regions:
 - `440..464` (24 B): Other feature fields.
 - `468..492` (24 B): Other feature fields.
 - `496..520` (24 B): Other feature fields.
+
+## `dimension_short`
+
+Spec §7.1 · layout: byte offsets · size: 402 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 112 | 4 | `marker` | `u32` | little | spec | The short dimension form has 402 bytes. · value `1` |
+| 116 | 4 | `target` | `u32` | little | spec | The short dimension form has 402 bytes. |
+| 166 | 4 | `target_repeat` | `u32` | little | spec | The short dimension form has 402 bytes. |
+| 170 | 8 | `value` | `f64` | little | spec | The short dimension form has 402 bytes. |
+
+Unstated regions:
+
+- `0..112` (112 B): Fields before the marker.
+- `120..166` (46 B): Fields before the repeated target.
+- `178..402` (224 B): Fields after the scalar.

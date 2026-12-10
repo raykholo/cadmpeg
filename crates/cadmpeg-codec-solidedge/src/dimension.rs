@@ -3,7 +3,7 @@
 
 use cadmpeg_core::decode::View;
 
-use crate::layout::{dimension, dimension_compact};
+use crate::layout::{dimension, dimension_compact, dimension_short};
 
 /// The offsets of one dimension layout: marker, target, repeated target and
 /// value.
@@ -48,4 +48,37 @@ fn read(bytes: &[u8], form: &Form) -> Option<f64> {
 /// holds.
 pub(crate) fn value(bytes: &[u8]) -> Option<f64> {
     FORMS.iter().find_map(|form| read(bytes, form))
+}
+
+/// The short dimension form, with an assumed scalar interpretation.
+pub(crate) fn assumed_value(bytes: &[u8]) -> Option<f64> {
+    if bytes.len() != dimension_short::LEN {
+        return None;
+    }
+    read(
+        bytes,
+        &Form {
+            marker: dimension_short::MARKER,
+            marker_value: dimension_short::MARKER_VALUE,
+            target: dimension_short::TARGET,
+            target_repeat: dimension_short::TARGET_REPEAT,
+            value: dimension_short::VALUE,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn short_extent_dimension_requires_matching_targets() {
+        let mut bytes = vec![0; 402];
+        bytes[112..116].copy_from_slice(&1u32.to_le_bytes());
+        bytes[116..120].copy_from_slice(&7u32.to_le_bytes());
+        bytes[166..170].copy_from_slice(&7u32.to_le_bytes());
+        bytes[170..178].copy_from_slice(&0.025f64.to_le_bytes());
+        assert_eq!(super::assumed_value(&bytes), Some(0.025));
+        bytes[166..170].copy_from_slice(&8u32.to_le_bytes());
+        assert_eq!(super::assumed_value(&bytes), None);
+        assert_eq!(super::assumed_value(&bytes[..178]), None);
+    }
 }
