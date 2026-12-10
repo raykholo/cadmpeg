@@ -22,7 +22,8 @@
         "onshape",
         "alibre",
         "nx",
-        "catia"
+        "catia",
+        "creo"
       ]
     },
     "units": {
@@ -1556,7 +1557,8 @@
             "fusion",
             "solidedge",
             "onshape",
-            "catia"
+            "catia",
+            "creo"
           ]
         },
         "op": {
@@ -1767,7 +1769,8 @@
             "onshape",
             "alibre",
             "nx",
-            "catia"
+            "catia",
+            "creo"
           ]
         },
         "title": {

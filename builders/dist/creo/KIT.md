@@ -10,7 +10,7 @@ Everything runs inside Creo: no PowerShell, no terminal, nothing to install.
 
 | File | What it is | Yours to edit? |
 |---|---|---|
-| `creo_fixtures.json` | Every Creo design (151, in 9 parts): file name, template, booklet steps, the Creo tools, the expected values, and for a twin the one number that changes | no (generated) |
+| `creo_fixtures.json` | Every Creo design (157, in 10 parts): file name, template, booklet steps, the Creo tools, the expected values, and for a twin the one number that changes | no (generated) |
 | `build_creo.html` | The builder: a Creo.JS page that checks your setup once, makes or opens each design, checks it against the answer key, blanks personal parameters, saves, exports STEP, writes `results.json` and `FixtureBuilder.log`, and makes the zip for us | no (generated) |
 | `creo_recipes.creojs` | One function per design. This is where your code goes | **yes** |
 | `pack_creo.ps1` | Optional: the same zip from Windows PowerShell, only if the page can't save files on your PC | no (generated) |
@@ -21,7 +21,7 @@ its expected values; `creo_fixtures.json` carries both, so you need nothing else
 
 ## Run it
 
-The kit is split into 9 parts of about 20 designs each. Run one part, send its zip, then run the next. A short
+The kit is split into 10 parts of about 20 designs each. Run one part, send its zip, then run the next. A short
 run loses little if Creo or the PC stops, and you never have to start over.
 
 1. Make a new, empty folder outside your user folder: `C:\Users\Public\FixtureOut\creo-1`. Creo writes the folder
@@ -31,11 +31,11 @@ run loses little if Creo or the PC stops, and you never have to start over.
    (we don't ship PTC's files).
 3. Start Creo. **File → Manage Session → Select Working Directory**, and pick that folder.
 4. Open `build_creo.html` in Creo's browser, the way you open your other Creo.JS pages.
-5. Type your Creo release (for example `10.0.3.0`). **Run** shows the next part to do (`Part 1 of 9: P01a to …`).
+5. Type your Creo release (for example `10.0.3.0`). **Run** shows the next part to do (`Part 1 of 10: P01a to …`).
    Click **Run** and leave Creo alone until the line under the buttons changes.
 6. Under **Make the zip**, click the file picker, choose the working folder (all of it), and click **Make the
    zip**. When Creo asks where to save it, pick your **Desktop**.
-7. The page says `Attach this file in the DM to Dutchy: Creo-10.0.3.0-…-part-1-of-9.zip`. Attach that file in a
+7. The page says `Attach this file in the DM to Dutchy: Creo-10.0.3.0-…-part-1-of-10.zip`. Attach that file in a
    Discord direct message to **Dutchy**, and say which Creo release you used. Then run the next part.
 
 The page remembers which parts are done (in Creo's browser, so a reset PC starts again at part 1). To run only some
@@ -90,7 +90,7 @@ Creo cannot make (A19c, A23b) is `not_scripted` with that reason. Then it blanks
 
 `results.json` rows: `{"id": "P01a", "status": "ok" | "failed" | "not_scripted", "error": "<Creo's exact error
 text>", "files": ["p01a.prt", "p01a.step"], "app": "Creo", "version": "10.0.3.0", "build": "", "builder":
-"<builder version>", "part": "1/9", "seconds": 1.2, "made": "scripted" | "opened" | "twin of P01a", "measured":
+"<builder version>", "part": "1/10", "seconds": 1.2, "made": "scripted" | "opened" | "twin of P01a", "measured":
 {...}}`. File names only, never a path.
 
 ## Writing a design function

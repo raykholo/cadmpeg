@@ -32,7 +32,7 @@ except ImportError:
 
 # Probe and builder versions YYYY.MM.DD.N (builders/gen/version_guard.py). Part of every run folder name.
 PROBE_VERSION = '2026.12.01.1'
-BUILDER_VERSION = '2026.12.05.2'
+BUILDER_VERSION = '2026.12.10.1'
 LAST_PUBLISHED = '2026.11.26.3'
 PROBE_LAST_PUBLISHED = '2026.11.26.2'
 GEN = Path(__file__).resolve().parent
@@ -113,7 +113,8 @@ def creo_skips(tools=None):
 
 
 def designs(spec=None):
-    spec = spec or common_spec()
+    spec = copy.deepcopy(spec or common_spec())
+    spec['recipes'].extend(core.load_spec(core.BUILDERS/'spec/recipes/creo.json')['recipes'])
     asm_keys = assembly_keys()
     skips = creo_skips()
     by_id = {r['id']: r for r in spec['recipes']}
@@ -151,6 +152,10 @@ def designs(spec=None):
         if d['id'] in skips:
             row['creo_skip'] = skips[d['id']]
         row['ops'] = copy.deepcopy(d['ops'])
+        if d['recipe_id'].startswith('R'):
+            row.pop('single_change', None)
+            row['scripted'] = False
+            row['why_not'] = d['why_not']
         row['why_not'] = recipe_blocker(row)
         rows.append(row)
     return rows
@@ -159,7 +164,7 @@ def designs(spec=None):
 def recipe_blocker(row):
     """A recipe's own Creo skip reason, or '' so the builder page gives its usual help (write a Creo.JS function, or
     make the file from its steps)."""
-    return row.get('creo_skip') or ''
+    return row.get('creo_skip') or row.get('why_not') or ''
 
 
 # Original candidate command strings: ALL are guesses; the first Creo probe confirms them.

@@ -915,6 +915,146 @@
   "scripted": false,
   "why_not": "FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which solids it touches cannot be stored; the booklet asks for this design only in Inventor, SolidWorks, Fusion, Solid Edge and Onshape"
  },
+ "P21a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P21b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P21c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P22a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P22b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P22c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P23a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P23b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P23c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P24a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P24b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P24c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P24d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P25a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P25b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P25c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P26a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P26b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P26c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P27a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P27b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P27c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P28a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P28b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P29a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P29b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P30a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P30b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P30c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P31a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P31b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P31c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P32a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P32b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P32c": {
+  "scripted": true,
+  "why_not": ""
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""
@@ -1100,6 +1240,26 @@
   "why_not": ""
  },
  "S15b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S16b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S16c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S17a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S17b": {
   "scripted": true,
   "why_not": ""
  },
