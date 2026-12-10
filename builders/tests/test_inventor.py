@@ -659,10 +659,10 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 233)  # P17 r2 adds six thread designs; P20 adds two; P04 r6 adds f, g, h.
+        self.assertEqual(len(module.DESIGNS), 273)  # Includes the feature isolation cases.
         # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
         # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 226)  # P20a, P20b scripted; the three before A11, A23b; the ten drawing recipes are scripted now; P18a
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 257)  # Unsupported property kinds retain explicit API gap reasons.
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])

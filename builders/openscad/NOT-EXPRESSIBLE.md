@@ -317,6 +317,41 @@ These exclusions concern the required native feature semantics or unspecified ke
 - P19a: history-only: a cut that ends at a selected terminal face (To / Up to Surface) keeps that face reference in native feature history; OpenSCAD keeps only the resulting solid.
 - P20a: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
 - P20b: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
+- P21a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P21b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P21c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P22a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P22b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P22c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P23a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P23b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P23c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P24a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P24b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P24c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P24d: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P25a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P25b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P25c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P26a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P26b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P26c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P27a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P27b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P27c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P28a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P28b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P29a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P29b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P30a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P30b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P30c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P31a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P31b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P31c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P32a: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P32b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
+- P32c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
 - S01a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S01b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S02a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
@@ -365,6 +400,11 @@ These exclusions concern the required native feature semantics or unspecified ke
 - S14a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S15a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S15b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S16a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S16b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S16c: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S17a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S17b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - W01a: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
 - W01b: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
 - W01c: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.

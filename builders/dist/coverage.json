@@ -5,14 +5,14 @@
     "not_yet": 69
   },
   "fusion": {
-    "designs": 494,
+    "designs": 534,
     "scripted": 377,
-    "not_yet": 117
+    "not_yet": 157
   },
   "inventor": {
-    "designs": 233,
-    "scripted": 220,
-    "not_yet": 13
+    "designs": 273,
+    "scripted": 251,
+    "not_yet": 22
   },
   "nx": {
     "designs": 149,
@@ -35,9 +35,9 @@
     "not_yet": 24
   },
   "freecad": {
-    "designs": 315,
+    "designs": 355,
     "scripted": 0,
-    "not_yet": 315
+    "not_yet": 355
   },
   "creo": {
     "designs": 157,
@@ -45,8 +45,8 @@
     "not_yet": 157
   },
   "catia": {
-    "designs": 239,
+    "designs": 279,
     "scripted": 6,
-    "not_yet": 233
+    "not_yet": 273
   }
 }
