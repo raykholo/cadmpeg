@@ -444,7 +444,7 @@ class InventorContractTests(unittest.TestCase):
         module = generated(json.loads(REAL.read_text()))
         vb = next(text for path, text in emitter.emit(json.loads(REAL.read_text())).items() if path.endswith('.vb'))
         self.assertIn('result.Suppressed = True', vb)
-        self.assertIn('BodiesVolume()*1000', vb)
+        self.assertIn('Feature suppression read-back failed', vb)
         for major in (20, 22):
             for suffix in 'fgh':
                 design = next(d for d in module.DESIGNS if d['id'] == 'P04' + suffix)
