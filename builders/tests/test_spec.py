@@ -153,6 +153,10 @@ class SpecTests(unittest.TestCase):
         parser.feed((ROOT/'recipes.html').read_text())
         booklet = {rid+letter for _, rid, _, _, twins in parser.rows
                    for letter in ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)}
+        # R01/R02 use the CATIA-style controlled-save table rather than shared builder rows.
+        creo_section = re.search(r'<section id="creo-r">(.*?)</section>',
+                                 (ROOT/'recipes.html').read_text(), re.S).group(1)
+        booklet.update(re.findall(r'\bR0[12][abc]\b', creo_section))
         stale = sorted(set(json.loads((ROOT/'expect.json').read_text())['files']) - booklet)
         self.assertEqual(stale, [], 'expect.json ids with no variant in recipes.html')
 
