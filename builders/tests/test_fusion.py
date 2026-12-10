@@ -650,6 +650,26 @@ class FusionPrivacyTests(unittest.TestCase):
             self.ns['main'](app, api)
         self.assertFalse(target.exists())
 
+    def test_main_takes_exactly_the_opted_in_output_folder_and_nothing_else(self):
+        # Our own test machine names one folder with a user name in it by repeating it in FIXTURE_OUTPUT_EXACT_OK.
+        api, app, _, _ = mock.make_api()
+        target = self.out / 'alice-files'
+        for exact, refused in ((str(target) + 'x', True), (str(target), False)):
+            ns = dict(self.ns, adsk=api, app=app, FIXTURE_OUTPUT=str(target), FIXTURE_OUTPUT_EXACT_OK=exact)
+            ns['privacy_identity'] = lambda: dict(self.POSIX, home='/nowhere')
+            self.ns['main'].__globals__.update(ns)
+            if refused:
+                with self.assertRaisesRegex(RuntimeError, 'FixtureBuilder'):
+                    self.ns['main'](app, api)
+                self.assertFalse(target.exists())
+            else:
+                try:
+                    self.ns['main'](app, api)
+                except RuntimeError as exc:
+                    self.assertNotIn('user name', str(exc))
+                self.assertTrue(target.exists())
+        self.ns['main'].__globals__.pop('FIXTURE_OUTPUT_EXACT_OK', None)
+
     def test_main_ships_a_scrubbed_f3d_and_no_user_path_anywhere_in_the_zip(self):
         api, app, design, log = mock.make_api()
         plain = design.exportManager.execute
