@@ -128,10 +128,10 @@
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
 
-### DR-1267. Angular pick directions
+### DR-1267. Angular target and sense references
 
-**Question.** How do the picked plane normals, operand direction bytes and angular side flags define the two directions whose dot product is the cosine of the stored angle?
+**Question.** Which subentity selector and reference identify the angular directions and fix their directed sense after a pick is linked to its part owner?
 
-**Known.** An angular relation stores two operand groups with occurrence and pick identifiers and direction bytes. The angle is a finite `f64` in radians. The flags select measure-to, measure-from and measurement direction. Plane picks store a local point and outward normal.
+**Known.** A 54-byte angular relation has operand groups at offsets 8 and 21. Each group holds an occurrence identifier, a pick identifier, a direction byte and the repeated occurrence identifier. Direction bytes are `2` and `3`. The stored angular scalar is at offset 34, the state at 42, flags at 46 and the dimension reference at 50. The dimension reference identifies a `CLSID_JDim`. The flags select measure-to, measure-from and measurement direction. A `CLSID_JRelationElemList` lists associated `CLSID_JMembassy` objects. A companion's 16-byte identifier also occurs in a `CLSID_JMPartOwner` object of the referenced part. This owner reference identifies no face or edge by itself. A plane pick prefix supplies a point and normal; it supplies no established angular sense reference.
 
-**Need.** Save an angular relation between two planar faces. Change each side flag and operand direction separately. Compare the picked normals after occurrence placement with the stored angle.
+**Need.** Save angular relations with a planar face, a straight edge and a circular edge as operands. Change one target subentity at a time while retaining the part owner. Change only the sense reference and then only the direction control. Compare the pick selectors, companion records, dimension records and saved occurrence placements with the selected part geometry.
