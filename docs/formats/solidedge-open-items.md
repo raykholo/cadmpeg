@@ -120,7 +120,7 @@
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
 
-### DR-XXXX. Close-corner topology selection
+### DR-1268. Close-corner topology selection
 
 **Question.** Which topology proxy records select the two flange edges of a close corner?
 
