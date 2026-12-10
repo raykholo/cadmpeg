@@ -128,7 +128,7 @@
 
 **Need.** A part saved in the release that writes the 402-byte form, with one extrusion depth changed and the set value recorded. Compare the scalar at 170 with the set value.
 
-### DR-XXXX. Additional extrusion extent forms
+### DR-1264. Additional extrusion extent forms
 
 **Question.** What selects the shifted cutout parameter slots, what does extent kind `72` select, and does through-all cutout side `6` extend on both sides?
 
