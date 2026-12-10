@@ -6,6 +6,10 @@ Download [FixtureBuilderNX.py](https://fixtures.dutchmancad.xyz/builders/nx/Fixt
 
 When it finishes, NX's Information window and a message box show the result and end with `Attach this file in the DM:` and the full path of the zip, which the journal has copied to your **Desktop** (the Desktop folder as the operating system names it) and shown in Explorer or Finder. Send that file. No extra Python packages are needed. This version has been tested with a recording mock only, never on a real NX; please note your NX release when returning results. NX (any listed release; note which). No release is refused.
 
+## 2026.12.10.2
+
+We explicitly import the NXOpen submodules we use, select the existing sketch plane and create curves on that plane. We try both UF modelling namespaces for read-back and log the available bounding and face members once when a binding is missing. Edge-vertex bounds are labelled approximate in results, including assemblies that use them; unavailable face data is reported explicitly. We track saved native files separately from verified measurements so a failed read-back cannot cause a second save of a component.
+
 ## What it makes
 
 34 scripted and 115 not expressible, out of 149 designs. The journal makes millimeter parts and assemblies, one `.prt` and one AP214 `.stp` each, with fixed (not dimension-driven) sketches:
