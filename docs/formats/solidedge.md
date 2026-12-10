@@ -393,8 +393,23 @@ axis towards the local y axis. The arc runs from the start angle to the end
 angle in that sense.
 
 A member of class `CLSID_JKeyPoint2d` joins two curves and stores no
-coordinate. Members of other classes are constraints, dimensions and other
-profile items.
+coordinate. Its relation prefix stores:
+
+| Offset | Field |
+| ---: | --- |
+| 8 | `u32` first curve identifier |
+| 12 | `u32` second curve identifier |
+| 16 | `u32` endpoint selector |
+
+Selector `1` joins the end of the first line to the start of the second
+line. The decoder states two points with the end and start roles and a
+coincident constraint. Other selectors and curve kinds remain unread.
+
+`CLSID_JFix2d`, `CLSID_JHoriz2d` and `CLSID_JVert2d` store their curve
+identifier at offset 8. They state a fixed, horizontal or vertical
+constraint. A horizontal or vertical operand is a line. Each operand must
+be a curve in the same profile. An unread relation retains its class and
+object identifier in `sketch.relations-unread`.
 
 ### 5.3 Feature profile
 

@@ -440,3 +440,15 @@ pub(crate) mod parts_lite_body_entry {
     /// Offset of `name_count` (`u32`, little-endian). Spec §13.2.
     pub(crate) const NAME_COUNT: usize = 28;
 }
+
+/// Byte offsets for the `sketch_relation` record.
+///
+/// Spec §5.2. Record length 20 B.
+pub(crate) mod sketch_relation {
+    /// Offset of `first` (`u32`, little-endian). Spec §5.2.
+    pub(crate) const FIRST: usize = 8;
+    /// Offset of `second` (`u32`, little-endian). Spec §5.2.
+    pub(crate) const SECOND: usize = 12;
+    /// Offset of `selector` (`u32`, little-endian). Spec §5.2.
+    pub(crate) const SELECTOR: usize = 16;
+}

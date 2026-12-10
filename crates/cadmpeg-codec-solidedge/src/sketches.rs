@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Sketches (`docs/formats/solidedge.md` §5): the profile a feature consumes,
 //! stated as one planar design sketch on the stored frame with its lines,
-//! circles, arcs and hole positions. Constraints and dimensions are not read.
+//! circles, arcs, hole positions and geometric relations.
 //!
 //! A profile that does not read is a loss and the rest of the document still
 //! projects. Stored lengths are metres; the design states millimetres.
@@ -13,10 +13,11 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{kinds, Construction, FrameValue};
 use cadmpeg_ir::design::evaluation::EvaluationStatus;
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::ids::{FeatureId, SketchEntityId, SketchId};
+use cadmpeg_ir::design::ids::{FeatureId, SketchConstraintId, SketchEntityId, SketchId};
 use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::sketch::{
-    EntityDefinition, Planar, PlanarCurve, Sketch, SketchEntity, SketchPlane, SketchSolve,
+    DefiningRole, EntityDefinition, EntityRole, Operand, Planar, PlanarCurve, Sketch,
+    SketchConstraint, SketchEntity, SketchPlane, SketchRelation, SketchSolve,
 };
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::document::CadIr;
@@ -28,7 +29,7 @@ use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector3};
 use crate::construction;
 use crate::extents::profile_selection;
 use crate::features::{feature_id, function_span, Kind, Listed};
-use crate::layout::{arc_2d, circle_2d, hole_2d, line_2d, profile, profile_2d};
+use crate::layout::{arc_2d, circle_2d, hole_2d, line_2d, profile, profile_2d, sketch_relation};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
@@ -292,7 +293,9 @@ struct Profile {
     /// The curves with the identifier of their member.
     curves: Vec<(u32, PlanarCurve)>,
     /// Members that are keypoints, constraints, dimensions or other items.
-    unstated: usize,
+    unstated: Vec<String>,
+    relations: Vec<(u32, SketchRelation<Planar>)>,
+    points: Vec<(u32, PlanarCurve, Vec<EntityRole<Planar>>)>,
     /// Members that name a curve whose values do not read.
     unread: usize,
 }
@@ -321,10 +324,13 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
     let mut profile = Profile {
         frame,
         curves: Vec::new(),
-        unstated: 0,
+        unstated: Vec::new(),
+        relations: Vec::new(),
+        points: Vec::new(),
         unread: 0,
     };
     let mut seen = BTreeSet::new();
+    let ids_for_relations: BTreeSet<u32> = ids.iter().copied().collect();
     for member_id in ids {
         if member_id == NO_MEMBER {
             continue;
@@ -336,11 +342,107 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         }
         match member(cluster, types, member_id) {
             Member::Curve(curve) => profile.curves.push((member_id, curve)),
-            Member::Keypoint | Member::Other => profile.unstated += 1,
+            Member::Keypoint | Member::Other => {
+                if let Some(relation) = read_relation(
+                    cluster,
+                    types,
+                    member_id,
+                    &ids_for_relations,
+                    &mut profile.points,
+                ) {
+                    profile.relations.push((member_id, relation));
+                } else {
+                    let class = cluster
+                        .object(member_id)
+                        .and_then(|o| types.class_name(o.form, o.flags))
+                        .unwrap_or("unknown");
+                    profile.unstated.push(format!(
+                        "{class} object {member_id:#x}: kind or operands unread"
+                    ));
+                }
+            }
             Member::Unread => profile.unread += 1,
         }
     }
     Ok(profile)
+}
+
+fn read_relation(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    id: u32,
+    members: &BTreeSet<u32>,
+    points: &mut Vec<(u32, PlanarCurve, Vec<EntityRole<Planar>>)>,
+) -> Option<SketchRelation<Planar>> {
+    let object = cluster.object(id)?;
+    let class = types.class_name(object.form, object.flags)?;
+    let a = View::u32_le_at(object.bytes, sketch_relation::FIRST)?;
+    if !members.contains(&a) {
+        return None;
+    }
+    let Member::Curve(curve) = member(cluster, types, a) else {
+        return None;
+    };
+    let operand = Operand::Entity(entity_id(a));
+    match class {
+        "CLSID_JFix2d" => Some(SketchRelation::Fixed { of: operand }),
+        "CLSID_JHoriz2d" if matches!(curve, PlanarCurve::Line { .. }) => {
+            Some(SketchRelation::Horizontal {
+                a: operand,
+                b: None,
+            })
+        }
+        "CLSID_JVert2d" if matches!(curve, PlanarCurve::Line { .. }) => {
+            Some(SketchRelation::Vertical {
+                a: operand,
+                b: None,
+            })
+        }
+        KEYPOINT_CLASS => {
+            let b = View::u32_le_at(object.bytes, sketch_relation::SECOND)?;
+            if !members.contains(&b)
+                || View::u32_le_at(object.bytes, sketch_relation::SELECTOR)? != 1
+            {
+                return None;
+            }
+            let Member::Curve(PlanarCurve::Line { start, .. }) = member(cluster, types, b) else {
+                return None;
+            };
+            let PlanarCurve::Line { end, .. } = curve else {
+                return None;
+            };
+            let first = id.checked_mul(2)?;
+            let second = first.checked_add(1)?;
+            points.push((
+                first,
+                PlanarCurve::Point(end),
+                vec![EntityRole {
+                    of: entity_id(a),
+                    role: DefiningRole::End,
+                }],
+            ));
+            points.push((
+                second,
+                PlanarCurve::Point(start),
+                vec![EntityRole {
+                    of: entity_id(b),
+                    role: DefiningRole::Start,
+                }],
+            ));
+            Some(SketchRelation::Coincident {
+                a: Operand::Entity(endpoint_id(first)),
+                b: Operand::Entity(endpoint_id(second)),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn endpoint_id(id: u32) -> SketchEntityId {
+    SketchEntityId::compose(
+        &cadmpeg_ir::identity_namespace!("solidedge", "model", "sketch_endpoint"),
+        id,
+    )
 }
 
 /// The member identifiers of a profile-2d object.
@@ -518,7 +620,7 @@ fn profile_words(
 
 /// State the profile of each listed feature as a design sketch owned by that
 /// feature. A profile that does not read adds `sketch.unread`; constraints
-/// and dimensions add one `sketch.relations-unread` note naming their count.
+/// and dimensions that remain unread add `sketch.relations-unread` with their classes.
 pub(crate) fn project(
     ctx: &DecodeContext<'_>,
     cluster: &Cluster<'_>,
@@ -530,7 +632,7 @@ pub(crate) fn project(
     let mut claimed = BTreeSet::new();
     let mut sketches = Vec::new();
     let mut entities = Vec::new();
-    let mut unstated = 0_usize;
+    let mut constraints = Vec::new();
     for entry in listed {
         let Kind::Function(Some(_)) = &entry.kind else {
             continue;
@@ -574,9 +676,13 @@ pub(crate) fn project(
                     profile.unread
                 )));
             }
-            unstated = unstated
-                .checked_add(profile.unstated)
-                .ok_or_else(|| CodecError::malformed("sketch member count overflows"))?;
+            if !profile.unstated.is_empty() {
+                losses.push(SolidEdgeLossCode::SketchRelationsUnread.note(format!(
+                    "{} unread keypoints, constraints, dimensions or other profile members: {}",
+                    profile.unstated.len(),
+                    profile.unstated.join("; ")
+                )));
+            }
             ctx.charge_entities(1, "project Solid Edge sketch")?;
             let id = sketch_id(profile_id);
             sketches.push(Sketch {
@@ -595,13 +701,37 @@ pub(crate) fn project(
                 source_settings: BTreeMap::new(),
                 native_ref: None,
             });
-            for (member_id, curve) in profile.curves {
+            for (member_id, relation) in profile.relations {
+                ctx.charge_entities(1, "project Solid Edge sketch constraint")?;
+                constraints.push(SketchConstraint {
+                    id: SketchConstraintId::compose(
+                        &cadmpeg_ir::identity_namespace!("solidedge", "model", "sketch_constraint"),
+                        member_id,
+                    ),
+                    sketch: id.clone(),
+                    relation,
+                    name: None,
+                    active: None,
+                    native_options: BTreeMap::new(),
+                    source_settings: BTreeMap::new(),
+                    native_ref: None,
+                });
+            }
+            let curves = profile
+                .curves
+                .into_iter()
+                .map(|(id, curve)| (entity_id(id), curve, Vec::new()));
+            let points = profile
+                .points
+                .into_iter()
+                .map(|(id, curve, roles)| (endpoint_id(id), curve, roles));
+            for (member_id, curve, roles) in curves.chain(points) {
                 ctx.charge_entities(1, "project Solid Edge sketch entity")?;
                 entities.push(SketchEntity::<Planar> {
-                    id: entity_id(member_id),
+                    id: member_id,
                     sketch: id.clone(),
                     definition: EntityDefinition::Free(curve),
-                    roles: Vec::new(),
+                    roles,
                     construction: None,
                     centerline: None,
                     native: None,
@@ -612,14 +742,9 @@ pub(crate) fn project(
             }
         }
     }
-    if unstated > 0 {
-        losses.push(SolidEdgeLossCode::SketchRelationsUnread.note(format!(
-            "{unstated} profile member(s) are keypoints, constraints, dimensions or other items that are \
-             not read; the sketches state their curves only"
-        )));
-    }
     sketches.sort_by(|a, b| a.id.cmp(&b.id));
     entities.sort_by(|a, b| a.id.cmp(&b.id));
+    ir.design.sketch_constraints.extend(constraints);
     ir.design.sketches.extend(sketches);
     ir.design.sketch_entities.extend(entities);
     Ok(())

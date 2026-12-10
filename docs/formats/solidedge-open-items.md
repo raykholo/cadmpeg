@@ -119,3 +119,11 @@
 **Known.** The declaration has a sequential index, marker `1`, and a relation word that is `0xFFFF` or finite. Both forms have the same name and trailing-text boundaries. Compact links retain their declaration-index reading. Older-release documents store finite relation words in about one declaration in twenty-three. In assembly documents the word is finite on the `JAsmRefPlane` and `ReferencePlaneObject` declarations once the document holds a user reference plane, and `0xFFFF` before; a second plane, another template or an added face style leaves it unchanged. Its value there equals the index of the `Style Manager` declaration. That declaration has the same index in documents from every assembly and weldment template of one release, so the saves do not separate a declaration index from a fixed code.
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
+
+### DR-XXXX. Sketch relation selectors and dimensions
+
+**Question.** Which selectors define the remaining geometric relation operands and driving dimensions?
+
+**Known.** A profile-2d member list names curve, keypoint, constraint and dimension objects. A keypoint prefix stores two curve identifiers at offsets 8 and 12 and an endpoint selector at 16. Selector 1 joins the first line end to the second line start. Fixed, horizontal and vertical objects store their operand at offset 8. A `CLSID_JDim` stores its target, repeated target and numeric value in the forms of §7.1.
+
+**Need.** Save sketches with one relation of each kind, with each endpoint order, and one driving length, radius, diameter and distance dimension. Change one operand or value per copy. Compare the selectors, target references, activity flags and numeric values.

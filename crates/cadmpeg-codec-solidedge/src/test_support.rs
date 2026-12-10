@@ -663,6 +663,14 @@ pub(crate) enum Member2d {
     Arc([f64; 5]),
     /// A keypoint.
     Keypoint,
+    /// A connection from the first line end to the second line start.
+    Connection(u32, u32, u32),
+    /// A fixed curve.
+    Fixed(u32),
+    /// A horizontal line.
+    Horizontal(u32),
+    /// A vertical line.
+    Vertical(u32),
     /// A constraint.
     Constraint,
     /// The identifier `0xFFFFFFFF`, which names no object.
@@ -769,6 +777,16 @@ pub(crate) fn profile_group(
             Member2d::Circle(values) => (9, curve_body(&values[..3], 34)),
             Member2d::Arc(values) => (10, arc_body(values)),
             Member2d::Keypoint => (11, vec![0; 8]),
+            Member2d::Connection(a, b, selector) => {
+                let mut body = Vec::new();
+                for value in [a, b, selector] {
+                    body.extend_from_slice(&value.to_le_bytes());
+                }
+                (11, body)
+            }
+            Member2d::Fixed(id) => (14, id.to_le_bytes().to_vec()),
+            Member2d::Horizontal(id) => (15, id.to_le_bytes().to_vec()),
+            Member2d::Vertical(id) => (16, id.to_le_bytes().to_vec()),
             Member2d::Constraint => (12, vec![0; 8]),
             Member2d::Hole(values) => {
                 let mut bytes = vec![0_u8; 24 - 8];
@@ -808,7 +826,7 @@ fn arc_body(values: &[f64; 5]) -> Vec<u8> {
 }
 
 /// The class names of [`sketch_document`], by form.
-pub(crate) const SKETCH_CLASSES: [&str; 14] = [
+pub(crate) const SKETCH_CLASSES: [&str; 17] = [
     "ReferencePlaneObject",
     "CLSID_JMPart",
     "CLSID_JMGroup",
@@ -823,6 +841,9 @@ pub(crate) const SKETCH_CLASSES: [&str; 14] = [
     "CLSID_JKeyPoint2d",
     "CLSID_JConstraint2d",
     "CLSID_JPatternProfile",
+    "CLSID_JFix2d",
+    "CLSID_JHoriz2d",
+    "CLSID_JVert2d",
 ];
 
 /// A document with one base-plane triple, one feature of `function` whose

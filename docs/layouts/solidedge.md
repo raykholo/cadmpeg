@@ -586,3 +586,20 @@ Unstated regions:
 - `440..464` (24 B): Other feature fields.
 - `468..492` (24 B): Other feature fields.
 - `496..520` (24 B): Other feature fields.
+
+## `sketch_relation`
+
+Spec §5.2 · layout: byte offsets · size: 20 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `first` | `u32` | little | spec | \| 8 \| `u32` first curve identifier \| |
+| 12 | 4 | `second` | `u32` | little | spec | \| 12 \| `u32` second curve identifier \| |
+| 16 | 4 | `selector` | `u32` | little | spec | \| 16 \| `u32` endpoint selector \| |
+
+Unstated regions:
+
+- `0..8` (8 B): Object frame.

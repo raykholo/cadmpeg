@@ -1364,3 +1364,37 @@ offset = 520
 type = "u32"
 source = "spec"
 anchor = "| 520 | `Double Value Object`"
+
+[[record]]
+name = "sketch_relation"
+kind = "byte"
+section = "5.2"
+anchor = "Its relation prefix stores:"
+size = 20
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches.rs"
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "Object frame."
+
+[[record.field]]
+name = "first"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "| 8 | `u32` first curve identifier |"
+
+[[record.field]]
+name = "second"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` second curve identifier |"
+
+[[record.field]]
+name = "selector"
+offset = 16
+type = "u32"
+source = "spec"
+anchor = "| 16 | `u32` endpoint selector |"
