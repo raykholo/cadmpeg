@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Base contour flanges (`docs/formats/solidedge.md` §10.5): a
-//! `JMBaseContourFlangeFunction` feature states its open profile, its inside
-//! bend radius, its thickness side, its projection side and its extent
-//! distance as native options.
-//!
-//! A feature whose profile is not a stated sketch stays unresolved and adds
-//! `sheet-metal.contour-flange-unread`. Stored lengths are metres; the design
-//! states millimetres.
+//! Base contour flanges (`docs/formats/solidedge.md` §10.5).
+//! The operation states the profile, inside radius and extent. Native options
+//! retain the thickness side and projection side.
 
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
+use cadmpeg_ir::design::ops::shared::{Limit, Span};
+use cadmpeg_ir::design::ops::sheet_metal::{BendSpec, SheetMetal, SheetMetalKind};
+use cadmpeg_ir::design::options::{NativeOption, NativeOptions, SymmetricMeasure, Thickness};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::scalar::NonNegativeLength;
 
 use super::{features_of, millimetres, option_key};
 use crate::extents::{double_slot, is, measure_slot, profile_of, profile_selection};
@@ -73,7 +71,7 @@ pub(crate) fn project(
         };
         let mut native_options = NativeOptions::new();
         if let Some(key) = option_key("profile") {
-            native_options.insert(key, NativeOption::OrderedSelection(profile));
+            native_options.insert(key, NativeOption::OrderedSelection(profile.clone()));
         }
         match double_slot(cluster, types, &object, end, RADIUS_AFTER_NAME, "radius") {
             Ok(metres) => match millimetres(metres).filter(|_| metres > 0.0) {
@@ -145,17 +143,73 @@ pub(crate) fn project(
         losses.push(
             SolidEdgeLossCode::SheetMetalContourFlangeUnread.note(format!(
                 "the contour flange of feature object {entry:#x} states its profile, bend radius, \
-                 sides and extent distance natively; its reliefs and width are not stated"
+                 sides and extent distance; its reliefs and width are not stated"
             )),
         );
-        if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
-            if let Some(kind) = option_key(FUNCTION) {
-                feature.definition.operation = FeatureOperation::Native {
-                    kind,
-                    native_options,
-                    source_settings: NativeOptions::new(),
-                };
+        let get = |name: &str| option_key(name).and_then(|key| native_options.get(&key));
+        let radius = match get("inside_bend_radius") {
+            Some(NativeOption::Length(Dimension::Literal(value))) => {
+                NonNegativeLength::new(value.get()).map(Dimension::Literal)
             }
+            _ => None,
+        };
+        let extent = match (get("extent_distance"), get("projection_side")) {
+            (
+                Some(NativeOption::Length(Dimension::Literal(value))),
+                Some(NativeOption::Integer(Dimension::Literal(side))),
+            ) => {
+                let amount = Dimension::Literal(*value);
+                match side {
+                    3 => Some(Span::Symmetric {
+                        amount: Some(amount),
+                        measure: Some(SymmetricMeasure::Total),
+                    }),
+                    1 => Some(Span::Between {
+                        start: Box::new(Limit::Amount(amount)),
+                        end: Box::new(Limit::AtOrigin),
+                    }),
+                    2 => Some(Span::Between {
+                        start: Box::new(Limit::AtOrigin),
+                        end: Box::new(Limit::Amount(amount)),
+                    }),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let thickness = ir
+            .design
+            .sheet_metal_rules
+            .first()
+            .and_then(|rule| rule.thickness.clone())
+            .map(|value| Thickness::OneSide {
+                value: Some(value),
+                side: None,
+            });
+        let rule = ir
+            .design
+            .sheet_metal_rules
+            .first()
+            .map(|rule| rule.id.clone());
+        if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
+            feature.definition.operation = FeatureOperation::SheetMetal(Box::new(SheetMetal {
+                kind: SheetMetalKind::ContourFlange {
+                    profile,
+                    edges: None,
+                    width: None,
+                    extent,
+                    thickness,
+                    bend: BendSpec {
+                        radius,
+                        radius_side: None,
+                        relief: None,
+                    },
+                    vertex_bends: Vec::new(),
+                    rule,
+                },
+                native_options,
+                source_settings: NativeOptions::new(),
+            }));
         }
     }
 }

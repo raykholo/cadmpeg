@@ -66,12 +66,12 @@ fn full_slots() -> Vec<(usize, Slot)> {
 }
 
 fn options(result: &DecodeResult) -> &NativeOptions {
-    let FeatureOperation::Native { native_options, .. } =
+    let FeatureOperation::SheetMetal(operation) =
         &result.ir().design.features[0].definition.operation
     else {
-        panic!("expected a native operation");
+        panic!("expected a sheet-metal operation");
     };
-    native_options
+    &operation.native_options
 }
 
 fn length(options: &NativeOptions, name: &str) -> Option<f64> {
@@ -198,5 +198,52 @@ fn a_side_outside_its_values_is_unread_and_unstated() {
             projection == 1.0
         );
         assert_eq!(codes(&result).len(), 2);
+    }
+}
+
+#[test]
+fn contour_extent_uses_the_profile_normal_and_total_symmetric_width() {
+    use cadmpeg_ir::design::ops::shared::{Limit, Span};
+    use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
+    use cadmpeg_ir::design::options::SymmetricMeasure;
+    for side in [1, 2, 3] {
+        let result = decode(&open_profile(), &slots_with_sides(1.0, f64::from(side)));
+        let FeatureOperation::SheetMetal(operation) =
+            &result.ir().design.features[0].definition.operation
+        else {
+            panic!("sheet metal")
+        };
+        let SheetMetalKind::ContourFlange {
+            extent: Some(extent),
+            bend,
+            ..
+        } = &operation.kind
+        else {
+            panic!("contour flange")
+        };
+        assert!(matches!(bend.radius, Some(Dimension::Literal(radius)) if
+            (radius.get() - 1.0).abs() <= EPS_VALUE));
+        match (side, extent) {
+            (
+                3,
+                Span::Symmetric {
+                    amount: Some(Dimension::Literal(amount)),
+                    measure: Some(SymmetricMeasure::Total),
+                },
+            ) => assert!((amount.get() - 40.0).abs() <= EPS_VALUE),
+            (1 | 2, Span::Between { start, end }) => {
+                let (origin, amount) = if side == 1 {
+                    (end, start)
+                } else {
+                    (start, end)
+                };
+                assert!(matches!(**origin, Limit::AtOrigin));
+                assert!(
+                    matches!(**amount, Limit::Amount(Dimension::Literal(value)) if
+                    (value.get() - 40.0).abs() <= EPS_VALUE)
+                );
+            }
+            _ => panic!("extent side"),
+        }
     }
 }
