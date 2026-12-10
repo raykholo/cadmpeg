@@ -1219,6 +1219,114 @@
   "scripted": true,
   "why_not": ""
  },
+ "F63a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F63b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F63c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F63d": {
+  "scripted": false,
+  "why_not": "ThinExtrudeWallLocation inside/outside enum is not used in the repository."
+ },
+ "F63e": {
+  "scripted": false,
+  "why_not": "ThinExtrudeWallLocation inside/outside enum is not used in the repository."
+ },
+ "F64a": {
+  "scripted": false,
+  "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+ },
+ "F64b": {
+  "scripted": false,
+  "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+ },
+ "F64c": {
+  "scripted": false,
+  "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+ },
+ "F64d": {
+  "scripted": false,
+  "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+ },
+ "F64e": {
+  "scripted": false,
+  "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+ },
+ "F65a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F65b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F65c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F66a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F66b": {
+  "scripted": false,
+  "why_not": "ToEntityExtentDefinition.create with BRepVertex requires a vertex selector absent from this builder."
+ },
+ "F66c": {
+  "scripted": false,
+  "why_not": "ToEntityExtentDefinition.create with BRepBody requires a body target selector absent from this builder."
+ },
+ "F67a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F67b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F67c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F68a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F68b": {
+  "scripted": false,
+  "why_not": "Matrix3D.setToRotation is not used by the Fusion builder."
+ },
+ "F68c": {
+  "scripted": false,
+  "why_not": "Matrix3D.setToRotation is not used by the Fusion builder."
+ },
+ "F68d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F69a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F69b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F70a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F70b": {
+  "scripted": true,
+  "why_not": ""
+ },
  "M01a": {
   "scripted": true,
   "why_not": ""
