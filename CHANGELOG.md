@@ -1,3 +1,6 @@
+## v1.91 — 2026-12-10
+- Add Fusion-only F63–F70: thin walls, revolve extents, entity targets, Through All operations, moves, Remove and projected-edge profiles with analytic answer keys. Unsupported API cases name their manual-build reason. The PDF is not rebuilt yet.
+
 ## v1.90 — 2026-12-10
 - P04 r6: three new twins f, g and h are P04a, b and c with the fillet suppressed (left in the tree, not deleted), so a reader can tell a suppressed feature from a missing one. The part is the plain 20 × 30 × 10 block (6000 mm³).
 
