@@ -641,17 +641,15 @@ fn project_fixture_with_spacings(
         assert!(!reads(&altered, &index, &operands));
     }
 
-    let notes = native_losses(
+    assert!(native_losses(
         std::iter::once(source),
         Nodes {
             nodes: &[Node::feature(&source.identity, source.id(), 0, None).expect("node")],
             operations: &std::collections::BTreeMap::from([(source.id(), feature.clone())]),
         },
         &properties,
-    );
-    assert!(notes.iter().all(
-        |note| note.code.local_code() == "feature.rectangular-pattern-controls-version-assumed"
-    ));
+    )
+    .is_empty());
     for number in 0..source.property_slots.len() {
         let mut payload = (**source).clone();
         payload.property_slots[number] =

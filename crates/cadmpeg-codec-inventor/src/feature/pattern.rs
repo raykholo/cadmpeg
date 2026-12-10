@@ -1153,6 +1153,7 @@ pub(crate) fn control_losses(
             }
             _ if projected
                 && controls.iter().all(Option::is_some)
+                && controls.contains(&Some(true))
                 && source.save_version_major != 20 =>
             {
                 Some(Code::FeatureRectangularPatternControlsVersionAssumed)
