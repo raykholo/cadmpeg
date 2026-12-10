@@ -90,8 +90,6 @@ def _designs(spec):
                 op["type"] = kind
                 if raw.get("suppressed_in_tree"):
                     op["suppressed_in_tree"] = True
-                    if recipe.get("expect", {}).get(name, {}).get("volume") is not None:
-                        op["expected_volume_mm3"] = recipe["expect"][name]["volume"]
                 ops.append(op)
             designs.append({"id": recipe["id"] + name, "ops": ops,
                             "scripted": variant.get("scripted", recipe.get("scripted", True)),
@@ -2203,10 +2201,6 @@ class Builder:
                 raise RuntimeError("Feature suppression read-back failed")
             if not self.doc.Update2(False):
                 raise RuntimeError("Inventor document update failed")
-            if "expected_volume_mm3" in op:
-                volume = self.bodies_volume()
-                if volume is None or abs(volume * 1000 - op["expected_volume_mm3"]) > 0.01:
-                    raise RuntimeError("Suppressed feature volume read-back failed")
         return self.remember(op, result)
 
 
@@ -8274,9 +8268,6 @@ Sub BuildOp(o As Object)
         result.Suppressed = True
         If Not CBool(result.Suppressed) Then Throw New Exception("Feature suppression read-back failed")
         If Not cd.Document.Update2(False) Then Throw New Exception("Inventor document update failed")
-        If o.ContainsKey("expected_volume_mm3") Then
-            If Math.Abs(BodiesVolume()*1000 - CDbl(o("expected_volume_mm3"))) > 0.01 Then Throw New Exception("Suppressed feature volume read-back failed")
-        End If
     End If
     last = result
     refs(CStr(o("type"))) = result

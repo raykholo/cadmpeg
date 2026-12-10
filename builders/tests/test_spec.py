@@ -136,7 +136,7 @@ class SpecTests(unittest.TestCase):
             caps = json.loads(path.read_text())
             caps = caps.get('designs', caps)
             for rid in ('P04f', 'P04g', 'P04h'):
-                if rid in caps and path.parent.name == 'fusion':
+                if rid in caps and path.parent.name in ('fusion', 'inventor'):
                     # P04f-h now use TimelineObject.isSuppressed in Fusion.
                     self.assertTrue(caps[rid]['scripted'], rid)
                 elif rid in caps:
