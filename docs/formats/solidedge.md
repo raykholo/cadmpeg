@@ -623,12 +623,9 @@ these object identifiers after the end of its function name:
 | 68 | the thin-wall type, a `Double Value Object` |
 | 96 | the wall thickness, a `CLSID_JDim` |
 | 124 | the `CLSID_JMTopologyProxy` of the first open face |
-| 152 | the `CLSID_JMTopologyProxy` of the second open face, when present |
 
-Open-face reference slots have a stride of 28 bytes. The first proxy has 827
-bytes and its planar geometry record starts at object offset 108. The second
-proxy has 881 bytes and its planar geometry record starts at object offset
-162. Each planar geometry record has 73 bytes.
+The first open-face proxy has 827 bytes and its planar geometry record starts
+at object offset 108. The planar geometry record has 73 bytes.
 
 Type `4` hollows the body inward by the thickness, with the open faces
 removed.

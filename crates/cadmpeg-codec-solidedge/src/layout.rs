@@ -407,14 +407,6 @@ pub(crate) mod straight_edge_proxy {
     pub(crate) const CREATING_FEATURE: usize = 368;
 }
 
-/// Byte offsets for the `thinwall_face_slots` record.
-///
-/// Spec §7.5. Record length 32 B.
-pub(crate) mod thinwall_face_slots {
-    /// Offset of `second` (`u32`, little-endian). Spec §7.5.
-    pub(crate) const SECOND: usize = 28;
-}
-
 /// Byte offsets for the `planar_proxy_geometry` record.
 ///
 /// Spec §7.6. Record length 73 B.

@@ -747,28 +747,15 @@ fn thinwall(
     if !is_proxy(cluster, types, object, end, THINWALL_FACES_AFTER_NAME) {
         return Err("the open-face slot names no topology proxy".to_owned());
     }
-    let mut picks = Vec::new();
-    let mut selection_unread = false;
-    let mut after = THINWALL_FACES_AFTER_NAME;
-    while is_proxy(cluster, types, object, end, after) {
-        let proxy = proxy_at(cluster, types, object, end, after, "open face")?;
-        if let Some(pick) = planar_pick(proxy.bytes) {
-            if !picks.contains(&pick) {
-                picks.push(pick);
-            }
-        } else {
-            selection_unread = true;
-        }
-        after = after
-            .checked_add(crate::layout::thinwall_face_slots::SECOND)
-            .ok_or_else(|| "open-face slot offset overflow".to_owned())?;
-    }
-    let named = if picks.is_empty() {
-        None
-    } else {
-        Members::new(picks).ok()
-    };
-    selection_unread |= named.is_none();
+    let proxy = proxy_at(
+        cluster,
+        types,
+        object,
+        end,
+        THINWALL_FACES_AFTER_NAME,
+        "open face",
+    )?;
+    let named = planar_pick(proxy.bytes).and_then(|pick| Members::new(vec![pick]).ok());
     let removed = Selection {
         at: Anchor::Input,
         picks: named.map_or(Picks::Unread, Picks::Named),
@@ -788,7 +775,7 @@ fn thinwall(
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
         })),
-        selection_unread,
+        selection_unread: true,
         thread_unread: false,
     })
 }

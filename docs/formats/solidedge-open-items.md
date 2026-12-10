@@ -50,6 +50,14 @@
 
 **Note.** A design sheet body and a design wire body cannot be created through the producer's automation interface: converting an open construction surface to a design body produces no model.
 
+### DR-1021. Thin wall faces after the first
+
+**Question.** Where does a thin wall with several open faces store the faces after the first?
+
+**Known.** The function stores an 827-byte planar proxy at name-relative offset 124 and an 881-byte planar proxy at offset 152. Their geometry records start at object offsets 108 and 162. Both one-face and two-face walls store these proxies. The first plane has normal +z; the second has normal -x, including when the other open face is +x. The second proxy does not identify the second open face. The slots at offsets 180 and 208 name no topology proxies. The feature object contains no other direct topology proxy reference. The reader states only the first open face and reports an unread selection because the complete open-face set is unknown.
+
+**Need.** Compare the face-selection lists and proxy data of walls that open one face and two faces. Establish the stored count and reference scope that distinguish the added open face.
+
 ### DR-1025. Round set kinds
 
 **Question.** What do the blend shape and the setback of a round set store?

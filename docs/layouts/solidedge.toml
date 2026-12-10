@@ -1213,60 +1213,6 @@ size = 187
 note = "Other selection data."
 
 [[record]]
-name = "thinwall_face_slots"
-kind = "byte"
-size = 32
-section = "7.5"
-anchor = "Open-face reference slots have a stride of 28 bytes."
-parsed_by = "crates/cadmpeg-codec-solidedge/src/dressup.rs"
-
-[[record.field]]
-name = "first"
-offset = 0
-type = "u32"
-source = "derived"
-note = "First open-face identifier, relative to the first slot."
-anchor = "| 124 |"
-
-[[record.gap]]
-offset = 4
-size = 24
-note = "Slot metadata."
-
-[[record.field]]
-name = "second"
-offset = 28
-type = "u32"
-source = "derived"
-note = "Second open-face identifier: 152 minus 124."
-anchor = "| 152 |"
-
-[[record]]
-name = "thinwall_second_face_proxy"
-kind = "byte"
-size = 881
-section = "7.5"
-anchor = "proxy has 881 bytes"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
-
-[[record.gap]]
-offset = 0
-size = 162
-note = "Selection data and geometry class identifier."
-
-[[record.field]]
-name = "geometry"
-offset = 162
-type = "bytes[73]"
-source = "spec"
-anchor = "Each planar geometry record has 73 bytes."
-
-[[record.gap]]
-offset = 235
-size = 646
-note = "Other selection data."
-
-[[record]]
 name = "planar_proxy_geometry"
 kind = "byte"
 size = 73

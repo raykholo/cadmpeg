@@ -532,38 +532,6 @@ Unstated regions:
 - `0..360` (360 B): Geometry and selection data.
 - `372..559` (187 B): Other selection data.
 
-## `thinwall_face_slots`
-
-Spec §7.5 · layout: byte offsets · size: 32 B
-
-Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/dressup.rs`
-
-| Offset | Size | Field | Type | Endian | Src | Meaning |
-| -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 0 | 4 | `first` | `u32` | little | derived | First open-face identifier, relative to the first slot. |
-| 28 | 4 | `second` | `u32` | little | derived | Second open-face identifier: 152 minus 124. |
-
-Unstated regions:
-
-- `4..28` (24 B): Slot metadata.
-
-## `thinwall_second_face_proxy`
-
-Spec §7.5 · layout: byte offsets · size: 881 B
-
-Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
-
-| Offset | Size | Field | Type | Endian | Src | Meaning |
-| -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 162 | 73 | `geometry` | `bytes[73]` | little | spec | Each planar geometry record has 73 bytes. |
-
-Unstated regions:
-
-- `0..162` (162 B): Selection data and geometry class identifier.
-- `235..881` (646 B): Other selection data.
-
 ## `planar_proxy_geometry`
 
 Spec §7.6 · layout: byte offsets · size: 73 B
