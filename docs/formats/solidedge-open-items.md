@@ -120,7 +120,7 @@
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
 
-### DR-XXXX. Boolean feature operands
+### DR-1266. Boolean feature operands
 
 **Question.** Which operations and body states do the Boolean feature slots select?
 
@@ -128,4 +128,3 @@
 
 **Need.** Save union, subtraction and intersection operations with distinct target and tool bodies. Change only the operation, then only the target, then only the tool. Save a plane split with each retained side and with both sides retained. Compare the slots and body states before and after each operation.
 
-**Note.** Identifier allocation failed; replace DR-XXXX with an allocated identifier before merge.
