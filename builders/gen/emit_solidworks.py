@@ -8687,7 +8687,9 @@ def preflight_run(app, folder, kinds, wants_desktop=True):
                 say('throw-away part', exc)
         if 'part' in kinds or 'assembly' in kinds:
             try:
-                log_line(folder, 'setup', 'STEP AP: wanted 214, SolidWorks reports %s' % app.GetUserPreferenceIntegerValue(78))
+                actual = app.GetUserPreferenceIntegerValue(78)
+                log_line(folder, 'setup', 'STEP AP: wanted 214, SolidWorks reports %s' % actual)
+                check(actual in (214, 242), 'STEP AP214 is not set (SolidWorks reports %s)' % actual)
                 say('STEP AP214')
             except Exception as exc:
                 say('STEP AP214', exc)
@@ -11659,7 +11661,7 @@ Private Sub PreflightRun(ByVal folder As String, ByVal kinds As String)
     ' The short check before the first recipe (about 5 s), one log line each: the templates resolve, one throw-away part is made and closed without
     ' saving, STEP AP214 is set, the output folder and the Desktop are writable. Anything wrong is logged and the recipes still run: a precondition that
     ' would fail every recipe (no template at all, an output folder that cannot be written) has already stopped the run.
-    Dim kind As Variant, failure As String, test As Object, fs As Object, desk As String, why As String
+    Dim kind As Variant, failure As String, test As Object, fs As Object, desk As String, why As String, stepActual As Long
     Set fs = CreateObject("Scripting.FileSystemObject")
     For Each kind In Array("part", "assembly", "drawing")
         If InStr(kinds, CStr(kind)) > 0 Then
@@ -11685,9 +11687,12 @@ Private Sub PreflightRun(ByVal folder As String, ByVal kinds As String)
     End If
     If InStr(kinds, "part") > 0 Or InStr(kinds, "assembly") > 0 Then
         failure = ""
+        stepActual = -1
         On Error Resume Next
-        AppendLog folder, "setup", "STEP AP", 0, 0, "STEP AP: wanted 214, SolidWorks reports " & CStr(app.GetUserPreferenceIntegerValue(78))
+        stepActual = app.GetUserPreferenceIntegerValue(78)
+        AppendLog folder, "setup", "STEP AP", 0, 0, "STEP AP: wanted 214, SolidWorks reports " & CStr(stepActual)
         On Error GoTo 0
+        If stepActual <> 214 And stepActual <> 242 Then failure = "error 5 STEP AP214 is not set (SolidWorks reports " & CStr(stepActual) & ")"
         PreflightSay folder, "STEP AP214", failure
     End If
     PreflightSay folder, "output folder", PreflightWritable(fs, folder)

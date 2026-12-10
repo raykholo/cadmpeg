@@ -8378,7 +8378,9 @@ def preflight_run(app, folder, kinds, wants_desktop=True):
         if 'part' in kinds or 'assembly' in kinds:
             try:
                 set_step('GetUserPreferenceIntegerValue', 'preflight_run')
-                log_line(folder, 'setup', 'STEP AP: wanted 214, SolidWorks reports %s' % app.GetUserPreferenceIntegerValue(78))
+                actual = app.GetUserPreferenceIntegerValue(78)
+                log_line(folder, 'setup', 'STEP AP: wanted 214, SolidWorks reports %s' % actual)
+                check(actual in (214, 242), 'STEP AP214 is not set (SolidWorks reports %s)' % actual)
                 say('STEP AP214')
             except Exception as exc:
                 say('STEP AP214', exc)
