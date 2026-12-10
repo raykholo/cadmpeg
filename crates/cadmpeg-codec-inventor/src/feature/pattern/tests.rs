@@ -1210,6 +1210,48 @@ fn cached_work_axes_use_the_shared_grammar_and_direct_axes_stay_native() {
 }
 
 #[test]
+fn spacing_pattern_selection_boolean_sets_copy_direction() {
+    for reversed in [false, true] {
+        let feature = project_fixture(&pattern(20, false), |operands, _, properties| {
+            let Some(Some(Operand::Line { reverse, .. })) =
+                operands.records.get_mut(&("generated".into(), 87))
+            else {
+                panic!("line selection");
+            };
+            *reverse = reference(98);
+            properties.push(test_property(
+                97,
+                PmDcFeaturePropertyKind::Boolean {
+                    name: String::new(),
+                    name_value: 0,
+                    value: reversed,
+                },
+            ));
+        })
+        .expect("spacing pattern");
+        let Operation::Pattern {
+            law:
+                PatternLaw::Linear {
+                    direction,
+                    count,
+                    symmetric,
+                    ..
+                },
+            ..
+        } = feature
+        else {
+            panic!("linear pattern");
+        };
+        assert_eq!(count, 3);
+        assert!(!symmetric);
+        assert_eq!(
+            direction.expect("direction").get(),
+            Vector3::new(if reversed { -1.0 } else { 1.0 }, 0.0, 0.0)
+        );
+    }
+}
+
+#[test]
 fn rectangular_pattern_direction_reversal_comes_from_its_selection() {
     let feature = project_fixture(&pattern(19, false), |operands, _, properties| {
         let Some(Some(Operand::Line { reverse, .. })) =
