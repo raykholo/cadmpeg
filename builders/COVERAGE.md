@@ -19,7 +19,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | SolidWorks | 208 | 184 | 24 |
 | FreeCAD | 315 | 0 | 315 |
 | Creo | 151 | 0 | 151 |
-| CATIA | 233 | 5 | 228 |
+| CATIA | 239 | 6 | 233 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo | CATIA |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -594,3 +594,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | N39b | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N40a | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | N40b | — | — | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| C01a | — | — | — | — | — | — | — | — | — | not yet: Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setu… |
+| C01b | — | — | — | — | — | — | — | — | — | not yet: Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setu… |
+| C02a | — | — | — | — | — | — | — | — | — | scripted |
+| C02b | — | — | — | — | — | — | — | — | — | not yet: No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Spli… |
+| C03a | — | — | — | — | — | — | — | — | — | not yet: No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Spli… |
+| C04a | — | — | — | — | — | — | — | — | — | not yet: Multiple-body pad setup and circular extrema read-back are not implemented; the existing single-body rectangular chec… |

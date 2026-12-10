@@ -21,7 +21,8 @@
         "solidedge",
         "onshape",
         "alibre",
-        "nx"
+        "nx",
+        "catia"
       ]
     },
     "units": {
@@ -1554,7 +1555,8 @@
             "solidworks",
             "fusion",
             "solidedge",
-            "onshape"
+            "onshape",
+            "catia"
           ]
         },
         "op": {
@@ -1764,7 +1766,8 @@
             "solidedge",
             "onshape",
             "alibre",
-            "nx"
+            "nx",
+            "catia"
           ]
         },
         "title": {
