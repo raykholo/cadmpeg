@@ -96,7 +96,7 @@
 
 **Question.** Which fields identify cylinder face and edge selections, and which fields link a plane pick to persistent topology?
 
-**Known.** A plane pick has marker `0x4B02280C` at offset 8, byte `14` at offset 22, a local point of three `f64` values at offset 23 in metres, and a local outward unit normal at offset 47. Occurrence placement preserves these fields. A `CLSID_JRelationElemList` lists the picks and companion `CLSID_JMembassy` objects. A companion holds a 16-byte identifier that also occurs in the referenced document cluster.
+**Known.** A plane pick has marker `0x4B02280C` or `0x4B08280C` at offset 8, byte `14` at offset 22, a local point of three `f64` values at offset 23 in metres, and a local outward unit normal at offset 47. An axis pick uses the same marker forms, byte `23` at offset 22, a local axis point at offset 23 in metres and a unit direction at offset 47. Occurrence placement preserves these fields. A `CLSID_JRelationElemList` lists the picks and companion `CLSID_JMembassy` objects. A companion holds a 16-byte identifier that also occurs in the referenced document cluster.
 
 **Need.** Cylinder face and circular edge selection pairs that change one operand at a time, with independent repeats and occurrence translation and rotation controls. Compare the picks and companion objects with the referenced document topology.
 

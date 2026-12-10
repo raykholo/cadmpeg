@@ -833,3 +833,128 @@ fn plane_picks_state_coincident_joints() {
     record.operands[0].plane = None;
     assert!(placement_joint(&record).is_none());
 }
+
+#[test]
+fn alternate_plane_marker_keeps_the_plane_prefix() {
+    let mut bytes = crate::test_support::plane_pick_bytes([0.0; 3], [0.0, 0.0, 1.0]);
+    bytes[super::assembly_plane_pick::MARKER..super::assembly_plane_pick::MARKER + 4]
+        .copy_from_slice(&super::assembly_pick_alternate_marker::MARKER_VALUE.to_le_bytes());
+    let plane = super::plane_pick(&bytes).unwrap();
+    assert_eq!(plane.point, [0.0; 3]);
+    assert_eq!(plane.normal, [0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn axis_pick_resolves_its_local_line_in_millimetres() {
+    let result = decode(&[ground_first()]);
+    let operand = OperandRecord {
+        occurrence: result.ir().model.occurrences[0].id.clone(),
+        reference: FIRST,
+        pick: Some(PICKS[0]),
+        plane: None,
+        reversed: None,
+    };
+    let mut bytes = crate::test_support::plane_pick_bytes([0.001, 0.002, 0.003], [0.0, 1.0, 0.0]);
+    bytes[super::assembly_axis_pick::TAG] = super::assembly_axis_pick::TAG_VALUE;
+    let JointConnector::Axis(axis) = super::axis_connector(&operand, &bytes).unwrap() else {
+        panic!("expected an axis connector");
+    };
+    let axis = axis.resolved.unwrap();
+    let point = cadmpeg_ir::math::Point3::from(axis.origin);
+    assert!((point.x - 1.0).abs() <= EPS_VALUE);
+    assert!((point.y - 2.0).abs() <= EPS_VALUE);
+    assert!((point.z - 3.0).abs() <= EPS_VALUE);
+    assert_eq!(
+        cadmpeg_ir::math::Vector3::from(axis.direction),
+        cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0)
+    );
+    assert!(super::plane_pick(&bytes).is_none());
+    bytes[super::assembly_axis_pick::DIRECTION..super::assembly_axis_pick::DIRECTION + 8]
+        .copy_from_slice(&2.0_f64.to_le_bytes());
+    assert!(super::axis_connector(&operand, &bytes).is_none());
+}
+
+#[test]
+fn axial_and_tangent_joints_keep_native_operand_picks_and_controls() {
+    let result = decode(&[ground_first()]);
+    let occurrence = result.ir().model.occurrences[0].id.clone();
+    let operand = |pick| OperandRecord {
+        occurrence: occurrence.clone(),
+        reference: FIRST,
+        pick: Some(pick),
+        plane: None,
+        reversed: None,
+    };
+    let plane = crate::test_support::plane_pick_bytes([0.0; 3], [0.0, 0.0, 1.0]);
+    let mut axis = plane.clone();
+    axis[super::assembly_axis_pick::TAG] = super::assembly_axis_pick::TAG_VALUE;
+    let objects = [
+        crate::test_support::Object {
+            id: PICKS[0],
+            form: 0,
+            flags: 0,
+            body: axis[8..].to_vec(),
+        },
+        crate::test_support::Object {
+            id: PICKS[1],
+            form: 0,
+            flags: 0,
+            body: axis[8..].to_vec(),
+        },
+        crate::test_support::Object {
+            id: 42,
+            form: 0,
+            flags: 0,
+            body: plane[8..].to_vec(),
+        },
+    ];
+    let (bytes, map) = crate::test_support::cluster_and_map(&objects);
+    let map = crate::psm::SpaceMap::parse(&map).unwrap();
+    let cluster = crate::psm::Cluster::parse(&bytes, &map).unwrap();
+    let mut record = RelationRecord {
+        kind: "axial",
+        operands: vec![operand(PICKS[0]), operand(PICKS[1])],
+        flags: Some(0),
+        ..RelationRecord::default()
+    };
+    let joint = super::axial_joint(&record, &cluster).unwrap();
+    assert_eq!(joint.kind, JointKind::Concentric);
+    assert!(joint
+        .connectors
+        .iter()
+        .all(|connector| matches!(connector, JointConnector::Axis(_))));
+    record.flags = Some(8);
+    assert!(super::axial_joint(&record, &cluster).is_none());
+    record.kind = "tangent";
+    record.operands[1].pick = Some(42);
+    record.flags = Some(0x40);
+    let joint = super::tangent_joint(&record, &cluster).unwrap();
+    assert_eq!(joint.kind, JointKind::Tangent { contact: None });
+    assert!(joint
+        .connectors
+        .iter()
+        .all(|connector| matches!(connector, JointConnector::Entity(_))));
+    let positive =
+        super::CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), "positive-half-space").unwrap();
+    assert_eq!(
+        joint.source_settings[&positive],
+        super::NativeOption::Bool(super::Dimension::Literal(true))
+    );
+    let JointConnector::Entity(pick) = &joint.connectors[1] else {
+        panic!("expected an entity pick");
+    };
+    let Picks::Named(picks) = &pick.picks else {
+        panic!("expected native picks");
+    };
+    assert_eq!(
+        picks
+            .as_slice()
+            .first()
+            .unwrap()
+            .native
+            .as_ref()
+            .unwrap()
+            .value,
+        super::NativeNameValue::Integers(vec![i64::from(FIRST), 42])
+    );
+}

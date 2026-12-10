@@ -761,7 +761,7 @@ A pick object selects the entity of the referenced document that the
 relation constrains on its operand.
 
 A plane pick uses the `CLSID_JMembassy` form with `u32` marker
-`0x4B02280C` at offset 8 and byte `14` at offset 22. Its plane prefix
+`0x4B02280C` or `0x4B08280C` at offset 8 and byte `14` at offset 22. Its plane prefix
 is 71 bytes long. All multi-byte fields are little-endian.
 
 | Offset | Field |
@@ -770,6 +770,10 @@ is 71 bytes long. All multi-byte fields are little-endian.
 | 22 | byte `14` |
 | 23 | three `f64` coordinates of a point on the plane, in metres |
 | 47 | three `f64` components of the outward unit normal |
+
+The alternate plane pick marker is `0x4B08280C` at offset 8. Both marker forms use the same point and normal fields.
+
+An axis pick has the same marker forms and a 71-byte prefix. It stores byte `23` at offset 22, three `f64` coordinates of a point on the axis in metres at offset 23, and three `f64` components of its unit direction at offset 47.
 
 The point and normal use the local coordinates of the referenced document.
 The occurrence placement transforms them into assembly coordinates. Each

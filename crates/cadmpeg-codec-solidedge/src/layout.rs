@@ -614,3 +614,25 @@ pub(crate) mod assembly_ratio_value {
     /// Offset of `value` (`f64`, little-endian). Spec §9.10.
     pub(crate) const VALUE: usize = 8;
 }
+
+/// Byte offsets for the `assembly_pick_alternate_marker` record.
+///
+/// Spec §9.7. Record length 12 B.
+pub(crate) mod assembly_pick_alternate_marker {
+    /// Stated value of `marker` (`u32`). Spec §9.7.
+    pub(crate) const MARKER_VALUE: u32 = 0x4b08_280c;
+}
+
+/// Byte offsets for the `assembly_axis_pick` record.
+///
+/// Spec §9.7. Record length 71 B.
+pub(crate) mod assembly_axis_pick {
+    /// Offset of `tag` (`u8`). Spec §9.7.
+    #[cfg(test)]
+    pub(crate) const TAG: usize = 22;
+    /// Stated value of `tag` (`u8`). Spec §9.7.
+    pub(crate) const TAG_VALUE: u8 = 23;
+    /// Offset of `direction` (`f64[3]`, little-endian). Spec §9.7.
+    #[cfg(test)]
+    pub(crate) const DIRECTION: usize = 47;
+}

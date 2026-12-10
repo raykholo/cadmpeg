@@ -776,3 +776,35 @@ Parsed by:
 Unstated regions:
 
 - `0..8` (8 B): No field is stated in this range.
+
+## `assembly_pick_alternate_marker`
+
+Spec §9.7 · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `marker` | `u32` | little | spec | The alternate plane pick marker is `0x4B08280C` at offset 8. · value `1258825740` |
+
+Unstated regions:
+
+- `0..8` (8 B): Object frame.
+
+## `assembly_axis_pick`
+
+Spec §9.7 · layout: byte offsets · size: 71 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 22 | 1 | `tag` | `u8` | little | spec | It stores byte `23` at offset 22 · value `23` |
+| 23 | 24 | `point` | `f64[3]` | little | spec | three `f64` coordinates of a point on the axis in metres at offset 23 |
+| 47 | 24 | `direction` | `f64[3]` | little | spec | three `f64` components of its unit direction at offset 47. |
+
+Unstated regions:
+
+- `0..22` (22 B): Object frame and shared pick header.

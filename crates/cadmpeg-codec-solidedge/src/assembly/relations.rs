@@ -13,7 +13,9 @@
 //! Every relation becomes a record of the native arena `assembly_relations`
 //! with its operand occurrences, the identifier of the pick object of each
 //! operand, its local plane point and normal, its offset or angle, its flag bits and its dimension object. The
-//! fixed-offset planar relations with plane picks become typed joints. Other
+//! fixed-offset planar relations with plane picks and axial relations with
+//! axis picks and free rotation become typed joints. Tangent relations use
+//! native surface picks and retain their half-space setting. Other
 //! placement relations add `assembly.relation-not-typed` once. A relation
 //! that does not read, a relation list entry that does not read and a constant
 //! word with another value add `assembly.relation-unread`.
@@ -25,20 +27,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{
-    kinds, Construction, ConstructionInput, FrameValue, InputReference, InputRole, PlaneValue,
-    Relation as ConstructionRelation, Subject,
+    kinds, AxisValue, Construction, ConstructionInput, FrameValue, InputReference, InputRole,
+    PlaneValue, Relation as ConstructionRelation, Subject,
 };
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation};
 use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
+use cadmpeg_ir::design::names::{CodecName, NativeName, NativeNameValue};
 use cadmpeg_ir::design::ops::shared::{
     Alignment, Joint, JointConnector, JointKind, JointMotion, JointOffset,
 };
+use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::scope::DesignScope;
 use cadmpeg_ir::design::selection::{
-    Anchor, Members, OccurrencePath, PathStep, PickContext, PickTarget, Picked, Picks,
-    PrincipalEntity, Selection, StepRef,
+    Anchor, Members, OccurrencePath, OrderedSelection, PathStep, PickContext, PickTarget, Picked,
+    Picks, PrincipalEntity, Selection, StepRef,
 };
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::OccurrenceId;
@@ -51,9 +54,10 @@ use serde::Serialize;
 
 use crate::extents::MM_PER_M;
 use crate::layout::{
-    assembly_angular, assembly_angular_operand, assembly_axial, assembly_gear, assembly_ground,
-    assembly_planar, assembly_plane_pick, assembly_point, assembly_ratio_value, assembly_tangent,
-    constraint_entry, constraints_collection,
+    assembly_angular, assembly_angular_operand, assembly_axial, assembly_axis_pick, assembly_gear,
+    assembly_ground, assembly_pick_alternate_marker, assembly_planar, assembly_plane_pick,
+    assembly_point, assembly_ratio_value, assembly_tangent, constraint_entry,
+    constraints_collection,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
@@ -114,9 +118,16 @@ struct PlaneRecord {
 }
 
 fn plane_pick(bytes: &[u8]) -> Option<PlaneRecord> {
+    vector_pick(bytes, assembly_plane_pick::TAG_VALUE)
+}
+
+fn vector_pick(bytes: &[u8], tag: u8) -> Option<PlaneRecord> {
     if bytes.len() < assembly_plane_pick::LEN
-        || View::u32_le_at(bytes, assembly_plane_pick::MARKER)? != assembly_plane_pick::MARKER_VALUE
-        || *bytes.get(assembly_plane_pick::TAG)? != assembly_plane_pick::TAG_VALUE
+        || !matches!(
+            View::u32_le_at(bytes, assembly_plane_pick::MARKER)?,
+            assembly_plane_pick::MARKER_VALUE | assembly_pick_alternate_marker::MARKER_VALUE
+        )
+        || *bytes.get(assembly_plane_pick::TAG)? != tag
     {
         return None;
     }
@@ -245,26 +256,8 @@ fn ground_connector(
     }))
 }
 
-fn plane_connector(operand: &OperandRecord) -> Option<JointConnector> {
-    let plane = operand.plane.as_ref()?;
-    let sign = if operand.reversed == Some(true) {
-        -1.0
-    } else {
-        1.0
-    };
-    let normal = UnitVector3::normalized(Vector3::new(
-        plane.normal[0] * sign,
-        plane.normal[1] * sign,
-        plane.normal[2] * sign,
-    ))?;
-    let n = Vector3::from(normal);
-    let seed = if n.x.abs() < 0.9 {
-        Vector3::new(1.0, 0.0, 0.0)
-    } else {
-        Vector3::new(0.0, 1.0, 0.0)
-    };
-    let x_axis = UnitVector3::normalized(seed.cross(n))?;
-    let selection = Selection {
+fn operand_selection(operand: &OperandRecord) -> Option<OrderedSelection> {
+    Some(Selection {
         at: Anchor::Current,
         picks: Picks::Named(
             Members::new(vec![Picked {
@@ -287,14 +280,117 @@ fn plane_connector(operand: &OperandRecord) -> Option<JointConnector> {
             .ok()?,
         ),
         native: None,
+    })
+}
+
+fn operand_inputs(operand: &OperandRecord) -> Option<Vec<ConstructionInput>> {
+    Some(vec![ConstructionInput {
+        role: None,
+        reference: Some(InputReference::Picks(operand_selection(operand)?)),
+        value: None,
+        reversed: operand.reversed,
+    }])
+}
+
+fn axis_connector(operand: &OperandRecord, bytes: &[u8]) -> Option<JointConnector> {
+    let axis = vector_pick(bytes, assembly_axis_pick::TAG_VALUE)?;
+    Some(JointConnector::Axis(Construction {
+        inputs: operand_inputs(operand)?,
+        after: Vec::new(),
+        solution: None,
+        mode: None,
+        resolved: Some(AxisValue {
+            origin: FinitePoint3::new(Point3::new(axis.point[0], axis.point[1], axis.point[2]))?,
+            direction: UnitVector3::new(Vector3::new(
+                axis.normal[0],
+                axis.normal[1],
+                axis.normal[2],
+            ))?,
+        }),
+        resolved_in: BTreeMap::new(),
+    }))
+}
+
+fn axial_joint(record: &RelationRecord, cluster: &Cluster<'_>) -> Option<Joint> {
+    if record.kind != "axial" || record.flags? & 0x8 != 0 {
+        return None;
+    }
+    let [first, second] = record.operands.as_slice() else {
+        return None;
     };
+    Some(Joint {
+        connectors: [
+            axis_connector(first, cluster.object(first.pick?)?.bytes)?,
+            axis_connector(second, cluster.object(second.pick?)?.bytes)?,
+        ],
+        kind: JointKind::Concentric,
+        alignment: None,
+        native_options: BTreeMap::new(),
+        source_settings: BTreeMap::new(),
+    })
+}
+
+fn tangent_joint(record: &RelationRecord, cluster: &Cluster<'_>) -> Option<Joint> {
+    if record.kind != "tangent" {
+        return None;
+    }
+    let [first, second] = record.operands.as_slice() else {
+        return None;
+    };
+    for operand in [first, second] {
+        let bytes = cluster.object(operand.pick?)?.bytes;
+        let tag = *bytes.get(assembly_plane_pick::TAG)?;
+        if !matches!(
+            tag,
+            assembly_plane_pick::TAG_VALUE | assembly_axis_pick::TAG_VALUE
+        ) {
+            return None;
+        }
+        let vector = vector_pick(bytes, tag)?;
+        UnitVector3::new(Vector3::new(
+            vector.normal[0],
+            vector.normal[1],
+            vector.normal[2],
+        ))?;
+    }
+    let mut source_settings = BTreeMap::new();
+    source_settings.insert(
+        CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), "positive-half-space")?,
+        NativeOption::Bool(Dimension::Literal(record.flags? & 0x40 != 0)),
+    );
+    Some(Joint {
+        connectors: [
+            JointConnector::Entity(operand_selection(first)?),
+            JointConnector::Entity(operand_selection(second)?),
+        ],
+        kind: JointKind::Tangent { contact: None },
+        alignment: None,
+        native_options: BTreeMap::new(),
+        source_settings,
+    })
+}
+
+fn plane_connector(operand: &OperandRecord) -> Option<JointConnector> {
+    let plane = operand.plane.as_ref()?;
+    let sign = if operand.reversed == Some(true) {
+        -1.0
+    } else {
+        1.0
+    };
+    let normal = UnitVector3::normalized(Vector3::new(
+        plane.normal[0] * sign,
+        plane.normal[1] * sign,
+        plane.normal[2] * sign,
+    ))?;
+    let n = Vector3::from(normal);
+    let seed = if n.x.abs() < 0.9 {
+        Vector3::new(1.0, 0.0, 0.0)
+    } else {
+        Vector3::new(0.0, 1.0, 0.0)
+    };
+    let x_axis = UnitVector3::normalized(seed.cross(n))?;
     Some(JointConnector::Plane(Construction {
-        inputs: vec![ConstructionInput {
-            role: None,
-            reference: Some(InputReference::Picks(selection)),
-            value: None,
-            reversed: operand.reversed,
-        }],
+        inputs: operand_inputs(operand)?,
         after: Vec::new(),
         solution: None,
         mode: None,
@@ -851,7 +947,10 @@ pub(super) fn project(
     for relation in &relations {
         ctx.charge_entities(1, "project Solid Edge assembly relation")?;
         let Some(reference) = relation.grounded else {
-            if let Some(joint) = placement_joint(&relation.record) {
+            if let Some(joint) = placement_joint(&relation.record)
+                .or_else(|| axial_joint(&relation.record, cluster))
+                .or_else(|| tangent_joint(&relation.record, cluster))
+            {
                 let id = joint_id(relation.record.object);
                 roots.push(cadmpeg_ir::design::refs::Member::Feature(id.clone()));
                 ir.design.features.push(Feature {
