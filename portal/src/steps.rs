@@ -696,6 +696,8 @@ pub fn title(recipe: &str) -> &'static str {
         "W05" => "Insert Part",
         "W06" => "Sketch visibility",
         "W07" => "Construction line, circle and arc in one sketch",
+        "R01" => "Sketch on a generated datum plane",
+        "R02" => "Sketch on a default datum plane",
         "O01" => "Sketch curves",
         "O02" => "Extrude and cuts",
         "O03" => "Extrude up to a face and to the next",
