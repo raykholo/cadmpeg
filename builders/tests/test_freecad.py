@@ -1693,7 +1693,7 @@ class PrivacyTests(unittest.TestCase):
         scan = self.rt['privacy_scan_file']
         (d / 'big.bin').write_bytes(os.urandom((64 << 20) + 1))      # binary, past the raw-hunt size
         self.assertIn('scan-cap', scan(d / 'big.bin', WIN)[0])
-        (d / 'bomb.z').write_bytes(zlib.compress(bytes(40 << 20)))                                     # inflates past the read limit
+        (d / 'bomb.z').write_bytes(zlib.compress(bytes(80 << 20)))                                     # inflates past the read limit
         self.assertIn('scan-cap', scan(d / 'bomb.z', WIN)[0])
         data = b'x'
         for n in range(5):                                                                              # zips nested past the depth limit
@@ -1828,6 +1828,32 @@ class PrivacyTests(unittest.TestCase):
             (d / 'u.txt').write_text('x ' + text)
             self.assertIn('unc', self.rt['privacy_scan_file'](d / 'u.txt', WIN)[0], text)
         self.assertEqual(scrub('see https://example.com/a/b', WIN), 'see https://example.com/a/b')
+
+    def test_binary_noise_is_no_unc_server(self):
+        # Seen on Fusion 2026.12 (Windows): a mesh stream held '//--/,,/' and an inflated preview PNG '//-0/-'; both failed the run.
+        d = self.tmp()
+        for blob in (b'\x01\x3f//--/,,/++/**/))', b'\x00\x00//-0/-\x00\x00', b'\x07\\\\--\\,,\x00'):
+            (d / 'm.bin').write_bytes(blob)
+            self.assertNotIn('unc', self.rt['privacy_scan_file'](d / 'm.bin', WIN)[0], blob)
+
+    def test_a_binary_member_keeps_its_length_with_the_profile_folder_masked(self):
+        # Seen on Fusion 2026.12 (Windows): OGS/DefaultScene/world, a binary display cache inside the .f3d, holds the path Fusion runs from
+        # (C:/Users/<name>/AppData/Local/...) in UTF-16; the file was dropped. Only that path step is masked, same length, so the cache keeps its layout.
+        d = self.tmp()
+        cache = b'\x00\x01\x02' + 'C:/Users/alice/AppData/Local/x/y.dll'.encode('utf-16-le') + b'\xff' * 7
+        with zipfile.ZipFile(d / 'p.f3d', 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/world', cache)
+            z.writestr('other.bin', b'\x00\x09plain binary')
+        self.assertTrue(self.rt['privacy_clean_zip'](d / 'p.f3d', WIN))
+        with zipfile.ZipFile(d / 'p.f3d') as z:
+            world = z.read('FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/world')
+            self.assertEqual(z.read('other.bin'), b'\x00\x09plain binary')
+        self.assertEqual(len(world), len(cache))
+        self.assertIn('C:/Public/xxxx/AppData'.encode('utf-16-le'), world)
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'p.f3d', WIN)[0], set())
+        # a name outside a profile path is not touched here, so the scan still refuses the file (fail closed)
+        stray = b'\x00\x01' + 'by alice today'.encode('utf-16-le') + b'\xff'
+        self.assertEqual(self.rt['privacy_scrub_binary'](stray, WIN), stray)
 
     def test_a_name_of_four_or_more_characters_is_found_at_any_word_edge(self):
         d = self.tmp()
