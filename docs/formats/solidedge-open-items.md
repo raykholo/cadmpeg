@@ -120,7 +120,7 @@
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
 
-### DR-XXXX. Sketch relation selectors and dimensions
+### DR-1265. Sketch relation selectors and dimensions
 
 **Question.** Which selectors define the remaining geometric relation operands and driving dimensions?
 
