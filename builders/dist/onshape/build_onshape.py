@@ -3553,7 +3553,7 @@ EPS_ENTRY = 1e-9  # a matrix entry that is zero
 MATE_TYPES = {"rigid": "FASTENED", "revolute": "REVOLUTE", "slider": "SLIDER", "cylindrical": "CYLINDRICAL", "planar": "PLANAR",
               "ball": "BALL"}  # BTMMate-64 mateType (Onshape also has PARALLEL, PIN_SLOT and TANGENT mates; this builder posts none of them)
 CONSTRAINT_MATES = {"mate": ("PLANAR", False), "flush": ("PLANAR", True), "insert": ("REVOLUTE", False), "tangent": ("TANGENT", False)}  # (mate type, flip one connector)
-INFERENCE = {"face": "CENTROID", "edge": "CENTROID", "origin": "POINT"}  # sitting: BTMInferenceQueryWithOccurrence-1083 inferenceType
+INFERENCE = {"face": "CENTROID", "edge": "CENTROID", "vertex": "POINT", "origin": "POINT"}  # sitting: BTMInferenceQueryWithOccurrence-1083 inferenceType
 CONNECTOR_ORIGIN = "ON_ENTITY"  # sitting: the originType value of a connector put on an entity
 # sitting: limit parameters of a mate, by joint kind and answer-key limit: (lowest value id, highest value id, unit)
 LIMIT_PARAMS = {

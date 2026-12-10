@@ -370,6 +370,73 @@ class DrawingState:
 VIEW_NAMES_BACK = {"base": "front", "top": "top", "right": "right"}
 
 
+def assembly_bodydetails(model):
+    """Independent topology for the six analytic assembly source recipes (SI).
+
+    Constructed from source sketches/extrusions, never from requested picks.
+    """
+    ops = model.get("ops", [])
+    sketch = next((o for o in ops if o.get("type") == "sketch"), {})
+    entities = sketch.get("entities", [])
+    if not entities:
+        return None
+    profile = entities[0]
+    extrude = next((o for o in ops if o.get("type") == "extrude"), None)
+    revolve = next((o for o in ops if o.get("type") == "revolve"), None)
+    if not extrude and not revolve:
+        return None
+    faces, edges, vertices = [], [], []
+    def face(name, typ, origin, axis, **extra):
+        faces.append({"id": name, "surface": {"type": typ, "origin": [v/1000 for v in origin],
+                      "normal" if typ == "PLANE" else "axis": axis, **extra}})
+    def circle(name, center, radius):
+        edges.append({"id": name, "curve": {"type": "CIRCLE", "origin": [v/1000 for v in center],
+                      "axis": [0, 0, 1], "radius": radius/1000}})
+    if revolve and profile.get("type") == "rect_2pt":
+        r0, r1 = sorted([profile["p1"][0], profile["p2"][0]])
+        z0, z1 = sorted([profile["p1"][2], profile["p2"][2]])
+        for r in (r0, r1):
+            face("cylinder-%s" % r, "CYLINDER", [0,0,z0], [0,0,1], radius=r/1000)
+            for z in (z0,z1): circle("circle-%s-%s" % (r,z), [0,0,z], r)
+    elif extrude and profile.get("type") == "circle":
+        z0, z1 = profile["c"][2], profile["c"][2] + extrude["distance"]
+        face("cylinder", "CYLINDER", profile["c"], [0,0,1], radius=profile["r"]/1000)
+        for z in (z0,z1): circle("circle-%s" % z, [*profile["c"][:2],z], profile["r"])
+    elif extrude and profile.get("type") == "rect_center":
+        x,y,z0 = profile["c"]
+        z1 = z0 + extrude["distance"]
+        lo,hi = [x-profile["w"]/2,y-profile["h"]/2,z0], [x+profile["w"]/2,y+profile["h"]/2,z1]
+        for axis in (0,1):
+            for side,bounds in enumerate((lo,hi)):
+                origin = [(a+b)/2 for a,b in zip(lo,hi)]; origin[axis]=bounds[axis]
+                normal=[0,0,0];normal[axis]=(-1,1)[side]
+                face("plane-%s-%s" % (axis,side), "PLANE", origin, normal)
+        for x in (lo[0],hi[0]):
+            for y in (lo[1],hi[1]):
+                for z in (z0,z1): vertices.append({"id": "vertex-%s-%s-%s" % (x,y,z), "point": [x/1000,y/1000,z/1000]})
+        for axis in range(3):
+            others = [i for i in range(3) if i != axis]
+            for a in (0,1):
+                for b in (0,1):
+                    start=list(lo); end=list(lo)
+                    for i,side in zip(others,(a,b)):
+                        start[i]=end[i]=(lo,hi)[side][i]
+                    end[axis]=hi[axis]
+                    direction=[0,0,0]; direction[axis]=1
+                    edges.append({"id": "edge-%d-%d-%d" % (axis,a,b),
+                                  "curve": {"type": "LINE", "origin": [v/1000 for v in start], "direction": direction},
+                                  "geometry": {"startPoint": [v/1000 for v in start], "endPoint": [v/1000 for v in end]}})
+        for hole in (o for o in ops if o.get("type") == "hole"):
+            r=hole["dia"]/2
+            face("hole", "CYLINDER", hole["at"], [0,0,1], radius=r/1000)
+            for z in (z0,z1): circle("hole-circle-%s" % z, [*hole["at"][:2],z], r)
+    else:
+        return None
+    face("bottom", "PLANE", [0,0,z0], [0,0,-1])
+    face("top", "PLANE", [0,0,z1], [0,0,1])
+    return {"bodies": [{"id": "body0", "type": "SOLID", "faces": faces, "edges": edges, "vertices": vertices}]}
+
+
 class Application:
     def __init__(self, design=None):
         self.feature_state = {}  # Optional server diagnostics for offline tests.
@@ -536,7 +603,10 @@ class Application:
                 for component in (self.design.get("components") or {}).values():
                     depth = next((op.get("distance") for op in component["ops"] if op.get("type") == "extrude"), None)
                     expressions = [p.get("expression") for p in body["feature"].get("parameters", [])]
-                    if depth is not None and repr(round(float(depth), 9)) + " mm" in expressions:
+                    current_depth = next((op.get("distance") for op in child.model.get("ops", []) if op.get("type") == "extrude"), None)
+                    if (depth is not None and depth != current_depth and
+                            repr(round(float(depth), 9)) + " mm" in expressions and
+                            component["ops"][0] == child.model.get("ops", [{}])[0]):
                         child.model = component
             return child.call(method, path, query, body)
         if re.fullmatch(r"/partstudios/d/\w+/w/\w+", path):
@@ -595,6 +665,9 @@ class Application:
                 height = 12 if body["currentConfiguration"][0]["value"] == "Tall" else 10
                 studio.model = json.loads(json.dumps(studio.model))
                 studio.model["expect"]["bbox"][1][2] = height
+                for op in studio.model.get("ops", []):
+                    if op.get("type") == "extrude":
+                        op["distance"] = height
                 studio.model["expect"]["volume"] *= height / 10
             return 200, json.loads(json.dumps(body))
         if path.startswith(("/assemblies/", "/elements/")):
@@ -658,11 +731,25 @@ class Application:
             return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume], "centroid": centroid}}}
         if method == "GET" and path.endswith("/bodydetails"):
             # Explicit topology fixtures model curves independently of selector requests.
-            return 200, self.model.get("bodydetails", {"bodies": [
+            analytic = assembly_bodydetails(self.model) if hasattr(self, "parent") else None
+            if analytic and self.bodies > 1:
+                for i in range(1, self.bodies):
+                    copy = json.loads(json.dumps(analytic["bodies"][0]))
+                    copy["id"] = "body%d" % i
+                    axis = (getattr(self, "mirrored", None) or {}).get("axis", 0)
+                    for collection in ("faces", "edges", "vertices"):
+                        for entity in copy[collection]:
+                            entity["id"] = "body%d-%s" % (i, entity["id"])
+                            for geometry in (entity, entity.get("surface", {}), entity.get("curve", {}), entity.get("geometry", {})):
+                                for key in ("point", "origin", "normal", "axis", "direction", "startPoint", "endPoint"):
+                                    if key in geometry:
+                                        geometry[key][axis] *= -1
+                    analytic["bodies"].append(copy)
+            return 200, self.model.get("bodydetails") or analytic or {"bodies": [
                 {"id": "body%d" % i, "type": "SOLID",
                  "faces": [{"id": "face%d" % n} for n in range(self.model.get("expect", {}).get("faces", 0))] if i == 0 else [],
                  "edges": [], "vertices": []}
-                for i in range(self.model.get("expect", {}).get("solids", self.bodies))]})
+                for i in range(self.model.get("expect", {}).get("solids", self.bodies))]}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
 
     def resolve_queries(self, value):
