@@ -53,7 +53,7 @@ class SolidEdgeTests(unittest.TestCase):
             expected=[e for e in expected if not (e[0][0]=='A' and int(e[0][1:])>=11)]
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
         # P17a-f add six not-scripted thread designs.
-        self.assertEqual(len(self.designs),97+44+115+1+6+2)  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c
+        self.assertEqual(len(self.designs),97+44+115+1+6+2+3)  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
         self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+SCRIPTED_COMMON)
         for original,d in zip(core.iter_recipes(self.spec),self.designs):
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
@@ -69,6 +69,8 @@ class SolidEdgeTests(unittest.TestCase):
             'P20a': 'AddThroughAllMultiBody', 'P20b': 'AddThroughAllMultiBody',
         }
         checked.update({f'P17{letter}': 'standard-table designation lookup' for letter in 'abcdef'})
+        # Booklet 1.90: the fillet suppressed, left in the tree; no suppress route in this builder yet (it would build the fillet).
+        checked.update({f'P04{letter}': 'suppressing a feature (left in the tree)' for letter in 'fgh'})
         self.assertEqual({d['id'] for d in self.designs if not d['scripted']}, set(checked))
         for rid, member in checked.items():
             with self.subTest(recipe=rid):

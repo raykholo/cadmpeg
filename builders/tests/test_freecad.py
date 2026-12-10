@@ -21,7 +21,7 @@ import emit_freecad  # noqa: E402
 import freecad_fake as ff  # noqa: E402
 
 # P17 r2 adds six thread designs to the P family.
-FAMILY_COUNTS = {'P': 48, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 33, 'N': 62}
+FAMILY_COUNTS = {'P': 51, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 33, 'N': 62}
 
 
 def load_runtime(source=None):
@@ -165,6 +165,10 @@ class EmitterTests(unittest.TestCase):
             if rid.startswith('P17'):
                 self.assertFalse(row['scripted'], rid)
                 self.assertEqual(row['why_not'], emit_freecad.UNSUPPORTED_OPS['thread'], rid)
+            elif rid in ('P04f', 'P04g', 'P04h'):
+                # Booklet 1.90: the fillet is suppressed, left in the tree; FreeCAD has no suppress route yet, so it declines.
+                self.assertFalse(row['scripted'], rid)
+                self.assertIn('suppressing a feature', row['why_not'], rid)
             # P20 is a five-program design (cut Feature scope); FreeCAD declines it with a reason.
             elif rid[0] in 'PX' and not rid.startswith('P20'):
                 self.assertTrue(row['scripted'], rid)

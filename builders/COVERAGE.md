@@ -10,16 +10,16 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Alibre Design | 148 | 82 | 66 |
-| Fusion | 464 | 361 | 103 |
-| Inventor | 230 | 220 | 10 |
-| NX | 146 | 34 | 112 |
-| Onshape | 222 | 203 | 19 |
-| Solid Edge | 265 | 249 | 16 |
-| SolidWorks | 201 | 180 | 21 |
-| FreeCAD | 312 | 0 | 312 |
-| Creo | 148 | 0 | 148 |
-| CATIA | 230 | 5 | 225 |
+| Alibre Design | 151 | 82 | 69 |
+| Fusion | 467 | 361 | 106 |
+| Inventor | 233 | 220 | 13 |
+| NX | 149 | 34 | 115 |
+| Onshape | 225 | 203 | 22 |
+| Solid Edge | 268 | 249 | 19 |
+| SolidWorks | 204 | 180 | 24 |
+| FreeCAD | 315 | 0 | 315 |
+| Creo | 151 | 0 | 151 |
+| CATIA | 233 | 5 | 228 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo | CATIA |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -34,6 +34,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | P04c | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04c in creo_recipes.creojs, or make p04c.prt by hand from its steps a… | scripted |
 | P04d | scripted | scripted | scripted | not yet: Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public N… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04d in creo_recipes.creojs, or make p04d.prt by hand from its steps a… | not yet: ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed |
 | P04e | scripted | scripted | scripted | not yet: Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public N… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04e in creo_recipes.creojs, or make p04e.prt by hand from its steps a… | not yet: ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed |
+| P04f | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: no Creo.JS function for this design yet: write P04f in creo_recipes.creojs, or make p04f.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
+| P04g | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: no Creo.JS function for this design yet: write P04g in creo_recipes.creojs, or make p04g.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
+| P04h | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: no Creo.JS function for this design yet: write P04h in creo_recipes.creojs, or make p04h.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
 | P05a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05a in creo_recipes.creojs, or make p05a.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05b | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base P05a is not built: run P05a first (it is in an earlier part, or failed), in this same folder | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05c | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05c in creo_recipes.creojs, or make p05c.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |

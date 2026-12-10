@@ -303,6 +303,18 @@
   "scripted": false,
   "why_not": "Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public NX Open documentation."
  },
+ "P04f": {
+  "scripted": false,
+  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+ },
+ "P04g": {
+  "scripted": false,
+  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+ },
+ "P04h": {
+  "scripted": false,
+  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+ },
  "P05a": {
   "scripted": true,
   "why_not": ""

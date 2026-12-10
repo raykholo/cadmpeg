@@ -122,6 +122,24 @@ class SpecTests(unittest.TestCase):
             self.assertEqual([d['id'] for d in core.iter_recipes(spec)],
                              [rid+v for rid, _, _, vs in wanted for v in vs])
 
+    def test_a_suppressed_feature_is_refused_by_every_builder_never_built(self):
+        """P04f/g/h (booklet 1.90) suppress the fillet, leaving it in the tree. A builder that decides from the operations would
+        otherwise build the fillet and save the wrong part under the twin's name, so every builder must refuse them until it has
+        a suppress route; the assembly `suppressed` key (a suppressed component or mate) is a different thing and must not."""
+        self.assertEqual(core.suppressed_reason([{'type': 'fillet', 'suppressed_in_tree': True}]), core.SUPPRESSED_REASON)
+        self.assertEqual(core.suppressed_reason([{'type': 'component', 'suppressed': True}]), '')
+        for app, spec in self.specs.items():
+            for design in core.iter_recipes(spec):
+                if design['id'] in ('P04f', 'P04g', 'P04h'):
+                    self.assertTrue(any(o.get('suppressed_in_tree') for o in design['ops']), (app, design['id']))
+        for path in sorted((ROOT/'builders/dist').glob('*/capability.json')):
+            caps = json.loads(path.read_text())
+            caps = caps.get('designs', caps)
+            for rid in ('P04f', 'P04g', 'P04h'):
+                if rid in caps:
+                    self.assertFalse(caps[rid]['scripted'], (path.parent.name, rid))
+                    self.assertTrue(caps[rid]['why_not'].strip(), (path.parent.name, rid))
+
     def test_exact_expectations_and_round_trip(self):
         expected = json.loads((ROOT/'expect.json').read_text())['files']
         for app, spec in self.specs.items():

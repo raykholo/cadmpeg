@@ -272,6 +272,9 @@ These exclusions concern the required native feature semantics or unspecified ke
 - P04c: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
 - P04d: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
 - P04e: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- P04f: history-only: a suppressed feature left in the tree (the fillet of P04a, b or c) is native feature history; OpenSCAD keeps only the resulting solid.
+- P04g: history-only: a suppressed feature left in the tree (the fillet of P04a, b or c) is native feature history; OpenSCAD keeps only the resulting solid.
+- P04h: history-only: a suppressed feature left in the tree (the fillet of P04a, b or c) is native feature history; OpenSCAD keeps only the resulting solid.
 - P11a: history-only: native square-to-circle Loft correspondence is kernel-defined; hull is not the specified loft.
 - P11b: history-only: native square-to-circle Loft correspondence is kernel-defined; hull is not the specified loft.
 - P14a: history-only: native 3D path Sweep corner transition is kernel-defined; a hull of cylinders does not reproduce it.

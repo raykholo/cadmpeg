@@ -1672,6 +1672,9 @@
         },
         "delete": {
           "const": true
+        },
+        "suppress": {
+          "const": true
         }
       },
       "required": []

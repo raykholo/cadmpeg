@@ -1,3 +1,6 @@
+## v1.90 — 2026-12-10
+- P04 r6: three new twins f, g and h are P04a, b and c with the fillet suppressed (left in the tree, not deleted), so a reader can tell a suppressed feature from a missing one. The part is the plain 20 × 30 × 10 block (6000 mm³).
+
 ## v1.89 — 2026-12-09
 - New Fusion-only sheet-metal family F52 to F62, each recipe a tiny part with exact dimensions: Face from an L profile and from a profile with a hole (F52), Edge Flange height datum Outer, Inner and Tangent (F53), bend position and partial width (F54), two edges in one feature versus two features (F55), Unfold and Refold (F56), Bend from a sketch line (F57), Flat Pattern (F58), a rule with its own bend radius and K-factor (F59), corner relief in the flange and Corner Closure (F60), Hem closed, open and teardrop (F61), Contour Flange from an open Z and U profile (F62). Analytic volumes, bounding boxes and flat sizes are in expect.json; values that depend on a Fusion option we cannot derive stay manual.
 

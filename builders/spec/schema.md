@@ -44,8 +44,9 @@ Tolerance is 1e-4 mm; zero or multiple matches must fail explicitly.
 
 Variant a has `ops`. Other variants use `from` (earlier letter in the same recipe)
 and `edit`, optionally followed by `ops`. An edit is `{index: N, set: {...}}`,
-`{name: "ref", set: {...}}`, `{index: N, replace: <op>}`, or
-`{index: N, delete: true}`. Indices are zero based in the **fully resolved**
+`{name: "ref", set: {...}}`, `{index: N, replace: <op>}`,
+`{index: N, delete: true}`, or `{index: N, suppress: true}` (the operation stays in the tree, suppressed: it gets
+`suppressed_in_tree: true` (not the assembly `suppressed` key); an emitter without a suppress route marks the design `scripted: false` with `why_not`). Indices are zero based in the **fully resolved**
 operation list (base recipe ops included). Edits apply in listed order; `set`
 updates top-level fields, replacing nested values. `ops` then append. A variant
 may instead contain a complete op list and no from, for a new-design twin; it

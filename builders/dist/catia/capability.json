@@ -427,6 +427,18 @@
   "scripted": false,
   "why_not": "ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed"
  },
+ "P04f": {
+  "scripted": false,
+  "why_not": "fillet build and read-back not implemented"
+ },
+ "P04g": {
+  "scripted": false,
+  "why_not": "fillet build and read-back not implemented"
+ },
+ "P04h": {
+  "scripted": false,
+  "why_not": "fillet build and read-back not implemented"
+ },
  "P05a": {
   "scripted": false,
   "why_not": "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"

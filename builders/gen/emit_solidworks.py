@@ -471,6 +471,8 @@ def _designs(spec):
                 index = next(i for i, o in enumerate(ops) if o.get("name", o.get("id")) == index)
             if edit.get("delete"):
                 del ops[index]
+            elif edit.get("suppress"):
+                ops[index]["suppressed_in_tree"] = True    # booklet 1.90: stays in the tree (core.py does the same)
             elif "replace" in edit:
                 ops[index] = copy.deepcopy(edit["replace"])
             else:
