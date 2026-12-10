@@ -347,8 +347,19 @@ fn mirror_with_an_unlisted_seed_is_unread() {
         seeds: &[999],
         plane: Some(([0.0, 0.0, 0.0], [1.0, 0.0, 0.0])),
     }));
-    assert!(unresolved(&result));
-    assert!(codes(&result).contains(&"feature.pattern-unread".to_owned()));
+    let FeatureOperation::Native { native_options, .. } = operation(&result) else {
+        panic!("native mirror")
+    };
+    assert!(native_options
+        .keys()
+        .any(|key| key.as_str() == "solidedge:mirror_seeds"));
+    assert!(native_options
+        .keys()
+        .any(|key| key.as_str() == "solidedge:mirror_plane_origin"));
+    assert!(native_options
+        .keys()
+        .any(|key| key.as_str() == "solidedge:mirror_plane_normal"));
+    assert!(codes(&result).contains(&"feature.pattern-seed-unread".to_owned()));
 }
 
 #[test]
@@ -364,4 +375,50 @@ fn pattern_without_the_parameter_guid_is_unread() {
     }));
     assert!(unresolved(&result));
     assert!(codes(&result).contains(&"feature.pattern-unread".to_owned()));
+}
+
+fn resolve_fast_pattern_seed(owner_count: u32) -> Result<u32, String> {
+    use crate::features::{Kind, Listed};
+    use crate::psm::{Cluster, SpaceMap, TypeTable};
+    use crate::test_support::{cluster_and_map, part_body, type_table, Object};
+    let mut objects = vec![Object {
+        id: 101,
+        form: 0,
+        flags: 0,
+        body: part_body("JMFastPatternFunction"),
+    }];
+    let mut listed = Vec::new();
+    for id in 10..10 + owner_count {
+        let mut body = vec![0; 102];
+        body[98..102].copy_from_slice(&101_u32.to_le_bytes());
+        objects.push(Object {
+            id,
+            form: 1,
+            flags: 0,
+            body,
+        });
+        listed.push(Listed {
+            object: id,
+            kind: Kind::Group,
+            suppressed: None,
+        });
+    }
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let types = TypeTable::parse(&type_table(&["CLSID_JMPart", "CLSID_JMGroup"], &[])).unwrap();
+    super::seed_of(&cluster, &types, &listed, 50, 101)
+}
+
+#[test]
+fn mirror_seed_function_resolves_to_its_unique_listed_pattern_group() {
+    assert_eq!(resolve_fast_pattern_seed(1).unwrap(), 10);
+}
+
+#[test]
+fn mirror_seed_function_with_multiple_owners_stays_unread() {
+    let reason = resolve_fast_pattern_seed(2).unwrap_err();
+    assert!(reason.contains("CLSID_JMPart"));
+    assert!(reason.contains("JMFastPatternFunction"));
+    assert!(reason.contains("no unique listed feature"));
 }

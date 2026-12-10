@@ -4,7 +4,8 @@
 //!
 //! A `CLSID_JMGroup` feature whose parameters do not resolve, or hold a value
 //! the specification does not state, stays unresolved and adds
-//! `feature.pattern-unread`. A pattern states its instances as the pattern's
+//! `feature.pattern-unread`. An unread mirror seed retains the plane and seed
+//! identifiers natively and adds `feature.pattern-seed-unread`. A pattern states its instances as the pattern's
 //! result only. The instances of a circular pattern turn counter-clockwise
 //! about the profile normal, which is a positive step about the axis
 //! direction. Stored lengths are metres and stored angles are radians; the
@@ -16,11 +17,13 @@ use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::construction::{kinds, AxisValue, Construction, FrameValue, PlaneValue};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
+use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::body::{Pattern, PatternInstances, PatternSeeds};
 use cadmpeg_ir::design::ops::shared::{
     CircularLayout, LinearLayout, LinearRun, MirrorLayout, PatternLayout, PatternRun, RunSides,
     Spacing,
 };
+use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::selection::{
     Anchor, Members, OrderedSelection, PickTarget, Picked, Picks, Selection,
 };
@@ -86,15 +89,49 @@ fn word(object: &Object<'_>, at: usize, what: &str) -> Result<u32, String> {
 }
 
 /// The listed feature `id` names.
-fn seed_of(listed: &[Listed], id: u32) -> Result<u32, String> {
+fn seed_of(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    owner: u32,
+    id: u32,
+) -> Result<u32, String> {
     if listed
         .iter()
         .any(|entry| entry.object == id && !matches!(entry.kind, Kind::Folder(_)))
     {
-        Ok(id)
-    } else {
-        Err(format!("the seed {id:#x} is not a listed feature"))
+        return Ok(id);
     }
+    let object = cluster.object(id).ok_or_else(|| {
+        format!("the seed {id:#x} is not a listed feature and its object is unreadable")
+    })?;
+    let class = types
+        .class_name(object.form, object.flags)
+        .unwrap_or("unknown");
+    let function = (class == PART_CLASS)
+        .then(|| function_span(&object))
+        .flatten();
+    if function
+        .as_ref()
+        .is_some_and(|(name, _)| name == FAST_PATTERN_FUNCTION)
+    {
+        let mut parents = listed
+            .iter()
+            .filter(|entry| entry.object != owner && entry.kind == Kind::Group)
+            .filter_map(|entry| cluster.object(entry.object))
+            .filter(|group| {
+                fast_pattern_part(cluster, types, group).is_some_and(|(part, _)| part.id == id)
+            });
+        if let (Some(parent), None) = (parents.next(), parents.next()) {
+            return Ok(parent.id);
+        }
+    }
+    Err(format!(
+        "the seed {id:#x} names class {class}, function {}; no unique listed feature owns it",
+        function
+            .map(|(name, _)| name)
+            .unwrap_or_else(|| "none".to_owned())
+    ))
 }
 
 fn seeds(ids: &[u32]) -> Result<PatternSeeds, String> {
@@ -249,7 +286,13 @@ fn read_pattern(
     part: &Object<'_>,
     end: usize,
 ) -> Result<FeatureOperation, String> {
-    let seed = seed_of(listed, word(group, pattern_group::SEED, "seed")?)?;
+    let seed = seed_of(
+        cluster,
+        types,
+        listed,
+        group.id,
+        word(group, pattern_group::SEED, "seed")?,
+    )?;
     let profile = slot(part, end, PROFILE_AFTER_NAME_SHORT)?;
     let frame = profile_frame(cluster, types, profile)
         .ok_or_else(|| "its profile frame does not read".to_owned())?;
@@ -379,7 +422,7 @@ fn mirror_plane(object: &Object<'_>) -> Result<Construction<kinds::Plane>, Strin
 
 /// The seed identifiers of a mirror group, in stored order, and the offset
 /// of the plane identifier that follows them (§8.2).
-fn mirror_seeds(listed: &[Listed], group: &Object<'_>) -> Result<(Vec<u32>, usize), String> {
+fn mirror_seeds(group: &Object<'_>) -> Result<(Vec<u32>, usize), String> {
     let count = usize::try_from(word(group, mirror_group::SEED_COUNT, "seed count")?)
         .map_err(|_| "the seed count does not fit".to_owned())?;
     if count == 0 {
@@ -394,7 +437,7 @@ fn mirror_seeds(listed: &[Listed], group: &Object<'_>) -> Result<(Vec<u32>, usiz
             .checked_mul(WORD)
             .and_then(|offset| offset.checked_add(mirror_group::FIRST_SEED))
             .ok_or_else(overflow)?;
-        ids.push(seed_of(listed, word(group, at, "seed")?)?);
+        ids.push(word(group, at, "seed")?);
     }
     Ok((ids, plane_at))
 }
@@ -405,8 +448,9 @@ fn read_mirror(
     types: &TypeTable,
     listed: &[Listed],
     group: &Object<'_>,
+    losses: &mut Vec<LossNote>,
 ) -> Result<FeatureOperation, String> {
-    let (ids, plane_at) = mirror_seeds(listed, group)?;
+    let (ids, plane_at) = mirror_seeds(group)?;
     let (plane, class) = named(
         cluster,
         types,
@@ -416,11 +460,53 @@ fn read_mirror(
     if class != PLANE_CLASS {
         return Err(format!("the mirror plane object is of class {class}"));
     }
-    let layout = PatternLayout::Mirror(MirrorLayout {
-        plane: mirror_plane(&plane)?,
-        stitch_tolerance: None,
-    });
-    Ok(pattern(seeds(&ids)?, layout))
+    let plane = mirror_plane(&plane)?;
+    let resolved: Result<Vec<_>, _> = ids
+        .iter()
+        .map(|&id| seed_of(cluster, types, listed, group.id, id))
+        .collect();
+    match resolved {
+        Ok(ids) => Ok(pattern(
+            seeds(&ids)?,
+            PatternLayout::Mirror(MirrorLayout {
+                plane,
+                stitch_tolerance: None,
+            }),
+        )),
+        Err(reason) => {
+            losses.push(SolidEdgeLossCode::FeaturePatternSeedUnread.note(format!(
+                "the mirror seed does not resolve: {reason}; the mirror plane and seed identifiers are retained natively"
+            )));
+            let mut native_options = NativeOptions::new();
+            let key = |name| {
+                CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name)
+                    .ok_or_else(|| "the mirror option name is invalid".to_owned())
+            };
+            native_options.insert(
+                key("mirror_seeds")?,
+                NativeOption::List(
+                    ids.into_iter()
+                        .map(|id| NativeOption::Integer(Dimension::Literal(i64::from(id))))
+                        .collect(),
+                ),
+            );
+            if let Some(value) = plane.resolved {
+                native_options.insert(
+                    key("mirror_plane_origin")?,
+                    NativeOption::Point(value.origin),
+                );
+                native_options.insert(
+                    key("mirror_plane_normal")?,
+                    NativeOption::Vector(value.normal.into()),
+                );
+            }
+            Ok(FeatureOperation::Native {
+                kind: key("mirror")?,
+                native_options,
+                source_settings: NativeOptions::new(),
+            })
+        }
+    }
 }
 
 /// The `JMFastPatternFunction` part the group names, with the offset after
@@ -458,7 +544,10 @@ pub(crate) fn project(
                 read_pattern(cluster, types, listed, &group, &part, end),
                 "pattern",
             ),
-            None => (read_mirror(cluster, types, listed, &group), "mirror"),
+            None => (
+                read_mirror(cluster, types, listed, &group, losses),
+                "mirror",
+            ),
         };
         match read {
             Ok(operation) => {

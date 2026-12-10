@@ -580,3 +580,16 @@ fn a_folder_crossing_an_earlier_folder_is_not_stated() {
         .iter()
         .any(|loss| loss.code.local_code() == "feature.folder-unread"));
 }
+
+#[test]
+fn navigator_reports_the_offset_and_length_of_an_unread_suffix() {
+    let mut bytes = vec![0; 8];
+    bytes.extend(navigator_body([1, 2, 3], &[10]));
+    let suffix_at = bytes.len();
+    bytes.extend([0; 12]);
+    let error = super::entries_checked(&bytes).err().unwrap();
+    assert_eq!(
+        error,
+        format!("at object offset {suffix_at:#x}: expected 0 or 4 trailing bytes, found 12")
+    );
+}
