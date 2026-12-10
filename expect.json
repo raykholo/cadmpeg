@@ -1079,6 +1079,81 @@
    "solids": 1,
    "faces": 10
   },
+  "W07a": {
+     "volume": 12000,
+     "bbox": [
+        [
+           -20,
+           -15,
+           0
+        ],
+        [
+           20,
+           15,
+           10
+        ]
+     ]
+  },
+  "W06a": {
+   "solidworks_sheet": {
+    "thickness": 2,
+    "bend_radius": 1,
+    "k_factor": 0.44
+   },
+   "volume": 15428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ]
+  },
+  "W06b": {
+   "solidworks_sheet": {
+    "thickness": 2,
+    "bend_radius": 1,
+    "k_factor": 0.44
+   },
+   "volume": 15428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ]
+  },
+  "W06c": {
+   "solidworks_sheet": {
+    "thickness": 2,
+    "bend_radius": 1,
+    "k_factor": 0.44
+   },
+   "volume": 15428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ]
+  },
   "P01a": {
    "volume": 6000,
    "bbox": [

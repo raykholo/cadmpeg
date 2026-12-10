@@ -9855,6 +9855,289 @@
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
+      "id": "W06",
+      "base": "S02a",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "SolidWorks only: sketch visibility, a hidden sketch in the tree",
+      "source_text": "SolidWorks onlySketch visibility on S02a: the 100 × 60 base flange, thickness 2, and its one 90° Flange. Its Flat-Pattern holds Bend-Lines and Bounding-Box sketches. On XY (Front Plane), add ShownSketch, a 20 × 10 rectangle from (10, 10) to (30, 20), and HiddenSketch, a circle radius 5 at (60, 30). Neither sketch is used by a feature. a: leave both shown. How: right-click the sketch in the FeatureManager tree > Hide (the eye icon).",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    20,
+                    15,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 10
+                }
+              ],
+              "dims": true,
+              "name": "ShownSketch",
+              "feature_name": "ShownSketch"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    60,
+                    30,
+                    0
+                  ],
+                  "r": 5
+                }
+              ],
+              "dims": true,
+              "name": "HiddenSketch",
+              "feature_name": "HiddenSketch"
+            }
+          ],
+          "source_text": "Both sketches shown."
+        },
+        "b": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "hide_sketch",
+              "params": {
+                "sketch": "HiddenSketch"
+              }
+            }
+          ],
+          "source_text": "from a, hide HiddenSketch only; leave ShownSketch shown."
+        },
+        "c": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "hide_sketch",
+              "params": {
+                "sketch": "ShownSketch"
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "hide_sketch",
+              "params": {
+                "sketch": "HiddenSketch"
+              }
+            }
+          ],
+          "source_text": "from a, hide ShownSketch then HiddenSketch."
+        }
+      },
+      "expect": {
+        "a": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              20
+            ]
+          ]
+        },
+        "b": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              20
+            ]
+          ]
+        },
+        "c": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              20
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "id": "W07",
+      "base": null,
+      "rev": 1,
+      "app": "solidworks",
+      "title": "SolidWorks only: construction line, circle and arc in one sketch",
+      "source_text": "SolidWorks onlyConstruction line, circle and arc in one sketch. On XY (Front Plane), sketch BodySketch: a centered 40 × 30 rectangle at (0, 0); Extruded Boss/Base 10 mm, new body, named Body. On XZ (Top Plane), sketch HandleSketch, unused by any feature. Use a sketch origin at world (60, 0, 0), with sketch x along X and sketch y along -Z: a construction line (-15, 0) to (15, 0), a construction circle at (0, 20), radius 5, a construction quarter arc about (0, 0), radius 10, from (10, 0) to (0, 10) through (7.071067812, 7.071067812), and a normal line (-15, 30) to (15, 30). All dimensions in mm. This places every handle entity clear of the block. How: 1. Sketch the rectangle on Front Plane and extrude it 10 mm; name the sketch BodySketch and the body feature Body. 2. Sketch on Top Plane, name it HandleSketch, and draw the line, circle, arc and normal line at the stated positions. 3. Select each of the first three entities and tick For construction in its PropertyManager. Leave the last line normal. 4. Close the sketch and save as W07a.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "name": "BodySketch",
+              "feature_name": "BodySketch",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "BodySketch",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "Body",
+              "feature_name": "Body"
+            },
+            {
+              "type": "sketch",
+              "plane": "XZ",
+              "name": "HandleSketch",
+              "feature_name": "HandleSketch",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    45,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    75,
+                    0,
+                    0
+                  ],
+                  "construction": true
+                },
+                {
+                  "type": "circle",
+                  "c": [
+                    60,
+                    0,
+                    -20
+                  ],
+                  "r": 5,
+                  "construction": true
+                },
+                {
+                  "type": "arc",
+                  "a": [
+                    70,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    60,
+                    0,
+                    -10
+                  ],
+                  "c": [
+                    60,
+                    0,
+                    0
+                  ],
+                  "r": 10,
+                  "construction": true
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    45,
+                    0,
+                    -30
+                  ],
+                  "b": [
+                    75,
+                    0,
+                    -30
+                  ]
+                }
+              ]
+            }
+          ],
+          "source_text": "On XY (Front Plane), sketch BodySketch: a centered 40 × 30 rectangle at (0, 0); Extruded Boss/Base 10 mm, new body, named Body. On XZ (Top Plane), sketch HandleSketch, unused by any feature. Use a sketch origin at world (60, 0, 0), with sketch x along X and sketch y along -Z: a construction line (-15, 0) to (15, 0), a construction circle at (0, 20), radius 5, a construction quarter arc about (0, 0), radius 10, from (10, 0) to (0, 10) through (7.071067812, 7.071067812), and a normal line (-15, 30) to (15, 30). All dimensions in mm. This places every handle entity clear of the block. How: 1. Sketch the rectangle on Front Plane and extrude it 10 mm; name the sketch BodySketch and the body feature Body. 2. Sketch on Top Plane, name it HandleSketch, and draw the line, circle, arc and normal line at the stated positions. 3. Select each of the first three entities and tick For construction in its PropertyManager. Leave the last line normal. 4. Close the sketch and save as W07a."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -20,
+              -15,
+              0
+            ],
+            [
+              20,
+              15,
+              10
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "World coordinates stay XYZ; XZ is Top Plane, sketch x=X and y=-Z. Handle coordinates are translated 60 mm along X to clear the body."
+    },
+    {
       "base": null,
       "variants": {
         "a": {

@@ -1,0 +1,413 @@
+{
+  "schema_version": 1,
+  "app": "catia",
+  "units": "mm",
+  "source": "recipes.html#catia-c",
+  "recipes": [
+    {
+      "id": "C01",
+      "rev": 1,
+      "app": "catia",
+      "title": "Planar sheet 100 x 60 on XY, then interior face split at x = 40",
+      "source_text": "Planar sheet 100 x 60 on XY, then interior face split at x = 40",
+      "base": null,
+      "scripted": true,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    50,
+                    30,
+                    0
+                  ],
+                  "w": 100,
+                  "h": 60
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "app_specific",
+              "app": "catia",
+              "op": "planar_fill",
+              "params": {}
+            }
+          ],
+          "scripted": false,
+          "why_not": "Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setup is available here."
+        },
+        "b": {
+          "from": "a",
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "catia",
+              "op": "imprint_sheet",
+              "params": {
+                "line": [
+                  [
+                    40,
+                    0,
+                    0
+                  ],
+                  [
+                    40,
+                    60,
+                    0
+                  ]
+                ],
+                "preserve_outline": true
+              }
+            }
+          ],
+          "scripted": false,
+          "why_not": "Planar Fill boundary references and surface read-back are not confirmed for this builder; no documented boundary setup is available here. No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Split can discard one side and is not a face split."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 0,
+          "area": 6000,
+          "faces": 1,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              0
+            ]
+          ]
+        },
+        "b": {
+          "volume": 0,
+          "area": 6000,
+          "faces": 2,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              0
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "C02",
+      "rev": 1,
+      "app": "catia",
+      "title": "Rectangular pad 100 x 60 x 20, then split only the top face",
+      "source_text": "Rectangular pad 100 x 60 x 20, then split only the top face",
+      "base": null,
+      "scripted": true,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    50,
+                    30,
+                    0
+                  ],
+                  "w": 100,
+                  "h": 60
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ]
+        },
+        "b": {
+          "from": "a",
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "catia",
+              "op": "imprint_top_face",
+              "params": {
+                "line": [
+                  [
+                    40,
+                    0,
+                    20
+                  ],
+                  [
+                    40,
+                    60,
+                    20
+                  ]
+                ],
+                "preserve_outline": true
+              }
+            }
+          ],
+          "scripted": false,
+          "why_not": "No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Split can discard one side and is not a face split."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 120000,
+          "faces": 6,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ]
+        },
+        "b": {
+          "volume": 120000,
+          "faces": 7,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "C03",
+      "rev": 1,
+      "app": "catia",
+      "title": "C02 final geometry with sketch and split curve before pad",
+      "source_text": "C02 final geometry with sketch and split curve before pad",
+      "base": null,
+      "scripted": true,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    50,
+                    30,
+                    0
+                  ],
+                  "w": 100,
+                  "h": 60
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "app_specific",
+              "app": "catia",
+              "op": "split_curve",
+              "params": {
+                "line": [
+                  [
+                    40,
+                    0,
+                    0
+                  ],
+                  [
+                    40,
+                    60,
+                    0
+                  ]
+                ]
+              }
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "app_specific",
+              "app": "catia",
+              "op": "imprint_top_face",
+              "params": {
+                "line": [
+                  [
+                    40,
+                    0,
+                    20
+                  ],
+                  [
+                    40,
+                    60,
+                    20
+                  ]
+                ],
+                "preserve_outline": true
+              }
+            }
+          ],
+          "scripted": false,
+          "why_not": "No confirmed documented Automation call imprints an interior line while retaining both face regions; a geometric Split can discard one side and is not a face split."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 120000,
+          "faces": 7,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              20
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "C04",
+      "rev": 1,
+      "app": "catia",
+      "title": "C02 block with triangular and circular pad controls alongside",
+      "source_text": "C02 block with triangular and circular pad controls alongside",
+      "base": null,
+      "scripted": true,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    50,
+                    30,
+                    0
+                  ],
+                  "w": 100,
+                  "h": 60
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "app_specific",
+              "app": "catia",
+              "op": "control_pads",
+              "params": {
+                "triangle": [
+                  [
+                    120,
+                    0,
+                    0
+                  ],
+                  [
+                    180,
+                    0,
+                    0
+                  ],
+                  [
+                    120,
+                    40,
+                    0
+                  ]
+                ],
+                "circle_center": [
+                  220,
+                  30,
+                  0
+                ],
+                "radius": 20,
+                "depth": 20
+              }
+            }
+          ],
+          "scripted": false,
+          "why_not": "Multiple-body pad setup and circular extrema read-back are not implemented; the existing single-body rectangular check cannot validate these controls."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 169132.74122871834,
+          "faces": 14,
+          "bodies": 3,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              240,
+              60,
+              20
+            ]
+          ],
+          "component_volumes": [
+            120000,
+            24000,
+            25132.741228718343
+          ],
+          "component_faces": [
+            6,
+            5,
+            3
+          ]
+        }
+      }
+    }
+  ]
+}

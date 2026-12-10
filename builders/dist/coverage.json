@@ -30,8 +30,8 @@
     "not_yet": 19
   },
   "solidworks": {
-    "designs": 204,
-    "scripted": 180,
+    "designs": 208,
+    "scripted": 184,
     "not_yet": 24
   },
   "freecad": {
@@ -45,8 +45,8 @@
     "not_yet": 151
   },
   "catia": {
-    "designs": 233,
-    "scripted": 5,
-    "not_yet": 228
+    "designs": 239,
+    "scripted": 6,
+    "not_yet": 233
   }
 }
