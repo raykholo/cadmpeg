@@ -279,11 +279,11 @@ source = "spec"
 anchor = "| 20 | `u16` `1` |"
 
 [[record.field]]
-name = "link"
+name = "relation_word"
 offset = 22
 type = "u16"
 source = "spec"
-anchor = "| 22 | `u16` `0xFFFF` or `0x000E`"
+anchor = "| 22 | `u16` relation word |"
 
 [[record.field]]
 name = "metadata"
