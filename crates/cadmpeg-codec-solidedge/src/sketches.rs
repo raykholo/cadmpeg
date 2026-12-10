@@ -142,6 +142,7 @@ fn profile_offsets(function: &str) -> &'static [usize] {
         "JMProtrusionFunction"
         | "JMCutoutFunction"
         | "JMRevolvedProtrusionFunction"
+        | "JMRevolvedCutoutFunction"
         | "JMExtrudedSurfaceAssocFunc"
         | "JMBaseTabFunction" => &[PROFILE_AFTER_NAME],
         "JMHelixProtrusionFunction" => &[PROFILE_AFTER_NAME_HELIX],
@@ -280,7 +281,7 @@ fn member(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Member {
         LINE_CLASS | "Line Object" => line(object.bytes),
         CIRCLE_CLASS | "Circle Object" => circle(object.bytes),
         ARC_CLASS | "Arc Object" => arc(object.bytes),
-        HOLE_2D_CLASS => hole_position(object.bytes),
+        HOLE_2D_CLASS | "Hole2d Object" => hole_position(object.bytes),
         KEYPOINT_CLASS => return Member::Keypoint,
         _ => return Member::Other,
     };
@@ -392,14 +393,22 @@ pub(crate) fn profile_members(
     id: u32,
 ) -> Option<Vec<u32>> {
     let object = cluster.object(id)?;
+    let class = types.class_name(object.form, object.flags)?;
     if !matches!(
-        types.class_name(object.form, object.flags),
-        Some(PROFILE_CLASS | PATTERN_PROFILE_CLASS)
+        class,
+        PROFILE_CLASS | PATTERN_PROFILE_CLASS | "Profile Object"
     ) {
         return None;
     }
-    let members_id = View::u32_le_at(object.bytes, profile::PROFILE_2D)?;
-    let list = cluster.object(members_id).filter(|list| {
+    let list = [
+        profile::PROFILE_2D,
+        crate::layout::early_profile_members::MEMBERS,
+    ]
+    .into_iter()
+    .take(if class == "Profile Object" { 2 } else { 1 })
+    .filter_map(|at| View::u32_le_at(object.bytes, at))
+    .filter_map(|id| cluster.object(id))
+    .find(|list| {
         matches!(
             types.class_name(list.form, list.flags),
             Some(PROFILE_2D_CLASS | "Profile2d Object")

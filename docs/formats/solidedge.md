@@ -336,6 +336,7 @@ byte. The function names are:
 | `JMProtrusionFunction` | extruded protrusion |
 | `JMCutoutFunction` | extruded cutout |
 | `JMRevolvedProtrusionFunction` | revolved protrusion |
+| `JMRevolvedCutoutFunction` | revolved cutout |
 | `JMMultiSweepProtrusionFunction` | swept protrusion |
 | `JMHelixProtrusionFunction` | helical protrusion |
 | `JMLoftedProtrusionFunction` | lofted protrusion |
@@ -517,7 +518,14 @@ at offset 127 or 148. Its `Line Object`, `Circle Object` and `Arc Object`
 members use the curve fields of §5.2. `JMExtrudedSurfaceAssocFunc` uses
 profile, kind and side slots at 72, 100 and 128 bytes after the name and
 a depth slot at 156; its output is a sheet.
+The early readers also apply the operand slots of the revolved, hole, round,
+chamfer and base-tab functions. A revolved cutout uses the revolved protrusion
+slots and cuts material. The early axis class is `ReferenceAxisObject`;
+`Hole Data Holder` carries the hole properties and `TopologyProxyObject`
+carries an edge selection. Round radii use a dimension or a double value.
 The reader charges `feature.early-operands-assumed` for these field positions.
+Pattern profiles and early flange operands remain open in
+[DR-XXXX](solidedge-open-items.md#dr-xxxx-early-pattern-profile-and-sheet-metal-operands).
 
 ### 6.2 Extent kind and side
 

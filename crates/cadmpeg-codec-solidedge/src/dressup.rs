@@ -38,11 +38,11 @@ use cadmpeg_ir::units::UnitVector3;
 
 use crate::construction;
 use crate::extents::{
-    dimension_value, double_slot, is, measure_slot, named, profile_selection, real_at, slot,
-    DIMENSION_CLASS, KIND_AFTER_NAME_HOLE, KIND_FINITE, KIND_THROUGH_ALL, MM_PER_M, PART_CLASS,
-    SIDE_AFTER_NAME_HOLE, SIDE_AGAINST, SIDE_ALONG,
+    double_slot, is, measure_slot, named, profile_selection, real_at, slot, KIND_AFTER_NAME_HOLE,
+    KIND_FINITE, KIND_THROUGH_ALL, MM_PER_M, PART_CLASS, SIDE_AFTER_NAME_HOLE, SIDE_AGAINST,
+    SIDE_ALONG,
 };
-use crate::features::{feature_id, function_span, Kind, Listed};
+use crate::features::{feature_id, operand_span, Kind, Listed};
 use crate::layout::{hole_2d, hole_prop_data, hole_thread};
 use crate::loss::SolidEdgeLossCode;
 use crate::proxy::{edge_line, edge_selection, vertex_point};
@@ -174,11 +174,7 @@ fn dimension_slot(
     if id == 0 {
         return Ok(None);
     }
-    let (found, class) = named(cluster, types, id, what)?;
-    if class != DIMENSION_CLASS {
-        return Err(format!("the {what} object is of class {class}"));
-    }
-    dimension_value(&found, what).map(Some)
+    crate::extents::measure_slot(cluster, types, object, end, after, what).map(Some)
 }
 
 /// Whether the slot names a topology proxy.
@@ -190,9 +186,12 @@ fn is_proxy(
     after: usize,
 ) -> bool {
     slot(object, end, after).is_ok_and(|id| {
-        cluster
-            .object(id)
-            .is_some_and(|found| types.class_name(found.form, found.flags) == Some(PROXY_CLASS))
+        cluster.object(id).is_some_and(|found| {
+            matches!(
+                types.class_name(found.form, found.flags),
+                Some(PROXY_CLASS | "TopologyProxyObject")
+            )
+        })
     })
 }
 
@@ -275,7 +274,7 @@ fn proxy_at<'a>(
     what: &str,
 ) -> Result<Object<'a>, String> {
     let (found, class) = named(cluster, types, slot(object, end, after)?, what)?;
-    if class != PROXY_CLASS {
+    if !matches!(class, PROXY_CLASS | "TopologyProxyObject") {
         return Err(format!("the {what} object is of class {class}"));
     }
     Ok(found)
@@ -386,7 +385,10 @@ fn positions(
         let Some(member) = cluster.object(id) else {
             continue;
         };
-        if types.class_name(member.form, member.flags) != Some(HOLE_2D_CLASS) {
+        if !matches!(
+            types.class_name(member.form, member.flags),
+            Some(HOLE_2D_CLASS | "Hole2d Object")
+        ) {
             continue;
         }
         for at in [hole_2d::X, hole_2d::Y] {
@@ -444,7 +446,7 @@ fn hole(
         slot(object, end, HOLE_PROP_AFTER_NAME)?,
         "hole properties",
     )?;
-    if class != PROP_DATA_CLASS {
+    if !matches!(class, PROP_DATA_CLASS | "Hole Data Holder") {
         return Err(format!("the hole properties object is of class {class}"));
     }
     let code = View::u32_le_at(prop.bytes, hole_prop_data::HOLE_TYPE)
@@ -792,10 +794,13 @@ pub(crate) fn project(
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+        if !matches!(
+            types.class_name(object.form, object.flags),
+            Some(PART_CLASS | "PartObject")
+        ) {
             continue;
         }
-        let Some((_, end)) = function_span(&object) else {
+        let Some((_, end)) = operand_span(&object, types) else {
             continue;
         };
         let id = feature_id(entry.object);

@@ -373,3 +373,30 @@ fn circle_crossing_the_axis_stays_unresolved() {
     let result = revolution_of(&circle, 2.0, Slot::Dim(FRAC_PI_2), [0.0; 3]);
     assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
 }
+
+#[test]
+fn revolved_cutout_cuts_with_the_stored_axis_and_angle() {
+    let result = decode(extent_document(
+        "JMRevolvedCutoutFunction",
+        &XZ,
+        &bar(),
+        Slots {
+            kind: Slot::Double(13.0),
+            side: Slot::Double(2.0),
+            third: Slot::Axis {
+                point: [0.0; 3],
+                direction: [0.0, 0.0, 1.0],
+            },
+            angle: Slot::Double(TAU),
+        },
+    ));
+    let revolve = revolve_of(&result);
+    assert_eq!(
+        revolve.output.boolean,
+        Some(Boolean::Apply {
+            op: BooleanOp::Cut,
+            targets: None
+        })
+    );
+    assert!((sweep(revolve).abs() - TAU).abs() <= EPS_VALUE);
+}

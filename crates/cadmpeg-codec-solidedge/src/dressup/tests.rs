@@ -835,3 +835,42 @@ fn round_of_a_straight_edge_states_the_edge_line() {
     }
     assert!(!codes(&result).contains(&"feature.selection-unread".to_owned()));
 }
+
+#[test]
+fn early_round_reads_double_radius_and_retains_unread_selection() {
+    let result = decode(crate::test_support::early_dressup_document(
+        ROUND,
+        None,
+        &[
+            (72, Dress::Proxy),
+            (104, Dress::Value(Slot::Double(1.0))),
+            (136, Dress::Value(Slot::Double(0.002))),
+        ],
+    ));
+    let sets = &fillet(&result).sets;
+    assert_eq!(sets.len(), 1);
+    assert!(near(radius(&sets[0]), 2.0));
+    let found = codes(&result);
+    assert!(found.contains(&"feature.early-operands-assumed".to_owned()));
+    assert!(found.contains(&"feature.selection-unread".to_owned()));
+    assert!(!found.contains(&"feature.operands-pending".to_owned()));
+}
+
+#[test]
+fn early_hole_reads_properties_and_position() {
+    let members = [Member2d::Hole([0.0, 0.0])];
+    let result = decode(crate::test_support::early_dressup_document(
+        HOLE,
+        Some((&XY, &members)),
+        &[
+            (96, Dress::Props(props(0, 0.004))),
+            (208, Dress::Value(Slot::Double(16.0))),
+            (236, Dress::Value(Slot::Double(2.0))),
+        ],
+    ));
+    assert!(matches!(operation(&result), FeatureOperation::Hole(_)));
+    assert_eq!(result.ir().design.sketch_entities.len(), 1);
+    let found = codes(&result);
+    assert!(found.contains(&"feature.early-operands-assumed".to_owned()));
+    assert!(!found.contains(&"feature.operands-pending".to_owned()));
+}

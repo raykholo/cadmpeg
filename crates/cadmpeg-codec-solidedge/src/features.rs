@@ -343,7 +343,7 @@ pub(crate) fn operand_span(object: &Object<'_>, types: &TypeTable) -> Option<(St
 fn function_family(function: &str) -> Option<OperationFamily> {
     Some(match function {
         "JMProtrusionFunction" | "JMCutoutFunction" => OperationFamily::Extrude,
-        "JMRevolvedProtrusionFunction" => OperationFamily::Revolve,
+        "JMRevolvedProtrusionFunction" | "JMRevolvedCutoutFunction" => OperationFamily::Revolve,
         "JMMultiSweepProtrusionFunction" => OperationFamily::Sweep,
         "JMHelixProtrusionFunction" => OperationFamily::HelicalSweep,
         "JMLoftedProtrusionFunction" => OperationFamily::Loft,
@@ -760,17 +760,14 @@ pub(crate) fn project<'a>(
     ir.design.containers.push(container);
     ir.design.features.extend(features);
     if is_early {
-        let extrusions: Vec<Listed> = listed
-            .iter()
-            .filter(|entry| matches!(&entry.kind, Kind::Function(Some(name)) if matches!(name.as_str(), "JMProtrusionFunction" | "JMCutoutFunction" | "JMExtrudedSurfaceAssocFunc")))
-            .cloned()
-            .collect();
-        if !extrusions.is_empty() {
+        if !listed.is_empty() {
             losses.push(SolidEdgeLossCode::FeatureEarlyOperandsAssumed.note(
-                "early extrusion operands use the profile and extent slots after the counted function name; their field positions are assumed (DR-1262)",
+                "early feature operands use slots after the counted function name; their field positions are assumed (DR-1262)",
             ));
-            crate::sketches::project(ctx, &cluster, &types, &extrusions, ir, losses)?;
-            crate::extents::project(&cluster, &types, &extrusions, ir, losses);
+            crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
+            crate::extents::project(&cluster, &types, &listed, ir, losses);
+            crate::sheet_metal::project_base_tabs(&cluster, &types, &listed, ir, losses);
+            crate::dressup::project(&cluster, &types, &listed, ir, losses);
         }
     } else {
         crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;

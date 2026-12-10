@@ -82,7 +82,7 @@ enum Shape {
     /// An extruded protrusion (`cut` false) or cutout (`cut` true).
     Extrude { cut: bool, sheet: bool },
     /// A revolved protrusion.
-    Revolve,
+    Revolve { cut: bool },
 }
 
 fn shape(function: &str) -> Option<Shape> {
@@ -99,7 +99,8 @@ fn shape(function: &str) -> Option<Shape> {
             cut: false,
             sheet: true,
         },
-        "JMRevolvedProtrusionFunction" => Shape::Revolve,
+        "JMRevolvedProtrusionFunction" => Shape::Revolve { cut: false },
+        "JMRevolvedCutoutFunction" => Shape::Revolve { cut: true },
         _ => return None,
     })
 }
@@ -386,7 +387,7 @@ pub(crate) fn axis_at(
 ) -> Result<AxisValue, String> {
     let id = slot(object, end, after)?;
     let (found, class) = named(cluster, types, id, "axis")?;
-    if class != AXIS_CLASS {
+    if !matches!(class, AXIS_CLASS | "ReferenceAxisObject") {
         return Err(format!("the axis object is of class {class}"));
     }
     if found.bytes.get(ref_axis::MARKER).copied() != Some(ref_axis::MARKER_VALUE) {
@@ -467,6 +468,7 @@ fn revolve(
     object: &Object<'_>,
     end: usize,
     profile: &Profile,
+    cut: bool,
 ) -> Result<FeatureOperation, String> {
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
     if !is(kind, KIND_FINITE) {
@@ -511,7 +513,7 @@ fn revolve(
         }),
         span: Some(span),
         fit: None,
-        output: output(false),
+        output: output(cut),
         native_options: BTreeMap::new(),
         source_settings: BTreeMap::new(),
     })))
@@ -628,7 +630,7 @@ pub(crate) fn project(
             Shape::Extrude { cut, sheet } => {
                 extrude(cluster, types, &object, end, cut, sheet, &profile)
             }
-            Shape::Revolve => revolve(cluster, types, &object, end, &profile),
+            Shape::Revolve { cut } => revolve(cluster, types, &object, end, &profile, cut),
         };
         match read {
             Ok(operation) => {

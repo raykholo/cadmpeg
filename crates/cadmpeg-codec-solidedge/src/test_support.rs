@@ -1132,6 +1132,23 @@ pub(crate) fn dressup_document(
     profile: Option<(&ProfileFrame, &[Member2d])>,
     slots: &[(usize, Dress)],
 ) -> Vec<u8> {
+    dressup_document_form(function, profile, slots, false)
+}
+
+pub(crate) fn early_dressup_document(
+    function: &str,
+    profile: Option<(&ProfileFrame, &[Member2d])>,
+    slots: &[(usize, Dress)],
+) -> Vec<u8> {
+    dressup_document_form(function, profile, slots, true)
+}
+
+fn dressup_document_form(
+    function: &str,
+    profile: Option<(&ProfileFrame, &[Member2d])>,
+    slots: &[(usize, Dress)],
+    early: bool,
+) -> Vec<u8> {
     let mut body = part_body(function);
     let end = body.len();
     let last = slots.iter().map(|(after, _)| *after).max().unwrap_or(0);
@@ -1215,6 +1232,43 @@ pub(crate) fn dressup_document(
             body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
             extra.push(object);
         }
+    }
+    if early {
+        let (view, _, _) = early::streams();
+        let mut classes = DRESSUP_CLASSES.to_vec();
+        classes[1] = "PartObject";
+        classes[6] = "Profile Object";
+        classes[7] = "Profile2d Object";
+        classes[17] = "Hole2d Object";
+        classes[18] = "Hole Data Holder";
+        classes[19] = "TopologyProxyObject";
+        classes.push("Feature Navigator View");
+        classes.push("Part Graphic Support Object");
+        extra.push(Object {
+            id: 1,
+            form: 20,
+            flags: 0x2000,
+            body: view[16..8 + crate::layout::early_navigator_view::LEN].to_vec(),
+        });
+        extra.push(Object {
+            id: 2,
+            form: 21,
+            flags: 0x2000,
+            body: Vec::new(),
+        });
+        extra.push(Object {
+            id: 10,
+            form: 1,
+            flags: 0x2000,
+            body,
+        });
+        extra.sort_by_key(|object| object.id);
+        let (cluster, map) = cluster_and_map(&extra);
+        return document(&[
+            ("PSMcluster0", cluster),
+            ("PSMspacemap/0x00000000", map),
+            ("PSMtypetable", type_table(&classes, &[])),
+        ]);
     }
     feature_with_groups(body, extra, &DRESSUP_CLASSES)
 }
