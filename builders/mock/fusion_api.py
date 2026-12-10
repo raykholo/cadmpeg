@@ -715,6 +715,7 @@ class Recorded(EnumProperties):
 class Input:
     def setThinExtrude(self, location, thickness):
         validate_enum('ThinExtrudeWallLocation', location)
+        self.thin_thickness = number(thickness)
         self.log.append(('thin_extrude', location, thickness))
         return True
 
@@ -791,11 +792,13 @@ class Input:
         return True
 
     def setTwoSidesExtent(self, first, second, taper1, taper2):
+        self.second_extent = second
         self.extent, self.direction = first, 'two_sides'
         self.log.append(('two_extents', first,second,taper1,taper2))
         return True
 
     def setSymmetricExtent(self, distance, whole, taper):
+        self.whole = whole
         self.extent, self.direction = distance, 'sym'
         self.log.append(('symmetric_extent',distance,whole,taper))
         return True
@@ -960,7 +963,15 @@ class FeatureCollection:
             height = number(inp.extent) if isinstance(inp.extent, str) and inp.extent[0].isdigit() else 1
             half = height/2 if inp.direction == 'sym' else 0
             sheet = Body((a.x, a.y, -half), (b.x, b.y, height-half))
-            sheet.isSolid = False
+            sheet.isSolid = getattr(inp, 'isSolid', False)
+            if sheet.isSolid:
+                thickness = inp.thin_thickness
+                low = -height if inp.direction == 'sym' and not inp.whole else -half
+                if inp.direction == 'two_sides':
+                    low = -number(inp.second_extent)
+                high = height if inp.direction != 'sym' or not inp.whole else height/2
+                sheet = Body((a.x, a.y-thickness/2, low), (b.x, b.y+thickness/2, high))
+                sheet.mock_volume = (b.x-a.x)*thickness*(high-low)
             self.root.bRepBodies.append(sheet)
             self.log.append(('surface_extrude', inp.isSolid))
         elif self.kind == 'extrude':
@@ -1377,7 +1388,7 @@ class Body:
 
     def getPhysicalProperties(self,accuracy):
         validate_enum('CalculationAccuracy', accuracy)
-        return NS(volume=6)
+        return NS(volume=getattr(self, "mock_volume", 6))
 
 
 class PlaneInput:
@@ -1652,7 +1663,7 @@ class Timeline:
         self.log.append(('timeline_end',))
 
     def insert(self, obj):
-        obj.timelineObject = NS(index=self._marker, isSuppressed=False)
+        obj.timelineObject = Recorded(self.log, 'timeline_state', index=self._marker, isSuppressed=False)
         self.items.insert(self._marker, obj)
         self._marker += 1
         for index, item in enumerate(self.items):

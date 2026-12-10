@@ -10647,33 +10647,133 @@
       "variants": {
         "a": {
           "source_text": "Open XY line (0,0) to (20,0). Thin Extrude thickness 2, wall center, direction +, distance 10; second side 4 for two sides; symmetric 10 each way. New Body. For open inside use y0…2, outside y−2…0.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    20,
+                    0,
+                    0
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "op": "new",
+              "distance": 10,
+              "direction": "+",
+              "thin": true,
+              "thickness": 2,
+              "wall_location": "center",
+              "open_profile": true,
+              "profile": "last",
+              "extent": "distance"
+            }
+          ],
+          "scripted": true,
+          "notes": "not yet checked on a real Fusion run"
         },
         "b": {
           "source_text": "Open XY line (0,0) to (20,0). Thin Extrude thickness 2, wall center, direction two_sides, distance 10; second side 4 for two sides; symmetric 10 each way. New Body. For open inside use y0…2, outside y−2…0.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    20,
+                    0,
+                    0
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "op": "new",
+              "distance": 10,
+              "direction": "two_sides",
+              "thin": true,
+              "thickness": 2,
+              "wall_location": "center",
+              "open_profile": true,
+              "distance2": 4,
+              "profile": "last",
+              "extent": "distance"
+            }
+          ],
+          "scripted": true,
+          "notes": "not yet checked on a real Fusion run"
         },
         "c": {
           "source_text": "Open XY line (0,0) to (20,0). Thin Extrude thickness 2, wall center, direction sym, distance 10; second side 4 for two sides; symmetric 10 each way. New Body. For open inside use y0…2, outside y−2…0.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    20,
+                    0,
+                    0
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "op": "new",
+              "distance": 10,
+              "direction": "sym",
+              "thin": true,
+              "thickness": 2,
+              "wall_location": "center",
+              "open_profile": true,
+              "profile": "last",
+              "extent": "distance"
+            }
+          ],
+          "scripted": true,
+          "notes": "not yet checked on a real Fusion run"
         },
         "d": {
           "source_text": "Open XY line (0,0) to (20,0). Thin Extrude thickness 2, wall inside, direction +, distance 10; second side 4 for two sides; symmetric 10 each way. New Body. For open inside use y0…2, outside y−2…0.",
           "ops": [],
           "scripted": false,
-          "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+          "why_not": "ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested inside/outside Y bounds."
         },
         "e": {
           "source_text": "Open XY line (0,0) to (20,0). Thin Extrude thickness 2, wall outside, direction +, distance 10; second side 4 for two sides; symmetric 10 each way. New Body. For open inside use y0…2, outside y−2…0.",
           "ops": [],
           "scripted": false,
-          "why_not": "root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented."
+          "why_not": "ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested inside/outside Y bounds."
         }
       },
       "expect": {

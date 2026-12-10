@@ -178,6 +178,8 @@ class FusionTests(unittest.TestCase):
         expected.update(('F61b', 'F61c', 'F62a', 'F62b'))
         # F63–F70 add scripted thin, revolve, entity, All, move, remove and projection cases.
         expected.update('F63a F63b F63c F65a F65b F65c F66a F67a F67b F67c F68a F68d F69a F69b F70a F70b'.split())
+        # F64a-c now make open thin extrudes.
+        expected.update('F64a F64b F64c'.split())
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
         self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
         self.assertIn(('hole_depth', '6 mm', '118 deg'), log)

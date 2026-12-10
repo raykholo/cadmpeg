@@ -4,7 +4,10 @@ import json
 from pathlib import Path
 import unittest
 
-import test_fusion as base
+try:
+    from . import test_fusion as base
+except ImportError:
+    import test_fusion as base
 
 
 BLOCK = [
@@ -101,6 +104,17 @@ class FusionRoundTwoTests(unittest.TestCase):
         self.assertIn(('thin_extrude', 0, '2 mm'), log)
         self.assertIn(('free_move', 0, 2, 0), log)
         self.assertIn(('feature', 'move'), log)
+
+    def test_open_thin_and_suppressed_recipe_history(self):
+        spec = json.loads(base.SPEC.read_text())
+        rows = [r for r in base.emitter._rows(spec) if r['id'] in
+                ('P04f', 'P04g', 'P04h', 'F64a', 'F64b', 'F64c')]
+        _, results, log, _, _ = self.execute({'recipes': rows})
+        self.assertEqual(len(results), 6)
+        self.assertTrue(all(r['status'] == 'ok' for r in results), results)
+        self.assertEqual(log.count(('timeline_state', 'isSuppressed', True)), 3)
+        self.assertEqual(log.count(('thin_extrude', 0, '2 mm')), 3)
+        self.assertFalse(any(c[0] == 'delete' for c in log))
 
     def test_native_history_refusals_name_api_limit(self):
         source = base.emitter.emit({'recipes': []})['builders/dist/fusion/fixture_job.py']
@@ -226,9 +240,10 @@ class FusionRoundTwoTests(unittest.TestCase):
         self.assertEqual(len(queue),262)
         # F13a/b script their coils with the section given in the coil itself.
         # The sixteen scripted F63 to F70 designs build: 167 + 16.
-        self.assertEqual(sum(r['status']=='ok' for r in queue),183)
+        # F64a-c move from refused to scripted centered open-profile thin extrudes.
+        self.assertEqual(sum(r['status']=='ok' for r in queue),186)
         # The other eleven F63 to F70 designs name their manual-build reason: 68 + 11.
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),79)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),76)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,
