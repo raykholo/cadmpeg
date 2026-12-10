@@ -92,3 +92,5 @@ Builder 2026.12.09.1 casts generic sheet-metal styles (including copied rules) t
 `SheetMetalStyle` before editing their members. Python operation failures retain
 the application error and append the failing step, including native creation calls
 and geometric selectors, to help diagnose a volunteer run.
+
+We create shell definitions in the iLogic rule through the installed Inventor interop assembly to preserve numeric thickness and direction on Inventor 2016. The run log records the step before the call and whether typed interop or the late-bound fallback ran; the fallback is used when the matching interop folder is absent.

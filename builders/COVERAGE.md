@@ -11,7 +11,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 151 | 82 | 69 |
-| Fusion | 467 | 361 | 106 |
+| Fusion | 494 | 377 | 117 |
 | Inventor | 233 | 220 | 13 |
 | NX | 149 | 34 | 115 |
 | Onshape | 225 | 203 | 22 |
@@ -363,6 +363,33 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F61c | — | scripted | — | — | — | — | — | — | — | — |
 | F62a | — | scripted | — | — | — | — | — | — | — | — |
 | F62b | — | scripted | — | — | — | — | — | — | — | — |
+| F63a | — | scripted | — | — | — | — | — | — | — | — |
+| F63b | — | scripted | — | — | — | — | — | — | — | — |
+| F63c | — | scripted | — | — | — | — | — | — | — | — |
+| F63d | — | not yet: ThinExtrudeWallLocation inside/outside enum is not used in the repository. | — | — | — | — | — | — | — | — |
+| F63e | — | not yet: ThinExtrudeWallLocation inside/outside enum is not used in the repository. | — | — | — | — | — | — | — | — |
+| F64a | — | not yet: root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented. | — | — | — | — | — | — | — | — |
+| F64b | — | not yet: root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented. | — | — | — | — | — | — | — | — |
+| F64c | — | not yet: root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented. | — | — | — | — | — | — | — | — |
+| F64d | — | not yet: root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented. | — | — | — | — | — | — | — | — |
+| F64e | — | not yet: root.createOpenProfile is used only for surface extrudes; solid thin open profiles are not implemented. | — | — | — | — | — | — | — | — |
+| F65a | — | scripted | — | — | — | — | — | — | — | — |
+| F65b | — | scripted | — | — | — | — | — | — | — | — |
+| F65c | — | scripted | — | — | — | — | — | — | — | — |
+| F66a | — | scripted | — | — | — | — | — | — | — | — |
+| F66b | — | not yet: ToEntityExtentDefinition.create with BRepVertex requires a vertex selector absent from this builder. | — | — | — | — | — | — | — | — |
+| F66c | — | not yet: ToEntityExtentDefinition.create with BRepBody requires a body target selector absent from this builder. | — | — | — | — | — | — | — | — |
+| F67a | — | scripted | — | — | — | — | — | — | — | — |
+| F67b | — | scripted | — | — | — | — | — | — | — | — |
+| F67c | — | scripted | — | — | — | — | — | — | — | — |
+| F68a | — | scripted | — | — | — | — | — | — | — | — |
+| F68b | — | not yet: Matrix3D.setToRotation is not used by the Fusion builder. | — | — | — | — | — | — | — | — |
+| F68c | — | not yet: Matrix3D.setToRotation is not used by the Fusion builder. | — | — | — | — | — | — | — | — |
+| F68d | — | scripted | — | — | — | — | — | — | — | — |
+| F69a | — | scripted | — | — | — | — | — | — | — | — |
+| F69b | — | scripted | — | — | — | — | — | — | — | — |
+| F70a | — | scripted | — | — | — | — | — | — | — | — |
+| F70b | — | scripted | — | — | — | — | — | — | — | — |
 | D01a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D01b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D01c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
