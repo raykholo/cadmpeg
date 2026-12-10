@@ -906,7 +906,8 @@ class Preflight(Base):
         with patch.object(sw.Application, 'GetUserPreferenceIntegerValue', reads):
             rows = self.go(['P01a'])
         self.assertEqual(rows[0]['status'], 'ok')
-        self.assertIn('preflight: STEP AP214: error 0x0 STEP AP214 is not set', self.lines())
+        # since 2026.12.10.2 the line also names the value SolidWorks reports (AP203 on SolidWorks 2026 in the field)
+        self.assertIn('preflight: STEP AP214: error 0x0 STEP AP214 is not set (SolidWorks reports 203)', self.lines())
 
     def test_a_desktop_that_cannot_be_written_is_logged_and_the_zip_stays(self):
         # Root-proof (CI runs as root): the probe file's place is a directory, and the mock refuses the Desktop copy.
@@ -934,13 +935,14 @@ class Preflight(Base):
         drawings = (DIST / 'FixtureDrawings.bas').read_text(encoding='utf-8')
         run = vba(bas, 'Private Sub PreflightRun(')
         for piece in ('PreflightSay folder, CStr(kind) & " template", failure', 'PreflightSay folder, "throw-away part", failure', 'app.CloseDoc test.GetTitle()',
-                      'GetUserPreferenceIntegerValue(78) <> 214', 'PreflightSay folder, "output folder", PreflightWritable(fs, folder)', '"Desktop"'):
+                      'stepActual <> 214 And stepActual <> 242', 'PreflightSay folder, "output folder", PreflightWritable(fs, folder)', '"Desktop"'):
             self.assertIn(piece, run)
         self.assertNotIn('SaveAs', run)
         self.assertIn('Hex$(Err.Number)', run)
         main = vba(bas, 'Public Sub main()')
         self.assertLess(main.index('PreflightOutput(fs, target)'), main.index('fs.CreateFolder folder'))
-        self.assertLess(main.index('SetUserPreferenceIntegerValue(78, 214)'), main.index('PreflightRun folder, needKinds'))
+        # since 2026.12.10.2 ConfigureStep sets AP214 (or AP242 when 214 does not read back) before the preflight
+        self.assertLess(main.index('ConfigureStep folder'), main.index('PreflightRun folder, needKinds'))
         self.assertLess(main.index('PreflightRun folder, needKinds'), main.index('RunDesign i, folder'))
         out = vba(bas, 'Private Function PreflightOutput(')
         self.assertIn('Fix: choose a folder this Windows account can write to', out)

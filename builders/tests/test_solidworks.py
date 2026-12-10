@@ -463,3 +463,57 @@ class SolidWorksTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class DesignSelectionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.scope, cls.artifacts = runtime(source_spec())
+
+    def test_selection_parsing_and_empty(self):
+        designs = self.scope['DESIGNS']
+        identity = designs[0]['id']
+        selected, unknown = self.scope['select_designs']('  ' + identity.lower() + ', ' + identity.upper() + ' missing missing')
+        self.assertIn(identity, [d['id'] for d in selected])
+        self.assertEqual(unknown, ['missing'])
+        self.assertEqual(self.scope['select_designs']('')[0], designs)
+
+    def test_dependencies(self):
+        for design in self.scope['DESIGNS']:
+            dependencies = self.scope['design_dependencies'](design)
+            if dependencies:
+                selected, _ = self.scope['select_designs'](design['id'])
+                self.assertTrue(set(dependencies) <= {d['id'] for d in selected})
+
+    def test_step_fallback_and_headers(self):
+        app = Application()
+        notes = []
+        with patch.object(app, 'SetUserPreferenceIntegerValue', return_value=True) as setter, \
+             patch.object(app, 'GetUserPreferenceIntegerValue', return_value=203), \
+             patch.dict(self.scope, log_line=lambda *args: notes.append(args[-1])):
+            self.scope['configure_step'](app, None)
+        self.assertEqual([call.args for call in setter.call_args_list], [(78, 214), (78, 242)])
+        self.assertTrue(any('read-back 203' in note for note in notes))
+        for schema in ('AUTOMOTIVE_DESIGN', 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING', 'CONFIG_CONTROL_DESIGN'):
+            self.assertEqual(self.scope['step_schema']("FILE_SCHEMA(('" + schema + "'));"), schema)
+
+    def test_macro_selection_and_result_marker(self):
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        self.assertIn('If onlyActive Then RunsHere = onlyMembers.Exists(DesignId(index))', macro)
+        self.assertIn('""only_designs""', macro)
+        self.assertIn('SetupOnlyDesigns', macro)
+
+    def test_filtered_results_marker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            rows = [{'id': 'example', 'files': []}]
+            with patch.dict(self.scope, ONLY_ACTIVE=[True], ONLY_DESIGNS=['example']):
+                self.scope['write_results'](folder, rows)
+            self.assertEqual(json.loads((folder / 'results.json').read_text())[0]['only_designs'], ['example'])
+
+    def test_launcher_unattended_selection(self):
+        from builders.gen import emit_solidworks_launcher
+        text = Path(emit_solidworks_launcher.__file__).read_text()
+        start = text.index('If Len(Environ$("FIXTURE_UNATTENDED")) = 0 Then')
+        end = text.index('End If', start)
+        self.assertIn('Only these designs (ids separated by spaces; empty = all)', text[start:end])
+        self.assertIn('"OnlyDesigns", answer', text[start:end])

@@ -169,6 +169,11 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 
 - **W07a, construction geometry.** On XY (Front Plane), sketch BodySketch: a centered 40 × 30 rectangle at (0, 0); Extruded Boss/Base 10 mm, new body, named Body. On XZ (Top Plane), sketch HandleSketch, unused by any feature. Use a sketch origin at world (60, 0, 0), with sketch x along X and sketch y along -Z: a construction line (-15, 0) to (15, 0), a construction circle at (0, 20), radius 5, a construction quarter arc about (0, 0), radius 10, from (10, 0) to (0, 10) through (7.071067812, 7.071067812), and a normal line (-15, 30) to (15, 30). All dimensions in mm. This places every handle entity clear of the block. How: 1. Sketch the rectangle on Front Plane and extrude it 10 mm; name the sketch BodySketch and the body feature Body. 2. Sketch on Top Plane, name it HandleSketch, and draw the line, circle, arc and normal line at the stated positions. 3. Select each of the first three entities and tick For construction in its PropertyManager. Leave the last line normal. 4. Close the sketch and save as W07a. We have not yet checked this save on a real SolidWorks.
 
+### 2026.12.10.2
+
+- **Only these designs.** The launcher's settings now ask "Only these designs": type recipe ids separated by spaces or commas (for example W06a W07a) and the builder builds just those, plus the parts any assembly among them places. Leave it empty to build everything. The answer is kept until you clear it, and a run with a list says so in its log and its results.
+- **STEP schema.** The builder sets STEP AP214, reads the setting back and tries AP242 if SolidWorks reports something else. The log names the value SolidWorks reports and the schema written in the first STEP file, so a run that writes AP203 shows it plainly. Not yet checked on SolidWorks 2026.
+
 ## Running in parts
 
 Why: a full run takes an hour or more. If the computer resets in the middle (a virtual machine that comes back clean), everything not already sent is gone. In parts, each part is a few minutes, you send its zip as it finishes, and a reset loses only the part in progress.
@@ -382,3 +387,5 @@ alone; the several-edge chamfer selects each edge in turn (the second with Appen
 (Type swWrapSketchType_Emboss or swWrapSketchType_Engrave, the Deboss of the PropertyManager; the depth; ReverseDir false;
 Method swWrapMethods_Analytical; a fifth argument of 5) with the face selected at mark 1 and the sketch at mark 4. A cylinder's
 face is found by the radial direction at its point, since a cylinder has no single normal. Both routes make the same calls.
+
+We can select recipes with OnlyDesigns in the launcher settings: enter ids separated by spaces or commas, or leave it empty for all. Saved selections apply to unattended runs too. Assemblies include required parts; full rebuilds the selection and left skips recipes already built on this version. Filtered results carry only_designs in each row and selection.json records the selection even when there are no rows.
