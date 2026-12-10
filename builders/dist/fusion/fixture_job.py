@@ -24,7 +24,7 @@ import time
 import zipfile
 from pathlib import Path
 
-BUILDER_VERSION = '2026.12.08.1'
+BUILDER_VERSION = '2026.12.10.1'
 # Run in parts: 'all' runs every recipe in one go. Put a part number here (or in part.txt beside this script, or
 # FIXTURE_PART) to run only that part: about 20 recipes, its own folder and zip, "part k of N" in results.json.
 RUN_PART = 'all'
@@ -3132,8 +3132,13 @@ def run_main(app, adsk):
     ident = privacy_identity()
     safe_default = privacy_default_parent(ident, Path.home() / 'FixtureBuilder' / 'out')
     parent = Path(globals().get('FIXTURE_OUTPUT') or safe_default)
+    # A queue job on our own test machine may name exactly one output folder whose path has a user name, by setting
+    # FIXTURE_OUTPUT_EXACT_OK to the same string as FIXTURE_OUTPUT. Only that folder; the check of every written file for the
+    # user folder path still runs, so nothing that carries it is kept. Volunteers' runs never set it.
+    exact_ok = globals().get('FIXTURE_OUTPUT_EXACT_OK')
     try:
-        privacy_check_output(parent, ident, safe_default)
+        if not (exact_ok and globals().get('FIXTURE_OUTPUT') and str(exact_ok) == str(globals().get('FIXTURE_OUTPUT'))):
+            privacy_check_output(parent, ident, safe_default)
     except RuntimeError as exc:
         if not unattended():
             try:
