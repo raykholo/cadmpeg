@@ -88,7 +88,7 @@ class S02jSpecTests(unittest.TestCase):
         capability = json.loads((ROOT / 'builders/dist/solidworks/capability.json').read_text())
         self.assertEqual(capability['S02j'], {'scripted': True, 'why_not': ''})
         # P17a-f add six not-scripted thread designs.
-        self.assertEqual(json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']["designs"], 207)  # P04 r6 (booklet 1.90) adds f, g, h
+        self.assertEqual(json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']["designs"], 208)  # P04 r6 (booklet 1.90) adds f, g, h
 
 
 class S02jBuildTests(Round4Base):
@@ -96,10 +96,10 @@ class S02jBuildTests(Round4Base):
         by_id = {d['id']: d for d in self.designs}
         self.assertTrue(by_id['S02j']['scripted'])
         # P17a-f add six not-scripted thread designs.
-        self.assertEqual(len(self.designs), 207)  # P04 r6 adds f, g, h
+        self.assertEqual(len(self.designs), 208)  # P04 r6 adds f, g, h
         # S02i and S04c are skipped by name; S02j is one more scripted design (round 4's count was 103); round 19 adds 29
         # scripted assembly designs (A11 to A19, A25), round 19b the other 15 (A20 to A24, A26): 104 + 29 + 15 = 148, 148 + 4 not scripted.
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 183)
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 184)
 
     def test_the_flange_gets_its_own_radius_and_k_factor(self):
         for revision in ('26.5.0', '34.4.0'):
