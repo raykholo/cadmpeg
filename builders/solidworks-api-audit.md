@@ -1469,3 +1469,7 @@ document's active one and that nothing was inserted before; `app.insert_part_rej
 Not checked on a real SolidWorks: that InsertPart3 with the config name returns a feature on every release from 2018, that Break link leaves a
 file without an external reference, and the face and volume counts of the answer key (6000 and 6 faces; 5640 and 10 faces: the block less a
 6 x 6 x 10 pocket through it, which adds the four walls of the hole).
+
+## W06: sketch visibility
+
+Both routes select the named earlier sketch and call IModelDoc2.BlankSketch() with no arguments or return value, then clear selection. The recording mock requires one sketch and marks it hidden. We do not read visibility back through an unconfirmed API. Not yet checked on a real SolidWorks.

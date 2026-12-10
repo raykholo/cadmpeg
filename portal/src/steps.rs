@@ -694,6 +694,7 @@ pub fn title(recipe: &str) -> &'static str {
         "W03" => "Chamfer forms",
         "W04" => "Wrap",
         "W05" => "Insert Part",
+        "W06" => "Sketch visibility",
         "O01" => "Sketch curves",
         "O02" => "Extrude and cuts",
         "O03" => "Extrude up to a face and to the next",
@@ -715,7 +716,7 @@ pub fn section(recipe: &str) -> &'static str {
         Some('D') => "Drawings",
         Some('N') => "FreeCAD",
         Some('O') => "Onshape",
-        Some('W') if matches!(recipe, "W02" | "W03" | "W04" | "W05") => "Feature history",
+        Some('W') if matches!(recipe, "W02" | "W03" | "W04" | "W05" | "W06") => "Feature history",
         Some('W') => "Curves",
         Some('M') => "CAM",
         Some('X' | 'E') => "Feature history",
@@ -989,6 +990,7 @@ mod tests {
         assert_eq!(section("W03"), "Feature history");
         assert_eq!(section("W04"), "Feature history");
         assert_eq!(section("W05"), "Feature history");
+        assert_eq!(section("W06"), "Feature history");
         assert!(!is_valid(
             &b,
             &Step::parse("solidworks-2024:S11a").expect("step")

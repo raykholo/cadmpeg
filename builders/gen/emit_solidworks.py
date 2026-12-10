@@ -503,7 +503,7 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.09.1'
+BUILDER_VERSION = '2026.12.10.1'
 LAST_PUBLISHED = '2026.12.07.2'
 
 
@@ -1990,7 +1990,7 @@ def preflight(design):
                         or not isinstance(params.get('value'), (int, float)) or params.get('units', 'mm') != 'mm':
                     raise NotScripted('parameter: needs an identifier name, a numeric value and units mm (a global variable)')
             elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state',
-                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis', 'wrap', 'insert_part'):
+                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis', 'wrap', 'insert_part', 'hide_sketch'):
                 raise NotScripted('app_specific ' + op.get('op', 'unknown') + ': native feature/state adapter is not implemented')
             if op['op'] in ('configuration', 'display_state'):
                 state_preflight(op, design['ops'][:position])
@@ -2006,6 +2006,8 @@ def preflight(design):
                 helix_preflight(op, design['ops'][:position])
             if op['op'] == 'wrap':
                 wrap_preflight(op, design['ops'][:position])
+            if op['op'] == 'hide_sketch':
+                hide_sketch_preflight(op, design['ops'][:position])
             if op['op'] == 'insert_part':
                 insert_part_preflight(op, design['ops'][:position])
         if kind == 'hole':
@@ -2118,6 +2120,12 @@ def wrap_preflight(op, previous):
         raise NotScripted('wrap: the sketch ' + repr(params.get('sketch')) + ' is not an earlier sketch')
     if 'face' not in params.get('face', {}):
         raise NotScripted('wrap: needs a face selector')
+
+
+def hide_sketch_preflight(op, previous):
+    name = op.get('params', {}).get('sketch')
+    if not name or not any(o.get('kind', o.get('type')) == 'sketch' and o.get('name') == name for o in previous):
+        raise NotScripted('hide_sketch: params.sketch must name an earlier sketch op')
 
 
 def insert_part_preflight(op, previous):
@@ -7363,6 +7371,14 @@ class Builder:
                     feature = self.insert_part(params)
                 elif op['op'] == 'work_plane':
                     feature = self.reference_plane(dict(base=params['plane'], offset=params.get('offset', 0)))
+                elif op['op'] == 'hide_sketch':
+                    name = params['sketch']
+                    feature = self.refs[name]
+                    call_inputs = 'BlankSketch sketch=' + name
+                    self.select_feature(feature, False, 0, 'sketch to hide', 'SKETCH')
+                    self.doc.BlankSketch()
+                    doc.ClearSelection2(True)
+                    feature = self.last or doc
                 elif op['op'] == 'appearance':
                     target = params.get('target', 'part')
                     if target == 'part':
@@ -21049,6 +21065,14 @@ def _vb_raw(ops, helpers):
             parameters[params['name']] = float(params['value'])
             lines += ['    AddEquation ' + _vb('"%s" = %smm' % (params['name'], repr(float(params['value'])))),
                       '    Set feature = doc.FirstFeature()']
+        elif kind == 'app_specific' and op['op'] == 'hide_sketch':
+            name = op['params']['sketch']
+            lines += ['    callInputs = ' + _vb('BlankSketch sketch=' + name),
+                      '    Set feature = Ref(' + _vb(name) + ')',
+                      '    doc.ClearSelection2 True',
+                      '    SelectFeature feature, False, 0, "sketch to hide", "SKETCH"',
+                      '    doc.BlankSketch', '    doc.ClearSelection2 True',
+                      '    Set feature = lastFeature']
         elif kind == 'app_specific' and op['op'] == 'appearance':
             params = op['params']; target = params.get('target','part')
             expression = 'PartDocument(doc)' if target == 'part' else ('components(' + _vb(target['component']) + ')' if 'component' in target else _vb_geom(target))
