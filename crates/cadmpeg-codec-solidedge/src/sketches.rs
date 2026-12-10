@@ -11,25 +11,29 @@ use std::collections::{BTreeMap, BTreeSet};
 use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{kinds, Construction, FrameValue};
+use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::evaluation::EvaluationStatus;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::{FeatureId, SketchConstraintId, SketchEntityId, SketchId};
 use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::sketch::{
-    DefiningRole, EntityDefinition, EntityRole, Operand, Planar, PlanarCurve, Sketch,
-    SketchConstraint, SketchEntity, SketchPlane, SketchRelation, SketchSolve,
+    DefiningRole, EntityDefinition, EntityRole, Operand, Planar, PlanarCurve, RadialMeasure,
+    Sketch, SketchConstraint, SketchEntity, SketchPlane, SketchRelation, SketchSolve,
 };
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::{Angle, PositiveLength};
+use cadmpeg_ir::scalar::{Angle, Length, PositiveLength};
 use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector3};
 
 use crate::construction;
 use crate::extents::profile_selection;
 use crate::features::{feature_id, function_span, Kind, Listed};
-use crate::layout::{arc_2d, circle_2d, hole_2d, line_2d, profile, profile_2d, sketch_relation};
+use crate::layout::{
+    arc_2d, circle_2d, hole_2d, line_2d, profile, profile_2d, sketch_dimension,
+    sketch_dimension_radius, sketch_hole_radius, sketch_relation,
+};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
@@ -282,10 +286,13 @@ fn member(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Member {
         ARC_CLASS => arc(object.bytes),
         HOLE_2D_CLASS => hole_position(object.bytes),
         KEYPOINT_CLASS => return Member::Keypoint,
+        "CLSID_JBspCurve2d" => return Member::Unread,
         _ => return Member::Other,
     };
     read.map_or(Member::Unread, Member::Curve)
 }
+
+type AuxiliaryEntity = (SketchEntityId, PlanarCurve, Vec<EntityRole<Planar>>);
 
 /// A profile read from the cluster.
 struct Profile {
@@ -295,7 +302,8 @@ struct Profile {
     /// Members that are keypoints, constraints, dimensions or other items.
     unstated: Vec<String>,
     relations: Vec<(u32, SketchRelation<Planar>)>,
-    points: Vec<(u32, PlanarCurve, Vec<EntityRole<Planar>>)>,
+    points: Vec<AuxiliaryEntity>,
+    assumed_members: usize,
     /// Members that name a curve whose values do not read.
     unread: usize,
 }
@@ -320,17 +328,43 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         .object(members_id)
         .filter(|list| types.class_name(list.form, list.flags) == Some(PROFILE_2D_CLASS))
         .ok_or_else(|| "its member list is not a profile-2d object".to_owned())?;
-    let ids = member_ids(&list).ok_or_else(|| "its member list does not read".to_owned())?;
+    let mut ids = member_ids(&list).ok_or_else(|| "its member list does not read".to_owned())?;
+    let mut referenced = BTreeSet::new();
+    for id in &ids {
+        let Some(object) = cluster.object(*id) else {
+            continue;
+        };
+        let offsets: &[usize] = match types.class_name(object.form, object.flags) {
+            Some(KEYPOINT_CLASS) => &[sketch_relation::FIRST, sketch_relation::SECOND],
+            Some("CLSID_JFix2d" | "CLSID_JHoriz2d" | "CLSID_JVert2d") => &[sketch_relation::FIRST],
+            _ => &[],
+        };
+        for at in offsets {
+            if let Some(target) = View::u32_le_at(object.bytes, *at) {
+                if matches!(member(cluster, types, target), Member::Curve(_)) {
+                    referenced.insert(target);
+                }
+            }
+        }
+    }
+    let mut assumed_members = 0;
+    let mut ids_for_relations: BTreeSet<u32> = ids.iter().copied().collect();
+    for target in referenced {
+        if ids_for_relations.insert(target) {
+            ids.push(target);
+            assumed_members += 1;
+        }
+    }
     let mut profile = Profile {
         frame,
         curves: Vec::new(),
         unstated: Vec::new(),
         relations: Vec::new(),
         points: Vec::new(),
+        assumed_members,
         unread: 0,
     };
     let mut seen = BTreeSet::new();
-    let ids_for_relations: BTreeSet<u32> = ids.iter().copied().collect();
     for member_id in ids {
         if member_id == NO_MEMBER {
             continue;
@@ -356,8 +390,20 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
                         .object(member_id)
                         .and_then(|o| types.class_name(o.form, o.flags))
                         .unwrap_or("unknown");
+                    let detail = cluster
+                        .object(member_id)
+                        .and_then(|object| match class {
+                            "CLSID_JDim" => View::u16_le_at(object.bytes, sketch_dimension::KIND)
+                                .map(|kind| format!(" measurement kind {kind}")),
+                            KEYPOINT_CLASS => {
+                                View::u32_le_at(object.bytes, sketch_relation::SELECTOR)
+                                    .map(|selector| format!(" endpoint selector {selector}"))
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or_default();
                     profile.unstated.push(format!(
-                        "{class} object {member_id:#x}: kind or operands unread"
+                        "{class} object {member_id:#x}{detail}: kind or operands unread"
                     ));
                 }
             }
@@ -372,10 +418,13 @@ fn read_relation(
     types: &TypeTable,
     id: u32,
     members: &BTreeSet<u32>,
-    points: &mut Vec<(u32, PlanarCurve, Vec<EntityRole<Planar>>)>,
+    points: &mut Vec<AuxiliaryEntity>,
 ) -> Option<SketchRelation<Planar>> {
     let object = cluster.object(id)?;
     let class = types.class_name(object.form, object.flags)?;
+    if class == "CLSID_JDim" {
+        return read_dimension(object.bytes, cluster, types, members, points);
+    }
     let a = View::u32_le_at(object.bytes, sketch_relation::FIRST)?;
     if !members.contains(&a) {
         return None;
@@ -398,23 +447,46 @@ fn read_relation(
                 b: None,
             })
         }
-        KEYPOINT_CLASS => {
+        "CLSID_JPerpendicular2d" => {
             let b = View::u32_le_at(object.bytes, sketch_relation::SECOND)?;
             if !members.contains(&b)
-                || View::u32_le_at(object.bytes, sketch_relation::SELECTOR)? != 1
+                || !matches!(curve, PlanarCurve::Line { .. })
+                || !matches!(
+                    member(cluster, types, b),
+                    Member::Curve(PlanarCurve::Line { .. })
+                )
             {
                 return None;
             }
-            let Member::Curve(PlanarCurve::Line { start, .. }) = member(cluster, types, b) else {
+            Some(SketchRelation::Perpendicular {
+                a: operand,
+                b: Operand::Entity(entity_id(b)),
+            })
+        }
+        KEYPOINT_CLASS => {
+            let b = View::u32_le_at(object.bytes, sketch_relation::SECOND)?;
+            let selector = View::u32_le_at(object.bytes, sketch_relation::SELECTOR)?;
+            if !members.contains(&b) || !matches!(selector, 1 | 2) {
+                return None;
+            }
+            let Member::Curve(other) = member(cluster, types, b) else {
                 return None;
             };
-            let PlanarCurve::Line { end, .. } = curve else {
+            if !matches!(
+                (&curve, selector),
+                (PlanarCurve::Line { .. }, 1) | (PlanarCurve::Arc { .. }, 2)
+            ) {
                 return None;
-            };
+            }
+            if selector == 2 && !matches!(other, PlanarCurve::Line { .. }) {
+                return None;
+            }
+            let end = endpoint(&curve, false)?;
+            let start = endpoint(&other, true)?;
             let first = id.checked_mul(2)?;
             let second = first.checked_add(1)?;
             points.push((
-                first,
+                endpoint_id(first),
                 PlanarCurve::Point(end),
                 vec![EntityRole {
                     of: entity_id(a),
@@ -422,7 +494,7 @@ fn read_relation(
                 }],
             ));
             points.push((
-                second,
+                endpoint_id(second),
                 PlanarCurve::Point(start),
                 vec![EntityRole {
                     of: entity_id(b),
@@ -432,6 +504,99 @@ fn read_relation(
             Some(SketchRelation::Coincident {
                 a: Operand::Entity(endpoint_id(first)),
                 b: Operand::Entity(endpoint_id(second)),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn endpoint(curve: &PlanarCurve, first: bool) -> Option<FinitePoint2> {
+    match curve {
+        PlanarCurve::Line { start, end } => Some(if first { *start } else { *end }),
+        PlanarCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } => {
+            let angle = if first { start.get() } else { end.get() };
+            let center = center.get();
+            FinitePoint2::new(Point2 {
+                u: center.u + radius.get() * angle.cos(),
+                v: center.v + radius.get() * angle.sin(),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn read_dimension(
+    bytes: &[u8],
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    members: &BTreeSet<u32>,
+    points: &mut Vec<AuxiliaryEntity>,
+) -> Option<SketchRelation<Planar>> {
+    if View::u16_le_at(bytes, sketch_dimension_radius::KIND)? == 260 {
+        if View::u32_le_at(bytes, sketch_dimension_radius::MARKER)?
+            != sketch_dimension_radius::MARKER_VALUE
+        {
+            return None;
+        }
+        let target = View::u32_le_at(bytes, sketch_dimension_radius::TARGET)?;
+        if !members.contains(&target) {
+            return None;
+        }
+        let object = cluster.object(target)?;
+        if types.class_name(object.form, object.flags) != Some(HOLE_2D_CLASS) {
+            return None;
+        }
+        let center = point(object.bytes, hole_2d::X)?;
+        let radius = PositiveLength::new(
+            View::f64_le_at(object.bytes, sketch_hole_radius::RADIUS)? * MM_PER_M,
+        )?;
+        let value = Dimension::Literal(Length::new(
+            View::f64_le_at(bytes, sketch_dimension_radius::VALUE)? * MM_PER_M,
+        )?);
+        let circle = SketchEntityId::compose(
+            &cadmpeg_ir::identity_namespace!("solidedge", "model", "sketch_hole_circle"),
+            target,
+        );
+        if !points.iter().any(|(id, _, _)| id == &circle) {
+            points.push((
+                circle.clone(),
+                PlanarCurve::Circle { center, radius },
+                Vec::new(),
+            ));
+        }
+        return Some(SketchRelation::Radial {
+            of: circle,
+            measure: RadialMeasure::Radius,
+            value,
+        });
+    }
+    if View::u32_le_at(bytes, sketch_dimension::MARKER)? != sketch_dimension::MARKER_VALUE {
+        return None;
+    }
+    let target = View::u32_le_at(bytes, sketch_dimension::TARGET)?;
+    if !members.contains(&target) {
+        return None;
+    }
+    let Member::Curve(curve) = member(cluster, types, target) else {
+        return None;
+    };
+    let stored = View::f64_le_at(bytes, sketch_dimension::VALUE)?;
+    let value = Dimension::Literal(Length::new(stored * MM_PER_M)?);
+    match (View::u16_le_at(bytes, sketch_dimension::KIND)?, curve) {
+        (257, PlanarCurve::Line { .. }) => Some(SketchRelation::Length {
+            of: vec![entity_id(target)],
+            value,
+        }),
+        (261, PlanarCurve::Circle { .. } | PlanarCurve::Arc { .. }) => {
+            Some(SketchRelation::Radial {
+                of: entity_id(target),
+                measure: RadialMeasure::Diameter,
+                value,
             })
         }
         _ => None,
@@ -676,6 +841,12 @@ pub(crate) fn project(
                     profile.unread
                 )));
             }
+            if profile.assumed_members > 0 {
+                losses.push(SolidEdgeLossCode::SketchOperandMembershipAssumed.note(format!(
+                    "profile object {profile_id:#x}: {} curve operand(s) referenced by its relations are absent from its member list; they are read as curves of this profile",
+                    profile.assumed_members
+                )));
+            }
             if !profile.unstated.is_empty() {
                 losses.push(SolidEdgeLossCode::SketchRelationsUnread.note(format!(
                     "{} unread keypoints, constraints, dimensions or other profile members: {}",
@@ -721,10 +892,7 @@ pub(crate) fn project(
                 .curves
                 .into_iter()
                 .map(|(id, curve)| (entity_id(id), curve, Vec::new()));
-            let points = profile
-                .points
-                .into_iter()
-                .map(|(id, curve, roles)| (endpoint_id(id), curve, roles));
+            let points = profile.points;
             for (member_id, curve, roles) in curves.chain(points) {
                 ctx.charge_entities(1, "project Solid Edge sketch entity")?;
                 entities.push(SketchEntity::<Planar> {

@@ -402,14 +402,33 @@ coordinate. Its relation prefix stores:
 | 16 | `u32` endpoint selector |
 
 Selector `1` joins the end of the first line to the start of the second
-line. The decoder states two points with the end and start roles and a
-coincident constraint. Other selectors and curve kinds remain unread.
+line or arc. Selector `2` joins the end of the first arc to the start of
+the second line. The decoder states two points with the end and start roles and a
+coincident constraint. Other selectors and curve kinds remain unread. A curve referenced by a
+profile relation and absent from the member list is read as a member of
+that profile; `sketch.operand-membership-assumed` names this reading.
 
 `CLSID_JFix2d`, `CLSID_JHoriz2d` and `CLSID_JVert2d` store their curve
 identifier at offset 8. They state a fixed, horizontal or vertical
 constraint. A horizontal or vertical operand is a line. Each operand must
 be a curve in the same profile. An unread relation retains its class and
 object identifier in `sketch.relations-unread`.
+
+A sketch `CLSID_JDim` has a `u16` measurement kind at offset 8, a
+`u32` marker `1` at offset 144, a `u32` curve identifier at offset 148,
+and an `f64` value at offset 202. Kind `257` measures a line's length;
+kind `261` measures a circle's or arc's diameter. Length values are metres.
+The target is a curve in the same profile. The repeated-target rule of
+§7.1 applies to feature dimensions; sketch dimensions use this prefix.
+
+Kind `260` dimensions a hole radius. It uses a `u16` kind at offset 8,
+a `u32` marker `1` at offset 140, a `u32` hole identifier at offset 144,
+and an `f64` radius at offset 198. The `CLSID_JHole2d` stores its radius
+as an `f64` at offset 66, in metres. The sketch states the hole position
+and a circle centred there, with a radial constraint on that circle.
+
+A `CLSID_JPerpendicular2d` stores its line identifiers at offsets 8 and
+12. Both operands are lines in the profile.
 
 ### 5.3 Feature profile
 

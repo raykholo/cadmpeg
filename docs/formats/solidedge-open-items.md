@@ -120,10 +120,10 @@
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
 
-### DR-1265. Sketch relation selectors and dimensions
+### DR-1265. Remaining sketch relation and dimension forms
 
-**Question.** Which selectors define the remaining geometric relation operands and driving dimensions?
+**Question.** Which stored kinds and operand selectors define angular dimensions, point-to-point distances, and the parallel, tangent, equal, concentric and symmetric relations? Does a relation reference to a curve absent from the profile member list establish profile membership?
 
-**Known.** A profile-2d member list names curve, keypoint, constraint and dimension objects. A keypoint prefix stores two curve identifiers at offsets 8 and 12 and an endpoint selector at 16. Selector 1 joins the first line end to the second line start. Fixed, horizontal and vertical objects store their operand at offset 8. A `CLSID_JDim` stores its target, repeated target and numeric value in the forms of §7.1.
+**Known.** A profile-2d member list names curve, keypoint, constraint and dimension objects. Line length, circle and arc diameter, hole radius, perpendicular line pairs and line/arc endpoint connections use the forms in §5.2. Dimension kind `257` measures line length, `260` measures hole radius and `261` measures circle or arc diameter. Sketch dimensions have their own target and value prefix and do not use the repeated-target rule of feature dimensions.
 
-**Need.** Save sketches with one relation of each kind, with each endpoint order, and one driving length, radius, diameter and distance dimension. Change one operand or value per copy. Compare the selectors, target references, activity flags and numeric values.
+**Need.** Save a sketch with one angular dimension, one point-to-point distance, and one relation of each remaining kind. Change one operand, endpoint order or dimension value per copy. Compare the kinds, selectors, references and numeric values. For membership, save a sketch constrained to a projected edge and a copy constrained to an in-sketch line; compare the member list and ownership references.

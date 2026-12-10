@@ -26,6 +26,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureSuppressionUnread,
     SketchUnread,
     SketchRelationsUnread,
+    SketchOperandMembershipAssumed,
     FeatureExtentUnread,
     FeatureHelixPitchAssumed,
     FeatureDressupUnread,
@@ -152,6 +153,10 @@ impl SolidEdgeLossCode {
                 LossTaxonomy::FeatureHistoryRetained,
             ),
             Self::SketchUnread => ("sketch.unread", LossTaxonomy::FeatureHistoryRetained),
+            Self::SketchOperandMembershipAssumed => (
+                "sketch.operand-membership-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::SketchRelationsUnread => {
                 ("sketch.relations-unread", LossTaxonomy::RecordNotTyped)
             }

@@ -671,12 +671,20 @@ pub(crate) enum Member2d {
     Horizontal(u32),
     /// A vertical line.
     Vertical(u32),
+    /// A sketch dimension by kind, target and value in metres.
+    Dimension(u16, u32, f64),
+    /// A perpendicular line pair.
+    Perpendicular(u32, u32),
+    /// An unsupported spline curve.
+    Spline,
     /// A constraint.
     Constraint,
     /// The identifier `0xFFFFFFFF`, which names no object.
     None,
     /// A hole position by x and y.
     Hole([f64; 2]),
+    /// A hole centre and its stored radius.
+    HoleRadius([f64; 2], f64),
     /// The identifier of the member at this earlier index, listed again.
     Repeat(usize),
 }
@@ -787,7 +795,28 @@ pub(crate) fn profile_group(
             Member2d::Fixed(id) => (14, id.to_le_bytes().to_vec()),
             Member2d::Horizontal(id) => (15, id.to_le_bytes().to_vec()),
             Member2d::Vertical(id) => (16, id.to_le_bytes().to_vec()),
+            Member2d::Dimension(kind, target, value) => {
+                let mut body = vec![0; 210 - 8];
+                body[..2].copy_from_slice(&kind.to_le_bytes());
+                let p = if *kind == 260 { 144 } else { 148 };
+                body[p - 12..p - 8].copy_from_slice(&1_u32.to_le_bytes());
+                body[p - 8..p - 4].copy_from_slice(&target.to_le_bytes());
+                body[p + 46..p + 54].copy_from_slice(&value.to_le_bytes());
+                (18, body)
+            }
+            Member2d::Perpendicular(a, b) => {
+                let mut body = a.to_le_bytes().to_vec();
+                body.extend_from_slice(&b.to_le_bytes());
+                (19, body)
+            }
+            Member2d::Spline => (20, vec![0; 8]),
             Member2d::Constraint => (12, vec![0; 8]),
+            Member2d::HoleRadius(values, radius) => {
+                let mut bytes = vec![0_u8; 99 - 8];
+                put_reals(&mut bytes, 8, &values[..]);
+                put_reals(&mut bytes, 66, &[*radius]);
+                (17, bytes)
+            }
             Member2d::Hole(values) => {
                 let mut bytes = vec![0_u8; 24 - 8];
                 put_reals(&mut bytes, 8, &values[..]);
@@ -826,7 +855,7 @@ fn arc_body(values: &[f64; 5]) -> Vec<u8> {
 }
 
 /// The class names of [`sketch_document`], by form.
-pub(crate) const SKETCH_CLASSES: [&str; 17] = [
+pub(crate) const SKETCH_CLASSES: [&str; 21] = [
     "ReferencePlaneObject",
     "CLSID_JMPart",
     "CLSID_JMGroup",
@@ -844,6 +873,10 @@ pub(crate) const SKETCH_CLASSES: [&str; 17] = [
     "CLSID_JFix2d",
     "CLSID_JHoriz2d",
     "CLSID_JVert2d",
+    "CLSID_JHole2d",
+    "CLSID_JDim",
+    "CLSID_JPerpendicular2d",
+    "CLSID_JBspCurve2d",
 ];
 
 /// A document with one base-plane triple, one feature of `function` whose

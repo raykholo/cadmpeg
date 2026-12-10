@@ -603,3 +603,58 @@ Parsed by:
 Unstated regions:
 
 - `0..8` (8 B): Object frame.
+
+## `sketch_dimension`
+
+Spec §5.2 · layout: byte offsets · size: 210 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 2 | `kind` | `u16` | little | spec | A sketch `CLSID_JDim` has a `u16` measurement kind at offset 8 |
+| 144 | 4 | `marker` | `u32` | little | spec | `u32` marker `1` at offset 144 · value `1` |
+| 148 | 4 | `target` | `u32` | little | spec | `u32` curve identifier at offset 148 |
+| 202 | 8 | `value` | `f64` | little | spec | and an `f64` value at offset 202. |
+
+Unstated regions:
+
+- `0..8` (8 B): Object frame.
+- `10..144` (134 B): Unstated dimension properties.
+- `152..202` (50 B): Unstated dimension properties.
+
+## `sketch_dimension_radius`
+
+Spec §5.2 · layout: byte offsets · size: 206 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 2 | `kind` | `u16` | little | spec | It uses a `u16` kind at offset 8 |
+| 140 | 4 | `marker` | `u32` | little | spec | a `u32` marker `1` at offset 140 · value `1` |
+| 144 | 4 | `target` | `u32` | little | spec | a `u32` hole identifier at offset 144 |
+| 198 | 8 | `value` | `f64` | little | spec | and an `f64` radius at offset 198. |
+
+Unstated regions:
+
+- `0..8` (8 B): Object frame.
+- `10..140` (130 B): Unstated dimension properties.
+- `148..198` (50 B): Unstated dimension properties.
+
+## `sketch_hole_radius`
+
+Spec §5.2 · layout: byte offsets · size: 74 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 66 | 8 | `radius` | `f64` | little | spec | as an `f64` at offset 66, in metres. |
+
+Unstated regions:
+
+- `0..66` (66 B): Position and unstated hole properties.
