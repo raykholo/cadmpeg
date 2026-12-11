@@ -22,7 +22,6 @@ use crate::layout::{
     straight_edge_proxy,
 };
 use crate::psm::Object;
-use cadmpeg_ir::geometry::{analytic::PlaneSurface, InlineSurface};
 
 /// Bytes of one `f64`.
 const REAL: usize = 8;
