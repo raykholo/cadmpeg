@@ -73,6 +73,8 @@ pub(crate) enum AlibreLossCode {
     HistorySweepSettingsUnmapped,
     /// An end condition holds a logical that the history reads as the reversal of the sketch normal.
     HistoryDirectionFlagAssumed,
+    /// A variable fillet takes its first radius at the start of its edge chain in the stored direction of the edge.
+    HistoryVariableFilletDirectionAssumed,
     /// A state of the list is unreadable and gives no feature.
     HistoryStateUnread,
     /// A state stores an index that disagrees with its position in the state list.
@@ -158,6 +160,9 @@ impl AlibreLossCode {
             Self::HistoryChamferSettingsUnmapped => "history.chamfer-settings-unmapped",
             Self::HistorySweepSettingsUnmapped => "history.sweep-settings-unmapped",
             Self::HistoryDirectionFlagAssumed => "history.direction-flag-assumed",
+            Self::HistoryVariableFilletDirectionAssumed => {
+                "history.variable-fillet-direction-assumed"
+            }
             Self::HistoryStateUnread => "history.state-unread",
             Self::HistoryStateIndexMismatch => "history.state-index-mismatch",
             Self::HistoryHolePositionUnresolved => "history.hole-position-unresolved",
@@ -215,6 +220,7 @@ impl AlibreLossCode {
             | Self::HistoryLoftSettingsUnmapped
             | Self::HistorySweepSettingsUnmapped
             | Self::HistoryDirectionFlagAssumed
+            | Self::HistoryVariableFilletDirectionAssumed
             | Self::HistoryStateUnread
             | Self::HistoryStateIndexMismatch
             | Self::HistoryHolePositionUnresolved
@@ -276,6 +282,7 @@ impl AlibreLossCode {
             | Self::HistoryLoftSettingsUnmapped
             | Self::HistorySweepSettingsUnmapped
             | Self::HistoryDirectionFlagAssumed
+            | Self::HistoryVariableFilletDirectionAssumed
             | Self::HistoryStateUnread
             | Self::HistoryStateIndexMismatch
             | Self::HistoryHolePositionUnresolved
@@ -355,6 +362,7 @@ mod tests {
                 "history.chamfer-settings-unmapped",
                 "history.sweep-settings-unmapped",
                 "history.direction-flag-assumed",
+                "history.variable-fillet-direction-assumed",
                 "history.state-unread",
                 "history.state-index-mismatch",
                 "history.hole-position-unresolved",
