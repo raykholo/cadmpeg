@@ -37,7 +37,7 @@ use cadmpeg_ir::design::ops::swept::{
     Extrude, ExtrudeDirection, ExtrudeOrigin, Loft, LoftShape, Revolve, Section, SectionForm,
     SpineLimits, Sweep, SweepControls, SweepSection,
 };
-use cadmpeg_ir::design::options::{NativeOption, NativeOptions, SolidOutput};
+use cadmpeg_ir::design::options::{Boolean, NativeOption, NativeOptions, SolidOutput};
 use cadmpeg_ir::design::parameter::{
     DesignParameter, DimensionDisplay, ParameterDefinition, ParameterOwner, ParameterValue,
 };
@@ -411,9 +411,13 @@ impl Projection<'_> {
         at: usize,
         feature: &HistoryFeature,
     ) -> Result<FeatureOperation, CodecError> {
+        // A state that does not read may have made a body, so only a feature
+        // whose earlier states all read can be a new body.
+        let all_read = self.history.first_unread.is_none_or(|first| first > at);
+        let new_body = all_read && initial_solid(&self.history.features[..at]);
         let output = || SolidOutput {
             body: None,
-            boolean: None,
+            boolean: new_body.then_some(Boolean::NewBody),
         };
         Ok(match &feature.operation {
             Operation::Origin(position) => {
@@ -554,40 +558,57 @@ impl Projection<'_> {
             Operation::Chamfer {
                 first,
                 second,
+                angle,
                 edge_signatures,
-            } => FeatureOperation::Chamfer(Box::new(Chamfer {
-                sets: vec![ChamferSet {
-                    edges: {
-                        let native = edge_signatures
-                            .iter()
-                            .map(|text| signature_text(text))
-                            .collect();
-                        match self.edge_picks(edge_signatures) {
-                            Some(picks) => picks_of(picks, native)?,
-                            None => unread(native)?,
-                        }
+                attributes,
+            } => {
+                let native = edge_signatures
+                    .iter()
+                    .map(|text| signature_text(text))
+                    .collect();
+                let edges = match self.edge_picks(edge_signatures) {
+                    Some(picks) => picks_of(picks, native)?,
+                    None => unread(native)?,
+                };
+                let size = match (second, angle) {
+                    (_, Some(angle)) => ChamferSize::DistanceAngle {
+                        distance: Some(self.dimension(*first)),
+                        angle: Some(self.dimension(*angle)),
                     },
-                    size: Some(ChamferSize::Distances {
+                    (Some(second), None) => ChamferSize::Distances {
                         first: Some(self.dimension(*first)),
                         second: Some(self.dimension(*second)),
-                    }),
-                    reference: None,
-                    flip: None,
-                    measure: None,
-                }],
-                controls: BlendControls {
-                    corner_style: None,
-                    corners: Vec::new(),
-                    limits: Vec::new(),
-                    keep: None,
-                    transitions: Vec::new(),
-                    overflow: None,
-                    keep_features: None,
-                    round_corners: None,
-                },
-                native_options: BTreeMap::new(),
-                source_settings: BTreeMap::new(),
-            })),
+                    },
+                    (None, None) => ChamferSize::Distance(self.dimension(*first)),
+                };
+                FeatureOperation::Chamfer(Box::new(Chamfer {
+                    sets: vec![ChamferSet {
+                        edges,
+                        size: Some(size),
+                        reference: None,
+                        flip: None,
+                        measure: None,
+                    }],
+                    controls: BlendControls {
+                        corner_style: None,
+                        corners: Vec::new(),
+                        limits: Vec::new(),
+                        keep: None,
+                        transitions: Vec::new(),
+                        overflow: None,
+                        keep_features: None,
+                        round_corners: None,
+                    },
+                    native_options: BTreeMap::from([(
+                        cadmpeg_ir::codec_name!("alibre:step-data-attributes"),
+                        NativeOption::Text(Dimension::Literal(
+                            NonBlankString::new(format!("{attributes:?}"))
+                                .ok_or_else(|| invalid("chamfer attributes are empty"))?,
+                        )),
+                    )]),
+                    source_settings: BTreeMap::new(),
+                }))
+            }
             Operation::Hole {
                 sketch,
                 diameter,
@@ -983,6 +1004,19 @@ impl Projection<'_> {
     }
 }
 
+fn initial_solid(features: &[HistoryFeature]) -> bool {
+    features.iter().all(|feature| {
+        matches!(
+            feature.operation,
+            Operation::Origin(_)
+                | Operation::Axis { .. }
+                | Operation::Plane { .. }
+                | Operation::OffsetPlane { .. }
+                | Operation::Sketch(_)
+        )
+    })
+}
+
 fn uses(operation: &Operation, parameter: usize) -> bool {
     let end = |end: &End| matches!(end, End::Blind(at) if *at == parameter);
     match operation {
@@ -990,7 +1024,12 @@ fn uses(operation: &Operation, parameter: usize) -> bool {
         Operation::Extrude { end: e, .. } => end(e),
         Operation::Revolve { angle, .. } => *angle == parameter,
         Operation::Fillet { radius, .. } => *radius == parameter,
-        Operation::Chamfer { first, second, .. } => *first == parameter || *second == parameter,
+        Operation::Chamfer {
+            first,
+            second,
+            angle,
+            ..
+        } => *first == parameter || *second == Some(parameter) || *angle == Some(parameter),
         Operation::Hole {
             diameter,
             head,

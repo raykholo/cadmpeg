@@ -238,8 +238,10 @@ pub(crate) enum Operation {
     },
     Chamfer {
         first: usize,
-        second: usize,
+        second: Option<usize>,
+        angle: Option<usize>,
         edge_signatures: Vec<String>,
+        attributes: Vec<Value>,
     },
     Hole {
         sketch: usize,
@@ -275,6 +277,10 @@ pub(crate) struct History {
     /// of the list, which is the state number the face records of
     /// `AUTOGRAPH_DATA` give.
     pub(crate) indexed: BTreeMap<u32, usize>,
+    /// The number of features read before the first state that does not
+    /// read, if one does not; the features from that position on may follow
+    /// an operation the history does not hold.
+    pub(crate) first_unread: Option<usize>,
     pub(crate) losses: Vec<LossNote>,
 }
 
@@ -1023,6 +1029,10 @@ pub(crate) fn read(part: &Part21) -> Result<Option<History>, CodecError> {
                 // An unreadable state holds no index to check, and takes no
                 // position among the indexed states it may have held.
                 unread.push(format!("record #{id} at position {at}: {reason}"));
+                reader
+                    .history
+                    .first_unread
+                    .get_or_insert(reader.history.features.len());
             }
             Err(error) => return Err(error),
         }
@@ -1269,9 +1279,54 @@ impl<'a> Reader<'a> {
                         "FILLETOPERATION with a null radius and two length parameter lists is read as a two-distance chamfer; list order selects the support sides"));
                     Operation::Chamfer {
                         first,
-                        second,
+                        second: Some(second),
+                        angle: None,
                         edge_signatures: signatures,
+                        attributes: operation.args.clone(),
                     }
+                }
+            }
+            "CHAMFERDDOPERATION" => {
+                let first = self.parameter(record(2, "a chamfer has no first distance")?)?;
+                let second = operation
+                    .arg(3)
+                    .and_then(Value::as_ref)
+                    .map(|id| self.parameter(id))
+                    .transpose()?;
+                let angle = operation
+                    .arg(4)
+                    .and_then(Value::as_ref)
+                    .map(|id| self.parameter(id))
+                    .transpose()?;
+                let mut edge_signatures = Vec::new();
+                for edge in operation.arg(1).and_then(Value::refs).unwrap_or_default() {
+                    let proxy = self.get(
+                        edge,
+                        "OPERATIONTARGETPROXY",
+                        "a chamfer edge is not an OPERATIONTARGETPROXY",
+                    )?;
+                    let target = self.get(
+                        reference(proxy, 1, "a proxy has no target")?,
+                        "TOPOLOGYSIGNATURE",
+                        "a chamfer target is not a TOPOLOGYSIGNATURE",
+                    )?;
+                    edge_signatures.push(
+                        target
+                            .arg(0)
+                            .and_then(Value::as_str)
+                            .ok_or_else(|| bad("a chamfer signature has no text"))?
+                            .to_owned(),
+                    );
+                }
+                self.history.losses.push(AlibreLossCode::HistoryChamferSettingsUnmapped.note(
+                    format!("state {name} retains chamfer attributes with unresolved side and control semantics"),
+                ));
+                Operation::Chamfer {
+                    first,
+                    second,
+                    angle,
+                    edge_signatures,
+                    attributes: operation.args.clone(),
                 }
             }
             "HOLEOPERATION" => {
@@ -1430,6 +1485,46 @@ mod tests {
     use super::*;
     use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
     use cadmpeg_ir::report::Severity;
+
+    #[test]
+    fn another_constraint_entity_keeps_the_sketch_readable() {
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let ctx = DecodeContext::for_loaded_input(&arena, &policy, 0).unwrap();
+        let part =
+            crate::part21::parse(&ctx, b"DATA; #1=OTHERCONSTRAINTUV(($),2); ENDSEC;").unwrap();
+        let reader = Reader {
+            part: &part,
+            sketch_at: BTreeMap::new(),
+            plane_at: BTreeMap::new(),
+            axis_at: BTreeMap::new(),
+            history: History::default(),
+        };
+        let sketch = Sketch {
+            record: 2,
+            name: "S".to_owned(),
+            frame: Frame {
+                origin: [0.0; 3],
+                x: [1.0, 0.0, 0.0],
+                y: [0.0, 1.0, 0.0],
+                z: [0.0, 0.0, 1.0],
+            },
+            support: Support::Plane(0),
+            primitives: Vec::new(),
+            points: Vec::new(),
+            constraints: Vec::new(),
+        };
+        let axes = [(3, SketchAxis::X), (4, SketchAxis::Y)];
+        assert!(matches!(
+            reader
+                .constraint(1, &sketch, &BTreeMap::new(), &axes)
+                .unwrap(),
+            Read::Unmapped(_)
+        ));
+        assert!(reader
+            .constraint(99, &sketch, &BTreeMap::new(), &axes)
+            .is_err());
+    }
 
     /// The arc of the complex instance #9 over the control points
     /// `(3,0) (4,0) (4,1)` in centimetres, with the given replacements.
@@ -1616,6 +1711,7 @@ mod tests {
         let history = read_states(&[("A", 0), ("B", 0), ("C", 0)], Some(1));
         let names: Vec<_> = history.features.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["A", "C"]);
+        assert_eq!(history.first_unread, Some(1));
         let notes = charged_as(&history, AlibreLossCode::HistoryStateUnread);
         let [note] = notes.as_slice() else {
             panic!("one loss");
@@ -1694,7 +1790,7 @@ ENDSEC;";
         }
         let (_, _, chamfer) = reader.state(8).unwrap();
         assert!(
-            matches!(chamfer.operation, Operation::Chamfer { first, second, .. } if first == diameter && second == depth)
+            matches!(chamfer.operation, Operation::Chamfer { first, second, .. } if first == diameter && second == Some(depth))
         );
         assert_eq!(
             charged_as(&reader.history, AlibreLossCode::HistoryHoleShapeAssumed).len(),
