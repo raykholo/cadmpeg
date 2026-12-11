@@ -57,6 +57,8 @@ pub(crate) enum AlibreLossCode {
     HistoryOperationUnmapped,
     /// A sketch constraint record has a kind or operands that the history does not map.
     HistoryConstraintUnmapped,
+    HistoryChamferAssumed,
+    HistoryHoleShapeAssumed,
     /// A sketch primitive holds a geometry record that the history does not map.
     HistorySketchGeometryUnmapped,
     /// A driving dimension holds annotation geometry that the history does not map.
@@ -147,6 +149,8 @@ impl AlibreLossCode {
             Self::SourceDialectUnverified => "source.kernel-dialect-unverified",
             Self::SourceStreamsUndecoded => "source.streams-undecoded",
             Self::HistoryOperationUnmapped => "history.operation-unmapped",
+            Self::HistoryChamferAssumed => "history.chamfer-assumed",
+            Self::HistoryHoleShapeAssumed => "history.hole-shape-assumed",
             Self::HistoryConstraintUnmapped => "history.sketch-constraint-unmapped",
             Self::HistorySketchGeometryUnmapped => "history.sketch-geometry-unmapped",
             Self::HistoryDimensionAnnotationUnmapped => "history.dimension-annotation-unmapped",
@@ -203,6 +207,8 @@ impl AlibreLossCode {
             | Self::SourceDialectUnverified
             | Self::SourceStreamsUndecoded
             | Self::HistoryOperationUnmapped
+            | Self::HistoryChamferAssumed
+            | Self::HistoryHoleShapeAssumed
             | Self::HistoryConstraintUnmapped
             | Self::HistorySketchGeometryUnmapped
             | Self::HistoryDimensionAnnotationUnmapped
@@ -263,6 +269,8 @@ impl AlibreLossCode {
                 LossTaxonomy::MetadataNotTransferred
             }
             Self::HistoryOperationUnmapped
+            | Self::HistoryChamferAssumed
+            | Self::HistoryHoleShapeAssumed
             | Self::HistoryConstraintUnmapped
             | Self::HistorySketchGeometryUnmapped
             | Self::HistoryDimensionAnnotationUnmapped
@@ -342,6 +350,8 @@ mod tests {
                 "source.streams-undecoded",
                 "history.operation-unmapped",
                 "history.sketch-constraint-unmapped",
+                "history.chamfer-assumed",
+                "history.hole-shape-assumed",
                 "history.sketch-geometry-unmapped",
                 "history.dimension-annotation-unmapped",
                 "history.edge-selection-unresolved",

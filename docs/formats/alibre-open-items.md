@@ -56,9 +56,25 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Question.** What do the loft attributes after the section list state, and which kinds of `CONSTRAINTPAIRUV` besides 2, 4, and 6 exist?
 
-**Known.** `LOFTOPERATION` holds after the section list an empty list, the integer 2048, two lists of two reals `(1.,1.)` and `(0.1,0.1)` and `(0.,0.)`, a list of two logicals, the integer 4, and a logical. A `CONSTRAINTPAIRUV` of another kind, or with another pair of operands, is reported by `alibre/history.sketch-constraint-unmapped`.
+**Known.** `CONSTRAINTDISTANCEUV` holds two point references at attribute 0 and a real distance at attribute 2. The decoder maps the aligned distance when the point separation agrees with that distance. A constraint of another class keeps a named loss and the sketch state reads. `LOFTOPERATION` holds after the section list an empty list, the integer 2048, two lists of two reals `(1.,1.)` and `(0.1,0.1)` and `(0.,0.)`, a list of two logicals, the integer 4, and a logical. A `CONSTRAINTPAIRUV` of another kind, or with another pair of operands, is reported by `alibre/history.sketch-constraint-unmapped`.
 
 **Need.** A loft with tangent end conditions and a changed section count, and sketches with one constraint of each kind (tangent, equal, perpendicular, dimension), with the records compared.
+
+### ALB-13. Counterbore parameter order and chamfer support sides
+
+**Question.** Which parameter-list positions name the bore diameter, recess diameter, and recess depth of `COUNTERBOREDHOLE`, and which support side uses each distance list of a null-radius `FILLETOPERATION`?
+
+**Known.** `COUNTERBOREDHOLE` attribute 1 holds three length parameter references and attribute 2 names the end condition. The decoder reads the list as bore diameter, recess diameter, and recess depth and charges `history.hole-shape-assumed`. A null-radius `FILLETOPERATION` holds a length parameter list at each of attributes 3 and 4. The decoder reads one parameter in each list as a two-distance chamfer and charges `history.chamfer-assumed` for that reading and its support order.
+
+**Need.** Save a counterbore with each diameter and depth changed in turn. Save a two-distance chamfer with each distance changed and the support side reversed. Compare the parameter references and support selections.
+
+### ALB-14. Spatial sweep paths
+
+**Question.** How does a `DESIGNSKETCHXYZ` define the entities and constraints of a spatial sweep path?
+
+**Known.** `SWEEPSKETCHOPERATION` attribute 3 can reference a `DESIGNSKETCHXYZ`. Spatial constraint records include `CONSTRAINTCONTEXTXYZ` and `CONSTRAINTPAIRXYZ`. The planar sketch state map has no entry for the spatial sketch. The decoder reports the path class and missing reader in `history.state-unread`.
+
+**Need.** Save a spatial path with one line, then add one arc and one constraint in separate saves. Compare the sketch, geometry, and constraint records.
 
 ### ALB-03. Other streams
 
