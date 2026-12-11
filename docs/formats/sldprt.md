@@ -454,7 +454,7 @@ that uses a withheld edge drops with the edge. A given-up loop drops its
 coedges, and the edges that only those coedges use. A face that names a loop
 is kept: where a loop of the face is given up, drops, or is not found, the
 face states the loops that decode in the partial form (CADIR §5.6). A shell
-that holds such a face is not split into components on its edges.
+that holds such a face retains its decoded faces.
 
 ---
 
@@ -3500,6 +3500,8 @@ chain ends at a null-like value and may not repeat an attribute. A SHELL's
 region and body links must agree with the REGION closure. A shell with a
 non-null-like body reference must name that same BODY; a null-like shell body
 reference is valid for a void-region shell.
+
+The SHELL ownership links assign faces to one stored shell independently of shared edges.
 
 The first REGION of a BODY is the infinite void. A manifold solid boundary FACE names its solid shell in the back-side links and its void shell in the front-side links. Reciprocal face chains pair the shells on the two sides of each boundary. If the FACE has a null front-shell cell, a unique complete front chain supplies its owner when the corresponding back chain names the same faces. A boundary paired to the infinite void is the exterior of its solid REGION. In a tree rooted at the infinite void, the shell toward the root bounds the exterior and the shells toward finite void regions bound cavities. The same rule applies to a general BODY with a complete manifold region graph.
 

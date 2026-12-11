@@ -655,7 +655,7 @@ fn shell_source_id(shell: &ShellId) -> &str {
         .map_or(shell.as_str(), |(id, _)| id)
 }
 
-/// The component split of one native shell: `<shell>.component-<ordinal>`.
+/// The component identity of a derived shell: `<shell>.component-<ordinal>`.
 fn shell_component(shell: &ShellId, component: usize) -> Result<ShellId, cadmpeg_core::CodecError> {
     let text = format!("{shell}{SHELL_COMPONENT_TAG}{component}");
     ShellId::mint(text).map_err(cadmpeg_core::CodecError::malformed)
@@ -5161,49 +5161,17 @@ fn decode_graph_inner(
                 for shell in &region.shells {
                     let native_shell_id = ShellId::compose(&shell_namespace(), shell.attr);
                     let lost_face = first_lost_face(&shell.refs, &stated_faces);
-                    let mut pieces = 0_usize;
-                    for (component, faces) in shell_face_components(&out, native_shell_id.as_str())
-                        .into_iter()
-                        .enumerate()
-                    {
-                        let shell_id = if component == 0 {
-                            native_shell_id.clone()
-                        } else {
-                            shell_component(&native_shell_id, component)?
-                        };
-                        annotate_group(
-                            AnnotationKey::from(&shell_id),
-                            (component == 0).then_some((shell.offset, "00_51_shell")),
-                        )?;
-                        let mut face_ids = HashSet::new();
-                        face_ids.extend(faces.iter().map(cadmpeg_ir::ids::FaceId::as_str));
-                        for face in &mut out.faces {
-                            if face_ids.contains(face.id.as_str()) {
-                                face.shell = shell_id.clone();
-                            }
-                        }
-                        admit_brep_entity(ctx)?;
-                        if faces.is_empty() {
-                            continue;
-                        }
-                        let mut built = Shell::new(shell_id.clone(), region_id.clone());
-                        if lost_face.is_some() {
-                            built.unstated = Some(Unstated::Members);
-                        }
-                        out.shells.push(built);
-                        pieces += 1;
-                        region_shells.push(shell_id);
-                    }
-                    // A shell none of whose faces is stated holds no face and
-                    // says so; its region and body stay stated (§3.3).
-                    if pieces == 0 && lost_face.is_some() {
+                    let has_faces = out.faces.iter().any(|face| face.shell == native_shell_id);
+                    if has_faces || lost_face.is_some() {
                         annotate_group(
                             AnnotationKey::from(&native_shell_id),
                             Some((shell.offset, "00_51_shell")),
                         )?;
                         admit_brep_entity(ctx)?;
                         let mut kept = Shell::new(native_shell_id.clone(), region_id.clone());
-                        kept.unstated = Some(Unstated::Members);
+                        if lost_face.is_some() {
+                            kept.unstated = Some(Unstated::Members);
+                        }
                         out.shells.push(kept);
                         region_shells.push(native_shell_id);
                     }

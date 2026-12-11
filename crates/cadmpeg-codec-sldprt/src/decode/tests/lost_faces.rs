@@ -16,16 +16,13 @@ use crate::SldprtCodec;
 
 type Nodes = Vec<(u16, u16, Vec<F>)>;
 
-fn decode(nodes: &Nodes) -> (CadIr, Vec<String>) {
+fn decode_unchecked(nodes: &Nodes) -> (CadIr, Vec<String>) {
     let (payload, _) = sequence_of(nodes);
     let mut file = outer_header();
     file.extend_from_slice(&make_block(0x20, "Contents/Config-0-Partition", &payload));
     let result = SldprtCodec
         .decode(&mut Cursor::new(file), &DecodeOptions::default())
         .unwrap();
-    assert!(cadmpeg_ir::validate_neutral(result.ir())
-        .expect("validate the neutral model")
-        .is_ok());
     let messages = result
         .report()
         .losses
@@ -33,6 +30,14 @@ fn decode(nodes: &Nodes) -> (CadIr, Vec<String>) {
         .map(|loss| loss.message.clone())
         .collect();
     (result.ir().clone(), messages)
+}
+
+fn decode(nodes: &Nodes) -> (CadIr, Vec<String>) {
+    let (ir, messages) = decode_unchecked(nodes);
+    assert!(cadmpeg_ir::validate_neutral(&ir)
+        .expect("validate the neutral model")
+        .is_ok());
+    (ir, messages)
 }
 
 fn ids<'a>(ids: impl IntoIterator<Item = &'a cadmpeg_ir::ids::ShellId>) -> Vec<&'a str> {
@@ -117,37 +122,52 @@ fn split_shell_nodes() -> Nodes {
     nodes
 }
 
-/// One stored SHELL that a lost face splits into pieces states the pieces
-/// without saying which bounds the outside: no stored field says so, and
-/// none of them is a cavity (CADIR §5.6).
 #[test]
-fn a_shell_split_by_a_lost_face_leaves_its_pieces_unclassified() {
+fn a_native_shell_keeps_disconnected_faces_after_a_face_is_lost() {
     let (ir, messages) = decode(&split_shell_nodes());
     let geometry = &ir.geometry;
-    let faces: Vec<_> = geometry.faces.iter().map(|face| face.id.as_str()).collect();
-    assert_eq!(
-        faces,
-        ["sldprt:brep:face#12", "sldprt:brep:face#5"],
-        "{messages:#?}"
-    );
+    assert_eq!(geometry.faces.len(), 2, "{messages:#?}");
+    let [shell] = geometry.shells.as_slice() else {
+        panic!("one native shell: {messages:#?}");
+    };
+    assert_eq!(shell.id.as_str(), "sldprt:brep:shell#4");
+    assert_eq!(shell.unstated, Some(Unstated::Members));
+    assert!(geometry.faces.iter().all(|face| face.shell == shell.id));
     let [region] = geometry.regions.as_slice() else {
         panic!("one region: {messages:#?}");
     };
-    let Some(RegionUnstated::Unclassified { shells }) = &region.unstated else {
-        panic!("unclassified shells: {region:#?}");
+    assert_eq!(ids(region.stated_shells()), ["sldprt:brep:shell#4"]);
+    assert_eq!(shell.region, region.id);
+    assert!(messages.iter().any(|message| message.contains("face#9")));
+}
+
+#[test]
+fn a_native_shell_keeps_disconnected_faces_with_complete_loops() {
+    let mut nodes = split_shell_nodes();
+    nodes[3].2[3] = F::P(12);
+    for (kind, attr, fields) in &mut nodes {
+        if *kind == 14 && *attr == 12 {
+            fields[4] = F::P(5);
+        }
+    }
+    nodes.retain(|(_, attr, _)| ![9, 24, 30].contains(attr));
+    let (ir, messages) = decode_unchecked(&nodes);
+    assert!(!cadmpeg_ir::validate_neutral(&ir)
+        .expect("disconnected complete shell")
+        .is_ok());
+    let geometry = &ir.geometry;
+    assert_eq!(geometry.faces.len(), 2, "{messages:#?}");
+    let [shell] = geometry.shells.as_slice() else {
+        panic!("one native shell: {messages:#?}");
     };
+    assert_eq!(shell.id.as_str(), "sldprt:brep:shell#4");
+    assert_eq!(shell.unstated, None);
+    assert!(geometry.faces.iter().all(|face| face.shell == shell.id));
     assert_eq!(
-        ids(shells),
-        ["sldprt:brep:shell#4", "sldprt:brep:shell#4.component-1"]
+        ids(geometry.regions[0].stated_shells()),
+        [shell.id.as_str()]
     );
-    assert!(geometry
-        .shells
-        .iter()
-        .all(|shell| shell.unstated == Some(Unstated::Members)));
-    assert!(
-        messages.iter().any(|message| message.contains("face#9")),
-        "{messages:#?}"
-    );
+    assert_eq!(shell.region, geometry.regions[0].id);
 }
 
 /// A derived hierarchy whose faces form two disjoint pieces states both
