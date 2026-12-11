@@ -60,6 +60,22 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
             if not d['scripted']:self.assertTrue(d['why_not']);self.assertFalse(d['plan'])
 
+    def test_suppressed_rounds_refuse_without_losing_tree_semantics(self):
+        for suffix, base in zip('fgh', 'abc'):
+            rid = 'P04' + suffix
+            with self.subTest(recipe=rid):
+                ops = core.resolve_variant(self.spec, 'P04', suffix)
+                original = core.resolve_variant(self.spec, 'P04', base)
+                self.assertTrue(ops[-1].pop('suppressed_in_tree'))
+                self.assertEqual(ops, original)
+                row = self.by_id[rid]
+                self.assertFalse(row['scripted'])
+                self.assertFalse(row['plan'])
+                self.assertIn('suppressed-state read-back', row['why_not'])
+                # Eligibility must refuse even if a caller removes the spec's refusal flag.
+                candidate = dict(row, scripted=True, why_not='')
+                self.assertIn('no confirmed Solid Edge API signature', reason(candidate))
+
     def test_remaining_gaps_keep_semantics_and_checked_call_evidence(self):
         checked = {
             'S02i': 'MultiEdgeFlanges.Add', 'S03f': 'UseGlobalBendReliefWidth',
@@ -71,7 +87,7 @@ class SolidEdgeTests(unittest.TestCase):
         }
         checked.update({f'P17{letter}': 'standard-table designation lookup' for letter in 'abcdef'})
         # Booklet 1.90: the fillet suppressed, left in the tree; no suppress route in this builder yet (it would build the fillet).
-        checked.update({f'P04{letter}': 'suppressing a feature (left in the tree)' for letter in 'fgh'})
+        checked.update({f'P04{letter}': 'Ordered Round feature suppression' for letter in 'fgh'})
         self.assertEqual({d['id'] for d in self.designs if not d['scripted']}, set(checked))
         for rid, member in checked.items():
             with self.subTest(recipe=rid):

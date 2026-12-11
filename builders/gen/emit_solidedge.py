@@ -181,7 +181,8 @@ def _suppressed_reason(ops):
         from . import core as _c
     except ImportError:
         import core as _c
-    return _c.suppressed_reason(ops)
+    # P04f-h must retain their Round in the tree; assembly/member suppression is distinct.
+    return 'Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route' if _c.suppressed_reason(ops) else ""
 
 
 def reason(design):
