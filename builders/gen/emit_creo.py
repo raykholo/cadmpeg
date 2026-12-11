@@ -98,7 +98,7 @@ def single_change(base_ops, ops):
 def assembly_keys():
     """expect.json 'assemblies': the answer key of every assembly from A11 on, by file id."""
     data = json.loads((core.BUILDERS.parent/'expect.json').read_text(encoding='utf-8'))
-    return {k: v for k, v in data.get('assemblies', {}).items() if not k.startswith('_')}
+    return {k: v for k, v in data.get('assemblies', {}).items() if not k.startswith('_') and not k.startswith('A27')}  # A27 is scoped to five other programs.
 
 
 def creo_skips(tools=None):

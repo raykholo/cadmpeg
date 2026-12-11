@@ -46,6 +46,14 @@ class Round19Base(Round4Base):
 
 
 class AnswerKeyReadBack(Round19Base):
+    def test_nested_pair_placements(self):
+        rows, app, entries, seen = self.read_world(('A27b', 'A27a'))
+        self.assertEqual(rows['A27a']['status'], 'ok', rows['A27a'])
+        self.assertTrue(rows['A27a']['placements'].startswith('pass'))
+        centres = {tuple(round(float(v)*1000, 6) for v in t[9:12])
+                   for t in seen['A27a'].values()}
+        self.assertEqual(centres, {(0, 0, 0), (15, 0, 0), (0, 25, 0), (0, 40, 0)})
+
     def test_every_twin_builds_and_the_world_poses_match_expect_json(self):
         rows, app, entries, seen = self.read_world(SCRIPTED)
         for design_id in SCRIPTED:

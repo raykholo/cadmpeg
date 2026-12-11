@@ -208,6 +208,9 @@ class EmitterTests(unittest.TestCase):
         rt = load_runtime(emit_freecad.emit(self.specs)['builders/dist/freecad/build_freecad.py'])
         shared = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
         for rid, want in shared.items():
+            if rid == 'A27a':  # A27 is outside FreeCAD's booklet scope.
+                self.assertNotIn(rid, rt['BY_ID'])
+                continue
             row = rt['BY_ID'][rid]
             if row['scripted']:
                 self.assertEqual(row['kind'], 'assembly', rid)

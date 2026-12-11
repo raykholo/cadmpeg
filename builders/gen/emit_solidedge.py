@@ -1213,6 +1213,11 @@ def designs(spec):
         result.append(dict(d, why_not=reason(d), scripted=not bool(reason(d)), plan=plan(d),
                  progid='SolidEdge.DraftDocument' if draft else 'SolidEdge.AssemblyDocument' if any(o['type']=='assembly' for o in d['ops']) else 'SolidEdge.SheetMetalDocument' if any(o['type']=='sheetmetal' for o in d['ops']) else 'SolidEdge.PartDocument',
                  suffix='.dft' if draft else '.asm' if any(o['type']=='assembly' for o in d['ops']) else '.psm' if any(o['type']=='sheetmetal' for o in d['ops']) else '.par',**extra))
+    # A27b is the Pin helper consumed by A27a's subassembly.
+    if {'A27a', 'A27b'} <= {d['id'] for d in result}:
+        helper = next(d for d in result if d['id'] == 'A27b')
+        result.remove(helper)
+        result.insert(next(i for i, d in enumerate(result) if d['id'] == 'A27a'), helper)
     return result
 
 

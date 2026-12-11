@@ -11,12 +11,12 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 151 | 82 | 69 |
-| Fusion | 535 | 401 | 134 |
-| Inventor | 274 | 255 | 19 |
+| Fusion | 537 | 402 | 135 |
+| Inventor | 276 | 257 | 19 |
 | NX | 149 | 34 | 115 |
-| Onshape | 226 | 203 | 23 |
-| Solid Edge | 268 | 249 | 19 |
-| SolidWorks | 209 | 184 | 25 |
+| Onshape | 228 | 205 | 23 |
+| Solid Edge | 270 | 251 | 19 |
+| SolidWorks | 211 | 186 | 25 |
 | FreeCAD | 356 | 15 | 341 |
 | Creo | 157 | 0 | 157 |
 | CATIA | 280 | 6 | 274 |
@@ -546,6 +546,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | S16c | — | not yet: Inventor-only isolation recipe: the booklet asks only Inventor volunteers for it. | scripted | — | — | — | — | scripted | — | not yet: sheetmetal build and read-back not implemented |
 | S17a | — | not yet: Inventor-only isolation recipe: the booklet asks only Inventor volunteers for it. | not yet: ContourFlangeDefinition thickness-side control is not used by this builder; the requested +Z material side cannot be… | — | — | — | — | not yet: recording mock cannot model PartDesign::FeaturePython recompute geometry | — | not yet: sheetmetal build and read-back not implemented |
 | S17b | — | not yet: Inventor-only isolation recipe: the booklet asks only Inventor volunteers for it. | not yet: ContourFlangeDefinition thickness-side control is not used by this builder; the requested +Z material side cannot be… | — | — | — | — | not yet: recording mock cannot model PartDesign::FeaturePython recompute geometry | — | not yet: sheetmetal build and read-back not implemented |
+| A27a | — | not yet: The local Fusion archive exporter creates .f3d files; this emitter has no verified .f3z export path for a nested asse… | scripted | — | scripted | scripted | scripted | — | — | — |
+| A27b | — | scripted | scripted | — | scripted | scripted | scripted | — | — | — |
 | D04a | — | scripted | scripted | — | — | scripted | scripted | not yet: recording mock cannot model PartDesign::Pad profile topology | — | not yet: ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed |
 | D05a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — | scripted | scripted | not yet: recording mock cannot model TechDraw::DrawPage recompute geometry | — | not yet: drawing build and read-back not implemented |
 | D06a | — | scripted | scripted | — | — | scripted | scripted | not yet: recording mock cannot model PartDesign::Pad profile topology | — | not yet: ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed |

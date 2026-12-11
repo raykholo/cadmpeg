@@ -583,6 +583,7 @@ pub fn title(recipe: &str) -> &'static str {
         "A24" => "Flexible subassembly",
         "A25" => "Suppressed components",
         "A26" => "Configuration switched in the assembly",
+        "A27" => "Nested subassembly placements",
         "F01" => "Block",
         "F02" => "User parameter",
         "F03" => "Fillet",
