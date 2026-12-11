@@ -640,6 +640,7 @@ mod tests {
         let numbers = regex::Regex::new(r"\d+(?:\.\d+)?").unwrap();
         let tags = regex::Regex::new(r"<[^>]*>").unwrap();
         assert_eq!(recipes.len(), 11);
+        let links = regex::Regex::new(r#"href="([^"]+)""#).unwrap();
         for recipe in booklet.recipes.iter().filter(|r| r.group == 'M') {
             let entry = recipes
                 .iter()
@@ -717,7 +718,6 @@ mod tests {
             let instructions = entry["instructions"].as_str().unwrap();
             assert!(!instructions.contains("onlyHigh") && !instructions.contains("priorityThe"));
             if let Some(drawing) = booklet.drawings.get(&format!("{}a", recipe.id)) {
-                let links = regex::Regex::new(r#"href="([^"]+)""#).unwrap();
                 let urls = entry["reference_drawings"].as_array().unwrap();
                 for link in links.captures_iter(drawing) {
                     let url = format!("https://fixtures.dutchmancad.xyz{}", &link[1]);

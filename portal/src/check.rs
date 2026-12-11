@@ -235,6 +235,8 @@ fn measure(eval: &Value) -> Option<Measured> {
 
 /// Accumulates cadmpeg's per-body native measurements without retaining geometry or names.
 /// Missing visibility is deliberately not treated as hidden.
+// This shared module is also compiled into the portal; only fixture-check uses this helper.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct VisibleBodies {
     measured: Measured,
     hidden: usize,
@@ -254,6 +256,7 @@ impl Default for VisibleBodies {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 impl VisibleBodies {
     pub(crate) fn add(&mut self, body: &Value) {
         let Some(visible) = body["visible"].as_bool() else {

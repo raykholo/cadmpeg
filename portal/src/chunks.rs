@@ -126,6 +126,8 @@ pub async fn receive(State(st): State<Arc<AppState>>, req: Request, next: Next) 
     response
 }
 
+// Preserve the complete HTTP rejection response at this handler boundary.
+#[allow(clippy::result_large_err)]
 fn authorize(st: &AppState, path: &str) -> Result<(String, usize), Response> {
     let segments: Vec<_> = path.trim_start_matches('/').split('/').collect();
     let result = match segments.as_slice() {

@@ -513,7 +513,7 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.10.2'
+BUILDER_VERSION = '2026.12.11.1'
 LAST_PUBLISHED = '2026.12.10.1'
 
 

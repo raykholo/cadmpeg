@@ -19,8 +19,15 @@ except ImportError:
 
 
 def neutral_temp_root():
-    """A system temp folder outside the user's home: /var/tmp or /tmp, else the platform default."""
+    """An explicit TMPDIR outside the user's home, else /var/tmp or /tmp, else the platform default."""
     home = os.path.realpath(os.path.expanduser('~'))
+    # A caller may confine recording artifacts with TMPDIR, but never inside the home folder:
+    # the builders refuse output there, because files made there would carry the user's name.
+    explicit = os.environ.get('TMPDIR')
+    if explicit and os.path.isdir(explicit) and os.access(explicit, os.W_OK):
+        real = os.path.realpath(explicit)
+        if real != home and not real.startswith(home + os.sep):
+            return real
     for candidate in ('/var/tmp', '/tmp', tempfile.gettempdir()):
         real = os.path.realpath(candidate)
         if os.path.isdir(real) and os.access(real, os.W_OK) and not (real + os.sep).startswith(home + os.sep):
@@ -48,11 +55,16 @@ def additional_results(app, spec):
                if app == 'freecad' else [d['id'] for d in core.iter_recipes(core.load_spec('alibre'))])
         return [dict(id=did, status='not_scripted', error='emitter pending') for did in dict.fromkeys(ids)]
     if app == 'freecad':
-        # The assembly stand-in does not implement the part, drawing or sheet-metal APIs.
-        # Do not turn an emitter capability declaration into execution evidence.
-        return [dict(id=did, status='not_scripted', error=entry['why_not'] or
-                     'recording mock lacks the complete FreeCAD build and read-back APIs')
-                for did, entry in emitter.capability(spec).items()]
+        module_spec = importlib.util.spec_from_file_location('freecad_recording', core.BUILDERS/'mock/freecad_fake.py')
+        mock = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(mock)
+        rows = mock.record_source(emitter.emit(spec)['builders/dist/freecad/build_freecad.py'])
+        if [row['id'] for row in rows] != list(emitter.capability(spec)):
+            raise ValueError('FreeCAD mock coverage omitted or reordered designs')
+        if any(row['status'] not in ('ok', 'not_scripted') or
+               (row['status'] == 'not_scripted' and not row['error'].strip()) for row in rows):
+            raise ValueError('FreeCAD mock execution failed')
+        return rows
     with tempfile.TemporaryDirectory(prefix='coverage-creo-', dir=neutral_temp_root()) as folder:
         folder = Path(folder)
         outputs = emitter.emit()
@@ -134,6 +146,12 @@ def mock_results(app, spec):
                 rows = scope['run'](application, folder)
         else:
             exec(compile(source, relative, 'exec'), scope)
+            if app == 'onshape':
+                # Like Fusion's recording batch, use a synthetic account when
+                # the caller confines artifacts to its lane under the real home.
+                scope['home_dir'] = lambda: str(Path(neutral_temp_root()) / 'mock-home')
+                scope['user_names'] = lambda: []
+                scope['account_folders'] = lambda: []
             rows = []
             for design in scope['DESIGNS']:
                 application = mock.Application(design)

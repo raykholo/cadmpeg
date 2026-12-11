@@ -30,7 +30,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
 const USAGE: &str = "usage: fixture-portal <command>
-  reports reader-token --out PATH|pull|list|known|show ID|confirm ID|unconfirm ID|status ID STATUS [VERSION]|delete ID|ask ID TEXT|fixes VERSION
+  reports reader-token --out PATH|pull|resign|list|known|show ID|confirm ID|unconfirm ID|status ID STATUS [VERSION]|delete ID|ask ID TEXT|fixes VERSION
                           receive and manage private reports
   serve [ADDR]            run the site (default 127.0.0.1:8787)
   invite HANDLE [--discord USERNAME]

@@ -1062,7 +1062,8 @@ mod tests {
 
     #[test]
     fn each_wrong_sheet_setting_is_a_mismatch_naming_both_numbers() {
-        let cases: [(fn(&mut Sheet), &str); 3] = [
+        type SheetCase = (fn(&mut Sheet), &'static str);
+        let cases: [SheetCase; 3] = [
             (|s| s.thickness = Some(2.5), "The thickness is 2.5 mm; the recipe gives 2 mm."),
             (|s| s.bend_radius = Some(4.0), "The bend radius is 4 mm; the recipe gives 3 mm."),
             (|s| s.k_factor = Some(0.44), "The K-factor is 0.44; the recipe gives 0.5."),

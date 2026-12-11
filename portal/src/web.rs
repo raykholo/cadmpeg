@@ -1787,7 +1787,7 @@ fn preview_tags() -> String {
     );
     format!(
         r##"<meta name="description" content="{desc}"><meta property="og:type" content="website"><meta property="og:site_name" content="CAD Fixture Recipes"><meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:url" content="{base}/"><meta property="og:image" content="{base}/og.png?v=3"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A small block with a check mark, and the words CAD Fixture Recipes"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{base}/og.png?v=3"><meta name="theme-color" content="#1f6f5c">"##,
-        base = esc(&base),
+        base = esc(base),
     )
 }
 
@@ -5270,13 +5270,13 @@ async fn save_step_file(
     notice: bool,
 ) -> Result<i64, AppError> {
     let content = st.content();
-    let s = step_of(&content, &key)?;
+    let s = step_of(&content, key)?;
     if !steps::parse_apps(&v.apps).contains(&s.app) {
         return Err(bad("This file is not in your chosen apps."));
     }
     {
         let c = st.conn()?;
-        let p = progress(&c, &content, &v)?;
+        let p = progress(&c, &content, v)?;
         let blockers = p.blockers(&s);
         if !blockers.is_empty() {
             let names: Vec<String> = blockers.iter().map(|b| b.file_id()).collect();
@@ -5287,7 +5287,7 @@ async fn save_step_file(
             )));
         }
     }
-    if version_stale(&v, s.app) {
+    if version_stale(v, s.app) {
         return Err(bad(&format!(
             "Please confirm your {} build first (Help → About), on this file's page.",
             s.app.kind.label()
@@ -5370,7 +5370,7 @@ async fn save_step_file(
     let sha = hex(&Sha256::digest(&bytes));
     {
         let c = st.conn()?;
-        let p = progress(&c, &content, &v)?;
+        let p = progress(&c, &content, v)?;
         if !auxiliary && p.redos.contains_key(&s.key()) {
             // A redo saved under the old name has replaced their first file (and, for a part,
             // changed every assembly that uses it). Ask for the new name.
@@ -5402,9 +5402,9 @@ async fn save_step_file(
         return Err(bad("You've sent us a lot of files already, more than we have room for. Ask us in the help box and we'll make space."));
     }
     let id = store_upload_noticed(
-        &st,
+        st,
         &content,
-        &v,
+        v,
         &s,
         Incoming {
             orig: &orig,
@@ -5424,7 +5424,7 @@ async fn save_step_file(
         .map(|u| u.verdict)
         .unwrap_or_default();
     log(
-        &st,
+        st,
         v.id,
         "upload",
         &format!(
@@ -7910,6 +7910,8 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 }
 
 #[cfg(test)]
+// These integration fixtures deliberately retain their connection while exercising async handlers.
+#[allow(clippy::await_holding_lock)]
 mod tests {
     /// Pages must never carry a private tailnet host; the needle is built so this file does not spell one.
     const TAILNET_SUFFIX: &str = concat!(".ts", ".net");
@@ -8115,6 +8117,7 @@ mod tests {
         cleanup_state(&st).await;
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn chunk_post(
         st: &Arc<AppState>,
         path: &str,
@@ -10168,13 +10171,12 @@ mod tests {
         assert!(!page.contains("/volunteer"));
         assert!(!page.contains("id=\"received\""));
         assert!(page.contains("data-private-only=\"true\""));
-        assert_eq!(
+        assert!(
             st.conn()
                 .unwrap()
                 .query_row("SELECT token IS NULL FROM upload_links", [], |r| r
                     .get::<_, bool>(0))
-                .unwrap(),
-            true
+                .unwrap()
         );
         assert_eq!(
             pair_call(
@@ -11934,7 +11936,7 @@ mod tests {
             pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
         assert_eq!(card["reason"], reason);
         assert_eq!(card["status"], "pass");
-        assert!(crate::pairs::admin_html(&st, &*st.conn().unwrap())
+        assert!(crate::pairs::admin_html(&st, &st.conn().unwrap())
             .unwrap()
             .contains(&esc(note)));
         assert!(
@@ -12042,7 +12044,7 @@ mod tests {
             .unwrap()
             .execute("UPDATE pairs SET status='partial' WHERE id=1", [])
             .unwrap();
-        assert!(recheck(&*st.conn().unwrap(), &st.content(), Some(v.id))
+        assert!(recheck(&st.conn().unwrap(), &st.content(), Some(v.id))
             .unwrap()
             .iter()
             .any(|s| s.contains("Fusion pair #1")));
@@ -12788,9 +12790,9 @@ mod tests {
             format!("__Host-fx_upload={}", seal(&st, "session", user.clone(), now - 1)),
             format!("__Host-fx_upload={}", seal(&st, "session", serde_json::json!({"id":5}), now + 600)),
             format!("__Host-fx_upload={}", seal(&st, "session", serde_json::json!("12345678901234567"), now + 600)),
-            format!("__Host-fx_upload={}", seal(&st, "session", user.clone(), now + 600).replace('A', "")[..4].to_string()),
+            format!("__Host-fx_upload={}", &seal(&st, "session", user.clone(), now + 600).replace('A', "")[..4]),
         ] {
-            assert!(!signed_in(&[bad_cookie.clone()]).await, "{bad_cookie}");
+            assert!(!signed_in(std::slice::from_ref(&bad_cookie)).await, "{bad_cookie}");
         }
         // The first cookie of a name wins, so a planted second one cannot replace a bad first.
         assert!(!signed_in(&["__Host-fx_upload=garbage".into(), format!("__Host-fx_upload={good}")]).await);
@@ -15495,7 +15497,10 @@ mod tests {
         ));
         let c = db::open(&path).unwrap();
         db::create_volunteer(&c, "card-helper", "private-token").unwrap();
-        c.execute_batch("ALTER TABLE pairs DROP COLUMN native_name;
+        c.execute_batch("DROP TRIGGER report_stop_pair_insert;
+            DROP TRIGGER report_stop_pair_update;
+            DROP TRIGGER report_stop_intake;
+            ALTER TABLE pairs DROP COLUMN native_name;
             ALTER TABLE pairs DROP COLUMN step_name;
             ALTER TABLE pairs DROP COLUMN step_conflict;
             ALTER TABLE pairs DROP COLUMN checked_at;
@@ -17316,14 +17321,14 @@ mod tests {
         let rows = receipt["files"].as_array().unwrap();
         assert_eq!(rows.len(), files.len());
         assert_eq!(receipt["summary"], "Stored 6 of 15 files.");
-        for i in 0..5 {
-            assert_eq!(rows[i]["stored"], true, "{}", rows[i]);
+        for row in rows.iter().take(5) {
+            assert_eq!(row["stored"], true, "{row}");
         }
         assert_eq!(rows[0]["post_processor"]["name"], "posts/fanuc.cps");
         assert_eq!(rows[1]["post_processor"]["name"], "posts/haas.cps");
-        for i in 5..13 {
-            assert_eq!(rows[i]["stored"], false, "{}", rows[i]);
-            assert!(rows[i]["reason"].is_string());
+        for row in rows.iter().take(13).skip(5) {
+            assert_eq!(row["stored"], false, "{row}");
+            assert!(row["reason"].is_string());
         }
         assert_eq!(rows[6]["reason"], "blocked: program or script");
         assert!(rows[9]["reason"].as_str().unwrap().contains("M02a"));
@@ -19669,7 +19674,7 @@ esac
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
         for path in &paths { assert!(st.data_dir.join(path).is_file()); }
         assert_eq!(st.conn().unwrap().query_row("SELECT COUNT(*) FROM uploads WHERE volunteer_id=?1", [old.id], |r| r.get::<_,i64>(0)).unwrap(), 2);
-        assert_eq!(db::volunteer_by_id(&*st.conn().unwrap(), new.id).unwrap().unwrap().apps, "");
+        assert_eq!(db::volunteer_by_id(&st.conn().unwrap(), new.id).unwrap().unwrap().apps, "");
         st.conn().unwrap().execute_batch("DROP TRIGGER refuse_move").unwrap();
         builder::move_batch(&st, batch, &new.handle, true).unwrap();
         for path in &paths {
@@ -21944,7 +21949,7 @@ esac
         state.booklet_path = state.data_dir.join("recipes.html");
         let root = state.data_dir.join("builders/solidworks-cam");
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(&root.join("README.md"), include_bytes!("../../builders/docs/solidworks-cam.md")).unwrap();
+        std::fs::write(root.join("README.md"), include_bytes!("../../builders/docs/solidworks-cam.md")).unwrap();
         let macro_bytes = include_bytes!("../../builders/drafts/solidworks-cam/FixtureBuilder-CAM.bas");
         std::fs::write(root.join("FixtureBuilder-CAM.bas"), macro_bytes).unwrap();
         for path in ["/builders/solidworks-cam", "/builders/solidworks-cam/"] {
