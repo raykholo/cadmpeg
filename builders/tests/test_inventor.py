@@ -441,6 +441,30 @@ class InventorContractTests(unittest.TestCase):
                     scopes = [c for c in app.calls if c[0] in ('ExtrudeDefinition.SetAffectedBodies', 'ExtrudeDefinition.AffectedBodies')]
                     self.assertEqual(scopes, [(call, count)])
 
+    def test_suppressed_fillets_remain_in_tree_and_restore_block(self):
+        module = generated(json.loads(REAL.read_text()))
+        vb = next(text for path, text in emitter.emit(json.loads(REAL.read_text())).items() if path.endswith('.vb'))
+        self.assertIn('result.Suppressed = True', vb)
+        self.assertIn('Feature suppression read-back failed', vb)
+        for major in (20, 22):
+            for suffix in 'fgh':
+                design = next(d for d in module.DESIGNS if d['id'] == 'P04' + suffix)
+                with self.subTest(major=major, recipe=design['id']):
+                    app, row = self.execute(module, design, major=major)
+                    self.assertEqual(row['status'], 'ok')
+                    self.assertEqual(len(app.fillet_features), 1)
+                    feature = app.fillet_features[0]
+                    self.assertTrue(feature.Suppressed)
+                    self.assertEqual(feature.args[0].Count, 2 if suffix == 'h' else 1)
+                    self.assertAlmostEqual(app.solid_volume(), 6)
+                    faces = app.current_document.ComponentDefinition.SurfaceBodies.Item(1).Faces
+                    suppressed_faces = faces.Count
+                    feature.Suppressed = False
+                    self.assertLess(app.solid_volume(), 6)
+                    self.assertGreater(faces.Count, suppressed_faces)
+                    feature.Suppressed = True
+                    self.assertAlmostEqual(app.solid_volume(), 6)
+
     def test_every_real_recipe_and_twin(self):
         spec = json.loads(REAL.read_text())
         module = generated(spec)
@@ -663,7 +687,7 @@ class InventorContractTests(unittest.TestCase):
         self.assertEqual(len(module.DESIGNS), 274)  # Includes the feature isolation cases.
         # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
         # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 258)  # Unsupported property kinds retain explicit API gap reasons.
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 261)  # Unsupported property kinds retain explicit API gap reasons; P04f, P04g and P04h now retain suppressed fillets.
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])

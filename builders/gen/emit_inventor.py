@@ -20,7 +20,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.10.3'
+BUILDER_VERSION = '2026.12.10.4'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -88,6 +88,8 @@ def _designs(spec):
                 kind = _kind(raw)
                 op = copy.deepcopy(raw.get(kind, raw))
                 op["type"] = kind
+                if raw.get("suppressed_in_tree"):
+                    op["suppressed_in_tree"] = True
                 ops.append(op)
             designs.append({"id": recipe["id"] + name, "ops": ops,
                             "scripted": variant.get("scripted", recipe.get("scripted", True)),
@@ -2196,6 +2198,12 @@ class Builder:
             result = f.ThreadFeatures.Add(self.select(op["face"]), self.select(spec["start_edge"]), info, spec.get("reversed", False), spec.get("full_length", True), spec.get("length_expression", spec.get("length", 0)/10), spec.get("offset", 0)/10)
         else:
             raise NotScripted(kind + ": native adapter not implemented")
+        if op.get("suppressed_in_tree"):
+            result.Suppressed = True
+            if not result.Suppressed:
+                raise RuntimeError("Feature suppression read-back failed")
+            if not self.doc.Update2(False):
+                raise RuntimeError("Inventor document update failed")
         return self.remember(op, result)
 
 
@@ -8267,6 +8275,11 @@ Sub BuildOp(o As Object)
         Case Else
             Throw New NotSupportedException(CStr(o("type")) & ": native adapter not implemented")
     End Select
+    If CBool(G(o, "suppressed_in_tree", False)) Then
+        result.Suppressed = True
+        If Not CBool(result.Suppressed) Then Throw New Exception("Feature suppression read-back failed")
+        If Not cd.Document.Update2(False) Then Throw New Exception("Inventor document update failed")
+    End If
     last = result
     refs(CStr(o("type"))) = result
     refs(CStr(opIndex)) = result
