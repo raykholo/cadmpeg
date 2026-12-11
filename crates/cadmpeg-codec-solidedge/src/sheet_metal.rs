@@ -394,3 +394,5 @@ pub(crate) mod flange;
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) mod contour;

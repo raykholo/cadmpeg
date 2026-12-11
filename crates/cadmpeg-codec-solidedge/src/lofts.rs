@@ -11,17 +11,21 @@ use std::collections::BTreeMap;
 
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::ids::FeatureId;
+use cadmpeg_ir::design::ids::{FeatureId, SketchId};
+use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::swept::{Guide, Loft, LoftShape, Section, SectionForm};
+use cadmpeg_ir::design::options::NativeOption;
+use cadmpeg_ir::design::selection::{Anchor, Picks, Selection};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 
 use crate::extents::{double_slot, is, output, profile_selection, PART_CLASS};
-use crate::features::{feature_id, function_span, Kind, Listed};
+use crate::features::{feature_id, operand_span, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{
-    loft_guide_words, loft_section_words, stated_sketch, LOFT_FUNCTION, LOFT_SECTION_STRIDE,
+    loft_guide_words, loft_section_words, sketch_id, stated_sketch, LOFT_FUNCTION,
+    LOFT_SECTION_STRIDE,
 };
 
 /// The fewest sections a loft has.
@@ -66,6 +70,19 @@ fn closed(
     }
 }
 
+fn guide_sketch(
+    ir: &CadIr,
+    owner: &FeatureId,
+    profile: u32,
+    early: bool,
+) -> Result<SketchId, String> {
+    let id = sketch_id(profile);
+    if early && ir.design.sketches.iter().any(|sketch| sketch.id == id) {
+        return Ok(id);
+    }
+    stated_sketch(ir, owner, profile, "guide")
+}
+
 fn loft(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -93,12 +110,33 @@ fn loft(
             sections.len()
         ));
     }
+    let early = types.class_name(object.form, object.flags) == Some("PartObject");
+    let mut native_options = BTreeMap::new();
     let mut guides = Vec::new();
     for word in loft_guide_words(cluster, types, object, end, sections.len()) {
         let profile = word.map_err(|()| "a guide slot names no profile".to_owned())?;
-        let sketch = stated_sketch(ir, owner, profile, "guide")?;
+        let path = match guide_sketch(ir, owner, profile, early) {
+            Ok(sketch) => profile_selection(&sketch)?,
+            Err(_) if early => {
+                let key = CodecName::new(
+                    &cadmpeg_ir::codec_id!("solidedge"),
+                    &format!("guide-object-{}", guides.len()),
+                )
+                .ok_or_else(|| "the loft guide option name does not read".to_owned())?;
+                native_options.insert(
+                    key,
+                    NativeOption::Integer(Dimension::Literal(i64::from(profile))),
+                );
+                Selection {
+                    at: Anchor::Input,
+                    picks: Picks::Unread,
+                    native: None,
+                }
+            }
+            Err(reason) => return Err(reason),
+        };
         guides.push(Guide {
-            path: profile_selection(&sketch)?,
+            path,
             tangency: None,
             influence: None,
         });
@@ -124,7 +162,7 @@ fn loft(
             section_law: None,
         },
         output: output(false),
-        native_options: BTreeMap::new(),
+        native_options,
         source_settings: BTreeMap::new(),
     })))
 }
@@ -149,16 +187,25 @@ pub(crate) fn project(
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+        if !matches!(
+            types.class_name(object.form, object.flags),
+            Some(PART_CLASS | "PartObject")
+        ) {
             continue;
         }
-        let Some((_, end)) = function_span(&object) else {
+        let Some((_, end)) = operand_span(&object, types) else {
             continue;
         };
         let id = feature_id(entry.object);
         match loft(cluster, types, ir, &id, &object, end) {
             Ok(operation) => {
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
+                    if matches!(&operation, FeatureOperation::Loft(loft) if !loft.native_options.is_empty())
+                    {
+                        losses.push(SolidEdgeLossCode::FeatureLoftGuideUnread.note(
+                            "an early loft retains unread guide selections and their object identifiers in native options (DR-1271)"
+                        ));
+                    }
                     feature.definition.operation = operation;
                 }
             }

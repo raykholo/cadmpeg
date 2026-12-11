@@ -432,6 +432,15 @@ profile items.
 
 ### 5.3 Feature profile
 
+An early `Pattern Profile Object` stores a `u32` member count at offset 12
+and that many `u32` curve identifiers at offset 16. Its coordinate frame is
+inherited from the ordinary `Profile Object` owning those curve members.
+The reader selects the first owner in cluster order for each member and
+requires a common owner; it charges `feature.early-pattern-frame-assumed`.
+Cached sketch entity identities include the pattern profile identifier.
+A unique scoped group reference is retained as `generator-group` in sketch
+native options. The generator placement remains unread (DR-1271).
+
 A `CLSID_JMPart` feature with function `JMProtrusionFunction`,
 `JMCutoutFunction`, `JMRevolvedProtrusionFunction` or
 `JMBaseTabFunction` stores the identifier of its profile as the `u32` 72
@@ -489,6 +498,13 @@ trace curves as guides. A list that does not fit in the feature block adds
 `sketch.unread`; a profile that is not a stated sketch adds
 `feature.extent-unread`.
 
+Early `PartObject` lofts and sweeps use these section, guide and trace lists.
+The reader applies the same projection when each section is a stated sketch.
+An early loft can reuse a guide sketch owned by an earlier feature. An
+unread guide retains its selection slot and object identifier in the native
+option `guide-object-N`; `feature.loft-guide-unread` names the missing guide
+reading. The early operand and cache-frame assumption losses apply.
+
 ## 6. Feature extents
 
 ### 6.1 Parameter slots
@@ -536,8 +552,11 @@ in native options. Its oriented span is unstated and charges
 `feature.revolve-sense-unread`. A full revolution retains its span. A symmetric
 revolution retains its total angle without a profile frame.
 The reader charges `feature.early-operands-assumed` for these field positions.
-Pattern profiles and early flange operands remain open in
-[DR-1271](solidedge-open-items.md#dr-1271-early-pattern-profile-and-sheet-metal-operands).
+Pattern placement and remaining flange fields are open in
+[DR-1271](solidedge-open-items.md#dr-1271-early-pattern-placement-and-contour-flange-fields).
+An early through-all cutout with side code `6` retains its profile and cut
+output. Native options retain the side and extent-kind codes. Its oriented
+span and reversal are unstated with `feature.extrude-side-unread` (DR-1262).
 
 ### 6.2 Extent kind and side
 
@@ -701,6 +720,9 @@ station. A vertex proxy (§7.6) holds an end point of the edge of the set. The
 station is at the start of the edge when the vertex is the start point of the
 edge, and at its end when the vertex is the end point.
 
+Early round set sizes are read as radii and charge
+`feature.early-round-radius-assumed` for that interpretation (DR-1262).
+
 ### 7.4 Chamfers
 
 A `CLSID_JMPart` feature with function `JMChamferFunction` stores these
@@ -815,6 +837,8 @@ the profile normal `A` (§5.1).
 
 All values are in profile coordinates, metres and radians.
 
+An early `Rectangular Pattern Object` uses the last pattern GUID as its parameter origin. The kind is at 6, the first and second counts are at 18 and 22, and the first and second steps are at 26 and 34 bytes after that GUID. Kinds `1` and `2` use the linear and circular layouts. Early `JMSmartPatternFunction` groups and `JMFastPatternFunction` parts name their seed and profile at 40 and 68 bytes after the counted function name. The profile supplies the frame and member list. Curve references accept `Line Object` and `Arc Object`.
+
 ### 8.2 Mirror features
 
 A mirror is a `CLSID_JMGroup` entry of the navigator whose group object
@@ -829,6 +853,11 @@ stores:
 The mirror plane is a `ReferencePlaneObject`, the plane about which the seed
 is mirrored. Its object stores three `f64` at offset 13, a point on the plane,
 and three `f64` at offset 37, the unit plane normal. The point is in metres.
+
+An early `JMMirrorCopyFunction` stores its seed and plane references at
+40 and 68 bytes after its counted function name. The seed names a listed
+feature. The plane is a `ReferencePlaneObject` and uses the plane fields
+above. An early `JMFastMirrorFunction` uses the same operands.
 
 ## 9. Assembly occurrences
 
@@ -1078,6 +1107,19 @@ holds the value of the flange, and the document variable keeps its own value.
 A `JMBendTable` object stores 362 bytes and one 93-byte record per bend. In
 record `k`, the `f64` at object offset 374 + 93`k` is the inside bend radius
 and the `f64` at object offset 382 + 93`k` is the bend angle pi - `a`.
+
+### 10.4 Early contour flanges
+
+`JMBaseContourFlangeFunction` stores profile, thickness, material-side,
+extent-kind, extent-side and depth references at 68, 96, 124, 152, 180 and
+208 bytes after its counted name. `JMContourFlangeFunction` stores profile,
+edge, material-side, thickness, extent-kind and extent-side references at
+68, 96, 124, 152, 180 and 208 bytes after its counted name. The profiles use
+§5.1 and the thickness values are metres. The edge is a `TopologyProxyObject`.
+A finite symmetric base extent uses its depth as the total span.
+The contour-flange operation retains the material side and thickness in
+native options. Bend parameters and attached width remain unstated and
+charge `sheet-metal.contour-flange-field-unread` (DR-1271).
 
 ## 11. Kernel stream map
 

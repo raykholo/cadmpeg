@@ -84,6 +84,16 @@ fn function_at(bytes: &[u8], at: usize) -> Option<String> {
 }
 
 pub(super) fn operand_span(bytes: &[u8], class: &str) -> Option<(String, usize)> {
+    if class == "GrouFeatureObject" {
+        use crate::layout::early_group_function as group;
+        for at in group::FIRST_COUNT..=group::LAST_COUNT {
+            if let Some(name) = function_at(bytes, at) {
+                let count = usize::try_from(View::u32_le_at(bytes, at)?).ok()?;
+                return Some((name, at.checked_add(4)?.checked_add(count)?));
+            }
+        }
+        return None;
+    }
     let at = match class {
         "PartObject" => crate::layout::early_part_function::BLOCK_COUNT,
         "Construction object" => crate::layout::early_construction_function::BLOCK_COUNT,

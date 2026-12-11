@@ -290,57 +290,73 @@ fn extrude(
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
     let both = is(side, SIDE_BOTH);
     let against = is(side, SIDE_AGAINST);
-    if !both && !against && !is(side, SIDE_ALONG) {
+    let side_unread = cut
+        && is(kind, KIND_THROUGH_ALL)
+        && is(side, 6.0)
+        && types.class_name(object.form, object.flags) == Some("PartObject");
+    if !both && !against && !is(side, SIDE_ALONG) && !side_unread {
         return Err(format!("the side value {side} is not 1, 2 or 3"));
     }
-    let span = if is(kind, KIND_FINITE) {
-        let depth = measure_slot(
-            cluster,
-            types,
-            object,
-            end,
-            if sheet { 156 } else { DEPTH_AFTER_NAME },
-            "depth",
-        )?;
-        if depth <= 0.0 {
-            return Err(format!("the depth {depth} is not positive"));
-        }
-        let amount = length(depth)?;
-        if both {
-            // The stored depth is the total extent of both sides.
-            Span::Symmetric {
-                amount: Some(amount),
-                measure: Some(SymmetricMeasure::Total),
+    let span = if side_unread {
+        None
+    } else {
+        Some(if is(kind, KIND_FINITE) {
+            let depth = measure_slot(
+                cluster,
+                types,
+                object,
+                end,
+                if sheet { 156 } else { DEPTH_AFTER_NAME },
+                "depth",
+            )?;
+            if depth <= 0.0 {
+                return Err(format!("the depth {depth} is not positive"));
+            }
+            let amount = length(depth)?;
+            if both {
+                // The stored depth is the total extent of both sides.
+                Span::Symmetric {
+                    amount: Some(amount),
+                    measure: Some(SymmetricMeasure::Total),
+                }
+            } else {
+                Span::Between {
+                    start: Box::new(Limit::AtOrigin),
+                    end: Box::new(Limit::Amount(amount)),
+                }
+            }
+        } else if is(kind, KIND_THROUGH_ALL) || is(kind, KIND_THROUGH_NEXT) {
+            let limit = || {
+                if is(kind, KIND_THROUGH_ALL) {
+                    Limit::ThroughAll
+                } else {
+                    Limit::Next
+                }
+            };
+            Span::Between {
+                start: Box::new(if both { limit() } else { Limit::AtOrigin }),
+                end: Box::new(limit()),
             }
         } else {
-            Span::Between {
-                start: Box::new(Limit::AtOrigin),
-                end: Box::new(Limit::Amount(amount)),
-            }
-        }
-    } else if is(kind, KIND_THROUGH_ALL) || is(kind, KIND_THROUGH_NEXT) {
-        let limit = || {
-            if is(kind, KIND_THROUGH_ALL) {
-                Limit::ThroughAll
-            } else {
-                Limit::Next
-            }
-        };
-        Span::Between {
-            start: Box::new(if both { limit() } else { Limit::AtOrigin }),
-            end: Box::new(limit()),
-        }
-    } else {
-        return Err(format!("the extent kind {kind} is not 13, 14 or 16"));
+            return Err(format!("the extent kind {kind} is not 13, 14 or 16"));
+        })
     };
+    let mut native_options = BTreeMap::new();
+    if side_unread {
+        for (name, value) in [("side", 6), ("extent-kind", 16)] {
+            let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name)
+                .ok_or_else(|| "the cutout option name does not read".to_owned())?;
+            native_options.insert(key, NativeOption::Integer(Dimension::Literal(value)));
+        }
+    }
     Ok(FeatureOperation::Extrude(Box::new(Extrude {
         profile: profile_selection(&profile.id)?,
         loops: None,
         direction: Some(ExtrudeDirection::ProfileNormal {
-            reversed: Some(Dimension::Literal(against)),
+            reversed: (!side_unread).then_some(Dimension::Literal(against)),
         }),
         origin: Some(ExtrudeOrigin::ProfilePlane),
-        span: Some(span),
+        span,
         draft: None,
         fit: None,
         outside: None,
@@ -353,7 +369,7 @@ fn extrude(
         } else {
             output(cut)
         },
-        native_options: BTreeMap::new(),
+        native_options,
         source_settings: BTreeMap::new(),
     })))
 }
@@ -695,6 +711,12 @@ pub(crate) fn project(
             Ok(operation) => {
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     let sense_unread = matches!(&operation, FeatureOperation::Revolve(revolve) if revolve.span.is_none());
+                    if matches!(&operation, FeatureOperation::Extrude(extrude) if extrude.span.is_none())
+                    {
+                        losses.push(SolidEdgeLossCode::FeatureExtrudeSideUnread.note(
+                            "an early through-all cutout stores side code 6; its oriented span and reversal are unstated; native options retain the side and extent-kind codes (DR-1262)",
+                        ));
+                    }
                     feature.definition.operation = operation;
                     if sense_unread {
                         losses.push(SolidEdgeLossCode::FeatureRevolveSenseUnread.note(

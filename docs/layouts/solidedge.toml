@@ -1655,3 +1655,291 @@ offset = 124
 type = "u32"
 source = "spec"
 anchor = "at 68, 96 and 124 bytes after the counted function name."
+
+[[record]]
+name = "early_mirror_operands"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns/early.rs"
+section = "8.2"
+anchor = "An early `JMMirrorCopyFunction` stores its seed and plane references at"
+size = 72
+note = "Offsets are relative to the end of the counted function name."
+
+[[record.gap]]
+offset = 0
+size = 40
+note = "Fields before the seed reference."
+
+[[record.field]]
+name = "seed"
+offset = 40
+type = "u32"
+source = "spec"
+anchor = "40 and 68 bytes after its counted function name."
+
+[[record.gap]]
+offset = 44
+size = 24
+note = "Fields between the seed and plane references."
+
+[[record.field]]
+name = "plane"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "40 and 68 bytes after its counted function name."
+
+[[record]]
+name = "early_base_contour_operands"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/contour.rs"
+section = "10.4"
+anchor = "208 bytes after its counted name."
+size = 212
+note = "Offsets are relative to the end of the counted function name."
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "profile"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 72
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "thickness"
+offset = 96
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 100
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "material_side"
+offset = 124
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 128
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "extent_kind"
+offset = 152
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 156
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "extent_side"
+offset = 180
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 184
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "depth"
+offset = 208
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record]]
+name = "early_attached_contour_operands"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/contour.rs"
+section = "10.4"
+anchor = "208 bytes after its counted name."
+size = 212
+note = "Offsets are relative to the end of the counted function name."
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "profile"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 72
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "edge"
+offset = 96
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 100
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "material_side"
+offset = 124
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 128
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "thickness"
+offset = 152
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 156
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "extent_kind"
+offset = 180
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 184
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "extent_side"
+offset = 208
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record]]
+name = "early_pattern_members"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/early.rs"
+section = "5.3"
+anchor = "An early `Pattern Profile Object` stores a `u32` member count at offset 12"
+size = 16
+
+[[record.gap]]
+offset = 0
+size = 12
+note = "Fields before the cached member count."
+
+[[record.field]]
+name = "count"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "An early `Pattern Profile Object` stores a `u32` member count at offset 12"
+
+[[record]]
+name = "early_pattern_first_member"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/early.rs"
+section = "5.3"
+anchor = "and that many `u32` curve identifiers at offset 16."
+size = 20
+
+[[record.gap]]
+offset = 0
+size = 16
+note = "The prefix before the first cached member."
+
+[[record.field]]
+name = "members"
+offset = 16
+type = "u32"
+source = "spec"
+anchor = "and that many `u32` curve identifiers at offset 16."
+
+[[record]]
+name = "early_pattern_parameters"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+section = "8.1"
+anchor = "The kind is at 6, the first and second counts are at 18 and 22"
+size = 42
+
+[[record.gap]]
+offset = 0
+size = 6
+note = "Fields after the last parameter GUID."
+
+[[record.field]]
+name = "kind"
+offset = 6
+type = "u32"
+source = "spec"
+anchor = "The kind is at 6, the first and second counts are at 18 and 22"
+
+[[record.gap]]
+offset = 10
+size = 8
+note = "Fields before the counts."
+
+[[record.field]]
+name = "first_count"
+offset = 18
+type = "u32"
+source = "spec"
+anchor = "The kind is at 6, the first and second counts are at 18 and 22"
+
+[[record.field]]
+name = "second_count"
+offset = 22
+type = "u32"
+source = "spec"
+anchor = "The kind is at 6, the first and second counts are at 18 and 22"
+
+[[record.field]]
+name = "first_step"
+offset = 26
+type = "f64"
+source = "spec"
+anchor = "and the first and second steps are at 26 and 34 bytes after that GUID."
+
+[[record.field]]
+name = "second_step"
+offset = 34
+type = "f64"
+source = "spec"
+anchor = "and the first and second steps are at 26 and 34 bytes after that GUID."

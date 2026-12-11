@@ -332,7 +332,9 @@ pub(crate) fn function_span(object: &Object<'_>) -> Option<(String, usize)> {
 
 pub(crate) fn operand_span(object: &Object<'_>, types: &TypeTable) -> Option<(String, usize)> {
     match types.class_name(object.form, object.flags)? {
-        class @ ("PartObject" | "Construction object") => early::operand_span(object.bytes, class),
+        class @ ("PartObject" | "Construction object" | "GrouFeatureObject") => {
+            early::operand_span(object.bytes, class)
+        }
         _ => function_span(object),
     }
 }
@@ -348,12 +350,18 @@ fn function_family(function: &str) -> Option<OperationFamily> {
         "JMHelixProtrusionFunction" => OperationFamily::HelicalSweep,
         "JMLoftedProtrusionFunction" => OperationFamily::Loft,
         "JMHoleFunction" => OperationFamily::Hole,
+        "JMMirrorCopyFunction"
+        | "JMFastMirrorFunction"
+        | "JMSmartPatternFunction"
+        | "JMFastPatternFunction" => OperationFamily::Pattern,
         "JMRoundFunction" => OperationFamily::Fillet,
         "JMChamferFunction" => OperationFamily::Chamfer,
         "JMThinwallAssocFunctionNew" => OperationFamily::Shell,
-        "JMBaseTabFunction" | "JMFlangeFunction" | "JMMultiFlangeFunction" => {
-            OperationFamily::SheetMetal
-        }
+        "JMBaseTabFunction"
+        | "JMFlangeFunction"
+        | "JMMultiFlangeFunction"
+        | "JMBaseContourFlangeFunction"
+        | "JMContourFlangeFunction" => OperationFamily::SheetMetal,
         _ => return None,
     })
 }
@@ -766,8 +774,12 @@ pub(crate) fn project<'a>(
             ));
             crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
             crate::extents::project(&cluster, &types, &listed, ir, losses);
+            crate::lofts::project(&cluster, &types, &listed, ir, losses);
+            crate::sweeps::project(&cluster, &types, &listed, ir, losses);
             crate::sheet_metal::project_base_tabs(&cluster, &types, &listed, ir, losses);
+            crate::sheet_metal::contour::project(&cluster, &types, &listed, ir, losses);
             crate::dressup::project(&cluster, &types, &listed, ir, losses);
+            crate::patterns::early::project(&cluster, &types, &listed, ir, losses);
         }
     } else {
         crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;

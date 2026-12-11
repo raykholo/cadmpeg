@@ -63,7 +63,7 @@ pub(crate) fn streams() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
 pub(crate) fn extrusion_document(depth: f64, compact: bool, function: &str) -> Vec<u8> {
     use super::{part_body_with_profile, profile_group, Member2d, ProfileFrame};
     let (view, _, _) = streams();
-    let mut classes = super::EXTENT_CLASSES;
+    let mut classes = super::EXTENT_CLASSES.to_vec();
     classes[0] = "Feature Navigator View";
     classes[1] = "PartObject";
     classes[2] = "Part Graphic Support Object";
@@ -72,7 +72,13 @@ pub(crate) fn extrusion_document(depth: f64, compact: bool, function: &str) -> V
     classes[8] = "Line Object";
     classes[15] = "JDim Object";
     let tab = function == "JMBaseTabFunction";
-    let profile_after = if tab { 68 } else { 72 };
+    let base_contour = function == "JMBaseContourFlangeFunction";
+    let attached_contour = function == "JMContourFlangeFunction";
+    let contour = base_contour || attached_contour;
+    if attached_contour {
+        classes.push("TopologyProxyObject");
+    }
+    let profile_after = if tab || contour { 68 } else { 72 };
     let mut body = part_body_with_profile(function, profile_after, 101);
     let end = body.len() - profile_after - 4;
     body.resize(end + 188, 0);
@@ -81,12 +87,21 @@ pub(crate) fn extrusion_document(depth: f64, compact: bool, function: &str) -> V
     } else {
         184
     };
-    for (after, id) in [
-        (if tab { 96 } else { 100 }, 400_u32),
-        (if tab { 124 } else { 128 }, 401),
-        (depth_slot, 402),
-    ] {
-        body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
+    let operands = if base_contour {
+        body.resize(end + 212, 0);
+        vec![(96, 400), (124, 401), (152, 403), (180, 404), (208, 402)]
+    } else if attached_contour {
+        body.resize(end + 212, 0);
+        vec![(96, 405), (124, 401), (152, 400), (180, 403), (208, 404)]
+    } else {
+        vec![
+            (if tab { 96 } else { 100 }, 400),
+            (if tab { 124 } else { 128 }, 401),
+            (depth_slot, 402),
+        ]
+    };
+    for (after, id) in operands {
+        body[end + after..end + after + 4].copy_from_slice(&u32::to_le_bytes(id));
     }
     let mut objects = vec![
         Object {
@@ -119,12 +134,36 @@ pub(crate) fn extrusion_document(depth: f64, compact: bool, function: &str) -> V
         200,
         &[Member2d::Line([0.0, 0.0, 0.01, 0.0])],
     ));
-    for (id, value) in [(400, if tab { depth } else { 13_f64 }), (401, 2.0)] {
+    for (id, value) in [
+        (400, if tab || contour { depth } else { 13_f64 }),
+        (401, 2.0),
+    ] {
         objects.push(Object {
             id,
             form: 14,
             flags: 0x2000,
             body: value.to_le_bytes().to_vec(),
+        });
+    }
+    if contour {
+        for (id, value) in [
+            (403, if base_contour { 13_f64 } else { 14_f64 }),
+            (404, if base_contour { 3_f64 } else { 2_f64 }),
+        ] {
+            objects.push(Object {
+                id,
+                form: 14,
+                flags: 0x2000,
+                body: value.to_le_bytes().to_vec(),
+            });
+        }
+    }
+    if attached_contour {
+        objects.push(Object {
+            id: 405,
+            form: 17,
+            flags: 0x2000,
+            body: Vec::new(),
         });
     }
     let (size, at) = if compact { (296, 130) } else { (332, 142) };

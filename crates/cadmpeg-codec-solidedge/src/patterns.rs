@@ -156,7 +156,13 @@ fn referenced<'a>(
         let triple = (word_at(0), word_at(WORD)) == (Some(REFERENCE_TAG), Some(REFERENCE_MARK));
         let id = word_at(2 * WORD).filter(|_| triple);
         if let Some(curve) = id.and_then(|id| cluster.object(id)) {
-            if types.class_name(curve.form, curve.flags) == Some(class) {
+            let name = types.class_name(curve.form, curve.flags);
+            if name == Some(class)
+                || matches!(
+                    (class, name),
+                    (LINE_CLASS, Some("Line Object")) | (ARC_CLASS, Some("Arc Object"))
+                )
+            {
                 found.push(curve);
             }
         }
@@ -250,15 +256,28 @@ fn read_pattern(
     end: usize,
 ) -> Result<FeatureOperation, String> {
     let seed = seed_of(listed, word(group, pattern_group::SEED, "seed")?)?;
+    read_pattern_seed(cluster, types, seed, part, end)
+}
+
+fn read_pattern_seed(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    seed: u32,
+    part: &Object<'_>,
+    end: usize,
+) -> Result<FeatureOperation, String> {
     let profile = slot(part, end, PROFILE_AFTER_NAME_SHORT)?;
     let frame = profile_frame(cluster, types, profile)
         .ok_or_else(|| "its profile frame does not read".to_owned())?;
     let members = profile_members(cluster, types, profile)
         .ok_or_else(|| "its profile member list does not read".to_owned())?;
     let mut parameters = members.into_iter().filter_map(|id| {
-        cluster
-            .object(id)
-            .filter(|member| types.class_name(member.form, member.flags) == Some(PATTERN_2D_CLASS))
+        cluster.object(id).filter(|member| {
+            matches!(
+                types.class_name(member.form, member.flags),
+                Some(PATTERN_2D_CLASS | "Rectangular Pattern Object")
+            )
+        })
     });
     let (Some(object), None) = (parameters.next(), parameters.next()) else {
         return Err("its profile has no single pattern-2d member".to_owned());
@@ -274,11 +293,30 @@ fn read_pattern(
             .checked_add(offset)
             .ok_or_else(|| "an offset overflows".to_owned())
     };
-    let kind = word(&object, after(KIND_AFTER_GUID)?, "pattern kind")?;
-    let first_count = word(&object, after(FIRST_COUNT_AFTER_GUID)?, "first count")?;
-    let second_count = word(&object, after(SECOND_COUNT_AFTER_GUID)?, "second count")?;
-    let first_step = real_at(&object, after(FIRST_STEP_AFTER_GUID)?, "first spacing")?;
-    let second_step = real_at(&object, after(SECOND_STEP_AFTER_GUID)?, "second spacing")?;
+    let early = types.class_name(object.form, object.flags) == Some("Rectangular Pattern Object");
+    let offsets = if early {
+        use crate::layout::early_pattern_parameters as layout;
+        [
+            layout::KIND,
+            layout::FIRST_COUNT,
+            layout::SECOND_COUNT,
+            layout::FIRST_STEP,
+            layout::SECOND_STEP,
+        ]
+    } else {
+        [
+            KIND_AFTER_GUID,
+            FIRST_COUNT_AFTER_GUID,
+            SECOND_COUNT_AFTER_GUID,
+            FIRST_STEP_AFTER_GUID,
+            SECOND_STEP_AFTER_GUID,
+        ]
+    };
+    let kind = word(&object, after(offsets[0])?, "pattern kind")?;
+    let first_count = word(&object, after(offsets[1])?, "first count")?;
+    let second_count = word(&object, after(offsets[2])?, "second count")?;
+    let first_step = real_at(&object, after(offsets[3])?, "first spacing")?;
+    let second_step = real_at(&object, after(offsets[4])?, "second spacing")?;
     let seeds = seeds(&[seed])?;
     match kind {
         KIND_RECTANGULAR => {
@@ -478,3 +516,5 @@ pub(crate) fn project(
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) mod early;

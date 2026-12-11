@@ -125,6 +125,7 @@ struct Read {
     /// The feature is tapped and its thread is not stated.
     thread_unread: bool,
     hole_extent_unread: bool,
+    hole_positions_unread: bool,
 }
 
 fn unread<O: MemberOrder>() -> Selection<O> {
@@ -439,9 +440,23 @@ fn hole(
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
-    frame: &FrameValue,
+    frame: Option<&FrameValue>,
 ) -> Result<Read, String> {
-    let positions = positions(cluster, types, object, end)?;
+    let profile_id = slot(object, end, PROFILE_AFTER_NAME_SHORT)?;
+    let pattern_positions = (frame.is_none()
+        || profile_members(cluster, types, profile_id).is_none())
+        && types.class_name(object.form, object.flags) == Some("PartObject")
+        && cluster.object(profile_id).is_some_and(|profile| {
+            types.class_name(profile.form, profile.flags) == Some("Pattern Profile Object")
+        });
+    let positions = if pattern_positions {
+        HolePositions::Points {
+            points: unread(),
+            centers: None,
+        }
+    } else {
+        positions(cluster, types, object, end)?
+    };
     let (prop, class) = named(
         cluster,
         types,
@@ -546,6 +561,14 @@ fn hole(
     let unstated_extent = types.class_name(object.form, object.flags) == Some("PartObject")
         && is(side, crate::extents::SIDE_BOTH);
     let mut native_options = BTreeMap::new();
+    if pattern_positions {
+        let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), "profile-object")
+            .ok_or_else(|| "the hole profile option name does not read".to_owned())?;
+        native_options.insert(
+            key,
+            NativeOption::Integer(Dimension::Literal(i64::from(profile_id))),
+        );
+    }
     if unstated_extent {
         for (name, value) in [("side", side), ("extent-kind", kind)] {
             let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name)
@@ -564,7 +587,10 @@ fn hole(
     let direction = if unstated_extent {
         None
     } else {
-        Some(direction(frame, side)?)
+        Some(direction(
+            frame.ok_or_else(|| "the hole profile frame does not read".to_owned())?,
+            side,
+        )?)
     };
     Ok(Read {
         operation: FeatureOperation::Hole(Box::new(Hole {
@@ -591,6 +617,7 @@ fn hole(
         selection_unread: false,
         thread_unread,
         hole_extent_unread: unstated_extent,
+        hole_positions_unread: pattern_positions,
     })
 }
 
@@ -674,6 +701,7 @@ fn round(
         selection_unread,
         thread_unread: false,
         hole_extent_unread: false,
+        hole_positions_unread: false,
     })
 }
 
@@ -740,6 +768,7 @@ fn chamfer(
         selection_unread: !stated || has_reference,
         thread_unread: false,
         hole_extent_unread: false,
+        hole_positions_unread: false,
     })
 }
 
@@ -791,6 +820,7 @@ fn thinwall(
         selection_unread: true,
         thread_unread: false,
         hole_extent_unread: false,
+        hole_positions_unread: false,
     })
 }
 
@@ -810,6 +840,8 @@ pub(crate) fn project(
     let mut selections = 0_usize;
     let mut threads = 0_usize;
     let mut hole_extents = 0_usize;
+    let mut early_rounds = 0_usize;
+    let mut hole_positions = 0_usize;
     for entry in listed {
         let Kind::Function(Some(function)) = &entry.kind else {
             continue;
@@ -837,9 +869,7 @@ pub(crate) fn project(
         };
         let id = feature_id(entry.object);
         let read = match function.as_str() {
-            "JMHoleFunction" => frame_of(ir, &id)
-                .ok_or_else(|| "its profile is not a stated sketch".to_owned())
-                .and_then(|frame| hole(cluster, types, &object, end, &frame)),
+            "JMHoleFunction" => hole(cluster, types, &object, end, frame_of(ir, &id).as_ref()),
             "JMRoundFunction" => round(cluster, types, &object, end),
             "JMChamferFunction" => chamfer(cluster, types, &object, end),
             _ => thinwall(cluster, types, &object, end),
@@ -848,9 +878,14 @@ pub(crate) fn project(
             Ok(read) => {
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = read.operation;
+                    early_rounds += usize::from(
+                        function == "JMRoundFunction"
+                            && types.class_name(object.form, object.flags) == Some("PartObject"),
+                    );
                     selections += usize::from(read.selection_unread);
                     threads += usize::from(read.thread_unread);
                     hole_extents += usize::from(read.hole_extent_unread);
+                    hole_positions += usize::from(read.hole_positions_unread);
                 }
             }
             Err(reason) => losses.push(SolidEdgeLossCode::FeatureDressupUnread.note(format!(
@@ -859,6 +894,16 @@ pub(crate) fn project(
                 entry.object
             ))),
         }
+    }
+    if hole_positions > 0 {
+        losses.push(SolidEdgeLossCode::FeatureHolePositionsUnread.note(format!(
+            "{hole_positions} early hole feature(s) retain unread pattern-profile positions; native options retain the profile object identifier"
+        )));
+    }
+    if early_rounds > 0 {
+        losses.push(SolidEdgeLossCode::FeatureEarlyRoundRadiusAssumed.note(format!(
+            "{early_rounds} early round feature(s) interpret the stored set size as a radius; the radius reading is assumed (DR-1262)"
+        )));
     }
     if hole_extents > 0 {
         losses.push(SolidEdgeLossCode::FeatureHoleExtentUnread.note(format!(

@@ -319,7 +319,8 @@ fn early_profile_reads_a_nonconsecutive_member_list() {
     classes[17] = "Hole2d Object";
     let table = type_table(&classes, &[]);
     let types = TypeTable::parse(&table).unwrap();
-    let profile = super::read_profile(&cluster, &types, 101).unwrap();
+    let profile =
+        super::read_profile(&cluster, &types, 101, &std::collections::BTreeMap::new()).unwrap();
     assert_eq!(profile.curves.len(), 1);
     assert_eq!(profile.unread, 0);
 }

@@ -1796,3 +1796,31 @@ fn early_base_tab_reads_its_short_operand_slots() {
         .iter()
         .any(|loss| loss.code.local_code() == "sheet-metal.base-tab-unread"));
 }
+
+#[test]
+fn early_contour_flanges_retain_their_thickness_and_profile() {
+    use cadmpeg_ir::design::dimension::Dimension;
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
+    use cadmpeg_ir::design::options::NativeOption;
+    for function in ["JMBaseContourFlangeFunction", "JMContourFlangeFunction"] {
+        let bytes = test_support::early::extrusion_document(0.025, false, function);
+        let result = SolidEdgeCodec
+            .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+            .unwrap();
+        let FeatureOperation::SheetMetal(sheet) =
+            &result.ir().design.features[0].definition.operation
+        else {
+            panic!("expected sheet metal")
+        };
+        assert!(matches!(sheet.kind, SheetMetalKind::ContourFlange { .. }));
+        assert!(sheet.native_options.iter().any(|(key, value)| key.as_str() == "solidedge:thickness"
+            && matches!(value, NativeOption::Length(Dimension::Literal(thickness)) if (thickness.get() - 25.0).abs() < 1e-9)));
+        assert!(result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.code.local_code() == "sheet-metal.contour-flange-field-unread"));
+        assert_eq!(result.ir().design.sketches.len(), 1);
+    }
+}

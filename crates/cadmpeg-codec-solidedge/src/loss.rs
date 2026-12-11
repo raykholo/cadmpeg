@@ -29,9 +29,14 @@ pub(crate) enum SolidEdgeLossCode {
     SketchUnread,
     SketchRelationsUnread,
     FeatureExtentUnread,
+    FeatureExtrudeSideUnread,
     FeatureHelixPitchAssumed,
     FeatureDressupUnread,
     FeatureHoleExtentUnread,
+    FeatureHolePositionsUnread,
+    FeatureEarlyRoundRadiusAssumed,
+    FeatureEarlyPatternFrameAssumed,
+    FeatureLoftGuideUnread,
     FeatureRevolveProfileUnread,
     FeatureRevolveSenseUnread,
     FeatureThreadUnread,
@@ -44,6 +49,8 @@ pub(crate) enum SolidEdgeLossCode {
     SheetMetalBendMethodUnread,
     SheetMetalBendValueUnstated,
     SheetMetalBaseTabUnread,
+    SheetMetalContourFlangeUnread,
+    SheetMetalContourFlangeFieldUnread,
     SheetMetalFlangeFieldUnread,
     PartitionIncomplete,
     PrimaryStateAssumed,
@@ -127,12 +134,30 @@ impl SolidEdgeLossCode {
             Self::FeatureHelixPitchAssumed => {
                 ("feature.helix-pitch-assumed", LossTaxonomy::RecordNotTyped)
             }
+            Self::FeatureExtrudeSideUnread => {
+                ("feature.extrude-side-unread", LossTaxonomy::RecordNotTyped)
+            }
             Self::FeatureExtentUnread => ("feature.extent-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureRevolveSenseUnread => {
                 ("feature.revolve-sense-unread", LossTaxonomy::RecordNotTyped)
             }
             Self::FeatureRevolveProfileUnread => (
                 "feature.revolve-profile-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::FeatureLoftGuideUnread => {
+                ("feature.loft-guide-unread", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureEarlyPatternFrameAssumed => (
+                "feature.early-pattern-frame-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureEarlyRoundRadiusAssumed => (
+                "feature.early-round-radius-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureHolePositionsUnread => (
+                "feature.hole-positions-unread",
                 LossTaxonomy::RecordNotTyped,
             ),
             Self::FeatureHoleExtentUnread => {
@@ -162,6 +187,14 @@ impl SolidEdgeLossCode {
             Self::SheetMetalBendValueUnstated => (
                 "sheet-metal.bend-value-unstated",
                 LossTaxonomy::MetadataNotTransferred,
+            ),
+            Self::SheetMetalContourFlangeUnread => (
+                "sheet-metal.contour-flange-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::SheetMetalContourFlangeFieldUnread => (
+                "sheet-metal.contour-flange-field-unread",
+                LossTaxonomy::RecordNotTyped,
             ),
             Self::SheetMetalBaseTabUnread => {
                 ("sheet-metal.base-tab-unread", LossTaxonomy::RecordNotTyped)

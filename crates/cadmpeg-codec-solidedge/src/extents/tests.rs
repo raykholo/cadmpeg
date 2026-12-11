@@ -516,3 +516,66 @@ fn early_full_revolution_has_no_angle_operand() {
     assert!(revolve.native_options.iter().any(|(key, value)| key.as_str() == "solidedge:sweep-angle"
         && matches!(value, cadmpeg_ir::design::options::NativeOption::Angle(Dimension::Literal(angle)) if (angle.get() - FRAC_PI_2).abs() <= EPS_VALUE)));
 }
+
+#[test]
+fn early_through_all_cut_retains_an_unmapped_side() {
+    use crate::psm::{Cluster, SpaceMap, TypeTable};
+    use crate::test_support::{cluster_and_map, part_body, type_table, Object};
+    let mut body = part_body(CUTOUT);
+    let end = body.len();
+    body.resize(end + 132, 0);
+    body[end + 100..end + 104].copy_from_slice(&400_u32.to_le_bytes());
+    body[end + 128..end + 132].copy_from_slice(&401_u32.to_le_bytes());
+    let objects = [
+        Object {
+            id: 10,
+            form: 0,
+            flags: 0x2000,
+            body,
+        },
+        Object {
+            id: 400,
+            form: 1,
+            flags: 0x2000,
+            body: 16_f64.to_le_bytes().to_vec(),
+        },
+        Object {
+            id: 401,
+            form: 1,
+            flags: 0x2000,
+            body: 6_f64.to_le_bytes().to_vec(),
+        },
+    ];
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let table = type_table(&["PartObject", "Double Value Object"], &[]);
+    let types = TypeTable::parse(&table).unwrap();
+    let base = extrusion(EXTRUDE, 13.0, 2.0, Slot::Double(0.025));
+    let profile = super::profile_of(base.ir(), &crate::features::feature_id(10)).unwrap();
+    let operation = super::extrude(
+        &cluster,
+        &types,
+        &cluster.object(10).unwrap(),
+        end + 8,
+        true,
+        false,
+        &profile,
+    )
+    .unwrap();
+    let FeatureOperation::Extrude(extrude) = operation else {
+        panic!("expected cutout")
+    };
+    assert!(extrude.span.is_none());
+    assert!(matches!(
+        extrude.direction,
+        Some(ExtrudeDirection::ProfileNormal { reversed: None })
+    ));
+    assert!(is_op(&extrude, BooleanOp::Cut));
+    assert!(extrude
+        .native_options
+        .iter()
+        .any(|(key, value)| key.as_str() == "solidedge:side"
+            && *value
+                == cadmpeg_ir::design::options::NativeOption::Integer(Dimension::Literal(6))));
+}

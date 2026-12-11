@@ -851,6 +851,7 @@ fn early_round_reads_double_radius_and_retains_unread_selection() {
     assert_eq!(sets.len(), 1);
     assert!(near(radius(&sets[0]), 2.0));
     let found = codes(&result);
+    assert!(found.contains(&"feature.early-round-radius-assumed".to_owned()));
     assert!(found.contains(&"feature.early-operands-assumed".to_owned()));
     assert!(found.contains(&"feature.selection-unread".to_owned()));
     assert!(!found.contains(&"feature.operands-pending".to_owned()));
@@ -924,4 +925,86 @@ fn early_hole_keeps_finite_depth_when_its_one_sided_extent_is_unstated() {
     assert!(hole.extent.is_none());
     assert!(hole.native_options.iter().any(|(key, value)| key.as_str() == "solidedge:depth"
         && matches!(value, cadmpeg_ir::design::options::NativeOption::Length(Dimension::Literal(depth)) if near(depth.get(), 6.0))));
+}
+
+#[test]
+fn early_pattern_hole_retains_its_bore_without_stated_positions() {
+    use crate::psm::{Cluster, SpaceMap, TypeTable};
+    use crate::test_support::{cluster_and_map, part_body_with_profile, type_table, Object};
+    let mut body = part_body_with_profile(HOLE, 68, 100);
+    let end = body.len() - 72;
+    body.resize(end + 240, 0);
+    for (at, id) in [(96, 200_u32), (208, 400), (236, 401)] {
+        body[end + at..end + at + 4].copy_from_slice(&id.to_le_bytes());
+    }
+    let mut props = vec![0; 100 - 8];
+    props[12 - 8..20 - 8].copy_from_slice(&0.004_f64.to_le_bytes());
+    let objects = [
+        Object {
+            id: 10,
+            form: 1,
+            flags: 0x2000,
+            body,
+        },
+        Object {
+            id: 100,
+            form: 0,
+            flags: 0x2000,
+            body: Vec::new(),
+        },
+        Object {
+            id: 200,
+            form: 2,
+            flags: 0x2000,
+            body: props,
+        },
+        Object {
+            id: 400,
+            form: 3,
+            flags: 0x2000,
+            body: 16_f64.to_le_bytes().to_vec(),
+        },
+        Object {
+            id: 401,
+            form: 3,
+            flags: 0x2000,
+            body: 3_f64.to_le_bytes().to_vec(),
+        },
+    ];
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let table = type_table(
+        &[
+            "Pattern Profile Object",
+            "PartObject",
+            "Hole Data Holder",
+            "Double Value Object",
+        ],
+        &[],
+    );
+    let types = TypeTable::parse(&table).unwrap();
+    let read = super::hole(
+        &cluster,
+        &types,
+        &cluster.object(10).unwrap(),
+        end + 8,
+        None,
+    )
+    .unwrap();
+    assert!(read.hole_positions_unread);
+    let FeatureOperation::Hole(hole) = read.operation else {
+        panic!("expected hole")
+    };
+    let HolePositions::Points { points, .. } = hole.positions else {
+        panic!("expected point positions")
+    };
+    assert!(matches!(points.picks, Picks::Unread));
+    let HoleShape::Bore(bore) = hole.shape else {
+        panic!("expected bore")
+    };
+    let Some(Dimension::Literal(diameter)) = bore.diameter else {
+        panic!("expected diameter")
+    };
+    assert!(near(diameter.get(), 4.0));
 }
