@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::super::report_design_projection_gaps;
+use super::super::{reconcile_extrude_wall_thickness_losses, report_design_projection_gaps};
 use crate::loss::F3dLossCode;
 use crate::native::F3dNative;
 use crate::records::feature::extrude::{
@@ -265,6 +265,15 @@ fn notes(
     definition: cadmpeg_ir::features::FeatureDefinition,
     code: F3dLossCode,
 ) -> Vec<String> {
+    notes_with_design(native, definition, code, Vec::new())
+}
+
+fn notes_with_design(
+    native: &F3dNative,
+    definition: cadmpeg_ir::features::FeatureDefinition,
+    code: F3dLossCode,
+    design: Vec<cadmpeg_ir::design::feature::Feature>,
+) -> Vec<String> {
     let mut ir = cadmpeg_ir::document::CadIr::empty();
     ir.model.features.push(cadmpeg_ir::features::Feature {
         product_definition: None,
@@ -299,6 +308,8 @@ fn notes(
         native,
     )
     .unwrap();
+    ir.design.features = design;
+    reconcile_extrude_wall_thickness_losses(&ir, &mut report.losses);
     report
         .losses
         .into_iter()
@@ -334,6 +345,54 @@ fn wall_thickness_owner_reports_its_native_inputs() {
 
     native.design_parameters[0] = parameter(40, "AlongDistance", 0.2);
     assert!(notes(&native, extrude(), code).is_empty());
+}
+
+#[test]
+fn decoded_wall_thickness_suppresses_only_the_same_scope_loss() {
+    let code = F3dLossCode::FeatureExtrudeWallThicknessNative;
+    let mut native = native_with(scope(
+        DesignExtrudeExtent::OneSidedDistance,
+        DesignExtrudeStart::ProfilePlane,
+    ));
+    native
+        .design_parameters
+        .push(parameter(40, "Side1WallThickness", 0.2));
+    native.design_parameter_owners.push(owner(40));
+    for (thickness, decoded) in [
+        (
+            cadmpeg_core::json!({"kind": "symmetric", "value": {"kind": "literal", "value": 1.0}}),
+            true,
+        ),
+        (
+            cadmpeg_core::json!({"kind": "one_side", "value": {"value": {"kind": "literal", "value": 1.0}, "side": {"kind": "inside"}}}),
+            true,
+        ),
+        (
+            cadmpeg_core::json!({"kind": "native", "value": "f3d:wall"}),
+            false,
+        ),
+    ] {
+        for same_scope in [true, false] {
+            let feature = json::from_value(cadmpeg_core::json!({
+                "id": "test:design:feature#wall",
+                "native_ref": if same_scope { SCOPE_ID } else { "test:other:scope#12" },
+                "definition": {"operation": {"kind": "extrude", "value": {
+                    "profile": {"at": {"kind": "input"}, "picks": {"kind": "unread"}},
+                    "output": {"body": {"kind": "thin", "thickness": thickness.clone()}},
+                    "native_options": {},
+                    "source_settings": {}
+                }}}
+            }))
+            .unwrap();
+            let losses = notes_with_design(
+                &native,
+                definition(SCOPE_ID, profile_plane(), one_sided()),
+                code,
+                vec![feature],
+            );
+            assert_eq!(losses.is_empty(), decoded && same_scope);
+        }
+    }
 }
 
 #[test]

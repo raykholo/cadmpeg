@@ -77,6 +77,7 @@ use cadmpeg_ir::{CadIr, SourceFidelity};
 
 use self::records::Records;
 use crate::container::ContainerScan;
+use crate::decode::reconcile_extrude_wall_thickness_losses;
 use crate::loss::F3dLossCode;
 
 /// What the decode of a single Fusion document keeps for its design.
@@ -100,6 +101,19 @@ pub(crate) struct Sources<'a> {
 /// timeline are read from `sources`. Returns the native records that the
 /// evaluations reference and the document does not hold.
 pub(crate) fn project(
+    ctx: &DecodeContext<'_>,
+    ir: &mut CadIr,
+    depth: DecodeDepth,
+    joint_roots: &joint::RootOperands,
+    sources: Option<&Sources<'_>>,
+    losses: &mut Vec<LossNote>,
+) -> Result<Vec<UnknownRecord>, CodecError> {
+    let carried = project_design(ctx, ir, depth, joint_roots, sources, losses)?;
+    reconcile_extrude_wall_thickness_losses(ir, losses);
+    Ok(carried)
+}
+
+fn project_design(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
     depth: DecodeDepth,
