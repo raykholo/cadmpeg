@@ -956,7 +956,7 @@ mod tests {
             assert!(dib_png(&bad).is_none(), "{name}");
         }
         // Palette count beyond the depth, a palette that is cut off, and an index outside it.
-        assert!(dib_png(&dib(1, 1, 4, 17, &vec![0; 17 * 4 + 4])).is_none());
+        assert!(dib_png(&dib(1, 1, 4, 17, &[0; 17 * 4 + 4])).is_none());
         assert!(dib_png(&dib(1, 1, 8, 257, &vec![0; 257 * 4 + 4])).is_none());
         assert!(dib_png(&dib(1, 1, 8, 2, &[0, 0, 0])).is_none());
         assert!(dib_png(&dib(1, 1, 8, 1, &[1, 2, 3, 0, 9, 0, 0, 0])).is_none());

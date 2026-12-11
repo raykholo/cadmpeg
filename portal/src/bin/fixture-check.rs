@@ -275,13 +275,13 @@ impl Stop {
             }
             Why::TimeLimit => {
                 let secs = limit.as_secs();
-                let span = if secs >= 3600 && secs % 3600 == 0 {
+                let span = if secs >= 3600 && secs.is_multiple_of(3600) {
                     format!(
                         "{} hour{}",
                         secs / 3600,
                         if secs == 3600 { "" } else { "s" }
                     )
-                } else if secs >= 60 && secs % 60 == 0 {
+                } else if secs >= 60 && secs.is_multiple_of(60) {
                     format!("{} minutes", secs / 60)
                 } else {
                     format!("{secs} seconds")
@@ -420,6 +420,8 @@ fn scratch_size(path: &Path) -> std::io::Result<u64> {
     }
     scan(path, 0, &mut 0)
 }
+// statvfs integer widths vary by target.
+#[allow(clippy::unnecessary_cast)]
 fn disk_available(path: &Path) -> std::io::Result<u64> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(path.as_os_str().as_bytes())

@@ -2727,6 +2727,15 @@ pub(crate) async fn test_bundle_receive(
     bundles::receive(st, mp, Some(vid), cap).await
 }
 
+/// Validate the same bearer link before accepting transport chunks. Final intake rechecks it.
+pub(crate) fn chunk_link(st: &AppState, token: &str) -> Result<i64, Error> {
+    links::chunk_link(st, token)
+}
+
+pub(crate) fn link_preflight(st: &AppState, token: &str, headers: &HeaderMap) -> Result<(), Error> {
+    links::preflight(st, token, headers)
+}
+
 #[cfg(test)]
 mod bundle_tests {
     use super::*;
@@ -3336,13 +3345,4 @@ mod bundle_tests {
             .iter()
             .all(|g| classify(&entries, g).is_err()));
     }
-}
-
-/// Validate the same bearer link before accepting transport chunks. Final intake rechecks it.
-pub(crate) fn chunk_link(st: &AppState, token: &str) -> Result<i64, Error> {
-    links::chunk_link(st, token)
-}
-
-pub(crate) fn link_preflight(st: &AppState, token: &str, headers: &HeaderMap) -> Result<(), Error> {
-    links::preflight(st, token, headers)
 }
