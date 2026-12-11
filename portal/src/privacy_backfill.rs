@@ -16,6 +16,13 @@ use rusqlite::Connection;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+// This scan intentionally avoids schema migrations, but its writes still run report triggers.
+fn open_connection(path: &Path) -> Result<Connection, String> {
+    let c = Connection::open(path).map_err(|e| format!("database: {e}"))?;
+    crate::reports::register_functions(&c)?;
+    Ok(c)
+}
+
 /// Rows scanned by one default run.
 pub(crate) const DEFAULT_ROWS: usize = 100;
 /// Seconds one default run may take (a row in progress finishes).
@@ -345,7 +352,7 @@ pub(crate) fn run_with(
     max_time: Duration,
     limits: Limits,
 ) -> Result<Summary, String> {
-    let c = Connection::open(data.join("portal.db")).map_err(|e| format!("database: {e}"))?;
+    let c = open_connection(&data.join("portal.db"))?;
     c.busy_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?;
     let started = Instant::now();
     let mut out = Summary::default();
@@ -567,7 +574,7 @@ mod tests {
         let third = quick(&dir, Select::Unscanned, 100);
         assert_eq!((third.scanned, third.missing, third.remaining), (0, 1, 1));
 
-        let c = Connection::open(dir.join("portal.db")).expect("open");
+        let c = open_connection(&dir.join("portal.db")).expect("open");
         assert_eq!(state(&c, "uploads", a), ("private".into(), true, Some(1)));
         assert_eq!(state(&c, "uploads", b), ("cc0".into(), false, Some(1)));
         assert_eq!(state(&c, "uploads", d), ("private".into(), true, Some(1)));
@@ -600,7 +607,7 @@ mod tests {
         drop(c);
         let one = quick(&dir, Select::Unscanned, 1);
         assert_eq!(one.scanned, 1);
-        let c = Connection::open(dir.join("portal.db")).expect("open");
+        let c = open_connection(&dir.join("portal.db")).expect("open");
         assert_eq!(state(&c, "uploads", cc0_new).2, Some(1), "the released row is scanned first");
         assert_eq!(state(&c, "uploads", private_old).2, None);
         assert_eq!(state(&c, "uploads", private_new).2, None);
@@ -633,7 +640,7 @@ mod tests {
         drop(c);
         let out = quick(&dir, Select::Unscanned, 100);
         assert_eq!(out.missing, 1, "the pair without a native file");
-        let c = Connection::open(dir.join("portal.db")).expect("open");
+        let c = open_connection(&dir.join("portal.db")).expect("open");
         assert_eq!(state(&c, "pairs", p1), ("cc0".into(), false, Some(1)));
         assert_eq!(state(&c, "pairs", p2).2, None);
         assert_eq!(state(&c, "uploads", up), ("private".into(), true, Some(2)));
@@ -657,7 +664,7 @@ mod tests {
         assert_eq!((out.scanned, out.capped), (2, 1));
         assert_eq!(out.remaining, 0);
         assert!(out.demoted.contains(&("uploads", poison)));
-        let c = Connection::open(dir.join("portal.db")).expect("open");
+        let c = open_connection(&dir.join("portal.db")).expect("open");
         // The panic is caught inside the scan: the files are held (scan 2), never clean.
         assert_eq!(state(&c, "uploads", poison), ("private".into(), true, Some(2)));
         assert_eq!(state(&c, "uploads", fine), ("private".into(), false, Some(1)));
@@ -681,14 +688,14 @@ mod tests {
         assert_eq!(nothing.scanned, 0);
         let out = quick(&dir, Select::Held, 100);
         assert_eq!(out.scanned, 1);
-        let c = Connection::open(dir.join("portal.db")).expect("open");
+        let c = open_connection(&dir.join("portal.db")).expect("open");
         assert_eq!(state(&c, "uploads", held), ("private".into(), false, Some(1)), "the rescan cleared the cap");
         assert!(!state(&c, "uploads", done).1, "--held does not touch scanned rows");
         drop(c);
         // One named row is scanned again whatever its state, and now it hits.
         let one = quick(&dir, Select::One("uploads", done), 100);
         assert_eq!(one.scanned, 1);
-        let c = Connection::open(dir.join("portal.db")).expect("open");
+        let c = open_connection(&dir.join("portal.db")).expect("open");
         assert_eq!(state(&c, "uploads", done), ("private".into(), true, Some(1)));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -708,7 +715,7 @@ mod tests {
         };
         let out = run_with(&dir, Select::Unscanned, 10, Duration::from_secs(60), tight).expect("run");
         assert_eq!((out.scanned, out.flagged, out.capped), (1, 1, 1));
-        let c = Connection::open(dir.join("portal.db")).expect("open");
+        let c = open_connection(&dir.join("portal.db")).expect("open");
         assert_eq!(state(&c, "uploads", id), ("private".into(), true, Some(2)));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -747,7 +754,7 @@ mod tests {
         drop(c);
         let out = quick(&dir, Select::Unscanned, 2);
         assert_eq!(out.scanned, 2);
-        let c = Connection::open(dir.join("portal.db")).expect("open");
+        let c = open_connection(&dir.join("portal.db")).expect("open");
         assert_eq!(state(&c, "pairs", cc0).2, Some(1), "the CC0 pair goes first, across tables");
         assert_eq!(state(&c, "pairs", public).2, Some(1), "so does the public one");
         assert_eq!(state(&c, "uploads", u1).2, None);
@@ -780,7 +787,7 @@ mod tests {
         let out = quick(&dir, Select::Unscanned, 100);
         assert_eq!(out.requeued, vec![1]);
         assert!(out.line().contains("queued for the public runner 1"));
-        let c = Connection::open(dir.join("portal.db")).expect("open");
+        let c = open_connection(&dir.join("portal.db")).expect("open");
         let status = |n: i64| -> (String, Option<String>) {
             c.query_row("SELECT status,checked_on FROM pairs WHERE id=?1", [n], |r| Ok((r.get(0)?, r.get(1)?))).expect("row")
         };
@@ -831,7 +838,7 @@ mod tests {
         drop(c);
         let out = quick(&dir, Select::Unscanned, 100);
         assert_eq!(out.scanned, 0);
-        let c = Connection::open(dir.join("portal.db")).expect("open");
+        let c = open_connection(&dir.join("portal.db")).expect("open");
         assert_eq!(state(&c, "pairs", late), ("private".into(), true, Some(1)));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -856,13 +863,13 @@ mod tests {
         let mut taken = Vec::new();
         for _ in 0..3 {
             let before = {
-                let c = Connection::open(dir.join("portal.db")).expect("open");
+                let c = open_connection(&dir.join("portal.db")).expect("open");
                 ids.iter().map(|id| c.query_row("SELECT COALESCE(privacy_tried,0) FROM uploads WHERE id=?1", [id], |r| r.get::<_, i64>(0)).expect("tried")).collect::<Vec<_>>()
             };
             std::thread::sleep(Duration::from_millis(1100));
             let out = run_with(&dir, Select::Held, 1, Duration::from_secs(60), none).expect("run");
             assert_eq!(out.scanned, 1);
-            let c = Connection::open(dir.join("portal.db")).expect("open");
+            let c = open_connection(&dir.join("portal.db")).expect("open");
             let after: Vec<i64> = ids.iter().map(|id| c.query_row("SELECT COALESCE(privacy_tried,0) FROM uploads WHERE id=?1", [id], |r| r.get::<_, i64>(0)).expect("tried")).collect();
             let changed: Vec<usize> = (0..3).filter(|i| after[*i] != before[*i]).collect();
             assert_eq!(changed.len(), 1);

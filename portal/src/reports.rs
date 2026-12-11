@@ -28,7 +28,50 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+const CONVERTED_WITH_PROBLEM: &str = "converted-with-problem";
+
+fn normalize_stop(why: &str) -> String {
+    use std::sync::LazyLock;
+    // Remove file-specific text before numbers so a path remains a single token.
+    static PRIVATE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#""[^"]*"|'[^']*'|`[^`]*`|[^\s"\x27]*[\\/][^\s,;]*|\b[0-9a-fA-F]{8,}(?:-[0-9a-fA-F]+)*\b|[-+]?\b[^\s]*[0-9][^\s]*"#).unwrap()
+    });
+    PRIVATE
+        .replace_all(why, " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn checked_signature(step: Option<String>, why: Option<String>) -> String {
+    match (step, why) {
+        (Some(step), Some(why)) => format!(
+            "{CONVERTED_WITH_PROBLEM}: {step} / {}",
+            normalize_stop(&why)
+        ),
+        _ => format!("{CONVERTED_WITH_PROBLEM}: no stop found"),
+    }
+}
+
+fn resign(c: &Connection) -> Res<usize> {
+    // Reusing the check trigger keeps backfill and live updates identical.
+    c.execute("UPDATE pairs SET checked_at=checked_at WHERE checked_at IS NOT NULL AND report_id IN (SELECT id FROM reports WHERE deleted=0 AND signature=?1)", [CONVERTED_WITH_PROBLEM]).map_err(err)
+}
+
+pub fn register_functions(c: &Connection) -> Res<()> {
+    c.create_scalar_function(
+        "report_stop_signature",
+        2,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8
+            | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| Ok(checked_signature(ctx.get(0)?, ctx.get(1)?)),
+    )
+    .map_err(err)
+}
+
 pub fn migrate(c: &Connection) -> Res<()> {
+    register_functions(c)?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS report_clock(n INTEGER NOT NULL);
       INSERT INTO report_clock SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM report_clock);
       CREATE TABLE IF NOT EXISTS report_groups(id INTEGER PRIMARY KEY AUTOINCREMENT, signature TEXT NOT NULL UNIQUE COLLATE BINARY, seq INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'new', fixed_in TEXT, delete_after INTEGER);
@@ -67,6 +110,33 @@ pub fn migrate(c: &Connection) -> Res<()> {
             .map_err(err)?;
         }
     }
+    let has_client: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('reports') WHERE name='client_signature')", [], |r| r.get(0)).map_err(err)?;
+    if !has_client {
+        c.execute_batch("ALTER TABLE reports ADD COLUMN client_signature TEXT;")
+            .map_err(err)?;
+    }
+    // Triggers cover every writer, including administrative checks and late report intake.
+    // Most recent checked pair wins; its id breaks timestamp ties deterministically.
+    let update = format!("UPDATE reports SET client_signature=COALESCE(client_signature,signature), signature=(SELECT report_stop_signature(stopped_step,stopped_why) FROM pairs WHERE report_id=reports.id AND checked_at IS NOT NULL AND status NOT IN ('new','large','public') AND ((stopped_step IS NOT NULL AND stopped_why IS NOT NULL) OR status='pass') ORDER BY checked_at DESC,id DESC LIMIT 1) WHERE id=NEW.report_id AND deleted=0 AND COALESCE(client_signature,signature)='{CONVERTED_WITH_PROBLEM}' AND EXISTS(SELECT 1 FROM pairs WHERE report_id=reports.id AND checked_at IS NOT NULL AND status NOT IN ('new','large','public') AND ((stopped_step IS NOT NULL AND stopped_why IS NOT NULL) OR status='pass'));");
+    c.execute_batch(&format!("
+      CREATE TRIGGER IF NOT EXISTS report_stop_pair_insert AFTER INSERT ON pairs BEGIN {update} END;
+      CREATE TRIGGER IF NOT EXISTS report_stop_pair_update AFTER UPDATE OF checked_at,stopped_step,stopped_why,status,report_id ON pairs BEGIN {update} END;
+      CREATE TRIGGER IF NOT EXISTS report_stop_intake AFTER INSERT ON reports BEGIN
+        UPDATE pairs SET checked_at=checked_at WHERE report_id=NEW.id AND checked_at IS NOT NULL;
+      END;
+      CREATE TRIGGER IF NOT EXISTS report_stop_group AFTER UPDATE OF signature ON reports
+      WHEN NEW.signature IS NOT OLD.signature AND NEW.deleted=0 BEGIN
+        INSERT OR IGNORE INTO report_groups(signature,seq,status,fixed_in,delete_after)
+          VALUES(NEW.signature,0,NEW.status,NEW.fixed_in,NEW.delete_after);
+        UPDATE report_clock SET n=n+1;
+        UPDATE report_groups SET seq=(SELECT n FROM report_clock) WHERE id=OLD.signature_group OR signature=NEW.signature;
+        UPDATE reports SET signature_group=(SELECT id FROM report_groups WHERE signature=NEW.signature),
+          status=(SELECT status FROM report_groups WHERE signature=NEW.signature),
+          fixed_in=(SELECT fixed_in FROM report_groups WHERE signature=NEW.signature),
+          delete_after=(SELECT delete_after FROM report_groups WHERE signature=NEW.signature) WHERE id=NEW.id;
+        DELETE FROM report_groups WHERE id=OLD.signature_group AND NOT EXISTS(SELECT 1 FROM reports WHERE signature_group=OLD.signature_group);
+      END;
+    ")).map_err(err)?;
     Ok(())
 }
 fn bump(c: &Connection, group: i64) -> Res<()> {
@@ -175,7 +245,7 @@ fn notice(c: &Connection, id: &str, kind: &str, text: Option<&str>) -> Res<()> {
 fn register_inner(tx: &Connection, r: &Record, failure: Option<&str>) -> Res<()> {
     let existing: Option<(bool, Option<String>)> = tx
         .query_row(
-            "SELECT deleted,signature FROM reports WHERE id=?1",
+            "SELECT deleted,COALESCE(client_signature,signature) FROM reports WHERE id=?1",
             [&r.report_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -190,15 +260,24 @@ fn register_inner(tx: &Connection, r: &Record, failure: Option<&str>) -> Res<()>
     {
         return Err("report metadata changed".into());
     }
+    let stored_signature: Option<String> = tx
+        .query_row(
+            "SELECT signature FROM reports WHERE id=?1",
+            [&r.report_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    let group_signature = stored_signature.as_deref().unwrap_or(&r.signature);
     tx.execute(
         "INSERT OR IGNORE INTO report_groups(signature,seq) VALUES(?1,0)",
-        [&r.signature],
+        [group_signature],
     )
     .map_err(err)?;
     let group: i64 = tx
         .query_row(
             "SELECT id FROM report_groups WHERE signature=?1",
-            [&r.signature],
+            [group_signature],
             |r| r.get(0),
         )
         .map_err(err)?;
@@ -224,7 +303,7 @@ fn register_inner(tx: &Connection, r: &Record, failure: Option<&str>) -> Res<()>
     }
     tx.execute("UPDATE reports SET discord_user_id=(SELECT discord_user_id FROM report_links WHERE report_id=?1) WHERE id=?1 AND deleted=0 AND discord_user_id IS NULL",[&r.report_id]).map_err(err)?;
     if inserted > 0 || (changed && failure.is_none()) {
-        bump(&tx, group)?;
+        bump(tx, group)?;
     }
     Ok(())
 }
@@ -363,7 +442,7 @@ pub fn delete(c: &Connection, data: &FsPath, id: &str) -> Res<()> {
         tx.execute(&format!("DELETE FROM {table} WHERE report_id=?1"), [id])
             .map_err(err)?;
     }
-    tx.execute("UPDATE reports SET version=NULL,os=NULL,source_format=NULL,source_app=NULL,signature=NULL,consent=NULL,bundle_size=NULL,bundle_sha256=NULL,signature_group=NULL,fixed_in=NULL,delete_after=NULL,pull_error=NULL,discord_user_id=NULL,kind=NULL,deleted=1 WHERE id=?1",[id]).map_err(err)?;
+    tx.execute("UPDATE reports SET version=NULL,os=NULL,source_format=NULL,source_app=NULL,signature=NULL,client_signature=NULL,consent=NULL,bundle_size=NULL,bundle_sha256=NULL,signature_group=NULL,fixed_in=NULL,delete_after=NULL,pull_error=NULL,discord_user_id=NULL,kind=NULL,deleted=1 WHERE id=?1",[id]).map_err(err)?;
     enqueue_delete(&tx, id)?;
     if let Some(group) = group {
         bump(&tx, group)?;
@@ -585,7 +664,7 @@ async fn pull_one(c: &Connection, data: &FsPath, w: &Worker, r: &Record) -> Res<
         return Err("report size or checksum mismatch".into());
     }
     if local.is_some() {
-        let same: bool=c.query_row("SELECT signature=?2 AND source_app=?3 AND source_format=?4 AND version=?5 AND os=?6 FROM reports WHERE id=?1",params![r.report_id,r.signature,r.source_app,r.source_format,r.dutchman_version,r.os],|row|row.get(0)).map_err(err)?;
+        let same: bool=c.query_row("SELECT COALESCE(client_signature,signature)=?2 AND source_app=?3 AND source_format=?4 AND version=?5 AND os=?6 FROM reports WHERE id=?1",params![r.report_id,r.signature,r.source_app,r.source_format,r.dutchman_version,r.os],|row|row.get(0)).map_err(err)?;
         if !same {
             c.execute(
                 "UPDATE reports SET pull_error='report metadata changed' WHERE id=?1",
@@ -908,6 +987,10 @@ pub async fn command(c: &Connection, data: &FsPath, args: &[String]) -> Res<()> 
             };
             pull(c, data, &w).await
         }
+        Some("resign") if args.len() == 1 => {
+            println!("{} checked pairs revisited", resign(c)?);
+            Ok(())
+        }
         Some("list") if args.len() == 1 => {
             let rows = c.prepare("SELECT id,status,deleted FROM reports ORDER BY received,id").map_err(err)?
                 .query_map([], |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?, r.get::<_,bool>(2)?)))
@@ -937,7 +1020,7 @@ pub async fn command(c: &Connection, data: &FsPath, args: &[String]) -> Res<()> 
         }
         Some("delete") if args.len() == 2 => delete(c, data, &args[1]),
         Some("ask") if args.len() == 3 => ask(c, &args[1], &args[2]),
-        _ => Err("usage: fixture-portal reports reader-token --out PATH|pull|list|known|show ID|confirm ID|unconfirm ID|status ID STATUS [VERSION]|delete ID|ask ID TEXT|fixes VERSION".into()),
+        _ => Err("usage: fixture-portal reports reader-token --out PATH|pull|resign|list|known|show ID|confirm ID|unconfirm ID|status ID STATUS [VERSION]|delete ID|ask ID TEXT|fixes VERSION".into()),
     }
 }
 
@@ -1480,11 +1563,17 @@ mod tests {
             .any(|(m, p, _)| m == "GET" && p.ends_with("/bundle")));
         // Pull only stores and groups: follow-ups require an explicit status or ask action.
         assert_eq!(
-            c.query_row("SELECT COUNT(*) FROM report_notices", [], |r| r.get::<_, i64>(0))
+            c.query_row("SELECT COUNT(*) FROM report_notices", [], |r| r
+                .get::<_, i64>(0))
                 .unwrap(),
             0
         );
-        assert!(f.calls.lock().unwrap().iter().all(|(method, _, _)| method != "POST"));
+        assert!(f
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(method, _, _)| method != "POST"));
         assert_eq!(groups(&c, 0, 50).unwrap().len(), 1);
         assert_eq!(groups(&c, 0, 50).unwrap()[0]["count"], 2);
         assert!(groups(&c, 0, 50).unwrap()[0].get("consent").is_none());
@@ -1569,6 +1658,148 @@ mod tests {
             .unwrap();
         c.execute("INSERT INTO pairs(volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated,report_id) VALUES(?1,'portal','synthetic','cad',?2,1,1,1,?3)", params![vid,hash,report]).unwrap();
         c.last_insert_rowid()
+    }
+
+    #[test]
+    fn stop_normalization_removes_file_details() {
+        for text in [
+            "Failed face 12 in '/tmp/a 1.cad' id abcdef0123456789",
+            "Failed face 87 in \"C:\\files\\b 2.cad\" id fedcba9876543210",
+            "Failed face 34 in /tmp/c.cad id 123e4567-e89b-12d3-a456-426614174000",
+            "Failed face -3.5 in relative/c.cad id 123e4567-e89b-12d3-a456-426614174000",
+        ] {
+            assert_eq!(normalize_stop(text), "failed face in id");
+        }
+        assert_ne!(
+            normalize_stop("unsupported constraint"),
+            normalize_stop("invalid topology")
+        );
+        assert_eq!(
+            normalize_stop("missing `Part A` and \"Body B\""),
+            "missing and"
+        );
+    }
+
+    #[test]
+    fn report_stop_functions_are_ready_when_reopening_storage() {
+        let dir = Folder::new();
+        let path = dir.0.join("portal.sqlite");
+        {
+            let c = db::open(&path).unwrap();
+            let mut value = record(A, b"abc");
+            value["signature"] = json!(CONVERTED_WITH_PROBLEM);
+            register(&c, &serde_json::from_value(value).unwrap(), None).unwrap();
+            let pair = attached_pair(&c, Some(A), "reopen");
+            c.execute(
+                "UPDATE pairs SET status='pass',checked_at=10 WHERE id=?1",
+                [pair],
+            )
+            .unwrap();
+        }
+        let c = db::open(&path).unwrap();
+        assert_eq!(
+            detail(&c, A).unwrap()["signature"],
+            "converted-with-problem: no stop found"
+        );
+        c.execute("UPDATE pairs SET stopped_step='decode',stopped_why='tool_error',status='fail',checked_at=11 WHERE report_id=?1", [A]).unwrap();
+        assert_eq!(
+            detail(&c, A).unwrap()["signature"],
+            "converted-with-problem: decode / tool_error"
+        );
+    }
+
+    #[test]
+    fn checked_report_stops_group_and_backfill_idempotently() {
+        let c = db::open(FsPath::new(":memory:")).unwrap();
+        let ids = [A, B, C, "3123456789abcdef", "4123456789abcdef"];
+        let mut pairs = Vec::new();
+        for (i, id) in ids.iter().enumerate() {
+            let mut value = record(id, b"abc");
+            value["signature"] = json!(if i == 4 {
+                "specific failure"
+            } else {
+                CONVERTED_WITH_PROBLEM
+            });
+            register(&c, &serde_json::from_value(value).unwrap(), None).unwrap();
+            pairs.push(attached_pair(&c, Some(id), &format!("hash{i}")));
+        }
+        assert_eq!(detail(&c, A).unwrap()["signature"], CONVERTED_WITH_PROBLEM);
+        let check = |pair, why: &str| {
+            c.execute("UPDATE pairs SET status='fail',checked_at=10,stopped_step='rebuild',stopped_why=?2 WHERE id=?1", params![pair,why]).unwrap();
+        };
+        check(pairs[0], "face 12 rejected at /tmp/a.cad");
+        check(pairs[1], "face 93 rejected at /tmp/b.cad");
+        check(pairs[2], "unsupported constraint");
+        check(pairs[4], "unsupported constraint");
+        assert_eq!(
+            detail(&c, A).unwrap()["group"],
+            detail(&c, B).unwrap()["group"]
+        );
+        assert_ne!(
+            detail(&c, A).unwrap()["group"],
+            detail(&c, C).unwrap()["group"]
+        );
+        assert_eq!(
+            detail(&c, ids[3]).unwrap()["signature"],
+            CONVERTED_WITH_PROBLEM
+        );
+        assert_eq!(detail(&c, ids[4]).unwrap()["signature"], "specific failure");
+        // Simulate a stored generic report from before the live triggers existed.
+        c.execute_batch("DROP TRIGGER report_stop_pair_update;")
+            .unwrap();
+        c.execute(
+            "UPDATE pairs SET status='pass',checked_at=11 WHERE id=?1",
+            [pairs[3]],
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        resign(&c).unwrap();
+        assert_eq!(
+            detail(&c, ids[3]).unwrap()["signature"],
+            "converted-with-problem: no stop found"
+        );
+        let before = groups(&c, 0, 100).unwrap();
+        resign(&c).unwrap();
+        assert_eq!(before, groups(&c, 0, 100).unwrap());
+        assert_eq!(
+            c.query_row(
+                "SELECT COUNT(*) FROM report_groups WHERE signature=?1",
+                [CONVERTED_WITH_PROBLEM],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            c.query_row("SELECT COUNT(*) FROM report_notices", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        // Late intake uses an already checked pair, too.
+        let late = "5123456789abcdef";
+        let pair = attached_pair(&c, Some(late), "late");
+        check(pair, "unsupported constraint");
+        let mut value = record(late, b"abc");
+        value["signature"] = json!(CONVERTED_WITH_PROBLEM);
+        register(&c, &serde_json::from_value(value).unwrap(), None).unwrap();
+        assert_eq!(
+            detail(&c, late).unwrap()["group"],
+            detail(&c, C).unwrap()["group"]
+        );
+        assert_eq!(
+            c.query_row(
+                "SELECT COUNT(*) FROM report_groups WHERE signature=?1",
+                [CONVERTED_WITH_PROBLEM],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+        // A retry still compares the original client signature.
+        let mut value = record(A, b"abc");
+        value["signature"] = json!(CONVERTED_WITH_PROBLEM);
+        register(&c, &serde_json::from_value(value).unwrap(), None).unwrap();
     }
 
     #[test]
