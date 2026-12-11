@@ -136,3 +136,15 @@ per-side distance for side `3`, with `feature.keypoint-extent-assumed`.
 **Need.** Save a protrusion and a cutout limited by a vertex. Move only the
 vertex, then change only the direction between one side and both sides.
 Compare the keypoint target, stored side and body limits.
+
+### DR-1276. Cutout next-face side selector
+
+**Question.** Does side `6` select the next face on each side for extent kind `14`?
+
+**Known.** The extent-kind and side slots of `JMCutoutFunction` reference
+`Double Value Object` records with values `14` and `6`. The reader uses
+`Next` at both ends of the span and charges `feature.extent-side-assumed`.
+
+**Need.** Save a cutout with material on both sides of its profile. Select
+next-face extent, then change only the side between one side and both
+sides. Compare the side slot and body limits.

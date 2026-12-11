@@ -510,8 +510,10 @@ profile normal `A` (§5.1), value `1` extends it against the normal, and
 value `3` extends it to both sides of the profile plane. For a revolved
 feature, value `2` sweeps towards the profile normal and value `1` away
 from it.
-A through-all cutout with side `6` is read as extending to both sides of
-the profile plane and charges `feature.extent-side-assumed`.
+A cutout of extent kind `14` or `16` with side `6` is read as extending
+to both sides of the profile plane and charges `feature.extent-side-assumed`.
+Kind `14` uses the next face on each side. Kind `16` passes through all
+material on each side.
 
 The profile side is a `Double Value Object` of an extruded feature. Value `1`
 is the left side of the profile and value `2` is the right side. The slot

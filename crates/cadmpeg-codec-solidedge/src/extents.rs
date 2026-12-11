@@ -279,8 +279,10 @@ fn extrude(
         );
     }
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
-    let both =
-        is(side, SIDE_BOTH) || (cut && is(kind, KIND_THROUGH_ALL) && is(side, SIDE_CUT_BOTH));
+    let both = is(side, SIDE_BOTH)
+        || (cut
+            && (is(kind, KIND_THROUGH_ALL) || is(kind, KIND_THROUGH_NEXT))
+            && is(side, SIDE_CUT_BOTH));
     let against = is(side, SIDE_AGAINST);
     if !both && !against && !is(side, SIDE_ALONG) {
         return Err(format!("the side value {side} is not 1, 2 or 3"));
@@ -727,7 +729,7 @@ pub(crate) fn project(
                         .is_ok_and(|side| is(side, SIDE_CUT_BOTH))
                     {
                         losses.push(SolidEdgeLossCode::FeatureExtentSideAssumed.note(
-                            "through-all cutout side 6 is read as both sides of the profile plane",
+                            "cutout side 6 for extent kind 14 or 16 is read as both sides of the profile plane",
                         ));
                     }
                 }

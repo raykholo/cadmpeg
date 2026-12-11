@@ -470,3 +470,29 @@ fn keypoint_extent_rejects_nonfinite_and_coplanar_points() {
         assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
     }
 }
+
+#[test]
+fn through_next_cutout_side_six_reads_next_on_each_side() {
+    let result = extrusion(CUTOUT, 14.0, 6.0, Slot::Empty);
+    assert!(matches!(
+        extrude_of(&result).span.as_ref().unwrap(),
+        Span::Between { start, end }
+            if matches!(start.as_ref(), Limit::Next)
+                && matches!(end.as_ref(), Limit::Next)
+    ));
+    assert!(codes(&result).contains(&"feature.extent-side-assumed".to_owned()));
+    assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+}
+
+#[test]
+fn side_six_keeps_other_extents_and_protrusions_unresolved() {
+    for (function, kind) in [(CUTOUT, 13.0), (EXTRUDE, 14.0), (EXTRUDE, 16.0)] {
+        let result = extrusion(function, kind, 6.0, Slot::Dim(0.025));
+        assert!(matches!(
+            result.ir().design.features[0].definition.operation,
+            FeatureOperation::Unresolved { .. }
+        ));
+        assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
+        assert!(!codes(&result).contains(&"feature.extent-side-assumed".to_owned()));
+    }
+}
