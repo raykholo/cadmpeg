@@ -3007,6 +3007,10 @@ nominal_state      u8
 ownership_fields   schema-defined pointer and index-map fields
 ```
 
+`body_links` names the base fields `ref_instance`, `next`, and `previous`.
+`ref_instance` names the first INSTANCE that refers to this BODY; a null
+reference marks an empty list.
+
 The header reference count and the placement of the ownership fields come
 from the embedded schema. The ownership field sequence contains the shell,
 boundary-surface, boundary-curve, boundary-point, region, edge, and vertex
