@@ -616,7 +616,7 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 64 | 4 | `count` | `u32` | little | spec | For a cutout, the `u32` 64 bytes after the name is the profile entry |
+| 64 | 4 | `count` | `u32` | little | spec | For an extruded feature, the `u32` 64 bytes after the name is the profile entry |
 
 Unstated regions:
 
@@ -636,3 +636,34 @@ Parsed by:
 Unstated regions:
 
 - `0..280` (280 B): Reference fields before the distance.
+
+## `proxy_plane`
+
+Spec §7.6 · layout: byte offsets · size: 73 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `kind` | `u8` | little | spec | `76 E3 FE 7C 16 3A` · value `14` |
+| 1 | 24 | `point` | `f64[3]` | little | spec | `76 E3 FE 7C 16 3A` |
+| 25 | 24 | `normal` | `f64[3]` | little | spec | `76 E3 FE 7C 16 3A` |
+| 49 | 24 | `u_axis` | `f64[3]` | little | spec | `76 E3 FE 7C 16 3A` |
+
+## `extrude_planes`
+
+Spec §6.2 · layout: byte offsets · size: 300 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 268 | 4 | `first` | `u32` | little | spec | 268 and 296 bytes |
+| 296 | 4 | `second` | `u32` | little | spec | 268 and 296 bytes |
+
+Unstated regions:
+
+- `0..268` (268 B): Name-relative prefix.
+- `272..296` (24 B): Fields between the plane references.

@@ -214,7 +214,7 @@ fn from_to_extent_stays_unresolved_with_its_kind() {
         .filter(|loss| loss.code.local_code() == "feature.extent-unread")
         .collect();
     assert_eq!(notes.len(), 1);
-    assert!(notes[0].message.contains("kind 15"), "{}", notes[0].message);
+    assert!(notes[0].message.contains("slot"), "{}", notes[0].message);
 }
 
 #[test]
@@ -503,7 +503,10 @@ fn cutout_parameter_displacement() {
             super::extrude_slot_shift(&object, 0, true).unwrap(),
             expected
         );
-        assert_eq!(super::extrude_slot_shift(&object, 0, false).unwrap(), 0);
+        assert_eq!(
+            super::extrude_slot_shift(&object, 0, false).unwrap(),
+            expected
+        );
     }
 }
 
@@ -531,4 +534,50 @@ fn displaced_cutout_depth() {
         assert!((mm(end) - 20.0).abs() < EPS_VALUE);
         assert!(!codes(&result).iter().any(|c| c == "feature.extent-unread"));
     }
+}
+
+#[test]
+fn limiting_planes_are_sorted_along_the_profile_normal() {
+    use cadmpeg_ir::design::selection::Picks;
+    use cadmpeg_ir::geometry::InlineSurface;
+    let result = decode(crate::test_support::plane_extent_document(&XY, &square()));
+    let Some(Span::Between { start, end }) = &extrude_of(&result).span else {
+        panic!("expected bounded span")
+    };
+    for (limit, expected) in [(start, -10.0), (end, 20.0)] {
+        let Limit::ToGeometry { target, .. } = limit.as_ref() else {
+            panic!("expected plane target")
+        };
+        let Picks::Named(picks) = &target.picks else {
+            panic!("expected plane pick")
+        };
+        let Some(InlineSurface::Plane(plane)) = picks.as_slice()[0]
+            .witness
+            .as_ref()
+            .unwrap()
+            .surface
+            .as_ref()
+        else {
+            panic!("expected plane carrier")
+        };
+        assert!((plane.origin().get().z - expected).abs() <= EPS_VALUE);
+    }
+}
+
+#[test]
+fn displaced_protrusion_depth() {
+    let result = decode(crate::test_support::displaced_extent_document(
+        EXTRUDE,
+        &XY,
+        &square(),
+        Slots {
+            kind: Slot::Double(13.0),
+            side: Slot::Double(2.0),
+            third: Slot::Dim(0.02),
+            angle: Slot::Empty,
+        },
+        &[],
+        2,
+    ));
+    assert!((mm(one_sided(extrude_of(&result))) - 20.0).abs() <= EPS_VALUE);
 }

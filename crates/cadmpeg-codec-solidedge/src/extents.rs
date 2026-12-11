@@ -264,10 +264,7 @@ fn cutout_side_assumed(cut: bool, kind: f64, side: f64) -> bool {
     cut && is(kind, KIND_THROUGH_ALL) && is(side, 6.0)
 }
 
-fn extrude_slot_shift(object: &Object<'_>, end: usize, cut: bool) -> Result<usize, String> {
-    if !cut {
-        return Ok(0);
-    }
+fn extrude_slot_shift(object: &Object<'_>, end: usize, _cut: bool) -> Result<usize, String> {
     let count = slot(object, end, crate::layout::extrude_profiles::COUNT)?;
     match count {
         0 | 1 => Ok(0),
@@ -307,6 +304,99 @@ fn keypoint_depth(
     })
 }
 
+fn plane_limited(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+    cut: bool,
+    profile: &Profile,
+) -> Result<FeatureOperation, String> {
+    use cadmpeg_ir::design::selection::Witness;
+    use cadmpeg_ir::geometry::{analytic::PlaneSurface, InlineSurface};
+    let mut limits = Vec::new();
+    for after in [
+        crate::layout::extrude_planes::FIRST,
+        crate::layout::extrude_planes::SECOND,
+    ] {
+        let (plane, class) = named(cluster, types, slot(object, end, after)?, "limiting plane")?;
+        if class != "ReferencePlaneObject" {
+            return Err("the limiting plane class is unsupported".to_owned());
+        }
+        let origin = vector(&plane, crate::layout::reference_plane::POINT)? * MM_PER_M;
+        let normal = vector(&plane, crate::layout::reference_plane::NORMAL)?;
+        if (normal.norm() - 1.0).abs() > EPS_AXIS_UNIT {
+            return Err("the limiting plane normal is invalid".to_owned());
+        }
+        let basis = if normal.x.abs() < 0.9 {
+            Vector3::new(1.0, 0.0, 0.0)
+        } else {
+            Vector3::new(0.0, 1.0, 0.0)
+        };
+        let u = UnitVector3::normalized(normal.cross(basis))
+            .ok_or_else(|| "the limiting plane frame is invalid".to_owned())?;
+        let surface = PlaneSurface::try_new(
+            Point3::new(origin.x, origin.y, origin.z),
+            normal,
+            Vector3::from(u),
+        )
+        .map_err(str::to_owned)?;
+        let target = Selection {
+            at: Anchor::Input,
+            picks: Picks::Named(
+                Members::new(vec![Picked {
+                    target: PickTarget::Native { within: None },
+                    context: None,
+                    native: None,
+                    domain: None,
+                    resolved: None,
+                    witness: Some(Witness {
+                        surface: Some(InlineSurface::Plane(surface)),
+                        ..Witness::default()
+                    }),
+                }])
+                .map_err(str::to_owned)?,
+            ),
+            native: None,
+        };
+        limits.push((
+            origin.dot(Vector3::from(profile.frame.z_axis)),
+            Limit::ToGeometry {
+                target,
+                offset: None,
+                extend: None,
+                far: None,
+            },
+        ));
+    }
+    limits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (_, finish) = limits
+        .pop()
+        .ok_or_else(|| "the end plane is absent".to_owned())?;
+    let (_, start) = limits
+        .pop()
+        .ok_or_else(|| "the start plane is absent".to_owned())?;
+    Ok(FeatureOperation::Extrude(Box::new(Extrude {
+        profile: profile_selection(&profile.id)?,
+        loops: None,
+        direction: Some(ExtrudeDirection::ProfileNormal {
+            reversed: Some(Dimension::Literal(false)),
+        }),
+        origin: Some(ExtrudeOrigin::ProfilePlane),
+        span: Some(Span::Between {
+            start: Box::new(start),
+            end: Box::new(finish),
+        }),
+        draft: None,
+        fit: None,
+        outside: None,
+        sheet_cut: None,
+        output: output(cut),
+        native_options: BTreeMap::new(),
+        source_settings: BTreeMap::new(),
+    })))
+}
+
 fn extrude(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -320,11 +410,7 @@ fn extrude(
         .ok_or_else(|| "the extent slot is truncated".to_owned())?;
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
     if is(kind, KIND_FROM_TO) {
-        return Err(
-            "the extent runs between two limiting planes (kind 15); the planes are \
-                    not read"
-                .to_owned(),
-        );
+        return plane_limited(cluster, types, object, end, cut, profile);
     }
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
     let both = is(side, SIDE_BOTH) || cutout_side_assumed(cut, kind, side);

@@ -1421,7 +1421,7 @@ note = "Fields after the scalar."
 name = "extrude_profiles"
 kind = "byte"
 section = "6.1"
-anchor = "For a cutout, the `u32` 64 bytes after the name is the profile entry"
+anchor = "For an extruded feature, the `u32` 64 bytes after the name is the profile entry"
 size = 68
 parsed_by = "crates/cadmpeg-codec-solidedge/src/extents.rs"
 [[record.gap]]
@@ -1433,7 +1433,7 @@ name = "count"
 offset = 64
 type = "u32"
 source = "spec"
-anchor = "For a cutout, the `u32` 64 bytes after the name is the profile entry"
+anchor = "For an extruded feature, the `u32` 64 bytes after the name is the profile entry"
 
 [[record]]
 name = "keypoint_extent"
@@ -1452,3 +1452,64 @@ offset = 280
 type = "f64"
 source = "spec"
 anchor = "The keypoint extent distance is the `f64` at object offset `280`."
+
+[[record]]
+name = "proxy_plane"
+kind = "byte"
+section = "7.6"
+anchor = "`76 E3 FE 7C 16 3A`"
+size = 73
+parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
+[[record.field]]
+name = "kind"
+offset = 0
+type = "u8"
+value = 14
+source = "spec"
+anchor = "`76 E3 FE 7C 16 3A`"
+[[record.field]]
+name = "point"
+offset = 1
+type = "f64[3]"
+source = "spec"
+anchor = "`76 E3 FE 7C 16 3A`"
+[[record.field]]
+name = "normal"
+offset = 25
+type = "f64[3]"
+source = "spec"
+anchor = "`76 E3 FE 7C 16 3A`"
+[[record.field]]
+name = "u_axis"
+offset = 49
+type = "f64[3]"
+source = "spec"
+anchor = "`76 E3 FE 7C 16 3A`"
+
+[[record]]
+name = "extrude_planes"
+kind = "byte"
+section = "6.2"
+anchor = "268 and 296 bytes"
+size = 300
+parsed_by = "crates/cadmpeg-codec-solidedge/src/extents.rs"
+[[record.gap]]
+offset = 0
+size = 268
+note = "Name-relative prefix."
+[[record.field]]
+name = "first"
+offset = 268
+type = "u32"
+source = "spec"
+anchor = "268 and 296 bytes"
+[[record.gap]]
+offset = 272
+size = 24
+note = "Fields between the plane references."
+[[record.field]]
+name = "second"
+offset = 296
+type = "u32"
+source = "spec"
+anchor = "268 and 296 bytes"
