@@ -128,7 +128,7 @@
 
 **Need.** A document saved in the early release with one feature moved in the tree, one suppressed, and one feature parameter changed. Compare the navigator, graphic-support, group and feature records before and after each change.
 
-### DR-XXXX. Early pattern profile and sheet-metal operands
+### DR-1271. Early pattern profile and sheet-metal operands
 
 **Question.** Where do `Pattern Profile Object` records store the profile frame and member list? Which operand slots define `JMFlangeFunction`, `JMBaseContourFlangeFunction` and `JMContourFlangeFunction`?
 

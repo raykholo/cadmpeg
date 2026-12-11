@@ -525,7 +525,7 @@ slots and cuts material. The early axis class is `ReferenceAxisObject`;
 carries an edge selection. Round radii use a dimension or a double value.
 The reader charges `feature.early-operands-assumed` for these field positions.
 Pattern profiles and early flange operands remain open in
-[DR-XXXX](solidedge-open-items.md#dr-xxxx-early-pattern-profile-and-sheet-metal-operands).
+[DR-1271](solidedge-open-items.md#dr-1271-early-pattern-profile-and-sheet-metal-operands).
 
 ### 6.2 Extent kind and side
 
