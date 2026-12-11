@@ -188,16 +188,39 @@ selector and the scope of the projection preference.
 ### DR-1255. Drawing curve selectors and table ownership
 
 **Question.** Which selectors store weights, closed spline forms, secondary
-curve styles and indirect view ownership?
+curve styles, whole-curve display state and indirect view ownership?
 
 **Known.** Primary tables store lines, full and segmented conics, circular arcs
 and polynomial splines. A secondary counted list stores silhouette curves,
 model face identifiers and trailing selectors. Hidden secondary lines have
 a distinct flag. Direct class-qualified view references select candidate owners.
 Auxiliary words, secondary selectors and indirect ownership remain unresolved. Selector 6 stores display bytes and interval limits; further clipping within a displayed line interval remains unresolved.
+The final selector is the whole-curve display candidate: `drawing_curve_line.flag`,
+`drawing_arc.flag`, `drawing_curve_circle.flag2` and
+`drawing_spline_tail.flag3` in the layout table. The candidate comparison has
+258 matched curves and 21 unmatched curves:
 
-**Need.** Keep geometry fixed and change hidden-edge display, line style and
-width separately. Add an occluder across the middle of a line and compare
+| Final selector | Matched | Unmatched |
+|---|---:|---:|
+| 1 | 223 | 0 |
+| 2 | 23 | 0 |
+| 3 | 5 | 0 |
+| 4 | 0 | 20 |
+| 6 | 7 | 1 |
+
+The 16 curves under investigation comprise 12 lines and four splines with
+selector 4. The other four selector-4 curves are lines. The unmatched
+selector-6 curve is a displayed line interval. For the spline candidates,
+`drawing_spline_tail.flag` is 0, `polynomial` is 1, `flag2` is 1 and
+`closed` is 0 in all four unmatched and all 20 matched splines. These fields
+do not separate the two groups. Selector 4 separates the unmatched whole
+curves, but the hidden-edge and suppressed-display meanings remain unresolved.
+The decoder retains its assumed undrawn state until a controlled display
+change establishes the selector meaning.
+
+**Need.** Keep geometry fixed and change hidden-edge display, whole-curve
+suppression, line style and width separately. Compare the final selector
+with the display controls independently of the curve geometry. Add an occluder across the middle of a line and compare
 the interval limits, display bytes and later visibility records. Read the complete primary and secondary sequences, their
 selector bytes, and the referenced style objects across all clusters. Change
 only spline closure, then rational weights, and compare pole, knot and tail
