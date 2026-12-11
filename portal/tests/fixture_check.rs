@@ -763,11 +763,12 @@ async fn recheck_updates_stored_solidworks_recipe_outcomes() {
         .join(format!(".sw-recipes-{:032x}", rand::random::<u128>()));
     fs::create_dir(&root).unwrap();
     let reader = root.join("reader");
+    // Thickness must carry length units after the sheet reader fix.
     fs::write(&reader, r#"#!/bin/sh
 case "$1" in
  --version) echo 'cadmpeg 0.6.12+gtest';;
  dump) cat > dump.json <<'JSON'
-{"units":{"length":"millimeter"},"model":{"features":[{"id":"sheet","definition":{"kind":"Sheet-Metal"}}],"parameters":[{"owner":"sheet","name":"Thickness","value":{"kind":"integer","value":2}},{"owner":"sheet","name":"D1","value":{"kind":"length","value":0.74}},{"owner":"sheet","name":"D2","value":{"kind":"real","value":0.44}}]}}
+{"units":{"length":"millimeter"},"model":{"features":[{"id":"sheet","definition":{"kind":"Sheet-Metal"}}],"parameters":[{"owner":"sheet","name":"Thickness","value":{"kind":"length","value":2}},{"owner":"sheet","name":"D1","value":{"kind":"length","value":0.74}},{"owner":"sheet","name":"D2","value":{"kind":"real","value":0.44}}]}}
 JSON
  ;;
  measure) echo '{"status":"ok","measure":{"document":{"bodies":1,"faces":6,"closed_volume":{"status":"measured","value":12000,"unit":"mm3"},"bbox":{"status":"measured","unit":"mm","min":{"x":0,"y":0,"z":0},"max":{"x":100,"y":60,"z":2}}}}}';;

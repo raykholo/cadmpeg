@@ -86,7 +86,7 @@ def booklet_rows(app):
         # The SolidWorks spec also carries F04 (from the Fusion rows; Extents To has no SolidWorks route, so its variant d is left out), D06 (the
         # Inventor row) and the drawing companions D10 and D12 of those two parts; the booklet marks them for other programs.
         extra = app == 'solidworks' and (section, rid) in SOLIDWORKS_EXTRA
-        include = include or extra or (rid == "F42" and app in ("inventor", "onshape", "solidworks"))
+        include = include or (rid == "P33" and app in ("fusion", "inventor", "solidworks", "onshape")) or extra or (rid == "F42" and app in ("inventor", "onshape", "solidworks"))
         if include:
             letters = ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)
             if extra and rid == 'F04':
@@ -136,8 +136,8 @@ class SpecTests(unittest.TestCase):
             caps = json.loads(path.read_text())
             caps = caps.get('designs', caps)
             for rid in ('P04f', 'P04g', 'P04h'):
-                if rid in caps and path.parent.name == 'fusion':
-                    # P04f-h now use TimelineObject.isSuppressed in Fusion.
+                if rid in caps and path.parent.name in ('fusion', 'freecad', 'inventor'):
+                    # P04f-h now use TimelineObject.isSuppressed in Fusion and the feature's Suppressed property in FreeCAD 1.x, PartFeature.Suppressed in Inventor.
                     self.assertTrue(caps[rid]['scripted'], rid)
                 elif rid in caps:
                     self.assertFalse(caps[rid]['scripted'], (path.parent.name, rid))

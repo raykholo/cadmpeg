@@ -64,6 +64,7 @@ def exclusion(rid,twin,text):
     if rid in { 'P'+str(n) for n in range(21,33) }:
         return 'history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.'
     reasons={
+        'P33':'native split-face topology and sketch/plane tools cannot be represented by an OpenSCAD solid.',
         'E02':'overlapping independent bodies must retain separate volumes; OpenSCAD STL unions the overlap.',
         'E03':'native Split Solid/Split Face or a zero-thickness surface tool is the distinguishing feature; STL discards that topology.',
         'P18':'a feature pattern whose seed cut is made after a second body exists is native history (feature order, seed and pattern scope); OpenSCAD keeps only the resulting solids.',

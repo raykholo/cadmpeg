@@ -1,7 +1,7 @@
 Language="VBSCRIPT"
-' Builder version: 2026.12.10.1
+' Builder version: 2026.12.10.2
 Option Explicit
-Const BuilderVersion = "2026.12.10.1"
+Const BuilderVersion = "2026.12.10.2"
 Dim output, report, stage, first
 Sub CATMain()
   Dim fs, parent, base, number
@@ -10,7 +10,7 @@ Sub CATMain()
   Set fs = CreateObject("Scripting.FileSystemObject")
   If Not fs.FolderExists(output) Then Err.Raise 5, , "Output folder must exist"
   parent = output
-  base = "FixtureBuilder-CATIA-2026.12.10.1"
+  base = "FixtureBuilder-CATIA-2026.12.10.2"
   output = fs.BuildPath(parent, base)
   number = 1
   Do While fs.FolderExists(output) Or fs.FileExists(output)
@@ -108,6 +108,7 @@ Sub CATMain()
   WriteResult "P32a", "not_scripted", "", "loft build and read-back not implemented"
   WriteResult "P32b", "not_scripted", "", "loft build and read-back not implemented"
   WriteResult "P32c", "not_scripted", "", "loft build and read-back not implemented"
+  WriteResult "P33a", "not_scripted", "", "app_specific build and read-back not implemented"
   WriteResult "X01a", "not_scripted", "", "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
   WriteResult "X01b", "not_scripted", "", "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
   WriteResult "X01c", "not_scripted", "", "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"

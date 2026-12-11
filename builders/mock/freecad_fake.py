@@ -123,10 +123,14 @@ class Obj:
         self.Visibility = True
         self.Shape = Shape(0.0, (0, 0, 0), (0, 0, 0))
         self.LinkedObject = None
+        if type_id.startswith('PartDesign::') and type_id != 'PartDesign::Body':
+            self.Suppressed = False
 
     def newObject(self, type_id, name):
         obj = self.Document.addObject(type_id, name)
         self.Group.append(obj)
+        if self.TypeId == 'PartDesign::Body' and type_id.startswith('PartDesign::'):
+            self.Tip = obj
         return obj
 
     def getGlobalPlacement(self):
@@ -163,6 +167,17 @@ class Doc:
             o.Group = [g for g in o.Group if g.Name != name]
 
     def recompute(self):
+        for obj in self.Objects:
+            if obj.TypeId == 'PartDesign::Fillet' and hasattr(obj, 'Base'):
+                base, edges = obj.Base
+                volume = base.Shape.Volume
+                if not getattr(obj, 'Suppressed', False):
+                    height = base.Shape.hi[2] - base.Shape.lo[2]
+                    volume -= len(edges) * (1 - math.pi / 4) * obj.Radius ** 2 * height
+                obj.Shape = Shape(volume, base.Shape.lo, base.Shape.hi)
+        for obj in self.Objects:
+            if obj.TypeId == 'PartDesign::Body' and hasattr(obj, 'Tip'):
+                obj.Shape = obj.Tip.Shape
         return len(self.Objects)
 
 
