@@ -157,9 +157,10 @@ fn profile_offsets(function: &str) -> &'static [usize] {
         | "JMRevolvedProtrusionFunction"
         | "JMBaseTabFunction" => &[PROFILE_AFTER_NAME],
         "JMHelixProtrusionFunction" => &[PROFILE_AFTER_NAME_HELIX],
-        "JMHoleFunction" | "JMFlangeFunction" | "JMFastPatternFunction" => {
-            &[PROFILE_AFTER_NAME_SHORT]
-        }
+        "JMHoleFunction"
+        | "JMFlangeFunction"
+        | "JMBaseContourFlangeFunction"
+        | "JMFastPatternFunction" => &[PROFILE_AFTER_NAME_SHORT],
         _ => &[],
     }
 }

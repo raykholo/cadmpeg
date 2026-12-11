@@ -1724,7 +1724,7 @@ fn geometry_depth_decode_states_no_design_records() {
         Feature::Part("JMRevolvedProtrusionFunction"),
     ]);
     let options = DecodeOptions {
-        depth: DecodeDepth::Geometry,
+        demand: DecodeDepth::Geometry.into(),
         ..DecodeOptions::default()
     };
     let result = SolidEdgeCodec
@@ -1973,3 +1973,5 @@ fn extrusion_reads_limiting_planes_and_their_direction() {
             .any(|note| note.code.local_code() == "feature.operands-pending"));
     }
 }
+
+mod flange_options;

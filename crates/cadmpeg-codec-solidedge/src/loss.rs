@@ -49,6 +49,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureSelectionUnread,
     FeaturePatternUnread,
     FeatureMirrorLayoutAssumed,
+    FeaturePatternSeedUnread,
     AssemblyOccurrenceUnread,
     AssemblyReferenceUnread,
     AssemblyVisibilityUnread,
@@ -58,6 +59,9 @@ pub(crate) enum SolidEdgeLossCode {
     SheetMetalBendValueUnstated,
     SheetMetalBaseTabUnread,
     SheetMetalFlangeFieldUnread,
+    SheetMetalHemFieldUnread,
+    SheetMetalContourFlangeUnread,
+    SheetMetalBendOperandUnread,
     PartitionIncomplete,
     PrimaryStateAssumed,
     SurfaceUnsupported,
@@ -181,6 +185,9 @@ impl SolidEdgeLossCode {
                 "feature.mirror-layout-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
+            Self::FeaturePatternSeedUnread => {
+                ("feature.pattern-seed-unread", LossTaxonomy::RecordNotTyped)
+            }
             Self::FeaturePatternUnread => ("feature.pattern-unread", LossTaxonomy::RecordNotTyped),
             Self::AssemblyOccurrenceUnread => {
                 ("assembly.occurrence-unread", LossTaxonomy::DecodeDiagnostic)
@@ -210,6 +217,17 @@ impl SolidEdgeLossCode {
             }
             Self::SheetMetalFlangeFieldUnread => (
                 "sheet-metal.flange-field-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::SheetMetalHemFieldUnread => {
+                ("sheet-metal.hem-field-unread", LossTaxonomy::RecordNotTyped)
+            }
+            Self::SheetMetalContourFlangeUnread => (
+                "sheet-metal.contour-flange-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::SheetMetalBendOperandUnread => (
+                "sheet-metal.bend-operand-unread",
                 LossTaxonomy::RecordNotTyped,
             ),
             Self::FeatureRollbackUnread => (

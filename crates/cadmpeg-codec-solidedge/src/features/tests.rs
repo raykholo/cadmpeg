@@ -134,6 +134,10 @@ fn function_names_map_to_families() {
         ("JMBaseTabFunction", OperationFamily::SheetMetal),
         ("JMFlangeFunction", OperationFamily::SheetMetal),
         ("JMMultiFlangeFunction", OperationFamily::SheetMetal),
+        ("JMBaseContourFlangeFunction", OperationFamily::SheetMetal),
+        ("JMHemAssocFunction", OperationFamily::SheetMetal),
+        ("JMUnfoldFunction", OperationFamily::SheetMetal),
+        ("JMRefoldFunction", OperationFamily::SheetMetal),
     ];
     for (name, family) in table {
         assert_eq!(function_family(name), Some(family), "{name}");
@@ -602,4 +606,17 @@ fn current_state_sits_at_the_rollback_position() {
         Some(Position::Start(id.clone()))
     );
     assert_eq!(super::current_position(&id, None, &members), None);
+}
+
+#[test]
+fn navigator_reports_the_offset_and_length_of_an_unread_suffix() {
+    let mut bytes = vec![0; 8];
+    bytes.extend(navigator_body([1, 2, 3], &[10]));
+    let suffix_at = bytes.len();
+    bytes.extend([0; 12]);
+    let error = super::entries_checked(&bytes).err().unwrap();
+    assert_eq!(
+        error,
+        format!("at object offset {suffix_at:#x}: expected 0 or 4 trailing bytes, found 12")
+    );
 }

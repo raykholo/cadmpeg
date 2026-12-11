@@ -196,43 +196,88 @@ fn names_navigator(bytes: &[u8]) -> bool {
 /// The last-feature identifier and the object identifiers of the navigator's
 /// entries after the three base planes, in feature-tree order (§4.1).
 fn entries(bytes: &[u8]) -> Option<Entries> {
-    let mut at = NAVIGATOR_GUID_AT.checked_add(NAVIGATOR_GUID.len())?;
-    skip_list(bytes, &mut at)?;
-    skip_list(bytes, &mut at)?;
-    skip(bytes, &mut at, BLOCK_BEFORE_NAME)?;
-    let name_len = usize::try_from(word(bytes, &mut at)?).ok()?;
-    if name_len != NAVIGATOR_NAME.len()
-        || bytes.get(at..at.checked_add(name_len)?)? != NAVIGATOR_NAME
-    {
-        return None;
-    }
-    skip(bytes, &mut at, name_len)?;
-    skip(bytes, &mut at, BLOCK_AFTER_NAME)?;
-    skip(bytes, &mut at, WORDS_BEFORE_COUNT - 4)?;
-    let last = word(bytes, &mut at)?;
-    let count = usize::try_from(word(bytes, &mut at)?).ok()?;
-    if count < BASE_PLANES {
-        return None;
-    }
-    if count > bytes.len().checked_sub(at)? / 8 {
-        return None;
+    entries_checked(bytes).ok()
+}
+
+fn navigator_word(bytes: &[u8], at: &mut usize) -> Result<u32, String> {
+    let offset = *at;
+    word(bytes, at).ok_or_else(|| {
+        format!(
+            "at object offset {offset:#x}: expected 4 word bytes, found {}",
+            bytes.len().checked_sub(offset).unwrap_or(0)
+        )
+    })
+}
+
+fn entries_checked(bytes: &[u8]) -> Result<Entries, String> {
+    let prefix = || -> Option<usize> {
+        let mut at = NAVIGATOR_GUID_AT.checked_add(NAVIGATOR_GUID.len())?;
+        skip_list(bytes, &mut at)?;
+        skip_list(bytes, &mut at)?;
+        skip(bytes, &mut at, BLOCK_BEFORE_NAME)?;
+        let name_len = usize::try_from(word(bytes, &mut at)?).ok()?;
+        if name_len != NAVIGATOR_NAME.len()
+            || bytes.get(at..at.checked_add(name_len)?)? != NAVIGATOR_NAME
+        {
+            return None;
+        }
+        skip(bytes, &mut at, name_len)?;
+        skip(bytes, &mut at, BLOCK_AFTER_NAME)?;
+        skip(bytes, &mut at, WORDS_BEFORE_COUNT - 4)?;
+        Some(at)
+    };
+    let mut at = prefix().ok_or_else(|| "the navigator header is truncated".to_owned())?;
+    let last = navigator_word(bytes, &mut at)?;
+    let count_at = at;
+    let count = usize::try_from(navigator_word(bytes, &mut at)?)
+        .map_err(|_| "the navigator count does not fit".to_owned())?;
+    let available = bytes
+        .len()
+        .checked_sub(at)
+        .ok_or_else(|| "the navigator cursor exceeds the object".to_owned())?
+        / 8;
+    if count < BASE_PLANES || count > available {
+        return Err(format!(
+            "at object offset {count_at:#x}: expected an entry count from \
+            {BASE_PLANES} through {available}, found {count}"
+        ));
     }
     let mut features = Vec::new();
     for index in 0..count {
-        if word(bytes, &mut at)? != 0 {
-            return None;
+        let offset = at;
+        let flag = navigator_word(bytes, &mut at)?;
+        if flag != 0 {
+            return Err(format!(
+                "at object offset {offset:#x}: expected entry flag 0, found {flag}"
+            ));
         }
-        let object = word(bytes, &mut at)?;
+        let object = navigator_word(bytes, &mut at)?;
         if index >= BASE_PLANES {
             features.push(object);
         }
     }
-    // The final word, then at most one more word.
-    word(bytes, &mut at)?;
-    matches!(bytes.len().checked_sub(at)?, 0 | 4).then_some(Entries {
+    navigator_word(bytes, &mut at)?;
+    let trailing = bytes
+        .len()
+        .checked_sub(at)
+        .ok_or_else(|| "the navigator cursor exceeds the object".to_owned())?;
+    if !matches!(trailing, 0 | 4) {
+        return Err(format!(
+            "at object offset {at:#x}: expected 0 or 4 trailing bytes, found {trailing}"
+        ));
+    }
+    Ok(Entries {
         last,
         objects: features,
     })
+}
+
+fn navigator_failure(cluster: &Cluster<'_>) -> String {
+    cluster
+        .objects()
+        .filter(|object| names_navigator(object.bytes))
+        .find_map(|object| entries_checked(object.bytes).err())
+        .unwrap_or_else(|| "the navigator lists a duplicate feature identifier".to_owned())
 }
 
 /// The kind of each listed object. An identifier listed twice makes the list
@@ -352,9 +397,13 @@ fn function_family(function: &str) -> Option<OperationFamily> {
         "JMRoundFunction" => OperationFamily::Fillet,
         "JMChamferFunction" => OperationFamily::Chamfer,
         "JMThinwallAssocFunctionNew" => OperationFamily::Shell,
-        "JMBaseTabFunction" | "JMFlangeFunction" | "JMMultiFlangeFunction" => {
-            OperationFamily::SheetMetal
-        }
+        "JMBaseTabFunction"
+        | "JMFlangeFunction"
+        | "JMMultiFlangeFunction"
+        | "JMBaseContourFlangeFunction"
+        | "JMHemAssocFunction"
+        | "JMUnfoldFunction"
+        | "JMRefoldFunction" => OperationFamily::SheetMetal,
         _ => return None,
     })
 }
@@ -719,9 +768,10 @@ pub(crate) fn project<'a>(
             return Ok(());
         }
         Navigator::Unread => {
-            losses.push(SolidEdgeLossCode::FeatureStorageUnread.note(
-                "the feature navigator does not parse; the feature order is not transferred",
-            ));
+            losses.push(SolidEdgeLossCode::FeatureStorageUnread.note(format!(
+                "the feature navigator does not parse: {}; the feature order is not transferred",
+                navigator_failure(&cluster)
+            )));
             return Ok(());
         }
     };
@@ -803,6 +853,10 @@ pub(crate) fn project<'a>(
     crate::helix::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::project_base_tabs(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::flange::project(&cluster, &types, &listed, ir, losses);
+    crate::sheet_metal::hem::project(&cluster, &types, &listed, ir, losses);
+    crate::sheet_metal::contour::project(&cluster, &types, &listed, ir, losses);
+    crate::sheet_metal::unfold::project(&cluster, &types, &listed, ir, losses);
+    crate::sheet_metal::corner::project(&cluster, &types, &listed, ir);
     crate::lofts::project(&cluster, &types, &listed, ir, losses);
     crate::dressup::project(&cluster, &types, &listed, ir, losses);
     crate::patterns::project(&cluster, &types, &listed, ir, losses);

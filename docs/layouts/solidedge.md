@@ -1002,3 +1002,70 @@ Parsed by:
 Unstated regions:
 
 - `0..66` (66 B): Position and unstated hole properties.
+
+## `hem_loop_slots`
+
+Spec §10.4 · layout: byte offsets · size: 324 B
+
+Offsets start after the function name. Fields name Double Value Objects.
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 264 | 4 | `second_radius` | `u32` | little | spec | \| 264 \| |
+| 292 | 4 | `second_length` | `u32` | little | spec | \| 292 \| |
+| 320 | 4 | `sweep_angle` | `u32` | little | spec | \| 320 \| |
+
+Unstated regions:
+
+- `0..264` (264 B): Other feature fields.
+- `268..292` (24 B): Other feature fields.
+- `296..320` (24 B): Other feature fields.
+
+## `close_corner_overlap_slot`
+
+Spec §10.7 · layout: byte offsets · size: 276 B
+
+Offsets start after the function name. Fields name Double Value Objects.
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 272 | 4 | `overlap_ratio` | `u32` | little | spec | \| 272 \| |
+
+Unstated regions:
+
+- `0..272` (272 B): Other feature fields.
+
+## `flange_dimension_side_slot`
+
+Spec §10.3 · layout: byte offsets · size: 272 B
+
+Offsets start after the function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sheet_metal/flange.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 268 | 4 | `dimension_side` | `u32` | little | spec | \| 268 \| `Double Value Object` dimension side \| |
+
+Unstated regions:
+
+- `0..268` (268 B): Other feature fields.
+
+## `flange_option_slots`
+
+Spec §10.3 · layout: byte offsets · size: 528 B
+
+Offsets start after the function name; extent kind 134.
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 440 | 4 | `relief_extension` | `u32` | little | spec | \| 440 \| `Double Value Object` |
+| 460 | 4 | `option_mask` | `u32` | little | spec | \| 460 \| `Double Value Object` |
+| 524 | 4 | `corner_relief` | `u32` | little | spec | \| 524 \| `Double Value Object` |
+
+Unstated regions:
+
+- `0..440` (440 B): Other feature fields.
+- `444..460` (16 B): Other feature fields.
+- `464..524` (60 B): Other feature fields.

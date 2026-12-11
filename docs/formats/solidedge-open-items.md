@@ -96,11 +96,21 @@
 
 ### DR-1034. Flange constants and options
 
-**Question.** Which options set the flange object slots that hold the same value in every stored flange, and which values can the offset kind, the dimension side and the corner relief take?
+**Question.** Which controls set the remaining flange constants, the zero dimension and the edge-proxy header extension?
 
-**Known.** The `Double Value Object` slots at offsets 268, 352 and 460 of §10.3, the constants that follow the relief type, and the zero-valued `CLSID_JDim` that follows them hold the same value in every stored flange. The field that selects the 8-byte header extension of a 563-byte edge proxy (§7.6) is not established.
+**Known.** For a full-edge flange, the `Double Value Object` at offset 352 after the function name holds `57`. The objects at offsets 552, 580, 608, 636, 664 and 720 hold `175`, `0.00254`, `0`, `0.001`, `44` and `44`. The dimension side, relief-extension kind, corner-relief kind and option mask are defined in §10.3. The zero-valued `CLSID_JDim` after the relief fields and the selector for the 8-byte header extension of a 563-byte edge proxy remain unresolved.
 
-**Need.** A flange with each offset type, the dimension side, the corner relief option, and a flange of each kind created by the Flange command.
+**Need.** A flange with an active offset and a changed offset value; a flange of each alternate Flange-command kind; and an edge selection with a changed proxy header extension. Compare the remaining constants and zero dimension against equal-construction controls.
+
+**Note.** The automation interface requires additional selections for alternate flange kinds. The attempted legacy creation route fails before saving.
+
+### DR-1056. Base contour flange corner relief
+
+**Question.** Which slot of §10.5 states the corner relief of a base contour flange?
+
+**Known.** The slots from offset 292 on hold relief and corner codes, among them 57, 44, 76, 5, 79 and 80, and are the same in every stored base contour flange.
+
+**Need.** A base contour flange with a different corner relief. The interface that creates a base contour flange has no relief argument.
 
 ### DR-1103. Helical protrusion start and option selectors
 
@@ -179,3 +189,11 @@ saves. Compare the extent-kind, side and limiting-object slots.
 **Known.** A profile-2d member list names curve, keypoint, constraint and dimension objects. Line length, circle and arc diameter, hole radius, perpendicular line pairs and line/arc endpoint connections use the forms in §5.2. Dimension kind `257` measures line length, `260` measures hole radius and `261` measures circle or arc diameter. Sketch dimensions have their own target and value prefix and do not use the repeated-target rule of feature dimensions.
 
 **Need.** Save a sketch with one angular dimension, one point-to-point distance, and one relation of each remaining kind. Change one operand, endpoint order or dimension value per copy. Compare the kinds, selectors, references and numeric values. For membership, save a sketch constrained to a projected edge and a copy constrained to an in-sketch line; compare the member list and ownership references.
+
+### DR-1268. Close-corner topology selection
+
+**Question.** Which topology proxy records select the two flange edges of a close corner?
+
+**Known.** A `JMCloseCornerAssocFunction` stores a `CLSID_JMTopologyProxy` identifier after its function name (§10.7). The closure code selects closed or overlapped faces. The treatment code selects the relief form. The gap is a dimension, and the overlap ratio is dimensionless.
+
+**Need.** Save two adjacent flanges with a close corner. Change one selected edge without changing the closure parameters. Compare the proxy references and the selected body edges. Repeat with the flange order reversed.
