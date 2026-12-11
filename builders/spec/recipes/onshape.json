@@ -440,9 +440,9 @@
           "why_not": "",
           "scripted": true
         },
-        "f": {"from": "a", "edit": [{"index": 2, "suppress": true}], "source_text": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"},
-        "g": {"from": "b", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from b: suppress its fillet, change nothing else. Save As P04g", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"},
-        "h": {"from": "c", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"}
+        "f": {"from": "a", "edit": [{"index": 2, "suppress": true}], "source_text": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f", "scripted": false, "why_not": "Part Studio feature suppression is not scripted: the REST adapter and repository API notes confirm no write call for suppressing an existing feature and reading back its suppressed state; assembly suppressionStates does not suppress Part Studio features."},
+        "g": {"from": "b", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from b: suppress its fillet, change nothing else. Save As P04g", "scripted": false, "why_not": "Part Studio feature suppression is not scripted: the REST adapter and repository API notes confirm no write call for suppressing an existing feature and reading back its suppressed state; assembly suppressionStates does not suppress Part Studio features."},
+        "h": {"from": "c", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h", "scripted": false, "why_not": "Part Studio feature suppression is not scripted: the REST adapter and repository API notes confirm no write call for suppressing an existing feature and reading back its suppressed state; assembly suppressionStates does not suppress Part Studio features."}
       },
       "id": "P04",
       "rev": 6,

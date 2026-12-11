@@ -441,15 +441,15 @@
  },
  "P04f": {
   "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "why_not": "Part Studio feature suppression is not scripted: the REST adapter and repository API notes confirm no write call for suppressing an existing feature and reading back its suppressed state; assembly suppressionStates does not suppress Part Studio features."
  },
  "P04g": {
   "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "why_not": "Part Studio feature suppression is not scripted: the REST adapter and repository API notes confirm no write call for suppressing an existing feature and reading back its suppressed state; assembly suppressionStates does not suppress Part Studio features."
  },
  "P04h": {
   "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "why_not": "Part Studio feature suppression is not scripted: the REST adapter and repository API notes confirm no write call for suppressing an existing feature and reading back its suppressed state; assembly suppressionStates does not suppress Part Studio features."
  },
  "P05a": {
   "scripted": true,

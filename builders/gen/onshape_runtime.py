@@ -716,9 +716,14 @@ def bend_relief_scales(rule, thickness):
     return out
 
 
+FEATURE_SUPPRESSION_REASON = 'Part Studio feature suppression is not scripted: the REST adapter and repository API notes confirm no write call for suppressing an existing feature and reading back its suppressed state; assembly suppressionStates does not suppress Part Studio features.'
+
+
 def analyse(ops, components=None):
     """Raise NotScripted for the first operation the builder does not script. Mirrors Builder.
     `components` maps a recipe id to its part design (ops, expect); an assembly design is analyzed with them."""
+    if any(op.get("suppressed_in_tree") for op in ops):
+        raise NotScripted(FEATURE_SUPPRESSION_REASON)
     if any(op.get("type") == "assembly" for op in ops):
         return analyse_assembly(ops, components or {})
     sketches, named, features, variables = [], {}, set(), set()
@@ -1849,6 +1854,8 @@ class Builder:
             qty("radius", mm(app["r"]))]))
 
     def run(self, op):
+        if op.get("suppressed_in_tree"):
+            raise NotScripted(FEATURE_SUPPRESSION_REASON)
         handler = getattr(self, op["type"], None)
         if handler is None or op["type"] in ("run", "add", "name", "measure", "evaluate", "resolve", "remove", "expr", "body_params"):
             raise NotScripted("%s is not scripted for Onshape yet" % op["type"])
