@@ -472,6 +472,11 @@ as `u32` object identifiers after the end of its function name (§4.2):
 | 184 | the depth of an extruded feature, or the axis of a revolved feature |
 | 212 | the sweep angle of a revolved feature |
 
+For a cutout, the `u32` 64 bytes after the name is the profile entry
+count `n`. Counts `1`, `2` and `4` select a parameter displacement of
+20·(`n` - 1) bytes. Apply the displacement to the extent kind, side,
+profile side and depth slots. The first profile stays at position 72.
+
 An identifier `0` names no object. A `Double Value Object` stores its value
 as the `f64` at object offset 8. A `CLSID_JDim` stores its value as §7.1
 states. Lengths are metres and angles are radians.
@@ -506,6 +511,8 @@ The depth of a finite extruded feature is a `CLSID_JDim` or a
 profile plane. A feature extended to both sides extends by half the depth to
 each side. A feature of kind `14` or `16` keeps the depth object of its
 last finite state; the extent does not use it.
+
+The keypoint extent distance is the `f64` at object offset `280`.
 
 ### 6.4 Revolve axis and angle
 
@@ -561,6 +568,13 @@ A `CLSID_JDim` object stores the `u32` value `1`, then the identifier `T` of
 the object it dimensions at offset `p`, then a `u32` type code. The `u32` at
 `p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in
 the 459-byte and 466-byte layouts and 144 in the 455-byte layout.
+
+The short dimension form has 402 bytes. Its marker is at offset 112,
+its target identifier is at offset 116, its repeated target is at offset
+166, and its scalar is at offset 170. The extent reader assumes that this
+scalar is the dimension value and charges
+`feature.extent-dimension-assumed`
+([DR-1263](solidedge-open-items.md#dr-1263-short-dimension-form)).
 
 ### 7.2 Holes
 

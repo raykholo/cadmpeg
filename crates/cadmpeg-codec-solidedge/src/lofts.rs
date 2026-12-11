@@ -162,11 +162,10 @@ pub(crate) fn project(
                     feature.definition.operation = operation;
                 }
             }
-            Err(reason) => losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
-                "the loft of feature object {:#x} ({function}) does not read: {reason}; the \
-                 feature stays unresolved",
-                entry.object
-            ))),
+            Err(reason) => losses.push(
+                SolidEdgeLossCode::FeatureExtentUnread
+                    .note(crate::extents::extent_condition(&reason)),
+            ),
         }
     }
 }

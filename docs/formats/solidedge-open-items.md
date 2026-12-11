@@ -119,3 +119,19 @@
 **Known.** The declaration has a sequential index, marker `1`, and a relation word that is `0xFFFF` or finite. Both forms have the same name and trailing-text boundaries. Compact links retain their declaration-index reading. Older-release documents store finite relation words in about one declaration in twenty-three. In assembly documents the word is finite on the `JAsmRefPlane` and `ReferencePlaneObject` declarations once the document holds a user reference plane, and `0xFFFF` before; a second plane, another template or an added face style leaves it unchanged. Its value there equals the index of the `Style Manager` declaration. That declaration has the same index in documents from every assembly and weldment template of one release, so the saves do not separate a declaration index from a fixed code.
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
+
+### DR-1263. Short dimension form
+
+**Question.** Does the scalar of the 402-byte dimension form state the dimension value in the units of the standard form?
+
+**Known.** The 402-byte form stores a marker at offset 112, a target identifier at 116, a repeated target at 166 and a finite scalar at 170. Extruded protrusions and cutouts store their finite depth through this form. Builder documents with set depths store their depths in the standard form.
+
+**Need.** A part saved in the release that writes the 402-byte form, with one extrusion depth changed and the set value recorded. Compare the scalar at 170 with the set value.
+
+### DR-1264. Additional extrusion extent forms
+
+**Question.** What references govern extent kind `72` side `1`, and does through-all cutout side `6` extend on both sides?
+
+**Known.** The parameter slots of §6.1 can hold extent kind `72` with side `1`, `2` or `3`. A through-all cutout can store side `6`. The decoder reads that side as through all on both sides and charges `feature.extent-side-assumed`. Cutout objects can store double-value references at name-relative positions `120`, `148` and `176`, or `160`, `188` and `216`, instead of the §6.1 positions. The profile entry count at name-relative position `64` selects those positions: count `2` adds 20 bytes and count `4` adds 60 bytes. Kind `72` names a `CLSID_JMKeyPointExtent` at the depth slot. Its finite scalar at object offset `280` agrees with a one-sided depth for side `2` and a depth on each side for side `3`. The decoder applies that reading with `feature.extent-keypoint-assumed`. Side `1` remains unread because its scalar does not establish the limiting body planes.
+
+**Need.** Save a through-all cutout with each direction and compare its side code and removed material. Save an extrusion of kind `72` with side `1` and change only its selected keypoint. Compare the extent object, its topology proxy and the limiting body planes.

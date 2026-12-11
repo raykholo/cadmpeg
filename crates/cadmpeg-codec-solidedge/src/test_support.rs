@@ -900,7 +900,7 @@ fn feature_with_streams(
 }
 
 /// The class names of [`extent_document`], by form.
-pub(crate) const EXTENT_CLASSES: [&str; 17] = [
+pub(crate) const EXTENT_CLASSES: [&str; 18] = [
     "ReferencePlaneObject",
     "CLSID_JMPart",
     "CLSID_JMGroup",
@@ -918,6 +918,7 @@ pub(crate) const EXTENT_CLASSES: [&str; 17] = [
     "Double Value Object",
     "CLSID_JDim",
     "CLSID_JMRefAxis",
+    "CLSID_JMKeyPointExtent",
 ];
 
 /// An object a feature's parameter slot names.
@@ -933,6 +934,7 @@ pub(crate) enum Slot {
     DimCompact(f64),
     /// A `CLSID_JDim` whose repeated target differs from its target.
     DimBroken(f64),
+    Keypoint(f64),
     /// A `CLSID_JMRefAxis` through `point` along `direction`.
     Axis {
         point: [f64; 3],
@@ -972,6 +974,11 @@ fn slot_object(id: u32, slot: Slot) -> Option<Object> {
         Slot::Dim(value) => (15, dim_body(148, 7, 7, value)),
         Slot::DimCompact(value) => (15, dim_body(144, 7, 7, value)),
         Slot::DimBroken(value) => (15, dim_body(148, 7, 8, value)),
+        Slot::Keypoint(value) => {
+            let mut body = vec![0_u8; 360 - 8];
+            put_reals(&mut body, 280, &[value]);
+            (17, body)
+        }
         Slot::Axis { point, direction } => {
             let mut body = vec![0_u8; 61 - 8];
             body[12 - 8] = 3;
@@ -1008,9 +1015,22 @@ pub(crate) fn extent_document_with_streams(
     slots: Slots,
     streams: &[(&str, Vec<u8>)],
 ) -> Vec<u8> {
+    displaced_extent_document(function, frame, members, slots, streams, 1)
+}
+
+pub(crate) fn displaced_extent_document(
+    function: &str,
+    frame: &ProfileFrame,
+    members: &[Member2d],
+    slots: Slots,
+    streams: &[(&str, Vec<u8>)],
+    count: u32,
+) -> Vec<u8> {
+    let shift = 20 * (count as usize - 1);
     let mut body = part_body_with_profile(function, 72, EXTENT_SET + 1);
     let end = body.len() - 72 - 4;
-    body.resize(end + 216 + 4, 0);
+    body.resize(end + 216 + shift + 4, 0);
+    body[end + 64..end + 68].copy_from_slice(&count.to_le_bytes());
     let mut extra = profile_group(EXTENT_SET, frame, 1, 200, members);
     let table = [
         (100, slots.kind),
@@ -1021,7 +1041,7 @@ pub(crate) fn extent_document_with_streams(
     for (index, (after, slot)) in table.into_iter().enumerate() {
         let id = SLOT_OBJECT + u32::try_from(index).unwrap();
         if let Some(object) = slot_object(id, slot) {
-            let at = end + after;
+            let at = end + after + shift;
             body[at..at + 4].copy_from_slice(&id.to_le_bytes());
             extra.push(object);
         }

@@ -346,7 +346,11 @@ fn unknown_extent_kind_stays_unresolved_with_a_loss() {
         .filter(|loss| loss.code.local_code() == "feature.extent-unread")
         .collect();
     assert_eq!(notes.len(), 1);
-    assert!(notes[0].message.contains("0xa"), "{}", notes[0].message);
+    assert!(
+        notes[0].message.contains("kind code is unsupported"),
+        "{}",
+        notes[0].message
+    );
     assert!(codes(&result).contains(&"feature.operands-pending".to_owned()));
 }
 
@@ -424,4 +428,107 @@ fn only_the_first_listed_feature_creates_a_body() {
 fn a_first_cutout_keeps_its_cut() {
     let result = extrusion(CUTOUT, 13.0, 2.0, Slot::Dim(0.01));
     assert!(is_cut(extrude_of(&result)));
+}
+
+#[test]
+fn through_all_cutout_side_six_assumes_both_sides() {
+    let result = extrusion(CUTOUT, 16.0, 6.0, Slot::Empty);
+    let extrude = extrude_of(&result);
+    assert!(is_cut(extrude));
+    assert!(!reversed(extrude));
+    assert_eq!(
+        extrude.span,
+        Some(Span::Between {
+            start: Box::new(Limit::ThroughAll),
+            end: Box::new(Limit::ThroughAll),
+        })
+    );
+    assert!(codes(&result).contains(&"feature.extent-side-assumed".to_owned()));
+    assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+}
+
+#[test]
+fn side_six_is_restricted_to_through_all_cutouts() {
+    for (function, kind) in [(EXTRUDE, 16.0), (CUTOUT, 13.0), (CUTOUT, 14.0)] {
+        let result = extrusion(function, kind, 6.0, Slot::Double(0.01));
+        assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
+        assert!(!codes(&result).contains(&"feature.extent-side-assumed".to_owned()));
+    }
+}
+
+#[test]
+fn keypoint_distance_reading() {
+    for side in [2.0, 3.0] {
+        let result = extrusion(EXTRUDE, 72.0, side, Slot::Keypoint(0.02));
+        assert!(codes(&result)
+            .iter()
+            .any(|c| c == "feature.extent-keypoint-assumed"));
+        match extrude_of(&result).span.as_ref().unwrap() {
+            Span::Symmetric {
+                amount: Some(Dimension::Literal(amount)),
+                ..
+            } => {
+                assert_eq!(side, 3.0);
+                assert!((amount.get() - 40.0).abs() < EPS_VALUE);
+            }
+            Span::Between { end, .. } => {
+                assert_eq!(side, 2.0);
+                assert!((mm(end) - 20.0).abs() < EPS_VALUE);
+            }
+            other => panic!("unexpected span {other:?}"),
+        }
+    }
+    for (side, depth) in [(1.0, 0.02), (2.0, 0.0), (3.0, -0.02)] {
+        let result = extrusion(CUTOUT, 72.0, side, Slot::Keypoint(depth));
+        assert!(codes(&result).iter().any(|c| c == "feature.extent-unread"));
+        assert!(!codes(&result)
+            .iter()
+            .any(|c| c == "feature.extent-keypoint-assumed"));
+    }
+}
+
+#[test]
+fn cutout_parameter_displacement() {
+    use crate::psm::Object;
+    for (count, expected) in [(1_u32, 0), (2, 20), (4, 60)] {
+        let mut bytes = vec![0_u8; 100];
+        bytes[64..68].copy_from_slice(&count.to_le_bytes());
+        let object = Object {
+            id: 1,
+            bytes: &bytes,
+            form: 0,
+            flags: 0,
+        };
+        assert_eq!(
+            super::extrude_slot_shift(&object, 0, true).unwrap(),
+            expected
+        );
+        assert_eq!(super::extrude_slot_shift(&object, 0, false).unwrap(), 0);
+    }
+}
+
+#[test]
+fn displaced_cutout_depth() {
+    for count in [2, 4] {
+        let result = decode(crate::test_support::displaced_extent_document(
+            CUTOUT,
+            &XY,
+            &square(),
+            Slots {
+                kind: Slot::Double(13.0),
+                side: Slot::Double(1.0),
+                third: Slot::Dim(0.02),
+                angle: Slot::Empty,
+            },
+            &[],
+            count,
+        ));
+        let extrude = extrude_of(&result);
+        assert!(reversed(extrude));
+        let Some(Span::Between { end, .. }) = &extrude.span else {
+            panic!("finite span required")
+        };
+        assert!((mm(end) - 20.0).abs() < EPS_VALUE);
+        assert!(!codes(&result).iter().any(|c| c == "feature.extent-unread"));
+    }
 }
