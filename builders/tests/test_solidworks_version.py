@@ -78,3 +78,90 @@ class TempFolderNotice(unittest.TestCase):
             self.assertNotIn('SetUserPreferenceStringValue', text, path)
             self.assertNotIn('_swtemp', text, path)
         self.assertIn(self.NOTICE, (root / 'docs' / 'solidworks.md').read_text(encoding='utf-8'))
+
+
+class MergeMainTests(unittest.TestCase):
+    """Exercise real local merges without fetching from a network remote."""
+
+    def scenario(self, handwritten):
+        import os
+        import subprocess
+        import tempfile
+        from unittest.mock import patch
+        from builders.tools import merge_main as helper
+
+        scratch = pathlib.Path(__file__).resolve().parents[2] / '.lane'
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as folder:
+            root = pathlib.Path(folder)
+            env = dict(os.environ, GIT_CONFIG_NOSYSTEM='1',
+                       GIT_AUTHOR_NAME='Test', GIT_AUTHOR_EMAIL='test@example.invalid',
+                       GIT_COMMITTER_NAME='Test', GIT_COMMITTER_EMAIL='test@example.invalid')
+
+            def git(*args):
+                return subprocess.run(['git', *args], cwd=root, env=env, check=True,
+                                      capture_output=True, text=True)
+
+            git('init', '-b', 'main')
+            git('config', 'commit.gpgsign', 'false')
+            target = root / ('source.txt' if handwritten else 'builders/COVERAGE.md')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text('base\n')
+            git('add', '.')
+            git('commit', '-m', 'base')
+            git('branch', 'builder')
+            target.write_text('main\n')
+            git('commit', '-am', 'main change')
+            git('remote', 'add', 'origin', str(root))
+            git('checkout', 'builder')
+            target.write_text('builder\n')
+            git('commit', '-am', 'builder change')
+            head = git('rev-parse', 'HEAD').stdout
+            original_run = subprocess.run
+
+            def run(command, **kwargs):
+                if command[:2] == [sys.executable, 'builders/gen/generate.py']:
+                    target.write_text('regenerated\n')
+                    return subprocess.CompletedProcess(command, 0)
+                return original_run(command, **kwargs)
+
+            with patch.dict(os.environ, env), \
+                    patch.object(helper.subprocess, 'run', side_effect=run), \
+                    patch.object(helper, 'report') as report:
+                result = helper.merge_main(root)
+            self.assertEqual(result, int(handwritten))
+            self.assertEqual(bool(helper.paths(root, 'diff', '--name-only', '--diff-filter=U', '-z')),
+                             handwritten)
+            self.assertEqual(git('rev-parse', 'HEAD').stdout, head)
+            if handwritten:
+                report.assert_not_called()
+            else:
+                report.assert_called_once_with(root)
+                self.assertEqual(git('show', ':builders/COVERAGE.md').stdout, 'regenerated\n')
+
+    def test_generated_conflict_is_regenerated_and_staged(self):
+        self.scenario(False)
+
+    def test_handwritten_conflict_stops(self):
+        self.scenario(True)
+
+    def test_release_report_checks_vb_source(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+        from builders.tools import merge_main as helper
+        from builders.gen import core
+        emitter = core.load_emitter('solidedge')
+        changed = ['builders/dist/solidedge/FixtureBuilder.vb']
+        output = io.StringIO()
+        with patch.object(helper, 'paths', return_value=changed), \
+                contextlib.redirect_stdout(output):
+            helper.report(pathlib.Path('.'))
+        self.assertIn('BUILDER_VERSION=' + emitter.BUILDER_VERSION, output.getvalue())
+        self.assertIn('next_version()=' + emitter.next_version(), output.getvalue())
+        self.assertIn('required (.vb source changed)', output.getvalue())
+        output = io.StringIO()
+        with patch.object(helper, 'paths', return_value=[]), \
+                contextlib.redirect_stdout(output):
+            helper.report(pathlib.Path('.'))
+        self.assertIn('not required', output.getvalue())
