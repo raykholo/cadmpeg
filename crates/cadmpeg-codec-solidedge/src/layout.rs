@@ -705,3 +705,55 @@ pub(crate) mod multibody_slots {
     /// Offset of `flag_b` (`u32`, little-endian). Spec §6.7.
     pub(crate) const FLAG_B: usize = 208;
 }
+
+/// Byte offsets for the `sketch_relation` record.
+///
+/// Spec §5.2. Record length 20 B.
+pub(crate) mod sketch_relation {
+    /// Offset of `first` (`u32`, little-endian). Spec §5.2.
+    pub(crate) const FIRST: usize = 8;
+    /// Offset of `second` (`u32`, little-endian). Spec §5.2.
+    pub(crate) const SECOND: usize = 12;
+    /// Offset of `selector` (`u32`, little-endian). Spec §5.2.
+    pub(crate) const SELECTOR: usize = 16;
+}
+
+/// Byte offsets for the `sketch_dimension` record.
+///
+/// Spec §5.2. Record length 210 B.
+pub(crate) mod sketch_dimension {
+    /// Offset of `kind` (`u16`, little-endian). Spec §5.2.
+    pub(crate) const KIND: usize = 8;
+    /// Offset of `marker` (`u32`, little-endian). Spec §5.2.
+    pub(crate) const MARKER: usize = 144;
+    /// Stated value of `marker` (`u32`). Spec §5.2.
+    pub(crate) const MARKER_VALUE: u32 = 0x0000_0001;
+    /// Offset of `target` (`u32`, little-endian). Spec §5.2.
+    pub(crate) const TARGET: usize = 148;
+    /// Offset of `value` (`f64`, little-endian). Spec §5.2.
+    pub(crate) const VALUE: usize = 202;
+}
+
+/// Byte offsets for the `sketch_dimension_radius` record.
+///
+/// Spec §5.2. Record length 206 B.
+pub(crate) mod sketch_dimension_radius {
+    /// Offset of `kind` (`u16`, little-endian). Spec §5.2.
+    pub(crate) const KIND: usize = 8;
+    /// Offset of `marker` (`u32`, little-endian). Spec §5.2.
+    pub(crate) const MARKER: usize = 140;
+    /// Stated value of `marker` (`u32`). Spec §5.2.
+    pub(crate) const MARKER_VALUE: u32 = 0x0000_0001;
+    /// Offset of `target` (`u32`, little-endian). Spec §5.2.
+    pub(crate) const TARGET: usize = 144;
+    /// Offset of `value` (`f64`, little-endian). Spec §5.2.
+    pub(crate) const VALUE: usize = 198;
+}
+
+/// Byte offsets for the `sketch_hole_radius` record.
+///
+/// Spec §5.2. Record length 74 B.
+pub(crate) mod sketch_hole_radius {
+    /// Offset of `radius` (`f64`, little-endian). Spec §5.2.
+    pub(crate) const RADIUS: usize = 66;
+}

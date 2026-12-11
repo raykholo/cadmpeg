@@ -513,7 +513,7 @@ fn cutout_parameter_displacement() {
 #[test]
 fn displaced_cutout_depth() {
     for count in [2, 4] {
-        let result = decode(crate::test_support::displaced_extent_document(
+        let result = decode(crate::test_support::extrusion::displaced_extent_document(
             CUTOUT,
             &XY,
             &square(),
@@ -538,7 +538,10 @@ fn displaced_cutout_depth() {
 
 #[test]
 fn limiting_planes_keep_slot_order_and_direction() {
-    let result = decode(crate::test_support::plane_extent_document(&XY, &square()));
+    let result = decode(crate::test_support::extrusion::plane_extent_document(
+        &XY,
+        &square(),
+    ));
     let extrude = extrude_of(&result);
     assert!(reversed(extrude));
     let Some(Span::Between { start, end }) = &extrude.span else {
@@ -554,7 +557,7 @@ fn limiting_planes_keep_slot_order_and_direction() {
 
 #[test]
 fn displaced_protrusion_depth() {
-    let result = decode(crate::test_support::displaced_extent_document(
+    let result = decode(crate::test_support::extrusion::displaced_extent_document(
         EXTRUDE,
         &XY,
         &square(),
@@ -612,11 +615,9 @@ fn oblique_limiting_planes_keep_their_geometry_carriers() {
     use cadmpeg_ir::design::selection::Picks;
     use cadmpeg_ir::geometry::InlineSurface;
     let normal = [0.6, 0.0, 0.8];
-    let result = decode(crate::test_support::plane_extent_document_with_normal(
-        &XY,
-        &square(),
-        normal,
-    ));
+    let result = decode(
+        crate::test_support::extrusion::plane_extent_document_with_normal(&XY, &square(), normal),
+    );
     let Some(Span::Between { start, end }) = &extrude_of(&result).span else {
         panic!("expected bounded span")
     };

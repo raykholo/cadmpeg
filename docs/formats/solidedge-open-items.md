@@ -171,3 +171,11 @@ saves. Compare the extent-kind, side and limiting-object slots.
 **Known.** After its function name, `JMMultibodyBooleanFunction` stores a design-body proxy at 72, a design-body proxy or reference plane at 104, a double operation selector at 124, a double option at 152, and double flags at 180 and 208, and a part reference at 236. Operation `44` with flags `0,0` intersects the two bodies, keeps the second body identity, and consumes the first body. Operation `44` with a plane and flags `1,1` splits the first body and keeps both pieces. A design-body proxy stores the body identifier as a little-endian `u32` at object offset 21.
 
 **Need.** Save union, subtraction and intersection operations with distinct target and tool bodies. Change only the operation, then only the target, then only the tool. Save each retained side of a plane split. Determine the other operation values, the option double, and the independent meanings of the two flags.
+
+### DR-1265. Remaining sketch relation and dimension forms
+
+**Question.** Which stored kinds and operand selectors define angular dimensions, point-to-point distances, and the parallel, tangent, equal, concentric and symmetric relations? Does a relation reference to a curve absent from the profile member list establish profile membership?
+
+**Known.** A profile-2d member list names curve, keypoint, constraint and dimension objects. Line length, circle and arc diameter, hole radius, perpendicular line pairs and line/arc endpoint connections use the forms in §5.2. Dimension kind `257` measures line length, `260` measures hole radius and `261` measures circle or arc diameter. Sketch dimensions have their own target and value prefix and do not use the repeated-target rule of feature dimensions.
+
+**Need.** Save a sketch with one angular dimension, one point-to-point distance, and one relation of each remaining kind. Change one operand, endpoint order or dimension value per copy. Compare the kinds, selectors, references and numeric values. For membership, save a sketch constrained to a projected edge and a copy constrained to an in-sketch line; compare the member list and ownership references.

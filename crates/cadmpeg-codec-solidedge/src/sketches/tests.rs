@@ -334,3 +334,264 @@ fn profile_member_reference_can_name_a_nonconsecutive_object() {
     assert_eq!(profile.curves.len(), 1);
     assert_eq!(profile.curves[0].0, 200);
 }
+
+#[test]
+fn connection_states_endpoint_roles_and_coincidence() {
+    let result = with_members(
+        &XY,
+        &[
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::Line([0.01, 0.0, 0.01, 0.02]),
+            Member2d::Connection(200, 201, 1),
+        ],
+    );
+    let design = &result.ir().design;
+    assert_eq!(design.sketch_constraints.len(), 1);
+    assert_eq!(design.sketch_entities.len(), 4);
+    assert!(messages(&result, "sketch.relations-unread").is_empty());
+    let relation = &design.sketch_constraints[0].relation;
+    let cadmpeg_ir::design::ops::sketch::SketchRelation::Coincident { a, b } = relation else {
+        panic!("coincident relation");
+    };
+    for (operand, role) in [
+        (a, super::DefiningRole::End),
+        (b, super::DefiningRole::Start),
+    ] {
+        let super::Operand::Entity(id) = operand else {
+            panic!("point operand");
+        };
+        let point = design.sketch_entities.iter().find(|e| &e.id == id).unwrap();
+        assert_eq!(point.roles.len(), 1);
+        assert_eq!(point.roles[0].role, role);
+        assert_eq!(
+            point.definition,
+            EntityDefinition::Free(PlanarCurve::Point(
+                FinitePoint2::new(Point2 { u: 10.0, v: 0.0 }).unwrap()
+            ))
+        );
+    }
+}
+
+#[test]
+fn connection_with_unknown_selector_retains_loss() {
+    let result = with_members(
+        &XY,
+        &[
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::Line([0.01, 0.0, 0.01, 0.02]),
+            Member2d::Connection(200, 201, 2),
+        ],
+    );
+    assert!(result.ir().design.sketch_constraints.is_empty());
+    assert_eq!(messages(&result, "sketch.relations-unread").len(), 1);
+}
+
+#[test]
+fn fixed_horizontal_and_vertical_relations_name_profile_curves() {
+    let result = with_members(
+        &XY,
+        &[
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::Line([0.01, 0.0, 0.01, 0.02]),
+            Member2d::Fixed(200),
+            Member2d::Horizontal(200),
+            Member2d::Vertical(201),
+            Member2d::Fixed(999),
+        ],
+    );
+    let constraints = &result.ir().design.sketch_constraints;
+    assert_eq!(constraints.len(), 3);
+    assert_eq!(
+        constraints[0].relation,
+        super::SketchRelation::Fixed {
+            of: super::Operand::Entity(super::entity_id(200))
+        }
+    );
+    assert_eq!(
+        constraints[1].relation,
+        super::SketchRelation::Horizontal {
+            a: super::Operand::Entity(super::entity_id(200)),
+            b: None
+        }
+    );
+    assert_eq!(
+        constraints[2].relation,
+        super::SketchRelation::Vertical {
+            a: super::Operand::Entity(super::entity_id(201)),
+            b: None
+        }
+    );
+    assert_eq!(messages(&result, "sketch.relations-unread").len(), 1);
+}
+
+#[test]
+fn sketch_dimensions_use_their_stored_values_without_a_repeated_target() {
+    let result = with_members(
+        &XY,
+        &[
+            Member2d::Line([0.0, 0.0, 0.03, 0.04]),
+            Member2d::Circle([0.0, 0.0, 0.007]),
+            Member2d::Dimension(257, 200, 0.05),
+            Member2d::Dimension(261, 201, 0.014),
+        ],
+    );
+    let constraints = &result.ir().design.sketch_constraints;
+    assert_eq!(constraints.len(), 2);
+    assert_eq!(
+        constraints[0].relation,
+        super::SketchRelation::Length {
+            of: vec![super::entity_id(200)],
+            value: super::Dimension::Literal(super::Length::new(50.0).unwrap()),
+        }
+    );
+    assert_eq!(
+        constraints[1].relation,
+        super::SketchRelation::Radial {
+            of: super::entity_id(201),
+            measure: super::RadialMeasure::Diameter,
+            value: super::Dimension::Literal(super::Length::new(14.0).unwrap()),
+        }
+    );
+    assert!(messages(&result, "sketch.relations-unread").is_empty());
+}
+
+#[test]
+fn unknown_dimension_kind_and_missing_target_keep_relation_losses() {
+    let result = with_members(
+        &XY,
+        &[
+            Member2d::Line([0.0, 0.0, 0.03, 0.04]),
+            Member2d::Dimension(65535, 200, 0.05),
+            Member2d::Dimension(257, 999, 0.05),
+        ],
+    );
+    assert!(result.ir().design.sketch_constraints.is_empty());
+    let loss = messages(&result, "sketch.relations-unread");
+    assert_eq!(loss.len(), 1);
+    assert!(loss[0].starts_with("2 "));
+    assert!(loss[0].contains("measurement kind 65535"));
+}
+
+#[test]
+fn perpendicular_relation_names_both_lines() {
+    let result = with_members(
+        &XY,
+        &[
+            Member2d::Line([0.0, 0.0, 0.02, 0.01]),
+            Member2d::Line([0.0, 0.0, -0.01, 0.02]),
+            Member2d::Perpendicular(200, 201),
+        ],
+    );
+    assert_eq!(
+        result.ir().design.sketch_constraints[0].relation,
+        super::SketchRelation::Perpendicular {
+            a: super::Operand::Entity(super::entity_id(200)),
+            b: super::Operand::Entity(super::entity_id(201))
+        }
+    );
+    assert!(messages(&result, "sketch.relations-unread").is_empty());
+}
+
+#[test]
+fn arc_connection_uses_the_arc_end_role() {
+    let result = with_members(
+        &XY,
+        &[
+            Member2d::Arc([0.0, 0.0, 0.01, 0.0, FRAC_PI_2]),
+            Member2d::Line([0.0, 0.01, 0.02, 0.01]),
+            Member2d::Connection(200, 201, 2),
+        ],
+    );
+    assert_eq!(result.ir().design.sketch_constraints.len(), 1);
+    assert_eq!(result.ir().design.sketch_entities.len(), 4);
+    assert!(messages(&result, "sketch.relations-unread").is_empty());
+    let point = result
+        .ir()
+        .design
+        .sketch_entities
+        .iter()
+        .find(|e| e.roles.iter().any(|r| r.of == super::entity_id(200)))
+        .unwrap();
+    assert_eq!(point.roles[0].role, super::DefiningRole::End);
+    let EntityDefinition::Free(PlanarCurve::Point(at)) = &point.definition else {
+        panic!("endpoint");
+    };
+    assert!(at.get().u.abs() < EPS_MM);
+    assert!((at.get().v - 10.0).abs() < EPS_MM);
+}
+
+#[test]
+fn hole_radius_dimension_preserves_independent_geometry_and_value() {
+    let result = with_members(
+        &XY,
+        &[
+            Member2d::HoleRadius([0.01, 0.02], 0.006),
+            Member2d::Dimension(260, 200, 0.008),
+        ],
+    );
+    let constraints = &result.ir().design.sketch_constraints;
+    assert_eq!(constraints.len(), 1);
+    let super::SketchRelation::Radial { of, measure, value } = &constraints[0].relation else {
+        panic!("radial");
+    };
+    assert_eq!(*measure, super::RadialMeasure::Radius);
+    assert_eq!(
+        *value,
+        super::Dimension::Literal(super::Length::new(8.0).unwrap())
+    );
+    let circle = result
+        .ir()
+        .design
+        .sketch_entities
+        .iter()
+        .find(|e| &e.id == of)
+        .unwrap();
+    assert_eq!(
+        circle.definition,
+        EntityDefinition::Free(PlanarCurve::Circle {
+            center: FinitePoint2::new(Point2 { u: 10.0, v: 20.0 }).unwrap(),
+            radius: super::PositiveLength::new(6.0).unwrap(),
+        })
+    );
+    assert!(messages(&result, "sketch.relations-unread").is_empty());
+}
+
+#[test]
+fn connection_references_add_their_curve_operands_to_the_profile() {
+    let mut group = profile_group(
+        SET,
+        &XY,
+        1,
+        200,
+        &[
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::Line([0.01, 0.0, 0.01, 0.02]),
+            Member2d::Connection(200, 201, 1),
+        ],
+    );
+    let list = group.iter_mut().find(|o| o.id == SET + 2).unwrap();
+    list.body.clear();
+    for word in [2_u32, 200, 202] {
+        list.body.extend_from_slice(&word.to_le_bytes());
+    }
+    let result = decode(sketch_document(EXTRUDE, 72, SET + 1, vec![group]));
+    assert!(codes(&result)
+        .iter()
+        .any(|code| code == "sketch.operand-membership-assumed"));
+    assert_eq!(result.ir().design.sketch_constraints.len(), 1);
+    assert_eq!(result.ir().design.sketch_entities.len(), 4);
+    assert!(result
+        .ir()
+        .design
+        .sketch_entities
+        .iter()
+        .any(|e| e.id == super::entity_id(201)));
+    assert!(messages(&result, "sketch.relations-unread").is_empty());
+}
+
+#[test]
+fn unsupported_spline_is_a_curve_loss() {
+    let result = with_members(&XY, &[Member2d::Spline]);
+    assert_eq!(messages(&result, "sketch.unread").len(), 1);
+    assert!(messages(&result, "sketch.relations-unread").is_empty());
+}

@@ -666,12 +666,28 @@ pub(crate) enum Member2d {
     Arc([f64; 5]),
     /// A keypoint.
     Keypoint,
+    /// A connection from the first line end to the second line start.
+    Connection(u32, u32, u32),
+    /// A fixed curve.
+    Fixed(u32),
+    /// A horizontal line.
+    Horizontal(u32),
+    /// A vertical line.
+    Vertical(u32),
+    /// A sketch dimension by kind, target and value in metres.
+    Dimension(u16, u32, f64),
+    /// A perpendicular line pair.
+    Perpendicular(u32, u32),
+    /// An unsupported spline curve.
+    Spline,
     /// A constraint.
     Constraint,
     /// The identifier `0xFFFFFFFF`, which names no object.
     None,
     /// A hole position by x and y.
     Hole([f64; 2]),
+    /// A hole centre and its stored radius.
+    HoleRadius([f64; 2], f64),
     /// The identifier of the member at this earlier index, listed again.
     Repeat(usize),
 }
@@ -772,7 +788,38 @@ pub(crate) fn profile_group(
             Member2d::Circle(values) => (9, curve_body(&values[..3], 34)),
             Member2d::Arc(values) => (10, arc_body(values)),
             Member2d::Keypoint => (11, vec![0; 8]),
+            Member2d::Connection(a, b, selector) => {
+                let mut body = Vec::new();
+                for value in [a, b, selector] {
+                    body.extend_from_slice(&value.to_le_bytes());
+                }
+                (11, body)
+            }
+            Member2d::Fixed(id) => (14, id.to_le_bytes().to_vec()),
+            Member2d::Horizontal(id) => (15, id.to_le_bytes().to_vec()),
+            Member2d::Vertical(id) => (16, id.to_le_bytes().to_vec()),
+            Member2d::Dimension(kind, target, value) => {
+                let mut body = vec![0; 210 - 8];
+                body[..2].copy_from_slice(&kind.to_le_bytes());
+                let p = if *kind == 260 { 144 } else { 148 };
+                body[p - 12..p - 8].copy_from_slice(&1_u32.to_le_bytes());
+                body[p - 8..p - 4].copy_from_slice(&target.to_le_bytes());
+                body[p + 46..p + 54].copy_from_slice(&value.to_le_bytes());
+                (18, body)
+            }
+            Member2d::Perpendicular(a, b) => {
+                let mut body = a.to_le_bytes().to_vec();
+                body.extend_from_slice(&b.to_le_bytes());
+                (19, body)
+            }
+            Member2d::Spline => (20, vec![0; 8]),
             Member2d::Constraint => (12, vec![0; 8]),
+            Member2d::HoleRadius(values, radius) => {
+                let mut bytes = vec![0_u8; 99 - 8];
+                put_reals(&mut bytes, 8, &values[..]);
+                put_reals(&mut bytes, 66, &[*radius]);
+                (17, bytes)
+            }
             Member2d::Hole(values) => {
                 let mut bytes = vec![0_u8; 24 - 8];
                 put_reals(&mut bytes, 8, &values[..]);
@@ -811,7 +858,7 @@ fn arc_body(values: &[f64; 5]) -> Vec<u8> {
 }
 
 /// The class names of [`sketch_document`], by form.
-pub(crate) const SKETCH_CLASSES: [&str; 14] = [
+pub(crate) const SKETCH_CLASSES: [&str; 21] = [
     "ReferencePlaneObject",
     "CLSID_JMPart",
     "CLSID_JMGroup",
@@ -826,6 +873,13 @@ pub(crate) const SKETCH_CLASSES: [&str; 14] = [
     "CLSID_JKeyPoint2d",
     "CLSID_JConstraint2d",
     "CLSID_JPatternProfile",
+    "CLSID_JFix2d",
+    "CLSID_JHoriz2d",
+    "CLSID_JVert2d",
+    "CLSID_JHole2d",
+    "CLSID_JDim",
+    "CLSID_JPerpendicular2d",
+    "CLSID_JBspCurve2d",
 ];
 
 /// A document with one base-plane triple, one feature of `function` whose
@@ -1019,37 +1073,6 @@ pub(crate) fn extent_document_with_streams(
     streams: &[(&str, Vec<u8>)],
 ) -> Vec<u8> {
     extrusion::document(function, &[(frame, members)], slots, streams)
-}
-
-pub(crate) fn displaced_extent_document(
-    function: &str,
-    frame: &ProfileFrame,
-    members: &[Member2d],
-    slots: Slots,
-    streams: &[(&str, Vec<u8>)],
-    count: u32,
-) -> Vec<u8> {
-    let shift = 20 * (count as usize - 1);
-    let mut body = part_body_with_profile(function, 72, EXTENT_SET + 1);
-    let end = body.len() - 72 - 4;
-    body.resize(end + 216 + shift + 4, 0);
-    body[end + 64..end + 68].copy_from_slice(&count.to_le_bytes());
-    let mut extra = profile_group(EXTENT_SET, frame, 1, 200, members);
-    let table = [
-        (100, slots.kind),
-        (128, slots.side),
-        (184, slots.third),
-        (212, slots.angle),
-    ];
-    for (index, (after, slot)) in table.into_iter().enumerate() {
-        let id = SLOT_OBJECT + u32::try_from(index).unwrap();
-        if let Some(object) = slot_object(id, slot) {
-            let at = end + after + shift;
-            body[at..at + 4].copy_from_slice(&id.to_le_bytes());
-            extra.push(object);
-        }
-    }
-    feature_with_streams(body, extra, &EXTENT_CLASSES, streams)
 }
 
 /// A `CustomPropertyVariableInfo` stream that lists `records` as (index,
@@ -1956,38 +1979,4 @@ pub(crate) fn trimmed_chart_partition() -> Vec<u8> {
     }
     bytes.extend_from_slice(&[0, 1, 0, 1]);
     bytes
-}
-
-pub(crate) fn plane_extent_document(frame: &ProfileFrame, members: &[Member2d]) -> Vec<u8> {
-    plane_extent_document_with_normal(frame, members, [0.0, 0.0, 1.0])
-}
-
-pub(crate) fn plane_extent_document_with_normal(
-    frame: &ProfileFrame,
-    members: &[Member2d],
-    normal: [f64; 3],
-) -> Vec<u8> {
-    let mut body = part_body_with_profile("JMProtrusionFunction", 72, EXTENT_SET + 1);
-    let end = body.len() - 76;
-    body.resize(end + 304, 0);
-    body[end + 64..end + 68].copy_from_slice(&1_u32.to_le_bytes());
-    body[end + 100..end + 104].copy_from_slice(&500_u32.to_le_bytes());
-    let mut extra = profile_group(EXTENT_SET, frame, 1, 200, members);
-    extra.push(slot_object(500, Slot::Double(15.0)).unwrap());
-    for (id, after, z) in [(501_u32, 268, 0.02_f64), (502, 296, -0.01)] {
-        body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
-        let mut plane = vec![0_u8; 53];
-        plane[21..29].copy_from_slice(&z.to_le_bytes());
-        for (i, value) in normal.into_iter().enumerate() {
-            let at = 29 + i * 8;
-            plane[at..at + 8].copy_from_slice(&value.to_le_bytes());
-        }
-        extra.push(Object {
-            id,
-            form: 0,
-            flags: 0x2000,
-            body: plane,
-        });
-    }
-    feature_with_streams(body, extra, &EXTENT_CLASSES, &[])
 }
