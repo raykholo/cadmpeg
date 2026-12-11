@@ -44,7 +44,7 @@ class NativeRound2Tests(GeneratedSolidWorksTests):
     def test_scripted_count_and_explicit_vba_python_gaps(self):
         designs = self.scope['DESIGNS']
         # P17a-f add six not-scripted thread designs.
-        self.assertEqual(len(designs), 211)  # Main plus A27a/b: nested placements and Pin helper.
+        self.assertEqual(len(designs), 211)  # P04 r6 (booklet 1.90) adds f, g, h; A27a/b add nested placements and the Pin helper.
         self.assertEqual(sum(d['scripted'] for d in designs), 186)  # A27a/b are scripted.
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(designs):

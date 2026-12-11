@@ -94,6 +94,11 @@ class FreshCollection(Collection):
     def __init__(self, app, values):
         Collection.__init__(self, values)
         self.app = app
+    @property
+    def Count(self):
+        # P04 is the block/vertical-fillet topology oracle; other recipes retain their selector fixtures.
+        extra = sum(feature.args[0].Count for feature in self.app.fillet_features if not feature.Suppressed) if self.app.design.get("id", "") in {"P04" + v for v in "abcfgh"} else 0
+        return len(self.values) + extra
     def Item(self, index):
         entity = self.values[index-1]
         entity.fetched_epoch = self.app.edit_epoch
@@ -242,6 +247,7 @@ class Measure:
 class Definition:
     def __init__(self, app, name, args):
         self.app, self.name, self.args = app, name, args
+        object.__setattr__(self, "Suppressed", False)
         if "DimensionConstraints" in name:
             self.Parameter = Settings(app,"Parameter")
         if "Flange" in name:
@@ -253,6 +259,9 @@ class Definition:
         if "Extrude" in name:
             object.__setattr__(self, "TaperAngle", 0.0)
     def __setattr__(self,name,value):
+        if name == "Suppressed" and hasattr(self, "app"):
+            self.app.calls.append(("PartFeature.Suppressed", bool(value)))
+            self.app.geometry_dirty = True
         if name in ("Direction", "ExtentDirection"):
             validate_enum("PartFeatureExtentDirectionEnum", value)
         if name == "Operation":
@@ -415,6 +424,8 @@ class Methods:
                 self.app.holes_cut += 1 if result.cuts else 0
             for key, value in kwargs.items():
                 setattr(result, key, value)
+            if member == "FilletFeatures.AddSimple":
+                self.app.fillet_features.append(result)
             return result
         return call
 
@@ -1452,6 +1463,7 @@ class Application:
         self._silent = value
     def __init__(self, design=None, major=22, reject_vb_late_binding=False, metric_templates=True, inventor_2016=None, asm=False):
         self.calls = []
+        self.fillet_features = []
         # Assembly recipes A11 and up (real matrices, joints, sub files, iParts): on by itself for a design that uses their ops.
         self.asm = asm or any(op.get('type') == 'assembly' and (set(op) & ASM2_KEYS or 'circular' in op.get('pattern', {})) for op in (design or {}).get('ops', []))
         self.documents = []
@@ -1553,7 +1565,7 @@ class Application:
         self.ApplicationAddIns = NS(ItemById=self.translator)
     def solid_volume(self):
         """cm3 of the one body: a 20 x 30 x 10 mm block less 0.2 cm3 for each hole that cuts (only meaningful with hole_blocked_direction)."""
-        return 6.0 - 0.2 * self.holes_cut
+        return 6.0 - 0.2 * self.holes_cut - sum((1-math.pi/4)*feature.args[1]**2 * feature.args[0].Count for feature in self.fillet_features if not feature.Suppressed)
 
     def get_template_file(self, kind, system=8961):
         validate_enum("DocumentTypeEnum", kind)
