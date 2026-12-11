@@ -967,6 +967,8 @@ def part_shape(app, stem):
         height = 12.0 if stem.endswith("P01b") else 10.0
     if stem.startswith("P02a"):
         return dict(faces=[((0, 0, -1), (25, 0, 0)), ((0, 0, 1), (25, 0, 40))], box=((-30, -30, 0), (30, 30, 40)))
+    if stem == "A27b":
+        return dict(faces=[((0, 0, -1), (0, 0, 0)), ((0, 0, 1), (0, 0, 20))], box=((-3, -3, 0), (3, 3, 20)))
     if stem.startswith("P16a"):
         return dict(faces=[((0, 0, -1), (0, 0, 0)), ((0, 0, 1), (0, 0, 20))], box=((-2.5, -2.5, 0), (2.5, 2.5, 20)))
     return dict(faces=[((1, 0, 0), (10, 0, height/2)), ((-1, 0, 0), (-10, 0, height/2)), ((0, 1, 0), (0, 15, height/2)),

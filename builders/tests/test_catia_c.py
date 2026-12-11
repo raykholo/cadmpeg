@@ -16,7 +16,7 @@ class CatiaControlledSaves(unittest.TestCase):
     def test_counts_and_expansion(self):
         self.assertEqual(len(self.spec['recipes']), 4)
         self.assertEqual([d['id'] for d in self.rows], ['C01a','C01b','C02a','C02b','C03a','C04a'])
-        self.assertEqual(len(emit_catia.designs()), len(list(core.iter_recipes(core.load_spec('inventor'))))+6)
+        self.assertEqual(len(emit_catia.designs()), len(list(core.iter_recipes(core.load_spec('inventor'))))+6-2)  # A27a/b are outside CATIA's scope.
         self.assertEqual(self.rows[3]['ops'][:2], self.rows[2]['ops'])
         self.assertEqual([d['expect']['faces'] for d in self.rows], [1,2,6,7,7,14])
         self.assertEqual(self.rows[4]['ops'][1]['op'], 'split_curve')
