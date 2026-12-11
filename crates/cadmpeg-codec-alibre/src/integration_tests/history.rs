@@ -406,6 +406,7 @@ fn loft_history_joins_a_square_and_a_circle_on_an_offset_plane() {
     let FeatureOperation::Loft(loft) = operation(ir, "L1") else {
         panic!("loft");
     };
+    assert_eq!(loft.output.body, None);
     assert_eq!(loft.sections.len(), 2);
     let sections: Vec<_> = loft
         .sections
@@ -500,6 +501,7 @@ fn assert_swept_circle(bytes: &[u8], diameter: f64) {
     let FeatureOperation::Sweep(sweep) = operation(ir, "Sweep3") else {
         panic!("sweep");
     };
+    assert_eq!(sweep.output.body, None);
     let SweepSection::Profile(profile) = &sweep.section else {
         panic!("profile section");
     };
@@ -1045,6 +1047,7 @@ mod synthetic {
         let FeatureOperation::Extrude(extrude) = operation(&ir, "E") else {
             panic!("extrusion");
         };
+        assert_eq!(extrude.output.body, None);
         assert_eq!(
             extrude.output.boolean,
             Some(cadmpeg_ir::design::options::Boolean::NewBody)
@@ -1094,6 +1097,7 @@ mod synthetic {
         let FeatureOperation::Revolve(revolve) = operation(&ir, "R") else {
             panic!("revolution");
         };
+        assert_eq!(revolve.output.body, None);
         assert_eq!(
             revolve.output.boolean,
             Some(cadmpeg_ir::design::options::Boolean::NewBody)

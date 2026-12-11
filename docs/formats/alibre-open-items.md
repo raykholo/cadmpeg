@@ -52,6 +52,14 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Need.** One save of each operation with a single control changed (reversed extrusion direction, symmetric extrusion, extrusion to a face, hole direction, construction geometry in a sketch), with the changed attribute compared.
 
+### ALB-14. Output body form
+
+**Question.** Which attributes distinguish a solid, a thin wall, and a sheet result for `EXTRUDESKETCHOPERATION`, `REVOLVESKETCHOPERATION`, `LOFTOPERATION`, and `SWEEPSKETCHOPERATION`?
+
+**Known.** The extrusion references its profile at attribute 2 and its end condition at 3. Its integers at 1 and 7 and logical at 9 have no assigned form meaning. The revolution references its profile at 2, its axis placement at 7, and its angle condition at 8; no attribute has an assigned form meaning. The loft references its section list at 2; the lists, integer controls, and logical after the sections have no assigned form meaning. The sweep references its profile at 2 and path list at 3; its nulls, logicals, integers, and condition reference have no assigned form meaning. The decoder keeps `SolidOutput.body` absent for each class. A new-body Boolean states the operation's relation to earlier states; it does not distinguish these forms.
+
+**Need.** Save each feature with each available thin-wall or surface control changed separately. Compare all attributes and referenced conditions, including thickness parameters. Where a control creates a separate operation class, compare that class with the corresponding solid operation. Establish for each class either the form selector and thickness fields or the restriction to solid results.
+
 ### ALB-07. Edge and face selection
 
 **Question.** Which edges of a fillet and which face of a sketch does a `TOPOLOGYSIGNATURE` select, in a part with more than one choice?
