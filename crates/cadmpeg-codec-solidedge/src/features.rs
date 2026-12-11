@@ -348,6 +348,7 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
         Kind::Group => Some(OperationFamily::Pattern),
         Kind::Function(Some(function)) => function_family(function),
         Kind::Other(class) if class == "CLSID_JProfile" => Some(OperationFamily::Sketch),
+        Kind::Other(class) if class == "ReferencePlaneObject" => Some(OperationFamily::Datum),
         Kind::Function(None) | Kind::Other(_) => None,
         Kind::Folder(_) | Kind::Unreadable => return None,
     };
@@ -738,6 +739,7 @@ pub(crate) fn project<'a>(
     crate::sheet_metal::flange::project(&cluster, &types, &listed, ir, losses);
     crate::lofts::project(&cluster, &types, &listed, ir, losses);
     crate::dressup::project(&cluster, &types, &listed, ir, losses);
+    crate::reference_planes::project(&cluster, &types, &listed, ir, losses);
     crate::patterns::project(&cluster, &types, &listed, ir, losses);
     crate::sketches::name_untyped_profiles(&listed, ir);
     let pending = ir

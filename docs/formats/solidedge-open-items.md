@@ -133,3 +133,11 @@ with side `2` or `3`.
 **Need.** Save a cutout with each through-all direction and a protrusion
 with each limiting-face option. Change only the direction or limit between
 saves. Compare the extent-kind, side and limiting-object slots.
+
+### DR-1274. Reference-plane construction selectors
+
+**Question.** Which constraints do reference-plane selectors `11` and `12` apply to their parents?
+
+**Known.** A reference plane stores its resolved point and normal at offsets 13 and 37. The object identifier at offset 438 names a double with value `11` or `12`. Parent identifiers at offsets 466, 494 and 522 name reference planes or topology proxies. Selector `12` uses two reference-plane parents. Selector `11` uses a reference-plane parent or topology proxies.
+
+**Need.** Save offset, angled, coincident and tangent planes. Change one parent or one construction parameter between saves. Compare the selector, parent identifiers and resolved plane.
