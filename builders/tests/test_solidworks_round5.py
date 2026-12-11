@@ -383,8 +383,8 @@ class SignaturesAndRegressionTests(Round4Base):
     def test_everything_scripted_before_round_5_still_builds(self):
         rows, app, entries = self.build([d['id'] for d in self.designs], '34.4.0')
         ok = {i for i, r in rows.items() if r['status'] == 'ok'}
-        self.assertEqual(len(ok), 187)  # P04f, P04g and P04h now suppress retained fillets.
-        self.assertEqual(len(ok - set(CORNER) - {'P05e', 'P05f', 'P12a', 'P12b', 'W07a'}), 175)  # P04f, P04g and P04h now scripted; W07a: construction sketch, added after round 5
+        self.assertEqual(len(ok), 189)  # A27a/b add two scripted designs.  # P04f-h scripted.
+        self.assertEqual(len(ok - set(CORNER) - {'P05e', 'P05f', 'P12a', 'P12b', 'W07a'}), 177)  # A27a/b remain scripted.  # W07a: construction sketch, added after round 5  # P04f-h scripted.
         self.assertFalse([r for r in rows.values() if r['status'] == 'failed'])
         still = {i for i, r in rows.items() if r['status'] == 'not_scripted'}
         # Round 9 scripted W01a to W01h (helix and spiral); four sheet-metal recipes remain.

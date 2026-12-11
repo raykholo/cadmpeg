@@ -28,8 +28,7 @@ class ScriptedSetTests(Round4Base):
             self.assertTrue(by_id[design_id]['scripted'], design_id)
             self.scope['preflight'](by_id[design_id])
         # Round 7 scripted the drawing too (95 of 103: S02i, S04c, S04d, S04e remain); round 9 scripted W01a-h.
-        # P04f, P04g and P04h moved to scripted feature suppression.
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 187)
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 189)  # A27a/b add two scripted designs.  # P04f-h scripted.
 
     def test_the_drawing_calls_round_6_left_out_are_recorded_in_round_7(self):
         # Round 6 emitted no IDrawingDoc call (METHODS['IDrawingDoc'] was empty); see test_solidworks_round7.

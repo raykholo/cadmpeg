@@ -7671,6 +7671,161 @@
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
+      "id": "A27",
+      "rev": 1,
+      "app": "solidworks",
+      "base": null,
+      "title": "Nested subassembly placements",
+      "source_text": "Fusion, SolidWorks, Inventor, Onshape and Solid Edge only. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair translated to (0,25,0), rotated 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm³. Fusion: save the complete nested component design as one .f3z; other programs: save native assembly files. How: build Pin (helper A27b), then Pair, then place Pair twice with typed transforms. Keep the Pair instances rigid.",
+      "expect": {
+        "a": {
+          "solids": 4,
+          "volume": 2261.946710584651,
+          "bbox": [
+            [
+              -3,
+              -3,
+              0
+            ],
+            [
+              18,
+              43,
+              20
+            ]
+          ],
+          "size": [
+            21,
+            46,
+            20
+          ]
+        },
+        "b": {
+          "solids": 1,
+          "volume": 565.4866776461628,
+          "bbox": [
+            [
+              -3,
+              -3,
+              0
+            ],
+            [
+              3,
+              3,
+              20
+            ]
+          ],
+          "size": [
+            6,
+            6,
+            20
+          ]
+        }
+      },
+      "scripted": true,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": {
+                "file": "Pair",
+                "ops": [
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "name": "Pin",
+                      "at": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "grounded": true,
+                      "recipe": "A27b"
+                    }
+                  },
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "name": "Pin2",
+                      "at": [
+                        15,
+                        0,
+                        0
+                      ],
+                      "grounded": true,
+                      "recipe": "A27b"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "name": "Pair1",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "assembly": "Pair"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "name": "Pair2",
+                "at": [
+                  0,
+                  25,
+                  0
+                ],
+                "grounded": true,
+                "assembly": "Pair",
+                "turn": [
+                  {
+                    "axis": "Z",
+                    "deg": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "Fusion, SolidWorks, Inventor, Onshape and Solid Edge only. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair translated to (0,25,0), rotated 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm³. Fusion: save the complete nested component design as one .f3z; other programs: save native assembly files. How: build Pin (helper A27b), then Pair, then place Pair twice with typed transforms. Keep the Pair instances rigid."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 3
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Pin helper part: diameter 6, length 20 along +Z; save as A27b."
+        }
+      }
+    },
+    {
       "base": "P01a",
       "variants": {
         "a": {

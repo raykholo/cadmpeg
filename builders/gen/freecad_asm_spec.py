@@ -78,7 +78,8 @@ def design(rid, title, ops, expect, why=''):
 
 
 def build():
-    expect = json.loads(EXPECT_PATH.read_text(encoding='utf-8'))['assemblies']
+    # A27 is outside FreeCAD's booklet scope; this file covers A11 through A26.
+    expect = {k: v for k, v in json.loads(EXPECT_PATH.read_text(encoding='utf-8'))['assemblies'].items() if k != 'A27a'}
     rows = []
 
     def add(rid, title, ops, why=''):
