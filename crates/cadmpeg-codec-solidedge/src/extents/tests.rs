@@ -114,13 +114,13 @@ fn one_sided(extrude: &Extrude) -> &Limit<cadmpeg_ir::scalar::Length> {
     }
 }
 
-fn is_op(extrude: &Extrude, op: BooleanOp) -> bool {
+fn is_cut(extrude: &Extrude) -> bool {
     matches!(
         &extrude.output.boolean,
         Some(Boolean::Apply {
-            op: found,
+            op: BooleanOp::Cut,
             targets: Some(Targets::Selected(selection)),
-        }) if *found == op && selection.picks == Picks::Unread
+        }) if selection.picks == Picks::Unread
     )
 }
 
@@ -142,7 +142,7 @@ fn finite_extrusion_runs_along_the_normal() {
     let extrude = extrude_of(&result);
     assert!(!reversed(extrude));
     assert!((mm(one_sided(extrude)) - 10.0).abs() <= EPS_VALUE);
-    assert!(is_op(extrude, BooleanOp::Join));
+    assert_eq!(extrude.output.boolean, Some(Boolean::NewBody));
     let found = codes(&result);
     assert!(!found.contains(&"feature.operands-pending".to_owned()));
     assert!(!found.contains(&"feature.extent-unread".to_owned()));
@@ -193,7 +193,7 @@ fn through_all_cutout_cuts_through_all() {
     let result = extrusion(CUTOUT, 16.0, 2.0, Slot::Empty);
     let extrude = extrude_of(&result);
     assert_eq!(*one_sided(extrude), Limit::ThroughAll);
-    assert!(is_op(extrude, BooleanOp::Cut));
+    assert!(is_cut(extrude));
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn finite_cutout_against_the_normal() {
     let extrude = extrude_of(&result);
     assert!(reversed(extrude));
     assert!((mm(one_sided(extrude)) - 4.0).abs() <= EPS_VALUE);
-    assert!(is_op(extrude, BooleanOp::Cut));
+    assert!(is_cut(extrude));
 }
 
 fn revolution(side: f64, angle: Slot, axis_point: [f64; 3]) -> DecodeResult {
@@ -401,4 +401,27 @@ fn circle_crossing_the_axis_stays_unresolved() {
     let circle = [Member2d::Circle([0.009, 0.0, 0.01])];
     let result = revolution_of(&circle, 2.0, Slot::Dim(FRAC_PI_2), [0.0; 3]);
     assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
+}
+
+#[test]
+fn only_the_first_listed_feature_creates_a_body() {
+    use crate::features::{Kind, Listed};
+    let entry = |object, kind| Listed {
+        object,
+        kind,
+        suppressed: None,
+    };
+    let listed = [
+        entry(1, Kind::Other("CLSID_JMRefPlane".to_owned())),
+        entry(2, Kind::Function(Some(EXTRUDE.to_owned()))),
+        entry(3, Kind::Function(Some(EXTRUDE.to_owned()))),
+    ];
+    assert_eq!(super::first_feature(&listed), Some(2));
+    assert_eq!(super::first_feature(&listed[..1]), None);
+}
+
+#[test]
+fn a_first_cutout_keeps_its_cut() {
+    let result = extrusion(CUTOUT, 13.0, 2.0, Slot::Dim(0.01));
+    assert!(is_cut(extrude_of(&result)));
 }
