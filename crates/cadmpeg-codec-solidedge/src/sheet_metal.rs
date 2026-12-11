@@ -310,17 +310,19 @@ fn wall(
 ) -> Result<FeatureOperation, String> {
     let profile =
         profile_of(ir, id).ok_or_else(|| "the profile is not a stated sketch".to_owned())?;
-    let thickness = double_slot(
-        cluster,
-        types,
-        object,
-        end,
-        THICKNESS_AFTER_NAME,
-        "thickness",
-    )?;
+    let (thickness_after, side_after) =
+        if types.class_name(object.form, object.flags) == Some("PartObject") {
+            (
+                crate::layout::early_base_tab_operands::THICKNESS,
+                crate::layout::early_base_tab_operands::SIDE,
+            )
+        } else {
+            (THICKNESS_AFTER_NAME, SIDE_AFTER_NAME)
+        };
+    let thickness = double_slot(cluster, types, object, end, thickness_after, "thickness")?;
     let thickness =
         positive(thickness).ok_or_else(|| format!("the thickness {thickness} is not positive"))?;
-    let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
+    let side = double_slot(cluster, types, object, end, side_after, "side")?;
     let side = if is(side, SIDE_ALONG) {
         NormalSide::Along
     } else if is(side, SIDE_AGAINST) {

@@ -71,15 +71,21 @@ pub(crate) fn extrusion_document(depth: f64, compact: bool, function: &str) -> V
     classes[7] = "Profile2d Object";
     classes[8] = "Line Object";
     classes[15] = "JDim Object";
-    let mut body = part_body_with_profile(function, 72, 101);
-    let end = body.len() - 76;
+    let tab = function == "JMBaseTabFunction";
+    let profile_after = if tab { 68 } else { 72 };
+    let mut body = part_body_with_profile(function, profile_after, 101);
+    let end = body.len() - profile_after - 4;
     body.resize(end + 188, 0);
     let depth_slot = if function == "JMExtrudedSurfaceAssocFunc" {
         156
     } else {
         184
     };
-    for (after, id) in [(100, 400_u32), (128, 401), (depth_slot, 402)] {
+    for (after, id) in [
+        (if tab { 96 } else { 100 }, 400_u32),
+        (if tab { 124 } else { 128 }, 401),
+        (depth_slot, 402),
+    ] {
         body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
     }
     let mut objects = vec![
@@ -113,7 +119,7 @@ pub(crate) fn extrusion_document(depth: f64, compact: bool, function: &str) -> V
         200,
         &[Member2d::Line([0.0, 0.0, 0.01, 0.0])],
     ));
-    for (id, value) in [(400, 13_f64), (401, 2.0)] {
+    for (id, value) in [(400, if tab { depth } else { 13_f64 }), (401, 2.0)] {
         objects.push(Object {
             id,
             form: 14,

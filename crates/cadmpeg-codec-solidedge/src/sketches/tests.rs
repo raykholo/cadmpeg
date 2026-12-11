@@ -296,3 +296,30 @@ fn a_member_listed_twice_states_one_curve() {
     assert_eq!(result.ir().design.sketch_entities.len(), 1);
     assert_eq!(messages(&result, "sketch.unread").len(), 1);
 }
+
+#[test]
+fn early_profile_reads_a_nonconsecutive_member_list() {
+    use crate::psm::{Cluster, SpaceMap, TypeTable};
+    use crate::test_support::{cluster_and_map, type_table};
+    let mut objects = profile_group(100, &XY, 1, 200, &[Member2d::Hole([0.0, 0.0])]);
+    for object in &mut objects {
+        if object.id == 101 {
+            object.body[127 - 8..127 - 4].copy_from_slice(&150_u32.to_le_bytes());
+        } else if object.id == 102 {
+            object.id = 150;
+        }
+    }
+    objects.sort_by_key(|object| object.id);
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let mut classes = crate::test_support::DRESSUP_CLASSES;
+    classes[6] = "Profile Object";
+    classes[7] = "Profile2d Object";
+    classes[17] = "Hole2d Object";
+    let table = type_table(&classes, &[]);
+    let types = TypeTable::parse(&table).unwrap();
+    let profile = super::read_profile(&cluster, &types, 101).unwrap();
+    assert_eq!(profile.curves.len(), 1);
+    assert_eq!(profile.unread, 0);
+}

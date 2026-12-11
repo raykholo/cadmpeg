@@ -14,10 +14,13 @@ use cadmpeg_ir::design::construction::{kinds, AxisValue, Construction, FrameValu
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::{FeatureId, SketchId};
+use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
 use cadmpeg_ir::design::ops::swept::{Extrude, ExtrudeDirection, ExtrudeOrigin, Revolve};
-use cadmpeg_ir::design::options::{BodyForm, Boolean, BooleanOp, SolidOutput, SymmetricMeasure};
+use cadmpeg_ir::design::options::{
+    BodyForm, Boolean, BooleanOp, NativeOption, SolidOutput, SymmetricMeasure,
+};
 use cadmpeg_ir::design::selection::{
     Anchor, Members, OrderedSelection, PickTarget, Picked, Picks, Selection,
 };
@@ -54,13 +57,14 @@ const ANGLE_AFTER_NAME: usize = 212;
 
 /// The extent-kind values (§6.2).
 pub(crate) const KIND_FINITE: f64 = 13.0;
-const KIND_THROUGH_NEXT: f64 = 14.0;
+pub(crate) const KIND_THROUGH_NEXT: f64 = 14.0;
 const KIND_FROM_TO: f64 = 15.0;
 pub(crate) const KIND_THROUGH_ALL: f64 = 16.0;
+const KIND_FULL_REVOLUTION: f64 = 17.0;
 /// The side values (§6.2).
 pub(crate) const SIDE_AGAINST: f64 = 1.0;
 pub(crate) const SIDE_ALONG: f64 = 2.0;
-const SIDE_BOTH: f64 = 3.0;
+pub(crate) const SIDE_BOTH: f64 = 3.0;
 
 /// A stored enumeration value equals its code within this distance.
 pub(crate) const EPS_CODE: f64 = 1e-9;
@@ -467,54 +471,103 @@ fn revolve(
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
-    profile: &Profile,
+    profile: Option<&Profile>,
     cut: bool,
 ) -> Result<FeatureOperation, String> {
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
-    if !is(kind, KIND_FINITE) {
-        return Err(format!("the extent kind {kind} of a revolve is not 13"));
+    let full = types.class_name(object.form, object.flags) == Some("PartObject")
+        && is(kind, KIND_FULL_REVOLUTION);
+    if !is(kind, KIND_FINITE) && !full {
+        return Err(format!(
+            "the extent kind {kind} of a revolve is not 13 or an early full revolution"
+        ));
     }
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
     let axis = axis(cluster, types, object, end)?;
-    let angle = measure_slot(cluster, types, object, end, ANGLE_AFTER_NAME, "angle")?;
+    let angle = if full {
+        std::f64::consts::TAU
+    } else {
+        measure_slot(cluster, types, object, end, ANGLE_AFTER_NAME, "angle")?
+    };
     if angle <= 0.0 || angle > std::f64::consts::TAU + EPS_FULL_TURN {
         return Err(format!("the sweep angle {angle} is not in (0, 2*pi]"));
     }
-    let span = if is(side, SIDE_BOTH) {
-        // The stored angle is the total sweep of both sides.
-        Span::Symmetric {
-            amount: Some(Dimension::Literal(
+    let sense_unread = profile.is_none()
+        && !is(side, SIDE_BOTH)
+        && (angle - std::f64::consts::TAU).abs() > EPS_FULL_TURN;
+    if !is(side, SIDE_ALONG) && !is(side, SIDE_AGAINST) && !is(side, SIDE_BOTH) {
+        return Err(format!("the side value {side} is not 1, 2 or 3"));
+    }
+    let mut native_options = BTreeMap::new();
+    if profile.is_none() {
+        for (name, value) in [
+            (
+                "profile-object",
+                i64::from(slot(object, end, crate::sketches::PROFILE_AFTER_NAME)?),
+            ),
+            ("side", side.round() as i64),
+        ] {
+            let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name)
+                .ok_or_else(|| "the revolve option name does not read".to_owned())?;
+            native_options.insert(key, NativeOption::Integer(Dimension::Literal(value)));
+        }
+    }
+    if sense_unread {
+        let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), "sweep-angle")
+            .ok_or_else(|| "the revolve angle option name does not read".to_owned())?;
+        native_options.insert(
+            key,
+            NativeOption::Angle(Dimension::Literal(
                 Angle::new(angle).ok_or_else(|| "the sweep angle is not finite".to_owned())?,
             )),
-            measure: Some(SymmetricMeasure::Total),
-        }
+        );
+    }
+    let span = if sense_unread {
+        None
     } else {
-        let sign = if is(side, SIDE_ALONG) {
-            towards_normal(&axis, profile)?
-        } else if is(side, SIDE_AGAINST) {
-            -towards_normal(&axis, profile)?
+        Some(if is(side, SIDE_BOTH) {
+            // The stored angle is the total sweep of both sides.
+            Span::Symmetric {
+                amount: Some(Dimension::Literal(
+                    Angle::new(angle).ok_or_else(|| "the sweep angle is not finite".to_owned())?,
+                )),
+                measure: Some(SymmetricMeasure::Total),
+            }
         } else {
-            return Err(format!("the side value {side} is not 1, 2 or 3"));
-        };
-        Span::Between {
-            start: Box::new(Limit::AtOrigin),
-            end: Box::new(Limit::Amount(Dimension::Literal(
-                Angle::new(sign * angle)
-                    .ok_or_else(|| "the sweep angle is not finite".to_owned())?,
-            ))),
-        }
+            let sign = if is(side, SIDE_ALONG) {
+                profile.map_or(Ok(1.0), |profile| towards_normal(&axis, profile))?
+            } else if is(side, SIDE_AGAINST) {
+                -profile.map_or(Ok(1.0), |profile| towards_normal(&axis, profile))?
+            } else {
+                return Err(format!("the side value {side} is not 1, 2 or 3"));
+            };
+            Span::Between {
+                start: Box::new(Limit::AtOrigin),
+                end: Box::new(Limit::Amount(Dimension::Literal(
+                    Angle::new(sign * angle)
+                        .ok_or_else(|| "the sweep angle is not finite".to_owned())?,
+                ))),
+            }
+        })
     };
     Ok(FeatureOperation::Revolve(Box::new(Revolve {
-        profile: profile_selection(&profile.id)?,
+        profile: match profile {
+            Some(profile) => profile_selection(&profile.id)?,
+            None => Selection {
+                at: Anchor::Input,
+                picks: Picks::Unread,
+                native: None,
+            },
+        },
         loops: None,
         axis: Some(Construction::<kinds::Axis> {
             resolved: Some(axis),
             ..construction::empty()
         }),
-        span: Some(span),
+        span,
         fit: None,
         output: output(cut),
-        native_options: BTreeMap::new(),
+        native_options,
         source_settings: BTreeMap::new(),
     })))
 }
@@ -623,19 +676,36 @@ pub(crate) fn project(
             continue;
         };
         let id = feature_id(entry.object);
-        let Some(profile) = profile_of(ir, &id) else {
-            continue;
-        };
+        let profile = profile_of(ir, &id);
         let read = match shape {
             Shape::Extrude { cut, sheet } => {
-                extrude(cluster, types, &object, end, cut, sheet, &profile)
+                let Some(profile) = &profile else { continue };
+                extrude(cluster, types, &object, end, cut, sheet, profile)
             }
-            Shape::Revolve { cut } => revolve(cluster, types, &object, end, &profile, cut),
+            Shape::Revolve { cut } => {
+                if profile.is_none()
+                    && types.class_name(object.form, object.flags) != Some("PartObject")
+                {
+                    continue;
+                }
+                revolve(cluster, types, &object, end, profile.as_ref(), cut)
+            }
         };
         match read {
             Ok(operation) => {
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
+                    let sense_unread = matches!(&operation, FeatureOperation::Revolve(revolve) if revolve.span.is_none());
                     feature.definition.operation = operation;
+                    if sense_unread {
+                        losses.push(SolidEdgeLossCode::FeatureRevolveSenseUnread.note(
+                            "an early partial revolution has no readable profile frame; native options retain its sweep angle and side code; its oriented span is unstated",
+                        ));
+                    }
+                    if profile.is_none() {
+                        losses.push(SolidEdgeLossCode::FeatureRevolveProfileUnread.note(
+                            "an early revolution states its axis with an unread profile selection; native options retain its profile object and side code",
+                        ));
+                    }
                 }
             }
             Err(reason) => losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(

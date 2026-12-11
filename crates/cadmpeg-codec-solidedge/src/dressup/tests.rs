@@ -874,3 +874,54 @@ fn early_hole_reads_properties_and_position() {
     assert!(found.contains(&"feature.early-operands-assumed".to_owned()));
     assert!(!found.contains(&"feature.operands-pending".to_owned()));
 }
+
+#[test]
+fn early_hole_side_three_retains_codes_without_a_one_sided_extent() {
+    let members = [Member2d::Hole([0.0, 0.0])];
+    let result = decode(crate::test_support::early_dressup_document(
+        HOLE,
+        Some((&XY, &members)),
+        &[
+            (96, Dress::Props(props(0, 0.004))),
+            (208, Dress::Value(Slot::Double(14.0))),
+            (236, Dress::Value(Slot::Double(3.0))),
+        ],
+    ));
+    let FeatureOperation::Hole(hole) = operation(&result) else {
+        panic!("expected hole")
+    };
+    assert!(hole.direction.is_none());
+    assert!(hole.extent.is_none());
+    for (name, value) in [("solidedge:side", 3), ("solidedge:extent-kind", 14)] {
+        assert!(hole
+            .native_options
+            .iter()
+            .any(|(key, option)| key.as_str() == name
+                && *option
+                    == cadmpeg_ir::design::options::NativeOption::Integer(Dimension::Literal(
+                        value
+                    ))));
+    }
+    assert!(codes(&result).contains(&"feature.hole-extent-unread".to_owned()));
+}
+
+#[test]
+fn early_hole_keeps_finite_depth_when_its_one_sided_extent_is_unstated() {
+    let members = [Member2d::Hole([0.0, 0.0])];
+    let result = decode(crate::test_support::early_dressup_document(
+        HOLE,
+        Some((&XY, &members)),
+        &[
+            (96, Dress::Props(props(0, 0.004))),
+            (208, Dress::Value(Slot::Double(13.0))),
+            (236, Dress::Value(Slot::Double(3.0))),
+            (264, Dress::Value(Slot::Double(0.006))),
+        ],
+    ));
+    let FeatureOperation::Hole(hole) = operation(&result) else {
+        panic!("expected hole")
+    };
+    assert!(hole.extent.is_none());
+    assert!(hole.native_options.iter().any(|(key, value)| key.as_str() == "solidedge:depth"
+        && matches!(value, cadmpeg_ir::design::options::NativeOption::Length(Dimension::Literal(depth)) if near(depth.get(), 6.0))));
+}

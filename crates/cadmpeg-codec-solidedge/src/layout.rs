@@ -507,10 +507,46 @@ pub(crate) mod early_dimension_compact {
     pub(crate) const VALUE: usize = 130;
 }
 
+/// Byte offsets for the `early_dimension_short` record.
+///
+/// Spec §6.1. Record length 325 B.
+pub(crate) mod early_dimension_short {
+    /// Record length in bytes. Spec §6.1.
+    pub(crate) const LEN: usize = 325;
+    /// Offset of `value` (`f64`, little-endian). Spec §6.1.
+    pub(crate) const VALUE: usize = 142;
+}
+
+/// Byte offsets for the `early_dimension_short_compact` record.
+///
+/// Spec §6.1. Record length 289 B.
+pub(crate) mod early_dimension_short_compact {
+    /// Record length in bytes. Spec §6.1.
+    pub(crate) const LEN: usize = 289;
+    /// Offset of `value` (`f64`, little-endian). Spec §6.1.
+    pub(crate) const VALUE: usize = 130;
+}
+
 /// Byte offsets for the `early_profile_members` record.
 ///
 /// Spec §6.1. Record length 152 B.
 pub(crate) mod early_profile_members {
     /// Offset of `members` (`u32`, little-endian). Spec §6.1.
     pub(crate) const MEMBERS: usize = 148;
+}
+
+/// Byte offsets for the `early_base_tab_operands` record.
+///
+/// Spec §10.2. Record length 128 B.
+///
+/// ```text
+/// Offsets are relative to the end of the counted function name.
+/// ```
+pub(crate) mod early_base_tab_operands {
+    /// Offset of `profile` (`u32`, little-endian). Spec §10.2.
+    pub(crate) const PROFILE: usize = 68;
+    /// Offset of `thickness` (`u32`, little-endian). Spec §10.2.
+    pub(crate) const THICKNESS: usize = 96;
+    /// Offset of `side` (`u32`, little-endian). Spec §10.2.
+    pub(crate) const SIDE: usize = 124;
 }

@@ -332,7 +332,9 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         })
     })
     .ok_or_else(|| "the profile has no readable member-list reference".to_owned())?;
-    if id.checked_add(1) != Some(members_id) {
+    if types.class_name(object.form, object.flags) != Some("Profile Object")
+        && id.checked_add(1) != Some(members_id)
+    {
         return Err("its member list is not the next object".to_owned());
     }
     let list = cluster
@@ -525,6 +527,14 @@ fn profile_words(
     let Some((function, end)) = operand_span(object, types) else {
         return Vec::new();
     };
+    if function == "JMBaseTabFunction"
+        && types.class_name(object.form, object.flags) == Some("PartObject")
+    {
+        return vec![end
+            .checked_add(crate::layout::early_base_tab_operands::PROFILE)
+            .and_then(|at| View::u32_le_at(object.bytes, at))
+            .ok_or(())];
+    }
     if function == SWEEP_FUNCTION {
         return match sweep_profiles(object, end) {
             Some(lists) => lists

@@ -1542,6 +1542,56 @@ size = 158
 note = "The early dimension suffix."
 
 [[record]]
+name = "early_dimension_short"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+section = "6.1"
+anchor = "A `JDim Object` of 325 bytes stores its value at offset 142;"
+size = 325
+
+[[record.gap]]
+offset = 0
+size = 142
+note = "The early dimension prefix."
+
+[[record.field]]
+name = "value"
+offset = 142
+type = "f64"
+source = "spec"
+anchor = "a form of 289 bytes stores it at offset 130."
+
+[[record.gap]]
+offset = 150
+size = 175
+note = "The early dimension suffix."
+
+[[record]]
+name = "early_dimension_short_compact"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+section = "6.1"
+anchor = "A `JDim Object` of 325 bytes stores its value at offset 142;"
+size = 289
+
+[[record.gap]]
+offset = 0
+size = 130
+note = "The early dimension prefix."
+
+[[record.field]]
+name = "value"
+offset = 130
+type = "f64"
+source = "spec"
+anchor = "a form of 289 bytes stores it at offset 130."
+
+[[record.gap]]
+offset = 138
+size = 151
+note = "The early dimension suffix."
+
+[[record]]
 name = "early_profile_members"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches.rs"
@@ -1560,3 +1610,48 @@ offset = 148
 type = "u32"
 source = "spec"
 anchor = "at offset 127 or 148."
+
+[[record]]
+name = "early_base_tab_operands"
+kind = "byte"
+parsed_by = ["crates/cadmpeg-codec-solidedge/src/sketches.rs", "crates/cadmpeg-codec-solidedge/src/sheet_metal.rs"]
+section = "10.2"
+anchor = "The early `PartObject` base tab stores its profile, thickness and side references"
+size = 128
+note = "Offsets are relative to the end of the counted function name."
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "Fields before the profile reference."
+
+[[record.field]]
+name = "profile"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "at 68, 96 and 124 bytes after the counted function name."
+
+[[record.gap]]
+offset = 72
+size = 24
+note = "Fields between the profile and thickness references."
+
+[[record.field]]
+name = "thickness"
+offset = 96
+type = "u32"
+source = "spec"
+anchor = "at 68, 96 and 124 bytes after the counted function name."
+
+[[record.gap]]
+offset = 100
+size = 24
+note = "Fields between the thickness and side references."
+
+[[record.field]]
+name = "side"
+offset = 124
+type = "u32"
+source = "spec"
+anchor = "at 68, 96 and 124 bytes after the counted function name."

@@ -31,6 +31,9 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureExtentUnread,
     FeatureHelixPitchAssumed,
     FeatureDressupUnread,
+    FeatureHoleExtentUnread,
+    FeatureRevolveProfileUnread,
+    FeatureRevolveSenseUnread,
     FeatureThreadUnread,
     FeatureSelectionUnread,
     FeaturePatternUnread,
@@ -125,6 +128,16 @@ impl SolidEdgeLossCode {
                 ("feature.helix-pitch-assumed", LossTaxonomy::RecordNotTyped)
             }
             Self::FeatureExtentUnread => ("feature.extent-unread", LossTaxonomy::RecordNotTyped),
+            Self::FeatureRevolveSenseUnread => {
+                ("feature.revolve-sense-unread", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureRevolveProfileUnread => (
+                "feature.revolve-profile-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::FeatureHoleExtentUnread => {
+                ("feature.hole-extent-unread", LossTaxonomy::RecordNotTyped)
+            }
             Self::FeatureDressupUnread => ("feature.dressup-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureThreadUnread => ("feature.thread-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureSelectionUnread => {

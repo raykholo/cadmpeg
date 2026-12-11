@@ -320,8 +320,9 @@ counted function name. The group header grammar remains open in
 
 The reader uses cluster object order for the timeline and charges
 `feature.early-order-assumed`. This reading retains each feature record,
-including records without a readable function. Group membership, rollback,
-suppression and operands remain unread (DR-1262). The early view and the
+including records without a readable function. Group membership, rollback and
+suppression remain unread (DR-1262). The early operands use the assumptions
+in §6.1. The early view and the
 inline navigator in §4.1 use separate record grammars.
 
 ### 4.2 Feature kind
@@ -513,8 +514,12 @@ The early `PartObject` extrusion operand positions use the same distances
 from the end of the counted function name. Their interpretation is assumed
 (DR-1262). A `JDim Object` of 332 bytes stores its depth at offset 142;
 a form of 296 bytes stores it at offset 130. Both values are `f64` metres.
+A `JDim Object` of 325 bytes stores its value at offset 142;
+a form of 289 bytes stores it at offset 130. The value is an `f64` in the
+operand unit: metres for lengths and radians for angles.
 An early `Profile Object` uses the frame of §5.1 and names a `Profile2d Object`
-at offset 127 or 148. Its `Line Object`, `Circle Object` and `Arc Object`
+at offset 127 or 148. The member list identifier can precede or follow the
+profile identifier. Its `Line Object`, `Circle Object` and `Arc Object`
 members use the curve fields of §5.2. `JMExtrudedSurfaceAssocFunc` uses
 profile, kind and side slots at 72, 100 and 128 bytes after the name and
 a depth slot at 156; its output is a sheet.
@@ -523,6 +528,13 @@ chamfer and base-tab functions. A revolved cutout uses the revolved protrusion
 slots and cuts material. The early axis class is `ReferenceAxisObject`;
 `Hole Data Holder` carries the hole properties and `TopologyProxyObject`
 carries an edge selection. Round radii use a dimension or a double value.
+Early revolution kind `17` is a full turn and has no angle operand.
+An early revolution can retain its axis with an unread profile selection. Its native options retain the profile object identifier and side
+code; `feature.revolve-profile-unread` states the missing profile reading.
+A one-sided partial revolution with an unread profile frame retains its sweep angle
+in native options. Its oriented span is unstated and charges
+`feature.revolve-sense-unread`. A full revolution retains its span. A symmetric
+revolution retains its total angle without a profile frame.
 The reader charges `feature.early-operands-assumed` for these field positions.
 Pattern profiles and early flange operands remain open in
 [DR-1271](solidedge-open-items.md#dr-1271-early-pattern-profile-and-sheet-metal-operands).
@@ -659,6 +671,10 @@ start at the profile plane. The depth of the hole is measured from the
 profile plane and includes the counterbore depth. A tapped hole with no
 selected thread has the type of its hole shape, `2` with a counterbore and `0`
 without one, and it stores `-1` at offsets 1053 and 1061.
+
+The early hole side code `3` is retained with its extent-kind code in native
+options. Its one-sided direction and extent are unstated and charge
+`feature.hole-extent-unread`. Hole extent kind `14` is the next-face limit.
 
 ### 7.3 Rounds
 
@@ -955,6 +971,9 @@ side `Double Value Object` 128 bytes after the end of its function name.
 The base tab is a flat sheet of the material thickness over the region of
 its profile. Side `2` puts the material along the profile normal `A`
 (§5.1) and side `1` against it.
+
+The early `PartObject` base tab stores its profile, thickness and side references
+at 68, 96 and 124 bytes after the counted function name.
 
 ### 10.3 Flange
 

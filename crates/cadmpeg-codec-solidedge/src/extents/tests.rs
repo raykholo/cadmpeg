@@ -400,3 +400,119 @@ fn revolved_cutout_cuts_with_the_stored_axis_and_angle() {
     );
     assert!((sweep(revolve).abs() - TAU).abs() <= EPS_VALUE);
 }
+
+#[test]
+fn early_full_revolution_has_no_angle_operand() {
+    use crate::psm::{Cluster, SpaceMap, TypeTable};
+    use crate::test_support::{cluster_and_map, part_body, type_table, Object};
+    let mut body = part_body(REVOLVE);
+    let end = body.len();
+    body.resize(end + 216, 0);
+    for (at, id) in [(100, 400_u32), (128, 401), (184, 402)] {
+        body[end + at..end + at + 4].copy_from_slice(&id.to_le_bytes());
+    }
+    let mut axis = vec![0; 61 - 8];
+    axis[12 - 8] = 3;
+    axis[53 - 8..61 - 8].copy_from_slice(&1_f64.to_le_bytes());
+    let objects = [
+        Object {
+            id: 10,
+            form: 0,
+            flags: 0x2000,
+            body,
+        },
+        Object {
+            id: 400,
+            form: 1,
+            flags: 0x2000,
+            body: 17_f64.to_le_bytes().to_vec(),
+        },
+        Object {
+            id: 401,
+            form: 1,
+            flags: 0x2000,
+            body: 2_f64.to_le_bytes().to_vec(),
+        },
+        Object {
+            id: 402,
+            form: 2,
+            flags: 0x2000,
+            body: axis,
+        },
+    ];
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let table = type_table(
+        &["PartObject", "Double Value Object", "ReferenceAxisObject"],
+        &[],
+    );
+    let types = TypeTable::parse(&table).unwrap();
+    let base = revolution(2.0, Slot::Double(TAU), [0.0; 3]);
+    let profile = super::profile_of(base.ir(), &crate::features::feature_id(10)).unwrap();
+    let operation = super::revolve(
+        &cluster,
+        &types,
+        &cluster.object(10).unwrap(),
+        end + 8,
+        Some(&profile),
+        false,
+    )
+    .unwrap();
+    let FeatureOperation::Revolve(revolve) = operation else {
+        panic!("expected revolve")
+    };
+    assert!((sweep(&revolve) + TAU).abs() <= EPS_VALUE);
+    let operation = super::revolve(
+        &cluster,
+        &types,
+        &cluster.object(10).unwrap(),
+        end + 8,
+        None,
+        true,
+    )
+    .unwrap();
+    let FeatureOperation::Revolve(revolve) = operation else {
+        panic!("expected revolve")
+    };
+    assert!(matches!(
+        revolve.profile.picks,
+        cadmpeg_ir::design::selection::Picks::Unread
+    ));
+    assert!((sweep(&revolve) - TAU).abs() <= EPS_VALUE);
+    assert_eq!(
+        revolve.output.boolean,
+        Some(Boolean::Apply {
+            op: BooleanOp::Cut,
+            targets: None
+        })
+    );
+    assert_eq!(revolve.native_options.len(), 2);
+    let mut partial = Vec::from(objects);
+    partial[1].body = 13_f64.to_le_bytes().to_vec();
+    partial[0].body[end + 212..end + 216].copy_from_slice(&403_u32.to_le_bytes());
+    partial.push(Object {
+        id: 403,
+        form: 1,
+        flags: 0x2000,
+        body: FRAC_PI_2.to_le_bytes().to_vec(),
+    });
+    let (bytes, map) = cluster_and_map(&partial);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let operation = super::revolve(
+        &cluster,
+        &types,
+        &cluster.object(10).unwrap(),
+        end + 8,
+        None,
+        true,
+    )
+    .unwrap();
+    let FeatureOperation::Revolve(revolve) = operation else {
+        panic!("expected revolve")
+    };
+    assert!(revolve.span.is_none());
+    assert!(revolve.native_options.iter().any(|(key, value)| key.as_str() == "solidedge:sweep-angle"
+        && matches!(value, cadmpeg_ir::design::options::NativeOption::Angle(Dimension::Literal(angle)) if (angle.get() - FRAC_PI_2).abs() <= EPS_VALUE)));
+}

@@ -21,6 +21,7 @@ use cadmpeg_ir::design::construction::{kinds, Construction, FrameValue};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
+use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::dressup::{
     Along, BlendControls, Bore, CenterSource, Chamfer, ChamferSet, ChamferSize, Cone, Fillet,
     FilletSection, FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, ShellFeature,
@@ -28,7 +29,7 @@ use cadmpeg_ir::design::ops::dressup::{
 };
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::SketchPlane;
-use cadmpeg_ir::design::options::{Thickness, WallSide};
+use cadmpeg_ir::design::options::{NativeOption, Thickness, WallSide};
 use cadmpeg_ir::design::selection::{Anchor, MemberOrder, Picks, Selection};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
@@ -123,6 +124,7 @@ struct Read {
     selection_unread: bool,
     /// The feature is tapped and its thread is not stated.
     thread_unread: bool,
+    hole_extent_unread: bool,
 }
 
 fn unread<O: MemberOrder>() -> Selection<O> {
@@ -517,6 +519,8 @@ fn hole(
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME_HOLE, "side")?;
     let extent = if is(kind, KIND_THROUGH_ALL) {
         Limit::ThroughAll
+    } else if is(kind, crate::extents::KIND_THROUGH_NEXT) {
+        Limit::Next
     } else if is(kind, KIND_FINITE) {
         let depth = match dimension_slot(
             cluster,
@@ -537,13 +541,36 @@ fn hole(
                 .ok_or_else(|| "the hole depth is not finite".to_owned())?,
         ))
     } else {
-        return Err(format!("the extent kind {kind} is not 13 or 16"));
+        return Err(format!("the extent kind {kind} is not 13, 14 or 16"));
+    };
+    let unstated_extent = types.class_name(object.form, object.flags) == Some("PartObject")
+        && is(side, crate::extents::SIDE_BOTH);
+    let mut native_options = BTreeMap::new();
+    if unstated_extent {
+        for (name, value) in [("side", side), ("extent-kind", kind)] {
+            let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name)
+                .ok_or_else(|| "the hole option name does not read".to_owned())?;
+            native_options.insert(
+                key,
+                NativeOption::Integer(Dimension::Literal(value.round() as i64)),
+            );
+        }
+        if let Limit::Amount(amount) = &extent {
+            let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), "depth")
+                .ok_or_else(|| "the hole depth option name does not read".to_owned())?;
+            native_options.insert(key, NativeOption::Length(amount.clone()));
+        }
+    }
+    let direction = if unstated_extent {
+        None
+    } else {
+        Some(direction(frame, side)?)
     };
     Ok(Read {
         operation: FeatureOperation::Hole(Box::new(Hole {
             positions,
             start: None,
-            direction: Some(direction(frame, side)?),
+            direction,
             shape: HoleShape::Bore(Bore {
                 diameter: Some(length(diameter, "hole diameter")?),
                 head: Some(head),
@@ -553,16 +580,17 @@ fn hole(
                 neck_chamfer: None,
                 far_chamfer: None,
             }),
-            extent: Some(extent),
+            extent: (!unstated_extent).then_some(extent),
             standard: None,
             thread,
             targets: None,
             series: Vec::new(),
-            native_options: BTreeMap::new(),
+            native_options,
             source_settings: BTreeMap::new(),
         })),
         selection_unread: false,
         thread_unread,
+        hole_extent_unread: unstated_extent,
     })
 }
 
@@ -645,6 +673,7 @@ fn round(
         })),
         selection_unread,
         thread_unread: false,
+        hole_extent_unread: false,
     })
 }
 
@@ -710,6 +739,7 @@ fn chamfer(
         })),
         selection_unread: !stated || has_reference,
         thread_unread: false,
+        hole_extent_unread: false,
     })
 }
 
@@ -760,6 +790,7 @@ fn thinwall(
         })),
         selection_unread: true,
         thread_unread: false,
+        hole_extent_unread: false,
     })
 }
 
@@ -778,6 +809,7 @@ pub(crate) fn project(
 ) {
     let mut selections = 0_usize;
     let mut threads = 0_usize;
+    let mut hole_extents = 0_usize;
     for entry in listed {
         let Kind::Function(Some(function)) = &entry.kind else {
             continue;
@@ -818,6 +850,7 @@ pub(crate) fn project(
                     feature.definition.operation = read.operation;
                     selections += usize::from(read.selection_unread);
                     threads += usize::from(read.thread_unread);
+                    hole_extents += usize::from(read.hole_extent_unread);
                 }
             }
             Err(reason) => losses.push(SolidEdgeLossCode::FeatureDressupUnread.note(format!(
@@ -826,6 +859,11 @@ pub(crate) fn project(
                 entry.object
             ))),
         }
+    }
+    if hole_extents > 0 {
+        losses.push(SolidEdgeLossCode::FeatureHoleExtentUnread.note(format!(
+            "{hole_extents} early hole feature(s) store side code 3; their one-sided direction and extent are unstated; native options retain the side and extent-kind codes"
+        )));
     }
     if selections > 0 {
         losses.push(SolidEdgeLossCode::FeatureSelectionUnread.note(format!(

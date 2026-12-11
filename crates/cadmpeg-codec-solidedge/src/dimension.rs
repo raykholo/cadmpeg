@@ -51,11 +51,31 @@ pub(crate) fn value(bytes: &[u8]) -> Option<f64> {
 }
 
 pub(crate) fn early_value(bytes: &[u8]) -> Option<f64> {
-    use crate::layout::{early_dimension, early_dimension_compact};
+    use crate::layout::{
+        early_dimension, early_dimension_compact, early_dimension_short,
+        early_dimension_short_compact,
+    };
     let at = match bytes.len() {
         early_dimension::LEN => early_dimension::VALUE,
         early_dimension_compact::LEN => early_dimension_compact::VALUE,
+        early_dimension_short::LEN => early_dimension_short::VALUE,
+        early_dimension_short_compact::LEN => early_dimension_short_compact::VALUE,
         _ => return None,
     };
     View::f64_le_at(bytes, at).filter(|value| value.is_finite())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn early_dimension_admits_each_declared_form() {
+        for (len, at) in [(332, 142), (296, 130), (325, 142), (289, 130)] {
+            let mut bytes = vec![0; len];
+            bytes[at..at + 8].copy_from_slice(&0.025_f64.to_le_bytes());
+            assert_eq!(super::early_value(&bytes), Some(0.025));
+            assert!(super::early_value(&bytes[..len - 1]).is_none());
+            bytes[at..at + 8].copy_from_slice(&f64::NAN.to_le_bytes());
+            assert!(super::early_value(&bytes).is_none());
+        }
+    }
 }

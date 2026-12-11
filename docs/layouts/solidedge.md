@@ -686,6 +686,38 @@ Unstated regions:
 - `0..130` (130 B): The early dimension prefix.
 - `138..296` (158 B): The early dimension suffix.
 
+## `early_dimension_short`
+
+Spec §6.1 · layout: byte offsets · size: 325 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 142 | 8 | `value` | `f64` | little | spec | a form of 289 bytes stores it at offset 130. |
+
+Unstated regions:
+
+- `0..142` (142 B): The early dimension prefix.
+- `150..325` (175 B): The early dimension suffix.
+
+## `early_dimension_short_compact`
+
+Spec §6.1 · layout: byte offsets · size: 289 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 130 | 8 | `value` | `f64` | little | spec | a form of 289 bytes stores it at offset 130. |
+
+Unstated regions:
+
+- `0..130` (130 B): The early dimension prefix.
+- `138..289` (151 B): The early dimension suffix.
+
 ## `early_profile_members`
 
 Spec §6.1 · layout: byte offsets · size: 152 B
@@ -700,3 +732,25 @@ Parsed by:
 Unstated regions:
 
 - `0..148` (148 B): The profile prefix includes the frame.
+
+## `early_base_tab_operands`
+
+Spec §10.2 · layout: byte offsets · size: 128 B
+
+Offsets are relative to the end of the counted function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches.rs`
+- `crates/cadmpeg-codec-solidedge/src/sheet_metal.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `profile` | `u32` | little | spec | at 68, 96 and 124 bytes after the counted function name. |
+| 96 | 4 | `thickness` | `u32` | little | spec | at 68, 96 and 124 bytes after the counted function name. |
+| 124 | 4 | `side` | `u32` | little | spec | at 68, 96 and 124 bytes after the counted function name. |
+
+Unstated regions:
+
+- `0..68` (68 B): Fields before the profile reference.
+- `72..96` (24 B): Fields between the profile and thickness references.
+- `100..124` (24 B): Fields between the thickness and side references.
