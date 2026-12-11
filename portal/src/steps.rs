@@ -521,6 +521,7 @@ pub fn title(recipe: &str) -> &'static str {
         "P30" => "Split isolation",
         "P31" => "Sweep isolation",
         "P32" => "Loft isolation",
+        "P33" => "Split face",
         "S01" => "Sheet face",
         "S02" => "Flange",
         "S03" => "Two-edge flange corner",

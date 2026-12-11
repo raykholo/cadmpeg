@@ -237,12 +237,12 @@ class FusionRoundTwoTests(unittest.TestCase):
         # settings or actions the emitter refuses.
         # F63 to F70 add twenty-seven designs (thin, revolve extents, to-object, through-all, move, remove,
         # projected-edge profiles); sixteen are scripted, the rest name their manual-build reason.
-        self.assertEqual(len(queue),262)
+        self.assertEqual(len(queue),263)
         # F13a/b script their coils with the section given in the coil itself.
         # The sixteen scripted F63 to F70 designs build: 167 + 16.
         # F64a-c (open thin extrudes), F52a, F53a-c, F54a/c, F55a-c, F58a/b and F59a/b (the flange path), and F66b/c
-        # (extrude to a vertex) and F68b/c (move by rotation) are scripted: 183 + 3 + 13 + 4.
-        self.assertEqual(sum(r['status']=='ok' for r in queue),203)
+        # (extrude to a vertex) and F68b/c (move by rotation) are scripted: 183 + 3 + 13 + 4, and P33a (split face) 1.
+        self.assertEqual(sum(r['status']=='ok' for r in queue),204)
         # The other F63 to F70 designs name their manual-build reason: 79 - 16 - 4.
         self.assertEqual(sum(r['status']=='not_scripted' for r in queue),59)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))

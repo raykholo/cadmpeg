@@ -1,3 +1,4 @@
+# P33 adds one design (scripted in Inventor; a named gap in SolidWorks).
 # F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Round 17: S02j, SolidWorks only. The Edge Flange keeps its own bend radius (2) and K-factor (0.3) while the
 Sheet-Metal feature keeps radius 1 and K 0.44 (cadmpeg DI-93, issue #1908).
@@ -88,7 +89,7 @@ class S02jSpecTests(unittest.TestCase):
         capability = json.loads((ROOT / 'builders/dist/solidworks/capability.json').read_text())
         self.assertEqual(capability['S02j'], {'scripted': True, 'why_not': ''})
         # P17a-f add six not-scripted thread designs.
-        self.assertEqual(json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']["designs"], 208)  # P04 r6 (booklet 1.90) adds f, g, h
+        self.assertEqual(json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']["designs"], 209)  # P04 r6 (booklet 1.90) adds f, g, h
 
 
 class S02jBuildTests(Round4Base):
@@ -96,7 +97,7 @@ class S02jBuildTests(Round4Base):
         by_id = {d['id']: d for d in self.designs}
         self.assertTrue(by_id['S02j']['scripted'])
         # P17a-f add six not-scripted thread designs.
-        self.assertEqual(len(self.designs), 208)  # P04 r6 adds f, g, h
+        self.assertEqual(len(self.designs), 209)  # P04 r6 adds f, g, h
         # S02i and S04c are skipped by name; S02j is one more scripted design (round 4's count was 103); round 19 adds 29
         # scripted assembly designs (A11 to A19, A25), round 19b the other 15 (A20 to A24, A26): 104 + 29 + 15 = 148, 148 + 4 not scripted.
         self.assertEqual(sum(d['scripted'] for d in self.designs), 184)

@@ -430,16 +430,16 @@
   "why_not": ""
  },
  "P04f": {
-  "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P04g": {
-  "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P04h": {
-  "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P05a": {
   "scripted": true,
@@ -728,6 +728,10 @@
  "P32c": {
   "scripted": false,
   "why_not": "LoftDefinition rail assignment is not implemented by this builder."
+ },
+ "P33a": {
+  "scripted": true,
+  "why_not": ""
  },
  "S01a": {
   "scripted": true,

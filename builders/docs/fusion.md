@@ -129,3 +129,5 @@ path for S08a/b, `MirrorFeatures.createInput` for S14a, and
 We leave S09a/b, S10a, S11a/b and S12a unscripted until we can verify public contracts for
 edge-attached contour flanges, two-edge joining bends and selective unfold/refold. These are
 unverified API mappings, not evidence that the interactive commands or API members do not exist.
+
+P33 splits the top face with a sketch line, then with an offset YZ plane. The builder reuses native face splits; real CAD execution remains to be checked.

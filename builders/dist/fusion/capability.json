@@ -1771,6 +1771,10 @@
   "scripted": false,
   "why_not": "Inventor-only isolation recipe: the booklet asks only Inventor volunteers for it."
  },
+ "P33a": {
+  "scripted": true,
+  "why_not": ""
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""

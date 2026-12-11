@@ -22,7 +22,7 @@ import freecad_fake as ff  # noqa: E402
 
 # P17 r2 adds six thread designs to the P family.
 # Inventor-only isolation recipes add 35 P designs (P21-P32) and 5 S designs (S16-S17).
-FAMILY_COUNTS = {'P': 86, 'S': 52, 'A': 67, 'X': 39, 'E': 16, 'D': 33, 'N': 62}
+FAMILY_COUNTS = {'P': 87, 'S': 52, 'A': 67, 'X': 39, 'E': 16, 'D': 33, 'N': 62}
 
 
 def load_runtime(source=None):
@@ -166,13 +166,47 @@ class EmitterTests(unittest.TestCase):
             if rid.startswith('P17'):
                 self.assertFalse(row['scripted'], rid)
                 self.assertEqual(row['why_not'], emit_freecad.UNSUPPORTED_OPS['thread'], rid)
-            elif rid in ('P04f', 'P04g', 'P04h'):
-                # Booklet 1.90: the fillet is suppressed, left in the tree; FreeCAD has no suppress route yet, so it declines.
-                self.assertFalse(row['scripted'], rid)
-                self.assertIn('suppressing a feature', row['why_not'], rid)
             # P20 is a five-program design (cut Feature scope); FreeCAD declines it with a reason.
             elif rid[0] in 'PX' and not rid.startswith('P20'):
                 self.assertTrue(row['scripted'], rid)
+
+    def test_suppressed_fillets_stay_in_tree_and_restore_volume(self):
+        rt = load_runtime()
+        rows = {r['id']: r for r in rt['RECIPES']}
+        # P04f, P04g and P04h move from refused to scripted suppression.
+        for rid in ('P04f', 'P04g', 'P04h'):
+            row = rows[rid]
+            self.assertTrue(row['scripted'])
+            self.assertIn('not yet checked on a real FreeCAD run', row['notes'])
+            doc = ff.Doc(rid)
+            build = rt['Build'](doc, rid, ff.FakeApp(), None, None)
+            body = build.new_body()
+            base = body.newObject('PartDesign::Pad', 'Pad')
+            base.Shape = ff.Shape(6000, (-10, -15, 0), (10, 15, 10))
+            build.find_edge = lambda edge: (0, None)
+            op = row['ops'][-1]
+            build.do_fillet(dict(op, suppressed_in_tree=False))
+            self.assertLess(body.Tip.Shape.Volume, row['expect']['volume'])
+            # Start again from the pad, as the recipe does.
+            body.Tip = base
+            build.do_fillet(op)
+            feat = body.Tip
+            self.assertTrue(feat.Suppressed)
+            self.assertIn(feat, doc.Objects)
+            self.assertIn(feat, body.Group)
+            self.assertEqual(len(feat.Base[1]), len(op['edges']))
+            self.assertEqual(feat.Radius, op['r'])
+            self.assertEqual(body.Shape.Volume, row['expect']['volume'])
+            original = body.newObject
+            def legacy(kind, name):
+                obj = original(kind, name)
+                del obj.Suppressed
+                return obj
+            body.newObject = legacy
+            body.Tip = base
+            with self.assertRaisesRegex(rt['NotScripted'], 'Suppressed property missing'):
+                build.do_fillet(op)
+            self.assertIn(body.Tip, doc.Objects)
 
     def test_generated_script_compiles_and_has_no_placeholders(self):
         text = self.out['builders/dist/freecad/build_freecad.py']

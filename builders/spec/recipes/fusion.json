@@ -5,6 +5,149 @@
   "source": "recipes.html",
   "recipes": [
     {
+      "id": "P33",
+      "rev": 1,
+      "scripted": true,
+      "app": "fusion",
+      "title": "Split a face with a sketch line and with a plane",
+      "base": null,
+      "source_text": "Fusion, SolidWorks, Inventor and Onshape onlySplit a face with a sketch line and with a plane. On XY sketch a fully dimensioned rectangle x 0..40, y 0..20; extrude 10 upward (+Z), New Body. On the top face (z = 10) sketch and dimension one line x = 15 from y 0 to y 20. Split only the top face with that sketch line. Create an offset plane parallel to YZ at x = 30; split only the top piece x 15..40 with that plane. Expected: one body, volume 8000 mm³, 8 faces, with the top in three pieces x 0..15, 15..30, 30..40; bounding box (0,0,0) to (40,20,10) mm. Save as P33a.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    40,
+                    20,
+                    0
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "name": "split_line",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    20,
+                    10,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "dims": true,
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    15,
+                    0,
+                    10
+                  ],
+                  "b": [
+                    15,
+                    20,
+                    10
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "split",
+              "params": {
+                "method": "face",
+                "tool": "split_line",
+                "faces": [
+                  {
+                    "face": {
+                      "contains": [
+                        10,
+                        10,
+                        10
+                      ],
+                      "normal": "+Z"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "split",
+              "params": {
+                "method": "face",
+                "tool": {
+                  "base": "YZ",
+                  "offset": 30
+                },
+                "faces": [
+                  {
+                    "face": {
+                      "contains": [
+                        25,
+                        10,
+                        10
+                      ],
+                      "normal": "+Z"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "Split a face with a sketch line and with a plane. On XY sketch a fully dimensioned rectangle x 0..40, y 0..20; extrude 10 upward (+Z), New Body. On the top face (z = 10) sketch and dimension one line x = 15 from y 0 to y 20. Split only the top face with that sketch line. Create an offset plane parallel to YZ at x = 30; split only the top piece x 15..40 with that plane. Expected: one body, volume 8000 mm³, 8 faces, with the top in three pieces x 0..15, 15..30, 30..40; bounding box (0,0,0) to (40,20,10) mm. Save as P33a."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 8000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              40,
+              20,
+              10
+            ]
+          ],
+          "faces": 8,
+          "solids": 1,
+          "size": [
+            40,
+            20,
+            10
+          ]
+        }
+      }
+    },
+    {
       "base": null,
       "variants": {
         "a": {
