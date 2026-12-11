@@ -1,24 +1,41 @@
 # STEP patch diagnosis
 
-Side: undetermined. The installed converter does not reproduce the stated eight-body case. No codec change is justified by this run.
+The Dutchman route reproduces eight imported bodies in SolidCraft 0.61.0. Seven bodies are closed. Defect ownership remains undetermined. No codec change is justified by these checks.
 
-The private input stayed on aurora. Returned data contains counts and structure only. The installed commands report cadmpeg 0.6.1 and solidcraft-cli 0.61.0.
+The private input and all derived CAD files stayed on aurora. Returned data contains counts, structure, entity identifiers, and diagnostic text. Dutchman reports version 0.5.2. Its convert help lists no option to retain STEP. The saved `.sc` contains a STEP blob. `cadmpeg inspect extract` extracts that member by its exact name.
 
-| Measure | Installed converter | After change |
-| --- | ---: | ---: |
-| STEP manifold solids | 2 | Unmeasured |
-| Rational B-spline surfaces | 2 | Unmeasured |
-| Imported bodies | 3 | Unmeasured |
-| Closed imported bodies | 1 | Unmeasured |
-| Imported faces per body | 102, 1, 24 | Unmeasured |
-| Dropped blend faces | Undetermined | Unmeasured |
+| Route | Imported faces per body | Closed bodies |
+| --- | --- | ---: |
+| Installed cadmpeg, previous pass | 102, 1, 24 | 1 of 3 |
+| Dutchman fast preset, saved design | 9, 9, 9, 209, 102, 566, 9, 36 | 7 of 8 |
+| Dutchman embedded STEP, direct import | 9, 9, 9, 209, 102, 566, 9, 36 | 7 of 8 |
+| Dutchman STEP with surface-curve pcurve associations removed | 9, 9, 9, 209, 102, 566, 9, 36 | 7 of 8 |
 
-The two rational surfaces have degrees (1, 2), weights present, and faces #5571 and #5992. Both have u endpoint multiplicities (2, 2). Their v endpoint multiplicities are 3 and their interior multiplicities are 2. They are segmented surfaces, rather than four single Bezier patches.
+The embedded STEP has seven manifold solids. Their shell face counts are 9, 566, 9, 9, 9, 213, and 36. A further imported body has 102 faces. The open body comes from solid #54598, shell #54597, with 213 source faces. Isolating each solid removes warning truncation from other solids. SolidCraft reports:
 
-The import warning identifies face #3805 as an open surface of revolution with one bound. It also reports 204 edges against same_sense, 85 faces with loop orientation against same_sense, and an inward shell. The warning truncates 13 additional messages. The evaluation JSON exposes the same shortened timeline warning; it has no separate diagnostic collection.
+> solid #54598: imported as surfaces: pcurves failed on 4 of 213 faces (face #43040, face #43167, face #43254, face #43403)
 
-The STEP writer in `crates/cadmpeg-codec-step/src/geometry.rs` emits rational surfaces as complex B-spline instances with a weight grid. This source check does not establish the validity of the four reported patches. Their identity and structure remain unconfirmed.
+Each of these four faces also fails as a separate surface model. The diagnostic reports an edge off the face surface. Each surface has degrees (3, 2), two endpoint knots in each direction, u multiplicities (4, 4), and v multiplicities (3, 3). Their u domains are non-unit intervals; their v domains are (0, 1). Other rational faces in the same shell import as separate one-face surface models. This establishes the four dropped faces. It does not establish whether their carriers or boundaries are invalid, or whether SolidCraft constructs incorrect pcurves.
 
-The lane converter build is queued as buildq job `1797026834.634737-a6b4e52d`. Command: `cargo build -q -p cadmpeg --no-default-features --features sldprt,step`, with the private input declared through `--needs`. Its exit result is pending. The lane instructions require completion without waiting for a build slot.
+Removing the STEP surface-curve pcurve associations preserves the failure and body counts. A synthetic planar rational patch with degrees (3, 2), endpoint multiplicities (4, 4) and (3, 3), and matching line boundaries imports as one face with both a unit u domain and u domain (2, 4). Neither variant has an import warning. Non-unit knots alone do not reproduce the failure. The generator and probe scripts remain under `.lane/`; they are diagnostic controls, not a failing regression test.
 
-Remaining work: use the rebuilt converter on aurora; identify the four dropped faces; check their entity rules, knots, weights, and boundaries; select the defect owner; then implement and test the applicable branch of the brief. No synthetic reproducer, before/after measurement, changelog, specification change, or SolidCraft report is complete.
+## Orientation checks
+
+The previous cadmpeg STEP import reports 204 edges against same_sense, 85 faces with loop orientation against same_sense, an inward shell, and an open revolved face #3805 with one bound. The Dutchman STEP follows a different structure: 2,154 edge curves have same_sense true; advanced faces have 430 false and 523 true flags; face bounds have 96 false and 940 true flags. The displayed per-solid warnings do not report the earlier orientation counts. Some per-solid warning lists still truncate messages, so absence from these lists does not exclude orientation defects.
+
+In `crates/cadmpeg-codec-step/src/export.rs`, `emit_edge_segments` writes EDGE_CURVE.same_sense as true. `emit_loop` takes oriented-edge orientation from coedge sense. `emit_face` combines IR face sense, shell reversal, and surface-normal mapping for ADVANCED_FACE.same_sense. Bound orientation is false for a reversed face use and true otherwise. `emit_shell` passes shell reversal to faces. Region export leaves the outer shell unreversed and reverses closed void-shell faces before writing a false ORIENTED_CLOSED_SHELL use. Source inspection alone does not establish whether the prior warnings originate in the writer or the decoded IR.
+
+## Runs
+
+All remote jobs used buildq and the private input dependency. Each submitted job reached an exit result before this pass ended.
+
+- Dutchman conversion, saved-design evaluation, direct STEP evaluation, per-solid isolation, rational-face isolation, and pcurve-removal control completed with exit 0.
+- The synthetic domain control completed with exit 0; both variants imported one open face.
+- Initial transport probes failed because ignored `.lane` files do not transfer, because remote jobs have separate output directories, or because aurora lacks `rg`. Subsequent jobs passed scripts in command arguments and kept each conversion and inspection in one job.
+- One synthetic probe was cancelled before execution with exit 130; its replacement completed with exit 0.
+- The previous pass's build job `1797026834.634737-a6b4e52d` ended with exit 2: buildq refused to copy programs from xps because its glibc version exceeds the client's version. It did not provide a runnable lane binary.
+- No Rust test ran. No before/after codec measurement exists because no codec change was made.
+
+## Blockers
+
+The loaded brief references original steps 2–4 but does not provide them. A request for those steps remains unanswered. Carrier-versus-boundary validity, a failing synthetic SolidCraft reproducer, ownership of the four face failures, and ownership of the cadmpeg orientation warnings remain unresolved. The requested fix or failing synthetic reproducer is incomplete. Further work must use the missing criteria and distinguish carrier evaluation from boundary evaluation before selecting a production change.
