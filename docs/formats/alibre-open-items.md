@@ -68,7 +68,7 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Need.** A loft with tangent end conditions and a changed section count, and sketches with one constraint of each kind (tangent, equal, perpendicular, dimension), with the records compared.
 
-### ALB-15. Counterbore parameter order
+### ALB-14. Counterbore parameter order
 
 **Question.** Which parameter-list positions name the bore diameter, recess diameter, and recess depth of `COUNTERBOREDHOLE`?
 
@@ -76,7 +76,7 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Need.** Save a counterbore with each diameter and depth changed in turn and compare the parameter references.
 
-### ALB-14. Spatial sweep paths
+### ALB-15. Spatial sweep paths
 
 **Question.** How does a `DESIGNSKETCHXYZ` define the entities and constraints of a spatial sweep path?
 

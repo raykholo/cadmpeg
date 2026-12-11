@@ -24,9 +24,8 @@ use cadmpeg_ir::design::ids::{
 use cadmpeg_ir::design::names::{CodecName, NameTable};
 use cadmpeg_ir::design::ops::datum::{Datum, DatumElement};
 use cadmpeg_ir::design::ops::dressup::{
-    Along, BlendControls, Bore, Chamfer, ChamferSet, ChamferSize, Fillet, FilletSection,
-    FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, StationAt, Stations,
-    ValueStation,
+    Along, BlendControls, Bore, Chamfer, ChamferSet, ChamferSize, Fillet, FilletSection, FilletSet,
+    FilletSize, Hole, HoleHead, HolePositions, HoleShape, StationAt, Stations, ValueStation,
 };
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::sheet_metal::{BendAllowance, BendSpec, Relief, SheetMetalRule};

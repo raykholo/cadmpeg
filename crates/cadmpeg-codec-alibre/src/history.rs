@@ -1300,6 +1300,49 @@ impl<'a> Reader<'a> {
                     }
                 }
             }
+            "CHAMFERDDOPERATION" => {
+                let first = self.parameter(record(2, "a chamfer has no first distance")?)?;
+                let second = operation
+                    .arg(3)
+                    .and_then(Value::as_ref)
+                    .map(|id| self.parameter(id))
+                    .transpose()?;
+                let angle = operation
+                    .arg(4)
+                    .and_then(Value::as_ref)
+                    .map(|id| self.parameter(id))
+                    .transpose()?;
+                let mut edge_signatures = Vec::new();
+                for edge in operation.arg(1).and_then(Value::refs).unwrap_or_default() {
+                    let proxy = self.get(
+                        edge,
+                        "OPERATIONTARGETPROXY",
+                        "a chamfer edge is not an OPERATIONTARGETPROXY",
+                    )?;
+                    let target = self.get(
+                        reference(proxy, 1, "a proxy has no target")?,
+                        "TOPOLOGYSIGNATURE",
+                        "a chamfer target is not a TOPOLOGYSIGNATURE",
+                    )?;
+                    edge_signatures.push(
+                        target
+                            .arg(0)
+                            .and_then(Value::as_str)
+                            .ok_or_else(|| bad("a chamfer signature has no text"))?
+                            .to_owned(),
+                    );
+                }
+                self.history.losses.push(AlibreLossCode::HistoryChamferSettingsUnmapped.note(
+                    format!("state {name} retains chamfer attributes with unresolved side and control semantics"),
+                ));
+                Operation::Chamfer {
+                    first,
+                    second,
+                    angle,
+                    edge_signatures,
+                    attributes: operation.args.clone(),
+                }
+            }
             "HOLEOPERATION" => {
                 let sketch = self.sketch_feature(record(2, "a hole has no sketch")?)?;
                 let shape = self.get_any(record(3, "a hole has no shape")?)?;
