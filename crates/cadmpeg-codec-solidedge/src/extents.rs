@@ -231,18 +231,25 @@ pub(crate) fn output(cut: bool) -> SolidOutput {
 }
 
 pub(crate) fn profile_selection(sketch: &SketchId) -> Result<OrderedSelection, String> {
-    let pick = Picked {
-        target: PickTarget::Sketch(sketch.clone()),
-        context: None,
-        native: None,
-        domain: None,
-        witness: None,
-        resolved: None,
-    };
+    profile_selections(std::slice::from_ref(sketch))
+}
+
+fn profile_selections(sketches: &[SketchId]) -> Result<OrderedSelection, String> {
+    let picks = sketches
+        .iter()
+        .map(|sketch| Picked {
+            target: PickTarget::Sketch(sketch.clone()),
+            context: None,
+            native: None,
+            domain: None,
+            witness: None,
+            resolved: None,
+        })
+        .collect();
     Ok(Selection {
         at: Anchor::Input,
         picks: Picks::Named(
-            Members::new(vec![pick]).map_err(|_| "the profile selection is invalid".to_owned())?,
+            Members::new(picks).map_err(|_| "the profile selection is invalid".to_owned())?,
         ),
         native: None,
     })
@@ -597,16 +604,62 @@ pub(crate) fn project(
             continue;
         };
         let read = match shape {
-            Shape::Extrude { cut } => extrude(cluster, types, &object, end, cut, &profile),
+            Shape::Extrude { cut } => (|| {
+                let (ids, shift) = crate::sketches::extrude_profiles(&object, end)
+                    .ok_or_else(|| "the counted profile list does not read".to_owned())?;
+                let mut sketches = Vec::new();
+                for stored in ids {
+                    let sketch_id = crate::sketches::sketch_id(stored);
+                    let sketch = ir
+                        .design
+                        .sketches
+                        .iter()
+                        .find(|sketch| sketch.id == sketch_id && sketch.owner == id)
+                        .ok_or_else(|| "a stored profile is not a stated sketch".to_owned())?;
+                    let cadmpeg_ir::design::ops::sketch::SketchPlane::Placed(plane) = &sketch.plane
+                    else {
+                        return Err("a stored profile has no placed frame".to_owned());
+                    };
+                    if plane.resolved.as_ref() != Some(&profile.frame) {
+                        return Err("the stored profiles have different frames".to_owned());
+                    }
+                    sketches.push(sketch_id);
+                }
+                let shifted = end
+                    .checked_add(shift)
+                    .ok_or_else(|| "the parameter offset overflows".to_owned())?;
+                let mut operation = extrude(cluster, types, &object, shifted, cut, &profile)?;
+                if let FeatureOperation::Extrude(extrude) = &mut operation {
+                    extrude.profile = profile_selections(&sketches)?;
+                }
+                Ok(operation)
+            })(),
             Shape::Revolve => revolve(cluster, types, &object, end, &profile),
         };
         match read {
             Ok(operation) => {
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = operation;
+                    if matches!(shape, Shape::Extrude { .. })
+                        && crate::sketches::extrude_profiles(&object, end)
+                            .is_some_and(|(ids, _)| ids.len() > 1)
+                    {
+                        losses.push(SolidEdgeLossCode::FeatureProfileListAssumed.note(
+                            "the counted coplanar profiles are read as one extrude selection with parameters after the list",
+                        ));
+                    }
                     if matches!(shape, Shape::Extrude { cut: true })
-                        && double_slot(cluster, types, &object, end, SIDE_AFTER_NAME, "side")
-                            .is_ok_and(|side| is(side, SIDE_CUT_BOTH))
+                        && double_slot(
+                            cluster,
+                            types,
+                            &object,
+                            end,
+                            SIDE_AFTER_NAME
+                                + crate::sketches::extrude_profiles(&object, end)
+                                    .map_or(0, |(_, shift)| shift),
+                            "side",
+                        )
+                        .is_ok_and(|side| is(side, SIDE_CUT_BOTH))
                     {
                         losses.push(SolidEdgeLossCode::FeatureExtentSideAssumed.note(
                             "through-all cutout side 6 is read as both sides of the profile plane",

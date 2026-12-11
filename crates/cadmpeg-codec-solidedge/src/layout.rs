@@ -500,3 +500,21 @@ pub(crate) mod fast_mirror_slots {
     /// Offset of `plane` (`u32`, little-endian). Spec §8.2.
     pub(crate) const PLANE: usize = 68;
 }
+
+/// Byte offsets for the `extrude_profiles` record.
+///
+/// Spec §6.1. Record length 72 B.
+///
+/// ```text
+/// Offsets start after the function name.
+/// ```
+pub(crate) mod extrude_profiles {
+    /// Offset of `header` (`u32`, little-endian). Spec §6.1.
+    pub(crate) const HEADER: usize = 60;
+    /// Stated value of `header` (`u32`). Spec §6.1.
+    pub(crate) const HEADER_VALUE: u32 = 0x8000_0010;
+    /// Offset of `end_marker` (`u32`, little-endian). Spec §6.1.
+    pub(crate) const END_MARKER: usize = 68;
+    /// Stated value of `end_marker` (`u32`). Spec §6.1.
+    pub(crate) const END_MARKER_VALUE: u32 = 0x8000_0000;
+}

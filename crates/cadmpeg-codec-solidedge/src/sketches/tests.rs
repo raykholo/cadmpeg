@@ -334,3 +334,31 @@ fn profile_member_reference_can_name_a_nonconsecutive_object() {
     assert_eq!(profile.curves.len(), 1);
     assert_eq!(profile.curves[0].0, 200);
 }
+
+#[test]
+fn counted_extrude_profiles_require_the_whole_list() {
+    let mut bytes = vec![0_u8; 92];
+    bytes[60..64].copy_from_slice(&0x80000010_u32.to_le_bytes());
+    bytes[64..68].copy_from_slice(&2_u32.to_le_bytes());
+    bytes[68..72].copy_from_slice(&0x80000000_u32.to_le_bytes());
+    bytes[72..76].copy_from_slice(&100_u32.to_le_bytes());
+    let object = crate::psm::Object {
+        id: 10,
+        form: 0,
+        flags: 0,
+        bytes: &bytes,
+    };
+    assert!(super::extrude_profiles(&object, 0).is_none());
+    bytes.resize(112, 0);
+    bytes[92..96].copy_from_slice(&110_u32.to_le_bytes());
+    let object = crate::psm::Object {
+        id: 10,
+        form: 0,
+        flags: 0,
+        bytes: &bytes,
+    };
+    assert_eq!(
+        super::extrude_profiles(&object, 0),
+        Some((vec![100, 110], 20))
+    );
+}

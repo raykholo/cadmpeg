@@ -28,7 +28,9 @@ use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector3};
 use crate::construction;
 use crate::extents::profile_selection;
 use crate::features::{feature_id, function_span, Kind, Listed};
-use crate::layout::{arc_2d, circle_2d, hole_2d, line_2d, profile, profile_2d};
+use crate::layout::{
+    arc_2d, circle_2d, extrude_profiles as profile_list, hole_2d, line_2d, profile, profile_2d,
+};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
@@ -104,6 +106,32 @@ pub(crate) fn sweep_profiles(object: &Object<'_>, end: usize) -> Option<SweepPro
     let (traces, next) = sweep_list(object.bytes, header)?;
     let (sections, _) = sweep_list(object.bytes, next)?;
     Some(SweepProfiles { traces, sections })
+}
+
+pub(crate) fn extrude_profiles(object: &Object<'_>, end: usize) -> Option<(Vec<u32>, usize)> {
+    let header = end.checked_add(profile_list::HEADER)?;
+    if View::u32_le_at(object.bytes, header)? != profile_list::HEADER_VALUE
+        || View::u32_le_at(object.bytes, end.checked_add(profile_list::END_MARKER)?)?
+            != profile_list::END_MARKER_VALUE
+    {
+        return Some((
+            vec![View::u32_le_at(
+                object.bytes,
+                end.checked_add(PROFILE_AFTER_NAME)?,
+            )?],
+            0,
+        ));
+    }
+    let (ids, next) = sweep_list(object.bytes, header)?;
+    if ids.is_empty() {
+        return None;
+    }
+    let shift = next.checked_sub(
+        header
+            .checked_add(SWEEP_LIST_HEADER)?
+            .checked_add(SWEEP_LIST_ENTRY)?,
+    )?;
+    Some((ids, shift))
 }
 
 /// The function of a swept protrusion, whose profiles are two lists (§5.3).
@@ -492,6 +520,15 @@ fn profile_words(
                 .chain(lists.sections)
                 .map(Ok)
                 .collect(),
+            None => vec![Err(())],
+        };
+    }
+    if matches!(
+        function.as_str(),
+        "JMProtrusionFunction" | "JMCutoutFunction"
+    ) {
+        return match extrude_profiles(object, end) {
+            Some((ids, _)) => ids.into_iter().map(Ok).collect(),
             None => vec![Err(())],
         };
     }

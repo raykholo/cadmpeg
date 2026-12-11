@@ -1029,6 +1029,52 @@ pub(crate) fn extent_document_with_streams(
     feature_with_streams(body, extra, &EXTENT_CLASSES, streams)
 }
 
+pub(crate) fn multi_profile_extent(count: usize, slots: Slots) -> Vec<u8> {
+    let function = "JMProtrusionFunction";
+    let mut body = part_body_with_profile(function, 72, EXTENT_SET + 1);
+    let end = body.len() - 76;
+    let shift = 20 * (count - 1);
+    body.resize(end + shift + 220, 0);
+    body[end + 60..end + 64].copy_from_slice(&0x80000010_u32.to_le_bytes());
+    body[end + 64..end + 68].copy_from_slice(&u32::try_from(count).unwrap().to_le_bytes());
+    body[end + 68..end + 72].copy_from_slice(&0x80000000_u32.to_le_bytes());
+    let frame = ProfileFrame {
+        origin: [0.0; 3],
+        normal: [0.0, 0.0, 1.0],
+        x_axis: [1.0, 0.0, 0.0],
+    };
+    let mut extra = Vec::new();
+    for index in 0..count {
+        let set = EXTENT_SET + 10 * u32::try_from(index).unwrap();
+        let at = end + 72 + 20 * index;
+        body[at..at + 4].copy_from_slice(&(set + 1).to_le_bytes());
+        extra.extend(profile_group(
+            set,
+            &frame,
+            1,
+            200 + 10 * u32::try_from(index).unwrap(),
+            &[Member2d::Circle([0.0, 0.0, 0.01])],
+        ));
+    }
+    for (index, (after, slot)) in [
+        (100, slots.kind),
+        (128, slots.side),
+        (184, slots.third),
+        (212, slots.angle),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = SLOT_OBJECT + u32::try_from(index).unwrap();
+        if let Some(object) = slot_object(id, slot) {
+            let at = end + shift + after;
+            body[at..at + 4].copy_from_slice(&id.to_le_bytes());
+            extra.push(object);
+        }
+    }
+    feature_with_streams(body, extra, &EXTENT_CLASSES, &[])
+}
+
 /// A `CustomPropertyVariableInfo` stream that lists `records` as (index,
 /// value) pairs (§10.1). The table states `count` records.
 pub(crate) fn variable_table(count: u32, records: &[(u32, f64)]) -> Vec<u8> {

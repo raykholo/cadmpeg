@@ -475,6 +475,16 @@ as `u32` object identifiers after the end of its function name (§4.2):
 | 184 | the depth of an extruded feature, or the axis of a revolved feature |
 | 212 | the sweep angle of a revolved feature |
 
+An extruded feature can store a counted list of profiles. The list header
+starts 60 bytes after the function name and stores `u32` marker
+`0x80000010`, `u32` count `n`, and `u32` marker `0x80000000`.
+Each entry has 20 bytes: a profile identifier and its 16-byte class
+identifier. The first entry starts 72 bytes after the name. For `n` profiles,
+the parameter slots from the extent kind onward move by 20·(`n` − 1) bytes.
+The decoder reads coplanar profiles as one ordered extrude selection and
+charges `feature.profile-list-assumed`. Each profile must be a stated sketch
+with the same placed frame. A missing profile keeps the feature unresolved.
+
 An identifier `0` names no object. A `Double Value Object` stores its value
 as the `f64` at object offset 8. A `CLSID_JDim` stores its value as §7.1
 states. Lengths are metres and angles are radians.

@@ -660,3 +660,22 @@ Parsed by:
 Unstated regions:
 
 - `0..68` (68 B): Other function slots are not read.
+
+## `extrude_profiles`
+
+Spec §6.1 · layout: byte offsets · size: 72 B
+
+Offsets start after the function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 60 | 4 | `header` | `u32` | little | spec | `0x80000010`, `u32` count `n`, and `u32` marker `0x80000000`. · value `2147483664` |
+| 64 | 4 | `count` | `u32` | little | spec | `0x80000010`, `u32` count `n`, and `u32` marker `0x80000000`. |
+| 68 | 4 | `end_marker` | `u32` | little | spec | `0x80000010`, `u32` count `n`, and `u32` marker `0x80000000`. · value `2147483648` |
+
+Unstated regions:
+
+- `0..60` (60 B): Fields before the profile list.

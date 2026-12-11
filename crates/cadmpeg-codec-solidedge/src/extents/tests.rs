@@ -385,3 +385,47 @@ fn through_all_cutout_side_six_reads_both_sides_with_a_loss() {
     ));
     assert!(codes(&result).contains(&"feature.extent-side-assumed".to_owned()));
 }
+
+#[test]
+fn counted_profiles_keep_all_sketches_and_shift_the_depth_slot() {
+    for count in [2, 4, 5] {
+        let result = decode(crate::test_support::multi_profile_extent(
+            count,
+            Slots {
+                kind: Slot::Double(13.0),
+                side: Slot::Double(2.0),
+                third: Slot::Dim(0.025),
+                angle: Slot::Empty,
+            },
+        ));
+        let extrude = extrude_of(&result);
+        let cadmpeg_ir::design::selection::Picks::Named(picks) = &extrude.profile.picks else {
+            panic!("expected named sketches");
+        };
+        assert_eq!(picks.as_slice().len(), count);
+        assert_eq!(result.ir().design.sketches.len(), count);
+        assert!((mm(one_sided(extrude)) - 25.0).abs() <= EPS_VALUE);
+        assert!(codes(&result).contains(&"feature.profile-list-assumed".to_owned()));
+        assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+    }
+}
+
+#[test]
+fn counted_profiles_keep_unsupported_extent_unresolved() {
+    let result = decode(crate::test_support::multi_profile_extent(
+        2,
+        Slots {
+            kind: Slot::Double(15.0),
+            side: Slot::Double(2.0),
+            third: Slot::Empty,
+            angle: Slot::Empty,
+        },
+    ));
+    assert_eq!(result.ir().design.sketches.len(), 2);
+    assert!(matches!(
+        result.ir().design.features[0].definition.operation,
+        FeatureOperation::Unresolved { .. }
+    ));
+    assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
+    assert!(!codes(&result).contains(&"feature.profile-list-assumed".to_owned()));
+}
