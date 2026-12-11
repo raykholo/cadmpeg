@@ -899,6 +899,26 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertTrue(cap[rid]['scripted'],rid);self.assertTrue(cap[rid].get('visible_only'),rid);self.assertIn('visible Solid Edge window',cap[rid]['why_not'])
         self.assertEqual(sorted(k for k,v in cap.items() if v.get('visible_only')),['A09a','A09b'])
 
+    def test_representation_visibility_policy_and_restoration(self):
+        for rid in ('A09a', 'A09b'):
+            for visible, unattended, override in ((True, False, False), (False, False, False),
+                                                   (True, True, False), (False, True, True)):
+                app = Application()
+                app.visible, app.unattended = visible, unattended
+                app.visible_for_representations = override
+                selected = [self.by_id['P01a'], dict(self.by_id['P02a'], expect={}), self.by_id[rid]]
+                rows = run(selected, app, self.tmp.name)
+                expected = 'ok' if override or (visible and not unattended) else 'not_scripted'
+                self.assertEqual(rows[-1]['status'], expected, rows[-1])
+                self.assertEqual(app.visible, visible)
+                if expected == 'not_scripted':
+                    self.assertIn('measured on Solid Edge 2026', rows[-1]['error'])
+                    self.assertEqual(rows[-1]['files'], [])
+        source = module_source(self.spec)
+        self.assertIn('If restoreHidden Then doc.Application.Visible = True', source)
+        self.assertRegex(source, r'Finally\n\s*(?:\d+: )?\s*If restoreHidden Then doc\.Application\.Visible = False')
+        self.assertIn('Case "--visible-for-representations"', MAIN)
+
     def test_l_bracket_and_sloped_plate_parts_for_the_drawing_recipes(self):
         for rid in ('D04a','D06a'):
             calls=self.execute_design(self.by_id[rid]).calls

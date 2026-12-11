@@ -34,6 +34,7 @@ Public Module FixtureBuilderProgram
                 Case "--sheet-metal-template" : If i + 1 < args.Length Then SolidEdgeFixtureBuilder.TemplateOverrides("SolidEdge.SheetMetalDocument") = args(i + 1) : i += 1
                 Case "--assembly-template" : If i + 1 < args.Length Then SolidEdgeFixtureBuilder.TemplateOverrides("SolidEdge.AssemblyDocument") = args(i + 1) : i += 1
                 Case "--draft-template" : If i + 1 < args.Length Then SolidEdgeFixtureBuilder.TemplateOverrides("SolidEdge.DraftDocument") = args(i + 1) : i += 1
+                Case "--visible-for-representations" : SolidEdgeFixtureBuilder.VisibleForRepresentations = True
                 Case "--unattended" : Environment.SetEnvironmentVariable("FIXTURE_UNATTENDED", "1")
             End Select
         Next

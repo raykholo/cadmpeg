@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.13.1'
+BUILDER_VERSION = '2026.12.14.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -1279,7 +1279,7 @@ def common_designs():
 
 _R_VISIBLE = ('View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves '
               'every occurrence visible (measured on Solid Edge 2026), so the hidden view cannot be applied and read back; a run with '
-              'Solid Edge visible builds it, a hidden run reports it as not scripted')
+              'Solid Edge visible builds it; hidden/unattended runs skip it unless --visible-for-representations is set')
 
 
 def visible_only(spec):
@@ -1422,7 +1422,7 @@ _PS = r'''# Requires Windows PowerShell 5.1 (64 bit), .NET Framework 4.x, runnin
 # VB host module SolidEdgeFixtureHost, shared by both.
 # -Part k builds part k of N (about 20 recipes each, a family of variants never split); -Whole builds every recipe; with
 # neither, a person is asked (the next part is remembered) and an unattended run builds every recipe.
-param([string]$OutputFolder = '', [int]$Part = -1, [switch]$Whole, [int]$PartSize = 20, [switch]$RetrySkipped,
+param([string]$OutputFolder = '', [int]$Part = -1, [switch]$Whole, [int]$PartSize = 20, [switch]$RetrySkipped, [switch]$VisibleForRepresentations,
       [string]$PartTemplate = '', [string]$SheetMetalTemplate = '', [string]$AssemblyTemplate = '', [string]$DraftTemplate = '')
 $ErrorActionPreference = 'Stop'
 function Hide-PrivatePath([string]$text) {
@@ -1450,6 +1450,7 @@ __DESIGNS__
     if ([Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { $env:FIXTURE_UNATTENDED = '1' }
     if ($PartSize -gt 0) { [SolidEdgeFixtureHost]::PartSize = $PartSize }
     [SolidEdgeFixtureBuilder]::RetrySkipped = [bool]$RetrySkipped
+    [SolidEdgeFixtureBuilder]::VisibleForRepresentations = [bool]$VisibleForRepresentations
     $templates = @{ 'SolidEdge.PartDocument' = $PartTemplate; 'SolidEdge.SheetMetalDocument' = $SheetMetalTemplate; 'SolidEdge.AssemblyDocument' = $AssemblyTemplate; 'SolidEdge.DraftDocument' = $DraftTemplate }
     foreach ($kind in $templates.Keys) { if ($templates[$kind]) { [SolidEdgeFixtureBuilder]::TemplateOverrides[$kind] = $templates[$kind] } }
     $parts = [SolidEdgeFixtureHost]::PartCount($designs)
@@ -1489,6 +1490,7 @@ Imports System.Collections.Generic
 Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
+    Public VisibleForRepresentations As Boolean = False
     Public Const BuilderVersion As String = "__BUILDER_VERSION__"
     Public RunFolder As String
     ' "k/n" when this run is part k of n (the run folder and every results row say so); "" for a whole run.
@@ -3507,11 +3509,14 @@ Public Module SolidEdgeFixtureBuilder
             ' Measured on Solid Edge 2026 (Solid Edge 2026, 2026-11-23): Configurations.Apply changes the occurrences' display state only when Solid Edge
             ' has a visible window. Hidden (Application.Visible = False) every occurrence stays Visible = True after Apply, so the view
             ' representation cannot be applied and read back; the recipe is then reported as not scripted, never as built.
-            If Not CBool(doc.Application.Visible) Then
-                Dim hidden As New Exception("View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves every occurrence Visible = True (measured on Solid Edge 2026), so the hidden view cannot be applied and read back. Start Solid Edge visibly to build this recipe")
+            If (SolidEdgeFixtureHost.Unattended() OrElse Not CBool(doc.Application.Visible)) AndAlso Not VisibleForRepresentations Then
+                Dim hidden As New Exception("View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves every occurrence Visible = True (measured on Solid Edge 2026), so the hidden view cannot be applied and read back. Use --visible-for-representations to show Solid Edge for this recipe")
                 hidden.Data("NotScripted")=True
                 Throw hidden
             End If
+            Dim restoreHidden As Boolean = Not CBool(doc.Application.Visible)
+            Try
+                If restoreHidden Then doc.Application.Visible = True
             stepName="Configurations.Add/Default"
             doc.Configurations.Add("Default")
             For Each occurrence As Object In occurrences
@@ -3526,6 +3531,9 @@ Public Module SolidEdgeFixtureBuilder
             For Each occurrence As Object In occurrences
                 If CBool(occurrence.Visible)<>(active="Default") Then Throw New Exception("View representation visibility did not persist")
             Next
+            Finally
+                If restoreHidden Then doc.Application.Visible = False
+            End Try
         End If
     End Sub
 
@@ -4946,3 +4954,8 @@ Public Class InteropSink
     End Function
 End Class
 '''
+
+if __name__ == '__main__':
+    import sys
+    if sys.argv[1:] == ['--next-version']:
+        print(next_version())
