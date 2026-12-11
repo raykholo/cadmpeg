@@ -101,4 +101,6 @@ These are source and metadata reviews, not new Solid Edge execution results. A
 Solid Edge installation with callable signatures is needed to resolve the body
 targeting and thread gaps without guessing COM members.
 
+P04f–h require the ordered Round to remain in the tree while its geometry is suppressed. The inventory records member names only: `Suppress`, `Suppressed` and `igFeatureSuppressed` do not identify a writable Round interface or a suppressed-state read-back signature. The confirmed occurrence suppression variable, relation `Suppress`, and Family of Parts `AddSuppressedFeature` paths apply to different objects. These recipes remain not scripted until an ordered Round suppression and read-back route is confirmed.
+
 A27 adds nested subassembly placements and its reusable Pin helper.
