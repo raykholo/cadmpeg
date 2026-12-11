@@ -576,3 +576,16 @@ fn a_folder_crossing_an_earlier_folder_is_not_stated() {
         .iter()
         .any(|loss| loss.code.local_code() == "feature.folder-unread"));
 }
+
+#[test]
+fn timeline_keeps_the_group_name() {
+    let listed = [Listed {
+        object: 10,
+        kind: Kind::Group,
+        suppressed: Some(false),
+    }];
+    let names = [(10, "Copies".to_owned())].into_iter().collect();
+    let mut losses = Vec::new();
+    let timeline = super::timeline(&listed, &names, &mut losses).unwrap();
+    assert_eq!(timeline.features[0].name.as_deref(), Some("Copies"));
+}

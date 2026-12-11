@@ -462,7 +462,7 @@ fn timeline(
         index.insert(entry.object, u32::try_from(features.len()).ok()?);
         features.push(Feature {
             id: feature_id(entry.object),
-            name: None,
+            name: names.get(&entry.object).cloned(),
             suppressed: entry.suppressed.map(Dimension::Literal),
             definition: FeatureDefinition {
                 operation,
@@ -688,7 +688,7 @@ pub(crate) fn project<'a>(
     let mut notes = Vec::new();
     let wanted: BTreeSet<u32> = listed
         .iter()
-        .filter(|entry| matches!(entry.kind, Kind::Folder(_)))
+        .filter(|entry| matches!(entry.kind, Kind::Folder(_) | Kind::Group))
         .map(|entry| entry.object)
         .collect();
     let mut names = BTreeMap::new();

@@ -334,10 +334,40 @@ fn read_pattern(
     }
 }
 
-/// The plane of a `ReferencePlaneObject` as a construction, in millimetres.
+fn mirror_seed(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    id: u32,
+) -> Result<u32, String> {
+    if let Ok(id) = seed_of(listed, id) {
+        return Ok(id);
+    }
+    let mut owners = listed.iter().filter(|entry| {
+        entry.kind == Kind::Group
+            && cluster.object(entry.object).is_some_and(|group| {
+                fast_pattern_part(cluster, types, &group).is_some_and(|(part, _)| part.id == id)
+            })
+    });
+    let owner = owners
+        .next()
+        .ok_or_else(|| format!("the seed {id:#x} has no listed pattern owner"))?;
+    if owners.next().is_some() {
+        return Err(format!(
+            "the seed {id:#x} has multiple listed pattern owners"
+        ));
+    }
+    Ok(owner.object)
+}
+
 /// The seed identifiers of a mirror group, in stored order, and the offset
 /// of the plane identifier that follows them (§8.2).
-fn mirror_seeds(listed: &[Listed], group: &Object<'_>) -> Result<(Vec<u32>, usize), String> {
+fn mirror_seeds(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    group: &Object<'_>,
+) -> Result<(Vec<u32>, usize, bool), String> {
     let count = usize::try_from(word(group, mirror_group::SEED_COUNT, "seed count")?)
         .map_err(|_| "the seed count does not fit".to_owned())?;
     if count == 0 {
@@ -346,15 +376,31 @@ fn mirror_seeds(listed: &[Listed], group: &Object<'_>) -> Result<(Vec<u32>, usiz
     let overflow = || "a seed offset overflows".to_owned();
     let bytes = count.checked_mul(WORD).ok_or_else(overflow)?;
     let plane_at = MIRROR_PLANE_BASE.checked_add(bytes).ok_or_else(overflow)?;
+    if group
+        .bytes
+        .get(
+            mirror_group::FIRST_SEED
+                ..mirror_group::FIRST_SEED
+                    .checked_add(bytes)
+                    .ok_or_else(overflow)?,
+        )
+        .is_none()
+    {
+        return Err("the mirror seed list is truncated".to_owned());
+    }
     let mut ids = Vec::new();
+    let mut assumed = false;
     for index in 0..count {
         let at = index
             .checked_mul(WORD)
             .and_then(|offset| offset.checked_add(mirror_group::FIRST_SEED))
             .ok_or_else(overflow)?;
-        ids.push(seed_of(listed, word(group, at, "seed")?)?);
+        let stored = word(group, at, "seed")?;
+        let resolved = mirror_seed(cluster, types, listed, stored)?;
+        assumed |= stored != resolved;
+        ids.push(resolved);
     }
-    Ok((ids, plane_at))
+    Ok((ids, plane_at, assumed))
 }
 
 /// The mirror of a group (§8.2).
@@ -363,8 +409,8 @@ fn read_mirror(
     types: &TypeTable,
     listed: &[Listed],
     group: &Object<'_>,
-) -> Result<FeatureOperation, String> {
-    let (ids, plane_at) = mirror_seeds(listed, group)?;
+) -> Result<(FeatureOperation, bool), String> {
+    let (ids, plane_at, assumed) = mirror_seeds(cluster, types, listed, group)?;
     let (plane, class) = named(
         cluster,
         types,
@@ -378,7 +424,7 @@ fn read_mirror(
         plane: construction::reference_plane(&plane)?,
         stitch_tolerance: None,
     });
-    Ok(pattern(seeds(&ids)?, layout))
+    Ok((pattern(seeds(&ids)?, layout), assumed))
 }
 
 /// The `JMFastPatternFunction` part the group names, with the offset after
@@ -413,13 +459,17 @@ pub(crate) fn project(
         };
         let (read, what) = match fast_pattern_part(cluster, types, &group) {
             Some((part, end)) => (
-                read_pattern(cluster, types, listed, &group, &part, end),
+                read_pattern(cluster, types, listed, &group, &part, end)
+                    .map(|operation| (operation, false)),
                 "pattern",
             ),
             None => (read_mirror(cluster, types, listed, &group), "mirror"),
         };
         match read {
-            Ok(operation) => {
+            Ok((operation, assumed)) => {
+                if assumed {
+                    losses.push(SolidEdgeLossCode::FeatureMirrorSeedAssumed.note("a mirror seed names a pattern function; its unique listed pattern group is used as the feature result"));
+                }
                 let id = feature_id(entry.object);
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = operation;

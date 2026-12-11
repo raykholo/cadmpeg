@@ -854,6 +854,10 @@ stores:
 | 96 | `c` `u32` seed feature identifiers |
 | 325 + 4·`c` | `u32` identifier of the mirror plane |
 
+A seed identifier can name the `JMFastPatternFunction` part of a listed pattern
+group. The reader uses the unique listed group that names that part as its
+feature result and charges `feature.mirror-seed-assumed`. Seed order is preserved.
+
 The mirror plane is a `ReferencePlaneObject`, the plane about which the seed
 is mirrored. Its object stores three `f64` at offset 13, a point on the plane,
 and three `f64` at offset 37, the unit plane normal. The point is in metres.

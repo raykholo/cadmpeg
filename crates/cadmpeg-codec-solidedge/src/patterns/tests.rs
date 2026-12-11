@@ -365,3 +365,74 @@ fn pattern_without_the_parameter_guid_is_unread() {
     assert!(unresolved(&result));
     assert!(codes(&result).contains(&"feature.pattern-unread".to_owned()));
 }
+
+#[test]
+fn mirror_seed_resolves_a_unique_listed_pattern_owner_in_stored_order() {
+    use crate::features::{Kind, Listed};
+    use crate::psm::{Cluster, SpaceMap, TypeTable};
+    use crate::test_support::{cluster_and_map, part_body, type_table, Object};
+
+    let mut group = vec![0; 110 - 8];
+    group[106 - 8..110 - 8].copy_from_slice(&99_u32.to_le_bytes());
+    let mut mirror = vec![0; 337 - 8];
+    mirror[92 - 8..96 - 8].copy_from_slice(&2_u32.to_le_bytes());
+    mirror[96 - 8..100 - 8].copy_from_slice(&10_u32.to_le_bytes());
+    mirror[100 - 8..104 - 8].copy_from_slice(&99_u32.to_le_bytes());
+    let (bytes, map) = cluster_and_map(&[
+        Object {
+            id: 99,
+            form: 0,
+            flags: 0x2000,
+            body: part_body("JMFastPatternFunction"),
+        },
+        Object {
+            id: 11,
+            form: 1,
+            flags: 0x2000,
+            body: group.clone(),
+        },
+        Object {
+            id: 12,
+            form: 1,
+            flags: 0x2000,
+            body: group,
+        },
+        Object {
+            id: 20,
+            form: 1,
+            flags: 0x2000,
+            body: mirror,
+        },
+    ]);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let types = TypeTable::parse(&type_table(&["CLSID_JMPart", "CLSID_JMGroup"], &[])).unwrap();
+    let mut listed = vec![
+        Listed {
+            object: 10,
+            kind: Kind::Function(Some("JMHoleFunction".into())),
+            suppressed: Some(false),
+        },
+        Listed {
+            object: 11,
+            kind: Kind::Group,
+            suppressed: Some(false),
+        },
+    ];
+    let mirror = cluster.object(20).unwrap();
+    assert_eq!(
+        super::mirror_seeds(&cluster, &types, &listed, &mirror).unwrap(),
+        (vec![10, 11], 333, true)
+    );
+    assert_eq!(
+        super::mirror_seed(&cluster, &types, &listed, 10).unwrap(),
+        10
+    );
+    assert!(super::mirror_seed(&cluster, &types, &listed, 999).is_err());
+    listed.push(Listed {
+        object: 12,
+        kind: Kind::Group,
+        suppressed: Some(false),
+    });
+    assert!(super::mirror_seed(&cluster, &types, &listed, 99).is_err());
+}
