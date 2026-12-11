@@ -1,3 +1,4 @@
+# P33 adds one design (scripted in Inventor; a named gap in SolidWorks).
 # F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Contract tests: generated Python executes against the recording COM model.
 
@@ -683,10 +684,10 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 273)  # Includes the feature isolation cases.
+        self.assertEqual(len(module.DESIGNS), 274)  # Includes the feature isolation cases.
         # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
         # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 260)  # P04f, P04g and P04h now retain suppressed fillets; other API gaps remain.
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 261)  # Unsupported property kinds retain explicit API gap reasons; P04f, P04g and P04h now retain suppressed fillets.
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])
@@ -939,6 +940,14 @@ class InventorContractTests(unittest.TestCase):
                 app, row = self.execute(module, design, major=older)
                 self.assertEqual(row['status'], 'not_scripted')
                 self.assertIn('2022+', row['error'])
+
+    def test_p33_two_face_splits(self):
+        module, design = self.real_design("P33a")
+        app, row = self.execute(module, design)
+        self.assertEqual(row["status"], "ok", row)
+        calls = [c for c in app.calls if c[0] == "SplitFeatures.SplitFaces"]
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(c[2] is False and c[3].Count == 1 for c in calls))
 
     def test_split_modes_and_restored_view_representation(self):
         for did, method, flag in [('E03a','SplitBody',None), ('E03b','TrimSolid',True),

@@ -1276,12 +1276,12 @@
   "why_not": ""
  },
  "F66b": {
-  "scripted": false,
-  "why_not": "ToEntityExtentDefinition.create with BRepVertex requires a vertex selector absent from this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "F66c": {
-  "scripted": false,
-  "why_not": "ToEntityExtentDefinition.create with BRepBody requires a body target selector absent from this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "F67a": {
   "scripted": true,
@@ -1300,12 +1300,12 @@
   "why_not": ""
  },
  "F68b": {
-  "scripted": false,
-  "why_not": "Matrix3D.setToRotation is not used by the Fusion builder."
+  "scripted": true,
+  "why_not": ""
  },
  "F68c": {
-  "scripted": false,
-  "why_not": "Matrix3D.setToRotation is not used by the Fusion builder."
+  "scripted": true,
+  "why_not": ""
  },
  "F68d": {
   "scripted": true,
@@ -1770,6 +1770,10 @@
  "P32c": {
   "scripted": false,
   "why_not": "Inventor-only isolation recipe: the booklet asks only Inventor volunteers for it."
+ },
+ "P33a": {
+  "scripted": true,
+  "why_not": ""
  },
  "S01a": {
   "scripted": true,

@@ -249,3 +249,5 @@ Fusion extrudes may use `direction: two_sides`, `extent: through_all`, and
 leaves the app default. Nonempty lists are not implemented. F51 tests these
 Fusion history semantics; other programs are not applicable. A refused Join
 is reported as not_scripted with the exact API exception and manual instructions.
+
+F66b selects `to_vertex` by `body` index and exact `point` in mm; F66c selects `to_body` by index. Both use a native To Object extent. F68b/c use `move_body` with `rotation` (`angle` in degrees, nonzero XYZ `axis`, `origin` in mm); F68c then records a separate translation move.

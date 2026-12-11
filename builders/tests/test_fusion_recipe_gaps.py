@@ -21,7 +21,8 @@ class RecipeGapsTests(unittest.TestCase):
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, scripted, rows)
         # F63a-c plus F64a-c (a thin extrude of an open profile, centred) since Fusion 2026.12.10.4
         self.assertEqual(sum(c[0] == 'thin_extrude' for c in log), 6)
-        self.assertEqual(sum(c[0] == 'free_move' for c in log), 2)
+        # F68b rotates; F68c rotates then translates.
+        self.assertEqual(sum(c[0] == 'free_move' for c in log), 5)
         self.assertEqual(sum(c[0] == 'remove_body' for c in log), 2)
         self.assertEqual(sum(c[0] == 'project' for c in log), 2)
         expected = {
@@ -39,6 +40,41 @@ class RecipeGapsTests(unittest.TestCase):
             if row['id'] not in scripted:
                 self.assertEqual(row['status'], 'not_scripted')
                 self.assertTrue(row['error'])
+
+    def test_vertex_and_rotation_contracts(self):
+        ns, rows, log, _, _ = self.execute(self.designs())
+        for did in ('F66b', 'F66c', 'F68b', 'F68c'):
+            row = next(r for r in rows if r['id'] == did)
+            self.assertEqual(row['status'], 'ok', row)
+        recipes = {r['id']: r for r in self.designs()['recipes']}
+        for point in ([123, 10, 12], [10, 10, 16]):
+            import copy
+            spec = copy.deepcopy(recipes['F66'])
+            spec['variants'] = {'b': spec['variants']['b']}
+            spec['variants']['b']['ops'][-1]['to_vertex']['point'] = point
+            # A fresh output folder: the first run's F66b output would otherwise count as already built.
+            import tempfile
+            from pathlib import Path
+            self.tmp = tempfile.TemporaryDirectory(dir=Path(self.tmp.name).parent)
+            self.addCleanup(self.tmp.cleanup)
+            _, result, _, _, _ = self.execute({'recipes': [spec]})
+            self.assertEqual(result[0]['status'], 'failed', result)
+        import copy
+        from unittest.mock import patch
+        original = base.mock.Body.__init__
+        def duplicate(body, *args, **kwargs):
+            original(body, *args, **kwargs)
+            body.vertices.extend(list(body.vertices))
+        spec = copy.deepcopy(recipes['F66'])
+        spec['variants'] = {'b': spec['variants']['b']}
+        self.tmp = tempfile.TemporaryDirectory(dir=Path(self.tmp.name).parent)
+        self.addCleanup(self.tmp.cleanup)
+        with patch.object(base.mock.Body, '__init__', duplicate):
+            _, result, _, _, _ = self.execute({'recipes': [spec]})
+        self.assertIn('not unique', result[0]['error'])
+        move = recipes['F68']['variants']['b']['ops'][-1]
+        self.assertEqual(ns['translate']([move])['features'][0]['rotation'],
+                         {'angle': 90, 'axis': [0, 0, 1], 'origin': [0, 0, 0]})
 
     def test_answer_keys(self):
         """Annulus area π(R²−r²) times height: centered 40π, inner 36π,

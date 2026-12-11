@@ -751,6 +751,10 @@
   "scripted": false,
   "why_not": "loft build and read-back not implemented"
  },
+ "P33a": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
  "S01a": {
   "scripted": false,
   "why_not": "sheetmetal build and read-back not implemented"

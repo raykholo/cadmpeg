@@ -5,6 +5,149 @@
   "source": "recipes.html",
   "recipes": [
     {
+      "id": "P33",
+      "rev": 1,
+      "scripted": true,
+      "app": "fusion",
+      "title": "Split a face with a sketch line and with a plane",
+      "base": null,
+      "source_text": "Fusion, SolidWorks, Inventor and Onshape onlySplit a face with a sketch line and with a plane. On XY sketch a fully dimensioned rectangle x 0..40, y 0..20; extrude 10 upward (+Z), New Body. On the top face (z = 10) sketch and dimension one line x = 15 from y 0 to y 20. Split only the top face with that sketch line. Create an offset plane parallel to YZ at x = 30; split only the top piece x 15..40 with that plane. Expected: one body, volume 8000 mm³, 8 faces, with the top in three pieces x 0..15, 15..30, 30..40; bounding box (0,0,0) to (40,20,10) mm. Save as P33a.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    40,
+                    20,
+                    0
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "name": "split_line",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    20,
+                    10,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "dims": true,
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    15,
+                    0,
+                    10
+                  ],
+                  "b": [
+                    15,
+                    20,
+                    10
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "split",
+              "params": {
+                "method": "face",
+                "tool": "split_line",
+                "faces": [
+                  {
+                    "face": {
+                      "contains": [
+                        10,
+                        10,
+                        10
+                      ],
+                      "normal": "+Z"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "split",
+              "params": {
+                "method": "face",
+                "tool": {
+                  "base": "YZ",
+                  "offset": 30
+                },
+                "faces": [
+                  {
+                    "face": {
+                      "contains": [
+                        25,
+                        10,
+                        10
+                      ],
+                      "normal": "+Z"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "Split a face with a sketch line and with a plane. On XY sketch a fully dimensioned rectangle x 0..40, y 0..20; extrude 10 upward (+Z), New Body. On the top face (z = 10) sketch and dimension one line x = 15 from y 0 to y 20. Split only the top face with that sketch line. Create an offset plane parallel to YZ at x = 30; split only the top piece x 15..40 with that plane. Expected: one body, volume 8000 mm³, 8 faces, with the top in three pieces x 0..15, 15..30, 30..40; bounding box (0,0,0) to (40,20,10) mm. Save as P33a."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 8000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              40,
+              20,
+              10
+            ]
+          ],
+          "faces": 8,
+          "solids": 1,
+          "size": [
+            40,
+            20,
+            10
+          ]
+        }
+      }
+    },
+    {
       "base": null,
       "variants": {
         "a": {
@@ -11118,15 +11261,132 @@
         },
         "b": {
           "source_text": "As F45a: target slab x/y ±10 z12…16; source XY rectangle 8 × 10, To Object vertex (10,10,12), +Z, zero offset, New Body.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "ToEntityExtentDefinition.create with BRepVertex requires a vertex selector absent from this builder."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 12
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    12
+                  ],
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "distance": 4,
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 8,
+                  "h": 10
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "start": "profile",
+              "extent": "to_vertex",
+              "to_vertex": {
+                "body": 0,
+                "point": [
+                  10,
+                  10,
+                  12
+                ]
+              }
+            }
+          ],
+          "scripted": true,
+          "notes": "not yet checked on a real Fusion run"
         },
         "c": {
           "source_text": "From b change only target to the whole slab body; nearest boundary z12.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "ToEntityExtentDefinition.create with BRepBody requires a body target selector absent from this builder."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 12
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    12
+                  ],
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "distance": 4,
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 8,
+                  "h": 10
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "start": "profile",
+              "extent": "to_body",
+              "to_body": 0
+            }
+          ],
+          "scripted": true,
+          "notes": "not yet checked on a real Fusion run"
         }
       },
       "expect": {
@@ -11461,15 +11721,122 @@
         },
         "b": {
           "source_text": "Same original block; instead rotate +90° about world Z through origin.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "Matrix3D.setToRotation is not used by the Fusion builder."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "extent": "distance",
+              "op": "new"
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "move_body",
+              "params": {
+                "body": 0,
+                "rotation": {
+                  "angle": 90,
+                  "axis": [
+                    0,
+                    0,
+                    1
+                  ],
+                  "origin": [
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              }
+            }
+          ],
+          "scripted": true,
+          "notes": "not yet checked on a real Fusion run"
         },
         "c": {
           "source_text": "From b add X25 translation after rotation.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "Matrix3D.setToRotation is not used by the Fusion builder."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "extent": "distance",
+              "op": "new"
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "move_body",
+              "params": {
+                "body": 0,
+                "rotation": {
+                  "angle": 90,
+                  "axis": [
+                    0,
+                    0,
+                    1
+                  ],
+                  "origin": [
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "move_body",
+              "params": {
+                "body": 0,
+                "translation": [
+                  25,
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "scripted": true,
+          "notes": "not yet checked on a real Fusion run"
         },
         "d": {
           "source_text": "From a add centered 8 × 6 Through All +Z cut before Move. Move must retain cut dimensions.",

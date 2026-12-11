@@ -290,6 +290,11 @@ class CommonTests(unittest.TestCase):
         self.assertIn(('split', 'splitBody'), self.feature_calls('E03a'))
         self.assertIn(('split', 'splitFace'), self.feature_calls('E03d'))
 
+    def test_p33_two_face_splits(self):
+        log = self.feature_calls("P33a")
+        self.assertEqual(log.count(("split", "splitFace")), 2)
+        self.assertNotIn(("split", "splitBody"), log)
+
     def test_f42_split_precedes_face_supported_pocket(self):
         log = self.feature_calls('F42a')
         split = log.index(('split', 'splitFace'))
