@@ -43,13 +43,13 @@ RECIPES = [dict(id='declined', scripted=False, why_not='native thread unsupporte
            dict(id='gap', scripted=True, why_not='')]
 def build_design(app, recipe, out, fc, part, sketcher, importer):
     if recipe['id'] == 'gap':
-        app.newDocument('gap').addObject('PartDesign::Fillet', 'Fillet')
+        app.newDocument('gap').addObject('PartDesign::Pocket', 'Pocket')
 """
         rows = ff.record_source(source)
         self.assertEqual([r['id'] for r in rows], ['declined', 'built', 'gap'])
         self.assertEqual([r['status'] for r in rows], ['not_scripted', 'ok', 'not_scripted'])
         self.assertEqual(rows[0]['error'], 'native thread unsupported')
-        self.assertIn('PartDesign::Fillet', rows[2]['error'])
+        self.assertIn('PartDesign::Pocket', rows[2]['error'])
         with self.assertRaisesRegex(RuntimeError, 'geometry mismatch'):
             ff.record_source(source + "\n    raise RuntimeError('geometry mismatch')\n")
 
@@ -77,6 +77,36 @@ def build_design(app, recipe, out, fc, part, sketcher, importer):
         self.assertEqual(top.distToShape(ff.Vertex(ff.Vector(12, 21, 25)))[0], 0)
         pad.TaperAngle = 3
         with self.assertRaisesRegex(ff.RecordingGap, 'tapered'):
+            doc.recompute()
+
+    def test_recording_box_fillet_geometry_and_suppression(self):
+        doc = ff.RecordingApp().newDocument('fillet')
+        body = doc.addObject('PartDesign::Body', 'Body')
+        sk = body.newObject('Sketcher::SketchObject', 'Sketch')
+        points = [ff.Vector(x, y) for x, y in ((0, 0), (10, 0), (10, 8), (0, 8))]
+        for a, b in zip(points, points[1:] + points[:1]):
+            sk.addGeometry(ff.LineSegment(a, b))
+        pad = body.newObject('PartDesign::Pad', 'Pad')
+        pad.Profile, pad.Length = sk, 6
+        doc.recompute()
+        names = ['Edge%d' % (i+1) for i, e in enumerate(pad.Shape.Edges)
+                 if abs(e.Vertexes[1].Point.z-e.Vertexes[0].Point.z) == 6]
+        fillet = body.newObject('PartDesign::Fillet', 'Fillet')
+        fillet.Base, fillet.Radius = (pad, names), 1
+        doc.recompute()
+        loss = 1-math.pi/4
+        self.assertAlmostEqual(body.Shape.Volume, 480-24*loss)
+        self.assertAlmostEqual(body.Shape.Area, 376+24*(math.pi/2-2)-8*loss)
+        self.assertTrue(body.Shape.isValid())
+        self.assertIs(body.Tip, fillet)
+        doc.recompute()
+        self.assertAlmostEqual(body.Shape.Volume, 480-24*loss)
+        fillet.Suppressed = True
+        doc.recompute()
+        self.assertEqual(body.Shape.Volume, 480)
+        fillet.Suppressed = False
+        fillet.Radius = 4
+        with self.assertRaisesRegex(ff.RecordingGap, 'oversized'):
             doc.recompute()
 
     def test_circle_pad_geometry(self):
@@ -208,6 +238,9 @@ class EmitterTests(unittest.TestCase):
         rt = load_runtime(emit_freecad.emit(self.specs)['builders/dist/freecad/build_freecad.py'])
         shared = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
         for rid, want in shared.items():
+            if rid == 'A27a':  # A27 is outside FreeCAD's booklet scope.
+                self.assertNotIn(rid, rt['BY_ID'])
+                continue
             row = rt['BY_ID'][rid]
             if row['scripted']:
                 self.assertEqual(row['kind'], 'assembly', rid)
@@ -2062,6 +2095,13 @@ class CoverageEvidenceTest(unittest.TestCase):
         self.assertEqual(len(rows), len(coverage.core.load_emitter('freecad').capability(core.load_specs())))
         # Execution moves P01a/P01b, P13a/P13b, P15a/P15b, P16a, P24a,
         # S01a/S01b, S16a/S16b/S16c, X07a and E02a out of the blanket gap.
+        # P04a/b/c/f/g/h, P21a/c, X15b, S07a/b/c and S15a move to scripted
+        # after analytic box-edge fillet recompute; S15b still needs Pocket recompute.
+        by_id = {r['id']: r for r in rows}
+        for rid in ('P04a', 'P04b', 'P04c', 'P04f', 'P04g', 'P04h',
+                    'P21a', 'P21c', 'X15b', 'S07a', 'S07b', 'S07c', 'S15a'):
+            self.assertEqual(by_id[rid]['status'], 'ok', by_id[rid])
+        self.assertIn('PartDesign::Pocket', by_id['S15b']['error'])
         self.assertTrue(any(r['status'] == 'ok' for r in rows))
         self.assertTrue(all(r['error'] for r in rows if r['status'] == 'not_scripted'))
         with mock.patch.object(ff, 'record_source', side_effect=RuntimeError('recorder failed')):
