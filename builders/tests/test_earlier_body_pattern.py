@@ -27,10 +27,8 @@ class EarlierBodyPatternTests(unittest.TestCase):
         self.assertTrue(row['scripted'])
         self.assertEqual(row['ops'][-1]['feature'], 'seed_cut')
 
-    def test_solidedge_reports_targeting_gap(self):
+    def test_solidedge_scripts_the_earlier_body_cut_and_pattern(self):
         row = next(r for r in core.iter_recipes(core.load_spec('solidedge')) if r['id'] == 'P18a')
-        self.assertFalse(row['scripted'])
-        # The reason names the unverified API member and refuses rather than building unchecked.
-        self.assertIn('TargetDesignBodyOption', row['why_not'])
-        self.assertIn('earlier body', row['why_not'])
-        self.assertIn('refused', row['why_not'])
+        self.assertTrue(row['scripted'])
+        self.assertEqual(row['why_not'], '')
+        self.assertEqual(row['ops'][-1]['feature'], 'seed_cut')

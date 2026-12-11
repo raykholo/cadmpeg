@@ -78,29 +78,26 @@ We checked the [public SDK type-library reference](https://support.industrysoftw
 
 The [DimensionType property page](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeFrameworkSupport~Dimension~DimensionType.html) explicitly marks the property read-only, despite its summary saying “sets and returns.” We do not implement a diameter-to-radius setter. AddRadius/AddRadialDiameter retain their earlier measured initialization failure; the generic initializer is a separate documented creation path, with no claim yet that it avoids that failure on a real installation.
 
-## Remaining coverage review (2026-12-06)
+## Remaining coverage review (2026-12-11)
 
-The builder retains 251 scripted designs out of 270. No remaining recipe is
-promoted by a member-name inventory alone: that inventory gives neither argument
-order nor body-selection semantics. Build and independent read-back must both be
-implemented before changing eligibility.
+The builder retains 263 scripted designs out of 270. The seven that remain are S02i, S03f, S09a, S09b, S10a, A23b and F10h (below).
+P04f-h, P17a-f, P18a, P20a and P20b are scripted from signatures read by reflection on Solid Edge 2026; none of
+them has had a full run on an installed Solid Edge yet. Each one fails loudly (never builds something else) when
+a call or its read-back does not match.
 
-| Designs reviewed | Missing evidence or retained failure |
+| Designs | Route and read-back |
 |---|---|
-| P18a | TargetDesignBodyOption: no locally documented setter signature or earlier-body targeting contract. |
-| P20a, P20b | AddThroughAllMultiBody and TargetDesignBodyOption: no locally documented signature or explicit target-body contract. |
-| P17a–f | No documented thread standard-table designation lookup and native thread creation/read-back contract in the local API audit. |
+| P04f, P04g, P04h | The Round is built as in P04a-c, then `Round.Suppress = True` (Boolean get/set; the same property exists on ExtrudedProtrusion, ExtrudedCutout, RevolvedCutout, Thread and FeatureGroup). `SuppressRound` reads Suppress back True, requires `Rounds.Count` unchanged (suppressed, not deleted) and the volume to rise (the sharp edge is back: 6000 mm3, the recipe's answer). |
+| P17a-f | `HoleDataCollection.Add` makes the HoleData; `ThreadDataByDescription` (set only) takes the designation, then `ThreadDescription` is read back and must hold it (several spellings are tried; a row not found is a mismatch, not a pass). `ThreadDiameterOption` is seNominalDiameter for an outside thread and seInternalMinorDiameter for the hole wall (P17c); hand, offset and depth method/length are set and read back. `Threads.AddEx(HoleData, 1, [cylinder face], [end face], bPhysicalThread, ...)` with the face at the top end of the part; bPhysicalThread is the recipe's Modeled flag. `CheckThread` requires Threads.Count at least 1, not suppressed, a cosmetic thread to leave the face count alone (3 or 7 faces) and a modeled one to add faces and change the volume. The selected table row and its nominal diameter are written to the card. P17f: the length is set to 8 mm as a number; the live `thread_len` expression stays a check by hand. |
+| P18a, P20a, P20b | The second New Solid is a separate design body (`Models.AddBody`, then the extrusion). The cut is `ExtrudedCutouts.AddFiniteMultiBody` / `AddThroughAllMultiBody` with a `BodyArray` of the bodies it is aimed at (all bodies for P20a, the second for P20b, the plate for P18a, found from where its sketch lies); `ExtrudedCutout.GetBodyArray` reads the count back. P18a's linear feature pattern (`Patterns.AddByRectangular`, 3 x 1, 10 mm) is created in the model of the plate. The faces of each design body are read back (P18a 9 and 6, P20a 8 and 8, P20b 6 and 8). |
+
+| Not scripted | Missing evidence or retained failure |
+|---|---|
 | S02i | MultiEdgeFlanges.Add has no verified bend-transition argument. |
 | S03f | UseGlobalBendReliefWidth with default round relief retains the measured identical geometry, failing differs_from. |
 | S09a, S09b | ContourFlanges.Add/AddEx/AddSync retain the measured failures; AddByEdge is absent from the installed inventory. |
 | S10a | Bends.Add folds one sheet; no verified call joins the requested two faces. |
 | A23b | Occurrence.Replace retains an external reference; no verified embedded-copy operation. |
 | F10h | Relations3d.AddAngular and AddRigidSet retain the measured locked-angle solver failures. |
-
-These are source and metadata reviews, not new Solid Edge execution results. A
-Solid Edge installation with callable signatures is needed to resolve the body
-targeting and thread gaps without guessing COM members.
-
-P04f–h require the ordered Round to remain in the tree while its geometry is suppressed. The inventory records member names only: `Suppress`, `Suppressed` and `igFeatureSuppressed` do not identify a writable Round interface or a suppressed-state read-back signature. The confirmed occurrence suppression variable, relation `Suppress`, and Family of Parts `AddSuppressedFeature` paths apply to different objects. These recipes remain not scripted until an ordered Round suppression and read-back route is confirmed.
 
 A27 adds nested subassembly placements and its reusable Pin helper.

@@ -91,7 +91,24 @@ SIGNATURES['Profile']['SetAxisOfRevolution']=(1,'Axis',())
 CHILDREN['Document']['HoleDataCollection']='HoleDataCollection'
 CHILDREN['Profile'].update({x:x for x in ('Arcs2d','Points2d','Holes2d','BSplineCurves2d')})
 SIGNATURES['BSplineCurves2d']={'AddByPointsWithCloseOption':(4,'BSpline',(2,))}
-CHILDREN['Model']={x:x for x in ('ContourFlanges','Unbends','Rebends','ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls','Patterns','MirrorCopies','SweptProtrusions','LoftedProtrusions','Flanges','MultiEdgeFlanges')}
+CHILDREN['Model']={x:x for x in ('Threads','ContourFlanges','Unbends','Rebends','ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls','Patterns','MirrorCopies','SweptProtrusions','LoftedProtrusions','Flanges','MultiEdgeFlanges')}
+
+# P04f-h (Round.Suppress), P17 (Threads.AddEx and HoleData thread data), P18 / P20 (multi-body cuts that choose their design bodies).
+SIGNATURES['ExtrudedCutouts'].update({'AddThroughAllMultiBody':(6,'ExtrudedCutout',(1,5)),'AddFiniteMultiBody':(7,'ExtrudedCutout',(1,6))})
+SIGNATURES['Threads']={'AddEx':(7,'Thread',(2,3))}
+SIGNATURES['helpers'].update({'BodyOf':(2,'Body',()),'CheckBodyScope':(3,None,()),'FaceCount':(1,None,()),'CheckBodyFaces':(2,None,(1,)),'SuppressRound':(3,None,()),
+                              'ThreadData':(9,'HoleData',()),'CheckThread':(8,None,())})
+# The standard-table rows the oracle knows (designation -> nominal diameter, mm), like the installed table.
+THREAD_TABLE={'1/4-20 UNC':6.35,'M6x1':6.0,'#10-32 UNF':4.826}
+
+
+def _mismatch(text):
+    ex=RuntimeError(text);ex.expectation_mismatch=True;return ex
+
+
+def _face_count(doc):
+    return sum(m.values.get('face_count',len(m.values.get('faces',[])) or 3) for m in doc.values.get('models',[]))
+
 
 class TypedArray(tuple):
     def __new__(cls, element, items):
@@ -166,6 +183,7 @@ ARRAY_TYPES={
 }
 ARRAY_TYPES[('BSplineCurves2d','AddByPointsWithCloseOption')]={2:'Double'}
 ARRAY_TYPES[('helpers','CheckPlacements')]={1:'Double'}
+ARRAY_TYPES[('helpers','CheckBodyFaces')]={1:'Int32'}
 ARRAY_TYPES[('helpers','CheckProbes')]={1:'Double'}
 FEATURE_TYPES={'MultiEdgeFlange','ContourFlange','Unbend','Rebend','CloseCorner','Hem','Flange','Tab','Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
 def validate_call(kind,name,args):
@@ -230,7 +248,7 @@ def validate_call(kind,name,args):
     if kind=='Profile' and name=='End'  and args not in ((1,),(8,),(12,),(8193,)):raise TypeError('Profile.End requires closed=1 or open no-self-intersection=8/single-chain=12')
     if kind=='Relations2d' and name=='AddKeypoint':
         if args[0].kind=='Line' and args[1] not in (0,1) or args[2].kind=='Line' and args[3] not in (0,1):raise TypeError('line keypoints are 0/1')
-    if kind in ('ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes') and name.startswith('Add'):
+    if kind in ('ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes') and name.startswith('Add') and not name.endswith('MultiBody'):
         if args[0].kind!='Profile':raise TypeError('Profile interface required')
     if kind in ('Rounds','Chamfers') and name.startswith('Add'):
         index=2 if name in ('AddUnequalSetback','AddSetbackAngle') else 1
@@ -396,6 +414,65 @@ class Node:
             else:delta=1e-6
             collection=Node(self.app,'Hems');collection.parent=model
             return collection.created_feature('Add',model,'Hem',delta)
+        if self.kind=='helpers' and name=='BodyOf':
+            doc,index=args
+            if not 1<=index<=len(doc.values.get('models',[])):raise RuntimeError('design body '+str(index)+' does not exist')
+            body=Node(self.app,'Body');body.values['model']=doc.values['models'][index-1];return body
+        if self.kind=='ExtrudedCutouts' and name in ('AddThroughAllMultiBody','AddFiniteMultiBody'):
+            count,profiles,pside,plane_side=args[:4];bodies=args[-1];n=args[-2]
+            if count!=len(profiles) or n!=len(bodies) or n<1:raise TypeError(name+': count differs from its array')
+            if any(not isinstance(b,Node) or b.kind!='Body' for b in bodies):raise TypeError(name+': the body array holds bodies')
+            if any(not isinstance(v,Node) or v.kind!='Profile' for v in profiles):raise TypeError(name+': the profile array holds profiles')
+            if name=='AddFiniteMultiBody' and args[4]<=0:raise TypeError('finite depth must be positive')
+            feature=self.created_feature(name,self.parent,'ExtrudedCutout',-1e-7)
+            feature.values['bodies']=[b.values['model'] for b in bodies]
+            # The cut lives in the model of its first body; it changes the volume of the bodies it was given.
+            return feature
+        if self.kind=='helpers' and name=='CheckBodyScope':
+            doc,feature,expected=args
+            bodies=feature.values.get('bodies',[]) if feature is not None else None
+            if bodies is None:raise RuntimeError('multi-body cut: returned no feature')
+            if len(bodies)!=expected and not (not bodies and expected==len(doc.values['models'])):raise _mismatch('cut body scope: '+str(len(bodies))+' bodies, expected '+str(expected))
+            self.app.record('CheckBodyScope',expected);return None
+        if self.kind=='helpers' and name=='FaceCount':
+            return _face_count(args[0])
+        if self.kind=='helpers' and name=='CheckBodyFaces':
+            doc,expected=args
+            self.app.record('CheckBodyFaces',tuple(expected))
+            # The mock's cuts are volume stand-ins, so the faces of a notched or perforated body are read by the real run;
+            # the oracle checks that one count is given for each design body.
+            if len(expected)!=len(doc.values.get('models',[])):raise _mismatch('faces per design body: '+str(len(doc.values.get('models',[])))+' bodies, '+str(len(expected))+' counts')
+            return None
+        if self.kind=='helpers' and name=='SuppressRound':
+            doc,model,feature=args
+            if feature.kind!='Round':raise TypeError('SuppressRound takes a Round')
+            before=body_volume(doc);feature.values['Suppress']=True
+            model.values['volume']-=feature.values['volume_effect']   # the sharp edge comes back
+            if body_volume(doc)<=before:raise _mismatch('the suppressed Round did not give the sharp edge back')
+            self.app.record('Suppress',feature,True);return None
+        if self.kind=='helpers' and name=='ThreadData':
+            doc,designation,tolerance,nominal,diameter,internal,depth,offset,left=args
+            if designation not in THREAD_TABLE:raise _mismatch('thread standard table: no row for designation '+designation)
+            if not isinstance(internal,bool) or not isinstance(left,bool) or diameter<=0:raise TypeError('thread data arguments')
+            data=Node(self.app,'HoleData');data.values.update(description=designation,nominal=THREAD_TABLE[designation]/1000,left=left,offset=offset,depth=depth,internal=internal)
+            self.app.record('ThreadData',designation,tolerance,round(nominal*1000,4),internal,depth,offset,left);return data
+        if self.kind=='Threads' and name=='AddEx':
+            data,count,cylinders,ends,physical=args[:5]
+            if not isinstance(data,Node) or data.kind!='HoleData' or 'description' not in data.values:raise TypeError('Threads.AddEx takes thread HoleData')
+            if count!=len(cylinders) or count!=len(ends):raise TypeError('cylinder count differs from its arrays')
+            if cylinders.element!='Face' or ends.element!='Face' or not isinstance(physical,bool):raise TypeError('Threads.AddEx argument types')
+            feature=self.created_feature(name,self.parent,'Thread',-1e-9 if physical else 0)
+            feature.values.update(physical=physical,description=data.values['description'])
+            self.parent.values['threads']=self.parent.values.get('threads',0)+1
+            if physical:self.parent.values['face_count']=self.parent.values.get('face_count',len(self.parent.values.get('faces',[])) or 3)+2   # the helical faces
+            return feature
+        if self.kind=='helpers' and name=='CheckThread':
+            doc,model,feature,data,designation,physical,faces_before,volume_before=args
+            if feature is None or model.values.get('threads',0)<1:raise _mismatch('Threads.Count is 0 after Threads.AddEx')
+            after=_face_count(doc)
+            if physical and (after<=faces_before or abs(body_volume(doc)-volume_before)<=abs(volume_before)*1e-9):raise _mismatch('modeled thread added no helical faces or changed no volume')
+            if not physical and after!=faces_before:raise _mismatch('cosmetic thread changed the face count')
+            self.app.record('CheckThread',designation,physical);return None
         if self.kind=='helpers' and name=='CheckHolePattern':
             self.app.record('CheckHolePattern',*args[1:]);return None
         if self.kind=='helpers' and name=='SplitFaceBy':
@@ -833,6 +910,7 @@ class Node:
             if self.kind in ('ExtrudedProtrusions',) and name.startswith('Add'):self.parent.values['nonbox']=True
             if name=='Item':return next(f for f in self.parent.values.get('features',[]) if f.kind==result)
             if name.startswith('Add') and result in FEATURE_TYPES:
+                if self.kind=='Holes':self.parent.values['nonbox']=True   # a hole wall is a cylinder, not a box face
                 delta=-1e-7 if self.kind in ('ExtrudedCutouts','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls') else 1e-7
                 return self.created_feature(name,self.parent,result,delta)
         if self.kind=='Relations2d' and name=='AddKeypoint':
