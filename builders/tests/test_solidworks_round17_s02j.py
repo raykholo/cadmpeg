@@ -100,7 +100,8 @@ class S02jBuildTests(Round4Base):
         self.assertEqual(len(self.designs), 209)  # P04 r6 adds f, g, h
         # S02i and S04c are skipped by name; S02j is one more scripted design (round 4's count was 103); round 19 adds 29
         # scripted assembly designs (A11 to A19, A25), round 19b the other 15 (A20 to A24, A26): 104 + 29 + 15 = 148, 148 + 4 not scripted.
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 184)
+        # P04f, P04g and P04h moved to scripted feature suppression.
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 187)
 
     def test_the_flange_gets_its_own_radius_and_k_factor(self):
         for revision in ('26.5.0', '34.4.0'):

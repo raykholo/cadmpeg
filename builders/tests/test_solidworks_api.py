@@ -230,7 +230,8 @@ class ApiContractTests(GeneratedSolidWorksTests):
         by_id = {r['id']: r for r in rows}
         self.assertTrue(all(by_id[i]['status'] == 'ok' for i in ids),
                         [by_id[i] for i in sorted(ids)])
-        self.assertEqual(sum(r['status'] == 'ok' for r in rows), 184)
+        # P04f, P04g and P04h moved to scripted feature suppression.
+        self.assertEqual(sum(r['status'] == 'ok' for r in rows), 187)
         calls = [c for c in app.calls if c[0] == 'MultiSelect2']
         self.assertGreaterEqual(len(calls), len(ids))
         self.assertIn(('MultiSelect2', 1, True, 1), calls)  # appended mate entity

@@ -7472,6 +7472,12 @@ class Builder:
         if kind == 'extrude' and op.get('distance_expression'):
             display = check(feature.GetFirstDisplayDimension(), 'the extrude has no depth dimension to drive')
             self.drive(check(display.GetDimension2(0), 'depth dimension unavailable'), op['distance_expression'], 'extrude depth')
+        if op.get('suppressed_in_tree'):
+            check(feature.SetSuppression2(swSuppressFeature, swThisConfiguration, None), 'Feature suppression failed')
+            states = feature.IsSuppressed2(swThisConfiguration, None)
+            if not states or not all(states):
+                raise RuntimeError('Feature suppression read-back failed')
+            check(doc.EditRebuild3(), 'Feature suppression rebuild failed')
         if op.get('feature_name'):
             feature.Name = op['feature_name']
         self.last = feature
@@ -16472,6 +16478,13 @@ Private Sub ReadBackLimits(ByVal mateName As String, ByVal angular As Boolean, B
     AddLimitNote mateName & ": limits " & storedText & " stored (read back relative to the pose " & poseText & ")"
 End Sub
 
+Private Sub CheckFeatureSuppression(ByVal feature As Object)
+    Dim states As Variant
+    states = feature.IsSuppressed2(swThisConfiguration, Empty)
+    If Not IsArray(states) Then Err.Raise 5, , "Feature suppression read-back failed"
+    If Not CBool(states(LBound(states))) Then Err.Raise 5, , "Feature suppression read-back failed"
+End Sub
+
 Private Sub SuppressMate(ByVal mateName As String)
     Dim feature As Object, states As Variant
     If Not mateFeatures.Exists(mateName) Then Err.Raise 5, , "No mate named " & mateName & " was made before this step"
@@ -21341,6 +21354,11 @@ def _vb_raw(ops, helpers):
             lines.append('    If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary() & "; " & callInputs')
         elif kind in ('fillet', 'chamfer'):
             lines.append('    If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()')
+        if op.get('suppressed_in_tree'):
+            lines += [
+                '    If Not feature.SetSuppression2(swSuppressFeature, swThisConfiguration, Empty) Then Err.Raise 5, , "Feature suppression failed"',
+                '    CheckFeatureSuppression feature',
+                '    If Not doc.EditRebuild3() Then Err.Raise 5, , "Feature suppression rebuild failed"']
         if op.get('feature_name'):
             lines.append('    Require feature, "Named feature missing"')
             lines.append('    feature.Name = ' + _vb(op['feature_name']))

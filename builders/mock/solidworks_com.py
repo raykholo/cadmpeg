@@ -1687,6 +1687,11 @@ class FeatureManager:
     def FeatureFillet3(self, options, r1, r2, rho, typ, overflow, conic, radii, distances, rhos, setbacks, points, point_distances, point_rhos):
         values = (options, r1, r2, rho, typ, overflow, conic, radii, distances, rhos, setbacks, points, point_distances, point_rhos)
         feature = self.feature('FeatureFillet3', tuple(v.value if isinstance(v, Variant) else v for v in values), 14)
+        if typ == 0:
+            feature.fillet_radius = r1 * 1000
+            feature.fillet_edges = len(self.app.selections)
+            self.app.currentdoc.p04_fillet = feature
+            self.app.currentdoc.latest = feature
         # Field defect double (round 3, P04d/e): a variable-radius call with Empty
         # unused arrays returned no feature.
         if getattr(self.app, 'variable_fillet_rejects_empty', False) and typ == 1 and distances is None:
@@ -3935,6 +3940,12 @@ class Body:
                   + self.app.candidate_volume_extra.get(self.app.current_candidate(), 0.0)) * 1e-9
         if self.app.current_identity() in self.app.hem_recipes and getattr(self.app.currentdoc, 'hem', None) is None:
             volume -= HEM_ADDED_MM3 * 1e-9  # the geometry's volume is the finished part's: the hem is not in it yet
+        # P04f-h: an independent block/vertical-fillet oracle, driven by the retained feature.
+        if self.app.current_identity() in ('P04f', 'P04g', 'P04h'):
+            feature = getattr(self.app.currentdoc, 'p04_fillet', None)
+            removed = 0 if feature is None or getattr(feature, 'suppressed', False) else (
+                (1 - math.pi / 4) * feature.fillet_radius**2 * 10 * feature.fillet_edges)
+            volume = (6000 - removed) * 1e-9
         return volume
 
     def GetMassProperties(self, density):

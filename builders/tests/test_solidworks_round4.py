@@ -83,7 +83,8 @@ class SheetMetalScriptedTests(Round4Base):
                 self.assertIn(reason, by_id[design_id]['why_not'])
                 with self.assertRaises(self.scope['NotScripted']):
                     self.scope['preflight'](by_id[design_id])
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 184)
+        # P04f, P04g and P04h moved to scripted feature suppression.
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 187)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(self.designs):
             if design['id'] in STILL_NOT:
@@ -280,8 +281,10 @@ class ExpectCheckFailureTests(Round4Base):
         rows, app, entries = self.build([d['id'] for d in self.designs])
         ok = {i for i, r in rows.items() if r['status'] == 'ok'}
         # Revision 26.5 (this default): the seven Corner Relief recipes are gated to 2022+.
-        self.assertEqual(len(ok), 177)  # W07a (construction sketch) added
-        self.assertEqual(len(ok - set(NEW) - {'W07a'}), 151)
+        # P04f, P04g and P04h moved to scripted feature suppression.
+        self.assertEqual(len(ok), 180)  # W07a (construction sketch) added
+        # P04f, P04g and P04h also join the previously scripted set.
+        self.assertEqual(len(ok - set(NEW) - {'W07a'}), 154)
         self.assertFalse([r for r in rows.values() if r['status'] == 'failed'])
 
 

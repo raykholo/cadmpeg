@@ -45,7 +45,8 @@ class NativeRound2Tests(GeneratedSolidWorksTests):
         designs = self.scope['DESIGNS']
         # P17a-f add six not-scripted thread designs.
         self.assertEqual(len(designs), 209)  # P04 r6 (booklet 1.90) adds f, g, h
-        self.assertEqual(sum(d['scripted'] for d in designs), 184)
+        # P04f, P04g and P04h moved to scripted feature suppression.
+        self.assertEqual(sum(d['scripted'] for d in designs), 187)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(designs):
             reason = design['why_not'] if not design['scripted'] else ''
