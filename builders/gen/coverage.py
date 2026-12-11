@@ -19,12 +19,15 @@ except ImportError:
 
 
 def neutral_temp_root():
-    """Honor an explicit recording scratch root, otherwise choose a writable system temp folder."""
-    # A caller may confine recording artifacts to its worktree.
+    """An explicit TMPDIR outside the user's home, else /var/tmp or /tmp, else the platform default."""
+    home = os.path.realpath(os.path.expanduser('~'))
+    # A caller may confine recording artifacts with TMPDIR, but never inside the home folder:
+    # the builders refuse output there, because files made there would carry the user's name.
     explicit = os.environ.get('TMPDIR')
     if explicit and os.path.isdir(explicit) and os.access(explicit, os.W_OK):
-        return os.path.realpath(explicit)
-    home = os.path.realpath(os.path.expanduser('~'))
+        real = os.path.realpath(explicit)
+        if real != home and not real.startswith(home + os.sep):
+            return real
     for candidate in ('/var/tmp', '/tmp', tempfile.gettempdir()):
         real = os.path.realpath(candidate)
         if os.path.isdir(real) and os.access(real, os.W_OK) and not (real + os.sep).startswith(home + os.sep):
