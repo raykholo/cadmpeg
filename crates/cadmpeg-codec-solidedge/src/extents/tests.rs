@@ -325,7 +325,7 @@ fn profile_on_the_axis_stays_unresolved() {
     let result = revolution(2.0, Slot::Dim(FRAC_PI_2), [0.01, 0.0, 0.0]);
     assert!(matches!(
         &result.ir().design.features[0].definition.operation,
-        FeatureOperation::Native { native_options, .. }
+        FeatureOperation::Unresolved { native_options, .. }
             if native_options.keys().any(|key| key.as_str() == "solidedge:profile")
     ));
     assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
@@ -336,7 +336,7 @@ fn unknown_extent_kind_stays_unresolved_with_a_loss() {
     let result = extrusion(EXTRUDE, 99.0, 2.0, Slot::Dim(0.01));
     assert!(matches!(
         &result.ir().design.features[0].definition.operation,
-        FeatureOperation::Native { native_options, .. }
+        FeatureOperation::Unresolved { native_options, .. }
             if native_options.keys().any(|key| key.as_str() == "solidedge:profile")
     ));
     let notes: Vec<_> = result
@@ -359,7 +359,7 @@ fn unresolved_depth_slot_stays_unresolved() {
     let result = extrusion(EXTRUDE, 13.0, 2.0, Slot::Empty);
     assert!(matches!(
         &result.ir().design.features[0].definition.operation,
-        FeatureOperation::Native { native_options, .. }
+        FeatureOperation::Unresolved { native_options, .. }
             if native_options.keys().any(|key| key.as_str() == "solidedge:profile")
     ));
     assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
@@ -580,4 +580,22 @@ fn displaced_protrusion_depth() {
         2,
     ));
     assert!((mm(one_sided(extrude_of(&result))) - 20.0).abs() <= EPS_VALUE);
+}
+
+#[test]
+fn through_all_cutout_side_six_reads_both_sides_with_a_loss() {
+    let result = extrusion(CUTOUT, 16.0, 6.0, Slot::Empty);
+    assert!(matches!(
+        extrude_of(&result).span.as_ref().unwrap(),
+        Span::Between { start, end }
+            if matches!(start.as_ref(), Limit::ThroughAll)
+                && matches!(end.as_ref(), Limit::ThroughAll)
+    ));
+    assert_eq!(
+        codes(&result)
+            .iter()
+            .filter(|code| code.as_str() == "feature.extent-side-assumed")
+            .count(),
+        1
+    );
 }

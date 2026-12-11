@@ -18,7 +18,7 @@ use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::sketch::{
     EntityDefinition, Planar, PlanarCurve, Sketch, SketchEntity, SketchPlane, SketchSolve,
 };
-use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
+use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
@@ -310,9 +310,6 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
     let frame = frame(object.bytes).ok_or_else(|| "its frame does not read".to_owned())?;
     let members_id = View::u32_le_at(object.bytes, profile::PROFILE_2D)
         .ok_or_else(|| "the profile object is too short".to_owned())?;
-    if id.checked_add(1) != Some(members_id) {
-        return Err("its member list is not the next object".to_owned());
-    }
     let list = cluster
         .object(members_id)
         .filter(|list| types.class_name(list.form, list.flags) == Some(PROFILE_2D_CLASS))
@@ -532,16 +529,21 @@ pub(crate) fn project(
     let mut entities = Vec::new();
     let mut unstated = 0_usize;
     for entry in listed {
-        let Kind::Function(Some(_)) = &entry.kind else {
+        let standalone = matches!(&entry.kind, Kind::Other(class) if class == PROFILE_CLASS);
+        if !standalone && !matches!(&entry.kind, Kind::Function(Some(_))) {
             continue;
-        };
+        }
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+        let stored_profiles = if standalone {
+            vec![Ok(entry.object)]
+        } else if types.class_name(object.form, object.flags) == Some(PART_CLASS) {
+            profile_words(cluster, types, &object)
+        } else {
             continue;
-        }
-        for stored in profile_words(cluster, types, &object) {
+        };
+        for stored in stored_profiles {
             let Ok(profile_id) = stored else {
                 losses.push(SolidEdgeLossCode::SketchUnread.note(format!(
                     "feature object {:#x} stores no profile identifier; no sketch is stated",
@@ -579,6 +581,28 @@ pub(crate) fn project(
                 .ok_or_else(|| CodecError::malformed("sketch member count overflows"))?;
             ctx.charge_entities(1, "project Solid Edge sketch")?;
             let id = sketch_id(profile_id);
+            if standalone {
+                losses.push(SolidEdgeLossCode::SketchTimelineAssumed.note(
+                    "a listed profile is read as a sketch operation owned by its timeline feature",
+                ));
+                if let Some(feature) = ir
+                    .design
+                    .features
+                    .iter_mut()
+                    .find(|f| f.id == feature_id(entry.object))
+                {
+                    feature.definition.operation = FeatureOperation::Sketch(id.clone());
+                }
+            }
+            if cluster
+                .object(profile_id)
+                .and_then(|p| View::u32_le_at(p.bytes, profile::PROFILE_2D))
+                != profile_id.checked_add(1)
+            {
+                losses.push(SolidEdgeLossCode::SketchMemberReferenceAssumed.note(
+                    "the nonconsecutive profile-2d reference is read as the profile member list",
+                ));
+            }
             sketches.push(Sketch {
                 id: id.clone(),
                 owner: feature_id(entry.object),
@@ -628,12 +652,12 @@ pub(crate) fn project(
 /// Name the sketches of each feature that no reader typed. A design sketch
 /// is owned by a feature that holds or names it, so a feature that stays
 /// `Unresolved` or `Native` states its sketches as whole-sketch selections in
-/// the native options `profile`, `profile_2`, and so on, and its function as
-/// the native kind. A native feature that already names its sketch is left.
+/// the native options `profile`, `profile_2`, and so on. The operation keeps
+/// its family and source settings.
 pub(crate) fn name_untyped_profiles(listed: &[Listed], ir: &mut CadIr) {
     let design = &mut ir.design;
     for entry in listed {
-        let Kind::Function(Some(function)) = &entry.kind else {
+        let Kind::Function(Some(_)) = &entry.kind else {
             continue;
         };
         let id = feature_id(entry.object);
@@ -649,17 +673,14 @@ pub(crate) fn name_untyped_profiles(listed: &[Listed], ir: &mut CadIr) {
         let Some(feature) = design.features.iter_mut().find(|f| f.id == id) else {
             continue;
         };
-        let mut options = match &feature.definition.operation {
-            FeatureOperation::Unresolved { .. } => NativeOptions::new(),
-            FeatureOperation::Native { native_options, .. }
-                if !native_options
-                    .keys()
-                    .any(|key| key.as_str().ends_with(":profile")) =>
-            {
-                native_options.clone()
-            }
+        let options = match &mut feature.definition.operation {
+            FeatureOperation::Unresolved { native_options, .. }
+            | FeatureOperation::Native { native_options, .. } => native_options,
             _ => continue,
         };
+        if options.keys().any(|key| key.as_str().ends_with(":profile")) {
+            continue;
+        }
         for (index, sketch) in sketches.iter().enumerate() {
             let name = if index == 0 {
                 "profile".to_owned()
@@ -674,14 +695,6 @@ pub(crate) fn name_untyped_profiles(listed: &[Listed], ir: &mut CadIr) {
             };
             options.insert(key, NativeOption::OrderedSelection(selection));
         }
-        let Some(kind) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), function) else {
-            continue;
-        };
-        feature.definition.operation = FeatureOperation::Native {
-            kind,
-            native_options: options,
-            source_settings: NativeOptions::new(),
-        };
     }
 }
 

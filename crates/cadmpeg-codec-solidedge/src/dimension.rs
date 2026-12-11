@@ -3,7 +3,9 @@
 
 use cadmpeg_core::decode::View;
 
-use crate::layout::{dimension, dimension_compact, dimension_short};
+use crate::layout::{
+    dimension, dimension_compact, dimension_short, dimension_short_extended, dimension_short_padded,
+};
 
 /// The offsets of one dimension layout: marker, target, repeated target and
 /// value.
@@ -15,8 +17,8 @@ struct Form {
     value: usize,
 }
 
-/// The two layouts, in the order they are tried: `p` = 148, then `p` = 144.
-const FORMS: [Form; 2] = [
+/// Dimension layouts in descending target-offset order.
+const FORMS: [Form; 5] = [
     Form {
         marker: dimension::MARKER,
         marker_value: dimension::MARKER_VALUE,
@@ -31,6 +33,27 @@ const FORMS: [Form; 2] = [
         target_repeat: dimension_compact::TARGET_REPEAT,
         value: dimension_compact::VALUE,
     },
+    Form {
+        marker: dimension_short_padded::MARKER,
+        marker_value: dimension_short_padded::MARKER_VALUE,
+        target: dimension_short_padded::TARGET,
+        target_repeat: dimension_short_padded::TARGET_REPEAT,
+        value: dimension_short_padded::VALUE,
+    },
+    Form {
+        marker: dimension_short_extended::MARKER,
+        marker_value: dimension_short_extended::MARKER_VALUE,
+        target: dimension_short_extended::TARGET,
+        target_repeat: dimension_short_extended::TARGET_REPEAT,
+        value: dimension_short_extended::VALUE,
+    },
+    Form {
+        marker: dimension_short::MARKER,
+        marker_value: dimension_short::MARKER_VALUE,
+        target: dimension_short::TARGET,
+        target_repeat: dimension_short::TARGET_REPEAT,
+        value: dimension_short::VALUE,
+    },
 ];
 
 fn read(bytes: &[u8], form: &Form) -> Option<f64> {
@@ -44,8 +67,7 @@ fn read(bytes: &[u8], form: &Form) -> Option<f64> {
     View::f64_le_at(bytes, form.value).filter(|value| value.is_finite())
 }
 
-/// The value of a dimension object's bytes, or `None` where neither layout
-/// holds.
+/// The value of a dimension object, when a stored layout reads.
 pub(crate) fn value(bytes: &[u8]) -> Option<f64> {
     FORMS.iter().find_map(|form| read(bytes, form))
 }
@@ -55,20 +77,13 @@ pub(crate) fn assumed_value(bytes: &[u8]) -> Option<f64> {
     if bytes.len() != dimension_short::LEN {
         return None;
     }
-    read(
-        bytes,
-        &Form {
-            marker: dimension_short::MARKER,
-            marker_value: dimension_short::MARKER_VALUE,
-            target: dimension_short::TARGET,
-            target_repeat: dimension_short::TARGET_REPEAT,
-            value: dimension_short::VALUE,
-        },
-    )
+    read(bytes, &FORMS[FORMS.len() - 1])
 }
 
 #[cfg(test)]
 mod tests {
+    use super::value;
+
     #[test]
     fn short_extent_dimension_requires_matching_targets() {
         let mut bytes = vec![0; 402];
@@ -77,8 +92,26 @@ mod tests {
         bytes[166..170].copy_from_slice(&7u32.to_le_bytes());
         bytes[170..178].copy_from_slice(&0.025f64.to_le_bytes());
         assert_eq!(super::assumed_value(&bytes), Some(0.025));
+        assert_eq!(super::value(&bytes), Some(0.025));
         bytes[166..170].copy_from_slice(&8u32.to_le_bytes());
         assert_eq!(super::assumed_value(&bytes), None);
         assert_eq!(super::assumed_value(&bytes[..178]), None);
+    }
+
+    #[test]
+    fn dimension_layouts_read_the_repeated_target_value() {
+        for target_at in [116, 124, 128, 144, 148] {
+            let mut bytes = vec![0; target_at + 62];
+            bytes[target_at - 4..target_at].copy_from_slice(&1_u32.to_le_bytes());
+            bytes[target_at..target_at + 4].copy_from_slice(&42_u32.to_le_bytes());
+            bytes[target_at + 50..target_at + 54].copy_from_slice(&42_u32.to_le_bytes());
+            bytes[target_at + 54..target_at + 62].copy_from_slice(&0.025_f64.to_le_bytes());
+            assert_eq!(value(&bytes), Some(0.025));
+            bytes[target_at + 50..target_at + 54].copy_from_slice(&43_u32.to_le_bytes());
+            assert_eq!(value(&bytes), None);
+            bytes[target_at + 50..target_at + 54].copy_from_slice(&42_u32.to_le_bytes());
+            bytes[target_at + 54..target_at + 62].copy_from_slice(&f64::NAN.to_le_bytes());
+            assert_eq!(value(&bytes), None);
+        }
     }
 }

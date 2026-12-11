@@ -324,6 +324,64 @@ Unstated regions:
 - `0..140` (140 B): §7.1 states no field before the marker.
 - `148..194` (46 B): §7.1 states a type code at this offset and no value between the target and its repeat; the type code is not read.
 
+## `dimension_short`
+
+Spec §7.1 · layout: byte offsets · size: 402 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 112 | 4 | `marker` | `u32` | little | spec | The short dimension form has 402 bytes. · value `1` |
+| 116 | 4 | `target` | `u32` | little | spec | The short dimension form has 402 bytes. |
+| 166 | 4 | `target_repeat` | `u32` | little | spec | The short dimension form has 402 bytes. |
+| 170 | 8 | `value` | `f64` | little | spec | The short dimension form has 402 bytes. |
+
+Unstated regions:
+
+- `0..112` (112 B): Fields before the marker.
+- `120..166` (46 B): Fields before the repeated target.
+- `178..402` (224 B): Fields after the scalar.
+
+## `dimension_short_extended`
+
+Spec §7.1 · layout: byte offsets · size: 186 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 120 | 4 | `marker` | `u32` | little | spec | A `CLSID_JDim` object stores the `u32` value `1`, then the identifier `T` of · value `1` |
+| 124 | 4 | `target` | `u32` | little | spec | the object it dimensions at offset `p`, then a `u32` type code. The `u32` at |
+| 174 | 4 | `target_repeat` | `u32` | little | spec | `p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in |
+| 178 | 8 | `value` | `f64` | little | spec | `p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in |
+
+Unstated regions:
+
+- `0..120` (120 B): §7.1 states no field before the marker.
+- `128..174` (46 B): §7.1 states a type code at this offset and no value between the target and its repeat; the type code is not read.
+
+## `dimension_short_padded`
+
+Spec §7.1 · layout: byte offsets · size: 190 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 124 | 4 | `marker` | `u32` | little | spec | A `CLSID_JDim` object stores the `u32` value `1`, then the identifier `T` of · value `1` |
+| 128 | 4 | `target` | `u32` | little | spec | the object it dimensions at offset `p`, then a `u32` type code. The `u32` at |
+| 178 | 4 | `target_repeat` | `u32` | little | spec | `p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in |
+| 182 | 8 | `value` | `f64` | little | spec | `p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in |
+
+Unstated regions:
+
+- `0..124` (124 B): §7.1 states no field before the marker.
+- `132..178` (46 B): §7.1 states a type code at this offset and no value between the target and its repeat; the type code is not read.
+
 ## `hole_prop_data`
 
 Spec §7.2 · layout: byte offsets · size: 100 B
@@ -587,26 +645,6 @@ Unstated regions:
 - `468..492` (24 B): Other feature fields.
 - `496..520` (24 B): Other feature fields.
 
-## `dimension_short`
-
-Spec §7.1 · layout: byte offsets · size: 402 B
-
-Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
-
-| Offset | Size | Field | Type | Endian | Src | Meaning |
-| -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 112 | 4 | `marker` | `u32` | little | spec | The short dimension form has 402 bytes. · value `1` |
-| 116 | 4 | `target` | `u32` | little | spec | The short dimension form has 402 bytes. |
-| 166 | 4 | `target_repeat` | `u32` | little | spec | The short dimension form has 402 bytes. |
-| 170 | 8 | `value` | `f64` | little | spec | The short dimension form has 402 bytes. |
-
-Unstated regions:
-
-- `0..112` (112 B): Fields before the marker.
-- `120..166` (46 B): Fields before the repeated target.
-- `178..402` (224 B): Fields after the scalar.
-
 ## `extrude_profiles`
 
 Spec §6.1 · layout: byte offsets · size: 68 B
@@ -667,3 +705,20 @@ Unstated regions:
 
 - `0..268` (268 B): Name-relative prefix.
 - `272..296` (24 B): Fields between the plane references.
+
+## `fast_mirror_slots`
+
+Spec §8.2 · layout: byte offsets · size: 72 B
+
+Offsets start after the function name, including its zero byte.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `plane` | `u32` | little | spec | stores the `ReferencePlaneObject` identifier 68 bytes after the end of its |
+
+Unstated regions:
+
+- `0..68` (68 B): Other function slots are not read.

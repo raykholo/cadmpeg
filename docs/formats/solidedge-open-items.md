@@ -143,3 +143,23 @@
 **Known.** A `JMMultiSweepProtrusionFunction` can name a `CLSID_JMTopologyProxy` 72 bytes after its function name and a `CLSID_JProfile` 104 bytes after the name. A straight-edge proxy stores the geometry stated in §7.6. The sketch path reader requires a profile identifier.
 
 **Need.** Save a sweep along a selected body edge and a copy with another edge selected. Compare the path proxy and the section reference.
+
+### DR-1270. Cutout extent selectors
+
+**Question.** What extent does kind `72` select, and what direction does side
+`6` select for a through-all cutout?
+
+**Known.** The extent-kind and side slots of `JMCutoutFunction` reference
+`Double Value Object` records. Kind `16` occurs with side `6`. Kind `72`
+occurs with side `1` or `3`. `JMProtrusionFunction` also stores kind `72`
+with side `2` or `3`. Kind `72` names a `CLSID_JMKeyPointExtent` whose
+finite scalar at offset `280` supplies the distance for side `2` and the
+distance on each side for side `3`. Side `1` does not establish the limiting
+body planes. The decoder charges `feature.extent-keypoint-assumed` for the
+stored-distance reading and `feature.extent-side-assumed` for the reading
+of side `6` as through all on both sides. This item and DR-1264 retain the
+same unresolved direction and keypoint-selection cases.
+
+**Need.** Save a cutout with each through-all direction and a protrusion
+with each limiting-face option. Change only the direction or limit between
+saves. Compare the extent-kind, side and limiting-object slots.

@@ -740,6 +740,152 @@ source = "spec"
 anchor = "`p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in"
 
 [[record]]
+name = "dimension_short"
+kind = "byte"
+size = 402
+section = "7.1"
+anchor = "The short dimension form has 402 bytes."
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+
+[[record.gap]]
+offset = 0
+size = 112
+note = "Fields before the marker."
+
+[[record.field]]
+name = "marker"
+offset = 112
+type = "u32"
+value = 1
+source = "spec"
+anchor = "The short dimension form has 402 bytes."
+
+[[record.field]]
+name = "target"
+offset = 116
+type = "u32"
+source = "spec"
+anchor = "The short dimension form has 402 bytes."
+
+[[record.gap]]
+offset = 120
+size = 46
+note = "Fields before the repeated target."
+
+[[record.field]]
+name = "target_repeat"
+offset = 166
+type = "u32"
+source = "spec"
+anchor = "The short dimension form has 402 bytes."
+
+[[record.field]]
+name = "value"
+offset = 170
+type = "f64"
+source = "spec"
+anchor = "The short dimension form has 402 bytes."
+
+[[record.gap]]
+offset = 178
+size = 224
+note = "Fields after the scalar."
+
+[[record]]
+name = "dimension_short_extended"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+section = "7.1"
+anchor = "The short layouts put `p` at 116, 124 or 128."
+size = 186
+
+[[record.gap]]
+offset = 0
+size = 120
+note = "§7.1 states no field before the marker."
+
+[[record.field]]
+name = "marker"
+offset = 120
+type = "u32"
+value = 1
+source = "spec"
+anchor = "A `CLSID_JDim` object stores the `u32` value `1`, then the identifier `T` of"
+
+[[record.field]]
+name = "target"
+offset = 124
+type = "u32"
+source = "spec"
+anchor = "the object it dimensions at offset `p`, then a `u32` type code. The `u32` at"
+
+[[record.gap]]
+offset = 128
+size = 46
+note = "§7.1 states a type code at this offset and no value between the target and its repeat; the type code is not read."
+
+[[record.field]]
+name = "target_repeat"
+offset = 174
+type = "u32"
+source = "spec"
+anchor = "`p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in"
+
+[[record.field]]
+name = "value"
+offset = 178
+type = "f64"
+source = "spec"
+anchor = "`p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in"
+
+[[record]]
+name = "dimension_short_padded"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+section = "7.1"
+anchor = "The short layouts put `p` at 116, 124 or 128."
+size = 190
+
+[[record.gap]]
+offset = 0
+size = 124
+note = "§7.1 states no field before the marker."
+
+[[record.field]]
+name = "marker"
+offset = 124
+type = "u32"
+value = 1
+source = "spec"
+anchor = "A `CLSID_JDim` object stores the `u32` value `1`, then the identifier `T` of"
+
+[[record.field]]
+name = "target"
+offset = 128
+type = "u32"
+source = "spec"
+anchor = "the object it dimensions at offset `p`, then a `u32` type code. The `u32` at"
+
+[[record.gap]]
+offset = 132
+size = 46
+note = "§7.1 states a type code at this offset and no value between the target and its repeat; the type code is not read."
+
+[[record.field]]
+name = "target_repeat"
+offset = 178
+type = "u32"
+source = "spec"
+anchor = "`p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in"
+
+[[record.field]]
+name = "value"
+offset = 182
+type = "f64"
+source = "spec"
+anchor = "`p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in"
+
+[[record]]
 name = "hole_prop_data"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/dressup.rs"
@@ -1366,58 +1512,6 @@ source = "spec"
 anchor = "| 520 | `Double Value Object`"
 
 [[record]]
-name = "dimension_short"
-kind = "byte"
-size = 402
-section = "7.1"
-anchor = "The short dimension form has 402 bytes."
-parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
-
-[[record.gap]]
-offset = 0
-size = 112
-note = "Fields before the marker."
-
-[[record.field]]
-name = "marker"
-offset = 112
-type = "u32"
-value = 1
-source = "spec"
-anchor = "The short dimension form has 402 bytes."
-
-[[record.field]]
-name = "target"
-offset = 116
-type = "u32"
-source = "spec"
-anchor = "The short dimension form has 402 bytes."
-
-[[record.gap]]
-offset = 120
-size = 46
-note = "Fields before the repeated target."
-
-[[record.field]]
-name = "target_repeat"
-offset = 166
-type = "u32"
-source = "spec"
-anchor = "The short dimension form has 402 bytes."
-
-[[record.field]]
-name = "value"
-offset = 170
-type = "f64"
-source = "spec"
-anchor = "The short dimension form has 402 bytes."
-
-[[record.gap]]
-offset = 178
-size = 224
-note = "Fields after the scalar."
-
-[[record]]
 name = "extrude_profiles"
 kind = "byte"
 section = "6.1"
@@ -1513,3 +1607,24 @@ offset = 296
 type = "u32"
 source = "spec"
 anchor = "268 and 296 bytes"
+
+[[record]]
+name = "fast_mirror_slots"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+section = "8.2"
+anchor = "A fast-mirror group stores its `JMFastMirrorFunction` part identifier at"
+size = 72
+note = "Offsets start after the function name, including its zero byte."
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "Other function slots are not read."
+
+[[record.field]]
+name = "plane"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "stores the `ReferencePlaneObject` identifier 68 bytes after the end of its"

@@ -537,8 +537,10 @@ fn hole(
             Length::new(depth * MM_PER_M)
                 .ok_or_else(|| "the hole depth is not finite".to_owned())?,
         ))
+    } else if is(kind, 14.0) {
+        Limit::Next
     } else {
-        return Err(format!("the extent kind {kind} is not 13 or 16"));
+        return Err(format!("the extent kind {kind} is not 13, 14 or 16"));
     };
     Ok(Read {
         operation: FeatureOperation::Hole(Box::new(Hole {
@@ -835,6 +837,13 @@ pub(crate) fn project(
         };
         match read {
             Ok(read) => {
+                if matches!(&read.operation, FeatureOperation::Hole(hole) if matches!(hole.extent, Some(Limit::Next)))
+                {
+                    losses.push(
+                        SolidEdgeLossCode::FeatureHoleExtentAssumed
+                            .note("hole extent kind 14 is read as ending at the next face"),
+                    );
+                }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = read.operation;
                     selections += usize::from(read.selection_unread);

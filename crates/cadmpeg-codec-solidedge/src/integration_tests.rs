@@ -1734,3 +1734,65 @@ fn geometry_depth_decode_states_no_design_records() {
     assert!(ir.design.sheet_metal_rules.is_empty());
     assert!(ir.scope_violations().is_empty());
 }
+
+#[test]
+fn listed_profile_reads_as_a_sketch_operation() {
+    use crate::test_support::{
+        cluster_and_map, document, navigator_body, profile_group, type_table, Member2d, Object,
+        ProfileFrame, SKETCH_CLASSES,
+    };
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    let frame = ProfileFrame {
+        origin: [0.0; 3],
+        normal: [0.0, 0.0, 1.0],
+        x_axis: [1.0, 0.0, 0.0],
+    };
+    let mut objects = profile_group(
+        100,
+        &frame,
+        1,
+        200,
+        &[Member2d::Line([0.0, 0.0, 0.01, 0.0])],
+    );
+    for id in 1..=3 {
+        objects.push(Object {
+            id,
+            form: 0,
+            flags: 0,
+            body: vec![0; 8],
+        });
+    }
+    objects.push(Object {
+        id: 7,
+        form: 3,
+        flags: 0,
+        body: vec![0; 8],
+    });
+    objects.push(Object {
+        id: 5000,
+        form: 4,
+        flags: 0,
+        body: navigator_body([1, 2, 3], &[101]),
+    });
+    objects.sort_by_key(|object| object.id);
+    let (cluster, map) = cluster_and_map(&objects);
+    let file = document(&[
+        ("PSMcluster0", cluster),
+        ("PSMspacemap/0x00000000", map),
+        ("PSMtypetable", type_table(&SKETCH_CLASSES, &[])),
+    ]);
+    let result = SolidEdgeCodec
+        .decode(
+            &mut std::io::Cursor::new(file),
+            &cadmpeg_ir::codec::DecodeOptions::default(),
+        )
+        .unwrap();
+    let design = &result.ir().design;
+    let FeatureOperation::Sketch(id) = &design.features[0].definition.operation else {
+        panic!("expected a sketch operation")
+    };
+    assert_eq!(design.sketches.len(), 1);
+    assert_eq!(id, &design.sketches[0].id);
+    assert_eq!(design.sketches[0].owner, design.features[0].id);
+    assert_eq!(design.sketch_entities.len(), 1);
+}

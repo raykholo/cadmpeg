@@ -296,3 +296,41 @@ fn a_member_listed_twice_states_one_curve() {
     assert_eq!(result.ir().design.sketch_entities.len(), 1);
     assert_eq!(messages(&result, "sketch.unread").len(), 1);
 }
+
+#[test]
+fn unread_extrude_keeps_its_family_and_profile() {
+    use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
+    let result = with_members(&XY, &[Member2d::Line([0.0, 0.0, 0.01, 0.0])]);
+    let feature = &result.ir().design.features[0];
+    assert!(matches!(
+        &feature.definition.operation,
+        FeatureOperation::Unresolved { family: OperationFamily::Extrude, native_options, .. }
+            if native_options.keys().any(|key| key.as_str() == "solidedge:profile")
+    ));
+}
+
+#[test]
+fn profile_member_reference_can_name_a_nonconsecutive_object() {
+    use crate::psm::{Cluster, SpaceMap, TypeTable};
+    use crate::test_support::{cluster_and_map, type_table, SKETCH_CLASSES};
+    let mut objects = profile_group(SET, &XY, 1, 200, &[Member2d::Line([0.0, 0.0, 0.01, 0.0])]);
+    objects
+        .iter_mut()
+        .find(|object| object.id == SET + 1)
+        .unwrap()
+        .body[super::profile::PROFILE_2D - 8..super::profile::PROFILE_2D - 4]
+        .copy_from_slice(&500_u32.to_le_bytes());
+    objects
+        .iter_mut()
+        .find(|object| object.id == SET + 2)
+        .unwrap()
+        .id = 500;
+    objects.sort_by_key(|object| object.id);
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let types = TypeTable::parse(&type_table(&SKETCH_CLASSES, &[])).unwrap();
+    let profile = super::read_profile(&cluster, &types, SET + 1).unwrap();
+    assert_eq!(profile.curves.len(), 1);
+    assert_eq!(profile.curves[0].0, 200);
+}

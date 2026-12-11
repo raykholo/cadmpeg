@@ -64,7 +64,7 @@ fn unresolved(result: &DecodeResult, family: OperationFamily) -> bool {
 fn names_profile(result: &DecodeResult) -> bool {
     matches!(
         operation(result),
-        FeatureOperation::Native { native_options, .. }
+        FeatureOperation::Unresolved { native_options, .. }
             if native_options.keys().any(|key| key.as_str() == "solidedge:profile")
     )
 }
@@ -867,4 +867,11 @@ fn repeated_variable_radius_end_stays_unresolved() {
     );
     assert!(codes(&result).contains(&"feature.dressup-unread".to_owned()));
     assert_eq!(validation_errors(&result), Vec::<String>::new());
+}
+
+#[test]
+fn next_face_hole_has_an_explicit_extent_assumption() {
+    let result = hole_with(props(0, 0.004), 14.0, 1.0, &[[0.0, 0.0]], &[]);
+    assert!(matches!(hole(&result).extent, Some(Limit::Next)));
+    assert!(codes(&result).contains(&"feature.hole-extent-assumed".to_owned()));
 }

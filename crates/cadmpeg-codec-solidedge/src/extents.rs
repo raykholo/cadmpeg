@@ -63,6 +63,7 @@ pub(crate) const KIND_THROUGH_ALL: f64 = 16.0;
 pub(crate) const SIDE_AGAINST: f64 = 1.0;
 pub(crate) const SIDE_ALONG: f64 = 2.0;
 const SIDE_BOTH: f64 = 3.0;
+const SIDE_CUT_BOTH: f64 = 6.0;
 
 /// A stored enumeration value equals its code within this distance.
 pub(crate) const EPS_CODE: f64 = 1e-9;
@@ -261,7 +262,7 @@ fn length(metres: f64) -> Result<Dimension<Length>, String> {
 }
 
 fn cutout_side_assumed(cut: bool, kind: f64, side: f64) -> bool {
-    cut && is(kind, KIND_THROUGH_ALL) && is(side, 6.0)
+    cut && is(kind, KIND_THROUGH_ALL) && is(side, SIDE_CUT_BOTH)
 }
 
 fn extrude_slot_shift(object: &Object<'_>, end: usize, _cut: bool) -> Result<usize, String> {
@@ -854,7 +855,7 @@ pub(crate) fn project(
                     && double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
                         .is_ok_and(|kind| is(kind, KIND_THROUGH_ALL))
                     && double_slot(cluster, types, &object, end, SIDE_AFTER_NAME, "side")
-                        .is_ok_and(|side| is(side, 6.0))
+                        .is_ok_and(|side| is(side, SIDE_CUT_BOTH))
                 {
                     losses.push(
                         SolidEdgeLossCode::FeatureExtentSideAssumed
@@ -870,10 +871,7 @@ pub(crate) fn project(
                         .filter(|found| {
                             types.class_name(found.form, found.flags) == Some(DIMENSION_CLASS)
                         })
-                        .is_some_and(|found| {
-                            crate::dimension::value(found.bytes).is_none()
-                                && crate::dimension::assumed_value(found.bytes).is_some()
-                        })
+                        .is_some_and(|found| crate::dimension::assumed_value(found.bytes).is_some())
                 {
                     losses.push(
                         SolidEdgeLossCode::FeatureExtentDimensionAssumed
