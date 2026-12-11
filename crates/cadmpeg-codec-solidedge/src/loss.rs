@@ -36,6 +36,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureHolePositionsUnread,
     FeatureEarlyRoundRadiusAssumed,
     FeatureEarlyPatternFrameAssumed,
+    FeatureEarlyUserPatternAssumed,
     FeatureEarlyExtrudeBodyAssumed,
     FeatureEarlyLoftBodyAssumed,
     FeatureLoftGuideUnread,
@@ -156,6 +157,10 @@ impl SolidEdgeLossCode {
             ),
             Self::FeatureEarlyLoftBodyAssumed => (
                 "feature.early-loft-body-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureEarlyUserPatternAssumed => (
+                "feature.early-user-pattern-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
             Self::FeatureEarlyPatternFrameAssumed => (
@@ -353,6 +358,10 @@ mod tests {
     #[test]
     fn early_body_assumption_codes_are_stable() {
         for (code, name) in [
+            (
+                SolidEdgeLossCode::FeatureEarlyUserPatternAssumed,
+                "feature.early-user-pattern-assumed",
+            ),
             (
                 SolidEdgeLossCode::FeatureEarlyExtrudeBodyAssumed,
                 "feature.early-extrude-body-assumed",

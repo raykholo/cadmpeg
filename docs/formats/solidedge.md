@@ -847,6 +847,18 @@ All values are in profile coordinates, metres and radians.
 
 An early `Rectangular Pattern Object` uses the last pattern GUID as its parameter origin. The kind is at 6, the first and second counts are at 18 and 22, and the first and second steps are at 26 and 34 bytes after that GUID. Kinds `1` and `2` use the linear and circular layouts. Early `JMSmartPatternFunction` groups and `JMFastPatternFunction` parts name their seed and profile at 40 and 68 bytes after the counted function name. The profile supplies the frame and member list. Curve references accept `Line Object` and `Arc Object`.
 
+An early `JMUserDefinedPatternFunction` stores a counted member list after
+its function name. The `u32` words at relative offsets 32, 36 and 40 are
+`0x80000010`, the member count and `0x80000000`. Members start at 44;
+each member is a `u32` feature identifier followed by a 16-byte class GUID.
+The member stride is 20 bytes. Hole members carry their placement points
+in their profiles (§7.2). The first member supplies the seed reference point.
+The reader assumes that equal holes with equal drilling directions and profile
+normals are translated copies of the first member and charges
+`feature.early-user-pattern-assumed`. It retains each member feature and its
+point selection. Seed identity and rotational placement remain open in
+[DR-1273](solidedge-open-items.md#dr-1273-early-user-defined-pattern-seeds-and-placements).
+
 ### 8.2 Mirror features
 
 A mirror is a `CLSID_JMGroup` entry of the navigator whose group object

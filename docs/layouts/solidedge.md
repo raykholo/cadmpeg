@@ -877,3 +877,23 @@ Unstated regions:
 
 - `0..6` (6 B): Fields after the last parameter GUID.
 - `10..18` (8 B): Fields before the counts.
+
+## `early_user_pattern`
+
+Spec §8.1 · layout: byte offsets · size: 48 B
+
+Offsets are relative to the end of the counted function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 32 | 4 | `tag` | `u32` | little | spec | `0x80000010`, the member count and `0x80000000`. · value `2147483664` |
+| 36 | 4 | `count` | `u32` | little | spec | its function name. The `u32` words at relative offsets 32, 36 and 40 are |
+| 40 | 4 | `scope` | `u32` | little | spec | `0x80000010`, the member count and `0x80000000`. · value `2147483648` |
+| 44 | 4 | `first` | `u32` | little | spec | Members start at 44; |
+
+Unstated regions:
+
+- `0..32` (32 B): Fields before the member list.

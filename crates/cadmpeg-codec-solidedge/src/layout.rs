@@ -636,3 +636,25 @@ pub(crate) mod early_pattern_parameters {
     /// Offset of `second_step` (`f64`, little-endian). Spec §8.1.
     pub(crate) const SECOND_STEP: usize = 34;
 }
+
+/// Byte offsets for the `early_user_pattern` record.
+///
+/// Spec §8.1. Record length 48 B.
+///
+/// ```text
+/// Offsets are relative to the end of the counted function name.
+/// ```
+pub(crate) mod early_user_pattern {
+    /// Offset of `tag` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const TAG: usize = 32;
+    /// Stated value of `tag` (`u32`). Spec §8.1.
+    pub(crate) const TAG_VALUE: u32 = 0x8000_0010;
+    /// Offset of `count` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const COUNT: usize = 36;
+    /// Offset of `scope` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const SCOPE: usize = 40;
+    /// Stated value of `scope` (`u32`). Spec §8.1.
+    pub(crate) const SCOPE_VALUE: u32 = 0x8000_0000;
+    /// Offset of `first` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const FIRST: usize = 44;
+}

@@ -1943,3 +1943,47 @@ offset = 34
 type = "f64"
 source = "spec"
 anchor = "and the first and second steps are at 26 and 34 bytes after that GUID."
+
+[[record]]
+name = "early_user_pattern"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns/early.rs"
+section = "8.1"
+anchor = "An early `JMUserDefinedPatternFunction` stores a counted member list after"
+size = 48
+note = "Offsets are relative to the end of the counted function name."
+
+[[record.gap]]
+offset = 0
+size = 32
+note = "Fields before the member list."
+
+[[record.field]]
+name = "tag"
+offset = 32
+type = "u32"
+value = 2147483664
+source = "spec"
+anchor = "`0x80000010`, the member count and `0x80000000`."
+
+[[record.field]]
+name = "count"
+offset = 36
+type = "u32"
+source = "spec"
+anchor = "its function name. The `u32` words at relative offsets 32, 36 and 40 are"
+
+[[record.field]]
+name = "scope"
+offset = 40
+type = "u32"
+value = 2147483648
+source = "spec"
+anchor = "`0x80000010`, the member count and `0x80000000`."
+
+[[record.field]]
+name = "first"
+offset = 44
+type = "u32"
+source = "spec"
+anchor = "Members start at 44;"

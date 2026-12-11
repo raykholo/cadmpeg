@@ -151,3 +151,42 @@ fn early_circular_pattern_uses_the_short_parameter_prefix() {
     assert_eq!(*count, 6);
     assert!((pitch.get() - std::f64::consts::FRAC_PI_3).abs() < 1e-9);
 }
+
+#[test]
+fn user_pattern_members_use_counted_guid_stride() {
+    let mut bytes = vec![0_u8; 84];
+    bytes[32..36].copy_from_slice(&0x8000_0010_u32.to_le_bytes());
+    bytes[36..40].copy_from_slice(&2_u32.to_le_bytes());
+    bytes[40..44].copy_from_slice(&0x8000_0000_u32.to_le_bytes());
+    bytes[44..48].copy_from_slice(&11_u32.to_le_bytes());
+    bytes[64..68].copy_from_slice(&29_u32.to_le_bytes());
+    let object = crate::psm::Object {
+        id: 1,
+        form: 0,
+        flags: 0,
+        bytes: &bytes,
+    };
+    assert_eq!(super::user_member_ids(&object, 0).unwrap(), vec![11, 29]);
+    for end in [276, 292, 296, 354] {
+        let mut shifted = vec![0_u8; end];
+        shifted.extend_from_slice(&bytes);
+        let shifted = crate::psm::Object {
+            bytes: &shifted,
+            ..object
+        };
+        assert_eq!(super::user_member_ids(&shifted, end).unwrap(), vec![11, 29]);
+    }
+    let short = crate::psm::Object {
+        bytes: &bytes[..83],
+        ..object
+    };
+    assert!(super::user_member_ids(&short, 0).is_err());
+    assert!(super::user_member_ids(&object, usize::MAX).is_err());
+    let mut zero = bytes.clone();
+    zero[36..40].copy_from_slice(&0_u32.to_le_bytes());
+    let empty = crate::psm::Object {
+        bytes: &zero,
+        ..object
+    };
+    assert!(super::user_member_ids(&empty, 0).is_err());
+}

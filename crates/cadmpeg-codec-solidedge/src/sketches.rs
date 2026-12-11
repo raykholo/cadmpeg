@@ -186,7 +186,7 @@ pub(crate) fn stated_sketch(
     }
 }
 
-fn entity_id(member: u32, profile: Option<u32>) -> SketchEntityId {
+pub(crate) fn entity_id(member: u32, profile: Option<u32>) -> SketchEntityId {
     let key = profile.map_or_else(
         || cadmpeg_ir::ids::IdentityKey::from(member),
         |profile| cadmpeg_ir::ids::IdentityKey::from(profile).dash(member),
