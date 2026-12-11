@@ -46,7 +46,7 @@ use crate::extents::{
 use crate::features::{feature_id, operand_span, Kind, Listed};
 use crate::layout::{hole_2d, hole_prop_data, hole_thread};
 use crate::loss::SolidEdgeLossCode;
-use crate::proxy::{edge_line, edge_selection, face_selection, vertex_point};
+use crate::proxy::{creating_feature, edge_line, edge_selection, face_selection, vertex_point};
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{profile_members, sketch_id, HOLE_2D_CLASS, PROFILE_AFTER_NAME_SHORT};
 
@@ -208,7 +208,12 @@ fn edges_of<O: MemberOrder>(
     after: usize,
 ) -> Result<(Selection<O>, bool), String> {
     let (proxy, _) = named(cluster, types, slot(object, end, after)?, "edge proxy")?;
-    Ok(edge_selection(&proxy))
+    let creating = creating_feature(proxy.bytes).filter(|id| {
+        cluster
+            .object(*id)
+            .is_some_and(|found| types.class_name(found.form, found.flags) == Some(PART_CLASS))
+    });
+    Ok(edge_selection(&proxy, creating))
 }
 
 /// The thread a tapped hole's properties object stores (§7.2): the diameters
@@ -828,7 +833,7 @@ fn thinwall(
         THINWALL_FACES_AFTER_NAME,
         "open face",
     )?;
-    let (removed, stated) = face_selection(&proxy);
+    let (removed, _) = face_selection(&proxy);
     Ok(Read {
         operation: FeatureOperation::Shell(Box::new(ShellFeature {
             bodies: None,
@@ -843,7 +848,7 @@ fn thinwall(
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
         })),
-        selection_unread: !stated,
+        selection_unread: true,
         thread_unread: false,
         hole_extent_unread: false,
         hole_positions_unread: false,
@@ -945,8 +950,7 @@ pub(crate) fn project(
     }
     if selections > 0 {
         losses.push(SolidEdgeLossCode::FeatureSelectionUnread.note(format!(
-            "{selections} feature(s) select edges or faces that are not read; each states an \
-             unread selection"
+            "{selections} feature(s) have unread selection operands; readable proxy witnesses are retained"
         )));
     }
     if threads > 0 {

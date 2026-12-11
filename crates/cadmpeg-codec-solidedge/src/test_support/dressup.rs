@@ -70,6 +70,28 @@ fn dressup_document_form(
                     body: bytes,
                 })
             }
+            Dress::Plane {
+                len,
+                at,
+                origin,
+                normal,
+                axis,
+            } => {
+                let mut bytes = vec![0_u8; len - 8];
+                bytes[at - 18..at - 8]
+                    .copy_from_slice(&[0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02]);
+                bytes[at - 8] = 14;
+                for (index, value) in origin.iter().chain(normal).chain(axis).enumerate() {
+                    let start = at - 7 + index * 8;
+                    bytes[start..start + 8].copy_from_slice(&value.to_le_bytes());
+                }
+                Some(Object {
+                    id,
+                    form: 19,
+                    flags: 0,
+                    body: bytes,
+                })
+            }
             Dress::Vertex(point) => {
                 let mut bytes = proxy_geometry_prefix();
                 for value in point {

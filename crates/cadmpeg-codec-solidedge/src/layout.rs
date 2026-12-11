@@ -953,3 +953,17 @@ pub(crate) mod early_pattern_parameters {
     /// Offset of `second_step` (`f64`, little-endian). Spec §8.1.
     pub(crate) const SECOND_STEP: usize = 34;
 }
+
+/// Byte offsets for the `straight_edge_proxy` record.
+///
+/// Spec §7.6. Record length 559 B.
+pub(crate) mod straight_edge_proxy {
+    /// Record length in bytes. Spec §7.6.
+    pub(crate) const LEN: usize = 559;
+    /// Offset of `marker` (`u32`, little-endian). Spec §7.6.
+    pub(crate) const MARKER: usize = 360;
+    /// Offset of `flags` (`u32`, little-endian). Spec §7.6.
+    pub(crate) const FLAGS: usize = 364;
+    /// Offset of `creating_feature` (`u32`, little-endian). Spec §7.6.
+    pub(crate) const CREATING_FEATURE: usize = 368;
+}

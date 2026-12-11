@@ -2948,3 +2948,42 @@ offset = 34
 type = "f64"
 source = "spec"
 anchor = "and the first and second steps are at 26 and 34 bytes after that GUID."
+
+[[record]]
+name = "straight_edge_proxy"
+kind = "byte"
+size = 559
+section = "7.6"
+anchor = "The 559-byte straight-edge proxy stores a reference"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
+
+[[record.gap]]
+offset = 0
+size = 360
+note = "Geometry and selection data."
+
+[[record.field]]
+name = "marker"
+offset = 360
+type = "u32"
+source = "spec"
+anchor = "a `u32` marker `16` at offset 360"
+
+[[record.field]]
+name = "flags"
+offset = 364
+type = "u32"
+source = "spec"
+anchor = "offset 364"
+
+[[record.field]]
+name = "creating_feature"
+offset = 368
+type = "u32"
+source = "spec"
+anchor = "object identifier at offset 368"
+
+[[record.gap]]
+offset = 372
+size = 187
+note = "Other selection data."

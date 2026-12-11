@@ -1049,3 +1049,60 @@ fn early_pattern_hole_retains_its_bore_without_stated_positions() {
     };
     assert!(near(diameter.get(), 4.0));
 }
+
+#[test]
+fn one_face_thin_wall_ignores_other_planar_proxy_slots() {
+    let plane = |len, at, normal, axis| Dress::Plane {
+        len,
+        at,
+        origin: [0.0; 3],
+        normal,
+        axis,
+    };
+    let result = decode(dressup_document(
+        THINWALL,
+        None,
+        &[
+            (68, Dress::Value(Slot::Double(4.0))),
+            (96, Dress::Value(Slot::Dim(0.003))),
+            (124, plane(827, 108, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0])),
+            (152, plane(881, 162, [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0])),
+            (180, plane(827, 108, [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])),
+            (208, plane(827, 108, [0.0, -1.0, 0.0], [1.0, 0.0, 0.0])),
+        ],
+    ));
+    let Picks::Named(faces) = &shell(&result).removed.picks else {
+        panic!("expected named faces")
+    };
+    assert_eq!(faces.as_slice().len(), 1);
+    assert_eq!(
+        faces.as_slice()[0].witness.as_ref().unwrap().direction,
+        cadmpeg_ir::units::UnitVector3::normalized(cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0))
+    );
+    assert!(codes(&result).contains(&"feature.selection-unread".to_owned()));
+}
+
+#[test]
+fn thin_wall_does_not_substitute_an_auxiliary_plane_for_an_unread_face() {
+    let result = decode(dressup_document(
+        THINWALL,
+        None,
+        &[
+            (68, Dress::Value(Slot::Double(4.0))),
+            (96, Dress::Value(Slot::Dim(0.003))),
+            (124, Dress::Proxy),
+            (
+                152,
+                Dress::Plane {
+                    len: 881,
+                    at: 162,
+                    origin: [0.0; 3],
+                    normal: [1.0, 0.0, 0.0],
+                    axis: [0.0, 1.0, 0.0],
+                },
+            ),
+        ],
+    ));
+    assert_eq!(shell(&result).removed.picks, Picks::Unread);
+    assert!(codes(&result).contains(&"feature.selection-unread".to_owned()));
+}

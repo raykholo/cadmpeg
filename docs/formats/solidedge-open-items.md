@@ -54,19 +54,17 @@
 
 **Question.** Where does a thin wall with several open faces store the faces after the first?
 
-**Known.** A thin wall stores a proxy of 881 bytes 152 bytes after the end of its function name, whatever number of faces the thin wall opens. An 827-byte proxy selects the open faces of a thin wall.
+**Known.** The function stores an 827-byte planar proxy at name-relative offset 124 and an 881-byte planar proxy at offset 152. Their geometry records start at object offsets 108 and 162. Both one-face and two-face walls store these proxies. The first plane has normal +z; the second has normal -x, including when the other open face is +x. The second proxy does not identify the second open face. The slots at offsets 180 and 208 name no topology proxies. The feature object contains no other direct topology proxy reference. The reader states only the first open face and reports an unread selection because the complete open-face set is unknown.
 
-**Need.** A thin wall whose volume shows two open faces, saved from the Solid Edge user interface.
-
-**Note.** The automation interface opens only the first face of a face array, so it cannot build the document.
+**Need.** Compare the face-selection lists and proxy data of walls that open one face and two faces. Establish the stored count and reference scope that distinguish the added open face.
 
 ### DR-1261. Topology proxy creating feature
 
-**Question.** Does the `CLSID_JMPart` feature identifier in a topology proxy name the feature that created the selected edge?
+**Question.** Where do straight-edge proxies of other lengths store their creating-feature references?
 
-**Known.** The geometry records of straight-edge, planar-face, vertex and circular-edge proxies are in §7.6. A 559-byte proxy selects one straight edge. It holds `16`, `0x80000000` and the identifier of a `CLSID_JMPart` feature at object offset 360. In every read proxy that feature is the only feature before the selecting feature, so whether it is the feature that created the edge is not established. A byte at object offset 70 differs between edges of one feature. An 827-byte proxy selects the reference face of a chamfer.
+**Known.** A 559-byte straight-edge proxy stores marker `16`, flags `0x80000000` and the creating `CLSID_JMPart` identifier at offsets 360, 364 and 368. The reader resolves this cluster-scoped reference for that form. Straight-edge proxies also have lengths 563 and 575; their geometry records follow their geometry class identifiers. The creating-feature reference positions for these forms remain unresolved. The meaning of the differing byte at object offset 70 remains unresolved. An 827-byte proxy selects the reference face of a chamfer.
 
-**Need.** A chamfer on an edge that a cut created.
+**Need.** Save a chamfer on an edge that a cut created. Compare the creating-feature reference and header fields of each straight-edge proxy form with the selected edge's creating feature.
 
 ### DR-1025. Round set kinds
 

@@ -210,3 +210,33 @@ fn a_counted_curve_cache_retains_prefixes_and_rejects_incomplete_records() {
     bytes[..4].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(super::cached_lines(&bytes, 0).is_none());
 }
+
+#[test]
+fn straight_edge_selection_keeps_the_creating_feature() {
+    use cadmpeg_ir::design::selection::{NativeOwner, PickTarget, Picks, Unordered};
+    let mut bytes = proxy(559, [0.0; 3], [0.0, 1.0, 0.0], 0.007);
+    bytes[360..364].copy_from_slice(&16_u32.to_le_bytes());
+    bytes[364..368].copy_from_slice(&0x80000000_u32.to_le_bytes());
+    bytes[368..372].copy_from_slice(&47_u32.to_le_bytes());
+    let creating = super::creating_feature(&bytes);
+    assert_eq!(creating, Some(47));
+    let object = crate::psm::Object {
+        id: 90,
+        form: 0,
+        flags: 0,
+        bytes: &bytes,
+    };
+    let (selection, read) = super::edge_selection::<Unordered>(&object, creating);
+    assert!(read);
+    let Picks::Named(picks) = selection.picks else {
+        panic!("expected named edge")
+    };
+    assert_eq!(
+        picks.as_slice()[0].target,
+        PickTarget::Native {
+            within: Some(NativeOwner::Feature(crate::features::feature_id(47)))
+        }
+    );
+    bytes[364..368].fill(0);
+    assert_eq!(super::creating_feature(&bytes), None);
+}

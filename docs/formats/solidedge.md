@@ -916,7 +916,10 @@ these object identifiers after the end of its function name:
 | ---: | --- |
 | 68 | the thin-wall type, a `Double Value Object` |
 | 96 | the wall thickness, a `CLSID_JDim` |
-| 124 | the `CLSID_JMTopologyProxy` of the open faces |
+| 124 | the `CLSID_JMTopologyProxy` of the first open face |
+
+The first open-face proxy has 827 bytes and its planar geometry record starts
+at object offset 108. The planar geometry record has 73 bytes.
 
 Type `4` hollows the body inward by the thickness, with the open faces
 removed.
@@ -944,6 +947,9 @@ A planar-face proxy supplies a native pick with a plane surface witness.
 The witness retains the point, normal and first in-plane axis. Chamfer
 reference faces and thin-wall open faces use this selection.
 
+The planar geometry record stores its kind byte at offset 0, its point at
+offset 1, its unit normal at offset 25 and its unit vector at offset 49.
+
 The start vector of a circle or an arc is perpendicular to the axis, and its
 length is the radius. The point of the arc at angle `t` is the center plus the
 start vector turned by `t` radians about the axis in the right-handed sense.
@@ -965,6 +971,11 @@ bytes stores an 8-byte header extension. A proxy of 575 bytes stores two more
 
 A design-body proxy stores the design-body identifier of §13.1 as a little-endian `u32` at object offset 21. This name
 selects one body, independently of the features the proxy also references.
+
+The 559-byte straight-edge proxy stores a reference to the feature that created the
+edge: a `u32` marker `16` at offset 360, a `u32` flag word `0x80000000` at
+offset 364, and a `u32` `CLSID_JMPart` object identifier at offset 368. The
+identifier uses the cluster object scope (§3).
 
 ## 8. Patterns and mirrors
 

@@ -1360,3 +1360,21 @@ Unstated regions:
 
 - `0..6` (6 B): Fields after the last parameter GUID.
 - `10..18` (8 B): Fields before the counts.
+
+## `straight_edge_proxy`
+
+Spec §7.6 · layout: byte offsets · size: 559 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 360 | 4 | `marker` | `u32` | little | spec | a `u32` marker `16` at offset 360 |
+| 364 | 4 | `flags` | `u32` | little | spec | offset 364 |
+| 368 | 4 | `creating_feature` | `u32` | little | spec | object identifier at offset 368 |
+
+Unstated regions:
+
+- `0..360` (360 B): Geometry and selection data.
+- `372..559` (187 B): Other selection data.

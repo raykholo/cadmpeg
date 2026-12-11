@@ -63,7 +63,7 @@ fn edges(
     if class != PROXY_CLASS {
         return Err(format!("the edge object is of class {class}"));
     }
-    let (selection, stated) = edge_selection(&proxy);
+    let (selection, stated) = edge_selection(&proxy, None);
     if stated {
         Ok(selection)
     } else {

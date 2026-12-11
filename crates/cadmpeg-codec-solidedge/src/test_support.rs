@@ -1154,6 +1154,13 @@ pub(crate) enum Dress {
     },
     /// A `CLSID_JMTopologyProxy` that holds a vertex, in metres.
     Vertex([f64; 3]),
+    Plane {
+        len: usize,
+        at: usize,
+        origin: [f64; 3],
+        normal: [f64; 3],
+        axis: [f64; 3],
+    },
     /// A `CLSID_JMHolePropData`.
     Props(HoleProps),
 }

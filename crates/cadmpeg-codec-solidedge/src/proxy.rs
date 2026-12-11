@@ -16,10 +16,13 @@ use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 use std::collections::BTreeSet;
 
 use crate::extents::MM_PER_M;
+use crate::features::feature_id;
 use crate::layout::{
     feature_reference, line_cache_header, line_cache_record, proxy_line, proxy_plane,
+    straight_edge_proxy,
 };
 use crate::psm::Object;
+use cadmpeg_ir::geometry::{analytic::PlaneSurface, InlineSurface};
 
 /// Bytes of one `f64`.
 const REAL: usize = 8;
@@ -196,7 +199,7 @@ pub(crate) fn edge_selections<O: MemberOrder>(
     })
 }
 
-fn plane_surface(bytes: &[u8], at: usize) -> Option<PlaneSurface> {
+fn plane_surface(bytes: &[u8], at: usize) -> Option<(PlaneSurface, UnitVector3)> {
     let bytes = bytes.get(at..at.checked_add(proxy_plane::LEN)?)?;
     if bytes.get(proxy_plane::KIND) != Some(&proxy_plane::KIND_VALUE) {
         return None;
@@ -204,7 +207,10 @@ fn plane_surface(bytes: &[u8], at: usize) -> Option<PlaneSurface> {
     let origin = vector(bytes, proxy_plane::POINT)? * MM_PER_M;
     let normal = vector(bytes, proxy_plane::NORMAL)?;
     let u_axis = vector(bytes, proxy_plane::U_AXIS)?;
-    PlaneSurface::try_new(Point3::new(origin.x, origin.y, origin.z), normal, u_axis).ok()
+    Some((
+        PlaneSurface::try_new(Point3::new(origin.x, origin.y, origin.z), normal, u_axis).ok()?,
+        UnitVector3::normalized(normal)?,
+    ))
 }
 
 pub(crate) fn face_selections<O: MemberOrder>(
@@ -219,7 +225,7 @@ pub(crate) fn face_selections<O: MemberOrder>(
         let at = at
             .checked_add(GEOMETRY_TAIL.len())
             .ok_or_else(|| "the plane offset overflows".to_owned())?;
-        let plane = plane_surface(bytes, at)
+        let (plane, _) = plane_surface(bytes, at)
             .ok_or_else(|| "a selected plane is incomplete or invalid".to_owned())?;
         picks.push(Picked {
             target: PickTarget::Native {
@@ -266,22 +272,7 @@ pub(crate) fn vertex_point(bytes: &[u8]) -> Option<Vector3> {
 
 /// The planar face selected by a topology proxy (§7.6).
 pub(crate) fn face_selection<O: MemberOrder>(proxy: &Object<'_>) -> (Selection<O>, bool) {
-    let read = (|| {
-        let at = geometry_at(proxy.bytes)?;
-        let surface = plane_surface(proxy.bytes, at)?;
-        Members::new(vec![Picked {
-            target: PickTarget::Native { within: None },
-            context: None,
-            native: None,
-            domain: None,
-            witness: Some(Witness {
-                surface: Some(InlineSurface::Plane(surface)),
-                ..Witness::default()
-            }),
-            resolved: None,
-        }])
-        .ok()
-    })();
+    let read = planar_pick(proxy.bytes).and_then(|pick| Members::new(vec![pick]).ok());
     let stated = read.is_some();
     (
         Selection {
@@ -293,6 +284,31 @@ pub(crate) fn face_selection<O: MemberOrder>(proxy: &Object<'_>) -> (Selection<O
     )
 }
 
+pub(crate) fn creating_feature(bytes: &[u8]) -> Option<u32> {
+    (bytes.len() == straight_edge_proxy::LEN
+        && View::u32_le_at(bytes, straight_edge_proxy::MARKER) == Some(16)
+        && View::u32_le_at(bytes, straight_edge_proxy::FLAGS) == Some(0x80000000))
+    .then(|| View::u32_le_at(bytes, straight_edge_proxy::CREATING_FEATURE))
+    .flatten()
+}
+
+pub(crate) fn planar_pick(bytes: &[u8]) -> Option<Picked> {
+    let at = geometry_at(bytes)?;
+    let (surface, normal) = plane_surface(bytes, at)?;
+    Some(Picked {
+        target: PickTarget::Native { within: None },
+        context: None,
+        native: None,
+        domain: None,
+        resolved: None,
+        witness: Some(Witness {
+            direction: Some(normal),
+            surface: Some(InlineSurface::Plane(surface)),
+            ..Witness::default()
+        }),
+    })
+}
+
 fn point(at: Vector3) -> Option<FinitePoint3> {
     FinitePoint3::new(Point3::new(at.x, at.y, at.z))
 }
@@ -300,10 +316,15 @@ fn point(at: Vector3) -> Option<FinitePoint3> {
 /// The selection of the edge a proxy object stores: one
 /// native pick whose witness holds the edge end points and direction.
 /// `Picks::Unread` where the object does not store a straight edge.
-pub(crate) fn edge_selection<O: MemberOrder>(proxy: &Object<'_>) -> (Selection<O>, bool) {
+pub(crate) fn edge_selection<O: MemberOrder>(
+    proxy: &Object<'_>,
+    creating: Option<u32>,
+) -> (Selection<O>, bool) {
     let read = edge_line(proxy.bytes).and_then(|line| {
         let pick = Picked {
-            target: PickTarget::Native { within: None },
+            target: PickTarget::Native {
+                within: creating.map(|id| NativeOwner::Feature(feature_id(id))),
+            },
             context: None,
             native: None,
             domain: None,

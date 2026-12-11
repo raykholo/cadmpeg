@@ -134,7 +134,7 @@ fn read(
         if class != "TopologyProxyObject" {
             return Err(format!("the contour edge is of class {class}"));
         }
-        Some(edge_selection(&proxy).0)
+        Some(edge_selection(&proxy, None).0)
     };
     let native = NonBlankString::new("solidedge:early-contour-material-side")
         .ok_or_else(|| "the contour thickness kind does not read".to_owned())?;
