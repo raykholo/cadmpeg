@@ -49,3 +49,13 @@ Items: [`sldprt-open-items/7-assembly-documents/`](sldprt-open-items/7-assembly-
 ## 8. Edited parts
 
 Items: [`sldprt-open-items/8-edited-parts/`](sldprt-open-items/8-edited-parts/)
+
+### Convert-Solid operand bindings
+
+**Question.** Which stored fields establish the conversion parameters, selected faces, bends, rips and result bodies of a solid conversion?
+
+**Known.** The history reader retains an unclassified feature as a native operation. It retains source parameters and properties as native options. A native operation does not establish the operand bindings of a neutral conversion.
+
+**Need.** Save a part before and after one solid conversion. Change the fixed face, thickness, bend radius, bend selection and rip selection separately. Compare the feature object fields, selection references and result-body bindings. Establish the object boundaries before assigning field offsets.
+
+**Note.** Allocate a design-intent item identifier before this item is accepted.
