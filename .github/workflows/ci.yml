@@ -110,6 +110,11 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bash .forgejo/scripts/changed.sh builders '^(builders/|recipes\.html$|expect\.json$)'
+      - name: committed builder versions
+        if: steps.scope.outputs.run == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 builders/gen/version_guard.py
       # The dotnet SDK image's own tools need no Node here: GitHub supplies the runtime for JS actions.
       - name: cache compile tools and verified downloads
         if: steps.scope.outputs.run == 'true'
@@ -152,6 +157,11 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bash .forgejo/scripts/changed.sh builders '^(builders/|recipes\.html$|expect\.json$)'
+      - name: committed builder versions
+        if: steps.scope.outputs.run == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 builders/gen/version_guard.py
       # The dotnet SDK image's own tools need no Node here: GitHub supplies the runtime for JS actions.
       - name: cache compile tools and verified downloads
         if: steps.scope.outputs.run == 'true'

@@ -39,6 +39,25 @@ def design(design_id):
     return next(d for d in designs(SPEC) if d['id'] == design_id)
 
 
+class SuppressionTest(unittest.TestCase):
+    def test_suppressed_fillets_refuse_without_a_confirmed_part_studio_route(self):
+        for suffix in 'fgh':
+            rid = 'P04' + suffix
+            row = design(rid)
+            ops = row['ops']
+            self.assertEqual(len(ops), 3)
+            self.assertEqual(ops[-1]['type'], 'fillet')
+            self.assertTrue(ops[-1]['suppressed_in_tree'])
+            self.assertEqual(len(ops[-1]['edges']), 2 if suffix == 'h' else 1)
+            self.assertEqual(row['not_scripted'], runtime.FEATURE_SUPPRESSION_REASON)
+            self.assertEqual(runtime.static_reason(ops), row['not_scripted'])
+            client = Recorder(row)
+            builder = runtime.Builder(client, 'doc', 'workspace', 'element', [])
+            with self.assertRaisesRegex(runtime.NotScripted, 'Part Studio feature suppression'):
+                builder.run(ops[-1])
+            self.assertEqual(client.features, [])
+
+
 class Recorder(Application):
     def __init__(self, design):
         super().__init__(design)

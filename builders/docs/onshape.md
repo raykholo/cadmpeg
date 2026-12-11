@@ -181,4 +181,6 @@ fixtures, not evidence of a live Onshape execution. Live validation is still nee
 
 P33 splits the top face with a sketch line, then with an offset YZ plane. Not scripted: the emitter has no split-line or split-face path.
 
+P04f, P04g and P04h retain their fillet operations in the resolved recipe but are not scripted. The REST adapter and these API notes confirm no call to suppress an existing Part Studio feature and read back its suppressed state. Assembly suppressionStates applies to instances, not Part Studio features. The builder refuses the operation before posting geometry.
+
 A27 adds nested subassembly placements and its reusable Pin helper.
