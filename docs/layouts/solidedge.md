@@ -643,3 +643,20 @@ Unstated regions:
 - `440..464` (24 B): Other feature fields.
 - `468..492` (24 B): Other feature fields.
 - `496..520` (24 B): Other feature fields.
+
+## `fast_mirror_slots`
+
+Spec §8.2 · layout: byte offsets · size: 72 B
+
+Offsets start after the function name, including its zero byte.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `plane` | `u32` | little | spec | stores the `ReferencePlaneObject` identifier 68 bytes after the end of its |
+
+Unstated regions:
+
+- `0..68` (68 B): Other function slots are not read.

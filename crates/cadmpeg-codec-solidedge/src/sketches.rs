@@ -310,9 +310,6 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
     let frame = frame(object.bytes).ok_or_else(|| "its frame does not read".to_owned())?;
     let members_id = View::u32_le_at(object.bytes, profile::PROFILE_2D)
         .ok_or_else(|| "the profile object is too short".to_owned())?;
-    if id.checked_add(1) != Some(members_id) {
-        return Err("its member list is not the next object".to_owned());
-    }
     let list = cluster
         .object(members_id)
         .filter(|list| types.class_name(list.form, list.flags) == Some(PROFILE_2D_CLASS))
@@ -532,16 +529,21 @@ pub(crate) fn project(
     let mut entities = Vec::new();
     let mut unstated = 0_usize;
     for entry in listed {
-        let Kind::Function(Some(_)) = &entry.kind else {
+        let standalone = matches!(&entry.kind, Kind::Other(class) if class == PROFILE_CLASS);
+        if !standalone && !matches!(&entry.kind, Kind::Function(Some(_))) {
             continue;
-        };
+        }
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+        let stored_profiles = if standalone {
+            vec![Ok(entry.object)]
+        } else if types.class_name(object.form, object.flags) == Some(PART_CLASS) {
+            profile_words(cluster, types, &object)
+        } else {
             continue;
-        }
-        for stored in profile_words(cluster, types, &object) {
+        };
+        for stored in stored_profiles {
             let Ok(profile_id) = stored else {
                 losses.push(SolidEdgeLossCode::SketchUnread.note(format!(
                     "feature object {:#x} stores no profile identifier; no sketch is stated",
@@ -579,6 +581,28 @@ pub(crate) fn project(
                 .ok_or_else(|| CodecError::malformed("sketch member count overflows"))?;
             ctx.charge_entities(1, "project Solid Edge sketch")?;
             let id = sketch_id(profile_id);
+            if standalone {
+                losses.push(SolidEdgeLossCode::SketchTimelineAssumed.note(
+                    "a listed profile is read as a sketch operation owned by its timeline feature",
+                ));
+                if let Some(feature) = ir
+                    .design
+                    .features
+                    .iter_mut()
+                    .find(|f| f.id == feature_id(entry.object))
+                {
+                    feature.definition.operation = FeatureOperation::Sketch(id.clone());
+                }
+            }
+            if cluster
+                .object(profile_id)
+                .and_then(|p| View::u32_le_at(p.bytes, profile::PROFILE_2D))
+                != profile_id.checked_add(1)
+            {
+                losses.push(SolidEdgeLossCode::SketchMemberReferenceAssumed.note(
+                    "the nonconsecutive profile-2d reference is read as the profile member list",
+                ));
+            }
             sketches.push(Sketch {
                 id: id.clone(),
                 owner: feature_id(entry.object),

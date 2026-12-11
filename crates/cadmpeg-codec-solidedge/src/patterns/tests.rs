@@ -365,3 +365,78 @@ fn pattern_without_the_parameter_guid_is_unread() {
     assert!(unresolved(&result));
     assert!(codes(&result).contains(&"feature.pattern-unread".to_owned()));
 }
+
+#[test]
+fn fast_mirror_reads_the_group_seed_and_function_plane() {
+    use crate::features::{Kind, Listed};
+    use crate::layout::{pattern_group, reference_plane};
+    use crate::psm::{Cluster, SpaceMap, TypeTable};
+    use crate::test_support::{cluster_and_map, part_body_with_profile, type_table, Object};
+    let mut group = vec![0; pattern_group::SEED + 4 - 8];
+    group[pattern_group::SEED - 8..pattern_group::SEED - 4].copy_from_slice(&10_u32.to_le_bytes());
+    let mut plane = vec![0; reference_plane::NORMAL + 24 - 8];
+    plane[reference_plane::POINT - 8..reference_plane::POINT]
+        .copy_from_slice(&0.02_f64.to_le_bytes());
+    plane[reference_plane::NORMAL - 8..reference_plane::NORMAL]
+        .copy_from_slice(&1.0_f64.to_le_bytes());
+    let objects = [
+        Object {
+            id: 1,
+            form: 0,
+            flags: 0,
+            body: group,
+        },
+        Object {
+            id: 2,
+            form: 1,
+            flags: 0,
+            body: part_body_with_profile("JMFastMirrorFunction", 68, 3),
+        },
+        Object {
+            id: 3,
+            form: 2,
+            flags: 0,
+            body: plane,
+        },
+    ];
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let types = TypeTable::parse(&type_table(
+        &["CLSID_JMGroup", "CLSID_JMPart", "ReferencePlaneObject"],
+        &[],
+    ))
+    .unwrap();
+    let listed = [Listed {
+        object: 10,
+        kind: Kind::Function(Some("JMProtrusionFunction".to_owned())),
+        suppressed: Some(false),
+    }];
+    let part = cluster.object(2).unwrap();
+    let (_, end) = crate::features::function_span(&part).unwrap();
+    let operation = super::read_fast_mirror(
+        &cluster,
+        &types,
+        &listed,
+        &cluster.object(1).unwrap(),
+        &part,
+        end,
+    )
+    .unwrap();
+    let FeatureOperation::Pattern(pattern) = operation else {
+        panic!("expected a pattern")
+    };
+    assert_seed(&pattern);
+    let PatternLayout::Mirror(layout) = pattern.layout else {
+        panic!("expected a mirror")
+    };
+    let plane = layout.plane.resolved.unwrap();
+    assert!(near3(
+        [
+            plane.origin.get().x,
+            plane.origin.get().y,
+            plane.origin.get().z
+        ],
+        [20.0, 0.0, 0.0]
+    ));
+}

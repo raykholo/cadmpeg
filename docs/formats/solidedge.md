@@ -352,10 +352,13 @@ name of a folder is the name of the record that carries the identifier of its
 
 ### 5.1 Profile objects
 
-A profile is a group of cluster-0 objects with consecutive identifiers: a
-`CLSID_JProfileSet` object `S`, the `CLSID_JProfile` object `S` + 1, and
-the `CLSID_JProfile2d` object `S` + 2. A profile is stored only when a
-feature consumes it. All lengths are metres and all angles are radians.
+A profile consists of `CLSID_JProfileSet`, `CLSID_JProfile` and
+`CLSID_JProfile2d` objects in cluster 0. The `CLSID_JProfile` object references
+its member-list object by identifier. The reader resolves a nonconsecutive
+member-list reference as a `CLSID_JProfile2d` object and charges
+`sketch.member-reference-assumed`. A profile listed directly in the navigator
+states a sketch operation and charges `sketch.timeline-assumed` for its
+feature ownership. All lengths are metres and all angles are radians.
 
 A `CLSID_JProfile` object stores the sketch frame:
 
@@ -577,6 +580,9 @@ identifiers after the end of its function name:
 | 236 | the side (§6.2) |
 | 264 | the depth of a finite hole, a `CLSID_JDim`, or `0` |
 
+A hole of extent kind `14` ends at the next face and charges
+`feature.hole-extent-assumed` for this reading of the extent selector.
+
 Each `CLSID_JHole2d` member of the profile is one hole position. Its `f64`
 values at object offsets 8 and 16 are the position x and y in the profile
 frame (§5.1).
@@ -753,6 +759,13 @@ the profile normal `A` (§5.1).
 All values are in profile coordinates, metres and radians.
 
 ### 8.2 Mirror features
+
+A fast-mirror group stores its `JMFastMirrorFunction` part identifier at
+offset 106 and its seed feature identifier at offset 337. The function
+stores the `ReferencePlaneObject` identifier 68 bytes after the end of its
+name. These references state a mirror pattern and charge
+`feature.mirror-layout-assumed` for the group layout reading.
+
 
 A mirror is a `CLSID_JMGroup` entry of the navigator whose group object
 stores:

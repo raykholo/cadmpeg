@@ -25,6 +25,9 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureFolderNameUnread,
     FeatureSuppressionUnread,
     SketchUnread,
+    SketchMemberReferenceAssumed,
+    SketchTimelineAssumed,
+    FeatureHoleExtentAssumed,
     SketchRelationsUnread,
     FeatureExtentUnread,
     FeatureExtentSideAssumed,
@@ -33,6 +36,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureThreadUnread,
     FeatureSelectionUnread,
     FeaturePatternUnread,
+    FeatureMirrorLayoutAssumed,
     AssemblyOccurrenceUnread,
     AssemblyReferenceUnread,
     AssemblyVisibilityUnread,
@@ -125,6 +129,10 @@ impl SolidEdgeLossCode {
             Self::FeatureSelectionUnread => {
                 ("feature.selection-unread", LossTaxonomy::RecordNotTyped)
             }
+            Self::FeatureMirrorLayoutAssumed => (
+                "feature.mirror-layout-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::FeaturePatternUnread => ("feature.pattern-unread", LossTaxonomy::RecordNotTyped),
             Self::AssemblyOccurrenceUnread => {
                 ("assembly.occurrence-unread", LossTaxonomy::DecodeDiagnostic)
@@ -155,6 +163,17 @@ impl SolidEdgeLossCode {
             Self::FeatureRollbackUnread => (
                 "feature.rollback-unread",
                 LossTaxonomy::FeatureHistoryRetained,
+            ),
+            Self::SketchTimelineAssumed => {
+                ("sketch.timeline-assumed", LossTaxonomy::DecodeDiagnostic)
+            }
+            Self::FeatureHoleExtentAssumed => (
+                "feature.hole-extent-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::SketchMemberReferenceAssumed => (
+                "sketch.member-reference-assumed",
+                LossTaxonomy::DecodeDiagnostic,
             ),
             Self::SketchUnread => ("sketch.unread", LossTaxonomy::FeatureHistoryRetained),
             Self::SketchRelationsUnread => {
