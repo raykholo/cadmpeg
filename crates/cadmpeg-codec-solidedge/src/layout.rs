@@ -518,3 +518,11 @@ pub(crate) mod extrude_profiles {
     /// Stated value of `end_marker` (`u32`). Spec §6.1.
     pub(crate) const END_MARKER_VALUE: u32 = 0x8000_0000;
 }
+
+/// Byte offsets for the `keypoint_extent` record.
+///
+/// Spec §6.2. Record length 204 B.
+pub(crate) mod keypoint_extent {
+    /// Offset of `target` (`u32`, little-endian). Spec §6.2.
+    pub(crate) const TARGET: usize = 200;
+}

@@ -1563,3 +1563,23 @@ type = "u32"
 value = 0x80000000
 source = "spec"
 anchor = "`0x80000010`, `u32` count `n`, and `u32` marker `0x80000000`."
+
+[[record]]
+name = "keypoint_extent"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/extents.rs"
+section = "6.2"
+anchor = "Its `u32` at offset 200 names a vertex target of class"
+size = 204
+
+[[record.gap]]
+offset = 0
+size = 200
+note = "Fields before the vertex target."
+
+[[record.field]]
+name = "target"
+offset = 200
+type = "u32"
+source = "spec"
+anchor = "Its `u32` at offset 200 names a vertex target of class"

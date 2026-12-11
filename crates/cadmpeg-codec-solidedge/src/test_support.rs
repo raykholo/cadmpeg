@@ -900,7 +900,7 @@ fn feature_with_streams(
 }
 
 /// The class names of [`extent_document`], by form.
-pub(crate) const EXTENT_CLASSES: [&str; 17] = [
+pub(crate) const EXTENT_CLASSES: [&str; 20] = [
     "ReferencePlaneObject",
     "CLSID_JMPart",
     "CLSID_JMGroup",
@@ -918,6 +918,9 @@ pub(crate) const EXTENT_CLASSES: [&str; 17] = [
     "Double Value Object",
     "CLSID_JDim",
     "CLSID_JMRefAxis",
+    "CLSID_JMKeyPointExtent",
+    "CLSID_JMTopologyProxy",
+    "CLSID_JExtRefObject",
 ];
 
 /// An object a feature's parameter slot names.
@@ -1980,3 +1983,5 @@ pub(crate) fn trimmed_chart_partition() -> Vec<u8> {
     bytes.extend_from_slice(&[0, 1, 0, 1]);
     bytes
 }
+
+pub(crate) mod keypoint;

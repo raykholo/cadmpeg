@@ -29,7 +29,7 @@ use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::construction;
 use crate::features::{feature_id, function_span, Kind, Listed};
-use crate::layout::{double_value, ref_axis};
+use crate::layout::{double_value, keypoint_extent, ref_axis};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
@@ -55,6 +55,7 @@ const ANGLE_AFTER_NAME: usize = 212;
 /// The extent-kind values (§6.2).
 pub(crate) const KIND_FINITE: f64 = 13.0;
 const KIND_THROUGH_NEXT: f64 = 14.0;
+const KIND_KEYPOINT: f64 = 72.0;
 const KIND_FROM_TO: f64 = 15.0;
 pub(crate) const KIND_THROUGH_ALL: f64 = 16.0;
 /// The side values (§6.2).
@@ -284,7 +285,54 @@ fn extrude(
     if !both && !against && !is(side, SIDE_ALONG) {
         return Err(format!("the side value {side} is not 1, 2 or 3"));
     }
-    let span = if is(kind, KIND_FINITE) {
+    let span = if is(kind, KIND_KEYPOINT) {
+        let id = slot(object, end, DEPTH_AFTER_NAME)?;
+        let (extent, class) = named(cluster, types, id, "keypoint extent")?;
+        if class != "CLSID_JMKeyPointExtent" {
+            return Err(format!("the keypoint extent object is of class {class}"));
+        }
+        let target = View::u32_le_at(extent.bytes, keypoint_extent::TARGET)
+            .ok_or_else(|| "the keypoint extent has no target".to_owned())?;
+        let (target, class) = named(cluster, types, target, "keypoint target")?;
+        if !matches!(class, "CLSID_JMTopologyProxy" | "CLSID_JExtRefObject") {
+            return Err(format!("the keypoint target object is of class {class}"));
+        }
+        let vertex_class = [
+            0x72, 0xc7, 0xd4, 0x1d, 0x15, 0x3a, 0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b,
+            0x41, 0x02,
+        ];
+        let at = target
+            .bytes
+            .windows(vertex_class.len())
+            .position(|bytes| bytes == vertex_class)
+            .ok_or_else(|| "the keypoint target is not a vertex".to_owned())?;
+        let point = crate::proxy::vertex_point(&target.bytes[at..])
+            .ok_or_else(|| "the keypoint target has no finite vertex".to_owned())?;
+        let origin = profile.frame.origin.get();
+        let distance = Vector3::new(point.x - origin.x, point.y - origin.y, point.z - origin.z)
+            .dot(Vector3::from(profile.frame.z_axis))
+            .abs();
+        if distance <= 0.0 {
+            return Err("the keypoint lies in the profile plane".to_owned());
+        }
+        if both {
+            Span::Symmetric {
+                amount: Some(length(distance / MM_PER_M)?),
+                measure: Some(SymmetricMeasure::PerSide),
+            }
+        } else {
+            Span::Between {
+                start: Box::new(Limit::AtOrigin),
+                end: Box::new(Limit::ToPoint(Construction::<kinds::Point> {
+                    resolved: Some(
+                        FinitePoint3::new(Point3::new(point.x, point.y, point.z))
+                            .ok_or_else(|| "the keypoint is not finite".to_owned())?,
+                    ),
+                    ..construction::empty()
+                })),
+            }
+        }
+    } else if is(kind, KIND_FINITE) {
         let depth = measure_slot(cluster, types, object, end, DEPTH_AFTER_NAME, "depth")?;
         if depth <= 0.0 {
             return Err(format!("the depth {depth} is not positive"));
@@ -315,7 +363,7 @@ fn extrude(
             end: Box::new(limit()),
         }
     } else {
-        return Err(format!("the extent kind {kind} is not 13, 14 or 16"));
+        return Err(format!("the extent kind {kind} is not 13, 14, 16 or 72"));
     };
     Ok(FeatureOperation::Extrude(Box::new(Extrude {
         profile: profile_selection(&profile.id)?,
@@ -646,6 +694,23 @@ pub(crate) fn project(
                     {
                         losses.push(SolidEdgeLossCode::FeatureProfileListAssumed.note(
                             "the counted coplanar profiles are read as one extrude selection with parameters after the list",
+                        ));
+                    }
+                    if matches!(shape, Shape::Extrude { .. })
+                        && double_slot(
+                            cluster,
+                            types,
+                            &object,
+                            end,
+                            KIND_AFTER_NAME
+                                + crate::sketches::extrude_profiles(&object, end)
+                                    .map_or(0, |(_, shift)| shift),
+                            "extent kind",
+                        )
+                        .is_ok_and(|kind| is(kind, KIND_KEYPOINT))
+                    {
+                        losses.push(SolidEdgeLossCode::FeatureKeypointExtentAssumed.note(
+                            "extent kind 72 ends at the stored vertex; side 3 uses its normal distance on each side",
                         ));
                     }
                     if matches!(shape, Shape::Extrude { cut: true })

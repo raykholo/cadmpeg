@@ -679,3 +679,18 @@ Parsed by:
 Unstated regions:
 
 - `0..60` (60 B): Fields before the profile list.
+
+## `keypoint_extent`
+
+Spec §6.2 · layout: byte offsets · size: 204 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 200 | 4 | `target` | `u32` | little | spec | Its `u32` at offset 200 names a vertex target of class |
+
+Unstated regions:
+
+- `0..200` (200 B): Fields before the vertex target.

@@ -497,6 +497,14 @@ planes, and value `16` is an extent through all material. A feature of kind
 `15` names no side and no depth object; the decoder does not read its
 limiting planes and charges `feature.extent-unread`.
 
+Extent kind `72` names a `CLSID_JMKeyPointExtent` in the depth slot.
+Its `u32` at offset 200 names a vertex target of class
+`CLSID_JMTopologyProxy` or `CLSID_JExtRefObject`. Both classes carry the
+vertex geometry record of §7.6. The reader assumes that the extent ends at
+this point and charges `feature.keypoint-extent-assumed`. Side `3` uses
+the absolute normal distance from the profile plane to the vertex on each
+side of the plane. Other sides use the vertex as a point limit.
+
 The side is a `Double Value Object`. Value `2` extends the feature along the
 profile normal `A` (§5.1), value `1` extends it against the normal, and
 value `3` extends it to both sides of the profile plane. For a revolved

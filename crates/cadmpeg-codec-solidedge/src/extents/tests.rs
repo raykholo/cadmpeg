@@ -429,3 +429,44 @@ fn counted_profiles_keep_unsupported_extent_unresolved() {
     assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
     assert!(!codes(&result).contains(&"feature.profile-list-assumed".to_owned()));
 }
+
+#[test]
+fn keypoint_extent_retains_local_and_external_vertex_limits() {
+    for external in [false, true] {
+        for side in [1.0, 2.0, 3.0] {
+            let result = decode(crate::test_support::keypoint::keypoint_extent_document(
+                side,
+                external,
+                [0.003, 0.004, 0.02],
+            ));
+            let extrude = extrude_of(&result);
+            if side == 3.0 {
+                assert!(matches!(extrude.span.as_ref().unwrap(),
+                    Span::Symmetric { amount: Some(Dimension::Literal(amount)),
+                        measure: Some(SymmetricMeasure::PerSide) }
+                    if (amount.get() - 20.0).abs() <= EPS_VALUE));
+            } else {
+                assert!(matches!(one_sided(extrude),
+                    Limit::ToPoint(point) if point.resolved.as_ref().is_some_and(
+                        |point| (point.get().z - 20.0).abs() <= EPS_VALUE)));
+                assert_eq!(reversed(extrude), side == 1.0);
+            }
+            assert!(codes(&result).contains(&"feature.keypoint-extent-assumed".to_owned()));
+            assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+        }
+    }
+}
+
+#[test]
+fn keypoint_extent_rejects_nonfinite_and_coplanar_points() {
+    for point in [[0.0; 3], [0.0, 0.0, f64::NAN]] {
+        let result = decode(crate::test_support::keypoint::keypoint_extent_document(
+            2.0, false, point,
+        ));
+        assert!(matches!(
+            result.ir().design.features[0].definition.operation,
+            FeatureOperation::Unresolved { .. }
+        ));
+        assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
+    }
+}

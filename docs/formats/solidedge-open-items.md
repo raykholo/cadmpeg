@@ -120,16 +120,19 @@
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
 
-### DR-1270. Cutout extent selectors
+### DR-1270. Keypoint extent interpretation
 
-**Question.** What extent does kind `72` select, and what direction does side
-`6` select for a through-all cutout?
+**Question.** Does extent kind `72` end at its stored vertex, and does side
+`3` apply its normal distance to each side of the profile plane?
 
 **Known.** The extent-kind and side slots of `JMCutoutFunction` reference
 `Double Value Object` records. Kind `16` occurs with side `6`. Kind `72`
 occurs with side `1` or `3`. `JMProtrusionFunction` also stores kind `72`
-with side `2` or `3`.
+with side `2` or `3`. The depth slot names a `CLSID_JMKeyPointExtent`.
+Its target slot at offset 200 names a local or external vertex record.
+The reader uses a point limit for sides `1` and `2` and a symmetric
+per-side distance for side `3`, with `feature.keypoint-extent-assumed`.
 
-**Need.** Save a cutout with each through-all direction and a protrusion
-with each limiting-face option. Change only the direction or limit between
-saves. Compare the extent-kind, side and limiting-object slots.
+**Need.** Save a protrusion and a cutout limited by a vertex. Move only the
+vertex, then change only the direction between one side and both sides.
+Compare the keypoint target, stored side and body limits.
