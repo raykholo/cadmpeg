@@ -17,6 +17,7 @@ pub(crate) enum SolidEdgeLossCode {
     DrawingSheetDimensionsUnread,
     DrawingContentUnread,
     DrawingCurveUnread,
+    DrawingCurveSegmentsUnread,
     DrawingCurveEdgeUnread,
     DrawingCurveAssumed,
     DrawingCurveOwnerUnread,
@@ -189,6 +190,10 @@ impl SolidEdgeLossCode {
                 LossTaxonomy::DecodeDiagnostic,
             ),
             Self::DrawingCurveUnread => ("drawing.curve-unread", LossTaxonomy::DecodeDiagnostic),
+            Self::DrawingCurveSegmentsUnread => (
+                "drawing.curve-segments-unread",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::DrawingCurveEdgeUnread => {
                 ("drawing.curve-edge-unread", LossTaxonomy::DecodeDiagnostic)
             }

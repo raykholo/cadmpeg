@@ -2982,14 +2982,14 @@ source = "spec"
 anchor = "The view curve table"
 
 [[record.field]]
-name = "reserved"
+name = "parameter_start"
 offset = 33
 type = "f64"
 source = "spec"
 anchor = "The view curve table"
 
 [[record.field]]
-name = "length"
+name = "parameter_end"
 offset = 41
 type = "f64"
 source = "spec"

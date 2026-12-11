@@ -869,13 +869,45 @@ use cadmpeg_ir::drawings::{DrawingCurve, DrawingCurveGeometry};
 
 fn table_curves(body: &[u8], losses: &mut Vec<LossNote>) -> Vec<DrawingCurve> {
     let mut curves = Vec::new();
-    let Some(count) = View::u32_le_at(body, ct::COUNT) else {
+    let Some(mut count) = View::u32_le_at(body, ct::COUNT) else {
         losses.push(Loss::DrawingCurveUnread.note("curve table count is truncated"));
         return curves;
     };
     let mut at = ct::LEN;
+    if bounded_len(
+        u64::from(count),
+        cc::LEN,
+        body.get(at..).map_or(0, <[u8]>::len),
+    )
+    .is_none()
+    {
+        if let Some(marker) = body.get(ct::LEN..).and_then(|bytes| {
+            bytes
+                .windows(4)
+                .position(|word| word == u32::MAX.to_le_bytes())
+        }) {
+            let count_at = ct::LEN + marker + 4;
+            if let Some(candidate) = View::u32_le_at(body, count_at) {
+                if bounded_len(
+                    u64::from(candidate),
+                    cc::LEN,
+                    body.get(count_at + 4..).map_or(0, <[u8]>::len),
+                )
+                .is_some()
+                {
+                    count = candidate;
+                    at = count_at + 4;
+                    losses.push(
+                        Loss::DrawingCurveAssumed
+                            .note("prefix sentinel selects the extended curve count"),
+                    );
+                }
+            }
+        }
+    }
     for index in 0..count {
-        let Some((size, entries)) = curve_record(body.get(at..).unwrap_or_default()) else {
+        let Some((size, entries)) = read_curve_record(body.get(at..).unwrap_or_default(), losses)
+        else {
             losses.push(Loss::DrawingCurveUnread.note(format!(
                 "{} records skipped at unknown, invalid or truncated record",
                 count - index
@@ -888,7 +920,7 @@ fn table_curves(body: &[u8], losses: &mut Vec<LossNote>) -> Vec<DrawingCurve> {
                 .note("model identifier has no drawing curve identity field"),
         );
         losses.push(Loss::DrawingCurveAssumed.note(
-            "curve flags select geometry and segment display; auxiliary fields remain unresolved",
+            "curve flags select geometry and segment display; selector 4 assumes an undrawn whole curve; auxiliary fields remain unresolved",
         ));
         at += size;
     }
@@ -902,7 +934,7 @@ fn table_curves(body: &[u8], losses: &mut Vec<LossNote>) -> Vec<DrawingCurve> {
         .is_some()
         {
             for _ in 0..n {
-                let Some((size, mut entries)) = curve_record(&body[at..]) else {
+                let Some((size, mut entries)) = read_curve_record(&body[at..], losses) else {
                     losses.push(
                         Loss::DrawingCurveUnread
                             .note("secondary curve sequence stops at unread record"),
@@ -924,7 +956,7 @@ fn table_curves(body: &[u8], losses: &mut Vec<LossNote>) -> Vec<DrawingCurve> {
                     });
                 }
                 curves.extend(entries);
-                losses.push(Loss::DrawingCurveAssumed.note("secondary curve list selects silhouettes; trailing selector semantics are unresolved"));
+                losses.push(Loss::DrawingCurveAssumed.note("secondary curve list selects silhouettes; selector 4 assumes undrawn whole curves; trailing selector semantics are unresolved"));
                 at += size + 2;
             }
         }
@@ -944,7 +976,7 @@ const UNIT_LENGTH_TOLERANCE: f64 = 1e-9;
 /// The largest dot product of the two stored view directions.
 const ORTHOGONALITY_TOLERANCE: f64 = 1e-9;
 
-fn curve_record(raw: &[u8]) -> Option<(usize, Vec<DrawingCurve>)> {
+fn curve_record_base(raw: &[u8]) -> Option<(usize, Vec<DrawingCurve>)> {
     let read = |at| View::f64_le_at(raw, at);
     let point = |x, y| FiniteVector::new([x, y]);
     let mut geometries = Vec::new();
@@ -954,11 +986,12 @@ fn curve_record(raw: &[u8]) -> Option<(usize, Vec<DrawingCurve>)> {
             size = cl::LEN;
             let x = read(cl::X)? * 1000.0;
             let y = read(cl::Y)? * 1000.0;
-            let length = read(cl::LENGTH)? * 1000.0;
+            let first = read(cl::PARAMETER_START)? * 1000.0;
+            let last = read(cl::PARAMETER_END)? * 1000.0;
             geometries.push((
                 DrawingCurveGeometry::Line {
-                    start: point(x, y)?,
-                    end: point(x + read(cl::DX)? * length, y + read(cl::DY)? * length)?,
+                    start: point(x + read(cl::DX)? * first, y + read(cl::DY)? * first)?,
+                    end: point(x + read(cl::DX)? * last, y + read(cl::DY)? * last)?,
                 },
                 None,
             ));
@@ -1004,7 +1037,7 @@ fn curve_record(raw: &[u8]) -> Option<(usize, Vec<DrawingCurve>)> {
             };
             if kind == 0x74 {
                 size = ca::LEN;
-                geometries.push((make(Some([read(ca::START)?, read(ca::END)?]))?, None));
+                geometries.push((make(Some(arc_parameters(raw)?))?, None));
             } else if *raw.get(cp::FORM)? == 6 {
                 let count = bounded_len(
                     u64::from(View::u32_le_at(raw, cs::COUNT)?),
@@ -1093,4 +1126,283 @@ fn curve_record(raw: &[u8]) -> Option<(usize, Vec<DrawingCurve>)> {
         });
     }
     Some((size, curves))
+}
+
+fn arc_parameters(raw: &[u8]) -> Option<[f64; 2]> {
+    let start = View::f64_le_at(raw, ca::START)?;
+    let mut end = View::f64_le_at(raw, ca::END)?;
+    let counterclockwise = *raw.get(cp::FLAG)? != 0;
+    if counterclockwise && end < start {
+        end += std::f64::consts::TAU;
+    }
+    if !counterclockwise && end > start {
+        end -= std::f64::consts::TAU;
+    }
+    Some([start, end])
+}
+
+fn read_curve_record(raw: &[u8], losses: &mut Vec<LossNote>) -> Option<(usize, Vec<DrawingCurve>)> {
+    if let Some(record) = curve_record(raw) {
+        return Some(record);
+    }
+    let record = curve_record_base(raw)?;
+    losses.push(Loss::DrawingCurveSegmentsUnread.note(
+        "display segments unread; readable geometry retained and base record boundary assumed",
+    ));
+    Some(record)
+}
+
+fn curve_record(raw: &[u8]) -> Option<(usize, Vec<DrawingCurve>)> {
+    let kind = *raw.first()?;
+    let edge = match kind {
+        0x67 => cl::LEN.checked_sub(4)?,
+        0x73 => cc::LEN.checked_sub(4)?,
+        0x74 => ca::LEN.checked_sub(4)?,
+        0x7f => {
+            let poles = bounded_len(
+                u64::from(View::u32_le_at(raw, sp::COUNT)?),
+                16,
+                raw.get(sp::LEN..)?.len(),
+            )?;
+            let knot_count_at = sp::LEN
+                .checked_add(poles.checked_mul(16)?)?
+                .checked_add(4)?;
+            let knots_at = knot_count_at.checked_add(4)?;
+            let knots = bounded_len(
+                u64::from(View::u32_le_at(raw, knot_count_at)?),
+                8,
+                raw.get(knots_at..)?.len(),
+            )?;
+            knots_at
+                .checked_add(knots.checked_mul(8)?)?
+                .checked_add(st::LEN.checked_sub(4)?)?
+        }
+        _ => return None,
+    };
+    let selector = *raw.get(edge.checked_sub(1)?)?;
+    if selector != 6 {
+        let (size, mut curves) = curve_record_base(raw)?;
+        if selector == 4 {
+            for curve in &mut curves {
+                curve.displayed = Some(false);
+            }
+        }
+        return Some((size, curves));
+    }
+    let count = bounded_len(
+        u64::from(View::u32_le_at(raw, edge)?),
+        1,
+        raw.get(edge.checked_add(4)?..)?.len(),
+    )?;
+    if count < 2 {
+        return None;
+    }
+    let display = edge.checked_add(4)?;
+    let parameters = display.checked_add(count)?;
+    let identifier = parameters.checked_add(count.checked_sub(1)?.checked_mul(8)?)?;
+    let size = identifier.checked_add(4)?;
+    raw.get(..size)?;
+    let mut base = raw.get(..edge)?.to_vec();
+    *base.last_mut()? = 1;
+    base.extend_from_slice(raw.get(identifier..size)?);
+    let (_, mut entries) = curve_record_base(&base)?;
+    let geometry = entries.pop()?.geometry;
+    let (first, last) = match &geometry {
+        DrawingCurveGeometry::Line { .. } => (
+            View::f64_le_at(raw, cl::PARAMETER_START)?,
+            View::f64_le_at(raw, cl::PARAMETER_END)?,
+        ),
+        DrawingCurveGeometry::Ellipse { .. } if kind == 0x74 => {
+            let [first, last] = arc_parameters(raw)?;
+            (first, last)
+        }
+        DrawingCurveGeometry::Circle { .. } | DrawingCurveGeometry::Ellipse { .. } => {
+            (0.0, std::f64::consts::TAU)
+        }
+        DrawingCurveGeometry::Arc { .. } => {
+            let [first, last] = arc_parameters(raw)?;
+            (first, last)
+        }
+        DrawingCurveGeometry::Nurbs { nurbs } => {
+            let knots: Vec<_> = nurbs.knots().as_slice().to_vec();
+            let degree = usize::try_from(nurbs.degree()).ok()?;
+            (
+                *knots.get(degree)?,
+                *knots.get(knots.len().checked_sub(degree.checked_add(1)?)?)?,
+            )
+        }
+    };
+    let mut start = first;
+    let mut curves = Vec::new();
+    for index in 0..count {
+        let mut end = if index + 1 == count {
+            last
+        } else {
+            View::f64_le_at(raw, parameters.checked_add(index.checked_mul(8)?)?)?
+        };
+        if kind == 0x74 {
+            if last > first && end < start {
+                end += std::f64::consts::TAU;
+            }
+            if last < first && end > start {
+                end -= std::f64::consts::TAU;
+            }
+        }
+        if !start.is_finite()
+            || !end.is_finite()
+            || (last >= first && end < start)
+            || (last < first && end > start)
+            || start < first.min(last)
+            || start > first.max(last)
+            || end < first.min(last)
+            || end > first.max(last)
+        {
+            return None;
+        }
+        let geometry = trim_curve(&geometry, raw, start, end)?;
+        curves.push(DrawingCurve {
+            geometry,
+            displayed: Some(*raw.get(display + index)? == 0),
+            visibility: None,
+            source: None,
+        });
+        start = end;
+    }
+    Some((size, curves))
+}
+
+fn trim_curve(
+    geometry: &DrawingCurveGeometry,
+    raw: &[u8],
+    start: f64,
+    end: f64,
+) -> Option<DrawingCurveGeometry> {
+    let point = |x, y| FiniteVector::new([x, y]);
+    match geometry {
+        DrawingCurveGeometry::Line { .. } => {
+            let x = View::f64_le_at(raw, cl::X)? * 1000.0;
+            let y = View::f64_le_at(raw, cl::Y)? * 1000.0;
+            let dx = View::f64_le_at(raw, cl::DX)? * 1000.0;
+            let dy = View::f64_le_at(raw, cl::DY)? * 1000.0;
+            Some(DrawingCurveGeometry::Line {
+                start: point(x + dx * start, y + dy * start)?,
+                end: point(x + dx * end, y + dy * end)?,
+            })
+        }
+        DrawingCurveGeometry::Circle { center, radius }
+        | DrawingCurveGeometry::Arc { center, radius, .. } => {
+            let rotation = View::f64_le_at(raw, cp::ROTATION)?;
+            let [x, y] = center.get();
+            let at = |t: f64| {
+                point(
+                    x + radius.get() * (t + rotation).cos(),
+                    y + radius.get() * (t + rotation).sin(),
+                )
+            };
+            Some(DrawingCurveGeometry::Arc {
+                center: *center,
+                radius: *radius,
+                start: at(start)?,
+                middle: at(f64::midpoint(start, end))?,
+                end: at(end)?,
+            })
+        }
+        DrawingCurveGeometry::Ellipse {
+            center,
+            major,
+            radii,
+            ..
+        } => Some(DrawingCurveGeometry::Ellipse {
+            center: *center,
+            major: *major,
+            radii: *radii,
+            range: Some([Angle::new(start)?, Angle::new(end)?]),
+        }),
+        DrawingCurveGeometry::Nurbs { .. } => {
+            trim_polynomial(raw, start, end).map(|nurbs| DrawingCurveGeometry::Nurbs { nurbs })
+        }
+        DrawingCurveGeometry::Polyline { .. } => None,
+    }
+}
+
+fn trim_polynomial(
+    raw: &[u8],
+    start: f64,
+    end: f64,
+) -> Option<cadmpeg_ir::geometry::pcurve::PcurveNurbs> {
+    use cadmpeg_ir::geometry::pcurve::{PcurveNurbs, PcurveNurbsPoles};
+    use cadmpeg_ir::math::Point2;
+    let count = bounded_len(
+        u64::from(View::u32_le_at(raw, sp::COUNT)?),
+        16,
+        raw.get(sp::LEN..)?.len(),
+    )?;
+    let mut points = (0..count)
+        .map(|i| {
+            Some([
+                View::f64_le_at(raw, sp::LEN + i * 16)? * 1000.0,
+                View::f64_le_at(raw, sp::LEN + i * 16 + 8)? * 1000.0,
+            ])
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let count_at = sp::LEN
+        .checked_add(count.checked_mul(16)?)?
+        .checked_add(4)?;
+    let knots_at = count_at.checked_add(4)?;
+    let count = bounded_len(
+        u64::from(View::u32_le_at(raw, count_at)?),
+        8,
+        raw.get(knots_at..)?.len(),
+    )?;
+    let mut knots = (0..count)
+        .map(|i| View::f64_le_at(raw, knots_at + i * 8))
+        .collect::<Option<Vec<_>>>()?;
+    let tail = knots_at.checked_add(count.checked_mul(8)?)?;
+    let degree = usize::from(*raw.get(tail + st::ORDER)?).checked_sub(1)?;
+    for parameter in [start, end] {
+        while knots.iter().filter(|k| **k == parameter).count() <= degree {
+            let span = knots
+                .iter()
+                .rposition(|k| *k <= parameter)?
+                .min(points.len().checked_sub(1)?);
+            let multiplicity = knots.iter().filter(|k| **k == parameter).count();
+            let mut inserted = Vec::new();
+            for i in 0..=points.len() {
+                let point = if i <= span.checked_sub(degree)? {
+                    *points.get(i)?
+                } else if i > span.checked_sub(multiplicity)? {
+                    *points.get(i.checked_sub(1)?)?
+                } else {
+                    let alpha =
+                        (parameter - *knots.get(i)?) / (*knots.get(i + degree)? - *knots.get(i)?);
+                    let a = points.get(i.checked_sub(1)?)?;
+                    let b = points.get(i)?;
+                    [
+                        (1.0 - alpha) * a[0] + alpha * b[0],
+                        (1.0 - alpha) * a[1] + alpha * b[1],
+                    ]
+                };
+                inserted.push(point);
+            }
+            knots.insert(span + 1, parameter);
+            points = inserted;
+        }
+    }
+    let first = knots.iter().position(|k| *k == start)?;
+    let last = knots.iter().position(|k| *k == end)?;
+    let poles = points
+        .get(first..last)?
+        .iter()
+        .map(|p| Point2::new(p[0], p[1]))
+        .collect();
+    let knots = knots
+        .get(first..last.checked_add(degree.checked_add(1)?)?)?
+        .to_vec();
+    PcurveNurbs::new(
+        u32::try_from(degree).ok()?,
+        knots,
+        PcurveNurbsPoles::Polynomial { points: poles },
+        false,
+    )
+    .ok()
 }

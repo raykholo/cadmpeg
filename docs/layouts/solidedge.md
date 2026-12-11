@@ -1249,8 +1249,8 @@ Parsed by:
 | 9 | 8 | `y` | `f64` | little | spec | The view curve table |
 | 17 | 8 | `dx` | `f64` | little | spec | The view curve table |
 | 25 | 8 | `dy` | `f64` | little | spec | The view curve table |
-| 33 | 8 | `reserved` | `f64` | little | spec | The view curve table |
-| 41 | 8 | `length` | `f64` | little | spec | The view curve table |
+| 33 | 8 | `parameter_start` | `f64` | little | spec | The view curve table |
+| 41 | 8 | `parameter_end` | `f64` | little | spec | The view curve table |
 | 49 | 1 | `flag` | `u8` | little | spec | The view curve table |
 | 50 | 4 | `edge` | `u32` | little | spec | The view curve table |
 

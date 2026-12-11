@@ -959,8 +959,10 @@ pub(crate) mod drawing_curve_line {
     pub(crate) const DX: usize = 17;
     /// Offset of `dy` (`f64`, little-endian). Spec §14.6.
     pub(crate) const DY: usize = 25;
-    /// Offset of `length` (`f64`, little-endian). Spec §14.6.
-    pub(crate) const LENGTH: usize = 41;
+    /// Offset of `parameter_start` (`f64`, little-endian). Spec §14.6.
+    pub(crate) const PARAMETER_START: usize = 33;
+    /// Offset of `parameter_end` (`f64`, little-endian). Spec §14.6.
+    pub(crate) const PARAMETER_END: usize = 41;
     /// Offset of `flag` (`u8`). Spec §14.6.
     pub(crate) const FLAG: usize = 49;
 }
@@ -994,6 +996,8 @@ pub(crate) mod drawing_conic_header {
     pub(crate) const ROTATION: usize = 25;
     /// Offset of `ratio` (`f64`, little-endian). Spec §14.6.
     pub(crate) const RATIO: usize = 33;
+    /// Offset of `flag` (`u8`). Spec §14.6.
+    pub(crate) const FLAG: usize = 41;
     /// Offset of `form` (`u8`). Spec §14.6.
     pub(crate) const FORM: usize = 42;
 }

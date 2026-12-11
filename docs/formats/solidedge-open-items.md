@@ -210,6 +210,6 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which prefix fields select the start of the counted curve sequence?
 
-**Known.** The view-table layout has an unresolved region after the two orientation vectors and before the curve count. The curve grammar includes lines, conics, arcs and polynomial splines. The secondary sequence adds two selector bytes to each curve record.
+**Known.** The view-table layout has an unresolved region after the two orientation vectors and before the curve count. An extended prefix ends with an all-ones sentinel. The decoder uses this sentinel as an assumed boundary when the fixed count cannot fit the remaining bytes. The curve grammar includes lines, conics, arcs and polynomial splines. The secondary sequence adds two selector bytes to each curve record.
 
 **Need.** Keep the model and view orientation fixed. Change the view display mode and model reference separately. Compare the prefix fields and the boundaries of both curve sequences.

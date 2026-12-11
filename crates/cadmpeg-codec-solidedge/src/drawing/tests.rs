@@ -803,7 +803,7 @@ fn view_table_lines_circle_and_unknown() {
             (cl::X, 0.1f64),
             (cl::Y, 0.2),
             (cl::DX, 1.0),
-            (cl::LENGTH, 0.3),
+            (cl::PARAMETER_END, 0.3),
         ] {
             body[at + offset..at + offset + 8].copy_from_slice(&value.to_le_bytes());
         }
@@ -848,7 +848,8 @@ fn curve_owners_pair_counts_and_keep_direct_route() {
         table[ct::COUNT..ct::COUNT + 4].copy_from_slice(&1u32.to_le_bytes());
         table[ct::LEN] = 0x67;
         table[ct::LEN + cl::DX..ct::LEN + cl::DX + 8].copy_from_slice(&1f64.to_le_bytes());
-        table[ct::LEN + cl::LENGTH..ct::LEN + cl::LENGTH + 8].copy_from_slice(&1f64.to_le_bytes());
+        table[ct::LEN + cl::PARAMETER_END..ct::LEN + cl::PARAMETER_END + 8]
+            .copy_from_slice(&1f64.to_le_bytes());
         let mut objects = vec![Object {
             id: 9,
             form: 1,
@@ -1023,6 +1024,7 @@ fn conics_preserve_radius_ratio_and_signed_sweep() {
     assert!(range.is_none());
     for end in [1.2f64, -1.2] {
         let mut raw = synthetic_conic(0x74, 1.0, ca::LEN);
+        raw[cp::FLAG] = u8::from(end > 0.0);
         raw[ca::END..ca::END + 8].copy_from_slice(&end.to_le_bytes());
         let (size, entries) = curve_record(&raw).expect("arc");
         assert_eq!(size, ca::LEN);
@@ -1102,7 +1104,8 @@ fn secondary_list_keeps_hidden_silhouette() {
     let at = ct::LEN + 4;
     body[at] = 0x67;
     body[at + cl::DX..at + cl::DX + 8].copy_from_slice(&1.0f64.to_le_bytes());
-    body[at + cl::LENGTH..at + cl::LENGTH + 8].copy_from_slice(&0.012f64.to_le_bytes());
+    body[at + cl::PARAMETER_END..at + cl::PARAMETER_END + 8]
+        .copy_from_slice(&0.012f64.to_le_bytes());
     body[at + cl::FLAG] = 2;
     let entries = table_curves(&body, &mut Vec::new());
     assert_eq!(entries.len(), 1);
@@ -1195,4 +1198,205 @@ fn secondary_list_accepts_short_conic_records() {
             DrawingCurveGeometry::Circle { .. } | DrawingCurveGeometry::Arc { .. }
         ));
     }
+}
+
+#[test]
+fn extended_prefix_uses_sentinel_before_curve_count() {
+    let mut body = vec![0; ct::LEN];
+    body[ct::COUNT..ct::COUNT + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    body.extend_from_slice(&[7; 19]);
+    body.extend_from_slice(&u32::MAX.to_le_bytes());
+    body.extend_from_slice(&1u32.to_le_bytes());
+    body.extend_from_slice(&synthetic_conic(0x73, 1.0, cc::LEN));
+    let mut losses = Vec::new();
+    let entries = table_curves(&body, &mut losses);
+    assert_eq!(entries.len(), 1);
+    assert!(matches!(
+        entries[0].geometry,
+        DrawingCurveGeometry::Circle { .. }
+    ));
+    assert_eq!(charged(&losses, Loss::DrawingCurveAssumed), 2);
+}
+
+#[test]
+fn segmented_line_keeps_both_display_states_and_following_record() {
+    let mut raw = vec![0; cl::LEN - 4];
+    raw[0] = 0x67;
+    raw[cl::DX..cl::DX + 8].copy_from_slice(&1.0f64.to_le_bytes());
+    raw[cl::PARAMETER_END..cl::PARAMETER_END + 8].copy_from_slice(&0.04f64.to_le_bytes());
+    raw[cl::FLAG] = 6;
+    raw.extend_from_slice(&2u32.to_le_bytes());
+    raw.extend_from_slice(&[0, 1]);
+    raw.extend_from_slice(&0.01f64.to_le_bytes());
+    raw.extend_from_slice(&17u32.to_le_bytes());
+    let size = raw.len();
+    raw.extend_from_slice(&synthetic_conic(0x73, 1.0, cc::LEN));
+    let (read, curves) = curve_record(&raw).expect("segmented line");
+    assert_eq!(read, size);
+    assert_eq!(curves.len(), 2);
+    assert_eq!(curves[0].displayed, Some(true));
+    assert_eq!(curves[1].displayed, Some(false));
+    let DrawingCurveGeometry::Line { start, end } = curves[1].geometry else {
+        panic!("line")
+    };
+    assert_eq!(start.get(), [10.0, 0.0]);
+    assert_eq!(end.get(), [40.0, 0.0]);
+    assert_eq!(
+        curve_record(&raw[size..]).expect("following circle").0,
+        cc::LEN
+    );
+    assert!(curve_record(&raw[..size - 1]).is_none());
+}
+
+#[test]
+fn segmented_polynomial_keeps_exact_quadratic_halves() {
+    let mut raw = vec![0; sp::LEN];
+    raw[0] = 0x7f;
+    raw[sp::COUNT..sp::COUNT + 4].copy_from_slice(&3u32.to_le_bytes());
+    for [x, y] in [[0.0f64, 0.0], [0.02, 0.02], [0.04, 0.0]] {
+        raw.extend_from_slice(&x.to_le_bytes());
+        raw.extend_from_slice(&y.to_le_bytes());
+    }
+    raw.extend_from_slice(&0u32.to_le_bytes());
+    raw.extend_from_slice(&6u32.to_le_bytes());
+    for knot in [0.0f64, 0.0, 0.0, 1.0, 1.0, 1.0] {
+        raw.extend_from_slice(&knot.to_le_bytes());
+    }
+    let tail = raw.len();
+    raw.resize(tail + st::LEN - 4, 0);
+    raw[tail + st::ORDER] = 3;
+    raw[tail + st::POLYNOMIAL] = 1;
+    raw[tail + st::LEN - 5] = 6;
+    raw.extend_from_slice(&2u32.to_le_bytes());
+    raw.extend_from_slice(&[0, 1]);
+    raw.extend_from_slice(&0.5f64.to_le_bytes());
+    raw.extend_from_slice(&7u32.to_le_bytes());
+    let (size, curves) = curve_record(&raw).expect("segmented quadratic");
+    assert_eq!(size, raw.len());
+    assert_eq!(curves.len(), 2);
+    for (index, expected) in [
+        [[0.0, 0.0], [10.0, 10.0], [20.0, 10.0]],
+        [[20.0, 10.0], [30.0, 10.0], [40.0, 0.0]],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let DrawingCurveGeometry::Nurbs { nurbs } = &curves[index].geometry else {
+            panic!("NURBS")
+        };
+        assert_eq!(nurbs.degree(), 2);
+        assert_eq!(
+            nurbs
+                .control_points()
+                .iter()
+                .map(|p| p.get())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(curves[index].displayed, Some(index == 0));
+    }
+}
+
+#[test]
+fn line_parameters_select_both_endpoints() {
+    let mut raw = vec![0; cl::LEN];
+    raw[0] = 0x67;
+    raw[cl::DX..cl::DX + 8].copy_from_slice(&1.0f64.to_le_bytes());
+    raw[cl::PARAMETER_START..cl::PARAMETER_START + 8].copy_from_slice(&(-0.01f64).to_le_bytes());
+    raw[cl::PARAMETER_END..cl::PARAMETER_END + 8].copy_from_slice(&0.02f64.to_le_bytes());
+    let (_, curves) = curve_record(&raw).expect("line interval");
+    let DrawingCurveGeometry::Line { start, end } = curves[0].geometry else {
+        panic!("line")
+    };
+    assert_eq!(start.get(), [-10.0, 0.0]);
+    assert_eq!(end.get(), [20.0, 0.0]);
+}
+
+#[test]
+fn segmented_arc_retains_clockwise_parameter_order() {
+    let mut raw = synthetic_conic(0x74, 1.0, ca::LEN - 4);
+    raw[ca::START..ca::START + 8].copy_from_slice(&1.2f64.to_le_bytes());
+    raw[ca::LEN - 5] = 6;
+    raw.extend_from_slice(&2u32.to_le_bytes());
+    raw.extend_from_slice(&[0, 1]);
+    raw.extend_from_slice(&0.7f64.to_le_bytes());
+    raw.extend_from_slice(&9u32.to_le_bytes());
+    let (size, curves) = curve_record(&raw).expect("clockwise segments");
+    assert_eq!(size, raw.len());
+    assert_eq!(curves.len(), 2);
+    let DrawingCurveGeometry::Arc {
+        start, middle, end, ..
+    } = curves[0].geometry
+    else {
+        panic!("arc")
+    };
+    assert!((start.get()[0] - 32.0 * 1.2f64.cos()).abs() < 1e-10);
+    assert!((middle.get()[0] - 32.0 * 0.95f64.cos()).abs() < 1e-10);
+    assert!((end.get()[0] - 32.0 * 0.7f64.cos()).abs() < 1e-10);
+}
+
+#[test]
+fn arc_header_direction_unwraps_the_zero_angle_boundary() {
+    for (flag, first, last, unwrapped) in [
+        (1, 5.5f64, 0.5f64, 0.5 + std::f64::consts::TAU),
+        (0, 0.5f64, 5.5f64, 5.5 - std::f64::consts::TAU),
+    ] {
+        let mut raw = synthetic_conic(0x74, 1.0, ca::LEN);
+        raw[cp::FLAG] = flag;
+        raw[ca::START..ca::START + 8].copy_from_slice(&first.to_le_bytes());
+        raw[ca::END..ca::END + 8].copy_from_slice(&last.to_le_bytes());
+        let (_, curves) = curve_record(&raw).expect("wrapped arc");
+        let DrawingCurveGeometry::Arc { middle, .. } = curves[0].geometry else {
+            panic!("arc")
+        };
+        let angle = f64::midpoint(first, unwrapped);
+        assert!((middle.get()[0] - 32.0 * angle.cos()).abs() < 1e-10);
+        assert!((middle.get()[1] - 32.0 * angle.sin()).abs() < 1e-10);
+    }
+}
+
+#[test]
+fn undrawn_selector_keeps_the_complete_line() {
+    let mut raw = vec![0; cl::LEN];
+    raw[0] = 0x67;
+    raw[cl::DX..cl::DX + 8].copy_from_slice(&1.0f64.to_le_bytes());
+    raw[cl::PARAMETER_END..cl::PARAMETER_END + 8].copy_from_slice(&0.02f64.to_le_bytes());
+    raw[cl::FLAG] = 4;
+    let (size, curves) = curve_record(&raw).expect("undrawn line");
+    assert_eq!(size, cl::LEN);
+    assert_eq!(curves.len(), 1);
+    assert_eq!(curves[0].displayed, Some(false));
+    let DrawingCurveGeometry::Line { start, end } = curves[0].geometry else {
+        panic!("line")
+    };
+    assert_eq!(start.get(), [0.0, 0.0]);
+    assert_eq!(end.get(), [20.0, 0.0]);
+}
+
+#[test]
+fn unread_segments_keep_the_carrier_and_following_curve() {
+    let mut line = vec![0; cl::LEN - 4];
+    line[0] = 0x67;
+    line[cl::DX..cl::DX + 8].copy_from_slice(&1.0f64.to_le_bytes());
+    line[cl::PARAMETER_END..cl::PARAMETER_END + 8].copy_from_slice(&0.02f64.to_le_bytes());
+    line[cl::FLAG] = 6;
+    line.extend_from_slice(&u32::MAX.to_le_bytes());
+    let mut body = vec![0; ct::LEN];
+    body[ct::COUNT..ct::COUNT + 4].copy_from_slice(&2u32.to_le_bytes());
+    body.extend_from_slice(&line);
+    body.extend_from_slice(&synthetic_conic(0x73, 1.0, cc::LEN));
+    let mut losses = Vec::new();
+    let curves = table_curves(&body, &mut losses);
+    assert_eq!(curves.len(), 2);
+    let DrawingCurveGeometry::Line { start, end } = curves[0].geometry else {
+        panic!("line")
+    };
+    assert_eq!(start.get(), [0.0, 0.0]);
+    assert_eq!(end.get(), [20.0, 0.0]);
+    assert!(matches!(
+        curves[1].geometry,
+        DrawingCurveGeometry::Circle { .. }
+    ));
+    assert_eq!(charged(&losses, Loss::DrawingCurveSegmentsUnread), 1);
+    assert_eq!(charged(&losses, Loss::DrawingCurveUnread), 0);
 }

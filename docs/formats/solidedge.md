@@ -1330,9 +1330,9 @@ are orthogonal. The decoder accepts length error and absolute dot product
 up to 1e-9. It transfers both vectors to the drawing view. An absent,
 truncated or invalid block charges `drawing.view-direction-unread` and
 `drawing.view-x-direction-unread`.
-A line record has kind `0x67`, start coordinates, unit direction, an auxiliary
-scalar, length, one flag byte and a model identifier. Its end is start plus
-direction times length. The line has a fixed length. A secondary counted
+A line record has kind `0x67`, origin coordinates, unit direction, start and
+end parameters, one flag byte and a model identifier. Its endpoints are the
+origin plus the unit direction times each parameter. The unsegmented line record has a fixed length. A secondary counted
 sequence follows the primary sequence. Each secondary entry has a curve
 record and two selector bytes. These bytes can resemble extra line scalars
 when the count and entry boundaries are ignored. Secondary line flag 2
@@ -1340,12 +1340,13 @@ selects hidden geometry. The model identifier can name a face for a silhouette.
 
 Kind `0x73` stores an ellipse: centre, major radius, major-axis rotation in
 radians, minor/major ratio and flags. Ratio 1 selects a circle. Form 0 or 1
-selects a complete curve. Form 6 stores a segment count, one display byte per
-segment, the internal parameter boundaries, and a model identifier. Parameters
-start at zero and end at one turn. Display byte zero selects a drawn segment.
+selects a complete curve. Full conic parameters start at zero and end at one
+turn.
 Kind `0x74` stores the same conic fields, a flag, start and end parameters,
-a flag and a model identifier. Increasing parameters select counterclockwise
-travel. The intermediate parameter selects the circular arc sweep.
+a flag and a model identifier. The conic-header flag selects clockwise
+travel for zero and counterclockwise travel for one. An end parameter across
+the zero-angle boundary is unwrapped in that direction. The intermediate
+parameter selects the circular arc sweep.
 
 Kind `0x7f` stores a pole count, pairs of pole coordinates, an auxiliary word,
 a knot count and expanded double knots. The tail stores an auxiliary double,
@@ -1366,3 +1367,23 @@ The decoder charges an ownership assumption for the direct route. An unknown
 kind ends the readable sequence because its record length is unresolved.
 The remaining declared entries are counted as skipped. Auxiliary fields and selector semantics charge an assumption loss. Model edge identifiers have no IR drawing curve
 identity field and produce a separate loss.
+
+The final curve selector precedes the model identifier. Selector 6 replaces
+the identifier with a segment count, display bytes, internal parameter
+boundaries and the identifier. The count is at least two. Display byte zero
+selects a drawn interval. A line uses its
+stored start and end parameters. An arc uses its angular limits. A spline
+uses its active knot interval. Each interval retains its display state. For lines, arcs and splines,
+selector 4 retains the complete curve with an assumed undrawn state under
+`drawing.curve-assumed`.
+Spline intervals use knot insertion at both boundaries and retain their
+polynomial geometry.
+
+An extended prefix ends with a four-byte all-ones sentinel before the curve
+count. When the fixed count cannot fit the remaining bytes, the decoder uses
+the first following sentinel as the assumed count boundary and charges
+`drawing.curve-assumed`. The prefix contents remain unresolved.
+
+When display segments are unread and the base curve record is readable,
+the decoder retains that geometry and record boundary. This fallback charges
+`drawing.curve-segments-unread`.
