@@ -652,7 +652,7 @@
         "sldprt:brep:surf#10": {
           "offset": 0,
           "stream": "Contents/Config-0-Partition",
-          "tag": "compact_surface"
+          "tag": "00_32"
         },
         "sldprt:brep:vertex#50": {
           "offset": 311,

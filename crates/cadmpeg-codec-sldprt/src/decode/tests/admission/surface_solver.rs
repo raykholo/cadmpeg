@@ -201,7 +201,7 @@ fn intersection_chart_edge_tolerance_is_the_chordal_error() {
     assert_eq!(approximations.len(), 1);
     assert_eq!(
         approximations[0].message,
-        "1 intersection chart curve(s) use approximate carriers; largest fit tolerance 1 mm."
+        "1 intersection chart curve(s) use approximate carriers; largest fit tolerance 1 mm. Source surface record classes: [00_32, 00_7c]."
     );
     assert_eq!(tolerances.len(), 1);
     assert!((tolerances[0] - 1.0).abs() <= EPS_VALUE);
@@ -213,7 +213,7 @@ fn intersection_chart_zero_error_is_exact_and_null_error_reports_an_absent_bound
         (0.0, vec![]),
         (
             -31_415_800_000_000.0,
-            vec!["1 intersection chart curve(s) use approximate carriers with absent source tolerance; largest fit tolerance unavailable.".to_owned()],
+            vec!["1 intersection chart curve(s) use approximate carriers with absent source tolerance; largest fit tolerance unavailable. Source surface record classes: [00_32, 00_7c].".to_owned()],
         ),
     ] {
         let decoded = decode_service(intersection_surface_source_with_error(error));
@@ -259,8 +259,8 @@ fn intersection_charts_with_numeric_and_null_errors_report_separately() {
     assert_eq!(
         intersection_chart_losses(&decoded),
         [
-            "1 intersection chart curve(s) use approximate carriers; largest fit tolerance 1 mm.",
-            "1 intersection chart curve(s) use approximate carriers with absent source tolerance; largest fit tolerance unavailable.",
+            "1 intersection chart curve(s) use approximate carriers; largest fit tolerance 1 mm. Source surface record classes: [00_32, 00_7c].",
+            "1 intersection chart curve(s) use approximate carriers with absent source tolerance; largest fit tolerance unavailable. Source surface record classes: [00_32, 00_7c].",
         ]
     );
 }

@@ -251,7 +251,7 @@ fn blend_cache(body: &[u8]) -> DecodedBlend {
     assert!(approximate.len() <= usize::from(cached), "{approximate:?}");
     if let Some(tolerance) = fit_tolerance {
         assert_eq!(losses[0].message, format!(
-            "1 fitted blend surface(s) use approximate carriers; largest fit tolerance {tolerance} mm."
+            "1 fitted blend surface(s) use approximate carriers; largest fit tolerance {tolerance} mm. Source surface record classes: [00_38]."
         ));
     }
     let unsolved: Vec<_> = result

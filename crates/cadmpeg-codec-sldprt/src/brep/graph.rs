@@ -2089,8 +2089,10 @@ fn attach_surface_curve(
         )?;
         let (geometry, note, exactness) = match fitted {
             Some(fitted) => {
-                out.approximations
-                    .surface_curve(super::fit::FIT_TOLERANCE_MM);
+                out.approximations.surface_curve(
+                    super::fit::FIT_TOLERANCE_MM,
+                    carriers.surface_record_kind(carrier.surface),
+                );
                 (
                     CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(fitted)),
                     fitted_note,
@@ -2182,8 +2184,10 @@ fn attach_surface_curve(
         None => None,
     };
     if cache.is_some() {
-        out.approximations
-            .surface_curve(super::fit::FIT_TOLERANCE_MM);
+        out.approximations.surface_curve(
+            super::fit::FIT_TOLERANCE_MM,
+            carriers.surface_record_kind(carrier.surface),
+        );
     }
     let construction = ProceduralCurveId::compose(
         &cadmpeg_ir::identity_namespace!("sldprt", "brep", "sp-curve"),
@@ -4108,7 +4112,8 @@ fn decode_graph_inner(
                     let carrier = indexed.carrier();
                     if emitted_curves.insert(curve_attr) {
                         emit_curve(ctx, &mut out, carrier)?;
-                        out.approximations.intersection(indexed);
+                        out.approximations
+                            .intersection(indexed, carriers.curve_surface_classes(indexed));
                         if matches!(indexed, IndexedCurve::Derived(_)) {
                             let offset = carrier.offset;
                             annotations.note(
@@ -4692,7 +4697,7 @@ fn decode_graph_inner(
                     id_surf(f.bridge_attr),
                     &source_stream,
                     u64_from_index(c.offset),
-                    Some("compact_surface"),
+                    Some(&super::record_kind_tag(c.record_kind)),
                 );
                 let geometry = retain_surface_geometry(ctx, &c.geometry)?;
                 if let SurfaceGeometry::Solved(solved) = &geometry {
@@ -4787,7 +4792,8 @@ fn decode_graph_inner(
                         let carrier = indexed.carrier();
                         if emitted_curves.insert(blend.spine) {
                             emit_curve(ctx, &mut out, carrier)?;
-                            out.approximations.intersection(indexed);
+                            out.approximations
+                                .intersection(indexed, carriers.curve_surface_classes(indexed));
                             annotations.note(
                                 id_curve(blend.spine),
                                 &source_stream,
@@ -7094,6 +7100,12 @@ fn derive_nurbs_isoparametric_pcurves(
         else {
             continue;
         };
+        let source_class = annotations
+            .annotations()
+            .provenance
+            .get(&cadmpeg_ir::annotations::AnnotationKey::from(&face.surface))
+            .and_then(|source| source.tag.as_deref())
+            .and_then(super::approximation::record_kind_from_tag);
         derived.push((
             coedge.id.clone(),
             id.clone(),
@@ -7107,6 +7119,7 @@ fn derive_nurbs_isoparametric_pcurves(
                 ),
             },
             cache,
+            source_class,
         ));
     }
     let mut coedge_indices = HashMap::new();
@@ -7120,7 +7133,7 @@ fn derive_nurbs_isoparametric_pcurves(
         let note = crate::loss::spline_lane_refusal(&record);
         out.losses.push(note);
     }
-    for (coedge_id, id, pcurve, cache) in derived {
+    for (coedge_id, id, pcurve, cache, source_class) in derived {
         if let Some(index) = coedge_indices.get(&coedge_id) {
             let uses = vec![cadmpeg_ir::topology::PcurveUse {
                 pcurve: id.clone(),
@@ -7138,7 +7151,8 @@ fn derive_nurbs_isoparametric_pcurves(
         }
         annotations.exactness(&id, Exactness::Derived);
         if let Some(tolerance) = pcurve.fit_tolerance().filter(|_| cache) {
-            out.approximations.inverse_boundary(tolerance.get());
+            out.approximations
+                .inverse_boundary(tolerance.get(), source_class);
         }
         admit_brep_entity(ctx)?;
         out.pcurves.push(pcurve);
@@ -10728,3 +10742,6 @@ mod ring_admission_tests;
 
 #[cfg(test)]
 mod fin_link_tests;
+
+#[cfg(test)]
+mod source_carrier_tests;

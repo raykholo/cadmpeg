@@ -448,6 +448,7 @@ fn a_loopless_nurbs_face_requires_both_periodic_parameters() {
         carriers.insert(super::super::Carrier::Surface(
             super::super::SurfaceCarrier {
                 attr: 20,
+                record_kind: 0x7c,
                 offset: 0,
                 end: 0,
                 geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(surface)),
@@ -802,7 +803,9 @@ fn a_derived_hierarchy_counts_the_typed_region_it_withholds() {
         .collect();
     assert_eq!(
         notes,
-        ["3 current typed ownership node(s) are withheld: 1 body node(s), 1 region node(s), 1 shell node(s), and 0 face node(s)."]
+        [
+            "3 current typed ownership node(s) are withheld: 1 body node(s), 1 region node(s), 1 shell node(s), and 0 face node(s)."
+        ]
     );
 }
 

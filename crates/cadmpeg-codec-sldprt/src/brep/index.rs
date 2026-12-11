@@ -186,6 +186,35 @@ impl CarrierIndex {
         }
     }
 
+    pub(super) fn surface_record_kind(&self, attr: u32) -> Option<u16> {
+        use cadmpeg_parasolid::records::node_type::{
+            BLEND_SURF, OFFSET_SURF, SPUN_SURF, SWEPT_SURF,
+        };
+        if let Some(surface) = self.surface(attr) {
+            return Some(surface.record_kind);
+        }
+        if let Some(sweep) = self.sweep(attr) {
+            return Some(match &sweep.kind {
+                sweep::SweepKind::Swept { .. } => SWEPT_SURF,
+                sweep::SweepKind::Spun { .. } => SPUN_SURF,
+            });
+        }
+        if self.offset(attr).is_some() {
+            return Some(OFFSET_SURF);
+        }
+        self.blend(attr).map(|_| BLEND_SURF)
+    }
+
+    pub(super) fn curve_surface_classes(&self, curve: &IndexedCurve) -> [Option<u16>; 2] {
+        match curve {
+            IndexedCurve::Derived(chart) => chart
+                .support_data
+                .supports
+                .map(|attr| self.surface_record_kind(attr)),
+            IndexedCurve::Exact(_) => [None, None],
+        }
+    }
+
     /// Swept/spun surface construction carried by one attribute.
     pub(super) fn sweep(&self, attr: u32) -> Option<&sweep::SweepCarrier> {
         if self.surface_category_ambiguous(attr) {
@@ -1517,6 +1546,7 @@ mod tests {
         let plane = |attr: u32, origin: Point3, normal: Vector3, reference: Vector3| {
             Carrier::Surface(SurfaceCarrier {
                 attr,
+                record_kind: 0x32,
                 offset: 0,
                 end: 0,
                 geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
@@ -1676,6 +1706,7 @@ mod tests {
                 .unwrap();
                 index.insert(super::Carrier::Surface(super::SurfaceCarrier {
                     attr: 20,
+                    record_kind: 0x7c,
                     offset: 0,
                     end: 0,
                     orientation_reversed: false,

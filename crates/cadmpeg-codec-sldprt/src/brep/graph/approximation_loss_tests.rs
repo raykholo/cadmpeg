@@ -8,7 +8,7 @@ use cadmpeg_ir::topology::EdgeCarrier;
 fn inverse_boundary_cache_reports_distance_and_exact_isocurve_has_no_loss() {
     let ctx = cadmpeg_core::decode::test_support::service_decode_context();
     let body = crate::test_support::parasolid::triangle_body();
-    for cached in [false, true] {
+    for (cached, source_metadata) in [(false, false), (true, false), (true, true)] {
         let mut out = decode_body(
             &ctx,
             &body,
@@ -61,8 +61,12 @@ fn inverse_boundary_cache_reports_distance_and_exact_isocurve_has_no_loss() {
             .find(|surface| surface.id == surface_id)
             .unwrap()
             .geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(surface));
-        derive_nurbs_isoparametric_pcurves(&ctx, None, &mut out, &mut AnnotationBuilder::default())
-            .unwrap();
+        let mut annotations = if source_metadata {
+            AnnotationBuilder::resume(out.annotations.clone())
+        } else {
+            AnnotationBuilder::default()
+        };
+        derive_nurbs_isoparametric_pcurves(&ctx, None, &mut out, &mut annotations).unwrap();
         out.losses.extend(out.approximations.take_notes());
         assert_eq!(out.pcurves.len(), 1);
         assert_eq!(out.losses.len(), usize::from(cached));
@@ -73,9 +77,17 @@ fn inverse_boundary_cache_reports_distance_and_exact_isocurve_has_no_loss() {
             );
             let distance = out.pcurves[0].fit_tolerance().unwrap().get();
             assert!(distance > 0.4 && distance < 0.6);
-            assert_eq!(out.losses[0].message, format!(
-                "1 inverse NURBS boundary cache(s) use approximate carriers; largest sampled maximum distance {distance} mm."
-            ));
+            let class = if source_metadata {
+                "00_32"
+            } else {
+                "unresolved"
+            };
+            assert_eq!(
+                out.losses[0].message,
+                format!(
+                    "1 inverse NURBS boundary cache(s) use approximate carriers; largest sampled maximum distance {distance} mm. Source surface record classes: [{class}]."
+                )
+            );
         }
     }
 }

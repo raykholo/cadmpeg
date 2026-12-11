@@ -362,9 +362,10 @@ impl<'a> BlendFaces<'a> {
                     };
                     note = Some(
                         crate::loss::SldprtLossCode::GeometryCarrierApproximated.note(format!(
-                            "{}: the cache of the rolling-ball blend of radius {} mm misses {at} by {miss} mm, more than the {allowed} mm allowed (its edges' tolerance plus its fit tolerance, at most a quarter of the radius); the face keeps the cache.",
+                            "{}: the cache of the rolling-ball blend of radius {} mm misses {at} by {miss} mm, more than the {allowed} mm allowed (its edges' tolerance plus its fit tolerance, at most a quarter of the radius); the face keeps the cache. Source surface record classes: [{}].",
                             id_face(f.bridge_attr).as_str(),
                             blend.signed_radius.abs(),
+                            super::super::record_kind_tag(cadmpeg_parasolid::records::node_type::BLEND_SURF),
                         )),
                     );
                 }

@@ -174,7 +174,7 @@ fn an_sp_curve_on_a_spun_surface_is_emitted_as_its_fitted_curve() {
     assert_eq!(
         out.losses[0].message,
         format!(
-            "1 fitted surface-parameter curve(s) use approximate carriers; largest sampled fit tolerance {} mm.",
+            "1 fitted surface-parameter curve(s) use approximate carriers; largest sampled fit tolerance {} mm. Source surface record classes: [unresolved].",
             crate::brep::fit::FIT_TOLERANCE_MM
         )
     );
@@ -238,7 +238,7 @@ fn an_sp_curve_on_an_unemitted_offset_reports_its_fitted_approximation() {
     assert_eq!(
         out.losses[0].message,
         format!(
-            "1 fitted surface-parameter curve(s) use approximate carriers; largest sampled fit tolerance {} mm.",
+            "1 fitted surface-parameter curve(s) use approximate carriers; largest sampled fit tolerance {} mm. Source surface record classes: [unresolved].",
             crate::brep::fit::FIT_TOLERANCE_MM
         )
     );
@@ -438,10 +438,13 @@ fn a_bounded_sp_curve_carries_a_fitted_cache_in_its_own_parameter() {
         out.losses[0].code,
         crate::loss::SldprtLossCode::GeometryCarrierApproximated.kind()
     );
-    assert_eq!(out.losses[0].message, format!(
-        "1 fitted surface-parameter curve(s) use approximate carriers; largest sampled fit tolerance {} mm.",
-        crate::brep::fit::FIT_TOLERANCE_MM
-    ));
+    assert_eq!(
+        out.losses[0].message,
+        format!(
+            "1 fitted surface-parameter curve(s) use approximate carriers; largest sampled fit tolerance {} mm. Source surface record classes: [unresolved].",
+            crate::brep::fit::FIT_TOLERANCE_MM
+        )
+    );
     let cache = out.curves[0].geometry.solved_cache().expect("a cache");
     let SolvedCurveGeometry::Nurbs(nurbs) = cache else {
         panic!("{cache:?}");

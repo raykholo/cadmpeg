@@ -548,12 +548,12 @@
         "sldprt:brep:surf#10@block@250": {
           "offset": 0,
           "stream": "Contents/Config-1-Partition",
-          "tag": "compact_surface"
+          "tag": "00_32"
         },
         "sldprt:brep:surf#10@block@8": {
           "offset": 0,
           "stream": "Contents/Config-0-Partition",
-          "tag": "compact_surface"
+          "tag": "00_32"
         },
         "sldprt:file:block#250": {
           "offset": 250,

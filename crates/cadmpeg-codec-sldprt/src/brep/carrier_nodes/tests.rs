@@ -137,3 +137,41 @@ fn a_cone_node_off_the_unit_identity_by_1e7_is_omitted_with_a_loss() {
         SldprtLossCode::GeometryConeHalfAngleIdentityRefused.kind()
     );
 }
+
+#[test]
+fn analytic_plane_count_does_not_replace_a_cylinder() {
+    let mut nodes: Vec<_> = (3..=122)
+        .map(|attr| (50, attr, plane(b'+', [0.0, 0.0, 1.0])))
+        .collect();
+    let mut cylinder = prefix(123, b'+');
+    cylinder.extend([
+        F::V([0.0; 3]),
+        F::V([0.0, 0.0, 1.0]),
+        F::R(0.002),
+        F::V([1.0, 0.0, 0.0]),
+    ]);
+    nodes.push((51, 123, cylinder));
+    let (payload, body_offset) = sequence_of(&nodes);
+    let records = sequence(&payload).unwrap();
+    let mut losses = Vec::new();
+    let carriers = analytic(&records, body_offset, &mut losses).unwrap();
+    assert!(losses.is_empty());
+    assert_eq!(carriers.len(), 121);
+    assert_eq!(
+        carriers
+            .iter()
+            .filter(|carrier| matches!(
+                carrier,
+                Carrier::Surface(surface) if surface.record_kind == 0x32 && matches!(surface.geometry,
+                    SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(_)))
+            ))
+            .count(),
+        120
+    );
+    assert!(
+        matches!(&carriers[120], Carrier::Surface(surface) if surface.record_kind == 0x33 && matches!(
+            surface.geometry,
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cylinder(_))
+        ))
+    );
+}

@@ -1385,6 +1385,7 @@ fn assemble_surface(
     };
     Some(SurfaceCarrier {
         attr,
+        record_kind: cadmpeg_parasolid::records::node_type::B_SURFACE,
         offset: off,
         end: off + 2,
         geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(nurbs)),

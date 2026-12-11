@@ -209,11 +209,17 @@ impl CurveCarrier {
 #[derive(Debug, Clone)]
 pub(crate) struct SurfaceCarrier {
     attr: u32,
+    record_kind: u16,
     offset: usize,
     pub(crate) end: usize,
     pub(crate) geometry: SurfaceGeometry,
     orientation_reversed: bool,
     marker_reversed: bool,
+}
+
+fn record_kind_tag(kind: u16) -> String {
+    let [first, second] = kind.to_be_bytes();
+    format!("{first:02x}_{second:02x}")
 }
 
 impl SurfaceCarrier {
@@ -367,6 +373,7 @@ fn decode_carrier_values(
             negative_major,
         } => Some(Carrier::Surface(SurfaceCarrier {
             attr,
+            record_kind: u16::from(tt),
             offset,
             end,
             geometry,
