@@ -353,3 +353,35 @@ design_errors = 0
 ["two_target_pattern.f3d"]
 features = 8
 design_errors = 0
+
+["thin_extrude_center.f3d"]
+features = 2
+design_errors = 0
+
+["thin_extrude_inside.f3d"]
+features = 2
+design_errors = 0
+
+["thin_extrude_off.f3d"]
+features = 2
+design_errors = 0
+
+["thin_extrude_open_side1.f3d"]
+features = 2
+design_errors = 0
+
+["thin_extrude_open_side2.f3d"]
+features = 2
+design_errors = 0
+
+["thin_extrude_outside.f3d"]
+features = 2
+design_errors = 0
+
+["thin_extrude_symmetric.f3d"]
+features = 2
+design_errors = 0
+
+["thin_extrude_two_sided.f3d"]
+features = 2
+design_errors = 0

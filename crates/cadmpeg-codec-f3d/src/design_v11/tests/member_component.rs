@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use cadmpeg_ir::design::feature::{Feature, FeatureDefinition};
 
 #[test]
 fn a_member_design_without_a_scope_is_held_by_the_nearest_member_that_places_it() {
@@ -61,7 +62,6 @@ fn a_member_design_without_a_scope_is_held_by_the_nearest_member_that_places_it(
 
 #[test]
 fn a_group_scope_excludes_unreachable_member_bodies() {
-    use cadmpeg_ir::design::feature::{Feature, FeatureDefinition};
     let member = "f3d:xref:product-definition#member.f3d";
     let mut ir = cadmpeg_ir::CadIr::empty();
     ir.model.product_definitions = vec![
@@ -169,7 +169,6 @@ fn a_root_group_excludes_unplaced_member_bodies() {
             &["f3d:member.f3d@brep:entity#1"],
         ),
     ];
-    use cadmpeg_ir::design::feature::{Feature, FeatureDefinition};
     let feature = Feature {
         id: FeatureId::mint("f3d:model:feature#sketch").unwrap(),
         name: None,

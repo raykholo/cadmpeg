@@ -514,6 +514,8 @@ pub(crate) enum F3dLossCode {
     FeatureRectangularPatternConstructionNative,
     /// A decoded swept-operation operand cannot be stated in the design layer.
     FeatureSweptDesignOperandOmitted,
+    /// A thin-wall operand remains native in the pinned design layer.
+    FeatureExtrudeThinWallNative,
     /// An operand of a body, pattern or datum operation cannot be stated in the
     /// design layer.
     FeatureDesignOperandOmitted,
@@ -1861,6 +1863,7 @@ impl F3dLossCode {
             Self::FeatureRectangularPatternConstructionNative => {
                 "feature.rectangular-pattern-construction-native"
             }
+            Self::FeatureExtrudeThinWallNative => "feature.extrude-thin-wall-native",
             Self::FeatureSweptDesignOperandOmitted => "feature.swept-design-operand-omitted",
             Self::FeatureDesignOperandOmitted => "feature.design-operand-omitted",
             Self::FeatureDesignOperandNative => "feature.design-operand-native",
@@ -3085,6 +3088,7 @@ impl F3dLossCode {
             | Self::FeatureRectangularPatternDirectionOneRecordAssumed
             | Self::FeatureRectangularPatternDirectionLinksNative
             | Self::FeatureRectangularPatternConstructionNative
+            | Self::FeatureExtrudeThinWallNative
             | Self::FeatureSweptDesignOperandOmitted
             | Self::FeatureDesignOperandOmitted
             | Self::FeatureDesignOperandNative
@@ -3892,6 +3896,7 @@ impl F3dLossCode {
             | Self::FeatureRectangularPatternDirectionOneRecordAssumed
             | Self::FeatureRectangularPatternDirectionLinksNative
             | Self::FeatureRectangularPatternConstructionNative
+            | Self::FeatureExtrudeThinWallNative
             | Self::FeatureSweptDesignOperandOmitted
             | Self::FeatureDesignOperandOmitted
             | Self::FeatureDesignOperandNative
@@ -4920,6 +4925,7 @@ mod tests {
                 "feature.rectangular-pattern-direction-links-native",
                 "feature.rectangular-pattern-construction-native",
                 "feature.swept-design-operand-omitted",
+                "feature.extrude-thin-wall-native",
                 "feature.design-operand-omitted",
                 "feature.design-operand-native",
                 "feature.native-value-omitted",
