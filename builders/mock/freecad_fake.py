@@ -238,6 +238,13 @@ class RecordingGap(NotImplementedError):
     """An API whose geometry or persistence the recorder cannot model faithfully."""
 
 
+class FilletShape(Shape):
+    def __getattr__(self, name):
+        if name in ('Edges', 'Faces'):
+            raise RecordingGap('PartDesign::Fillet rounded topology: ' + name)
+        raise AttributeError(name)
+
+
 class StrictAPI:
     def __init__(self, name):
         self.name = name
@@ -335,7 +342,7 @@ class RecordingObject(Obj):
 
 class RecordingDocument(Doc):
     def addObject(self, type_id, name):
-        supported = {'PartDesign::Body', 'Sketcher::SketchObject', 'PartDesign::Pad'}
+        supported = {'PartDesign::Body', 'Sketcher::SketchObject', 'PartDesign::Pad', 'PartDesign::Fillet'}
         if type_id not in supported:
             raise RecordingGap(type_id + ' recompute geometry')
         used = {o.Name for o in self.Objects}
@@ -354,13 +361,17 @@ class RecordingDocument(Doc):
 
     def recompute(self):
         for obj in self.Objects:
+            if obj.TypeId == 'PartDesign::Fillet':
+                self.recompute_fillet(obj)
+                continue
             if obj.TypeId != 'PartDesign::Pad':
                 continue
             if obj.Type != 'Length':
                 raise RecordingGap('PartDesign::Pad extent ' + obj.Type)
             if 'TaperAngle' in obj.__dict__ or 'SideType' in obj.__dict__:
                 raise RecordingGap('PartDesign::Pad tapered or two-sided extent')
-            if obj.parent.Tip not in (None, obj):
+            if any(o.TypeId == 'PartDesign::Pad' and o is not obj
+                   for o in obj.parent.Group):
                 raise RecordingGap('PartDesign::Pad union with previous solid')
             sk = obj.Profile
             geo = [g for g, construction in zip(sk.Geometry, sk.Construction) if not construction]
@@ -401,6 +412,43 @@ class RecordingDocument(Doc):
             obj.Shape = obj.parent.Shape = shape
             obj.parent.Tip = obj
         return len(self.Objects)
+
+    def recompute_fillet(self, obj):
+        base, names = obj.Base
+        shape = base.Shape
+        if base.TypeId != 'PartDesign::Pad' or len(shape.Faces) != 6:
+            raise RecordingGap('PartDesign::Fillet requires a rectangular box pad')
+        box_volume = math.prod(shape.hi[i]-shape.lo[i] for i in range(3))
+        if not math.isclose(shape.Volume, box_volume, rel_tol=1e-9):
+            raise RecordingGap('PartDesign::Fillet requires an axis-aligned box')
+        r = obj.Radius
+        if not math.isfinite(r) or r <= 0 or not names or len(set(names)) != len(names):
+            raise RecordingGap('PartDesign::Fillet radius or edge selection')
+        selected = []
+        for name in names:
+            if not name.startswith('Edge') or not name[4:].isdigit() or not 1 <= int(name[4:]) <= len(shape.Edges):
+                raise RecordingGap('PartDesign::Fillet edge name')
+            edge = shape.Edges[int(name[4:])-1]
+            direction = edge.Vertexes[1].Point - edge.Vertexes[0].Point
+            components = [abs(getattr(direction, a)) for a in ('x', 'y', 'z')]
+            axis = max(range(3), key=components.__getitem__)
+            if any(v > 1e-9 for i, v in enumerate(components) if i != axis):
+                raise RecordingGap('PartDesign::Fillet requires axis-aligned straight box edges')
+            selected.append((axis, edge))
+        axis = selected[0][0]
+        if any(a != axis for a, e in selected):
+            raise RecordingGap('PartDesign::Fillet intersecting edge blends')
+        widths = [shape.hi[i]-shape.lo[i] for i in range(3) if i != axis]
+        if 2*r >= min(widths):
+            raise RecordingGap('PartDesign::Fillet overlapping or oversized radius')
+        # Each independent convex corner removes a square minus a quarter disk.
+        length = sum(e.Length for a, e in selected)
+        loss = (1-math.pi/4)*r*r
+        result = FilletShape(shape.Volume-loss*length, shape.lo, shape.hi)
+        result.Area = shape.Area + (math.pi/2-2)*r*length - 2*loss*len(selected)
+        # Subsequent topology operations must refuse until rounded topology is modeled.
+        obj.Shape = shape.copy() if obj.Suppressed else result
+        obj.parent.Shape, obj.parent.Tip = obj.Shape, obj
 
 
 class RecordingApp(FakeApp):

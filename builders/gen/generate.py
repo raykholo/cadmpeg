@@ -25,13 +25,19 @@ def fusion_archive(outputs):
     return buffer.getvalue()
 
 
+def output_locations():
+    """Generated file and directory roots, shared with merge tooling."""
+    return core.BUILDERS / "COVERAGE.md", core.BUILDERS / "dist"
+
+
 def generate(output_dir=None, coverage_only=False):
     specs = core.load_specs()
     written = []
-    destination = Path(output_dir or core.BUILDERS/'dist').resolve()
+    coverage_markdown, default_destination = output_locations()
+    destination = Path(output_dir or default_destination).resolve()
     coverage = destination/'coverage.json'
     if coverage_only:
-        core.write_coverage(specs=specs, json_path=coverage, capability_dir=destination)
+        core.write_coverage(path=coverage_markdown, specs=specs, json_path=coverage, capability_dir=destination)
         return [coverage] + [destination/app/'capability.json' for app in core.APPS + ('creo',)]
     for app, spec in specs.items():
         emitter = core.load_emitter(app)
@@ -105,7 +111,7 @@ def generate(output_dir=None, coverage_only=False):
     guide = kit/'README.md'
     guide.write_bytes((core.BUILDERS/'docs'/'solidworks-cam.md').read_bytes())
     written.append(guide)
-    core.write_coverage(specs=specs, json_path=coverage, capability_dir=destination)
+    core.write_coverage(path=coverage_markdown, specs=specs, json_path=coverage, capability_dir=destination)
     written.append(coverage)
     written += [destination/app/'capability.json' for app in core.APPS + ('creo',)]
     written.append(destination/'freecad'/'capability.json')

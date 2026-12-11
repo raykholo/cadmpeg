@@ -415,9 +415,9 @@
           ],
           "source_text": "from d: edit the same variable-radius fillet on the vertical edge at x = +10, y = +15, changing only the two radii: R3 at its bottom end (z = 0, on the XY plane) and R1 at its top end (z = 10). Add no radius points between them and change nothing else. Save As P04e"
         },
-        "f": {"from": "a", "edit": [{"index": 2, "suppress": true}], "source_text": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"},
-        "g": {"from": "b", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from b: suppress its fillet, change nothing else. Save As P04g", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"},
-        "h": {"from": "c", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"}
+        "f": {"from": "a", "edit": [{"index": 2, "suppress": true}], "source_text": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f", "notes": "not yet checked on a real SolidWorks run"},
+        "g": {"from": "b", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from b: suppress its fillet, change nothing else. Save As P04g", "notes": "not yet checked on a real SolidWorks run"},
+        "h": {"from": "c", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h", "notes": "not yet checked on a real SolidWorks run"}
       },
       "id": "P04",
       "rev": 6,

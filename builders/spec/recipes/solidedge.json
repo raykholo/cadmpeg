@@ -440,9 +440,9 @@
           "why_not": "",
           "scripted": true
         },
-        "f": {"from": "a", "edit": [{"index": 2, "suppress": true}], "source_text": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"},
-        "g": {"from": "b", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from b: suppress its fillet, change nothing else. Save As P04g", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"},
-        "h": {"from": "c", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h", "scripted": false, "why_not": "suppressing a feature (left in the tree) is not in this builder yet"}
+        "f": {"from": "a", "edit": [{"index": 2, "suppress": true}], "source_text": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f", "scripted": false, "why_not": "Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route"},
+        "g": {"from": "b", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from b: suppress its fillet, change nothing else. Save As P04g", "scripted": false, "why_not": "Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route"},
+        "h": {"from": "c", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h", "scripted": false, "why_not": "Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route"}
       },
       "id": "P04",
       "rev": 6,
