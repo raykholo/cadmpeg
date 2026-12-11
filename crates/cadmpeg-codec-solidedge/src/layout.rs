@@ -518,3 +518,17 @@ pub(crate) mod extrude_profiles {
     /// Stated value of `end_marker` (`u32`). Spec §6.1.
     pub(crate) const END_MARKER_VALUE: u32 = 0x8000_0000;
 }
+
+/// Byte offsets for the `smart_pattern_slots` record.
+///
+/// Spec §8.1. Record length 72 B.
+///
+/// ```text
+/// Offsets start after the function name, including its zero byte.
+/// ```
+pub(crate) mod smart_pattern_slots {
+    /// Offset of `seed` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const SEED: usize = 40;
+    /// Offset of `profile` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const PROFILE: usize = 68;
+}

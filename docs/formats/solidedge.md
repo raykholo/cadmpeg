@@ -737,6 +737,14 @@ object stores:
 | 106 | `u32` identifier of the `CLSID_JMPart` object with function `JMFastPatternFunction` |
 | 337 | `u32` identifier of the seed feature |
 
+A smart-pattern group contains the counted ASCII name
+`JMSmartPatternFunction` with its zero byte. Relative to the end of that
+name, the seed identifier is at offset 40 and the profile identifier is at
+offset 68. These slots use reference triples. The decoder reads these
+operands as a pattern and charges `feature.pattern-layout-assumed` for the
+instance placement reading. A rectangular run with second count `1` and
+second spacing `0` has only its first direction.
+
 The profile of the `JMFastPatternFunction` object (§5.3) has one
 `CLSID_JPattern2d` member.
 

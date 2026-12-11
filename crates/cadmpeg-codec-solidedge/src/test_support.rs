@@ -1270,7 +1270,9 @@ pub(crate) mod sweep;
 pub(crate) mod loft;
 
 mod patterns;
-pub(crate) use patterns::{mirror_document, pattern_document, MirrorSpec, PatternSpec};
+pub(crate) use patterns::{
+    mirror_document, pattern_document, smart_pattern_document, MirrorSpec, PatternSpec,
+};
 
 mod assembly;
 pub(crate) use assembly::{

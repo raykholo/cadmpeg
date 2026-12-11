@@ -153,6 +153,14 @@ fn assemble(group: Vec<u8>, mut extra: Vec<Object>, more: &[u32]) -> Vec<u8> {
 
 /// A document with a pattern group over the seed feature.
 pub(crate) fn pattern_document(spec: &PatternSpec<'_>) -> Vec<u8> {
+    pattern_document_kind(spec, false)
+}
+
+pub(crate) fn smart_pattern_document(spec: &PatternSpec<'_>) -> Vec<u8> {
+    pattern_document_kind(spec, true)
+}
+
+fn pattern_document_kind(spec: &PatternSpec<'_>, smart: bool) -> Vec<u8> {
     let mut group = group_body();
     put_words(&mut group, 106, &[FAST_PART]);
     put_words(&mut group, 337, &[spec.seed]);
@@ -176,6 +184,16 @@ pub(crate) fn pattern_document(spec: &PatternSpec<'_>) -> Vec<u8> {
         flags: 0,
         body: part_body_with_profile("JMFastPatternFunction", 68, PATTERN_SET + 1),
     });
+    if smart {
+        group.fill(0);
+        let name = b"JMSmartPatternFunction\0";
+        let start = 160_usize;
+        put_words(&mut group, start - 4, &[name.len() as u32]);
+        group[start - 8..start - 8 + name.len()].copy_from_slice(name);
+        let end = start + name.len();
+        put_words(&mut group, end + 32, &[0x10, 0x8000_0000, spec.seed]);
+        put_words(&mut group, end + 60, &[0x10, 0x8000_0000, PATTERN_SET + 1]);
+    }
     assemble(group, extra, &[])
 }
 

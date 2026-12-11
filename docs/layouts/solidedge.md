@@ -679,3 +679,22 @@ Parsed by:
 Unstated regions:
 
 - `0..60` (60 B): Fields before the profile list.
+
+## `smart_pattern_slots`
+
+Spec §8.1 · layout: byte offsets · size: 72 B
+
+Offsets start after the function name, including its zero byte.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 40 | 4 | `seed` | `u32` | little | spec | the seed identifier is at offset 40 |
+| 68 | 4 | `profile` | `u32` | little | spec | offset 68. These slots use reference triples. |
+
+Unstated regions:
+
+- `0..40` (40 B): Fields before the seed identifier.
+- `44..68` (24 B): Fields before the profile identifier.

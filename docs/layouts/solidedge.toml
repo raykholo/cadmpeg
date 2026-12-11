@@ -1563,3 +1563,37 @@ type = "u32"
 value = 0x80000000
 source = "spec"
 anchor = "`0x80000010`, `u32` count `n`, and `u32` marker `0x80000000`."
+
+
+[[record]]
+name = "smart_pattern_slots"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+section = "8.1"
+anchor = "A smart-pattern group contains the counted ASCII name"
+size = 72
+note = "Offsets start after the function name, including its zero byte."
+
+[[record.gap]]
+offset = 0
+size = 40
+note = "Fields before the seed identifier."
+
+[[record.field]]
+name = "seed"
+offset = 40
+type = "u32"
+source = "spec"
+anchor = "the seed identifier is at offset 40"
+
+[[record.gap]]
+offset = 44
+size = 24
+note = "Fields before the profile identifier."
+
+[[record.field]]
+name = "profile"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "offset 68. These slots use reference triples."

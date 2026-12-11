@@ -35,6 +35,7 @@ use crate::extents::{model_point, named, real_at, slot, MM_PER_M, PART_CLASS};
 use crate::features::{feature_id, function_span, Kind, Listed};
 use crate::layout::{
     arc_2d, fast_mirror_slots, line_2d, mirror_group, pattern_group, reference_plane,
+    smart_pattern_slots,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
@@ -253,6 +254,15 @@ fn read_pattern(
 ) -> Result<FeatureOperation, String> {
     let seed = seed_of(listed, word(group, pattern_group::SEED, "seed")?)?;
     let profile = slot(part, end, PROFILE_AFTER_NAME_SHORT)?;
+    read_profile_pattern(cluster, types, &[seed], profile)
+}
+
+fn read_profile_pattern(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    seed_ids: &[u32],
+    profile: u32,
+) -> Result<FeatureOperation, String> {
     let frame = profile_frame(cluster, types, profile)
         .ok_or_else(|| "its profile frame does not read".to_owned())?;
     let members = profile_members(cluster, types, profile)
@@ -281,7 +291,7 @@ fn read_pattern(
     let second_count = word(&object, after(SECOND_COUNT_AFTER_GUID)?, "second count")?;
     let first_step = real_at(&object, after(FIRST_STEP_AFTER_GUID)?, "first spacing")?;
     let second_step = real_at(&object, after(SECOND_STEP_AFTER_GUID)?, "second spacing")?;
-    let seeds = seeds(&[seed])?;
+    let seeds = seeds(seed_ids)?;
     match kind {
         KIND_RECTANGULAR => {
             let lines = referenced(cluster, types, &object, LINE_CLASS);
@@ -296,13 +306,17 @@ fn read_pattern(
                     first_step,
                     "first",
                 )?,
-                second: Some(linear_run(
-                    &frame,
-                    second,
-                    count(second_count, "second")?,
-                    second_step,
-                    "second",
-                )?),
+                second: if second_count == 1 && second_step == 0.0 {
+                    None
+                } else {
+                    Some(linear_run(
+                        &frame,
+                        second,
+                        count(second_count, "second")?,
+                        second_step,
+                        "second",
+                    )?)
+                },
                 seed_only: Some(Dimension::Literal(false)),
             });
             Ok(pattern(seeds, layout))
@@ -337,6 +351,36 @@ fn read_pattern(
         }
         other => Err(format!("the pattern kind {other} is not 1 or 2")),
     }
+}
+
+fn smart_pattern_end(group: &Object<'_>) -> Option<usize> {
+    let name = b"JMSmartPatternFunction\0";
+    let mut matches = group
+        .bytes
+        .windows(name.len())
+        .enumerate()
+        .filter_map(|(at, bytes)| {
+            (bytes == name
+                && at
+                    .checked_sub(WORD)
+                    .and_then(|start| View::u32_le_at(group.bytes, start))
+                    == Some(name.len() as u32))
+            .then_some(at + name.len())
+        });
+    let end = matches.next()?;
+    matches.next().is_none().then_some(end)
+}
+
+fn read_smart_pattern(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    group: &Object<'_>,
+    end: usize,
+) -> Result<FeatureOperation, String> {
+    let seed = seed_of(listed, slot(group, end, smart_pattern_slots::SEED)?)?;
+    let profile = slot(group, end, smart_pattern_slots::PROFILE)?;
+    read_profile_pattern(cluster, types, &[seed], profile)
 }
 
 /// The plane of a `ReferencePlaneObject` as a construction, in millimetres.
@@ -485,24 +529,36 @@ pub(crate) fn project(
         let Some(group) = cluster.object(entry.object) else {
             continue;
         };
-        let (read, what) = match group_function_part(cluster, types, &group) {
-            Some((part, end))
-                if function_span(&part)
-                    .is_some_and(|(function, _)| function == "JMFastMirrorFunction") =>
-            {
-                (
-                    read_fast_mirror(cluster, types, listed, &group, &part, end),
-                    "fast mirror",
-                )
+        let (read, what) = if let Some(end) = smart_pattern_end(&group) {
+            (
+                read_smart_pattern(cluster, types, listed, &group, end),
+                "smart pattern",
+            )
+        } else {
+            match group_function_part(cluster, types, &group) {
+                Some((part, end))
+                    if function_span(&part)
+                        .is_some_and(|(function, _)| function == "JMFastMirrorFunction") =>
+                {
+                    (
+                        read_fast_mirror(cluster, types, listed, &group, &part, end),
+                        "fast mirror",
+                    )
+                }
+                Some((part, end)) => (
+                    read_pattern(cluster, types, listed, &group, &part, end),
+                    "pattern",
+                ),
+                None => (read_mirror(cluster, types, listed, &group), "mirror"),
             }
-            Some((part, end)) => (
-                read_pattern(cluster, types, listed, &group, &part, end),
-                "pattern",
-            ),
-            None => (read_mirror(cluster, types, listed, &group), "mirror"),
         };
         match read {
             Ok(operation) => {
+                if what == "smart pattern" {
+                    losses.push(SolidEdgeLossCode::FeaturePatternLayoutAssumed.note(
+                        "the smart-pattern function seed and profile are read as a pattern; instances follow the profile geometry",
+                    ));
+                }
                 if what == "fast mirror" {
                     losses.push(SolidEdgeLossCode::FeatureMirrorLayoutAssumed.note(
                         "the fast-mirror group seed and function plane are read as a mirror pattern",

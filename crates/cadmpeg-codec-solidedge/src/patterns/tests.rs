@@ -440,3 +440,39 @@ fn fast_mirror_reads_the_group_seed_and_function_plane() {
         [20.0, 0.0, 0.0]
     ));
 }
+
+#[test]
+fn smart_circular_pattern_uses_seed_and_profile_slots() {
+    let result = decode(crate::test_support::smart_pattern_document(&PatternSpec {
+        frame: &XY,
+        seed: 10,
+        kind: 2,
+        counts: [4, 1],
+        steps: [FRAC_PI_3, 0.0],
+        geometry: &[Member2d::Arc([0.0, 0.0, 0.01, 0.0, TAU])],
+        guid: true,
+    }));
+    assert!(matches!(
+        pattern(&result).layout,
+        PatternLayout::Circular(_)
+    ));
+    assert!(codes(&result).contains(&"feature.pattern-layout-assumed".to_owned()));
+    assert!(!codes(&result).contains(&"feature.pattern-unread".to_owned()));
+}
+
+#[test]
+fn rectangular_single_row_has_no_second_run() {
+    let result = rectangular(
+        &XY,
+        [4, 1],
+        [0.02, 0.0],
+        [[0.0, 0.0, 0.06, 0.0], [0.06, 0.0, 0.06, 0.01]],
+    );
+    let PatternLayout::Linear(layout) = &pattern(&result).layout else {
+        panic!("expected linear pattern")
+    };
+    assert!(layout.second.is_none());
+    let (count, pitch) = length_run(&layout.first.run);
+    assert_eq!(count, 4);
+    assert!(near(pitch, 20.0));
+}
