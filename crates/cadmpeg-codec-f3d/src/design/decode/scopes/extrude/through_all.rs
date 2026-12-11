@@ -181,44 +181,17 @@ pub(crate) fn taper_parameters_match<'a>(
     parameters: impl IntoIterator<Item = &'a crate::records::parameters::DesignParameter>,
 ) -> bool {
     let compact = super::compact_through_all::matches_scope(scope);
-    let current = matches!(
-        scope.extrude_prologue(),
-        Some(DesignExtrudePrologue::ReferenceAware {
-            extent: DesignExtrudeExtent::TwoSidedThroughAll,
-            direction_face_extend_values: [2, 0],
-            side_extent_discriminators: [4, 4],
-            ..
-        })
-    ) && scope.reference_members().len() == 9
-        || scope
-            .extrude_prologue()
-            .is_some_and(super::assumes_tapered_through_all);
     let mut seen = [false; 2];
-    let mut owners = [None; 2];
     for parameter in parameters {
         let (side, ordinal) = match parameter.source_kind().as_str() {
             "TaperAngle" => (0, if compact { 4 } else { 6 }),
             "Side2TaperAngle" => (1, if compact { 7 } else { 9 }),
             _ => return false,
         };
-        let owner = if current {
-            parameter.owner_record_index().filter(|owner| {
-                scope
-                    .reference_members()
-                    .values()
-                    .any(|value| value == owner)
-            })
-        } else {
-            scope.reference_members().values().nth(ordinal).copied()
-        };
-        if seen[side]
-            || owner.is_none()
-            || parameter.owner_record_index() != owner
-            || (current && owners[1 - side].is_some_and(|other| Some(other) == owner))
-        {
+        let owner = scope.reference_members().values().nth(ordinal).copied();
+        if seen[side] || owner.is_none() || parameter.owner_record_index() != owner {
             return false;
         }
-        owners[side] = owner;
         seen[side] = true;
     }
     seen == [true, true]
