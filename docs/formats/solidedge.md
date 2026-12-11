@@ -558,6 +558,14 @@ An early through-all cutout with side code `6` retains its profile and cut
 output. Native options retain the side and extent-kind codes. Its oriented
 span and reversal are unstated with `feature.extrude-side-unread` (DR-1262).
 
+
+Early cached-profile extrusions charge `feature.early-extrude-body-assumed`.
+Their profile wall placement and finite depth correspondence with the final
+body remain unconfirmed. Early lofts charge `feature.early-loft-body-assumed`.
+Their section planes, loft face counts and end-face areas remain unconfirmed.
+These diagnostics retain the parameter reading; they do not state a measured
+body witness (DR-1271).
+
 ### 6.2 Extent kind and side
 
 The extent kind is a `Double Value Object`. Value `13` is a finite extent,

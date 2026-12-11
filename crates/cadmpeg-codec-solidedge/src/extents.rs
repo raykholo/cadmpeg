@@ -717,6 +717,20 @@ pub(crate) fn project(
                             "an early through-all cutout stores side code 6; its oriented span and reversal are unstated; native options retain the side and extent-kind codes (DR-1262)",
                         ));
                     }
+                    if matches!(&operation, FeatureOperation::Extrude(_))
+                        && types.class_name(object.form, object.flags) == Some("PartObject")
+                        && slot(&object, end, crate::sketches::PROFILE_AFTER_NAME)
+                            .ok()
+                            .and_then(|id| cluster.object(id))
+                            .is_some_and(|profile| {
+                                types.class_name(profile.form, profile.flags)
+                                    == Some("Pattern Profile Object")
+                            })
+                    {
+                        losses.push(SolidEdgeLossCode::FeatureEarlyExtrudeBodyAssumed.note(format!(
+                            "early cached-profile extrusion {:#x} retains its profile placement and extent reading; correspondence of the profile walls and finite depth with the final body is unconfirmed (DR-1271)", entry.object
+                        )));
+                    }
                     feature.definition.operation = operation;
                     if sense_unread {
                         losses.push(SolidEdgeLossCode::FeatureRevolveSenseUnread.note(

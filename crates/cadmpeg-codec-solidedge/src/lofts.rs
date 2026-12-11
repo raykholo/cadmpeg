@@ -206,6 +206,11 @@ pub(crate) fn project(
                             "an early loft retains unread guide selections and their object identifiers in native options (DR-1271)"
                         ));
                     }
+                    if types.class_name(object.form, object.flags) == Some("PartObject") {
+                        losses.push(SolidEdgeLossCode::FeatureEarlyLoftBodyAssumed.note(format!(
+                            "early loft {:#x} retains its section profiles and planes; correspondence with body faces, loft face counts and end-face areas is unconfirmed (DR-1271)", entry.object
+                        )));
+                    }
                     feature.definition.operation = operation;
                 }
             }

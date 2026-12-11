@@ -36,6 +36,8 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureHolePositionsUnread,
     FeatureEarlyRoundRadiusAssumed,
     FeatureEarlyPatternFrameAssumed,
+    FeatureEarlyExtrudeBodyAssumed,
+    FeatureEarlyLoftBodyAssumed,
     FeatureLoftGuideUnread,
     FeatureRevolveProfileUnread,
     FeatureRevolveSenseUnread,
@@ -148,6 +150,14 @@ impl SolidEdgeLossCode {
             Self::FeatureLoftGuideUnread => {
                 ("feature.loft-guide-unread", LossTaxonomy::RecordNotTyped)
             }
+            Self::FeatureEarlyExtrudeBodyAssumed => (
+                "feature.early-extrude-body-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureEarlyLoftBodyAssumed => (
+                "feature.early-loft-body-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::FeatureEarlyPatternFrameAssumed => (
                 "feature.early-pattern-frame-assumed",
                 LossTaxonomy::DecodeDiagnostic,
@@ -338,6 +348,24 @@ mod tests {
             SolidEdgeLossCode::CurveUnsupported,
         ] {
             assert_eq!(code.note("").code.strict_floor(), None, "{code:?}");
+        }
+    }
+    #[test]
+    fn early_body_assumption_codes_are_stable() {
+        for (code, name) in [
+            (
+                SolidEdgeLossCode::FeatureEarlyExtrudeBodyAssumed,
+                "feature.early-extrude-body-assumed",
+            ),
+            (
+                SolidEdgeLossCode::FeatureEarlyLoftBodyAssumed,
+                "feature.early-loft-body-assumed",
+            ),
+        ] {
+            assert_eq!(
+                code.note("body agreement is unconfirmed").code.local_code(),
+                name
+            );
         }
     }
 }
