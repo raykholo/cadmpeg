@@ -148,3 +148,19 @@ Compare the keypoint target, stored side and body limits.
 **Need.** Save a cutout with material on both sides of its profile. Select
 next-face extent, then change only the side between one side and both
 sides. Compare the side slot and body limits.
+
+### DR-1277. Extrude limiting-plane order
+
+**Question.** Do the two plane references of extent kind `15` give the start
+and end limits in slot order?
+
+**Known.** The slots 240, 268 and 296 bytes after the function name hold
+reference identifiers. A zero identifier omits a reference. A reference
+names a `ReferencePlaneObject` or a `CLSID_JMTopologyProxy`. A proxy can
+omit its geometry record. The reader retains its object identifier as a
+native geometry-limit pick. The reader uses the two limits in slot order and charges
+`feature.from-to-extent-assumed`.
+
+**Need.** Save an extrude between two offset reference planes. Exchange the
+start and end planes, then reverse the side. Compare the reference slots,
+side selector and body limits.

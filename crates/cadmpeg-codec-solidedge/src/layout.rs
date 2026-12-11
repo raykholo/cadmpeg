@@ -526,3 +526,39 @@ pub(crate) mod keypoint_extent {
     /// Offset of `target` (`u32`, little-endian). Spec §6.2.
     pub(crate) const TARGET: usize = 200;
 }
+
+/// Byte offsets for the `from_to_extent` record.
+///
+/// Spec §6.2. Record length 300 B.
+///
+/// ```text
+/// Offsets start after the function name.
+/// ```
+pub(crate) mod from_to_extent {
+    /// Offset of `face` (`u32`, little-endian). Spec §6.2.
+    pub(crate) const FACE: usize = 240;
+    /// Offset of `first_plane` (`u32`, little-endian). Spec §6.2.
+    pub(crate) const FIRST_PLANE: usize = 268;
+    /// Offset of `second_plane` (`u32`, little-endian). Spec §6.2.
+    pub(crate) const SECOND_PLANE: usize = 296;
+}
+
+/// Byte offsets for the `proxy_plane` record.
+///
+/// Spec §7.6. Record length 73 B.
+///
+/// ```text
+/// Offsets start after the geometry class identifier.
+/// ```
+pub(crate) mod proxy_plane {
+    /// Offset of `kind` (`u8`). Spec §7.6.
+    pub(crate) const KIND: usize = 0;
+    /// Stated value of `kind` (`u8`). Spec §7.6.
+    pub(crate) const KIND_VALUE: u8 = 14;
+    /// Offset of `point` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const POINT: usize = 1;
+    /// Offset of `normal` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const NORMAL: usize = 25;
+    /// Offset of `x_axis` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const X_AXIS: usize = 49;
+}

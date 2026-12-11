@@ -1583,3 +1583,86 @@ offset = 200
 type = "u32"
 source = "spec"
 anchor = "Its `u32` at offset 200 names a vertex target of class"
+
+[[record]]
+name = "from_to_extent"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/extents.rs"
+section = "6.2"
+anchor = "For kind `15`, the slots 240, 268 and 296 bytes after the function name"
+size = 300
+note = "Offsets start after the function name."
+
+[[record.gap]]
+offset = 0
+size = 240
+note = "Other feature fields."
+
+[[record.field]]
+name = "face"
+offset = 240
+type = "u32"
+source = "spec"
+anchor = "For kind `15`, the slots 240, 268 and 296 bytes after the function name"
+
+[[record.gap]]
+offset = 244
+size = 24
+note = "Other reference fields."
+
+[[record.field]]
+name = "first_plane"
+offset = 268
+type = "u32"
+source = "spec"
+anchor = "For kind `15`, the slots 240, 268 and 296 bytes after the function name"
+
+[[record.gap]]
+offset = 272
+size = 24
+note = "Other reference fields."
+
+[[record.field]]
+name = "second_plane"
+offset = 296
+type = "u32"
+source = "spec"
+anchor = "For kind `15`, the slots 240, 268 and 296 bytes after the function name"
+
+[[record]]
+name = "proxy_plane"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
+section = "7.6"
+anchor = "| `76 E3 FE 7C 16 3A` | planar face |"
+size = 73
+note = "Offsets start after the geometry class identifier."
+
+[[record.field]]
+name = "kind"
+offset = 0
+type = "u8"
+value = 14
+source = "spec"
+anchor = "| `76 E3 FE 7C 16 3A` | planar face |"
+
+[[record.field]]
+name = "point"
+offset = 1
+type = "f64[3]"
+source = "spec"
+anchor = "| `76 E3 FE 7C 16 3A` | planar face |"
+
+[[record.field]]
+name = "normal"
+offset = 25
+type = "f64[3]"
+source = "spec"
+anchor = "| `76 E3 FE 7C 16 3A` | planar face |"
+
+[[record.field]]
+name = "x_axis"
+offset = 49
+type = "f64[3]"
+source = "spec"
+anchor = "| `76 E3 FE 7C 16 3A` | planar face |"

@@ -1984,4 +1984,5 @@ pub(crate) fn trimmed_chart_partition() -> Vec<u8> {
     bytes
 }
 
+pub(crate) mod from_to;
 pub(crate) mod keypoint;

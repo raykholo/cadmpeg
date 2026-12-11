@@ -176,7 +176,7 @@ fn through_next_protrusion_ends_at_the_next_face() {
 }
 
 #[test]
-fn from_to_extent_stays_unresolved_with_its_kind() {
+fn from_to_extent_without_planes_stays_unresolved_with_its_kind() {
     let result = extrusion(EXTRUDE, 15.0, 2.0, Slot::Empty);
     let notes: Vec<_> = result
         .report()
@@ -495,4 +495,90 @@ fn side_six_keeps_other_extents_and_protrusions_unresolved() {
         assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
         assert!(!codes(&result).contains(&"feature.extent-side-assumed".to_owned()));
     }
+}
+
+#[test]
+fn from_to_extent_retains_both_resolved_planes_in_slot_order() {
+    for proxy in [false, true] {
+        for side in [1.0, 2.0] {
+            let result = decode(crate::test_support::from_to::from_to_extent_document(
+                side,
+                proxy,
+                true,
+                &[[0.0, 0.0, -0.007], [0.0, 0.0, 0.023]],
+            ));
+            let extrude = extrude_of(&result);
+            let Span::Between { start, end } = extrude.span.as_ref().unwrap() else {
+                panic!("expected two limits");
+            };
+            for (limit, expected) in [(start, -7.0), (end, 23.0)] {
+                let Limit::ToPlane(plane) = limit.as_ref() else {
+                    panic!("expected a plane limit");
+                };
+                let plane = plane.resolved.as_ref().unwrap();
+                assert!((plane.origin.get().z - expected).abs() <= EPS_VALUE);
+                assert!((cadmpeg_ir::math::Vector3::from(plane.normal).z - 1.0).abs() <= EPS_VALUE);
+            }
+            assert_eq!(reversed(extrude), side == 1.0);
+            assert!(codes(&result).contains(&"feature.from-to-extent-assumed".to_owned()));
+            assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+        }
+    }
+}
+
+#[test]
+fn from_to_extent_rejects_missing_and_nonfinite_planes() {
+    for proxy in [false, true] {
+        for points in [
+            vec![[0.0, 0.0, 0.01]],
+            vec![[0.0, 0.0, f64::NAN], [0.0, 0.0, 0.02]],
+        ] {
+            let result = decode(crate::test_support::from_to::from_to_extent_document(
+                2.0, proxy, true, &points,
+            ));
+            assert!(matches!(
+                result.ir().design.features[0].definition.operation,
+                FeatureOperation::Unresolved { .. }
+            ));
+            assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
+            assert!(!codes(&result).contains(&"feature.from-to-extent-assumed".to_owned()));
+        }
+    }
+}
+
+#[test]
+fn from_to_extent_keeps_a_proxy_without_geometry_as_a_native_limit() {
+    let result = decode(crate::test_support::from_to::from_to_extent_document(
+        2.0,
+        true,
+        false,
+        &[[0.0; 3], [0.0, 0.0, 0.019]],
+    ));
+    let Span::Between { start, end } = extrude_of(&result).span.as_ref().unwrap() else {
+        panic!("expected two limits");
+    };
+    let Limit::ToGeometry {
+        target,
+        offset: None,
+        extend: None,
+        far: None,
+    } = start.as_ref()
+    else {
+        panic!("expected a native geometry limit");
+    };
+    let cadmpeg_ir::design::selection::Picks::Named(picks) = &target.picks else {
+        panic!("expected a named target");
+    };
+    assert_eq!(picks.as_slice().len(), 1);
+    let name = picks.as_slice()[0].native.as_ref().unwrap();
+    assert_eq!(name.codec, cadmpeg_ir::codec_id!("solidedge"));
+    assert_eq!(
+        name.value,
+        cadmpeg_ir::design::names::NativeNameValue::Integers(vec![402])
+    );
+    assert!(
+        matches!(end.as_ref(), Limit::ToPlane(plane) if plane.resolved.as_ref().is_some_and(|p| (p.origin.get().z - 19.0).abs() <= EPS_VALUE))
+    );
+    assert!(codes(&result).contains(&"feature.from-to-extent-assumed".to_owned()));
+    assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
 }

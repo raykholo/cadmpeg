@@ -694,3 +694,40 @@ Parsed by:
 Unstated regions:
 
 - `0..200` (200 B): Fields before the vertex target.
+
+## `from_to_extent`
+
+Spec §6.2 · layout: byte offsets · size: 300 B
+
+Offsets start after the function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 240 | 4 | `face` | `u32` | little | spec | For kind `15`, the slots 240, 268 and 296 bytes after the function name |
+| 268 | 4 | `first_plane` | `u32` | little | spec | For kind `15`, the slots 240, 268 and 296 bytes after the function name |
+| 296 | 4 | `second_plane` | `u32` | little | spec | For kind `15`, the slots 240, 268 and 296 bytes after the function name |
+
+Unstated regions:
+
+- `0..240` (240 B): Other feature fields.
+- `244..268` (24 B): Other reference fields.
+- `272..296` (24 B): Other reference fields.
+
+## `proxy_plane`
+
+Spec §7.6 · layout: byte offsets · size: 73 B
+
+Offsets start after the geometry class identifier.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `kind` | `u8` | little | spec | \| `76 E3 FE 7C 16 3A` \| planar face \| · value `14` |
+| 1 | 24 | `point` | `f64[3]` | little | spec | \| `76 E3 FE 7C 16 3A` \| planar face \| |
+| 25 | 24 | `normal` | `f64[3]` | little | spec | \| `76 E3 FE 7C 16 3A` \| planar face \| |
+| 49 | 24 | `x_axis` | `f64[3]` | little | spec | \| `76 E3 FE 7C 16 3A` \| planar face \| |

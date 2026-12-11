@@ -7,6 +7,7 @@
 //! Stored lengths are metres; the design states millimetres.
 
 use cadmpeg_core::decode::View;
+use cadmpeg_ir::design::construction::PlaneValue;
 use cadmpeg_ir::design::selection::{
     Anchor, MemberOrder, Members, PickTarget, Picked, Picks, Selection, Witness,
 };
@@ -14,6 +15,7 @@ use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::extents::MM_PER_M;
+use crate::layout::proxy_plane;
 use crate::psm::Object;
 
 /// Bytes of one `f64`.
@@ -52,7 +54,7 @@ impl EdgeLine {
 
 /// The offset of the geometry record of a proxy: the byte after the geometry
 /// class identifier (§7.6).
-fn geometry_at(bytes: &[u8]) -> Option<usize> {
+pub(crate) fn geometry_at(bytes: &[u8]) -> Option<usize> {
     bytes
         .windows(GEOMETRY_TAIL.len())
         .position(|window| window == GEOMETRY_TAIL)
@@ -101,6 +103,33 @@ pub(crate) fn vertex_point(bytes: &[u8]) -> Option<Vector3> {
         point.y * MM_PER_M,
         point.z * MM_PER_M,
     ))
+}
+
+/// A planar proxy frame in millimetres.
+pub(crate) fn plane_value(bytes: &[u8]) -> Option<PlaneValue> {
+    let at = geometry_at(bytes)?;
+    let bytes = bytes.get(at..)?;
+    if bytes.get(proxy_plane::KIND) != Some(&proxy_plane::KIND_VALUE) {
+        return None;
+    }
+    let origin = vector(bytes, proxy_plane::POINT)?;
+    let normal = vector(bytes, proxy_plane::NORMAL)?;
+    let x_axis = vector(bytes, proxy_plane::X_AXIS)?;
+    if (normal.norm() - 1.0).abs() > EPS_DIRECTION_UNIT
+        || (x_axis.norm() - 1.0).abs() > EPS_DIRECTION_UNIT
+        || normal.dot(x_axis).abs() > EPS_DIRECTION_UNIT
+    {
+        return None;
+    }
+    Some(PlaneValue {
+        origin: point(Vector3::new(
+            origin.x * MM_PER_M,
+            origin.y * MM_PER_M,
+            origin.z * MM_PER_M,
+        ))?,
+        normal: UnitVector3::normalized(normal)?,
+        x_axis: UnitVector3::normalized(x_axis)?,
+    })
 }
 
 fn point(at: Vector3) -> Option<FinitePoint3> {

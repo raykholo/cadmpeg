@@ -493,9 +493,16 @@ states. Lengths are metres and angles are radians.
 
 The extent kind is a `Double Value Object`. Value `13` is a finite extent,
 value `14` ends at the next face, value `15` runs between two limiting
-planes, and value `16` is an extent through all material. A feature of kind
-`15` names no side and no depth object; the decoder does not read its
-limiting planes and charges `feature.extent-unread`.
+planes, and value `16` is an extent through all material.
+
+For kind `15`, the slots 240, 268 and 296 bytes after the function name
+hold limiting references. A zero identifier omits a reference. The reader
+assumes that the two references in slot order are the start and end limits
+and charges `feature.from-to-extent-assumed`. A reference is a
+`ReferencePlaneObject` (§8.2) or a `CLSID_JMTopologyProxy` (§7.6).
+The span retains a plane as a resolved plane construction. A proxy without
+a geometry record becomes a geometry limit with its object identifier as
+the native pick name.
 
 Extent kind `72` names a `CLSID_JMKeyPointExtent` in the depth slot.
 Its `u32` at offset 200 names a vertex target of class

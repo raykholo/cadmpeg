@@ -10,10 +10,11 @@
 use std::collections::BTreeMap;
 
 use cadmpeg_core::decode::View;
-use cadmpeg_ir::design::construction::{kinds, AxisValue, Construction, FrameValue};
+use cadmpeg_ir::design::construction::{kinds, AxisValue, Construction, FrameValue, PlaneValue};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::{FeatureId, SketchId};
+use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
 use cadmpeg_ir::design::ops::swept::{Extrude, ExtrudeDirection, ExtrudeOrigin, Revolve};
@@ -29,7 +30,7 @@ use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::construction;
 use crate::features::{feature_id, function_span, Kind, Listed};
-use crate::layout::{double_value, keypoint_extent, ref_axis};
+use crate::layout::{double_value, from_to_extent, keypoint_extent, ref_axis, reference_plane};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
@@ -262,6 +263,77 @@ fn length(metres: f64) -> Result<Dimension<Length>, String> {
         .ok_or_else(|| "a stored length is not finite".to_owned())
 }
 
+fn limiting_reference(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    id: u32,
+) -> Result<Limit<Length>, String> {
+    let (object, class) = named(cluster, types, id, "limiting plane")?;
+    if class == "CLSID_JMTopologyProxy" {
+        if let Some(plane) = crate::proxy::plane_value(object.bytes) {
+            return Ok(Limit::ToPlane(Construction {
+                resolved: Some(plane),
+                ..construction::empty()
+            }));
+        }
+        if crate::proxy::geometry_at(object.bytes).is_some() {
+            return Err("the limiting proxy has no finite plane".to_owned());
+        }
+        let pick = Picked {
+            target: PickTarget::Native { within: None },
+            native: Some(NativeName {
+                codec: cadmpeg_ir::codec_id!("solidedge"),
+                value: NativeNameValue::Integers(vec![i64::from(id)]),
+            }),
+            context: None,
+            domain: None,
+            witness: None,
+            resolved: None,
+        };
+        return Ok(Limit::ToGeometry {
+            target: Selection {
+                at: Anchor::Input,
+                picks: Picks::Named(
+                    Members::new(vec![pick])
+                        .map_err(|_| "the limiting proxy selection is invalid".to_owned())?,
+                ),
+                native: None,
+            },
+            offset: None,
+            extend: None,
+            far: None,
+        });
+    }
+    if class != "ReferencePlaneObject" {
+        return Err(format!("the limiting plane object is of class {class}"));
+    }
+    let point = vector(&object, reference_plane::POINT)?;
+    let normal = vector(&object, reference_plane::NORMAL)?;
+    if (normal.norm() - 1.0).abs() > EPS_AXIS_UNIT {
+        return Err("the limiting plane normal is not a unit vector".to_owned());
+    }
+    let basis = if normal.x.abs() < 0.5 {
+        Vector3::new(1.0, 0.0, 0.0)
+    } else {
+        Vector3::new(0.0, 1.0, 0.0)
+    };
+    Ok(Limit::ToPlane(Construction {
+        resolved: Some(PlaneValue {
+            origin: FinitePoint3::new(Point3::new(
+                point.x * MM_PER_M,
+                point.y * MM_PER_M,
+                point.z * MM_PER_M,
+            ))
+            .ok_or_else(|| "the limiting plane point is not finite".to_owned())?,
+            normal: UnitVector3::normalized(normal)
+                .ok_or_else(|| "the limiting plane normal is degenerate".to_owned())?,
+            x_axis: UnitVector3::normalized(normal.cross(basis))
+                .ok_or_else(|| "the limiting plane frame is degenerate".to_owned())?,
+        }),
+        ..construction::empty()
+    }))
+}
+
 fn extrude(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -271,13 +343,6 @@ fn extrude(
     profile: &Profile,
 ) -> Result<FeatureOperation, String> {
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
-    if is(kind, KIND_FROM_TO) {
-        return Err(
-            "the extent runs between two limiting planes (kind 15); the planes are \
-                    not read"
-                .to_owned(),
-        );
-    }
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
     let both = is(side, SIDE_BOTH)
         || (cut
@@ -287,7 +352,26 @@ fn extrude(
     if !both && !against && !is(side, SIDE_ALONG) {
         return Err(format!("the side value {side} is not 1, 2 or 3"));
     }
-    let span = if is(kind, KIND_KEYPOINT) {
+    let span = if is(kind, KIND_FROM_TO) {
+        let mut limits = Vec::new();
+        for after in [
+            from_to_extent::FACE,
+            from_to_extent::FIRST_PLANE,
+            from_to_extent::SECOND_PLANE,
+        ] {
+            let id = slot(object, end, after).map_err(|reason| format!("kind 15: {reason}"))?;
+            if id != 0 {
+                limits.push(limiting_reference(cluster, types, id)?);
+            }
+        }
+        let [start, end]: [Limit<Length>; 2] = limits
+            .try_into()
+            .map_err(|_| "kind 15 does not name two readable limits".to_owned())?;
+        Span::Between {
+            start: Box::new(start),
+            end: Box::new(end),
+        }
+    } else if is(kind, KIND_KEYPOINT) {
         let id = slot(object, end, DEPTH_AFTER_NAME)?;
         let (extent, class) = named(cluster, types, id, "keypoint extent")?;
         if class != "CLSID_JMKeyPointExtent" {
@@ -365,7 +449,9 @@ fn extrude(
             end: Box::new(limit()),
         }
     } else {
-        return Err(format!("the extent kind {kind} is not 13, 14, 16 or 72"));
+        return Err(format!(
+            "the extent kind {kind} is not 13, 14, 15, 16 or 72"
+        ));
     };
     Ok(FeatureOperation::Extrude(Box::new(Extrude {
         profile: profile_selection(&profile.id)?,
@@ -713,6 +799,23 @@ pub(crate) fn project(
                     {
                         losses.push(SolidEdgeLossCode::FeatureKeypointExtentAssumed.note(
                             "extent kind 72 ends at the stored vertex; side 3 uses its normal distance on each side",
+                        ));
+                    }
+                    if matches!(shape, Shape::Extrude { .. })
+                        && double_slot(
+                            cluster,
+                            types,
+                            &object,
+                            end,
+                            KIND_AFTER_NAME
+                                + crate::sketches::extrude_profiles(&object, end)
+                                    .map_or(0, |(_, shift)| shift),
+                            "extent kind",
+                        )
+                        .is_ok_and(|kind| is(kind, KIND_FROM_TO))
+                    {
+                        losses.push(SolidEdgeLossCode::FeatureFromToExtentAssumed.note(
+                            "extent kind 15 uses its two references in slot order as the start and end limits; a proxy without geometry retains its native target",
                         ));
                     }
                     if matches!(shape, Shape::Extrude { cut: true })
