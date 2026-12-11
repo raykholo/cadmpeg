@@ -1619,3 +1619,31 @@ fn view_keeps_model_target_when_document_path_is_unread() {
         );
     }
 }
+
+#[test]
+fn shortened_linear_prefix_preserves_value_members_and_definition_points() {
+    let mut body = vec![0; 400];
+    body[..2].copy_from_slice(&257u16.to_le_bytes());
+    body[legacy_dim::COUNT..legacy_dim::COUNT + 4].copy_from_slice(&2u32.to_le_bytes());
+    body[legacy_dim::MEMBER..legacy_dim::MEMBER + 4].copy_from_slice(&17u32.to_le_bytes());
+    body[dh::REFERENCE_COUNT..dh::REFERENCE_COUNT + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    let at = legacy_dim::LEN + 2 * dr::LEN;
+    for (offset, value) in [
+        (0, 0.125f64),
+        (dv::ANCHOR_X, 0.01),
+        (dv::ANCHOR_Y, 0.02),
+        (legacy_end::X, 0.135),
+        (legacy_end::Y, 0.02),
+    ] {
+        body[at + offset..at + offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    let (kind, value, base) = dimension(&body).unwrap();
+    assert_eq!(kind, PmiDimensionKind::Linear);
+    assert_eq!(value, PmiValue::new(125.0, PmiQuantity::Length).unwrap());
+    assert_eq!(base, at);
+    assert_eq!(dimension_members(&body).unwrap()[0], 17);
+    assert_eq!(text_offset(&body), None);
+    assert_eq!(View::f64_le_at(&body, base + legacy_end::X), Some(0.135));
+    body[legacy_dim::COUNT..legacy_dim::COUNT + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(dimension(&body).is_none());
+}

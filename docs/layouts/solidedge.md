@@ -1408,3 +1408,36 @@ Parsed by:
 Unstated regions:
 
 - `0..16` (16 B): The `CLSID_JModelOccurrence` body starts with 16 bytes followed by a `u32`
+
+## `drawing_dimension_legacy_header`
+
+Spec §14.5 · layout: byte offsets · size: 136 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/drawing.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 116 | 4 | `count` | `u32` | little | spec | The shortened linear prefix stores |
+| 120 | 4 | `member` | `u32` | little | spec | the member reference at 120 |
+
+Unstated regions:
+
+- `0..116` (116 B): Shortened prefix fields remain unresolved.
+- `124..136` (12 B): Shortened prefix fields remain unresolved.
+
+## `drawing_dimension_legacy_end`
+
+Spec §14.5 · layout: byte offsets · size: 117 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/drawing.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 101 | 8 | `x` | `f64` | little | spec | base plus 101 and 109 |
+| 109 | 8 | `y` | `f64` | little | spec | base plus 101 and 109 |
+
+Unstated regions:
+
+- `0..101` (101 B): The numeric base precedes the second definition point.

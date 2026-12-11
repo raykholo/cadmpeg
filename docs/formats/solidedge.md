@@ -1287,6 +1287,18 @@ four-byte shorter prefix.
 
 The dimension numeric base is 156 plus 38 times the u32 reference count
 at body offset 136. Subtract four from both fixed offsets for radius.
+The shortened linear prefix stores the reference count at body offset 116,
+the member reference at 120, and the reference entries from 136. Each entry
+has the same 38-byte size. Its numeric base is 136 plus 38 times the count.
+The decoder selects this prefix when the current prefix count exceeds the
+remaining reference capacity and the shortened prefix has a nonzero bounded
+count and a positive finite measured value. This selection charges
+`drawing.dimension-assumed`. The shortened prefix text-offset locations
+remain unresolved. Its second definition point is an f64 pair at numeric
+base plus 101 and 109. The first definition point uses the anchor pair.
+The decoder retains the second point as native options
+`dimension-end-x` and `dimension-end-y`, in sheet metres.
+
 The measured f64 is at the numeric base. Lengths use metres; angles use
 radians. The secondary f64 is at base plus 89 for linear and angular
 records, and base plus 65 for radius and diameter records. Linear secondary

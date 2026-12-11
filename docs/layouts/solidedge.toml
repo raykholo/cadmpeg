@@ -3402,3 +3402,54 @@ anchor = "`JSite` reference at offset 16."
 offset = 0
 size = 16
 note = "The `CLSID_JModelOccurrence` body starts with 16 bytes followed by a `u32`"
+
+[[record]]
+name = "drawing_dimension_legacy_header"
+kind = "byte"
+size = 136
+section = "14.5"
+anchor = "The shortened linear prefix stores"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/drawing.rs"
+[[record.gap]]
+offset = 0
+size = 116
+note = "Shortened prefix fields remain unresolved."
+[[record.field]]
+name = "count"
+offset = 116
+type = "u32"
+source = "spec"
+anchor = "The shortened linear prefix stores"
+[[record.field]]
+name = "member"
+offset = 120
+type = "u32"
+source = "spec"
+anchor = "the member reference at 120"
+[[record.gap]]
+offset = 124
+size = 12
+note = "Shortened prefix fields remain unresolved."
+[[record]]
+name = "drawing_dimension_legacy_end"
+kind = "byte"
+size = 117
+section = "14.5"
+anchor = "Its second definition point is an f64 pair"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/drawing.rs"
+[[record.gap]]
+offset = 0
+size = 101
+note = "The numeric base precedes the second definition point."
+[[record.field]]
+name = "x"
+offset = 101
+type = "f64"
+source = "spec"
+anchor = "base plus 101 and 109"
+[[record.field]]
+name = "y"
+offset = 109
+type = "f64"
+source = "spec"
+anchor = "base plus 101 and 109"

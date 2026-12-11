@@ -1082,3 +1082,26 @@ pub(crate) mod drawing_model_occurrence {
     /// Offset of `site` (`u32`, little-endian). Spec §14.4.
     pub(crate) const SITE: usize = 16;
 }
+
+/// Byte offsets for the `drawing_dimension_legacy_header` record.
+///
+/// Spec §14.5. Record length 136 B.
+pub(crate) mod drawing_dimension_legacy_header {
+    /// Record length in bytes. Spec §14.5.
+    pub(crate) const LEN: usize = 136;
+    /// Offset of `count` (`u32`, little-endian). Spec §14.5.
+    pub(crate) const COUNT: usize = 116;
+    /// Offset of `member` (`u32`, little-endian). Spec §14.5.
+    #[cfg(test)]
+    pub(crate) const MEMBER: usize = 120;
+}
+
+/// Byte offsets for the `drawing_dimension_legacy_end` record.
+///
+/// Spec §14.5. Record length 117 B.
+pub(crate) mod drawing_dimension_legacy_end {
+    /// Offset of `x` (`f64`, little-endian). Spec §14.5.
+    pub(crate) const X: usize = 101;
+    /// Offset of `y` (`f64`, little-endian). Spec §14.5.
+    pub(crate) const Y: usize = 109;
+}

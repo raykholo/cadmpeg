@@ -668,14 +668,40 @@ fn broker_identifiers(body: &[u8]) -> Option<Vec<u32>> {
         .collect()
 }
 
+use crate::layout::{
+    drawing_dimension_legacy_end as legacy_end, drawing_dimension_legacy_header as legacy_dim,
+};
+
+fn dimension_shift(body: &[u8]) -> Option<usize> {
+    let kind = View::u16_le_at(body, dh::KIND)?;
+    let shift = if kind == 258 { 4 } else { 0 };
+    if View::u32_le_at(body, dh::REFERENCE_COUNT - shift).is_some_and(|count| {
+        body.get(dh::LEN - shift..)
+            .is_some_and(|rest| bounded_len(u64::from(count), dr::LEN, rest.len()).is_some())
+    }) {
+        return Some(shift);
+    }
+    if kind != 257 {
+        return None;
+    }
+    let count = View::u32_le_at(body, legacy_dim::COUNT)?;
+    if count == 0 {
+        return None;
+    }
+    let count = bounded_len(
+        u64::from(count),
+        dr::LEN,
+        body.get(legacy_dim::LEN..)?.len(),
+    )?;
+    let at = legacy_dim::LEN.checked_add(count.checked_mul(dr::LEN)?)?;
+    let value = View::f64_le_at(body, at)?;
+    (value.is_finite() && value > 0.0).then_some(dh::LEN - legacy_dim::LEN)
+}
+
 /// Member association references: the header member, then each nonzero
 /// entry member.
 fn dimension_members(body: &[u8]) -> Option<Vec<u32>> {
-    let shift = if View::u16_le_at(body, dh::KIND)? == 258 {
-        4
-    } else {
-        0
-    };
+    let shift = dimension_shift(body)?;
     let mut members = vec![View::u32_le_at(body, dh::MEMBER.checked_sub(shift)?)?];
     let count = View::u32_le_at(body, dh::REFERENCE_COUNT.checked_sub(shift)?)?;
     let start = dh::LEN.checked_sub(shift)?;
@@ -691,7 +717,9 @@ fn dimension_members(body: &[u8]) -> Option<Vec<u32>> {
 }
 
 fn text_offset(body: &[u8]) -> Option<[FiniteReal; 2]> {
-    if View::u16_le_at(body, dh::KIND)? == 258 {
+    if View::u16_le_at(body, dh::KIND)? == 258
+        || dimension_shift(body) == Some(dh::LEN - legacy_dim::LEN)
+    {
         return None;
     }
     Some([
@@ -802,13 +830,14 @@ impl Attachments {
 
 fn dimension(body: &[u8]) -> Option<(PmiDimensionKind, PmiValue, usize)> {
     let selector = View::u16_le_at(body, dh::KIND)?;
-    let (kind, shift, quantity, factor) = match selector {
+    let (kind, _, quantity, factor) = match selector {
         257 => (PmiDimensionKind::Linear, 0, PmiQuantity::Length, 1000.0),
         258 => (PmiDimensionKind::Radius, 4, PmiQuantity::Length, 1000.0),
         259 => (PmiDimensionKind::Angular, 0, PmiQuantity::Angle, 1.0),
         261 => (PmiDimensionKind::Diameter, 0, PmiQuantity::Length, 1000.0),
         _ => return None,
     };
+    let shift = dimension_shift(body)?;
     let count = View::u32_le_at(body, dh::REFERENCE_COUNT.checked_sub(shift)?)?;
     let start = dh::LEN.checked_sub(shift)?;
     let count = bounded_len(u64::from(count), dr::LEN, body.get(start..)?.len())?;
@@ -926,6 +955,29 @@ fn dimensions(
                 }
             } else {
                 losses.push(Loss::DrawingDimensionUnread.note("dimension anchor is unread"));
+            }
+        }
+        if dimension_shift(body) == Some(dh::LEN - legacy_dim::LEN) {
+            losses.push(
+                Loss::DrawingDimensionAssumed
+                    .note("bounded shortened linear prefix supplies references and numeric base"),
+            );
+            for (name, offset) in [
+                ("dimension-end-x", legacy_end::X),
+                ("dimension-end-y", legacy_end::Y),
+            ] {
+                if let Some(value) = View::f64_le_at(body, at + offset).and_then(FiniteReal::new) {
+                    if let Some(key) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name) {
+                        annotation
+                            .native_options
+                            .insert(key, NativeOption::Real(Dimension::Literal(value)));
+                    }
+                } else {
+                    losses.push(
+                        Loss::DrawingDimensionUnread
+                            .note("shortened linear definition point is unread"),
+                    );
+                }
             }
         }
         let selector = View::u16_le_at(body, dh::KIND);
