@@ -206,7 +206,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** A document from another release whose `Style Manager` declaration has another index, with and without a user reference plane. Compare the relation word with that index.
 
-### DR-XXXX. View-table prefix boundaries
+### DR-1272. View-table prefix boundaries
 
 **Question.** Which prefix fields select the start of the counted curve sequence?
 
