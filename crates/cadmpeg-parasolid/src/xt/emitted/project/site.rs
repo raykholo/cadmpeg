@@ -280,7 +280,12 @@ pub fn refine_intersection_charts(
             // supports is that support's contact track.
             let support = |slot: usize| -> Option<Support<'_, '_, '_>> {
                 Some(match sides[slot] {
-                    Side::Surface(surface) => Support::Analytic(surface),
+                    Side::Surface(surface) => match surface {
+                        SurfaceGeometry::Solved(
+                            cadmpeg_ir::geometry::SolvedSurfaceGeometry::Nurbs(_),
+                        ) => Support::Nurbs(ctx, surface),
+                        _ => Support::Analytic(surface),
+                    },
                     Side::Ball(construction) => {
                         let ball = balls[slot].as_deref()?;
                         let Side::Surface(other) = sides[1 - slot] else {

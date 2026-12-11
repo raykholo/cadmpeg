@@ -993,7 +993,7 @@ impl InputKey {
         let mut aliases = KeyAliases::new();
         for support in supports {
             match support {
-                Support::Analytic(surface) => {
+                Support::Analytic(surface) | Support::Nurbs(_, surface) => {
                     self.add([0].into_iter())?;
                     self.surface_geometry(surface)?;
                 }

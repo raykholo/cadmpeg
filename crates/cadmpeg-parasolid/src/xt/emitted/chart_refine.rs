@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Refinement of a degree-one surface-intersection chart onto the exact
-//! intersection of its two supports: analytic surfaces, the pipe surface of a
+//! intersection of its two supports: analytic or B-spline surfaces, the pipe surface of a
 //! rolling-ball blend, or a blend side's contact track.
 //!
 //! The chart is a solved cache of the intersection within its chordal error
@@ -117,13 +117,15 @@ struct Refiner<'a, 'ctx> {
     refusal: RefCell<Option<CodecError>>,
 }
 
-/// One support of a chart: an analytic surface, the pipe surface of a
+/// One support of a chart: an analytic or B-spline surface, the pipe surface of a
 /// rolling-ball blend, or the contact track a rolling ball leaves on one of
 /// its supports, where the chart meets that support.
 #[derive(Clone, Copy)]
 pub(crate) enum Support<'a, 'g, 'ctx> {
     /// An analytic surface.
     Analytic(&'a SurfaceGeometry),
+    /// A stored B-spline surface and its evaluation budget.
+    Nurbs(&'a cadmpeg_core::decode::DecodeContext<'ctx>, &'a SurfaceGeometry),
     /// The pipe surface of a rolling ball.
     Pipe(&'a BlendGeometry<'g, 'ctx>),
     /// The contact track of a rolling ball on its support of this index.
@@ -318,7 +320,7 @@ fn on_supports(refiner: &Refiner<'_, '_>, point: Point3) -> Option<f64> {
     let mut distance: f64 = 0.0;
     for support in refiner.supports {
         let (foot, _) = match support {
-            Support::Analytic(surface) => evaluate::analytic_surface_foot(surface, point)?,
+            Support::Analytic(_) | Support::Nurbs(..) => support_foot(refiner, support, point)?,
             Support::Pipe(blend) | Support::Track(blend, _) => blend.pipe_foot(point)?,
         };
         distance = distance.max(foot.distance(point));
@@ -454,8 +456,8 @@ fn project(refiner: &Refiner<'_, '_>, point: Point3) -> Option<(Point3, Vector3)
     }
     let mut current = point;
     for _ in 0..MAX_NEWTON_STEPS {
-        let (a, na) = support_foot(refiner.supports[0], current)?;
-        let (b, nb) = support_foot(refiner.supports[1], current)?;
+        let (a, na) = support_foot(refiner, refiner.supports[0], current)?;
+        let (b, nb) = support_foot(refiner, refiner.supports[1], current)?;
         let cross = na.cross(nb);
         if cross.dot(cross) < MIN_TRANSVERSALITY {
             return None;
@@ -490,9 +492,42 @@ fn project(refiner: &Refiner<'_, '_>, point: Point3) -> Option<(Point3, Vector3)
 }
 
 /// The point of `support` at or nearest `point` and its unit normal there.
-fn support_foot(support: Support<'_, '_, '_>, point: Point3) -> Option<(Point3, Vector3)> {
+fn support_foot(
+    refiner: &Refiner<'_, '_>,
+    support: Support<'_, '_, '_>,
+    point: Point3,
+) -> Option<(Point3, Vector3)> {
     match support {
         Support::Analytic(surface) => evaluate::analytic_surface_foot(surface, point),
+        Support::Nurbs(ctx, SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(surface))) => {
+            let result = (|| -> Result<_, CodecError> {
+                let Some(uv) =
+                    evaluate::nurbs_surface_parameter_near_point(ctx, surface, point, None)?
+                else {
+                    return Ok(None);
+                };
+                let uv = uv.get();
+                let Some(partials) =
+                    evaluate::nurbs_surface_partials(ctx, surface, uv.u, uv.v)?
+                else {
+                    return Ok(None);
+                };
+                let normal = partials.du.get().cross(partials.dv.get());
+                let length = normal.norm();
+                Ok((length.is_finite() && length > 0.0).then(|| (
+                    partials.point.get(),
+                    Vector3::new(normal.x / length, normal.y / length, normal.z / length),
+                )))
+            })();
+            match result {
+                Ok(foot) => foot,
+                Err(error) => {
+                    refiner.refusal.borrow_mut().get_or_insert(error);
+                    None
+                }
+            }
+        }
+        Support::Nurbs(..) => None,
         Support::Pipe(blend) => blend.pipe_foot(point),
         Support::Track(..) => None,
     }

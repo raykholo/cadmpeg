@@ -205,3 +205,44 @@ fn a_chart_on_a_plane_and_a_cylinder_refines_onto_their_circle() {
     assert!(start.distance(Point3::new(10.0, 0.0, 0.0)) < 1.0e-9);
     assert!(end.distance(Point3::new(0.0, 10.0, 0.0)) < 1.0e-9);
 }
+
+#[test]
+fn a_chart_on_a_nurbs_support_refines_onto_the_exact_intersection() {
+    use cadmpeg_ir::geometry::nurbs::{NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes};
+
+    let arena = DecodeArena::new();
+    let policy = DecodePolicy::service();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+    let surface = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(
+        NurbsSurface::from_lanes(
+            NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false),
+            NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false),
+            NurbsSurfaceLanes::new(
+                vec![
+                    vec![Point3::new(-12.0, -12.0, 0.0), Point3::new(-12.0, 12.0, 0.0)],
+                    vec![Point3::new(12.0, -12.0, 0.0), Point3::new(12.0, 12.0, 0.0)],
+                ],
+                None,
+            ),
+            false,
+        ).unwrap(),
+    ));
+    let chart = CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
+        NurbsCurve::from_lanes(
+            1,
+            vec![0.0, 0.0, 0.5, 1.0, 1.0],
+            vec![Point3::new(10.0, 0.0, 0.0), Point3::new(7.0, 7.0, 0.0), Point3::new(0.0, 10.0, 0.0)],
+            None,
+            false,
+        ).unwrap(),
+    ));
+    let cylinder = tube();
+    let refined = super::refine(
+        &chart,
+        [Support::Nurbs(&ctx, &surface), Support::Analytic(&cylinder)],
+    ).unwrap().expect("intersection on the stored B-spline surface");
+    assert!(refined.chord_error_mm <= super::REFINED_CHORD_TOLERANCE_MM);
+    let [start, end] = assert_on_circle(refined.curve, 64, super::REFINED_CHORD_TOLERANCE_MM);
+    assert!(start.distance(Point3::new(10.0, 0.0, 0.0)) < 1.0e-9);
+    assert!(end.distance(Point3::new(0.0, 10.0, 0.0)) < 1.0e-9);
+}
