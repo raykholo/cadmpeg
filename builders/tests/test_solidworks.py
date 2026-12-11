@@ -132,6 +132,51 @@ class SolidWorksTests(unittest.TestCase):
         rows = scope['run'](app, self.temp.name)
         return scope, artifacts, app, rows
 
+    def test_suppressed_fillets_remain_in_tree_and_restore_block(self):
+        scope, artifacts = runtime(source_spec())
+        scope['DESIGNS'] = [d for d in scope['DESIGNS'] if d['id'] in ('P04f', 'P04g', 'P04h')]
+        app = Application()
+        prepare_topology(scope, app)
+        apply = scope['Builder'].apply
+        checked = []
+
+        def capture(builder, op):
+            feature = apply(builder, op)
+            if op.get('suppressed_in_tree'):
+                self.assertIs(feature, builder.last)
+                self.assertIs(feature, builder.doc.p04_fillet)
+                self.assertIn(feature, builder.doc.tree)
+                self.assertTrue(feature.IsSuppressed2(1, None)[0])
+                self.assertEqual(feature.fillet_edges, 2 if app.current_identity() == 'P04h' else 1)
+                body = app.bodies[0]
+                body.app = app
+                self.assertAlmostEqual(body.volume_m3() * 1e9, 6000)
+                feature.SetSuppression2(1, 1, None)
+                self.assertLess(body.volume_m3() * 1e9, 6000)
+                feature.SetSuppression2(0, 1, None)
+                self.assertAlmostEqual(body.volume_m3() * 1e9, 6000)
+                checked.append(app.current_identity())
+            return feature
+
+        with patch.object(scope['Builder'], 'apply', capture):
+            rows = scope['run'](app, self.temp.name, previous=[])
+        self.assertEqual([r['status'] for r in rows], ['ok'] * 3, rows)
+        self.assertEqual(checked, ['P04f', 'P04g', 'P04h'])
+        macro = artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        self.assertIn('CheckFeatureSuppression feature', macro)
+        self.assertIn('Feature suppression read-back failed', macro)
+        lint_vba(macro)
+
+        # P04f-h must fail closed when suppression fails or its read-back disagrees.
+        from builders.mock.solidworks_com import Feature
+        for fault in ('write', 'read'):
+            app = Application()
+            prepare_topology(scope, app)
+            app.feature_suppression_fails = fault == 'write'
+            with patch.object(Feature, 'IsSuppressed2', return_value=(False,)):
+                rows = scope['run'](app, self.temp.name, previous=[])
+            self.assertEqual([r['status'] for r in rows], ['failed'] * 3, rows)
+
     def test_every_recipe_and_twin_call_sequence(self):
         scope, artifacts, app, rows = self.run_mock()
         self.assertEqual([d['id'] for d in scope['DESIGNS']], [r['id'] for r in rows])
