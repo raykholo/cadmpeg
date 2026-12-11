@@ -2353,6 +2353,59 @@ fn report_unparsed_parameter_owners(report: &mut DecodeBody, count: usize) {
     }
 }
 
+fn decoded_extrude_wall_scopes(ir: &CadIr) -> std::collections::HashSet<&str> {
+    ir.design
+        .features
+        .iter()
+        .filter_map(|feature| {
+            let cadmpeg_ir::design::feature::FeatureOperation::Extrude(extrude) =
+                &feature.definition.operation
+            else {
+                return None;
+            };
+            if matches!(
+                &extrude.output.body,
+                Some(cadmpeg_ir::design::options::BodyForm::Thin(wall))
+                    if matches!(wall.thickness,
+                        cadmpeg_ir::design::options::Thickness::Symmetric(_)
+                            | cadmpeg_ir::design::options::Thickness::OneSide { .. })
+            ) {
+                feature.native_ref.as_deref()
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn extrude_wall_thickness_native_message(id: &cadmpeg_ir::features::FeatureId) -> String {
+    format!("Extrude {id} retains its wall-thickness inputs in the native scope.")
+}
+
+pub(crate) fn reconcile_extrude_wall_thickness_losses(
+    ir: &CadIr,
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
+) {
+    let decoded_scopes = decoded_extrude_wall_scopes(ir);
+    if decoded_scopes.is_empty() {
+        return;
+    }
+    let messages: std::collections::HashSet<String> = ir
+        .model
+        .features
+        .iter()
+        .filter(|feature| {
+            feature
+                .native_ref
+                .as_deref()
+                .is_some_and(|scope| decoded_scopes.contains(scope))
+        })
+        .map(|feature| extrude_wall_thickness_native_message(&feature.id))
+        .collect();
+    let code = F3dLossCode::FeatureExtrudeWallThicknessNative.kind();
+    losses.retain(|loss| loss.code != code || !messages.contains(&loss.message));
+}
+
 fn report_design_projection_gaps(
     report: &mut DecodeBody,
     ctx: &DecodeContext<'_>,
@@ -2429,6 +2482,7 @@ fn report_design_projection_gaps(
             crate::ids::native_stream(&group.id).map(|stream| (stream, group.scope_record_index))
         })
         .collect();
+    let decoded_wall_scopes = decoded_extrude_wall_scopes(ir);
     for feature in &ir.model.features {
         let Some(scope) = feature
             .native_ref
@@ -2442,6 +2496,7 @@ fn report_design_projection_gaps(
         };
         if crate::ids::native_stream(&scope.id)
             .is_some_and(|stream| wall_scopes.contains(&(stream, scope.record_index)))
+            && !decoded_wall_scopes.contains(scope.id.as_str())
             && matches!(
                 feature.evaluation.definition(),
                 cadmpeg_ir::features::FeatureDefinition::Operation(
@@ -2449,12 +2504,10 @@ fn report_design_projection_gaps(
                 )
             )
         {
-            report
-                .losses
-                .push(F3dLossCode::FeatureExtrudeWallThicknessNative.note(format!(
-                    "Extrude {} retains its wall-thickness inputs in the native scope.",
-                    feature.id
-                )));
+            report.losses.push(
+                F3dLossCode::FeatureExtrudeWallThicknessNative
+                    .note(extrude_wall_thickness_native_message(&feature.id)),
+            );
         }
         if scope.extrude_profile().is_some()
             && matches!(
