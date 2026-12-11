@@ -614,6 +614,14 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Need.** The suffix fields require exact boundaries, reference encodings, and identity joins.
 
+### Surface extrusion symmetric distance (ID pending)
+
+**Question.** Does the distance parameter of a symmetric surface extrusion give the total travel or the travel on each side of the profile plane?
+
+**Known.** The surface-extrusion property vector selects the symmetric-distance extent. The profile references select the same boundary patch. The input-body reference is null, and the result reference selects a surface-body wrapper. A null reference follows the second-side extent slot. The shared extrusion property roles identify the travel direction and distance parameters. These references do not establish the distance convention of the symmetric surface extent.
+
+**Need.** Save a symmetric surface extrusion with a specified total travel. Change the distance alone, then reverse the direction. Compare the distance parameter and result-sheet endpoints on both sides of the profile plane. Save the same profile with a one-sided distance extent and compare its parameter and endpoints.
+
 ## 7. Evidence
 
 ### EV-01. Real-carrier golden fixtures
