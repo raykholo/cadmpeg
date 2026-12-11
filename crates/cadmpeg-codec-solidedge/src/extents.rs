@@ -61,6 +61,7 @@ pub(crate) const KIND_THROUGH_ALL: f64 = 16.0;
 pub(crate) const SIDE_AGAINST: f64 = 1.0;
 pub(crate) const SIDE_ALONG: f64 = 2.0;
 const SIDE_BOTH: f64 = 3.0;
+const SIDE_CUT_BOTH: f64 = 6.0;
 
 /// A stored enumeration value equals its code within this distance.
 pub(crate) const EPS_CODE: f64 = 1e-9;
@@ -270,7 +271,8 @@ fn extrude(
         );
     }
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
-    let both = is(side, SIDE_BOTH);
+    let both =
+        is(side, SIDE_BOTH) || (cut && is(kind, KIND_THROUGH_ALL) && is(side, SIDE_CUT_BOTH));
     let against = is(side, SIDE_AGAINST);
     if !both && !against && !is(side, SIDE_ALONG) {
         return Err(format!("the side value {side} is not 1, 2 or 3"));
@@ -602,6 +604,14 @@ pub(crate) fn project(
             Ok(operation) => {
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = operation;
+                    if matches!(shape, Shape::Extrude { cut: true })
+                        && double_slot(cluster, types, &object, end, SIDE_AFTER_NAME, "side")
+                            .is_ok_and(|side| is(side, SIDE_CUT_BOTH))
+                    {
+                        losses.push(SolidEdgeLossCode::FeatureExtentSideAssumed.note(
+                            "through-all cutout side 6 is read as both sides of the profile plane",
+                        ));
+                    }
                 }
             }
             Err(reason) => losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(

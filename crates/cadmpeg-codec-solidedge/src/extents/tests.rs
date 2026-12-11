@@ -373,3 +373,15 @@ fn circle_crossing_the_axis_stays_unresolved() {
     let result = revolution_of(&circle, 2.0, Slot::Dim(FRAC_PI_2), [0.0; 3]);
     assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
 }
+
+#[test]
+fn through_all_cutout_side_six_reads_both_sides_with_a_loss() {
+    let result = extrusion(CUTOUT, 16.0, 6.0, Slot::Empty);
+    assert!(matches!(
+        extrude_of(&result).span.as_ref().unwrap(),
+        Span::Between { start, end }
+            if matches!(start.as_ref(), Limit::ThroughAll)
+                && matches!(end.as_ref(), Limit::ThroughAll)
+    ));
+    assert!(codes(&result).contains(&"feature.extent-side-assumed".to_owned()));
+}

@@ -296,3 +296,15 @@ fn a_member_listed_twice_states_one_curve() {
     assert_eq!(result.ir().design.sketch_entities.len(), 1);
     assert_eq!(messages(&result, "sketch.unread").len(), 1);
 }
+
+#[test]
+fn unread_extrude_keeps_its_family_and_profile() {
+    use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
+    let result = with_members(&XY, &[Member2d::Line([0.0, 0.0, 0.01, 0.0])]);
+    let feature = &result.ir().design.features[0];
+    assert!(matches!(
+        &feature.definition.operation,
+        FeatureOperation::Unresolved { family: OperationFamily::Extrude, native_options, .. }
+            if native_options.keys().any(|key| key.as_str() == "solidedge:profile")
+    ));
+}

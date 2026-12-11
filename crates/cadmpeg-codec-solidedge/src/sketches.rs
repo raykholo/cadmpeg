@@ -18,7 +18,7 @@ use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::sketch::{
     EntityDefinition, Planar, PlanarCurve, Sketch, SketchEntity, SketchPlane, SketchSolve,
 };
-use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
+use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
@@ -628,12 +628,12 @@ pub(crate) fn project(
 /// Name the sketches of each feature that no reader typed. A design sketch
 /// is owned by a feature that holds or names it, so a feature that stays
 /// `Unresolved` or `Native` states its sketches as whole-sketch selections in
-/// the native options `profile`, `profile_2`, and so on, and its function as
-/// the native kind. A native feature that already names its sketch is left.
+/// the native options `profile`, `profile_2`, and so on. The operation keeps
+/// its family and source settings.
 pub(crate) fn name_untyped_profiles(listed: &[Listed], ir: &mut CadIr) {
     let design = &mut ir.design;
     for entry in listed {
-        let Kind::Function(Some(function)) = &entry.kind else {
+        let Kind::Function(Some(_)) = &entry.kind else {
             continue;
         };
         let id = feature_id(entry.object);
@@ -649,17 +649,14 @@ pub(crate) fn name_untyped_profiles(listed: &[Listed], ir: &mut CadIr) {
         let Some(feature) = design.features.iter_mut().find(|f| f.id == id) else {
             continue;
         };
-        let mut options = match &feature.definition.operation {
-            FeatureOperation::Unresolved { .. } => NativeOptions::new(),
-            FeatureOperation::Native { native_options, .. }
-                if !native_options
-                    .keys()
-                    .any(|key| key.as_str().ends_with(":profile")) =>
-            {
-                native_options.clone()
-            }
+        let options = match &mut feature.definition.operation {
+            FeatureOperation::Unresolved { native_options, .. }
+            | FeatureOperation::Native { native_options, .. } => native_options,
             _ => continue,
         };
+        if options.keys().any(|key| key.as_str().ends_with(":profile")) {
+            continue;
+        }
         for (index, sketch) in sketches.iter().enumerate() {
             let name = if index == 0 {
                 "profile".to_owned()
@@ -674,14 +671,6 @@ pub(crate) fn name_untyped_profiles(listed: &[Listed], ir: &mut CadIr) {
             };
             options.insert(key, NativeOption::OrderedSelection(selection));
         }
-        let Some(kind) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), function) else {
-            continue;
-        };
-        feature.definition.operation = FeatureOperation::Native {
-            kind,
-            native_options: options,
-            source_settings: NativeOptions::new(),
-        };
     }
 }
 
