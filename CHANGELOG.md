@@ -2,6 +2,8 @@
 - Add A27 r1, nested subassembly placements, for Fusion, SolidWorks, Inventor, Onshape and Solid Edge, with a shared Pin helper and analytic world positions and volume.
 
 ## v1.92 — 2026-12-10
+
+- We add P33: split a top face with a sketch line and an offset plane. Fusion and Inventor reuse native face splits; SolidWorks and Onshape report missing emitter paths.
 - Add Inventor-only S16–S17 and P21–P32 (40 variants): each isolates one setting of sheet-metal Face and Contour Flange, Fillet, Chamfer, Coil, Extrusion, Rectangular and Circular Pattern, Revolution, Shell, Mirror, Split, Sweep and Loft, with analytic answer keys. Twins whose API route the builder lacks are not scripted and name the missing call.
 
 ## v1.91 — 2026-12-10

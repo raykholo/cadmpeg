@@ -51,7 +51,7 @@ P05's offset-and-angle chamfer takes the recipe's reference face (the top face) 
 
 The part appearance override (P15a) is posted after geometry exists as part Appearance metadata through the part metadata endpoint. It has offline payload coverage; the rendered color still needs a live check. It adds no modeling features. The face appearance override (P15b) is not scripted: this builder sets appearance through the part metadata endpoint, which addresses parts only (iden p/pi), so it writes no face appearance.
 
-Not scripted, each with its reason in `results.json` (22 of 225 designs): the face appearance override (P15b), the threads (P17a to P17f), the flat spiral coil (X10f), the half-thickness bend relief (S02h), the double hem (S04c), and the assembly rows that need more than instances, transforms and mates (angle constraints A04a/b, model states A08a/b, view representations A09a/b, a virtual part A23b, flexible subassemblies A24a/b).
+Not scripted, each with its reason in `results.json` (23 of 228 designs): the face appearance override (P15b), the split face (P33a), the threads (P17a to P17f), the flat spiral coil (X10f), the half-thickness bend relief (S02h), the double hem (S04c), and the assembly rows that need more than instances, transforms and mates (angle constraints A04a/b, model states A08a/b, view representations A09a/b, a virtual part A23b, flexible subassemblies A24a/b).
 
 **Assemblies.** An assembly design (A01 to A03, A05, A11 to A15, A17 to A19, A25) builds each component part in its own Part Studio, named by the recipe id and built by the same code as a part design (held to the part's answer key), then one Assembly element per assembly. A subassembly is an Assembly element of its own, inserted as an instance. The calls, in order:
 
@@ -178,3 +178,7 @@ Read-back now also compares explicit `solids`, `faces`, and `size` expectations.
 Topology counts come from SOLID entries and their faces in REST `bodydetails`;
 size comes from the measured bounds. Offline mock topology counts are answer-key
 fixtures, not evidence of a live Onshape execution. Live validation is still needed.
+
+P33 splits the top face with a sketch line, then with an offset YZ plane. Not scripted: the emitter has no split-line or split-face path.
+
+A27 adds nested subassembly placements and its reusable Pin helper.

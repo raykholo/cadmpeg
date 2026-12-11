@@ -1108,48 +1108,48 @@
   "why_not": ""
  },
  "F52a": {
-  "scripted": false,
-  "why_not": "Unsupported sheet-metal Face settings"
+  "scripted": true,
+  "why_not": ""
  },
  "F52b": {
   "scripted": false,
-  "why_not": "Unsupported sheet-metal Face settings"
+  "why_not": "No verified Profile member for point containment (Profile.containsPoint) selects the Face region with inner loops"
  },
  "F53a": {
-  "scripted": false,
-  "why_not": "Unknown flange height datum"
+  "scripted": true,
+  "why_not": ""
  },
  "F53b": {
-  "scripted": false,
-  "why_not": "Unknown flange height datum"
+  "scripted": true,
+  "why_not": ""
  },
  "F53c": {
-  "scripted": false,
-  "why_not": "Unknown flange height datum"
+  "scripted": true,
+  "why_not": ""
  },
  "F54a": {
-  "scripted": false,
-  "why_not": "Unknown flange height datum"
+  "scripted": true,
+  "why_not": ""
  },
  "F54b": {
   "scripted": false,
-  "why_not": "Unknown flange height datum"
+  "why_not": "Unverified BendPositionTypes member for adjacent_to_side_faces on EdgeFlangeInput.bendPositionType"
  },
  "F54c": {
-  "scripted": false,
-  "why_not": "Unknown flange height datum"
+  "scripted": true,
+  "why_not": ""
  },
  "F55a": {
-  "scripted": false,
-  "why_not": "Unknown flange height datum"
+  "scripted": true,
+  "why_not": ""
  },
  "F55b": {
-  "scripted": false,
-  "why_not": "Unknown flange height datum"
+  "scripted": true,
+  "why_not": ""
  },
  "F55c": {
-  "scripted": false,
-  "why_not": "Unknown flange height datum"
+  "scripted": true,
+  "why_not": ""
  },
  "F56a": {
   "scripted": false,
@@ -1161,47 +1161,47 @@
  },
  "F56c": {
   "scripted": false,
-  "why_not": "Unknown flange height datum"
+  "why_not": "Sheet-metal unfold is not implemented"
  },
  "F57a": {
   "scripted": false,
-  "why_not": "Sheet-metal bend is not implemented"
+  "why_not": "Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a stationary side"
  },
  "F57b": {
   "scripted": false,
-  "why_not": "Sheet-metal bend is not implemented"
+  "why_not": "Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a stationary side"
  },
  "F57c": {
   "scripted": false,
-  "why_not": "Sheet-metal bend is not implemented"
+  "why_not": "Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a stationary side"
  },
  "F58a": {
-  "scripted": false,
-  "why_not": "Unknown flange height datum"
+  "scripted": true,
+  "why_not": ""
  },
  "F58b": {
-  "scripted": false,
-  "why_not": "Unsupported sheet-metal Face settings"
+  "scripted": true,
+  "why_not": ""
  },
  "F59a": {
-  "scripted": false,
-  "why_not": "Unsupported sheet-metal Face settings"
+  "scripted": true,
+  "why_not": ""
  },
  "F59b": {
-  "scripted": false,
-  "why_not": "Unsupported sheet-metal Face settings"
+  "scripted": true,
+  "why_not": ""
  },
  "F60a": {
   "scripted": false,
-  "why_not": "Sheet-metal corner is not implemented"
+  "why_not": "Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner"
  },
  "F60b": {
   "scripted": false,
-  "why_not": "Sheet-metal corner is not implemented"
+  "why_not": "Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner"
  },
  "F60c": {
   "scripted": false,
-  "why_not": "Sheet-metal corner is not implemented"
+  "why_not": "Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner"
  },
  "F60d": {
   "scripted": false,
@@ -1284,12 +1284,12 @@
   "why_not": ""
  },
  "F66b": {
-  "scripted": false,
-  "why_not": "ToEntityExtentDefinition.create with BRepVertex requires a vertex selector absent from this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "F66c": {
-  "scripted": false,
-  "why_not": "ToEntityExtentDefinition.create with BRepBody requires a body target selector absent from this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "F67a": {
   "scripted": true,
@@ -1308,12 +1308,12 @@
   "why_not": ""
  },
  "F68b": {
-  "scripted": false,
-  "why_not": "Matrix3D.setToRotation is not used by the Fusion builder."
+  "scripted": true,
+  "why_not": ""
  },
  "F68c": {
-  "scripted": false,
-  "why_not": "Matrix3D.setToRotation is not used by the Fusion builder."
+  "scripted": true,
+  "why_not": ""
  },
  "F68d": {
   "scripted": true,
@@ -1778,6 +1778,10 @@
  "P32c": {
   "scripted": false,
   "why_not": "Inventor-only isolation recipe: the booklet asks only Inventor volunteers for it."
+ },
+ "P33a": {
+  "scripted": true,
+  "why_not": ""
  },
  "S01a": {
   "scripted": true,

@@ -20,7 +20,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.10.3'
+BUILDER_VERSION = '2026.12.10.4'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -336,8 +336,11 @@ def check(design):
     if not design.get("scripted", True):
         raise NotScripted(design.get("why_not") or "Recipe marked not scripted")
     surfaces = set()
+    sketches = set()
     for op in design["ops"]:
         kind = op["type"]
+        if kind == "sketch" and op.get("name"):
+            sketches.add(op["name"])
         if kind == "thread" and op.get("spec", {}).get("modeled", False):
             raise NotScripted("Inventor ThreadFeatures.Add creates cosmetic threads; modeled threads are not supported")
         if kind == "drawing":
@@ -359,8 +362,8 @@ def check(design):
                     raise NotScripted("appearance target: only the part, one face or one component are scripted")
             if op["op"] == "model_state" and not (isinstance(op["params"].get("suppress"), list) and op["params"].get("active") in ("master", op["params"].get("name"))):
                 raise NotScripted("model_state needs a name, a suppress list and active master or the new state")
-            if op["op"] == "split" and (not (isinstance(op["params"].get("tool"), dict) or (isinstance(op["params"].get("tool"), str) and op["params"]["tool"] in surfaces)) or op["params"].get("method") not in {"solid", "trim", "face"}):
-                raise NotScripted("split requires a work-plane tool or a surface made by an earlier extrude, and solid, trim or face mode")
+            if op["op"] == "split" and (not (isinstance(op["params"].get("tool"), dict) or (isinstance(op["params"].get("tool"), str) and (op["params"]["tool"] in surfaces or (op["params"].get("method") == "face" and op["params"]["tool"] in sketches)))) or op["params"].get("method") not in {"solid", "trim", "face"}):
+                raise NotScripted("split requires a work-plane tool, an earlier surface or (face mode only) an earlier named sketch, and solid, trim or face mode")
             if op["op"] == "sketch3d":
                 for entity in op["params"]["entities"]:
                     if entity.get("type") != "line":
@@ -1823,7 +1826,7 @@ class Builder:
                 value = self.plane({"base": params["plane"], "offset": params["offset"]})
             elif op["op"] == "split":
                 # a named surface: its WorkSurface is the last one in the part
-                tool = self.cd.WorkSurfaces.Item(self.cd.WorkSurfaces.Count) if isinstance(params["tool"], str) and params["tool"] in self.surfaces else self.plane(params["tool"])
+                tool = self.cd.WorkSurfaces.Item(self.cd.WorkSurfaces.Count) if isinstance(params["tool"], str) and params["tool"] in self.surfaces else (self.ref(params["tool"]) if isinstance(params["tool"], str) and params["method"] == "face" else self.plane(params["tool"]))
                 method = params["method"]
                 if method == "face":
                     value = self.cd.Features.SplitFeatures.SplitFaces(tool, False, self.objects([self.select(s) for s in params["faces"]]))
@@ -4552,6 +4555,7 @@ Private lastProfile As Object
 Private refs As Dictionary(Of String, Object)
 Private opIndex As Integer
 Private surfaceNames As New List(Of String)()
+Private splitSketchNames As New List(Of String)()
 Private openPathSketches As New List(Of Integer)()
 Private smThickness As Double = 0
 Private assemblyPoses As New Dictionary(Of String,Object)()
@@ -4717,6 +4721,7 @@ Sub RunRecipes(major As Integer, output As String)
                 Throw New NotSupportedException(CStr(G(design, "why_not", "Recipe marked not scripted")))
             End If
             surfaceNames = New List(Of String)()
+            splitSketchNames = New List(Of String)()
             For Each operation As Object In design("ops")
                 Preflight(operation)
             Next
@@ -5352,6 +5357,9 @@ Function SafeError(value As String, root As String) As String
 End Function
 
 Sub Preflight(o As Object)
+    If CStr(o("type")) = "sketch" AndAlso o.ContainsKey("name") Then
+        splitSketchNames.Add(CStr(o("name")))
+    End If
     If CStr(o("type")) = "drawing" Then
         Throw New NotSupportedException("drawing: the Python builder (build_inventor.py) builds drawings; the iLogic rule does not script them")
     End If
@@ -5385,8 +5393,8 @@ Sub Preflight(o As Object)
     End If
     If CStr(o("type")) = "app_specific" AndAlso CStr(o("op")) = "split" Then
         Dim p As Object = o("params")
-        If Not (TypeOf p("tool") Is Dictionary(Of String, Object) OrElse (TypeOf p("tool") Is String AndAlso surfaceNames.Contains(CStr(p("tool"))))) OrElse Not "|solid|trim|face|".Contains("|" & CStr(p("method")) & "|") Then
-            Throw New NotSupportedException("split requires a work-plane tool or a surface made by an earlier extrude, and solid, trim or face mode")
+        If Not (TypeOf p("tool") Is Dictionary(Of String, Object) OrElse (TypeOf p("tool") Is String AndAlso (surfaceNames.Contains(CStr(p("tool"))) OrElse (CStr(p("method")) = "face" AndAlso splitSketchNames.Contains(CStr(p("tool"))))))) OrElse Not "|solid|trim|face|".Contains("|" & CStr(p("method")) & "|") Then
+            Throw New NotSupportedException("split requires a work-plane tool, an earlier surface or (face mode only) an earlier named sketch, and solid, trim or face mode")
         End If
     End If
     If CStr(o("type")) = "fillet_variable" Then
@@ -7447,6 +7455,7 @@ Function BuildNestedAssemblyFile(name As String, operations As Object, kind As I
     Dim parentJoints = joints
     Dim parentProjected = projected
     Dim parentSurfaceNames = surfaceNames
+    Dim parentSplitSketchNames = splitSketchNames
     Dim parentOpenPaths = openPathSketches
     Dim parentThickness As Double = smThickness
     Dim child As Object = AddTemplateDocument(kind, New List(Of String)())
@@ -7465,6 +7474,7 @@ Function BuildNestedAssemblyFile(name As String, operations As Object, kind As I
         opIndex = 0
         smThickness = 0
         surfaceNames = New List(Of String)()
+            splitSketchNames = New List(Of String)()
         openPathSketches = New List(Of Integer)()
         If kind = 12291 Then ActivateMasterLod(child, CInt(app.SoftwareVersion.Major))
         For Each inner As Object In operations
@@ -7527,6 +7537,7 @@ Function BuildNestedAssemblyFile(name As String, operations As Object, kind As I
             projected = parentProjected
             smThickness = parentThickness
             surfaceNames = parentSurfaceNames
+            splitSketchNames = parentSplitSketchNames
             openPathSketches = parentOpenPaths
         End Try
     End Try
@@ -7820,7 +7831,7 @@ Sub BuildOp(o As Object)
                     result = Plane(New Dictionary(Of String, Object) From {{"base", app_specific_parameters("plane")}, {"offset", app_specific_parameters("offset")}})
                 Case "split"
                     ' a named surface: its WorkSurface is the last one in the part
-                    Dim splitTool As Object = If(TypeOf app_specific_parameters("tool") Is String AndAlso surfaceNames.Contains(CStr(app_specific_parameters("tool"))), cd.WorkSurfaces.Item(cd.WorkSurfaces.Count), Plane(app_specific_parameters("tool")))
+                    Dim splitTool As Object = If(TypeOf app_specific_parameters("tool") Is String AndAlso surfaceNames.Contains(CStr(app_specific_parameters("tool"))), cd.WorkSurfaces.Item(cd.WorkSurfaces.Count), If(TypeOf app_specific_parameters("tool") Is String AndAlso CStr(app_specific_parameters("method")) = "face", Reference(app_specific_parameters("tool")), Plane(app_specific_parameters("tool"))))
                     If CStr(app_specific_parameters("method")) = "face" Then
                         Dim faces As New List(Of Object)()
                         For Each selector As Object In app_specific_parameters("faces")

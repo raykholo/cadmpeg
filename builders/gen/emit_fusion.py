@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.10.5'
+BUILDER_VERSION = '2026.12.10.8'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -61,7 +61,7 @@ COMMON = {
     **dict.fromkeys('P%02d' % n for n in range(1, 18)),
     'P18': None,
     'P19': None,
-    'P20': None,
+    'P20': None, 'P33': None,
     # X: extra features. The coil has no create call (CoilFeatures only lists and reads); it is built as a sweep of
     # the profile along a helix wire, which gives the same solid. The flat spiral has no helix wire.
     **dict.fromkeys('X%02d' % n for n in range(1, 16)),
@@ -302,10 +302,17 @@ def emit(spec, common=True):
     rows = _rows(spec, common)
     # These newly enabled appearance twins must preserve their specified solid.
     for row in rows:
-        if row['id'] in ('F11a', 'F11b', 'F64a', 'F64b', 'F64c'):
+        if row['id'] in ('F11a', 'F11b', 'F64a', 'F64b', 'F64c', 'F66b', 'F66c', 'F68b', 'F68c'):
             source = core.load_spec('fusion')
             source = next(r for r in source['recipes'] if r['id'] == row['id'][:-1])
             row['readback'] = copy.deepcopy(source['expect'][row['id'][-1]])   # only these rows check their solid after building
+    for row in rows:
+        if row['id'] in ('F66b', 'F66c'):
+            row['readback']['bodies'] = [
+                {'volume': 1600, 'bbox': [[-10,-10,12],[10,10,16]]},
+                {'volume': 960, 'bbox': [[-4,-5,0],[4,5,12]]}]
+        if row['id'].startswith(('F52', 'F53', 'F54', 'F55', 'F58', 'F59')):
+            row['notes'] = ['not yet checked on a real Fusion run']
     # A recipe the target emitter refuses is never scripted, whatever the spec default says.
     for row in rows:
         if row.get("scripted", True):
@@ -612,6 +619,14 @@ def build(design, recipe, adsk, component=None):
         if len(found) != 1:
             raise RuntimeError('Coordinate edge selection was not unique (%d straight edges parallel to %s pass through %s)'
                                % (len(found), wanted['dir'], [round(v * 10, 3) for v in (point.x, point.y, point.z)]))
+        return found[0]
+    def vertex_at(selector):
+        point = P(selector['point'])
+        body = root.bRepBodies.item(selector['body'])
+        found = [v for v in body.vertices
+                 if sum((getattr(v.geometry, k)-getattr(point, k))**2 for k in 'xyz') <= 1e-12]
+        if len(found) != 1:
+            raise RuntimeError('Vertex selection was not unique (%d matches)' % len(found))
         return found[0]
     def face_at(selector):
         wanted = selector['face']
@@ -1423,9 +1438,10 @@ def build(design, recipe, adsk, component=None):
                 inp = splits.createInput(solids[0], surface or plane_at(spec['tool']), True)
             else:
                 splits = root.features.splitFaceFeatures
-                inp = splits.createInput(collection([face_at(f) for f in spec['faces']]), plane_at(spec['tool']), True)
+                tool = named[spec['tool']] if isinstance(spec['tool'], str) else plane_at(spec['tool'])
+                inp = splits.createInput(collection([face_at(f) for f in spec['faces']]), tool, True)
             obj = splits.add(inp)
-            if isinstance(spec['tool'], str):
+            if isinstance(spec['tool'], str) and spec['method'] != 'face':
                 # The surface did its work; an open sheet left in the design would also stop the body measuring.
                 root.features.removeFeatures.add(surface)
             if spec['method'] == 'trim':
@@ -1554,8 +1570,8 @@ def build(design, recipe, adsk, component=None):
                          else fusion.ExtentDirections.PositiveExtentDirection)
             extent = (fusion.ThroughAllExtentDefinition.create() if spec['extent'] == 'through_all'
                       else fusion.ToEntityExtentDefinition.create(
-                          face_at(spec['to_face']) if 'to_face' in spec else plane_at(spec['to_plane']), False)
-                      if spec['extent'] in ('to_face', 'between') else fusion.DistanceExtentDefinition.create(core.ValueInput.createByString(spec['distance_expression'])
+                          vertex_at(spec['to_vertex']) if 'to_vertex' in spec else root.bRepBodies.item(spec['to_body']) if 'to_body' in spec else face_at(spec['to_face']) if 'to_face' in spec else plane_at(spec['to_plane']), False)
+                      if spec['extent'] in ('to_face', 'to_vertex', 'to_body', 'between') else fusion.DistanceExtentDefinition.create(core.ValueInput.createByString(spec['distance_expression'])
                            if 'distance_expression' in spec else V(spec['distance'])))
             taper = core.ValueInput.createByString(str(spec.get('taper', 0))+' deg')
             if spec['direction'] == 'sym':
@@ -1599,7 +1615,13 @@ def build(design, recipe, adsk, component=None):
             moves = root.features.moveFeatures
             inp = moves.createInput2(collection([bodies.item(spec['body'])]))
             transform = core.Matrix3D.create()
-            transform.translation = core.Vector3D.create(*[v/10 for v in spec['translation']])
+            if 'rotation' in spec:
+                rotation = spec['rotation']
+                if not transform.setToRotation(math.radians(rotation['angle']),
+                                               core.Vector3D.create(*rotation['axis']), P(rotation['origin'])):
+                    raise RuntimeError('Move body rotation failed')
+            else:
+                transform.translation = core.Vector3D.create(*[v/10 for v in spec['translation']])
             if not inp.defineAsFreeMove(transform):
                 raise RuntimeError('Move body transform failed')
             obj = moves.add(inp)
@@ -1731,13 +1753,14 @@ def build(design, recipe, adsk, component=None):
             # Measured on Fusion 2706.1.17: a new design has no sheet-metal rule. A copy of the library rule is
             # made in the design (the first copy raises InternalValidationError smDataRoot but is made), its
             # numbers are set, and it becomes the component's active rule before the first flange.
+            rule_name = spec['rule'].get('name', 'Fixture rule')
             rules = design.designSheetMetalRules
             try:
-                rules.addByCopy(design.librarySheetMetalRules.itemByName('Steel (mm)'), 'Fixture rule')
+                rules.addByCopy(design.librarySheetMetalRules.itemByName('Steel (mm)'), rule_name)
             except RuntimeError as error:
                 if 'smDataRoot' not in str(error):
                     raise
-            rule = rules.itemByName('Fixture rule')
+            rule = rules.itemByName(rule_name)
             if rule is None:
                 raise RuntimeError('The sheet-metal rule was not made')
             settings = spec['rule']
@@ -1778,9 +1801,12 @@ def build(design, recipe, adsk, component=None):
             inp.angle = core.ValueInput.createByString(str(spec['angle']) + ' deg')
             # The recipes' default is the outer face and the bend inside the edge (S02a: volume 15428.32, bbox up to
             # 20 high, no wider than the plate); Fusion's own default bend position puts the bend outside the edge.
-            inp.heightDatumType = (fusion.FlangeHeightDatumTypes.OuterFacesFlangeHeightDatumType if spec['datum'] == 'default'
-                                   else fusion.FlangeHeightDatumTypes.InnerFacesFlangeHeightDatumType)
-            inp.bendPositionType = (fusion.BendPositionTypes.InsideBendPositionType if spec['position'] == 'default'
+            inp.heightDatumType = getattr(fusion.FlangeHeightDatumTypes, {
+                'default': 'OuterFacesFlangeHeightDatumType', 'outer_faces': 'OuterFacesFlangeHeightDatumType',
+                'alternative_default_record_option': 'InnerFacesFlangeHeightDatumType',
+                'inner_faces': 'InnerFacesFlangeHeightDatumType',
+                'tangent_to_side_faces': 'TangentToBendFlangeHeightDatumType'}[spec['datum']])
+            inp.bendPositionType = (fusion.BendPositionTypes.InsideBendPositionType if spec['position'] in ('default', 'inside')
                                     else fusion.BendPositionTypes.OutsideBendPositionType)
             if spec['bend_radius'] is not None:
                 if not inp.bendRadiusOverride.setOverride(V(spec['bend_radius'])):
@@ -2070,8 +2096,8 @@ def build(design, recipe, adsk, component=None):
     body = solids[0]
     props = body.getPhysicalProperties(fusion.CalculationAccuracy.VeryHighCalculationAccuracy)
     box = body.preciseBoundingBox
-    return {'features':records, 'selectors':{'edge_at':edge_at, 'face_at':face_at}, 'named':named, 'volume':props.volume*1000,
-            'bbox':[[p.x*10,p.y*10,p.z*10] for p in (box.minPoint,box.maxPoint)],
+    return {'features':records, 'selectors':{'edge_at':edge_at, 'face_at':face_at}, 'named':named, 'volume':sum(b.getPhysicalProperties(fusion.CalculationAccuracy.VeryHighCalculationAccuracy).volume for b in solids)*1000,
+            'bbox':[[fn(getattr(getattr(b.preciseBoundingBox, side), k) for b in solids)*10 for k in 'xyz'] for side, fn in (('minPoint', min), ('maxPoint', max))],
             'units':{'volume':'mm^3','bbox':'mm'}}
 
 '''
@@ -2482,7 +2508,7 @@ def translate(ops):
     allowed = {
         'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression', 'project', 'fillets', 'text'},
         'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper', 'taper2', 'extent2', 'participant_bodies',
-                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface', 'body_scope', 'thin', 'thickness', 'wall_location', 'open_profile'},
+                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'to_vertex', 'to_body', 'from_plane', 'surface', 'body_scope', 'thin', 'thickness', 'wall_location', 'open_profile'},
         'revolve': {'profile', 'axis', 'angle', 'op', 'direction', 'extent', 'angle2', 'to_plane'},
         'hole': {'at', 'on_face', 'face', 'hole_type', 'dia', 'through_all', 'extent',
                  'cb_dia', 'cb_depth', 'cs_dia', 'cs_angle', 'depth', 'tip', 'tip_angle', 'to_face'},
@@ -2550,6 +2576,24 @@ def translate(ops):
         return value
     def sheet_op(action, a):
         corner_shapes = {'round': 'Round', 'square': 'Square', 'tear': 'Tear'}
+        if action == 'bend':
+            reject('Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a stationary side')
+        if action == 'corner':
+            reject('Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner')
+        if action == 'face' and ('k_factor' in a or 'rule_name' in a):
+            if a.get('profile') != 'last':
+                reject('No verified Profile member for point containment (Profile.containsPoint) selects the Face region with inner loops')
+            if (set(a) - {'profile', 'thickness', 'bend_radius', 'gap', 'k_factor', 'rule_name', 'thickness_source', 'material_side'}
+                    or last_support != 'XY' or a.get('thickness_source') != 'rule' or a.get('material_side') != 'side_one'):
+                reject('Unsupported sheet-metal Face settings')
+            k = a.get('k_factor')
+            if not isinstance(k, (int, float)) or isinstance(k, bool) or not 0 < k < 1:
+                reject('Sheet-metal K-factor must be between 0 and 1')
+            rule = dict(thickness=number(a['thickness'], 'thickness'), bend_radius=number(a['bend_radius'], 'bend radius'),
+                        gap=number(a['gap'], 'gap'), k_factor=k, corner_relief=None, corner_relief_size=None,
+                        name=a.get('rule_name', 'Fixture rule'))
+            sheet['rule'] = rule
+            return dict(type='SheetBase', rule=rule)
         if action == 'face':
             if (set(a) != {'profile', 'thickness', 'bend_radius', 'gap', 'thickness_source', 'material_side'}
                     or a['profile'] != 'last' or last_support != 'XY' or a['thickness_source'] != 'rule'
@@ -2615,10 +2659,10 @@ def translate(ops):
                 edge(pick)
             if a.get('direction') not in ('+Z', 'up'):
                 reject('A flange rises +Z (up)')
-            if a.get('height_datum', 'default') not in ('default', 'alternative_default_record_option'):
+            if a.get('height_datum', 'default') not in ('default', 'alternative_default_record_option', 'outer_faces', 'inner_faces', 'tangent_to_side_faces'):
                 reject('Unknown flange height datum')
-            if a.get('bend_position', 'default') not in ('default', 'alternative_default_record_option'):
-                reject('Unknown flange bend position')
+            if a.get('bend_position', 'default') not in ('default', 'alternative_default_record_option', 'inside', 'outside'):
+                reject('Unverified BendPositionTypes member for adjacent_to_side_faces on EdgeFlangeInput.bendPositionType')
             angle = a.get('angle', 90)
             if not (isinstance(angle, (int, float)) and 0 < angle < 180):
                 reject('Flange angle must be between 0 and 180 degrees')
@@ -2844,7 +2888,7 @@ def translate(ops):
             if op.get('op', 'new') not in ('new', 'join', 'cut', 'intersect'):
                 reject('Extrude operation is not implemented')
             extent = op.get('extent', 'distance')
-            if extent not in ('distance', 'through_all', 'to_face', 'between'):
+            if extent not in ('distance', 'through_all', 'to_face', 'to_vertex', 'to_body', 'between'):
                 reject('Extrude extent is not implemented')
             if extent == 'to_face' and 'to_plane' not in op and 'to_face' not in op:
                 reject('Extrude to-face requires a supported target plane or face')
@@ -2855,6 +2899,15 @@ def translate(ops):
                 if 'component' in selector and (not isinstance(selector['component'], str) or not selector['component']):
                     reject('Extrude To Object component requires a name')
                 face({'face': selector.get('face')})
+            if extent in ('to_vertex', 'to_body'):
+                selector = op.get(extent)
+                body = selector.get('body') if isinstance(selector, dict) else selector
+                if type(body) is not int or body < 0:
+                    reject('To Object requires a nonnegative body index')
+                if extent == 'to_vertex' and (set(selector) != {'body', 'point'} or
+                        not isinstance(selector['point'], list) or len(selector['point']) != 3 or
+                        any(type(v) not in (int, float) or not math.isfinite(v) for v in selector['point'])):
+                    reject('Vertex selector requires an XYZ point')
             if extent == 'between':
                 if not ('from_plane' in op and 'to_plane' in op) or start != 'profile':
                     reject('Extrude between needs a from plane and a to plane')
@@ -3214,10 +3267,21 @@ def translate(ops):
                     reject('Remove body requires a nonnegative body index')
                 result = dict(type='RemoveBody', **params)
             elif action == 'move_body':
-                if (set(params) != {'body', 'translation'} or not isinstance(params['body'], int)
-                        or params['body'] < 0 or len(params['translation']) != 3
-                        or any(not isinstance(v, (int, float)) for v in params['translation'])):
-                    reject('Body move requires a nonnegative body index and XYZ translation')
+                if type(params.get('body')) is not int or params['body'] < 0:
+                    reject('Body move requires a nonnegative body index')
+                def vector(value):
+                    return isinstance(value, list) and len(value) == 3 and all(type(v) in (int, float) and math.isfinite(v) for v in value)
+                if set(params) == {'body', 'translation'}:
+                    if not vector(params['translation']):
+                        reject('Body move requires XYZ translation')
+                elif set(params) == {'body', 'rotation'}:
+                    r = params['rotation']
+                    if (not isinstance(r, dict) or set(r) != {'angle', 'axis', 'origin'} or
+                            type(r['angle']) not in (int, float) or not math.isfinite(r['angle']) or
+                            not vector(r['axis']) or not any(r['axis']) or not vector(r['origin'])):
+                        reject('Body rotation requires angle, nonzero axis and origin')
+                else:
+                    reject('Body move requires translation or rotation')
                 result = dict(type='MoveBody', **params)
             elif action in ('primitive', 'align', 'base_feature', 'external_design', 'copy_component', 'combine', 'emboss'):
                 reasons = {
@@ -3260,7 +3324,7 @@ def translate(ops):
                     reject('Fusion splits a body or faces with a plane or a surface body')
                 if isinstance(tool, str):
                     # A surface made earlier in the recipe (an extrude marked surface) is the tool.
-                    if tool not in names or method == 'face':
+                    if tool not in names:
                         reject('A split tool by name must be an earlier surface, and splits a body, not faces')
                 else:
                     plane(tool)
@@ -3556,10 +3620,18 @@ def run_main(app, adsk):
                 if any(abs(a-b) > 0.01 for actual, wanted in zip(geometry['bbox'], expected['bbox'])
                        for a, b in zip(actual, wanted)):
                     raise RuntimeError('Expected bounding box read-back failed')
-                if design.rootComponent.bRepBodies.count != 1:
-                    raise RuntimeError('Expected one body')
+                if design.rootComponent.bRepBodies.count != expected.get('solids', 1):
+                    raise RuntimeError('Expected body count read-back failed')
+                for body, wanted in zip(design.rootComponent.bRepBodies, expected.get('bodies', [])):
+                    if abs(body.volume*1000-wanted['volume']) > 0.01:
+                        raise RuntimeError('Body volume read-back failed')
+                    box = body.boundingBox
+                    if any(abs(getattr(point,k)*10-value) > 0.01
+                           for point, corner in zip((box.minPoint,box.maxPoint), wanted['bbox'])
+                           for k,value in zip('xyz',corner)):
+                        raise RuntimeError('Body bounding box read-back failed')
             budget_step('after the features')
-            row['observations'] = [f['observations'] for f in geometry['features'] if f['observations']]
+            row['observations'] = list(recipe.get('notes', [])) + [f['observations'] for f in geometry['features'] if f['observations']]
             extra = []
             if translated['cam']:
                 notes, extra = build_cam(doc, design, translated['cam'], geometry['selectors'], adsk, out, recipe['id'])

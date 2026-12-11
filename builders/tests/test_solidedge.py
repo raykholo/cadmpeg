@@ -53,9 +53,10 @@ class SolidEdgeTests(unittest.TestCase):
             expected=[e for e in expected if not (e[0][0]=='A' and int(e[0][1:])>=11)]
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
         # P17a-f add six not-scripted thread designs.
-        self.assertEqual(len(self.designs),97+44+115+1+6+2+3)  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
+        self.assertEqual(len(self.designs),97+44+115+1+6+2+3+2)  # A27a/b add two designs.  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
         self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+SCRIPTED_COMMON)
-        for original,d in zip(core.iter_recipes(self.spec),self.designs):
+        for original in core.iter_recipes(self.spec):  # A27b builds before A27a in dependency order.
+            d = self.by_id[original['id']]
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
             if not d['scripted']:self.assertTrue(d['why_not']);self.assertFalse(d['plan'])
 

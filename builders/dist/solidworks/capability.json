@@ -563,6 +563,10 @@
   "scripted": true,
   "why_not": ""
  },
+ "P33a": {
+  "scripted": false,
+  "why_not": "Solidworks emitter has no split-line or split-face path"
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""

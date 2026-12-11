@@ -1,3 +1,4 @@
+# P33 adds one design (scripted in Inventor; a named gap in SolidWorks).
 # F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Contract tests: generated Python executes against the recording COM model.
 
@@ -443,7 +444,11 @@ class InventorContractTests(unittest.TestCase):
     def test_every_real_recipe_and_twin(self):
         spec = json.loads(REAL.read_text())
         module = generated(spec)
-        self.assertEqual([d['id'] for d in module.DESIGNS], [r['id']+v for r in spec['recipes'] for v in r['variants']])
+        wanted = [r['id']+v for r in spec['recipes'] for v in r['variants']]
+        # A27b supplies the Pin file consumed by A27a, so it builds first.
+        wanted.remove('A27b')
+        wanted.insert(wanted.index('A27a'), 'A27b')
+        self.assertEqual([d['id'] for d in module.DESIGNS], wanted)
         statuses = {}
         for major in (20, 22):
             for design in module.DESIGNS:
@@ -618,8 +623,9 @@ class InventorContractTests(unittest.TestCase):
             self.skipTest('SPEC lane core pending')
         core = module_at('inventor_shared_spec_core',core_path)
         spec = json.loads(REAL.read_text())
-        self.assertEqual([(d['id'],d['ops']) for d in generated(spec).DESIGNS],
-                         [(d['id'],d['ops']) for d in core.iter_recipes(spec)])
+        # A27 changes dependency order, while each design's resolved operations remain identical.
+        self.assertEqual({d['id']: d['ops'] for d in generated(spec).DESIGNS},
+                         {d['id']: d['ops'] for d in core.iter_recipes(spec)})
 
     def test_physical_parameters_and_flip(self):
         module = generated(SAMPLE)
@@ -659,10 +665,10 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 273)  # Includes the feature isolation cases.
+        self.assertEqual(len(module.DESIGNS), 276)  # A27a/b add nested placements and the Pin helper.  # Includes the feature isolation cases.
         # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
         # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 257)  # Unsupported property kinds retain explicit API gap reasons.
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 260)  # A27a/b are scripted.  # Unsupported property kinds retain explicit API gap reasons.
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])
@@ -915,6 +921,14 @@ class InventorContractTests(unittest.TestCase):
                 app, row = self.execute(module, design, major=older)
                 self.assertEqual(row['status'], 'not_scripted')
                 self.assertIn('2022+', row['error'])
+
+    def test_p33_two_face_splits(self):
+        module, design = self.real_design("P33a")
+        app, row = self.execute(module, design)
+        self.assertEqual(row["status"], "ok", row)
+        calls = [c for c in app.calls if c[0] == "SplitFeatures.SplitFaces"]
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(c[2] is False and c[3].Count == 1 for c in calls))
 
     def test_split_modes_and_restored_view_representation(self):
         for did, method, flag in [('E03a','SplitBody',None), ('E03b','TrimSolid',True),
@@ -1437,8 +1451,8 @@ class InventorAssemblyV2Tests(unittest.TestCase):
             any(k in o for k in ('place', 'subassembly', 'motion', 'mirror',
                                 'suppress_constraint', 'flexible', 'move_child', 'edit_source', 'ipart'))
             or 'circular' in o.get('pattern', {}) for o in d['ops'] if o['type'] == 'assembly')]
-        self.assertEqual(len(assembly), 66)
-        self.assertEqual(len(restored), 43)
+        self.assertEqual(len(assembly), 67)  # A27a adds a native assembly.
+        self.assertEqual(len(restored), 44)  # A27a uses the restored nested placement path.
         self.assertFalse(self.designs['A23b']['scripted'])
         self.assertNotIn('run from the Python builder', vb)
         for key in ('place', 'subassembly', 'motion', 'mirror', 'suppress_constraint',

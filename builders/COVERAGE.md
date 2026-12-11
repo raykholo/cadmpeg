@@ -11,15 +11,15 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 151 | 82 | 69 |
-| Fusion | 536 | 384 | 152 |
-| Inventor | 275 | 253 | 22 |
+| Fusion | 537 | 402 | 135 |
+| Inventor | 276 | 254 | 22 |
 | NX | 149 | 34 | 115 |
-| Onshape | 227 | 205 | 22 |
+| Onshape | 228 | 205 | 23 |
 | Solid Edge | 270 | 251 | 19 |
-| SolidWorks | 210 | 186 | 24 |
-| FreeCAD | 355 | 0 | 355 |
+| SolidWorks | 211 | 186 | 25 |
+| FreeCAD | 356 | 0 | 356 |
 | Creo | 157 | 0 | 157 |
-| CATIA | 279 | 6 | 273 |
+| CATIA | 280 | 6 | 274 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo | CATIA |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -34,9 +34,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | P04c | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04c in creo_recipes.creojs, or make p04c.prt by hand from its steps a… | scripted |
 | P04d | scripted | scripted | scripted | not yet: Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public N… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04d in creo_recipes.creojs, or make p04d.prt by hand from its steps a… | not yet: ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed |
 | P04e | scripted | scripted | scripted | not yet: Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public N… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04e in creo_recipes.creojs, or make p04e.prt by hand from its steps a… | not yet: ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed |
-| P04f | not yet: suppressing a feature (left in the tree) is not in this builder yet | scripted | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: no Creo.JS function for this design yet: write P04f in creo_recipes.creojs, or make p04f.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
-| P04g | not yet: suppressing a feature (left in the tree) is not in this builder yet | scripted | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: no Creo.JS function for this design yet: write P04g in creo_recipes.creojs, or make p04g.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
-| P04h | not yet: suppressing a feature (left in the tree) is not in this builder yet | scripted | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: no Creo.JS function for this design yet: write P04h in creo_recipes.creojs, or make p04h.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
+| P04f | not yet: suppressing a feature (left in the tree) is not in this builder yet | scripted | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04f in creo_recipes.creojs, or make p04f.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
+| P04g | not yet: suppressing a feature (left in the tree) is not in this builder yet | scripted | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04g in creo_recipes.creojs, or make p04g.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
+| P04h | not yet: suppressing a feature (left in the tree) is not in this builder yet | scripted | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P04h in creo_recipes.creojs, or make p04h.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
 | P05a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05a in creo_recipes.creojs, or make p05a.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05b | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base P05a is not built: run P05a first (it is in an earlier part, or failed), in this same folder | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05c | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05c in creo_recipes.creojs, or make p05c.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
@@ -174,6 +174,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | A25d | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A25d in creo_recipes.creojs, or make a25d.asm by hand from its steps a… | not yet: assembly build and read-back not implemented |
 | A26a | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A26a in creo_recipes.creojs, or make a26a.asm by hand from its steps a… | not yet: assembly build and read-back not implemented |
 | A26b | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A26b in creo_recipes.creojs, or make a26b.asm by hand from its steps a… | not yet: assembly build and read-back not implemented |
+| P33a | — | scripted | scripted | — | not yet: Onshape emitter has no split-line or split-face path | — | not yet: Solidworks emitter has no split-line or split-face path | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
 | F01a | — | scripted | — | — | — | scripted | — | — | — | — |
 | F01b | — | scripted | — | — | — | scripted | — | — | — | — |
 | F02a | — | scripted | — | — | — | — | — | — | — | — |
@@ -333,30 +334,30 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F51b | — | scripted | — | — | — | — | — | — | — | — |
 | F51c | — | scripted | — | — | — | — | — | — | — | — |
 | F51d | — | scripted | — | — | — | — | — | — | — | — |
-| F52a | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
-| F52b | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
-| F53a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
-| F53b | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
-| F53c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
-| F54a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
-| F54b | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
-| F54c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
-| F55a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
-| F55b | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
-| F55c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
+| F52a | — | scripted | — | — | — | — | — | — | — | — |
+| F52b | — | not yet: No verified Profile member for point containment (Profile.containsPoint) selects the Face region with inner loops | — | — | — | — | — | — | — | — |
+| F53a | — | scripted | — | — | — | — | — | — | — | — |
+| F53b | — | scripted | — | — | — | — | — | — | — | — |
+| F53c | — | scripted | — | — | — | — | — | — | — | — |
+| F54a | — | scripted | — | — | — | — | — | — | — | — |
+| F54b | — | not yet: Unverified BendPositionTypes member for adjacent_to_side_faces on EdgeFlangeInput.bendPositionType | — | — | — | — | — | — | — | — |
+| F54c | — | scripted | — | — | — | — | — | — | — | — |
+| F55a | — | scripted | — | — | — | — | — | — | — | — |
+| F55b | — | scripted | — | — | — | — | — | — | — | — |
+| F55c | — | scripted | — | — | — | — | — | — | — | — |
 | F56a | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
 | F56b | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
-| F56c | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
-| F57a | — | not yet: Sheet-metal bend is not implemented | — | — | — | — | — | — | — | — |
-| F57b | — | not yet: Sheet-metal bend is not implemented | — | — | — | — | — | — | — | — |
-| F57c | — | not yet: Sheet-metal bend is not implemented | — | — | — | — | — | — | — | — |
-| F58a | — | not yet: Unknown flange height datum | — | — | — | — | — | — | — | — |
-| F58b | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
-| F59a | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
-| F59b | — | not yet: Unsupported sheet-metal Face settings | — | — | — | — | — | — | — | — |
-| F60a | — | not yet: Sheet-metal corner is not implemented | — | — | — | — | — | — | — | — |
-| F60b | — | not yet: Sheet-metal corner is not implemented | — | — | — | — | — | — | — | — |
-| F60c | — | not yet: Sheet-metal corner is not implemented | — | — | — | — | — | — | — | — |
+| F56c | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
+| F57a | — | not yet: Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a st… | — | — | — | — | — | — | — | — |
+| F57b | — | not yet: Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a st… | — | — | — | — | — | — | — | — |
+| F57c | — | not yet: Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a st… | — | — | — | — | — | — | — | — |
+| F58a | — | scripted | — | — | — | — | — | — | — | — |
+| F58b | — | scripted | — | — | — | — | — | — | — | — |
+| F59a | — | scripted | — | — | — | — | — | — | — | — |
+| F59b | — | scripted | — | — | — | — | — | — | — | — |
+| F60a | — | not yet: Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner | — | — | — | — | — | — | — | — |
+| F60b | — | not yet: Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner | — | — | — | — | — | — | — | — |
+| F60c | — | not yet: Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner | — | — | — | — | — | — | — | — |
 | F60d | — | not yet: Sheet-metal corner_closure is not implemented | — | — | — | — | — | — | — | — |
 | F61a | — | not yet: Sheet-metal hem gap must be a positive number | — | — | — | — | — | — | — | — |
 | F61b | — | scripted | — | — | — | — | — | — | — | — |
@@ -377,14 +378,14 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F65b | — | scripted | — | — | — | — | — | — | — | — |
 | F65c | — | scripted | — | — | — | — | — | — | — | — |
 | F66a | — | scripted | — | — | — | — | — | — | — | — |
-| F66b | — | not yet: ToEntityExtentDefinition.create with BRepVertex requires a vertex selector absent from this builder. | — | — | — | — | — | — | — | — |
-| F66c | — | not yet: ToEntityExtentDefinition.create with BRepBody requires a body target selector absent from this builder. | — | — | — | — | — | — | — | — |
+| F66b | — | scripted | — | — | — | — | — | — | — | — |
+| F66c | — | scripted | — | — | — | — | — | — | — | — |
 | F67a | — | scripted | — | — | — | — | — | — | — | — |
 | F67b | — | scripted | — | — | — | — | — | — | — | — |
 | F67c | — | scripted | — | — | — | — | — | — | — | — |
 | F68a | — | scripted | — | — | — | — | — | — | — | — |
-| F68b | — | not yet: Matrix3D.setToRotation is not used by the Fusion builder. | — | — | — | — | — | — | — | — |
-| F68c | — | not yet: Matrix3D.setToRotation is not used by the Fusion builder. | — | — | — | — | — | — | — | — |
+| F68b | — | scripted | — | — | — | — | — | — | — | — |
+| F68c | — | scripted | — | — | — | — | — | — | — | — |
 | F68d | — | scripted | — | — | — | — | — | — | — | — |
 | F69a | — | scripted | — | — | — | — | — | — | — | — |
 | F69b | — | scripted | — | — | — | — | — | — | — | — |

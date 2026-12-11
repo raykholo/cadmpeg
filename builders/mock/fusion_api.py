@@ -720,6 +720,7 @@ class Input:
         return True
 
     def defineAsFreeMove(self, transform):
+        self.transform = transform
         self.log.append(('free_move', transform.translation.x, transform.translation.y, transform.translation.z))
         return True
 
@@ -996,10 +997,15 @@ class FeatureCollection:
                     axis, sign = sketch.normal()
                     pa, pb = [a.x, a.y, a.z], [b.x, b.y, b.z]
                     start = self.start_z(inp, pa[axis])
+                    target = inp.extent[1] if isinstance(inp.extent, tuple) and inp.extent[0] == 'to' else None
+                    if target is not None and (hasattr(getattr(target, 'geometry', None), 'x') or isinstance(target, Body)):
+                        end = getattr(target.geometry if hasattr(target, 'geometry') else target.boundingBox.minPoint, 'xyz'[axis])
+                        height = (end-start)/sign
                     low = [min(pa[i], pb[i]) for i in range(3)]
                     high = [max(pa[i], pb[i]) for i in range(3)]
                     low[axis], high[axis] = sorted((start, start+height*sign))
                     body = Body(tuple(low), tuple(high))
+                    body.mock_volume = body.volume
                 else:
                     _, c, r = entity
                     c = sketch.sketchToModelSpace(c)
@@ -1070,6 +1076,15 @@ class FeatureCollection:
             fields = ('directionTwoEntity','quantityTwo','distanceTwo','quantity','totalAngle','isSymmetric','insideThickness')
             self.log.append((self.kind+'_options',)+tuple((f,getattr(inp,f)) for f in fields if hasattr(inp,f)))
             self.pattern_occurrences(inp)
+        if self.kind == 'move':
+            for body in inp.args[0]:
+                points = [apply(rotation_of(inp.transform), [v.geometry.x,v.geometry.y,v.geometry.z]) for v in body.vertices]
+                points = [[p[i]+inp.transform.cells[i][3] for i in range(3)] for p in points]
+                low = [min(p[i] for p in points) for i in range(3)]
+                high = [max(p[i] for p in points) for i in range(3)]
+                replacement = Body(low, high)
+                replacement.mock_volume = body.getPhysicalProperties(ENUMS['CalculationAccuracy']['VeryHighCalculationAccuracy']).volume
+                self.root.bRepBodies[self.root.bRepBodies.index(body)] = replacement
         if self.kind == 'remove':
             self.log.append(('remove_body',))
             self.root.bRepBodies.remove(inp)
@@ -1359,7 +1374,7 @@ class Body:
                     b[axis] = high[axis]
                     self.edge(a,b)
         self.faces = Items([PlanarFace(list(low),list(high),axis,sign) for axis in range(3) for sign in (-1,1)])
-        self.vertices = Items()
+        self.vertices = Items([NS(geometry=Point(x,y,z)) for x in (low[0],high[0]) for y in (low[1],high[1]) for z in (low[2],high[2])])
         self.appearance = None
         # Fusion gives every BRepBody a default name ("Body1", "Body2", ...) and a physical material.
         self.name = 'Body1'
@@ -1592,8 +1607,14 @@ def sheet_metal(root, log):
             t = thickness()
             if inp.kind == 'base':
                 sketch = inp.edges[0].sketch
-                shape = next(e for e in sketch.entities if e[0] == 'rectangle')
-                a, b = [sketch.sketchToModelSpace(p) for p in shape[1:]]
+                shape = next((e for e in sketch.entities if e[0] == 'rectangle'), None)
+                if shape:
+                    a, b = [sketch.sketchToModelSpace(p) for p in shape[1:]]
+                else:
+                    points = [sketch.sketchToModelSpace(v.geometry) for line in sketch.sketchCurves.sketchLines
+                              for v in (line.startSketchPoint, line.endSketchPoint)]
+                    a = Point(min(p.x for p in points), min(p.y for p in points), 0)
+                    b = Point(max(p.x for p in points), max(p.y for p in points), 0)
                 body = Body((min(a.x, b.x), min(a.y, b.y), -t if getattr(inp, 'orientation', 0) == 1 else 0), (max(a.x, b.x), max(a.y, b.y), 0 if getattr(inp, 'orientation', 0) == 1 else t))
                 body.isSheetMetal = True
                 root.bRepBodies.append(body)
