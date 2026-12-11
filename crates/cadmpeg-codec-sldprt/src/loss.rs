@@ -665,6 +665,8 @@ pub(crate) enum SldprtLossCode {
     DesignFlatPatternFixedUnread,
     /// The allowance form or its parameter is unresolved.
     DesignSheetAllowanceUnread,
+    /// Template body selection, bend side, relief and remaining settings are unread.
+    DesignSheetTemplateFieldsUnread,
     /// A sheet-metal base flange stays native.
     DesignSheetWallUnread,
     /// A sheet-metal base flange is typed from its side word alone: its first
@@ -1133,6 +1135,7 @@ impl SldprtLossCode {
             Self::DesignFeatureUnresolved => "design.feature-unresolved",
             Self::DesignFlatPatternFolderSplit => "design.flat-pattern-folder-split",
             Self::DesignFlatPatternFixedUnread => "design.flat-pattern-fixed-unread",
+            Self::DesignSheetTemplateFieldsUnread => "design.sheet-template-fields-unread",
             Self::DesignSheetAllowanceUnread => "design.sheet-allowance-unread",
             Self::DesignSheetWallUnread => "design.sheet-wall-unread",
             Self::DesignSheetWallFirstFlagUnread => "design.sheet-wall-first-flag-unread",
@@ -1495,6 +1498,7 @@ impl SldprtLossCode {
             | Self::AssemblyDocumentLinkNative
             | Self::DesignFlatPatternFolderSplit
             | Self::DesignFlatPatternFixedUnread
+            | Self::DesignSheetTemplateFieldsUnread
             | Self::DesignSheetAllowanceUnread
             | Self::DesignSheetWallUnread
             | Self::DesignSheetWallFirstFlagUnread
@@ -1616,6 +1620,7 @@ impl SldprtLossCode {
             | Self::DesignFeatureOutsideTimeline
             | Self::DesignFlatPatternFolderSplit
             | Self::DesignFlatPatternFixedUnread
+            | Self::DesignSheetTemplateFieldsUnread
             | Self::DesignSheetAllowanceUnread
             | Self::DesignSheetWallUnread
             | Self::DesignSheetWallFirstFlagUnread
