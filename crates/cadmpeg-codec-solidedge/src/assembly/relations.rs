@@ -15,7 +15,8 @@
 //! operand, its local plane point and normal, its offset or angle, its flag bits and its dimension object. The
 //! fixed-offset planar relations with plane picks and axial relations with
 //! axis picks and free rotation become typed joints. Tangent relations use
-//! native surface picks and retain their half-space setting. Other
+//! native surface picks and retain their half-space setting. Angular relations use
+//! unresolved picked axes and charge `assembly.angular-sense-assumed`. Other
 //! placement relations add `assembly.relation-not-typed` once. A relation
 //! that does not read, a relation list entry that does not read and a constant
 //! word with another value add `assembly.relation-unread`.
@@ -47,7 +48,7 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::OccurrenceId;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::Length;
+use cadmpeg_ir::scalar::{Angle, Length};
 use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 use serde::Serialize;
@@ -401,6 +402,46 @@ fn plane_connector(operand: &OperandRecord) -> Option<JointConnector> {
         }),
         resolved_in: BTreeMap::new(),
     }))
+}
+
+fn angular_joint(record: &RelationRecord) -> Option<Joint> {
+    if record.kind != "angular" {
+        return None;
+    }
+    let [first, second] = record.operands.as_slice() else {
+        return None;
+    };
+    let connector = |operand: &OperandRecord| {
+        Some(JointConnector::Axis(Construction {
+            inputs: operand_inputs(operand)?,
+            after: Vec::new(),
+            solution: None,
+            mode: None,
+            resolved: None,
+            resolved_in: BTreeMap::new(),
+        }))
+    };
+    let mut source_settings = BTreeMap::new();
+    for (name, mask) in [
+        ("positive-measure-to", 0x100),
+        ("positive-measure-from", 0x200),
+        ("counterclockwise", 0x400),
+    ] {
+        source_settings.insert(
+            CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name)?,
+            NativeOption::Bool(Dimension::Literal(record.flags? & mask != 0)),
+        );
+    }
+    Some(Joint {
+        connectors: [connector(first)?, connector(second)?],
+        kind: JointKind::Angle {
+            angle: Some(Dimension::Literal(Angle::new(record.angle?)?)),
+            limits: None,
+        },
+        alignment: None,
+        native_options: BTreeMap::new(),
+        source_settings,
+    })
 }
 
 fn placement_joint(record: &RelationRecord) -> Option<Joint> {
@@ -950,7 +991,13 @@ pub(super) fn project(
             if let Some(joint) = placement_joint(&relation.record)
                 .or_else(|| axial_joint(&relation.record, cluster))
                 .or_else(|| tangent_joint(&relation.record, cluster))
+                .or_else(|| angular_joint(&relation.record))
             {
+                if relation.record.kind == "angular" {
+                    losses.push(SolidEdgeLossCode::AssemblyAngularSenseAssumed.note(
+                        "angular scalar is read as radians between the picked entity axes; operand direction bytes reverse the axes; target subentities and measuring sense are unresolved, and the joint is not verified against placed geometry",
+                    ));
+                }
                 let id = joint_id(relation.record.object);
                 roots.push(cadmpeg_ir::design::refs::Member::Feature(id.clone()));
                 ir.design.features.push(Feature {

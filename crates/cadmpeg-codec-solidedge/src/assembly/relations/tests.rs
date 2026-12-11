@@ -319,6 +319,29 @@ fn an_angular_relation_states_radians_and_its_operand_groups() {
     let operands = angular["operands"].as_array().unwrap();
     assert_eq!(operands[0]["reference"], FIRST);
     assert_eq!(operands[1]["pick"], PICKS[1]);
+    assert_eq!(count(&result, "assembly.angular-sense-assumed"), 1);
+    assert_eq!(count(&result, "assembly.relation-not-typed"), 0);
+    let features = joints(&result);
+    let joint = typed_joint(features.last().unwrap());
+    assert_eq!(joint.source_settings.len(), 3);
+    let JointKind::Angle {
+        angle: Some(angle),
+        limits: None,
+    } = &joint.kind
+    else {
+        panic!("expected an angle joint");
+    };
+    let cadmpeg_ir::design::dimension::Dimension::Literal(value) = angle else {
+        panic!("expected a literal angle");
+    };
+    assert!((value.get() - std::f64::consts::FRAC_PI_6).abs() <= EPS_VALUE);
+    for connector in &joint.connectors {
+        let JointConnector::Axis(axis) = connector else {
+            panic!("expected an axis connector");
+        };
+        assert!(axis.resolved.is_none());
+        assert_eq!(axis.inputs.len(), 1);
+    }
 }
 
 #[test]
@@ -784,6 +807,16 @@ fn angular_operand_directions_are_independent() {
             assert_eq!(angular["operands"][0]["reversed"], first == 3);
             assert_eq!(angular["operands"][1]["reversed"], second == 3);
             assert_eq!(angular["flags"], 0x3100);
+            let features = joints(&result);
+            let joint = typed_joint(features[0]);
+            for (connector, direction) in joint.connectors.iter().zip([first, second]) {
+                let JointConnector::Axis(axis) = connector else {
+                    panic!("expected an axis connector");
+                };
+                assert_eq!(axis.inputs[0].reversed, Some(direction == 3));
+                assert!(axis.resolved.is_none());
+            }
+
             assert_eq!(count(&result, "assembly.relation-unread"), 0);
         }
     }
