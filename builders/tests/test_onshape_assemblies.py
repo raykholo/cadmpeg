@@ -33,7 +33,7 @@ ROWS = {d['id']: d for d in designs(SPEC)}
 
 SCRIPTED = ['A16a', 'A16b', 'A16c', 'A20a', 'A20b', 'A20c', 'A26a', 'A26b', 'A22a', 'A22b', 'A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
             'A12b', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A15a', 'A15b', 'A15c', 'A17a', 'A17b', 'A18a', 'A18b', 'A18c',
-            'A19a', 'A19b', 'A19c', 'A25a', 'A25b', 'A25c', 'A25d']
+            'A19a', 'A19b', 'A19c', 'A25a', 'A25b', 'A25c', 'A25d', 'A27a']  # A27a adds nested Pair placements.
 # design id -> a phrase of the reason it is not scripted
 NOT_SCRIPTED = {'A04a': 'angle', 'A04b': 'angle',
                 'A08a': 'model states', 'A08b': 'model states', 'A09a': 'view representations', 'A09b': 'view representations',
@@ -134,7 +134,8 @@ def top_instances(client):
 
 class SpecTest(unittest.TestCase):
     def test_every_booklet_row_is_in_the_spec_and_scripted_or_reasoned(self):
-        rows = [i for i in ROWS if i[0] == 'A']
+        # A27b is the Pin helper part, rather than an assembly.
+        rows = [i for i in ROWS if i[0] == 'A' and i != 'A27b']
         self.assertEqual(sorted(rows), sorted(SCRIPTED + list(NOT_SCRIPTED)))
         for design_id in SCRIPTED:
             self.assertNotIn('not_scripted', ROWS[design_id], design_id)
