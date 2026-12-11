@@ -1021,7 +1021,8 @@ mod tests {
         let mut s = snap();
         s.features = vec![feat(1, "extrude", "rebuilt"), feat(2, "sketch", "blocked")];
         assert!(check(&json_of(&s)).is_ok());
-        let cases: [(&str, fn(&mut Vec<Feature>)); 7] = [
+        type FeatureCase = (&'static str, fn(&mut Vec<Feature>));
+        let cases: [FeatureCase; 7] = [
             ("ordinal is duplicated", |f| f[1].ordinal = 1),
             ("name is empty", |f| f[1].name.clear()),
             ("kind is empty", |f| f[1].kind.clear()),

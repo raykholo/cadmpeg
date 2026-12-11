@@ -1127,6 +1127,26 @@ recipe instructions and checks. Release installation copies `drawings/` beside
 `recipes.html`; Caddy allows `/drawings/*` publicly. See
 [`../drawings/README.md`](../drawings/README.md) for generation and coverage.
 
+### Report cause groups
+
+The client signature `converted-with-problem` stays generic until a linked pair
+has a final check result. We then group it as
+`converted-with-problem: <stopped_step> / <normalized stopped_why>` using
+`pairs.report_id`, `checked_at`, `status`, `stopped_step` and `stopped_why`.
+A passing check without a stop uses `converted-with-problem: no stop found`.
+Numbers, identifiers, paths and quoted names are removed from the cause text;
+whitespace and case are normalized. Other client signatures are unchanged.
+When several checked pairs are linked, the latest `checked_at` wins, with pair
+id breaking ties. Pending results do not replace a final result.
+
+Run `fixture-portal reports resign` once to re-group stored generic reports
+with checked pairs. Repeating it is safe. Live checks and late report intake
+use the same database triggers; empty groups are removed. The original client
+signature is retained for intake retry validation. Bundles remain opaque CADIR
+fragments and are not parsed for cause fields. Re-grouping creates no notices.
+Restart all portal processes together when deploying this schema: its triggers
+use the signature function registered on each portal database connection.
+
 ### Permanent report reader
 
 `GET /api/reports/<id-or-unique-hex-prefix>` returns one report object.

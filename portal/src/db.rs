@@ -235,6 +235,7 @@ fn schema_current(c: &Connection) -> Res<bool> {
 
 pub fn open(path: &Path) -> Res<Connection> {
     let c = Connection::open(path).map_err(e)?;
+    crate::reports::register_functions(&c)?;
     c.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(e)?;
     // Concurrent first opens can race to switch journal modes. SQLite may return
@@ -379,6 +380,10 @@ fn ensure_discord_storage(c: &Connection) -> Res<()> {
 }
 
 fn migrate_schema(c: &Connection) -> Res<()> {
+    // Recreate report check triggers after any pairs table rebuilds finish.
+    c.execute_batch("DROP TRIGGER IF EXISTS report_stop_pair_insert;
+        DROP TRIGGER IF EXISTS report_stop_pair_update;
+        DROP TRIGGER IF EXISTS report_stop_intake;").map_err(e)?;
     c.execute_batch(
         "CREATE TABLE IF NOT EXISTS volunteers(
            id INTEGER PRIMARY KEY, handle TEXT UNIQUE NOT NULL, token TEXT UNIQUE NOT NULL,
