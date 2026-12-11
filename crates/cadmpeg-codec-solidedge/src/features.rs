@@ -10,7 +10,9 @@ use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::container::{Container, Folder, OrderedKind, Rollback};
 use cadmpeg_ir::design::dimension::Dimension;
-use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation, OperationFamily};
+use cadmpeg_ir::design::feature::{
+    Feature, FeatureDefinition, FeatureOperation, Link, OperationFamily, StoredOrigin,
+};
 use cadmpeg_ir::design::ids::{ContainerId, FeatureId};
 use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::refs::Member;
@@ -19,7 +21,9 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 
-use crate::layout::{folder_object, group_feature_object, part_feature_object};
+use crate::layout::{
+    folder_object, group_feature_object, part_copy_source, part_feature_object, part_reference_site,
+};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
 
@@ -344,6 +348,9 @@ fn function_family(function: &str) -> Option<OperationFamily> {
 
 /// The operation of a listed feature, and the name that no family covers.
 fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
+    if matches!(kind, Kind::Function(Some(function)) if function == "JMPartCopyFunction") {
+        return Some((part_copy_operation(), None));
+    }
     let family = match kind {
         Kind::Group => Some(OperationFamily::Pattern),
         Kind::Function(Some(function)) => function_family(function),
@@ -366,6 +373,100 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
         source_settings: BTreeMap::new(),
     };
     Some((native, Some(name.to_owned())))
+}
+
+fn part_copy_operation() -> FeatureOperation {
+    FeatureOperation::Stored {
+        bodies: None,
+        tessellations: Vec::new(),
+        origin: StoredOrigin::Linked(Box::new(Link {
+            source: None,
+            document: None,
+            transform: None,
+            scale: None,
+            associative: None,
+            state: None,
+            native_ref: None,
+        })),
+        native_options: BTreeMap::new(),
+        source_settings: BTreeMap::new(),
+    }
+}
+
+fn copy_site(cluster: &Cluster<'_>, types: &TypeTable, object: u32) -> Option<u32> {
+    let part = cluster.object(object)?;
+    let (_, end) = function_span(&part)?;
+    let reference = View::u32_le_at(part.bytes, end.checked_add(part_copy_source::REFERENCE)?)?;
+    let reference = cluster.object(reference)?;
+    if types.class_name(reference.form, reference.flags) != Some("CLSID_JMPartReference") {
+        return None;
+    }
+    let site = View::u32_le_at(reference.bytes, part_reference_site::SITE)?;
+    let target = cluster.object(site)?;
+    (types.class_name(target.form, target.flags) == Some("CLSID_JSite")).then_some(site)
+}
+
+fn project_part_copies<'a>(
+    ctx: &DecodeContext<'a>,
+    snapshot: &CompoundSnapshot<'a>,
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    ir: &mut CadIr,
+) -> Result<(), CodecError> {
+    use cadmpeg_ir::design::selection::DefinitionRef;
+    use cadmpeg_ir::products::{ExternalDocument, ProductDefinition, Storage};
+    for entry in listed {
+        if !matches!(&entry.kind, Kind::Function(Some(function)) if function == "JMPartCopyFunction")
+        {
+            continue;
+        }
+        let Some(site) = copy_site(cluster, types, entry.object) else {
+            continue;
+        };
+        let definition = crate::assembly::site_definition(site);
+        if !ir
+            .model
+            .product_definitions
+            .iter()
+            .any(|item| item.id == definition)
+        {
+            ctx.charge_entities(1, "project Solid Edge part-copy document")?;
+            let path = match snapshot.stream(&crate::assembly::site_stream(site)) {
+                Some(stream) => match snapshot.open(ctx, stream) {
+                    Ok(view) => crate::assembly::link_path(view.window()),
+                    Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
+                    Err(_) => None,
+                },
+                None => None,
+            };
+            ir.model.product_definitions.push(ProductDefinition::new(
+                definition.clone(),
+                Storage::External(ExternalDocument {
+                    path,
+                    ..ExternalDocument::default()
+                }),
+            ));
+        }
+        if let Some(feature) = ir
+            .design
+            .features
+            .iter_mut()
+            .find(|feature| feature.id == feature_id(entry.object))
+        {
+            if let FeatureOperation::Stored {
+                origin: StoredOrigin::Linked(link),
+                ..
+            } = &mut feature.definition.operation
+            {
+                link.document = Some(DefinitionRef {
+                    definition,
+                    configuration: None,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn feature_id(object: u32) -> FeatureId {
@@ -434,6 +535,14 @@ fn timeline(
             continue;
         }
         let (operation, unmapped) = operation(&entry.kind)?;
+        if matches!(&entry.kind, Kind::Function(Some(function)) if function == "JMPartCopyFunction")
+        {
+            losses.push(SolidEdgeLossCode::FeaturePartCopyAssumed.note(
+                "part copy is read as linked stored geometry; the source path can be absent; placement, body/surface/mirror options and \
+                 per-feature body attribution are unread; decoded document bodies \
+                 retain their saved placement",
+            ));
+        }
         if let Some(name) = unmapped {
             losses.push(SolidEdgeLossCode::FeatureKindUnknown.note(format!(
                 "feature object {:#x} is of kind {name}, which has no operation family; it is \
@@ -730,6 +839,7 @@ pub(crate) fn project<'a>(
     });
     ir.design.containers.push(container);
     ir.design.features.extend(features);
+    project_part_copies(ctx, snapshot, &cluster, &types, &listed, ir)?;
     crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
     crate::extents::project(&cluster, &types, &listed, ir, losses);
     crate::sweeps::project(&cluster, &types, &listed, ir, losses);

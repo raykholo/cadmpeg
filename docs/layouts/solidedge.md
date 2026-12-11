@@ -679,3 +679,35 @@ Parsed by:
 Unstated regions:
 
 - `0..60` (60 B): Fields before the profile list.
+
+## `part_copy_source`
+
+Spec §6.6 · layout: byte offsets · size: 72 B
+
+Offsets start after the counted function name, including its zero byte.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `reference` | `u32` | little | spec | source slot |
+
+Unstated regions:
+
+- `0..68` (68 B): Fields before the source reference.
+
+## `part_reference_site`
+
+Spec §6.6 · layout: byte offsets · size: 32 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 28 | 4 | `site` | `u32` | little | spec | part-reference record names |
+
+Unstated regions:
+
+- `0..28` (28 B): Fields before the source reference.

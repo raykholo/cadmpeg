@@ -576,3 +576,76 @@ fn a_folder_crossing_an_earlier_folder_is_not_stated() {
         .iter()
         .any(|loss| loss.code.local_code() == "feature.folder-unread"));
 }
+
+#[test]
+fn part_copy_keeps_linked_origin_without_claiming_document_body_ownership() {
+    use cadmpeg_ir::design::feature::{FeatureOperation, StoredOrigin};
+    let (operation, unknown) =
+        super::operation(&Kind::Function(Some("JMPartCopyFunction".into()))).unwrap();
+    assert!(unknown.is_none());
+    let FeatureOperation::Stored {
+        bodies,
+        tessellations,
+        origin,
+        ..
+    } = operation
+    else {
+        panic!("expected stored geometry");
+    };
+    assert!(bodies.is_none());
+    assert!(tessellations.is_empty());
+    let StoredOrigin::Linked(link) = origin else {
+        panic!("expected linked geometry");
+    };
+    assert!(link.document.is_none());
+    assert!(link.transform.is_none());
+}
+
+#[test]
+fn part_copy_source_follows_reference_and_site_classes() {
+    let mut part = part_body("JMPartCopyFunction");
+    let end = part.len();
+    part.resize(end + 72, 0);
+    part[end + 68..end + 72].copy_from_slice(&20_u32.to_le_bytes());
+    let mut reference = vec![0; 24];
+    reference[20..24].copy_from_slice(&30_u32.to_le_bytes());
+    let objects = [
+        Object {
+            id: 10,
+            form: 0,
+            flags: 0,
+            body: part,
+        },
+        Object {
+            id: 20,
+            form: 1,
+            flags: 0,
+            body: reference,
+        },
+        Object {
+            id: 30,
+            form: 2,
+            flags: 0,
+            body: vec![0; 4],
+        },
+    ];
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let types = TypeTable::parse(&type_table(
+        &["CLSID_JMPart", "CLSID_JMPartReference", "CLSID_JSite"],
+        &[],
+    ))
+    .unwrap();
+    assert_eq!(super::copy_site(&cluster, &types, 10), Some(30));
+    let wrong = TypeTable::parse(&type_table(
+        &[
+            "CLSID_JMPart",
+            "CLSID_JMPartReference",
+            "Double Value Object",
+        ],
+        &[],
+    ))
+    .unwrap();
+    assert_eq!(super::copy_site(&cluster, &wrong, 10), None);
+}

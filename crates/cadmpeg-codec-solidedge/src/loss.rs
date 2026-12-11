@@ -37,6 +37,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureThreadUnread,
     FeatureSelectionUnread,
     FeaturePatternUnread,
+    FeaturePartCopyAssumed,
     FeatureMirrorLayoutAssumed,
     AssemblyOccurrenceUnread,
     AssemblyReferenceUnread,
@@ -138,6 +139,9 @@ impl SolidEdgeLossCode {
                 "feature.mirror-layout-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
+            Self::FeaturePartCopyAssumed => {
+                ("feature.part-copy-assumed", LossTaxonomy::DecodeDiagnostic)
+            }
             Self::FeaturePatternUnread => ("feature.pattern-unread", LossTaxonomy::RecordNotTyped),
             Self::AssemblyOccurrenceUnread => {
                 ("assembly.occurrence-unread", LossTaxonomy::DecodeDiagnostic)

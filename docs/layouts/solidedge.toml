@@ -1563,3 +1563,44 @@ type = "u32"
 value = 0x80000000
 source = "spec"
 anchor = "`0x80000010`, `u32` count `n`, and `u32` marker `0x80000000`."
+
+[[record]]
+name = "part_copy_source"
+note = "Offsets start after the counted function name, including its zero byte."
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features.rs"
+section = "6.6"
+anchor = "source slot"
+size = 72
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "Fields before the source reference."
+
+[[record.field]]
+name = "reference"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "source slot"
+
+[[record]]
+name = "part_reference_site"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features.rs"
+section = "6.6"
+anchor = "part-reference record names"
+size = 32
+
+[[record.gap]]
+offset = 0
+size = 28
+note = "Fields before the source reference."
+
+[[record.field]]
+name = "site"
+offset = 28
+type = "u32"
+source = "spec"
+anchor = "part-reference record names"

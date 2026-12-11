@@ -564,6 +564,13 @@ advance along the axis, equal to the pitch times the revolution count. The
 file stores all three values and does not state which two the user entered.
 The initial helix radius is the distance from the axis to the section.
 
+### 6.6 Part copy
+
+`JMPartCopyFunction` stores a `CLSID_JMPartReference` identifier in its
+source slot. The part-reference record names a `CLSID_JSite` object. The
+site supplies the source-document link (§9.3). The source slot is relative
+to the end of the counted function name, including its zero byte.
+
 ## 7. Holes, rounds, chamfers and thin walls
 
 ### 7.1 Dimension values

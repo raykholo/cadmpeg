@@ -518,3 +518,23 @@ pub(crate) mod extrude_profiles {
     /// Stated value of `end_marker` (`u32`). Spec §6.1.
     pub(crate) const END_MARKER_VALUE: u32 = 0x8000_0000;
 }
+
+/// Byte offsets for the `part_copy_source` record.
+///
+/// Spec §6.6. Record length 72 B.
+///
+/// ```text
+/// Offsets start after the counted function name, including its zero byte.
+/// ```
+pub(crate) mod part_copy_source {
+    /// Offset of `reference` (`u32`, little-endian). Spec §6.6.
+    pub(crate) const REFERENCE: usize = 68;
+}
+
+/// Byte offsets for the `part_reference_site` record.
+///
+/// Spec §6.6. Record length 32 B.
+pub(crate) mod part_reference_site {
+    /// Offset of `site` (`u32`, little-endian). Spec §6.6.
+    pub(crate) const SITE: usize = 28;
+}
