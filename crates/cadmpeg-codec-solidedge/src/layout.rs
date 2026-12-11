@@ -532,3 +532,19 @@ pub(crate) mod smart_pattern_slots {
     /// Offset of `profile` (`u32`, little-endian). Spec §8.1.
     pub(crate) const PROFILE: usize = 68;
 }
+
+/// Byte offsets for the `construction_offset_slots` record.
+///
+/// Spec §13.1. Record length 128 B.
+///
+/// ```text
+/// Offsets start after the function name, including its zero byte.
+/// ```
+pub(crate) mod construction_offset_slots {
+    /// Offset of `source` (`u32`, little-endian). Spec §13.1.
+    pub(crate) const SOURCE: usize = 40;
+    /// Offset of `faces` (`u32`, little-endian). Spec §13.1.
+    pub(crate) const FACES: usize = 68;
+    /// Offset of `distance` (`u32`, little-endian). Spec §13.1.
+    pub(crate) const DISTANCE: usize = 124;
+}
