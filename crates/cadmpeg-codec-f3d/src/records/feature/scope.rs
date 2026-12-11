@@ -28,6 +28,7 @@ use super::direct_face::{
 use super::emboss::DesignEmbossConstruction;
 use super::extrude::{
     DesignExtrudeExtent, DesignExtrudeOperation, DesignExtrudePrologue, DesignExtrudeStart,
+    DesignExtrudeWalls,
 };
 use super::fixed_parameters::{
     DesignFixedChamferParameters, DesignFixedExtrudeParameters, DesignFixedFilletParameters,
@@ -1996,6 +1997,8 @@ pub(crate) struct DesignExtrudeScope {
         deserialize_with = "deserialize_extrude_prologue"
     )]
     pub(crate) extrude_prologue: Option<DesignExtrudePrologue>,
+    #[serde(skip)]
+    pub(crate) extrude_walls: Option<DesignExtrudeWalls>,
     /// Exact fixed scalar lanes carried by an Extrude scope.
     #[serde(
         default,
@@ -4258,6 +4261,10 @@ impl DesignParameterScope {
             DesignScopePayload::SurfacePatch(value) => &value.boundaries,
             _ => &[],
         }
+    }
+
+    pub(crate) fn extrude_walls(&self) -> Option<&DesignExtrudeWalls> {
+        self.extrude()?.extrude_walls.as_ref()
     }
 
     pub(crate) fn extrude_prologue(&self) -> Option<DesignExtrudePrologue> {

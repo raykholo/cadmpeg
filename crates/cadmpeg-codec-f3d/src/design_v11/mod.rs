@@ -397,7 +397,7 @@ pub(crate) fn project(
             &mut projected.features,
             &ir.model,
             &sketches,
-            &in_scope,
+            (&in_scope, &places),
             scope_records,
             &|scope| read.swept_profile(scope),
             losses,

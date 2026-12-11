@@ -562,3 +562,5 @@ pub(crate) fn assert_pinned_acceptance(bytes: Vec<u8>) {
         .decode(&mut std::io::Cursor::new(bytes), &options)
         .expect("a pinned decode accepts the undecoded give-ups");
 }
+
+pub(crate) mod design_facts;

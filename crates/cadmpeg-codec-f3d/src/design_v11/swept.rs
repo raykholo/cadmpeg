@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Swept feature operands in the v11 design layer.
 
-use std::collections::{BTreeMap, BTreeSet};
+mod chain;
+mod walls;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use cadmpeg_ir::design::construction::{
     Construction, ConstructionInput, InputReference, InputRole, PlaneValue, Relation, Subject,
@@ -35,11 +38,15 @@ pub(super) fn project<'s>(
     features: &mut [Feature],
     model: &cadmpeg_ir::document::Model,
     sketches: &super::sketch::Sketches,
-    parameters: &[&DesignParameter],
+    parameters: (
+        &[&DesignParameter],
+        &HashMap<String, super::parameters::OwnerPlace>,
+    ),
     scopes: &'s [DesignParameterScope],
     profile: &dyn Fn(&'s DesignParameterScope) -> Option<OrderedSelection>,
     losses: &mut Vec<LossNote>,
 ) {
+    let (parameters, places) = parameters;
     let mut legacy = BTreeMap::new();
     for feature in &model.features {
         legacy
@@ -145,6 +152,17 @@ pub(super) fn project<'s>(
             if first.contains(&feature.id) {
                 first_solid(output, settings);
             }
+        }
+        if let FeatureOperation::Extrude(value) = &mut operation {
+            walls::bind(
+                value,
+                scope,
+                parameters,
+                places,
+                sketches,
+                losses,
+                scope.and_then(profile),
+            );
         }
         if !omitted.is_empty() {
             feature.unstated = Some(Unstated::Members);
@@ -1193,7 +1211,7 @@ mod tests {
                 &mut features,
                 &model,
                 &super::super::sketch::Sketches::default(),
-                &[],
+                (&[], &std::collections::HashMap::new()),
                 std::slice::from_ref(&scope),
                 &|_| None,
                 &mut losses,
@@ -1409,7 +1427,7 @@ mod tests {
             &mut features,
             &model,
             &super::super::sketch::Sketches::default(),
-            &[],
+            (&[], &std::collections::HashMap::new()),
             &[],
             &|_| None,
             &mut losses,
@@ -1455,7 +1473,7 @@ mod tests {
             &mut features,
             &model,
             &super::super::sketch::Sketches::default(),
-            &[],
+            (&[], &std::collections::HashMap::new()),
             &[],
             &|_| None,
             &mut Vec::new(),
@@ -1477,7 +1495,7 @@ mod tests {
             &mut features,
             &model,
             &super::super::sketch::Sketches::default(),
-            &[],
+            (&[], &std::collections::HashMap::new()),
             &[],
             &|_| None,
             &mut Vec::new(),

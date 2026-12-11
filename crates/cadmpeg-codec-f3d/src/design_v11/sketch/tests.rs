@@ -1434,7 +1434,7 @@ fn an_unlisted_sketch_owner_precedes_an_extrude_profile_pick() {
         &mut projected.features,
         &model,
         &sketches,
-        &[],
+        (&[], &std::collections::HashMap::new()),
         &[],
         &|_| None,
         &mut Vec::new(),

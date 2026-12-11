@@ -787,3 +787,5 @@ mod move_face;
 mod form;
 
 mod history_floors;
+
+mod fusion_thin_extrude;
