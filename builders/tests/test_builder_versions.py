@@ -44,6 +44,76 @@ class VersionGuardTests(unittest.TestCase):
             vg.parse_version('2026.11.21')
 
 
+class CommittedVersionTests(unittest.TestCase):
+    def check_case(self, changed, bumped, app='fusion', strict=True):
+        import subprocess
+        import tempfile
+        lane = ROOT.parent / '.lane'
+        lane.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=lane) as directory:
+            repo = pathlib.Path(directory)
+
+            def git(*args):
+                return subprocess.check_output(['git', '-C', directory, *args], stderr=subprocess.DEVNULL).decode().strip()
+
+            git('init', '-q')
+            git('config', 'user.email', 'test@example.invalid')
+            git('config', 'user.name', 'Version test')
+            git('config', 'commit.gpgsign', 'false')
+            today = vg.today_utc()
+            published = today.strftime('%Y.%m.%d') + '.1'
+            base_version = published if app in ('solidworks', 'solidedge') and strict else vg.next_version(published, today)
+            head_version = vg.next_version(base_version, today) if bumped else base_version
+            generator = repo / 'builders/gen' / ('emit_' + app + '.py')
+            generator.parent.mkdir(parents=True)
+            dist = repo / 'builders/dist' / app / 'builder.txt'
+            dist.parent.mkdir(parents=True)
+            generator.write_text(f'BUILDER_VERSION = {base_version!r}\nLAST_PUBLISHED = {published!r}\n')
+            dist.write_text('base')
+            git('add', '.')
+            git('commit', '-qm', 'base')
+            base = git('rev-parse', 'HEAD')
+            if changed:
+                dist.write_text('changed')
+            # A strict builder must use exactly the version after LAST_PUBLISHED.
+            generator.write_text(f'BUILDER_VERSION = {head_version!r}\nLAST_PUBLISHED = {published!r}\n')
+            git('add', '.')
+            git('commit', '--allow-empty', '-qm', 'head')
+            errors = vg.check_committed_dist(repo, base, today=today)
+            if errors:
+                self.assertIn(app, errors[0])
+                self.assertIn(base_version, errors[0])
+                self.assertIn(head_version, errors[0])
+                self.assertIn('next_version()', errors[0])
+            return errors
+
+    def test_changed_same_version_fails(self):
+        for app in ('fusion', 'solidworks', 'solidedge'):
+            with self.subTest(app=app):
+                self.assertTrue(self.check_case(True, False, app))
+
+    def test_changed_bumped_version_passes(self):
+        for app in ('fusion', 'solidworks', 'solidedge'):
+            with self.subTest(app=app):
+                self.assertFalse(self.check_case(True, True, app))
+
+    def test_unchanged_passes(self):
+        self.assertFalse(self.check_case(False, False))
+
+    def test_strict_publication_rule_is_preserved(self):
+        for app in ('solidworks', 'solidedge'):
+            with self.subTest(app=app):
+                self.assertTrue(self.check_case(True, True, app, strict=False))
+
+    def test_missing_base_skips(self):
+        import contextlib
+        import io
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(vg.check_committed_dist(ROOT.parent, 'refs/heads/missing-version-test-base'), [])
+        self.assertIn('skipped; no base commit', output.getvalue())
+
+
 class GeneratedBuilderTests(unittest.TestCase):
     def read(self, relative):
         return (ROOT / 'dist' / relative).read_text(encoding='utf-8')
