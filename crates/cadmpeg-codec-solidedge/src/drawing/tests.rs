@@ -1175,3 +1175,24 @@ fn non_linear_dimensions_keep_view_and_model_edge_targets() {
         assert_eq!(charged(&losses, Loss::DrawingDimensionTargetUnread), 0);
     }
 }
+
+#[test]
+fn secondary_list_accepts_short_conic_records() {
+    for kind in [0x73, 0x74] {
+        let size = if kind == 0x73 { cc::LEN } else { ca::LEN };
+        let mut raw = synthetic_conic(kind, 1.0, size);
+        if kind == 0x74 {
+            raw[ca::END..ca::END + 8].copy_from_slice(&1.2f64.to_le_bytes());
+        }
+        let mut body = vec![0; ct::LEN];
+        body.extend_from_slice(&1u32.to_le_bytes());
+        body.extend_from_slice(&raw);
+        body.extend_from_slice(&[0, 0]);
+        let entries = table_curves(&body, &mut Vec::new());
+        assert_eq!(entries.len(), 1);
+        assert!(matches!(
+            entries[0].geometry,
+            DrawingCurveGeometry::Circle { .. } | DrawingCurveGeometry::Arc { .. }
+        ));
+    }
+}

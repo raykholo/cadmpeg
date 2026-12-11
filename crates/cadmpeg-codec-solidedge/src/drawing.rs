@@ -896,7 +896,7 @@ fn table_curves(body: &[u8], losses: &mut Vec<LossNote>) -> Vec<DrawingCurve> {
         at += 4;
         if bounded_len(
             u64::from(n),
-            cl::LEN + 2,
+            cc::LEN + 2,
             body.get(at..).map_or(0, <[u8]>::len),
         )
         .is_some()
