@@ -269,6 +269,14 @@
   "scripted": true,
   "why_not": ""
  },
+ "A27a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A27b": {
+  "scripted": true,
+  "why_not": ""
+ },
  "D01a": {
   "scripted": true,
   "why_not": ""
@@ -575,15 +583,15 @@
  },
  "P04f": {
   "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "why_not": "Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route"
  },
  "P04g": {
   "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "why_not": "Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route"
  },
  "P04h": {
   "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "why_not": "Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route"
  },
  "P05a": {
   "scripted": true,
