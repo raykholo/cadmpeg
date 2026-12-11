@@ -157,19 +157,23 @@ the opaque prefix and name-extension fields.
 ### DR-1260. Drawing view frame and document reference
 
 **Question.** Which fields store the rotation angle, principal-view code,
-projection angle and model reference?
+view-specific projection controls and model occurrence placement?
 
 **Known.** The view table prefix stores the model-axis direction and X
 direction. The X vector specifies rotation in the view plane.
 The drawing view prefix stores two byte-counted UTF-16LE strings, sheet
 position and scale. Kind pairs 5/7 and 4/6 select detail and section
 derivations. Parent references, detail circles and section planes remain
-unresolved. Companion relation records do not establish a unique
-view-to-model relation.
+unresolved. The document preference names first or third angle. A typed
+relation binds a model occurrence to a view through class-qualified
+references at body offsets 16 and 20. The occurrence names its document
+site at body offset 16. View-specific projection overrides and the model
+occurrence placement remain unresolved.
 
 **Need.** Save views with separate changes to rotation angle, principal
-view, projection angle and model reference. Compare the drawing view,
-view table and relation fields to identify each selector.
+view, projection angle and model occurrence placement. Compare the drawing
+view, document preference, view table and relation fields to identify each
+selector and the scope of the projection preference.
 
 ### DR-1254. Dimension display and attachment
 

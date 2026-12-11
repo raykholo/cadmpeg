@@ -38,6 +38,7 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
     let drawing = crate::drawing::is_drawing(ctx, &snapshot)?;
     if !ctx.container_only() && drawing {
         crate::drawing::project(ctx, &snapshot, &mut ir, &mut body.losses)?;
+        ir.state_root_definition(ctx, root_definition(), ExternalDocument::default())?;
     }
     if !ctx.container_only() && !drawing {
         let definition = root_definition();

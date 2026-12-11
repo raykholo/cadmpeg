@@ -1362,3 +1362,49 @@ Parsed by:
 | 12 | 1 | `closed` | `u8` | little | spec | The view curve table |
 | 13 | 1 | `flag3` | `u8` | little | spec | The view curve table |
 | 14 | 4 | `edge` | `u32` | little | spec | The view curve table |
+
+## `drawing_preference_value`
+
+Spec §14.4 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/drawing.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `identifier` | `u32` | little | spec | \| 0 \| `u32` property identifier \| |
+| 4 | 4 | `flag` | `u32` | little | spec | \| 4 \| `u32` property flag \| |
+| 8 | 4 | `kind` | `u32` | little | spec | \| 8 \| `u32` value type, `6` for the projection preference \| |
+| 12 | 4 | `value` | `u32` | little | spec | \| 12 \| `u32` value, `0` for first angle and `1` for third angle \| |
+
+## `drawing_typed_relation`
+
+Spec §14.4 · layout: byte offsets · size: 28 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/drawing.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 16 | 4 | `source` | `u32` | little | spec | \| 16 \| `u32` source object reference \| |
+| 20 | 4 | `target` | `u32` | little | spec | \| 20 \| `u32` target object reference \| |
+
+Unstated regions:
+
+- `0..16` (16 B): | 0 | 16 unresolved bytes |
+- `24..28` (4 B): | 24 | 4 unresolved bytes |
+
+## `drawing_model_occurrence`
+
+Spec §14.4 · layout: byte offsets · size: 20 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/drawing.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 16 | 4 | `site` | `u32` | little | spec | `JSite` reference at offset 16. |
+
+Unstated regions:
+
+- `0..16` (16 B): The `CLSID_JModelOccurrence` body starts with 16 bytes followed by a `u32`

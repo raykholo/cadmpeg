@@ -45,7 +45,7 @@ fn group_order_and_missing_target_keep_resolved_sheets() {
     .unwrap();
     let mut ir = CadIr::empty();
     let mut losses = Vec::new();
-    transfer(&cluster, &types, &mut ir, &mut losses);
+    transfer(&cluster, &types, &BTreeMap::new(), &mut ir, &mut losses);
     assert_eq!(ir.model.drawings.len(), 3);
     let DrawingDefinition::Set(set) = &ir.model.drawings[2].definition else {
         panic!("set")
@@ -106,7 +106,7 @@ fn reordered_group_sets_tab_numbers() {
     );
     let types = TypeTable::parse(&table).unwrap();
     let mut ir = CadIr::empty();
-    transfer(&cluster, &types, &mut ir, &mut Vec::new());
+    transfer(&cluster, &types, &BTreeMap::new(), &mut ir, &mut Vec::new());
     let DrawingDefinition::Set(set) = &ir.model.drawings[3].definition else {
         panic!("set")
     };
@@ -221,7 +221,7 @@ fn transfer_view_form_at(
     let types = TypeTable::parse(&table).expect("type table");
     let mut ir = CadIr::empty();
     let mut losses = Vec::new();
-    transfer(&cluster, &types, &mut ir, &mut losses);
+    transfer(&cluster, &types, &BTreeMap::new(), &mut ir, &mut losses);
     (ir, losses)
 }
 
@@ -408,7 +408,7 @@ fn transfer_owned_views(lists: &[&[u32]]) -> (CadIr, Vec<LossNote>) {
     let types = TypeTable::parse(&table).expect("type table");
     let mut ir = CadIr::empty();
     let mut losses = Vec::new();
-    transfer(&cluster, &types, &mut ir, &mut losses);
+    transfer(&cluster, &types, &BTreeMap::new(), &mut ir, &mut losses);
     (ir, losses)
 }
 
@@ -672,7 +672,7 @@ fn transfer_attached_dimension_kind(views: &[u32], selector: u16) -> (CadIr, Vec
     let types = TypeTable::parse(&table).expect("type table");
     let mut ir = CadIr::empty();
     let mut losses = Vec::new();
-    transfer(&cluster, &types, &mut ir, &mut losses);
+    transfer(&cluster, &types, &BTreeMap::new(), &mut ir, &mut losses);
     (ir, losses)
 }
 
@@ -882,6 +882,8 @@ fn curve_owners_pair_counts_and_keep_direct_route() {
             &cluster,
             &types,
             &std::collections::BTreeMap::default(),
+            &BTreeMap::new(),
+            None,
             &mut ir,
             &mut losses,
         );
@@ -969,6 +971,8 @@ fn view_table_orientation_transfers_model_axes() {
             &cluster,
             &types,
             &std::collections::BTreeMap::default(),
+            &BTreeMap::new(),
+            None,
             &mut ir,
             &mut losses,
         );
@@ -1399,4 +1403,219 @@ fn unread_segments_keep_the_carrier_and_following_curve() {
     ));
     assert_eq!(charged(&losses, Loss::DrawingCurveSegmentsUnread), 1);
     assert_eq!(charged(&losses, Loss::DrawingCurveUnread), 0);
+}
+
+fn projection_record(value: u32) -> Vec<u8> {
+    let mut name: Vec<u8> = "JDV_ThirdAngleProjectionOnOff\0"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    name.extend([0; 12]);
+    let mut body = (name.len() as u32).to_le_bytes().to_vec();
+    body.extend(name);
+    for word in [0u32, 0, 6, value] {
+        body.extend(word.to_le_bytes());
+    }
+    body
+}
+
+#[test]
+fn projection_preference_reads_both_angles_and_zero_padding() {
+    assert_eq!(
+        projection_preference(&projection_record(0)),
+        Some(ProjectionAngle::First)
+    );
+    assert_eq!(
+        projection_preference(&projection_record(1)),
+        Some(ProjectionAngle::Third)
+    );
+}
+
+#[test]
+fn projection_preference_rejects_bad_bounds_types_values_and_conflicts() {
+    let valid = projection_record(1);
+    for end in 0..valid.len() {
+        assert_eq!(projection_preference(&valid[..end]), None);
+    }
+    let mut invalid = valid.clone();
+    invalid[..4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(projection_preference(&invalid), None);
+    let mut invalid = valid.clone();
+    let suffix = invalid.len() - preference::LEN;
+    invalid[suffix - 1] = 1;
+    assert_eq!(projection_preference(&invalid), None);
+    let mut invalid = valid.clone();
+    invalid[suffix + preference::KIND..suffix + preference::KIND + 4]
+        .copy_from_slice(&4u32.to_le_bytes());
+    assert_eq!(projection_preference(&invalid), None);
+    assert_eq!(projection_preference(&projection_record(2)), None);
+    let mut repeated = valid.clone();
+    repeated.extend(&valid);
+    assert_eq!(
+        projection_preference(&repeated),
+        Some(ProjectionAngle::Third)
+    );
+    repeated.extend(projection_record(0));
+    assert_eq!(projection_preference(&repeated), None);
+}
+
+#[test]
+fn typed_relations_keep_unique_models_and_class_qualify_endpoints() {
+    let relation = |id, source: u32, target: u32| {
+        let mut body = vec![0; typed_relation::LEN];
+        body[typed_relation::SOURCE..typed_relation::SOURCE + 4]
+            .copy_from_slice(&source.to_le_bytes());
+        body[typed_relation::TARGET..typed_relation::TARGET + 4]
+            .copy_from_slice(&target.to_le_bytes());
+        Object {
+            id,
+            form: 2,
+            flags: 0,
+            body,
+        }
+    };
+    let objects = [
+        Object {
+            id: 1,
+            form: 0,
+            flags: 0,
+            body: vec![0; model_occurrence::LEN],
+        },
+        Object {
+            id: 2,
+            form: 0,
+            flags: 0,
+            body: vec![0; model_occurrence::LEN],
+        },
+        Object {
+            id: 3,
+            form: 1,
+            flags: 0,
+            body: vec![0; header::LEN],
+        },
+        Object {
+            id: 4,
+            form: 1,
+            flags: 0,
+            body: vec![0; header::LEN],
+        },
+        relation(5, 1, 3),
+        relation(6, 1, 3),
+        relation(7, 1, 4),
+        relation(8, 2, 4),
+        relation(9, 3, 1),
+        relation(10, 1, 99),
+        relation(11, 99, 3),
+    ];
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let types = TypeTable::parse(&type_table(
+        &[
+            "CLSID_JModelOccurrence",
+            "CLSID_JDrawingView3d",
+            "CLSID_JDraftTypedRelation",
+        ],
+        &[],
+    ))
+    .unwrap();
+    let models = view_model_occurrences(&cluster, &types);
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[&3], BTreeSet::from([1]));
+    assert_eq!(models[&4], BTreeSet::from([1, 2]));
+}
+
+#[test]
+fn document_projection_is_transferred_to_working_sheets() {
+    let objects = [
+        Object {
+            id: 4,
+            form: 0,
+            flags: 0,
+            body: vec![0; 28],
+        },
+        drawing_sheet(1, 1, 0, "Sheet"),
+        drawing_group(&[1]),
+        Object {
+            id: 5,
+            form: 3,
+            flags: 0,
+            body: projection_record(1),
+        },
+        Object {
+            id: 6,
+            form: 3,
+            flags: 0,
+            body: Vec::new(),
+        },
+    ];
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let types = TypeTable::parse(&type_table(
+        &[
+            "JSheets Object",
+            "JSheet Object",
+            "CLSID_JSheetGroup",
+            "JPrefPersist",
+        ],
+        &[],
+    ))
+    .unwrap();
+    let mut ir = CadIr::empty();
+    transfer(&cluster, &types, &BTreeMap::new(), &mut ir, &mut Vec::new());
+    let projection = ir
+        .model
+        .drawings
+        .iter()
+        .find_map(|drawing| match &drawing.definition {
+            DrawingDefinition::Sheet(sheet) => sheet.projection,
+            _ => None,
+        });
+    assert_eq!(projection, Some(ProjectionAngle::Third));
+}
+
+#[test]
+fn view_keeps_model_target_when_document_path_is_unread() {
+    let objects = [Object {
+        id: 1,
+        form: 0,
+        flags: 0,
+        body: vec![0; header::LEN],
+    }];
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let types = TypeTable::parse(&type_table(&["CLSID_JDrawingView3d"], &[])).unwrap();
+    let product = ProductDefinitionId::compose(
+        &cadmpeg_ir::identity_namespace!("solidedge", "model", "external-document"),
+        2u32,
+    );
+    for path_read in [false, true] {
+        let models = BTreeMap::from([(1, (product.clone(), path_read))]);
+        let mut ir = CadIr::empty();
+        let mut losses = Vec::new();
+        views(
+            &cluster,
+            &types,
+            &BTreeMap::new(),
+            &models,
+            Some(ProjectionAngle::Third),
+            &mut ir,
+            &mut losses,
+        );
+        let DrawingDefinition::View(view) = &ir.model.drawings[0].definition else {
+            panic!("view");
+        };
+        assert_eq!(
+            view.shows,
+            vec![InstanceTarget::new(PmiTarget::Product {
+                product: product.clone()
+            })]
+        );
+        assert_eq!(
+            charged(&losses, Loss::DrawingViewModelUnread),
+            usize::from(!path_read)
+        );
+    }
 }

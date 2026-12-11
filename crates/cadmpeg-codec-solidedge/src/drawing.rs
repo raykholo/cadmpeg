@@ -13,13 +13,16 @@ use cadmpeg_container::compound::CompoundSnapshot;
 use cadmpeg_core::decode::{bounded_len, DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::drawings::{
-    Drawing, DrawingDefinition, DrawingId, DrawingSet, Placed, SetSheet, Sheet, SheetSize,
-    View as DrawingView, ViewDerivation,
+    Drawing, DrawingDefinition, DrawingId, DrawingSet, Placed, ProjectionAngle, SetSheet, Sheet,
+    SheetSize, View as DrawingView, ViewDerivation,
 };
+use cadmpeg_ir::ids::ProductDefinitionId;
+use cadmpeg_ir::products::{ExternalDocument, ProductDefinition, Storage};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{PositiveLength, PositiveReal};
 use cadmpeg_ir::units::{FiniteVector, NonzeroVector};
 use cadmpeg_ir::CadIr;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn is_drawing<'a>(
     ctx: &DecodeContext<'a>,
@@ -63,8 +66,174 @@ pub(crate) fn project<'a>(
         losses.push(Loss::DrawingSheetPrefixUnread.note("PSM cluster is unread"));
         return Ok(());
     };
-    transfer(&cluster, &types, ir, losses);
+    let models = model_references(ctx, snapshot, &cluster, &types, ir)?;
+    transfer(&cluster, &types, &models, ir, losses);
     Ok(())
+}
+
+use crate::layout::{
+    drawing_model_occurrence as model_occurrence, drawing_preference_value as preference,
+    drawing_typed_relation as typed_relation,
+};
+
+fn projection_key() -> Vec<u8> {
+    "JDV_ThirdAngleProjectionOnOff\0"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+fn projection_preference(body: &[u8]) -> Option<ProjectionAngle> {
+    let key = projection_key();
+    let mut result = None;
+    for (start, _) in body
+        .windows(key.len())
+        .enumerate()
+        .filter(|(_, bytes)| *bytes == key.as_slice())
+    {
+        let count_at = start.checked_sub(4)?;
+        let count = View::u32_le_at(body, count_at)?;
+        if count % 2 != 0 {
+            return None;
+        }
+        let length = bounded_len(u64::from(count), 1, body.get(start..)?.len())?;
+        let name = body.get(start..start.checked_add(length)?)?;
+        if name.get(key.len()..)?.iter().any(|byte| *byte != 0) {
+            return None;
+        }
+        let suffix = body
+            .get(start.checked_add(length)?..)?
+            .get(..preference::LEN)?;
+        if View::u32_le_at(suffix, preference::KIND)? != 6 {
+            return None;
+        }
+        let projection = match View::u32_le_at(suffix, preference::VALUE)? {
+            0 => ProjectionAngle::First,
+            1 => ProjectionAngle::Third,
+            _ => return None,
+        };
+        if result.is_some_and(|old| old != projection) {
+            return None;
+        }
+        result = Some(projection);
+    }
+    result
+}
+
+fn document_projection(cluster: &Cluster<'_>, types: &TypeTable) -> Option<ProjectionAngle> {
+    let key = projection_key();
+    let mut result = None;
+    for object in cluster
+        .objects()
+        .filter(|object| types.class_name(object.form, object.flags) == Some("JPrefPersist"))
+    {
+        let body = object.bytes.get(crate::layout::object_frame::LEN..)?;
+        if !body.windows(key.len()).any(|bytes| bytes == key.as_slice()) {
+            continue;
+        }
+        let projection = projection_preference(body)?;
+        if result.is_some_and(|old| old != projection) {
+            return None;
+        }
+        result = Some(projection);
+    }
+    result
+}
+
+fn view_model_occurrences(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+) -> BTreeMap<u32, BTreeSet<u32>> {
+    let mut models = BTreeMap::<u32, BTreeSet<u32>>::new();
+    for relation in cluster.objects().filter(|object| {
+        types.class_name(object.form, object.flags) == Some("CLSID_JDraftTypedRelation")
+    }) {
+        let Some(body) = relation
+            .bytes
+            .get(crate::layout::object_frame::LEN..)
+            .filter(|body| body.len() >= typed_relation::LEN)
+        else {
+            continue;
+        };
+        let Some(source) = View::u32_le_at(body, typed_relation::SOURCE)
+            .and_then(|object| cluster.object(object))
+            .filter(|object| {
+                types.class_name(object.form, object.flags) == Some("CLSID_JModelOccurrence")
+            })
+        else {
+            continue;
+        };
+        let Some(target) = View::u32_le_at(body, typed_relation::TARGET)
+            .and_then(|object| cluster.object(object))
+            .filter(|object| {
+                types.class_name(object.form, object.flags) == Some("CLSID_JDrawingView3d")
+            })
+        else {
+            continue;
+        };
+        models.entry(target.id).or_default().insert(source.id);
+    }
+    models
+}
+
+fn model_references<'a>(
+    ctx: &DecodeContext<'a>,
+    snapshot: &CompoundSnapshot<'a>,
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    ir: &mut CadIr,
+) -> Result<BTreeMap<u32, (ProductDefinitionId, bool)>, CodecError> {
+    let mut models = BTreeMap::new();
+    let mut definitions = BTreeMap::<u32, (ProductDefinitionId, bool)>::new();
+    for (view, occurrences) in view_model_occurrences(cluster, types) {
+        let mut occurrences = occurrences.into_iter();
+        let (Some(occurrence), None) = (occurrences.next(), occurrences.next()) else {
+            continue;
+        };
+        let Some(site) = cluster
+            .object(occurrence)
+            .and_then(|object| object.bytes.get(crate::layout::object_frame::LEN..))
+            .and_then(|body| View::u32_le_at(body, model_occurrence::SITE))
+            .and_then(|object| cluster.object(object))
+            .filter(|object| {
+                matches!(
+                    types.class_name(object.form, object.flags),
+                    Some("JSite" | "CLSID_JSite")
+                )
+            })
+        else {
+            continue;
+        };
+        if let Some(definition) = definitions.get(&site.id) {
+            models.insert(view, definition.clone());
+            continue;
+        }
+        let path = if let Some(entry) = snapshot.stream(&crate::assembly::site_stream(site.id)) {
+            match snapshot.open(ctx, entry) {
+                Ok(bytes) => crate::assembly::link_path(bytes.window()),
+                Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        ctx.charge_entities(1, "project Solid Edge drawing model document")?;
+        let product = ProductDefinitionId::compose(
+            &cadmpeg_ir::identity_namespace!("solidedge", "model", "external-document"),
+            site.id,
+        );
+        let path_read = path.is_some();
+        ir.model.product_definitions.push(ProductDefinition::new(
+            product.clone(),
+            Storage::External(ExternalDocument {
+                path,
+                ..ExternalDocument::default()
+            }),
+        ));
+        definitions.insert(site.id, (product.clone(), path_read));
+        models.insert(view, (product, path_read));
+    }
+    Ok(models)
 }
 
 fn id(object: u32) -> DrawingId {
@@ -74,7 +243,14 @@ fn id(object: u32) -> DrawingId {
     )
 }
 
-fn transfer(cluster: &Cluster<'_>, types: &TypeTable, ir: &mut CadIr, losses: &mut Vec<LossNote>) {
+fn transfer(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    models: &BTreeMap<u32, (ProductDefinitionId, bool)>,
+    ir: &mut CadIr,
+    losses: &mut Vec<LossNote>,
+) {
+    let projection = document_projection(cluster, types);
     let mut counts = std::collections::BTreeMap::new();
     for object in cluster.objects() {
         *counts
@@ -134,6 +310,7 @@ fn transfer(cluster: &Cluster<'_>, types: &TypeTable, ir: &mut CadIr, losses: &m
                 id(target.id),
                 DrawingDefinition::Sheet(Sheet {
                     size,
+                    projection,
                     ..Sheet::default()
                 }),
             );
@@ -148,7 +325,7 @@ fn transfer(cluster: &Cluster<'_>, types: &TypeTable, ir: &mut CadIr, losses: &m
     if !found {
         losses.push(Loss::DrawingSheetReferenceUnresolved.note("working sheet group is absent"));
     }
-    views(cluster, types, &owners, ir, losses);
+    views(cluster, types, &owners, models, projection, ir, losses);
     dimensions(cluster, types, &owners, ir, losses);
     ir.model
         .drawings
@@ -269,6 +446,8 @@ fn views(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     owners: &std::collections::BTreeMap<u32, Vec<DrawingId>>,
+    models: &BTreeMap<u32, (ProductDefinitionId, bool)>,
+    projection: Option<ProjectionAngle>,
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
 ) {
@@ -284,14 +463,29 @@ fn views(
     tables.sort_by_key(|o| o.id);
     let paired = ordered_views.len() == tables.len();
     for (ordinal, object) in ordered_views.into_iter().enumerate() {
-        for code in [
-            Loss::DrawingViewProjectionUnread,
-            Loss::DrawingViewModelUnread,
-        ] {
-            losses.push(code.note(format!("view {} field is unread", object.id)));
-        }
+        losses.push(if projection.is_some() {
+            Loss::DrawingViewProjectionAssumed
+                .note("document projection-angle preference applies to the working sheet")
+        } else {
+            Loss::DrawingViewProjectionUnread
+                .note("document projection-angle preference is absent, invalid or conflicting")
+        });
         let body = &object.bytes[crate::layout::object_frame::LEN..];
         let mut view = DrawingView::default();
+        if let Some((product, _)) = models.get(&object.id) {
+            view.shows.push(InstanceTarget::new(PmiTarget::Product {
+                product: product.clone(),
+            }));
+        }
+        if !models
+            .get(&object.id)
+            .is_some_and(|(_, path_read)| *path_read)
+        {
+            losses.push(
+                Loss::DrawingViewModelUnread
+                    .note("unique class-qualified model relation or document moniker is unread"),
+            );
+        }
         let direct = View::u32_le_at(body, link::TABLE)
             .and_then(|target| cluster.object(target))
             .filter(|target| {

@@ -1240,6 +1240,44 @@ of 8. The kind fields describe the view kind independently of string lengths.
 The shifted numeric fields have the same units as the unshifted fields.
 The prefix body length does not select the label or the numeric offsets.
 
+The `JPrefPersist` property `JDV_ThirdAngleProjectionOnOff` stores the
+projection-angle preference. Its record starts with a `u32` name byte count,
+a UTF-16LE name and zero padding to that count. The name includes its
+terminator. The following value suffix has this layout:
+
+| Offset | Field |
+|---:|---|
+| 0 | `u32` property identifier |
+| 4 | `u32` property flag |
+| 8 | `u32` value type, `6` for the projection preference |
+| 12 | `u32` value, `0` for first angle and `1` for third angle |
+
+The decoder applies the document preference to working sheets and charges
+`drawing.view-projection-assumed`. A conflicting or invalid preference leaves
+the sheet projection unstated and charges `drawing.view-projection-unread`.
+
+A `CLSID_JDraftTypedRelation` connects a model occurrence to a view through
+class-qualified object references. Its body has this layout:
+
+| Offset | Field |
+|---:|---|
+| 0 | 16 unresolved bytes |
+| 16 | `u32` source object reference |
+| 20 | `u32` target object reference |
+| 24 | 4 unresolved bytes |
+
+A source of class `CLSID_JModelOccurrence` and a target of class
+`CLSID_JDrawingView3d` bind that view to the model occurrence. Repeated
+relations to the same occurrence name one model. Distinct model occurrences
+for one view leave its model binding unresolved.
+
+The `CLSID_JModelOccurrence` body starts with 16 bytes followed by a `u32`
+`JSite` reference at offset 16. The site stream `JSite<ID>/\x01Ole` stores
+the referenced document moniker with the grammar in §9.3. The drawing view
+shows the external product definition for this site. The decoder preserves
+a model binding whose moniker is unread and charges
+`drawing.view-model-unread` for the absent document path.
+
 ### 14.5 Drawing dimensions
 
 `CLSID_JDim` stores a little-endian u16 type selector at body offset 0.

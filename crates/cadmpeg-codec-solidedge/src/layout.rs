@@ -1047,3 +1047,38 @@ pub(crate) mod drawing_spline_tail {
     /// Offset of `closed` (`u8`). Spec §14.6.
     pub(crate) const CLOSED: usize = 12;
 }
+
+/// Byte offsets for the `drawing_preference_value` record.
+///
+/// Spec §14.4. Record length 16 B.
+pub(crate) mod drawing_preference_value {
+    /// Record length in bytes. Spec §14.4.
+    pub(crate) const LEN: usize = 16;
+    /// Offset of `kind` (`u32`, little-endian). Spec §14.4.
+    pub(crate) const KIND: usize = 8;
+    /// Offset of `value` (`u32`, little-endian). Spec §14.4.
+    pub(crate) const VALUE: usize = 12;
+}
+
+/// Byte offsets for the `drawing_typed_relation` record.
+///
+/// Spec §14.4. Record length 28 B.
+pub(crate) mod drawing_typed_relation {
+    /// Record length in bytes. Spec §14.4.
+    pub(crate) const LEN: usize = 28;
+    /// Offset of `source` (`u32`, little-endian). Spec §14.4.
+    pub(crate) const SOURCE: usize = 16;
+    /// Offset of `target` (`u32`, little-endian). Spec §14.4.
+    pub(crate) const TARGET: usize = 20;
+}
+
+/// Byte offsets for the `drawing_model_occurrence` record.
+///
+/// Spec §14.4. Record length 20 B.
+pub(crate) mod drawing_model_occurrence {
+    /// Record length in bytes. Spec §14.4.
+    #[cfg(test)]
+    pub(crate) const LEN: usize = 20;
+    /// Offset of `site` (`u32`, little-endian). Spec §14.4.
+    pub(crate) const SITE: usize = 16;
+}

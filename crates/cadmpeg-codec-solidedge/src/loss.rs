@@ -36,6 +36,7 @@ pub(crate) enum SolidEdgeLossCode {
     DrawingViewXDirectionUnread,
     DrawingViewDerivationUnread,
     DrawingViewProjectionUnread,
+    DrawingViewProjectionAssumed,
     DrawingViewModelUnread,
     DrawingViewOwnerUnread,
     DrawingViewScaleUnread,
@@ -170,6 +171,10 @@ impl SolidEdgeLossCode {
             ),
             Self::DrawingViewDerivationUnread => (
                 "drawing.view-derivation-unread",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::DrawingViewProjectionAssumed => (
+                "drawing.view-projection-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
             Self::DrawingViewProjectionUnread => (
