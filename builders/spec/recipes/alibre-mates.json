@@ -577,6 +577,165 @@
      "why_not": "Probed on Alibre Design 28.1.1: an assembly configuration can be added (IADConfigurations.AddConfiguration on the assembly, both configurations are stored in the saved file and survive a reopen), but IADOccurrence.IsSuppressed is one flag for the occurrence, not one per configuration. With the cap suppressed while the second configuration is active it reads suppressed in the master configuration too; suppressing first, then adding the configuration, then unsuppressing in the master clears it in both, and a configuration added without the copy flag behaves the same. So a second, non-active configuration that suppresses one occurrence cannot be made through the API."
     }
    }
+  },
+  {
+   "base": null,
+   "id": "A27",
+   "rev": 1,
+   "app": "alibre",
+   "title": "Nested subassembly placements",
+   "source_text": "Alibre Design only, builder-only fixture. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair at (0,25,0), turned 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm³. Build Pin (helper A27b), then Pair, then place Pair twice.",
+   "expect": {
+    "a": {
+     "solids": 4,
+     "volume": 2261.946710584651,
+     "bbox": [
+      [
+       -3,
+       -3,
+       0
+      ],
+      [
+       18,
+       43,
+       20
+      ]
+     ],
+     "size": [
+      21,
+      46,
+      20
+     ]
+    },
+    "b": {
+     "solids": 1,
+     "volume": 565.4866776461628,
+     "bbox": [
+      [
+       -3,
+       -3,
+       0
+      ],
+      [
+       3,
+       3,
+       20
+      ]
+     ],
+     "size": [
+      6,
+      6,
+      20
+     ]
+    }
+   },
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "subassembly": {
+        "file": "A27-pair",
+        "ops": [
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "A27b",
+           "at": [
+            0,
+            0,
+            0
+           ],
+           "name": "Pin",
+           "grounded": true
+          }
+         },
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "A27b",
+           "at": [
+            15,
+            0,
+            0
+           ],
+           "name": "Pin2",
+           "grounded": true
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "A27-pair",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "Pair1",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "A27-pair",
+        "at": [
+         0,
+         25,
+         0
+        ],
+        "name": "Pair2",
+        "grounded": true,
+        "rotate": {
+         "axis": [
+          0,
+          0,
+          1
+         ],
+         "deg": 90
+        }
+       }
+      }
+     ],
+     "source_text": "Alibre Design only, builder-only fixture. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair at (0,25,0), turned 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm³. Build Pin (helper A27b), then Pair, then place Pair twice."
+    },
+    "b": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "r": 3
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 20,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      }
+     ],
+     "source_text": "Pin helper part: diameter 6, length 20 along +Z; save as A27b."
+    }
+   }
   }
  ]
 }

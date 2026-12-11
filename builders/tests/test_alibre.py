@@ -778,9 +778,9 @@ class VolunteerChecklistTest(unittest.TestCase):
     def test_the_recipes_are_cut_into_parts_of_about_twenty(self):
         n, chunks = B.part_plan(B.DESIGNS)
         scripted = [d for d in B.DESIGNS if 'not_scripted' not in d]
-        self.assertEqual(len(scripted), 99)
-        self.assertEqual(n, 5)
-        self.assertEqual([len([d for d in c if 'not_scripted' not in d]) for c in chunks], [20, 20, 20, 20, 19])
+        self.assertEqual(len(scripted), 101)  # A27a and A27b (nested subassembly placements) moved this from 99
+        self.assertEqual(n, 6)   # A27a and A27b moved the part count from 5
+        self.assertEqual([len([d for d in c if 'not_scripted' not in d]) for c in chunks], [17, 17, 17, 17, 17, 16])
         self.assertEqual([d['id'] for c in chunks for d in c], [d['id'] for d in B.DESIGNS])   # the list's own order, every row once
         for k in range(1, n + 1):
             todo, added, parts = B.part_designs(B.DESIGNS, k)
@@ -791,7 +791,7 @@ class VolunteerChecklistTest(unittest.TestCase):
                     self.assertLess(ids.index(need), ids.index(d['id']))   # and the file is made before the design that places it
             self.assertEqual(sorted(set(added) & set(d['id'] for d in chunks[k - 1])), [])
         with self.assertRaises(ValueError):
-            B.part_designs(B.DESIGNS, 6)
+            B.part_designs(B.DESIGNS, 7)
 
     def test_a_part_names_itself_in_every_row_and_remembers_what_is_done(self):
         with tempfile.TemporaryDirectory() as d, fake_machine():
@@ -1182,19 +1182,41 @@ class AlibreConstraintFixtureTest(unittest.TestCase):
         return [op['constraint'] for op in MATES[i]['ops'] if 'constraint' in op]
 
     def test_ids_order_and_scripting(self):
-        self.assertEqual(list(MATES), ['M01a', 'M02a', 'M02b', 'M03a', 'M03b', 'M04a', 'M04b', 'M05a', 'M05b'])
+        self.assertEqual(list(MATES), ['M01a', 'M02a', 'M02b', 'M03a', 'M03b', 'M04a', 'M04b', 'M05a', 'M05b', 'A27b', 'A27a'])  # A27 (nested subassembly placements) moved: its Pin helper A27b is built first
         self.assertFalse(set(MATES) & set(DESIGNS))
         self.assertEqual([i for i, d in MATES.items() if 'not_scripted' in d], ['M05b'])
         # the booklet's own list is untouched: the fixtures are built after every booklet design
         self.assertEqual(len(DESIGNS), 151)  # P17 r2 adds six shared thread designs; P04 r6 (booklet 1.90) adds f, g, h.
         self.assertEqual(emit_alibre.design_ids(SPEC), list(DESIGNS))
         self.assertEqual([d['id'] for d in emit_alibre.all_designs(SPEC)], list(DESIGNS) + list(MATES) + list(SELECTION))
-        self.assertEqual(re.findall(r'"id":"(M\d\d[a-z])"', SCRIPT), list(MATES))
+        self.assertEqual(re.findall(r'"id":"(M\d\d[a-z]|A27[ab])"', SCRIPT), list(MATES))
+
+    def test_a27_nested_placements_and_geometry(self):
+        leaves = flatten(MATES['A27a'])
+        expected = KEY['A27a']
+        self.assertEqual(set(leaves), {i['path'] for i in expected['instances']})
+        for inst in expected['instances']:
+            leaf = leaves[inst['path']]
+            self.assertEqual(leaf['part'], 'A27b')
+            self.assertTrue(leaf['grounded'])
+            for k in range(3):
+                self.assertAlmostEqual(leaf['t'][k], inst['t'][k])
+                for j in range(3):
+                    self.assertAlmostEqual(leaf['R'][k][j], inst['R'][k][j])
+        self.assertEqual(MATES['A27a']['expect']['bbox'], expected['bbox'])
+        self.assertAlmostEqual(MATES['A27a']['expect']['volume'], 720 * math.pi)
+        self.assertAlmostEqual(MATES['A27b']['expect']['volume'], 180 * math.pi)
+        plan = alibre_com.plan(MATES['A27a'])
+        self.assertEqual(plan.count('Occurrences.Add'), 4)
+        self.assertEqual(plan.count('CreateTransform'), 1)
+        self.assertEqual(plan.count('CreateEmptyAssemblyEx'), 2)
+        self.assertTrue(set(plan) <= set(alibre_com.SIGNATURES))
 
     def test_each_recipe_carries_the_constraint_it_names(self):
         kinds = {i: [c['type'] for c in self.constraints(i)] for i in MATES if 'not_scripted' not in MATES[i]}
         self.assertEqual(kinds, {'M01a': ['mate'], 'M02a': ['axis_align'], 'M02b': ['insert'], 'M03a': ['mate'], 'M03b': ['mate'],
-                                 'M04a': ['angle'], 'M04b': ['angle'], 'M05a': ['mate']})
+                                 'M04a': ['angle'], 'M04b': ['angle'], 'M05a': ['mate'],
+                                 'A27b': [], 'A27a': []})  # A27 adds placements without constraints.
         self.assertEqual([c['offset'] for c in (self.constraints(i)[0] for i in ('M01a', 'M03a', 'M03b'))], [0, 7.5, 20])
         self.assertEqual([self.constraints(i)[0]['angle'] for i in ('M04a', 'M04b')], [30, 60])
         # the face-to-face Mate is between a face turned away and a face turned toward it
@@ -1217,6 +1239,8 @@ class AlibreConstraintFixtureTest(unittest.TestCase):
         for i, d in MATES.items():
             for op in d['ops']:
                 if 'insert' in op:
+                    if op['insert']['recipe'] in ('A27b', 'A27-pair'):   # A27's own helper part and subassembly, built earlier in this spec
+                        continue
                     self.assertIn(op['insert']['recipe'], DESIGNS, i)
                     self.assertNotIn('not_scripted', DESIGNS[op['insert']['recipe']], i)
 

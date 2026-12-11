@@ -14,7 +14,7 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name. When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.08.1'
+BUILDER_VERSION = '2026.12.11.1'
 LAST_PUBLISHED = '2026.12.07.1'
 SCRIPT_NAME = 'build_alibre'
 RUNTIME = Path(__file__).with_name('alibre_runtime.py')
@@ -196,6 +196,11 @@ def designs(spec):
         if why:
             row['not_scripted'] = why
         rows.append(row)
+    # A27b is the Pin helper consumed by A27a's subassembly, so it is built first.
+    if {'A27a', 'A27b'} <= {r['id'] for r in rows}:
+        helper = next(r for r in rows if r['id'] == 'A27b')
+        rows.remove(helper)
+        rows.insert(next(i for i, r in enumerate(rows) if r['id'] == 'A27a'), helper)
     return rows
 
 
