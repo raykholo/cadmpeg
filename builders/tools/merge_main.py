@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Merge origin/main, regenerate owned outputs, and report release work. Never commit."""
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -62,7 +63,9 @@ def merge_main(root=ROOT):
         print('\n'.join(remaining))
         return 1
     subprocess.run([sys.executable, 'builders/gen/generate.py'], cwd=root, check=True)
-    git(root, 'add', '--', *(str(p) for p in roots))
+    present = [str(p) for p in roots if os.path.exists(os.path.join(root, str(p)))]
+    if present:
+        git(root, 'add', '--', *present)
     remaining = paths(root, 'diff', '--name-only', '--diff-filter=U', '-z')
     if remaining:
         print('Remaining conflicts:\n' + '\n'.join(remaining))
