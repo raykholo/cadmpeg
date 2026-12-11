@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.08.1'
+BUILDER_VERSION = '2026.12.11.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -181,7 +181,8 @@ def _suppressed_reason(ops):
         from . import core as _c
     except ImportError:
         import core as _c
-    return _c.suppressed_reason(ops)
+    # P04f-h must retain their Round in the tree; assembly/member suppression is distinct.
+    return 'Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route' if _c.suppressed_reason(ops) else ""
 
 
 def reason(design):
