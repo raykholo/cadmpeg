@@ -232,7 +232,12 @@ pub(crate) enum Operation {
         angle: usize,
     },
     Fillet {
+        /// The radius of a constant fillet, or the radius at the start of the
+        /// edge chain of a variable one.
         radius: usize,
+        /// The radius at the end of the edge chain of a variable fillet. A
+        /// constant fillet has none.
+        end_radius: Option<usize>,
         /// The topology signature text of each edge, in list order.
         edge_signatures: Vec<String>,
     },
@@ -1245,88 +1250,54 @@ impl<'a> Reader<'a> {
                 }
             }
             "FILLETOPERATION" => {
-                let mut signatures = Vec::new();
-                for edge in operation.arg(1).and_then(Value::refs).unwrap_or_default() {
-                    let proxy = self.get(
-                        edge,
-                        "OPERATIONTARGETPROXY",
-                        "a fillet edge is not an OPERATIONTARGETPROXY",
-                    )?;
-                    let target = self.get_any(reference(proxy, 1, "a proxy has no target")?)?;
-                    if target.name == "TOPOLOGYSIGNATURE" {
-                        signatures.extend(target.arg(0).and_then(Value::as_str).map(str::to_owned));
+                // A constant fillet stores one radius in field 2. A variable
+                // fillet leaves field 2 empty and stores a list of one start
+                // radius in field 3 and a list of one end radius in field 4.
+                let list = |index: usize| {
+                    operation
+                        .arg(index)
+                        .and_then(Value::refs)
+                        .unwrap_or_default()
+                };
+                let (start, end) = (list(3), list(4));
+                let radii = match (
+                    operation.arg(2).and_then(Value::as_ref),
+                    &start[..],
+                    &end[..],
+                ) {
+                    (Some(radius), [], []) => Some((self.parameter(radius)?, None)),
+                    (None, [start], [end]) => {
+                        Some((self.parameter(*start)?, Some(self.parameter(*end)?)))
                     }
-                }
-                if let Some(radius) = operation.arg(2).and_then(Value::as_ref) {
-                    Operation::Fillet {
-                        radius: self.parameter(radius)?,
-                        edge_signatures: signatures,
+                    _ => None,
+                };
+                match radii {
+                    None => self.unmapped(
+                        "FILLETOPERATION with a radius form other than one radius or one start radius and one end radius",
+                        &name,
+                    ),
+                    Some((radius, end_radius)) => {
+                        let mut signatures = Vec::new();
+                        for edge in operation.arg(1).and_then(Value::refs).unwrap_or_default() {
+                            let proxy = self.get(
+                                edge,
+                                "OPERATIONTARGETPROXY",
+                                "a fillet edge is not an OPERATIONTARGETPROXY",
+                            )?;
+                            let target =
+                                self.get_any(reference(proxy, 1, "a proxy has no target")?)?;
+                            if target.name == "TOPOLOGYSIGNATURE" {
+                                signatures.extend(
+                                    target.arg(0).and_then(Value::as_str).map(str::to_owned),
+                                );
+                            }
+                        }
+                        Operation::Fillet {
+                            radius,
+                            end_radius,
+                            edge_signatures: signatures,
+                        }
                     }
-                } else {
-                    let single = |index| -> Result<u32, CodecError> {
-                        let members = operation
-                            .arg(index)
-                            .and_then(Value::refs)
-                            .ok_or_else(|| bad("a chamfer distance list is missing"))?;
-                        let [member] = members.as_slice() else {
-                            return Err(bad("a chamfer distance list does not hold one parameter"));
-                        };
-                        Ok(*member)
-                    };
-                    let first = self.parameter(single(3)?)?;
-                    let second = self.parameter(single(4)?)?;
-                    self.history.losses.push(AlibreLossCode::HistoryChamferAssumed.note(
-                        "FILLETOPERATION with a null radius and two length parameter lists is read as a two-distance chamfer; list order selects the support sides"));
-                    Operation::Chamfer {
-                        first,
-                        second: Some(second),
-                        angle: None,
-                        edge_signatures: signatures,
-                        attributes: operation.args.clone(),
-                    }
-                }
-            }
-            "CHAMFERDDOPERATION" => {
-                let first = self.parameter(record(2, "a chamfer has no first distance")?)?;
-                let second = operation
-                    .arg(3)
-                    .and_then(Value::as_ref)
-                    .map(|id| self.parameter(id))
-                    .transpose()?;
-                let angle = operation
-                    .arg(4)
-                    .and_then(Value::as_ref)
-                    .map(|id| self.parameter(id))
-                    .transpose()?;
-                let mut edge_signatures = Vec::new();
-                for edge in operation.arg(1).and_then(Value::refs).unwrap_or_default() {
-                    let proxy = self.get(
-                        edge,
-                        "OPERATIONTARGETPROXY",
-                        "a chamfer edge is not an OPERATIONTARGETPROXY",
-                    )?;
-                    let target = self.get(
-                        reference(proxy, 1, "a proxy has no target")?,
-                        "TOPOLOGYSIGNATURE",
-                        "a chamfer target is not a TOPOLOGYSIGNATURE",
-                    )?;
-                    edge_signatures.push(
-                        target
-                            .arg(0)
-                            .and_then(Value::as_str)
-                            .ok_or_else(|| bad("a chamfer signature has no text"))?
-                            .to_owned(),
-                    );
-                }
-                self.history.losses.push(AlibreLossCode::HistoryChamferSettingsUnmapped.note(
-                    format!("state {name} retains chamfer attributes with unresolved side and control semantics"),
-                ));
-                Operation::Chamfer {
-                    first,
-                    second,
-                    angle,
-                    edge_signatures,
-                    attributes: operation.args.clone(),
                 }
             }
             "HOLEOPERATION" => {
@@ -1752,7 +1723,7 @@ mod tests {
         assert!(charged(b"DATA;#1=REVOLVESKETCHOPERATION(());ENDSEC;").is_empty());
     }
     #[test]
-    fn counterbore_and_two_distance_chamfer_read_parameters() {
+    fn counterbore_reads_its_three_parameters() {
         let text = b"DATA;
 #1=DESIGNSTATE('Hole',1,#2);
 #2=HOLEOPERATION((),1,#10,#3);
@@ -1788,16 +1759,12 @@ ENDSEC;";
         for (at, expected) in [(diameter, 5.0), (head, 12.0), (depth, 3.0)] {
             assert!((reader.history.parameters[at].value - expected).abs() < 1.0e-9);
         }
-        let (_, _, chamfer) = reader.state(8).unwrap();
+        let (_, _, fillet) = reader.state(8).unwrap();
         assert!(
-            matches!(chamfer.operation, Operation::Chamfer { first, second, .. } if first == diameter && second == Some(depth))
+            matches!(fillet.operation, Operation::Fillet { radius, end_radius, .. } if radius == diameter && end_radius == Some(depth))
         );
         assert_eq!(
             charged_as(&reader.history, AlibreLossCode::HistoryHoleShapeAssumed).len(),
-            1
-        );
-        assert_eq!(
-            charged_as(&reader.history, AlibreLossCode::HistoryChamferAssumed).len(),
             1
         );
     }

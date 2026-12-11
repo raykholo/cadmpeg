@@ -24,8 +24,9 @@ use cadmpeg_ir::design::ids::{
 use cadmpeg_ir::design::names::{CodecName, NameTable};
 use cadmpeg_ir::design::ops::datum::{Datum, DatumElement};
 use cadmpeg_ir::design::ops::dressup::{
-    BlendControls, Bore, Chamfer, ChamferSet, ChamferSize, Fillet, FilletSection, FilletSet,
-    FilletSize, Hole, HoleHead, HolePositions, HoleShape,
+    Along, BlendControls, Bore, Chamfer, ChamferSet, ChamferSize, Fillet, FilletSection,
+    FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, StationAt, Stations,
+    ValueStation,
 };
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::sheet_metal::{BendAllowance, BendSpec, Relief, SheetMetalRule};
@@ -53,7 +54,7 @@ use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{
-    Angle, FiniteReal, Length, NonNegativeLength, NonNegativeReal, PositiveLength,
+    Angle, FiniteReal, Fraction, Length, NonNegativeLength, NonNegativeReal, PositiveLength,
 };
 use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector3};
 
@@ -521,6 +522,7 @@ impl Projection<'_> {
             }
             Operation::Fillet {
                 radius,
+                end_radius,
                 edge_signatures,
             } => FeatureOperation::Fillet(Box::new(Fillet {
                 sets: vec![FilletSet::Edges {
@@ -535,7 +537,29 @@ impl Projection<'_> {
                         }
                     },
                     section: FilletSection {
-                        size: Some(FilletSize::Radius(self.dimension(*radius))),
+                        size: Some(match end_radius {
+                            None => FilletSize::Radius(self.dimension(*radius)),
+                            Some(end) => FilletSize::Variable(Stations {
+                                points: [(0.0, *radius), (1.0, *end)]
+                                    .into_iter()
+                                    .map(|(at, parameter)| {
+                                        Ok(ValueStation {
+                                            at: StationAt::Parameter {
+                                                along: Along::Chain {},
+                                                fraction: Some(Dimension::Literal(
+                                                    Fraction::new(at).ok_or_else(|| {
+                                                        invalid("a station lies outside the chain")
+                                                    })?,
+                                                )),
+                                            },
+                                            value: Some(self.dimension(parameter)),
+                                        })
+                                    })
+                                    .collect::<Result<_, CodecError>>()?,
+                                law: None,
+                                chain_start: None,
+                            }),
+                        }),
                         profile: None,
                         weight: None,
                     },
@@ -1023,7 +1047,9 @@ fn uses(operation: &Operation, parameter: usize) -> bool {
         Operation::OffsetPlane { offset, .. } => *offset == parameter,
         Operation::Extrude { end: e, .. } => end(e),
         Operation::Revolve { angle, .. } => *angle == parameter,
-        Operation::Fillet { radius, .. } => *radius == parameter,
+        Operation::Fillet {
+            radius, end_radius, ..
+        } => *radius == parameter || *end_radius == Some(parameter),
         Operation::Chamfer {
             first,
             second,
@@ -1098,6 +1124,26 @@ pub(crate) fn project(
         notes.push(AlibreLossCode::HistoryDirectionFlagAssumed.note(
             "the logical of a blind end condition is read as the reversal of the sketch normal",
         ));
+    }
+    let variable = history
+        .features
+        .iter()
+        .filter(|feature| {
+            matches!(
+                feature.operation,
+                Operation::Fillet {
+                    end_radius: Some(_),
+                    ..
+                }
+            )
+        })
+        .map(|feature| feature.name.as_str())
+        .collect::<Vec<_>>();
+    if !variable.is_empty() {
+        notes.push(AlibreLossCode::HistoryVariableFilletDirectionAssumed.note(format!(
+            "variable fillet(s) {} take the radius at attribute 3 at the start of the edge chain, in the stored direction of the first picked edge, which no record checks against the sketch plane",
+            variable.join(", ")
+        )));
     }
     notes.push(AlibreLossCode::HistoryPresentationUnmapped.note(
         "document profile, measurement format, font, hatch, configuration, and version records are not mapped",
