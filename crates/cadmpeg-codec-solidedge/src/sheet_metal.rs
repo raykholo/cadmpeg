@@ -29,7 +29,7 @@ use crate::extents::{
     double_slot, is, profile_of, profile_selection, MM_PER_M, PART_CLASS, SIDE_AFTER_NAME,
     SIDE_AGAINST, SIDE_ALONG,
 };
-use crate::features::{feature_id, function_span, Kind, Listed};
+use crate::features::{feature_id, operand_span, Kind, Listed};
 use crate::layout::{variable_record as record, variable_table_header as header};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, TypeTable};
@@ -310,17 +310,19 @@ fn wall(
 ) -> Result<FeatureOperation, String> {
     let profile =
         profile_of(ir, id).ok_or_else(|| "the profile is not a stated sketch".to_owned())?;
-    let thickness = double_slot(
-        cluster,
-        types,
-        object,
-        end,
-        THICKNESS_AFTER_NAME,
-        "thickness",
-    )?;
+    let (thickness_after, side_after) =
+        if types.class_name(object.form, object.flags) == Some("PartObject") {
+            (
+                crate::layout::early_base_tab_operands::THICKNESS,
+                crate::layout::early_base_tab_operands::SIDE,
+            )
+        } else {
+            (THICKNESS_AFTER_NAME, SIDE_AFTER_NAME)
+        };
+    let thickness = double_slot(cluster, types, object, end, thickness_after, "thickness")?;
     let thickness =
         positive(thickness).ok_or_else(|| format!("the thickness {thickness} is not positive"))?;
-    let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
+    let side = double_slot(cluster, types, object, end, side_after, "side")?;
     let side = if is(side, SIDE_ALONG) {
         NormalSide::Along
     } else if is(side, SIDE_AGAINST) {
@@ -363,10 +365,13 @@ pub(crate) fn project_base_tabs(
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+        if !matches!(
+            types.class_name(object.form, object.flags),
+            Some(PART_CLASS | "PartObject")
+        ) {
             continue;
         }
-        let Some((_, end)) = function_span(&object) else {
+        let Some((_, end)) = operand_span(&object, types) else {
             continue;
         };
         let id = feature_id(entry.object);
@@ -424,7 +429,6 @@ fn code_of(value: f64) -> Option<i64> {
         .map(i64::from)
 }
 
-pub(crate) mod contour;
 pub(crate) mod corner;
 pub(crate) mod flange;
 pub(crate) mod hem;
@@ -466,3 +470,5 @@ pub(crate) fn state_rule_scopes(ctx: &DecodeContext<'_>, ir: &mut CadIr) -> Resu
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) mod contour;

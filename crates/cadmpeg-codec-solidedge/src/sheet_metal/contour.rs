@@ -3,6 +3,8 @@
 //! The operation states the profile, inside radius and extent. Native options
 //! retain the thickness side and projection side.
 
+mod early;
+
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
@@ -52,6 +54,7 @@ pub(crate) fn project(
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
 ) {
+    early::project(cluster, types, listed, ir, losses);
     for (entry, object, end) in features_of(cluster, types, listed, FUNCTION) {
         let id = feature_id(entry);
         let profile = match profile_of(ir, &id)

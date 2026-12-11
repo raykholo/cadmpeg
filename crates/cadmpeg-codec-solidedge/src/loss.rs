@@ -17,6 +17,8 @@ pub(crate) enum SolidEdgeLossCode {
     UnitNotNeutral,
     FeatureStorageUnread,
     FeatureTypeRelationUnread,
+    FeatureEarlyOrderAssumed,
+    FeatureEarlyOperandsAssumed,
     FeatureNavigatorAbsent,
     FeatureOperandsPending,
     FeatureKindUnknown,
@@ -43,8 +45,18 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureBooleanUnread,
     FeatureSplitFaceAssumed,
     FeatureMultibodyBooleanAssumed,
+    FeatureExtrudeSideUnread,
     FeatureHelixPitchAssumed,
     FeatureDressupUnread,
+    FeatureHoleExtentUnread,
+    FeatureHolePositionsUnread,
+    FeatureEarlyRoundRadiusAssumed,
+    FeatureEarlyPatternFrameAssumed,
+    FeatureEarlyExtrudeBodyAssumed,
+    FeatureEarlyLoftBodyAssumed,
+    FeatureLoftGuideUnread,
+    FeatureRevolveProfileUnread,
+    FeatureRevolveSenseUnread,
     FeatureThreadUnread,
     FeatureSelectionUnread,
     FeaturePatternUnread,
@@ -58,9 +70,10 @@ pub(crate) enum SolidEdgeLossCode {
     SheetMetalBendMethodUnread,
     SheetMetalBendValueUnstated,
     SheetMetalBaseTabUnread,
+    SheetMetalContourFlangeUnread,
+    SheetMetalContourFlangeFieldUnread,
     SheetMetalFlangeFieldUnread,
     SheetMetalHemFieldUnread,
-    SheetMetalContourFlangeUnread,
     SheetMetalBendOperandUnread,
     PartitionIncomplete,
     PrimaryStateAssumed,
@@ -110,6 +123,14 @@ impl SolidEdgeLossCode {
             Self::FeatureStorageUnread => {
                 ("feature.storage-unread", LossTaxonomy::DecodeDiagnostic)
             }
+            Self::FeatureEarlyOperandsAssumed => (
+                "feature.early-operands-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureEarlyOrderAssumed => (
+                "feature.early-order-assumed",
+                LossTaxonomy::MetadataNotTransferred,
+            ),
             Self::FeatureTypeRelationUnread => (
                 "feature.type-relation-unread",
                 LossTaxonomy::MetadataNotTransferred,
@@ -175,7 +196,43 @@ impl SolidEdgeLossCode {
                 "feature.multi-profile-assumed",
                 LossTaxonomy::RecordNotTyped,
             ),
+            Self::FeatureExtrudeSideUnread => {
+                ("feature.extrude-side-unread", LossTaxonomy::RecordNotTyped)
+            }
             Self::FeatureExtentUnread => ("feature.extent-unread", LossTaxonomy::RecordNotTyped),
+            Self::FeatureRevolveSenseUnread => {
+                ("feature.revolve-sense-unread", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureRevolveProfileUnread => (
+                "feature.revolve-profile-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::FeatureLoftGuideUnread => {
+                ("feature.loft-guide-unread", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureEarlyExtrudeBodyAssumed => (
+                "feature.early-extrude-body-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureEarlyLoftBodyAssumed => (
+                "feature.early-loft-body-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureEarlyPatternFrameAssumed => (
+                "feature.early-pattern-frame-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureEarlyRoundRadiusAssumed => (
+                "feature.early-round-radius-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureHolePositionsUnread => (
+                "feature.hole-positions-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::FeatureHoleExtentUnread => {
+                ("feature.hole-extent-unread", LossTaxonomy::RecordNotTyped)
+            }
             Self::FeatureDressupUnread => ("feature.dressup-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureThreadUnread => ("feature.thread-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureSelectionUnread => {
@@ -212,6 +269,14 @@ impl SolidEdgeLossCode {
                 "sheet-metal.bend-value-unstated",
                 LossTaxonomy::MetadataNotTransferred,
             ),
+            Self::SheetMetalContourFlangeUnread => (
+                "sheet-metal.contour-flange-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::SheetMetalContourFlangeFieldUnread => (
+                "sheet-metal.contour-flange-field-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
             Self::SheetMetalBaseTabUnread => {
                 ("sheet-metal.base-tab-unread", LossTaxonomy::RecordNotTyped)
             }
@@ -222,10 +287,6 @@ impl SolidEdgeLossCode {
             Self::SheetMetalHemFieldUnread => {
                 ("sheet-metal.hem-field-unread", LossTaxonomy::RecordNotTyped)
             }
-            Self::SheetMetalContourFlangeUnread => (
-                "sheet-metal.contour-flange-unread",
-                LossTaxonomy::RecordNotTyped,
-            ),
             Self::SheetMetalBendOperandUnread => (
                 "sheet-metal.bend-operand-unread",
                 LossTaxonomy::RecordNotTyped,
@@ -380,6 +441,24 @@ mod tests {
             SolidEdgeLossCode::CurveUnsupported,
         ] {
             assert_eq!(code.note("").code.strict_floor(), None, "{code:?}");
+        }
+    }
+    #[test]
+    fn early_body_assumption_codes_are_stable() {
+        for (code, name) in [
+            (
+                SolidEdgeLossCode::FeatureEarlyExtrudeBodyAssumed,
+                "feature.early-extrude-body-assumed",
+            ),
+            (
+                SolidEdgeLossCode::FeatureEarlyLoftBodyAssumed,
+                "feature.early-loft-body-assumed",
+            ),
+        ] {
+            assert_eq!(
+                code.note("body agreement is unconfirmed").code.local_code(),
+                name
+            );
         }
     }
 }

@@ -251,7 +251,7 @@ and `Q` the flags of its space-map item. The class is declaration `f` when
 
 ### 4.1 Feature navigator object
 
-One cluster-0 object holds the ordered feature list. Its frame is followed by
+The inline form stores the ordered feature list in one cluster-0 object. Its frame is followed by
 a `u32` flag word and the GUID `{44F66D50-4DD1-11CE-BF4E-08003601C72A}` at
 object offset 12. The rest of the object has this sequence. All integers are
 little-endian `u32` values.
@@ -292,6 +292,39 @@ items in order. A feature is an object of class `CLSID_JMPart` or
 `CLSID_JMGroup`. A feature-tree folder is an object of class
 `CLSID_JMFeatureGroup`.
 
+### 4.1.1 Early navigator view
+
+The early form uses a `Feature Navigator View` object. Its `u32` at offset
+107 counts the 31 bytes at offset 111: ASCII
+`JMFeatureNavigatorPartModified` and one zero byte. The `u32` values at
+174 and 178 are `16` and `0x80000000`. The `u32` at 182 identifies the
+`Part Graphic Support Object` that owns the navigator data.
+
+The type declarations name feature records `PartObject`,
+`GrouFeatureObject`, and `Construction object`. Their function names are
+counted ASCII strings. The byte count includes a terminal zero byte when
+one is present. Function names start with `JM` and contain `Function` or
+end with `Func`.
+
+A `PartObject` stores a `u32` block byte count at offset 132, followed
+by that block at 136. The next `u32` counts the function name. A
+`Construction object` uses the same sequence with its block byte count at
+136 and its block at 140.
+
+The `GrouFeatureObject` function-name count lies at object offsets 224
+through 323, inclusive; its name starts four bytes later. A counted block
+precedes the function-name count. The position of that block varies. The
+reader searches only this count-offset interval and selects the first
+counted function name. The group header grammar remains open in
+[DR-1262](solidedge-open-items.md#dr-1262-early-navigator-form).
+
+The reader uses cluster object order for the timeline and charges
+`feature.early-order-assumed`. This reading retains each feature record,
+including records without a readable function. Group membership, rollback and
+suppression remain unread (DR-1262). The early operands use the assumptions
+in §6.1. The early view and the
+inline navigator in §4.1 use separate record grammars.
+
 ### 4.2 Feature kind
 
 A `CLSID_JMPart` object stores its function name. The `u32` at object offset
@@ -304,6 +337,7 @@ byte. The function names are:
 | `JMProtrusionFunction` | extruded protrusion |
 | `JMCutoutFunction` | extruded cutout |
 | `JMRevolvedProtrusionFunction` | revolved protrusion |
+| `JMRevolvedCutoutFunction` | revolved cutout |
 | `JMMultiSweepProtrusionFunction` | swept protrusion |
 | `JMHelixProtrusionFunction` | helical protrusion |
 | `JMLoftedProtrusionFunction` | lofted protrusion |
@@ -440,6 +474,15 @@ A `CLSID_JPerpendicular2d` stores its line identifiers at offsets 8 and
 
 ### 5.3 Feature profile
 
+An early `Pattern Profile Object` stores a `u32` member count at offset 12
+and that many `u32` curve identifiers at offset 16. Its coordinate frame is
+inherited from the ordinary `Profile Object` owning those curve members.
+The reader selects the first owner in cluster order for each member and
+requires a common owner; it charges `feature.early-pattern-frame-assumed`.
+Cached sketch entity identities include the pattern profile identifier.
+A unique scoped group reference is retained as `generator-group` in sketch
+native options. The generator placement remains unread (DR-1271).
+
 A `CLSID_JMPart` feature with function `JMProtrusionFunction`,
 `JMCutoutFunction`, `JMRevolvedProtrusionFunction` or
 `JMBaseTabFunction` stores the identifier of its profile as the `u32` 72
@@ -507,6 +550,13 @@ trace curves as guides. A list that does not fit in the feature block adds
 `sketch.unread`; a profile that is not a stated sketch adds
 `feature.extent-unread`.
 
+Early `PartObject` lofts and sweeps use these section, guide and trace lists.
+The reader applies the same projection when each section is a stated sketch.
+An early loft can reuse a guide sketch owned by an earlier feature. An
+unread guide retains its selection slot and object identifier in the native
+option `guide-object-N`; `feature.loft-guide-unread` names the missing guide
+reading. The early operand and cache-frame assumption losses apply.
+
 ### 5.4 Spatial construction curves
 
 `JMSketch3DFeatureRecompute` stores its straight-curve cache 422 bytes after
@@ -568,6 +618,46 @@ states. Lengths are metres and angles are radians.
 A protrusion adds material to the part body and a cutout removes material
 from it. The feature stores no target body. A protrusion that is the first
 function or pattern feature in the feature order (§4) creates the part body.
+
+The early `PartObject` extrusion operand positions use the same distances
+from the end of the counted function name. Their interpretation is assumed
+(DR-1262). A `JDim Object` of 332 bytes stores its depth at offset 142;
+a form of 296 bytes stores it at offset 130. Both values are `f64` metres.
+A `JDim Object` of 325 bytes stores its value at offset 142;
+a form of 289 bytes stores it at offset 130. The value is an `f64` in the
+operand unit: metres for lengths and radians for angles.
+An early `Profile Object` uses the frame of §5.1 and names a `Profile2d Object`
+at offset 127 or 148. The member list identifier can precede or follow the
+profile identifier. Its `Line Object`, `Circle Object` and `Arc Object`
+members use the curve fields of §5.2. `JMExtrudedSurfaceAssocFunc` uses
+profile, kind and side slots at 72, 100 and 128 bytes after the name and
+a depth slot at 156; its output is a sheet.
+The early readers also apply the operand slots of the revolved, hole, round,
+chamfer and base-tab functions. A revolved cutout uses the revolved protrusion
+slots and cuts material. The early axis class is `ReferenceAxisObject`;
+`Hole Data Holder` carries the hole properties and `TopologyProxyObject`
+carries an edge selection. Round radii use a dimension or a double value.
+Early revolution kind `17` is a full turn and has no angle operand.
+An early revolution can retain its axis with an unread profile selection. Its native options retain the profile object identifier and side
+code; `feature.revolve-profile-unread` states the missing profile reading.
+A one-sided partial revolution with an unread profile frame retains its sweep angle
+in native options. Its oriented span is unstated and charges
+`feature.revolve-sense-unread`. A full revolution retains its span. A symmetric
+revolution retains its total angle without a profile frame.
+The reader charges `feature.early-operands-assumed` for these field positions.
+Pattern placement and remaining flange fields are open in
+[DR-1271](solidedge-open-items.md#dr-1271-early-pattern-placement-and-contour-flange-fields).
+An early through-all cutout with side code `6` retains its profile and cut
+output. Native options retain the side and extent-kind codes. Its oriented
+span and reversal are unstated with `feature.extrude-side-unread` (DR-1262).
+
+
+Early cached-profile extrusions charge `feature.early-extrude-body-assumed`.
+Their profile wall placement and finite depth correspondence with the final
+body remain unconfirmed. Early lofts charge `feature.early-loft-body-assumed`.
+Their section planes, loft face counts and end-face areas remain unconfirmed.
+These diagnostics retain the parameter reading; they do not state a measured
+body witness (DR-1271).
 
 ### 6.2 Extent kind and side
 
@@ -763,6 +853,10 @@ profile plane and includes the counterbore depth. A tapped hole with no
 selected thread has the type of its hole shape, `2` with a counterbore and `0`
 without one, and it stores `-1` at offsets 1053 and 1061.
 
+The early hole side code `3` is retained with its extent-kind code in native
+options. Its one-sided direction and extent are unstated and charge
+`feature.hole-extent-unread`. Hole extent kind `14` is the next-face limit.
+
 ### 7.3 Rounds
 
 A `CLSID_JMPart` feature with function `JMRoundFunction` holds `n` edge sets.
@@ -787,6 +881,9 @@ name. The `m` radii follow: `m` `CLSID_JDim` identifiers, 20 bytes apart, start
 station. A vertex proxy (§7.6) holds an end point of the edge of the set. The
 station is at the start of the edge when the vertex is the start point of the
 edge, and at its end when the vertex is the end point.
+
+Early round set sizes are read as radii and charge
+`feature.early-round-radius-assumed` for that interpretation (DR-1262).
 
 ### 7.4 Chamfers
 
@@ -912,6 +1009,8 @@ the profile normal `A` (§5.1).
 
 All values are in profile coordinates, metres and radians.
 
+An early `Rectangular Pattern Object` uses the last pattern GUID as its parameter origin. The kind is at 6, the first and second counts are at 18 and 22, and the first and second steps are at 26 and 34 bytes after that GUID. Kinds `1` and `2` use the linear and circular layouts. Early `JMSmartPatternFunction` groups and `JMFastPatternFunction` parts name their seed and profile at 40 and 68 bytes after the counted function name. The profile supplies the frame and member list. Curve references accept `Line Object` and `Arc Object`.
+
 ### 8.2 Mirror features
 
 A fast-mirror group stores its `JMFastMirrorFunction` part identifier at
@@ -936,6 +1035,11 @@ group (§8.1). In that form, the seed is the listed group that owns the part.
 The mirror plane is a `ReferencePlaneObject`, the plane about which the seed
 is mirrored. Its object stores three `f64` at offset 13, a point on the plane,
 and three `f64` at offset 37, the unit plane normal. The point is in metres.
+
+An early `JMMirrorCopyFunction` stores its seed and plane references at
+40 and 68 bytes after its counted function name. The seed names a listed
+feature. The plane is a `ReferencePlaneObject` and uses the plane fields
+above. An early `JMFastMirrorFunction` uses the same operands.
 
 ## 9. Assembly occurrences
 
@@ -1078,6 +1182,9 @@ side `Double Value Object` 128 bytes after the end of its function name.
 The base tab is a flat sheet of the material thickness over the region of
 its profile. Side `2` puts the material along the profile normal `A`
 (§5.1) and side `1` against it.
+
+The early `PartObject` base tab stores its profile, thickness and side references
+at 68, 96 and 124 bytes after the counted function name.
 
 ### 10.3 Flange
 
@@ -1384,6 +1491,19 @@ close-corner parameter layout as right-angle bends. The selected topology
 states the corner geometry.
 
 Lengths are metres.
+
+### 10.8 Early contour flanges
+
+`JMBaseContourFlangeFunction` stores profile, thickness, material-side,
+extent-kind, extent-side and depth references at 68, 96, 124, 152, 180 and
+208 bytes after its counted name. `JMContourFlangeFunction` stores profile,
+edge, material-side, thickness, extent-kind and extent-side references at
+68, 96, 124, 152, 180 and 208 bytes after its counted name. The profiles use
+§5.1 and the thickness values are metres. The edge is a `TopologyProxyObject`.
+A finite symmetric base extent uses its depth as the total span.
+The contour-flange operation retains the material side and thickness in
+native options. Bend parameters and attached width remain unstated and
+charge `sheet-metal.contour-flange-field-unread` (DR-1271).
 
 ## 11. Kernel stream map
 

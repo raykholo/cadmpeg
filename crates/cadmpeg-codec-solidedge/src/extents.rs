@@ -14,11 +14,12 @@ use cadmpeg_ir::design::construction::{kinds, AxisValue, Construction, FrameValu
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::{FeatureId, SketchId};
+use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
 use cadmpeg_ir::design::ops::swept::{Extrude, ExtrudeDirection, ExtrudeOrigin, Revolve};
 use cadmpeg_ir::design::options::{
-    BodyForm, Boolean, BooleanOp, SolidOutput, SymmetricMeasure, Targets,
+    BodyForm, Boolean, BooleanOp, NativeOption, SolidOutput, SymmetricMeasure, Targets,
 };
 use cadmpeg_ir::design::selection::{
     Anchor, Members, OrderedSelection, PickTarget, Picked, Picks, Selection,
@@ -30,7 +31,7 @@ use cadmpeg_ir::scalar::{Angle, Length};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::construction;
-use crate::features::{feature_id, function_span, Kind, Listed};
+use crate::features::{feature_id, operand_span, Kind, Listed};
 use crate::layout::{double_value, extrude_planes, ref_axis};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
@@ -56,13 +57,14 @@ const ANGLE_AFTER_NAME: usize = 212;
 
 /// The extent-kind values (§6.2).
 pub(crate) const KIND_FINITE: f64 = 13.0;
-const KIND_THROUGH_NEXT: f64 = 14.0;
+pub(crate) const KIND_THROUGH_NEXT: f64 = 14.0;
 const KIND_FROM_TO: f64 = 15.0;
 pub(crate) const KIND_THROUGH_ALL: f64 = 16.0;
+const KIND_FULL_REVOLUTION: f64 = 17.0;
 /// The side values (§6.2).
 pub(crate) const SIDE_AGAINST: f64 = 1.0;
 pub(crate) const SIDE_ALONG: f64 = 2.0;
-const SIDE_BOTH: f64 = 3.0;
+pub(crate) const SIDE_BOTH: f64 = 3.0;
 const SIDE_CUT_BOTH: f64 = 6.0;
 
 /// A stored enumeration value equals its code within this distance.
@@ -84,16 +86,27 @@ const REAL: usize = 8;
 #[derive(Clone, Copy)]
 enum Shape {
     /// An extruded protrusion (`cut` false) or cutout (`cut` true).
-    Extrude { cut: bool },
+    Extrude { cut: bool, sheet: bool },
     /// A revolved protrusion.
-    Revolve,
+    Revolve { cut: bool },
 }
 
 fn shape(function: &str) -> Option<Shape> {
     Some(match function {
-        "JMProtrusionFunction" => Shape::Extrude { cut: false },
-        "JMCutoutFunction" => Shape::Extrude { cut: true },
-        "JMRevolvedProtrusionFunction" => Shape::Revolve,
+        "JMProtrusionFunction" => Shape::Extrude {
+            cut: false,
+            sheet: false,
+        },
+        "JMCutoutFunction" => Shape::Extrude {
+            cut: true,
+            sheet: false,
+        },
+        "JMExtrudedSurfaceAssocFunc" => Shape::Extrude {
+            cut: false,
+            sheet: true,
+        },
+        "JMRevolvedProtrusionFunction" => Shape::Revolve { cut: false },
+        "JMRevolvedCutoutFunction" => Shape::Revolve { cut: true },
         _ => return None,
     })
 }
@@ -218,6 +231,8 @@ pub(crate) fn measure_slot(
     match class {
         DOUBLE_CLASS => real_at(&found, double_value::VALUE, what),
         DIMENSION_CLASS => dimension_value(&found, what),
+        "JDim Object" => crate::dimension::early_value(found.bytes)
+            .ok_or_else(|| format!("the {what} object is not a readable early dimension")),
         other => Err(format!("the {what} object is of class {other}")),
     }
 }
@@ -400,6 +415,110 @@ fn extrude(
     })))
 }
 
+fn early_extrude(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+    cut: bool,
+    sheet: bool,
+    profile: &Profile,
+) -> Result<FeatureOperation, String> {
+    let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
+    if is(kind, KIND_FROM_TO) {
+        return Err(
+            "the extent runs between two limiting planes (kind 15); the planes are \
+                    not read"
+                .to_owned(),
+        );
+    }
+    let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
+    let both = is(side, SIDE_BOTH);
+    let against = is(side, SIDE_AGAINST);
+    let side_unread = cut
+        && is(kind, KIND_THROUGH_ALL)
+        && is(side, 6.0)
+        && types.class_name(object.form, object.flags) == Some("PartObject");
+    if !both && !against && !is(side, SIDE_ALONG) && !side_unread {
+        return Err(format!("the side value {side} is not 1, 2 or 3"));
+    }
+    let span = if side_unread {
+        None
+    } else {
+        Some(if is(kind, KIND_FINITE) {
+            let depth = measure_slot(
+                cluster,
+                types,
+                object,
+                end,
+                if sheet { 156 } else { DEPTH_AFTER_NAME },
+                "depth",
+            )?;
+            if depth <= 0.0 {
+                return Err(format!("the depth {depth} is not positive"));
+            }
+            let amount = length(depth)?;
+            if both {
+                // The stored depth is the total extent of both sides.
+                Span::Symmetric {
+                    amount: Some(amount),
+                    measure: Some(SymmetricMeasure::Total),
+                }
+            } else {
+                Span::Between {
+                    start: Box::new(Limit::AtOrigin),
+                    end: Box::new(Limit::Amount(amount)),
+                }
+            }
+        } else if is(kind, KIND_THROUGH_ALL) || is(kind, KIND_THROUGH_NEXT) {
+            let limit = || {
+                if is(kind, KIND_THROUGH_ALL) {
+                    Limit::ThroughAll
+                } else {
+                    Limit::Next
+                }
+            };
+            Span::Between {
+                start: Box::new(if both { limit() } else { Limit::AtOrigin }),
+                end: Box::new(limit()),
+            }
+        } else {
+            return Err(format!("the extent kind {kind} is not 13, 14 or 16"));
+        })
+    };
+    let mut native_options = BTreeMap::new();
+    if side_unread {
+        for (name, value) in [("side", 6), ("extent-kind", 16)] {
+            let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name)
+                .ok_or_else(|| "the cutout option name does not read".to_owned())?;
+            native_options.insert(key, NativeOption::Integer(Dimension::Literal(value)));
+        }
+    }
+    Ok(FeatureOperation::Extrude(Box::new(Extrude {
+        profile: profile_selection(&profile.id)?,
+        loops: None,
+        direction: Some(ExtrudeDirection::ProfileNormal {
+            reversed: (!side_unread).then_some(Dimension::Literal(against)),
+        }),
+        origin: Some(ExtrudeOrigin::ProfilePlane),
+        span,
+        draft: None,
+        fit: None,
+        outside: None,
+        sheet_cut: None,
+        output: if sheet {
+            SolidOutput {
+                body: Some(BodyForm::Sheet),
+                boolean: None,
+            }
+        } else {
+            output(cut)
+        },
+        native_options,
+        source_settings: BTreeMap::new(),
+    })))
+}
+
 fn plane_limited_extrude(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -536,7 +655,7 @@ pub(crate) fn axis_at(
 ) -> Result<AxisValue, String> {
     let id = slot(object, end, after)?;
     let (found, class) = named(cluster, types, id, "axis")?;
-    if class != AXIS_CLASS {
+    if !matches!(class, AXIS_CLASS | "ReferenceAxisObject") {
         return Err(format!("the axis object is of class {class}"));
     }
     if found.bytes.get(ref_axis::MARKER).copied() != Some(ref_axis::MARKER_VALUE) {
@@ -616,53 +735,103 @@ fn revolve(
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
-    profile: &Profile,
+    profile: Option<&Profile>,
+    cut: bool,
 ) -> Result<FeatureOperation, String> {
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
-    if !is(kind, KIND_FINITE) {
-        return Err(format!("the extent kind {kind} of a revolve is not 13"));
+    let full = types.class_name(object.form, object.flags) == Some("PartObject")
+        && is(kind, KIND_FULL_REVOLUTION);
+    if !is(kind, KIND_FINITE) && !full {
+        return Err(format!(
+            "the extent kind {kind} of a revolve is not 13 or an early full revolution"
+        ));
     }
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
     let axis = axis(cluster, types, object, end)?;
-    let angle = measure_slot(cluster, types, object, end, ANGLE_AFTER_NAME, "angle")?;
+    let angle = if full {
+        std::f64::consts::TAU
+    } else {
+        measure_slot(cluster, types, object, end, ANGLE_AFTER_NAME, "angle")?
+    };
     if angle <= 0.0 || angle > std::f64::consts::TAU + EPS_FULL_TURN {
         return Err(format!("the sweep angle {angle} is not in (0, 2*pi]"));
     }
-    let span = if is(side, SIDE_BOTH) {
-        // The stored angle is the total sweep of both sides.
-        Span::Symmetric {
-            amount: Some(Dimension::Literal(
+    let sense_unread = profile.is_none()
+        && !is(side, SIDE_BOTH)
+        && (angle - std::f64::consts::TAU).abs() > EPS_FULL_TURN;
+    if !is(side, SIDE_ALONG) && !is(side, SIDE_AGAINST) && !is(side, SIDE_BOTH) {
+        return Err(format!("the side value {side} is not 1, 2 or 3"));
+    }
+    let mut native_options = BTreeMap::new();
+    if profile.is_none() {
+        for (name, value) in [
+            (
+                "profile-object",
+                i64::from(slot(object, end, crate::sketches::PROFILE_AFTER_NAME)?),
+            ),
+            ("side", side.round() as i64),
+        ] {
+            let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name)
+                .ok_or_else(|| "the revolve option name does not read".to_owned())?;
+            native_options.insert(key, NativeOption::Integer(Dimension::Literal(value)));
+        }
+    }
+    if sense_unread {
+        let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), "sweep-angle")
+            .ok_or_else(|| "the revolve angle option name does not read".to_owned())?;
+        native_options.insert(
+            key,
+            NativeOption::Angle(Dimension::Literal(
                 Angle::new(angle).ok_or_else(|| "the sweep angle is not finite".to_owned())?,
             )),
-            measure: Some(SymmetricMeasure::Total),
-        }
+        );
+    }
+    let span = if sense_unread {
+        None
     } else {
-        let sign = if is(side, SIDE_ALONG) {
-            towards_normal(&axis, profile)?
-        } else if is(side, SIDE_AGAINST) {
-            -towards_normal(&axis, profile)?
+        Some(if is(side, SIDE_BOTH) {
+            // The stored angle is the total sweep of both sides.
+            Span::Symmetric {
+                amount: Some(Dimension::Literal(
+                    Angle::new(angle).ok_or_else(|| "the sweep angle is not finite".to_owned())?,
+                )),
+                measure: Some(SymmetricMeasure::Total),
+            }
         } else {
-            return Err(format!("the side value {side} is not 1, 2 or 3"));
-        };
-        Span::Between {
-            start: Box::new(Limit::AtOrigin),
-            end: Box::new(Limit::Amount(Dimension::Literal(
-                Angle::new(sign * angle)
-                    .ok_or_else(|| "the sweep angle is not finite".to_owned())?,
-            ))),
-        }
+            let sign = if is(side, SIDE_ALONG) {
+                profile.map_or(Ok(1.0), |profile| towards_normal(&axis, profile))?
+            } else if is(side, SIDE_AGAINST) {
+                -profile.map_or(Ok(1.0), |profile| towards_normal(&axis, profile))?
+            } else {
+                return Err(format!("the side value {side} is not 1, 2 or 3"));
+            };
+            Span::Between {
+                start: Box::new(Limit::AtOrigin),
+                end: Box::new(Limit::Amount(Dimension::Literal(
+                    Angle::new(sign * angle)
+                        .ok_or_else(|| "the sweep angle is not finite".to_owned())?,
+                ))),
+            }
+        })
     };
     Ok(FeatureOperation::Revolve(Box::new(Revolve {
-        profile: profile_selection(&profile.id)?,
+        profile: match profile {
+            Some(profile) => profile_selection(&profile.id)?,
+            None => Selection {
+                at: Anchor::Input,
+                picks: Picks::Unread,
+                native: None,
+            },
+        },
         loops: None,
         axis: Some(Construction::<kinds::Axis> {
             resolved: Some(axis),
             ..construction::empty()
         }),
-        span: Some(span),
+        span,
         fit: None,
-        output: output(false),
-        native_options: BTreeMap::new(),
+        output: output(cut),
+        native_options,
         source_settings: BTreeMap::new(),
     })))
 }
@@ -876,20 +1045,23 @@ pub(crate) fn project(
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+        if !matches!(
+            types.class_name(object.form, object.flags),
+            Some(PART_CLASS | "PartObject" | "Construction object")
+        ) {
             continue;
         }
-        let Some((_, end)) = function_span(&object) else {
+        let Some((_, end)) = operand_span(&object, types) else {
             continue;
         };
         let id = feature_id(entry.object);
-        let Some(profile) = profile_of(ir, &id) else {
-            continue;
-        };
+        let profile = profile_of(ir, &id);
         let multiple = matches!(shape, Shape::Extrude { .. })
+            && types.class_name(object.form, object.flags) != Some("PartObject")
             && crate::sketches::extrusion_profiles(&object, end)
                 .is_some_and(|(_, shift)| shift > 0);
         let plane_limited = matches!(shape, Shape::Extrude { .. })
+            && types.class_name(object.form, object.flags) != Some("PartObject")
             && crate::sketches::extrusion_profiles(&object, end)
                 .and_then(|(_, shift)| end.checked_add(shift))
                 .is_some_and(|shifted| {
@@ -904,20 +1076,32 @@ pub(crate) fn project(
                     .is_ok_and(|kind| is(kind, KIND_FROM_TO))
                 });
         let read = match shape {
-            Shape::Extrude { cut } => {
-                extrusion_profiles(ir, &id, &object, end).and_then(|(selection, shifted)| {
-                    extrude(
-                        cluster,
-                        types,
-                        &object,
-                        shifted,
-                        cut,
-                        selection,
-                        Vector3::from(profile.frame.z_axis),
-                    )
-                })
+            Shape::Extrude { cut, sheet } => {
+                let Some(profile) = &profile else { continue };
+                if types.class_name(object.form, object.flags) == Some("PartObject") || sheet {
+                    early_extrude(cluster, types, &object, end, cut, sheet, profile)
+                } else {
+                    extrusion_profiles(ir, &id, &object, end).and_then(|(selection, shifted)| {
+                        extrude(
+                            cluster,
+                            types,
+                            &object,
+                            shifted,
+                            cut,
+                            selection,
+                            Vector3::from(profile.frame.z_axis),
+                        )
+                    })
+                }
             }
-            Shape::Revolve => revolve(cluster, types, &object, end, &profile),
+            Shape::Revolve { cut } => {
+                if profile.is_none()
+                    && types.class_name(object.form, object.flags) != Some("PartObject")
+                {
+                    continue;
+                }
+                revolve(cluster, types, &object, end, profile.as_ref(), cut)
+            }
         };
         match read {
             Ok(mut operation) => {
@@ -926,21 +1110,25 @@ pub(crate) fn project(
                 }
 
                 let end = match shape {
-                    Shape::Extrude { .. } => {
+                    Shape::Extrude { .. }
+                        if types.class_name(object.form, object.flags) != Some("PartObject") =>
+                    {
                         end + crate::sketches::extrusion_profiles(&object, end)
                             .map(|(_, shift)| shift)
                             .unwrap_or(0)
                     }
-                    Shape::Revolve => end,
+                    _ => end,
                 };
                 if matches!(shape, Shape::Extrude { .. })
+                    && types.class_name(object.form, object.flags) != Some("PartObject")
                     && double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
                         .is_ok_and(|kind| is(kind, 72.0))
                 {
                     losses.push(SolidEdgeLossCode::FeatureExtentKeypointAssumed
                         .note("keypoint extent sides 2 and 3 use the stored distance; side 3 uses it on each side"));
                 }
-                if matches!(shape, Shape::Extrude { cut: true })
+                if matches!(shape, Shape::Extrude { cut: true, .. })
+                    && types.class_name(object.form, object.flags) != Some("PartObject")
                     && double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
                         .is_ok_and(|kind| is(kind, KIND_THROUGH_ALL))
                     && double_slot(cluster, types, &object, end, SIDE_AFTER_NAME, "side")
@@ -952,6 +1140,7 @@ pub(crate) fn project(
                     );
                 }
                 if matches!(shape, Shape::Extrude { .. })
+                    && types.class_name(object.form, object.flags) != Some("PartObject")
                     && double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
                         .is_ok_and(|kind| is(kind, KIND_FINITE))
                     && slot(&object, end, DEPTH_AFTER_NAME)
@@ -978,7 +1167,38 @@ pub(crate) fn project(
                     ));
                 }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
+                    let sense_unread = matches!(&operation, FeatureOperation::Revolve(revolve) if revolve.span.is_none());
+                    if matches!(&operation, FeatureOperation::Extrude(extrude) if extrude.span.is_none())
+                    {
+                        losses.push(SolidEdgeLossCode::FeatureExtrudeSideUnread.note(
+                            "an early through-all cutout stores side code 6; its oriented span and reversal are unstated; native options retain the side and extent-kind codes (DR-1262)",
+                        ));
+                    }
+                    if matches!(&operation, FeatureOperation::Extrude(_))
+                        && types.class_name(object.form, object.flags) == Some("PartObject")
+                        && slot(&object, end, crate::sketches::PROFILE_AFTER_NAME)
+                            .ok()
+                            .and_then(|id| cluster.object(id))
+                            .is_some_and(|profile| {
+                                types.class_name(profile.form, profile.flags)
+                                    == Some("Pattern Profile Object")
+                            })
+                    {
+                        losses.push(SolidEdgeLossCode::FeatureEarlyExtrudeBodyAssumed.note(format!(
+                            "early cached-profile extrusion {:#x} retains its profile placement and extent reading; correspondence of the profile walls and finite depth with the final body is unconfirmed (DR-1271)", entry.object
+                        )));
+                    }
                     feature.definition.operation = operation;
+                    if sense_unread {
+                        losses.push(SolidEdgeLossCode::FeatureRevolveSenseUnread.note(
+                            "an early partial revolution has no readable profile frame; native options retain its sweep angle and side code; its oriented span is unstated",
+                        ));
+                    }
+                    if profile.is_none() {
+                        losses.push(SolidEdgeLossCode::FeatureRevolveProfileUnread.note(
+                            "an early revolution states its axis with an unread profile selection; native options retain its profile object and side code",
+                        ));
+                    }
                 }
             }
             Err(reason) => {

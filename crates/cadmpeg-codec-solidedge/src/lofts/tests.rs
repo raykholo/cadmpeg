@@ -315,3 +315,93 @@ fn extent_slots_of_a_three_section_loft_are_read_20_bytes_later() {
     ));
     assert_eq!(loft(&result).shape.closed, Some(Dimension::Literal(true)));
 }
+
+#[test]
+fn early_loft_guide_can_reference_a_previously_owned_sketch() {
+    let result = decode(loft_document_with(
+        &[
+            (frame(0.0), circle(0.0, 0.008)),
+            (frame(0.020), circle(0.0, 0.005)),
+        ],
+        &[(guide_frame(), guide_arc(0.009))],
+        Some(44.0),
+    ));
+    let guide = result.ir().design.sketches.last().unwrap();
+    let profile = LOFT_SET + 21;
+    assert_eq!(guide.id, sketch_id(profile));
+    let other = feature_id(999);
+    assert_eq!(
+        super::guide_sketch(result.ir(), &other, profile, true).unwrap(),
+        guide.id
+    );
+    assert!(super::guide_sketch(result.ir(), &other, profile, false).is_err());
+    assert!(super::guide_sketch(result.ir(), &other, 999, true).is_err());
+}
+
+#[test]
+fn early_loft_retains_sections_when_its_guide_sketch_is_unread() {
+    use crate::psm::{Cluster, SpaceMap, TypeTable};
+    use crate::test_support::{cluster_and_map, type_table, Object};
+    use cadmpeg_ir::design::options::NativeOption;
+    let result = decode(loft_document(&two_sections()));
+    let mut body = vec![0; 492 - 8];
+    for (offset, value) in [
+        (72, LOFT_SET + 1),
+        (92, LOFT_SET + 11),
+        (480, 1),
+        (488, 999),
+    ] {
+        body[offset - 8..offset - 4].copy_from_slice(&value.to_le_bytes());
+    }
+    let objects = [
+        Object {
+            id: 10,
+            form: 0,
+            flags: 0x2000,
+            body,
+        },
+        Object {
+            id: LOFT_SET + 1,
+            form: 1,
+            flags: 0x2000,
+            body: Vec::new(),
+        },
+        Object {
+            id: LOFT_SET + 11,
+            form: 1,
+            flags: 0x2000,
+            body: Vec::new(),
+        },
+        Object {
+            id: 999,
+            form: 1,
+            flags: 0x2000,
+            body: Vec::new(),
+        },
+    ];
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let table = type_table(&["PartObject", "Profile Object"], &[]);
+    let types = TypeTable::parse(&table).unwrap();
+    let operation = super::loft(
+        &cluster,
+        &types,
+        result.ir(),
+        &feature_id(10),
+        &cluster.object(10).unwrap(),
+        0,
+    )
+    .unwrap();
+    let FeatureOperation::Loft(loft) = operation else {
+        panic!("expected loft")
+    };
+    assert_eq!(loft.sections.len(), 2);
+    assert_eq!(loft.guides.len(), 1);
+    assert!(matches!(loft.guides[0].path.picks, Picks::Unread));
+    assert!(loft
+        .native_options
+        .iter()
+        .any(|(key, value)| key.as_str() == "solidedge:guide-object-0"
+            && matches!(value, NativeOption::Integer(Dimension::Literal(999)))));
+}

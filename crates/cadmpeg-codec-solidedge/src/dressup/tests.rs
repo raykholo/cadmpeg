@@ -18,7 +18,8 @@ use cadmpeg_ir::design::options::{Thickness, WallSide};
 use cadmpeg_ir::design::selection::{MemberOrder, PickTarget, Picks, Selection};
 use cadmpeg_ir::math::Vector3;
 
-use crate::test_support::{dressup_document, Dress, HoleProps, Member2d, ProfileFrame, Slot};
+use crate::test_support::dressup::dressup_document;
+use crate::test_support::{Dress, HoleProps, Member2d, ProfileFrame, Slot};
 use crate::SolidEdgeCodec;
 
 /// Agreement of a computed millimetre or radian value with the hand-computed
@@ -874,4 +875,177 @@ fn next_face_hole_has_an_explicit_extent_assumption() {
     let result = hole_with(props(0, 0.004), 14.0, 1.0, &[[0.0, 0.0]], &[]);
     assert!(matches!(hole(&result).extent, Some(Limit::Next)));
     assert!(codes(&result).contains(&"feature.hole-extent-assumed".to_owned()));
+}
+
+#[test]
+fn early_round_reads_double_radius_and_retains_unread_selection() {
+    let result = decode(crate::test_support::dressup::early_dressup_document(
+        ROUND,
+        None,
+        &[
+            (72, Dress::Proxy),
+            (104, Dress::Value(Slot::Double(1.0))),
+            (136, Dress::Value(Slot::Double(0.002))),
+        ],
+    ));
+    let sets = &fillet(&result).sets;
+    assert_eq!(sets.len(), 1);
+    assert!(near(radius(&sets[0]), 2.0));
+    let found = codes(&result);
+    assert!(found.contains(&"feature.early-round-radius-assumed".to_owned()));
+    assert!(found.contains(&"feature.early-operands-assumed".to_owned()));
+    assert!(found.contains(&"feature.selection-unread".to_owned()));
+    assert!(!found.contains(&"feature.operands-pending".to_owned()));
+}
+
+#[test]
+fn early_hole_reads_properties_and_position() {
+    let members = [Member2d::Hole([0.0, 0.0])];
+    let result = decode(crate::test_support::dressup::early_dressup_document(
+        HOLE,
+        Some((&XY, &members)),
+        &[
+            (96, Dress::Props(props(0, 0.004))),
+            (208, Dress::Value(Slot::Double(16.0))),
+            (236, Dress::Value(Slot::Double(2.0))),
+        ],
+    ));
+    assert!(matches!(operation(&result), FeatureOperation::Hole(_)));
+    assert_eq!(result.ir().design.sketch_entities.len(), 1);
+    let found = codes(&result);
+    assert!(found.contains(&"feature.early-operands-assumed".to_owned()));
+    assert!(!found.contains(&"feature.operands-pending".to_owned()));
+}
+
+#[test]
+fn early_hole_side_three_retains_codes_without_a_one_sided_extent() {
+    let members = [Member2d::Hole([0.0, 0.0])];
+    let result = decode(crate::test_support::dressup::early_dressup_document(
+        HOLE,
+        Some((&XY, &members)),
+        &[
+            (96, Dress::Props(props(0, 0.004))),
+            (208, Dress::Value(Slot::Double(14.0))),
+            (236, Dress::Value(Slot::Double(3.0))),
+        ],
+    ));
+    let FeatureOperation::Hole(hole) = operation(&result) else {
+        panic!("expected hole")
+    };
+    assert!(hole.direction.is_none());
+    assert!(hole.extent.is_none());
+    for (name, value) in [("solidedge:side", 3), ("solidedge:extent-kind", 14)] {
+        assert!(hole
+            .native_options
+            .iter()
+            .any(|(key, option)| key.as_str() == name
+                && *option
+                    == cadmpeg_ir::design::options::NativeOption::Integer(Dimension::Literal(
+                        value
+                    ))));
+    }
+    assert!(codes(&result).contains(&"feature.hole-extent-unread".to_owned()));
+}
+
+#[test]
+fn early_hole_keeps_finite_depth_when_its_one_sided_extent_is_unstated() {
+    let members = [Member2d::Hole([0.0, 0.0])];
+    let result = decode(crate::test_support::dressup::early_dressup_document(
+        HOLE,
+        Some((&XY, &members)),
+        &[
+            (96, Dress::Props(props(0, 0.004))),
+            (208, Dress::Value(Slot::Double(13.0))),
+            (236, Dress::Value(Slot::Double(3.0))),
+            (264, Dress::Value(Slot::Double(0.006))),
+        ],
+    ));
+    let FeatureOperation::Hole(hole) = operation(&result) else {
+        panic!("expected hole")
+    };
+    assert!(hole.extent.is_none());
+    assert!(hole.native_options.iter().any(|(key, value)| key.as_str() == "solidedge:depth"
+        && matches!(value, cadmpeg_ir::design::options::NativeOption::Length(Dimension::Literal(depth)) if near(depth.get(), 6.0))));
+}
+
+#[test]
+fn early_pattern_hole_retains_its_bore_without_stated_positions() {
+    use crate::psm::{Cluster, SpaceMap, TypeTable};
+    use crate::test_support::{cluster_and_map, part_body_with_profile, type_table, Object};
+    let mut body = part_body_with_profile(HOLE, 68, 100);
+    let end = body.len() - 72;
+    body.resize(end + 240, 0);
+    for (at, id) in [(96, 200_u32), (208, 400), (236, 401)] {
+        body[end + at..end + at + 4].copy_from_slice(&id.to_le_bytes());
+    }
+    let mut props = vec![0; 100 - 8];
+    props[12 - 8..20 - 8].copy_from_slice(&0.004_f64.to_le_bytes());
+    let objects = [
+        Object {
+            id: 10,
+            form: 1,
+            flags: 0x2000,
+            body,
+        },
+        Object {
+            id: 100,
+            form: 0,
+            flags: 0x2000,
+            body: Vec::new(),
+        },
+        Object {
+            id: 200,
+            form: 2,
+            flags: 0x2000,
+            body: props,
+        },
+        Object {
+            id: 400,
+            form: 3,
+            flags: 0x2000,
+            body: 16_f64.to_le_bytes().to_vec(),
+        },
+        Object {
+            id: 401,
+            form: 3,
+            flags: 0x2000,
+            body: 3_f64.to_le_bytes().to_vec(),
+        },
+    ];
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let table = type_table(
+        &[
+            "Pattern Profile Object",
+            "PartObject",
+            "Hole Data Holder",
+            "Double Value Object",
+        ],
+        &[],
+    );
+    let types = TypeTable::parse(&table).unwrap();
+    let read = super::hole(
+        &cluster,
+        &types,
+        &cluster.object(10).unwrap(),
+        end + 8,
+        None,
+    )
+    .unwrap();
+    assert!(read.hole_positions_unread);
+    let FeatureOperation::Hole(hole) = read.operation else {
+        panic!("expected hole")
+    };
+    let HolePositions::Points { points, .. } = hole.positions else {
+        panic!("expected point positions")
+    };
+    assert!(matches!(points.picks, Picks::Unread));
+    let HoleShape::Bore(bore) = hole.shape else {
+        panic!("expected bore")
+    };
+    let Some(Dimension::Literal(diameter)) = bore.diameter else {
+        panic!("expected diameter")
+    };
+    assert!(near(diameter.get(), 4.0));
 }

@@ -2369,3 +2369,582 @@ offset = 524
 type = "u32"
 source = "spec"
 anchor = "| 524 | `Double Value Object`"
+
+[[record]]
+name = "early_navigator_view"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/early.rs"
+section = "4.1.1"
+anchor = "The early form uses a `Feature Navigator View` object."
+size = 186
+
+[[record.gap]]
+offset = 0
+size = 107
+note = "Object fields before the navigator name."
+
+[[record.field]]
+name = "name_count"
+offset = 107
+type = "u32"
+source = "spec"
+anchor = "107 counts the 31 bytes at offset 111"
+
+[[record.field]]
+name = "name"
+offset = 111
+type = "bytes[31]"
+value = [74, 77, 70, 101, 97, 116, 117, 114, 101, 78, 97, 118, 105, 103, 97, 116, 111, 114, 80, 97, 114, 116, 77, 111, 100, 105, 102, 105, 101, 100, 0]
+source = "spec"
+anchor = "`JMFeatureNavigatorPartModified` and one zero byte."
+
+[[record.gap]]
+offset = 142
+size = 32
+note = "Object fields before the graphic-support reference."
+
+[[record.field]]
+name = "reference_marker"
+offset = 174
+type = "u32"
+source = "spec"
+anchor = "174 and 178 are `16` and `0x80000000`."
+
+[[record.field]]
+name = "reference_scope"
+offset = 178
+type = "u32"
+source = "spec"
+anchor = "174 and 178 are `16` and `0x80000000`."
+
+[[record.field]]
+name = "graphic_support"
+offset = 182
+type = "u32"
+source = "spec"
+anchor = "The `u32` at 182 identifies the"
+
+[[record]]
+name = "early_part_function"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/early.rs"
+section = "4.1.1"
+anchor = "A `PartObject` stores a `u32` block byte count at offset 132"
+size = 136
+
+[[record.gap]]
+offset = 0
+size = 132
+note = "Fields before the counted block."
+
+[[record.field]]
+name = "block_count"
+offset = 132
+type = "u32"
+source = "spec"
+anchor = "A `PartObject` stores a `u32` block byte count at offset 132"
+
+[[record]]
+name = "early_construction_function"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/early.rs"
+section = "4.1.1"
+anchor = "136 and its block at 140."
+size = 140
+
+[[record.gap]]
+offset = 0
+size = 136
+note = "Fields before the counted block."
+
+[[record.field]]
+name = "block_count"
+offset = 136
+type = "u32"
+source = "spec"
+anchor = "136 and its block at 140."
+
+[[record]]
+name = "early_group_function"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/early.rs"
+section = "4.1.1"
+anchor = "The `GrouFeatureObject` function-name count lies at object offsets 224"
+size = 327
+
+[[record.gap]]
+offset = 0
+size = 224
+note = "Fields before the first admitted count position."
+
+[[record.field]]
+name = "first_count"
+offset = 224
+type = "u32"
+source = "spec"
+anchor = "The `GrouFeatureObject` function-name count lies at object offsets 224"
+
+[[record.gap]]
+offset = 228
+size = 95
+note = "Intermediate candidate count positions; the fields mark scan bounds."
+
+[[record.field]]
+name = "last_count"
+offset = 323
+type = "u32"
+source = "spec"
+anchor = "through 323, inclusive; its name starts four bytes later."
+
+[[record]]
+name = "early_dimension"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+section = "6.1"
+anchor = "A `JDim Object` of 332 bytes stores its depth at offset 142;"
+size = 332
+
+[[record.gap]]
+offset = 0
+size = 142
+note = "The early dimension prefix."
+
+[[record.field]]
+name = "value"
+offset = 142
+type = "f64"
+source = "spec"
+anchor = "a form of 296 bytes stores it at offset 130. Both values are `f64` metres."
+
+[[record.gap]]
+offset = 150
+size = 182
+note = "The early dimension suffix."
+
+[[record]]
+name = "early_dimension_compact"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+section = "6.1"
+anchor = "A `JDim Object` of 332 bytes stores its depth at offset 142;"
+size = 296
+
+[[record.gap]]
+offset = 0
+size = 130
+note = "The early dimension prefix."
+
+[[record.field]]
+name = "value"
+offset = 130
+type = "f64"
+source = "spec"
+anchor = "a form of 296 bytes stores it at offset 130. Both values are `f64` metres."
+
+[[record.gap]]
+offset = 138
+size = 158
+note = "The early dimension suffix."
+
+[[record]]
+name = "early_dimension_short"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+section = "6.1"
+anchor = "A `JDim Object` of 325 bytes stores its value at offset 142;"
+size = 325
+
+[[record.gap]]
+offset = 0
+size = 142
+note = "The early dimension prefix."
+
+[[record.field]]
+name = "value"
+offset = 142
+type = "f64"
+source = "spec"
+anchor = "a form of 289 bytes stores it at offset 130."
+
+[[record.gap]]
+offset = 150
+size = 175
+note = "The early dimension suffix."
+
+[[record]]
+name = "early_dimension_short_compact"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+section = "6.1"
+anchor = "A `JDim Object` of 325 bytes stores its value at offset 142;"
+size = 289
+
+[[record.gap]]
+offset = 0
+size = 130
+note = "The early dimension prefix."
+
+[[record.field]]
+name = "value"
+offset = 130
+type = "f64"
+source = "spec"
+anchor = "a form of 289 bytes stores it at offset 130."
+
+[[record.gap]]
+offset = 138
+size = 151
+note = "The early dimension suffix."
+
+[[record]]
+name = "early_profile_members"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches.rs"
+section = "6.1"
+anchor = "at offset 127 or 148."
+size = 152
+
+[[record.gap]]
+offset = 0
+size = 148
+note = "The profile prefix includes the frame."
+
+[[record.field]]
+name = "members"
+offset = 148
+type = "u32"
+source = "spec"
+anchor = "at offset 127 or 148."
+
+[[record]]
+name = "early_base_tab_operands"
+kind = "byte"
+parsed_by = ["crates/cadmpeg-codec-solidedge/src/sketches.rs", "crates/cadmpeg-codec-solidedge/src/sheet_metal.rs"]
+section = "10.2"
+anchor = "The early `PartObject` base tab stores its profile, thickness and side references"
+size = 128
+note = "Offsets are relative to the end of the counted function name."
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "Fields before the profile reference."
+
+[[record.field]]
+name = "profile"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "at 68, 96 and 124 bytes after the counted function name."
+
+[[record.gap]]
+offset = 72
+size = 24
+note = "Fields between the profile and thickness references."
+
+[[record.field]]
+name = "thickness"
+offset = 96
+type = "u32"
+source = "spec"
+anchor = "at 68, 96 and 124 bytes after the counted function name."
+
+[[record.gap]]
+offset = 100
+size = 24
+note = "Fields between the thickness and side references."
+
+[[record.field]]
+name = "side"
+offset = 124
+type = "u32"
+source = "spec"
+anchor = "at 68, 96 and 124 bytes after the counted function name."
+
+[[record]]
+name = "early_mirror_operands"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns/early.rs"
+section = "8.2"
+anchor = "An early `JMMirrorCopyFunction` stores its seed and plane references at"
+size = 72
+note = "Offsets are relative to the end of the counted function name."
+
+[[record.gap]]
+offset = 0
+size = 40
+note = "Fields before the seed reference."
+
+[[record.field]]
+name = "seed"
+offset = 40
+type = "u32"
+source = "spec"
+anchor = "40 and 68 bytes after its counted function name."
+
+[[record.gap]]
+offset = 44
+size = 24
+note = "Fields between the seed and plane references."
+
+[[record.field]]
+name = "plane"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "40 and 68 bytes after its counted function name."
+
+[[record]]
+name = "early_base_contour_operands"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/contour/early.rs"
+section = "10.8"
+anchor = "208 bytes after its counted name."
+size = 212
+note = "Offsets are relative to the end of the counted function name."
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "profile"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 72
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "thickness"
+offset = 96
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 100
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "material_side"
+offset = 124
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 128
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "extent_kind"
+offset = 152
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 156
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "extent_side"
+offset = 180
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 184
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "depth"
+offset = 208
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record]]
+name = "early_attached_contour_operands"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/contour/early.rs"
+section = "10.8"
+anchor = "208 bytes after its counted name."
+size = 212
+note = "Offsets are relative to the end of the counted function name."
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "profile"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 72
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "edge"
+offset = 96
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 100
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "material_side"
+offset = 124
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 128
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "thickness"
+offset = 152
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 156
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "extent_kind"
+offset = 180
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record.gap]]
+offset = 184
+size = 24
+note = "Fields before the next operand reference."
+
+[[record.field]]
+name = "extent_side"
+offset = 208
+type = "u32"
+source = "spec"
+anchor = "208 bytes after its counted name."
+
+[[record]]
+name = "early_pattern_members"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/early.rs"
+section = "5.3"
+anchor = "An early `Pattern Profile Object` stores a `u32` member count at offset 12"
+size = 16
+
+[[record.gap]]
+offset = 0
+size = 12
+note = "Fields before the cached member count."
+
+[[record.field]]
+name = "count"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "An early `Pattern Profile Object` stores a `u32` member count at offset 12"
+
+[[record]]
+name = "early_pattern_first_member"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/early.rs"
+section = "5.3"
+anchor = "and that many `u32` curve identifiers at offset 16."
+size = 20
+
+[[record.gap]]
+offset = 0
+size = 16
+note = "The prefix before the first cached member."
+
+[[record.field]]
+name = "members"
+offset = 16
+type = "u32"
+source = "spec"
+anchor = "and that many `u32` curve identifiers at offset 16."
+
+[[record]]
+name = "early_pattern_parameters"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+section = "8.1"
+anchor = "The kind is at 6, the first and second counts are at 18 and 22"
+size = 42
+
+[[record.gap]]
+offset = 0
+size = 6
+note = "Fields after the last parameter GUID."
+
+[[record.field]]
+name = "kind"
+offset = 6
+type = "u32"
+source = "spec"
+anchor = "The kind is at 6, the first and second counts are at 18 and 22"
+
+[[record.gap]]
+offset = 10
+size = 8
+note = "Fields before the counts."
+
+[[record.field]]
+name = "first_count"
+offset = 18
+type = "u32"
+source = "spec"
+anchor = "The kind is at 6, the first and second counts are at 18 and 22"
+
+[[record.field]]
+name = "second_count"
+offset = 22
+type = "u32"
+source = "spec"
+anchor = "The kind is at 6, the first and second counts are at 18 and 22"
+
+[[record.field]]
+name = "first_step"
+offset = 26
+type = "f64"
+source = "spec"
+anchor = "and the first and second steps are at 26 and 34 bytes after that GUID."
+
+[[record.field]]
+name = "second_step"
+offset = 34
+type = "f64"
+source = "spec"
+anchor = "and the first and second steps are at 26 and 34 bytes after that GUID."

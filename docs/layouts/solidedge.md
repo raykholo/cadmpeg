@@ -1069,3 +1069,294 @@ Unstated regions:
 - `0..440` (440 B): Other feature fields.
 - `444..460` (16 B): Other feature fields.
 - `464..524` (60 B): Other feature fields.
+
+## `early_navigator_view`
+
+Spec §4.1.1 · layout: byte offsets · size: 186 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 107 | 4 | `name_count` | `u32` | little | spec | 107 counts the 31 bytes at offset 111 |
+| 111 | 31 | `name` | `bytes[31]` | little | spec | `JMFeatureNavigatorPartModified` and one zero byte. · value `[74, 77, 70, 101, 97, 116, 117, 114, 101, 78, 97, 118, 105, 103, 97, 116, 111, 114, 80, 97, 114, 116, 77, 111, 100, 105, 102, 105, 101, 100, 0]` |
+| 174 | 4 | `reference_marker` | `u32` | little | spec | 174 and 178 are `16` and `0x80000000`. |
+| 178 | 4 | `reference_scope` | `u32` | little | spec | 174 and 178 are `16` and `0x80000000`. |
+| 182 | 4 | `graphic_support` | `u32` | little | spec | The `u32` at 182 identifies the |
+
+Unstated regions:
+
+- `0..107` (107 B): Object fields before the navigator name.
+- `142..174` (32 B): Object fields before the graphic-support reference.
+
+## `early_part_function`
+
+Spec §4.1.1 · layout: byte offsets · size: 136 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 132 | 4 | `block_count` | `u32` | little | spec | A `PartObject` stores a `u32` block byte count at offset 132 |
+
+Unstated regions:
+
+- `0..132` (132 B): Fields before the counted block.
+
+## `early_construction_function`
+
+Spec §4.1.1 · layout: byte offsets · size: 140 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 136 | 4 | `block_count` | `u32` | little | spec | 136 and its block at 140. |
+
+Unstated regions:
+
+- `0..136` (136 B): Fields before the counted block.
+
+## `early_group_function`
+
+Spec §4.1.1 · layout: byte offsets · size: 327 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 224 | 4 | `first_count` | `u32` | little | spec | The `GrouFeatureObject` function-name count lies at object offsets 224 |
+| 323 | 4 | `last_count` | `u32` | little | spec | through 323, inclusive; its name starts four bytes later. |
+
+Unstated regions:
+
+- `0..224` (224 B): Fields before the first admitted count position.
+- `228..323` (95 B): Intermediate candidate count positions; the fields mark scan bounds.
+
+## `early_dimension`
+
+Spec §6.1 · layout: byte offsets · size: 332 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 142 | 8 | `value` | `f64` | little | spec | a form of 296 bytes stores it at offset 130. Both values are `f64` metres. |
+
+Unstated regions:
+
+- `0..142` (142 B): The early dimension prefix.
+- `150..332` (182 B): The early dimension suffix.
+
+## `early_dimension_compact`
+
+Spec §6.1 · layout: byte offsets · size: 296 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 130 | 8 | `value` | `f64` | little | spec | a form of 296 bytes stores it at offset 130. Both values are `f64` metres. |
+
+Unstated regions:
+
+- `0..130` (130 B): The early dimension prefix.
+- `138..296` (158 B): The early dimension suffix.
+
+## `early_dimension_short`
+
+Spec §6.1 · layout: byte offsets · size: 325 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 142 | 8 | `value` | `f64` | little | spec | a form of 289 bytes stores it at offset 130. |
+
+Unstated regions:
+
+- `0..142` (142 B): The early dimension prefix.
+- `150..325` (175 B): The early dimension suffix.
+
+## `early_dimension_short_compact`
+
+Spec §6.1 · layout: byte offsets · size: 289 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 130 | 8 | `value` | `f64` | little | spec | a form of 289 bytes stores it at offset 130. |
+
+Unstated regions:
+
+- `0..130` (130 B): The early dimension prefix.
+- `138..289` (151 B): The early dimension suffix.
+
+## `early_profile_members`
+
+Spec §6.1 · layout: byte offsets · size: 152 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 148 | 4 | `members` | `u32` | little | spec | at offset 127 or 148. |
+
+Unstated regions:
+
+- `0..148` (148 B): The profile prefix includes the frame.
+
+## `early_base_tab_operands`
+
+Spec §10.2 · layout: byte offsets · size: 128 B
+
+Offsets are relative to the end of the counted function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches.rs`
+- `crates/cadmpeg-codec-solidedge/src/sheet_metal.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `profile` | `u32` | little | spec | at 68, 96 and 124 bytes after the counted function name. |
+| 96 | 4 | `thickness` | `u32` | little | spec | at 68, 96 and 124 bytes after the counted function name. |
+| 124 | 4 | `side` | `u32` | little | spec | at 68, 96 and 124 bytes after the counted function name. |
+
+Unstated regions:
+
+- `0..68` (68 B): Fields before the profile reference.
+- `72..96` (24 B): Fields between the profile and thickness references.
+- `100..124` (24 B): Fields between the thickness and side references.
+
+## `early_mirror_operands`
+
+Spec §8.2 · layout: byte offsets · size: 72 B
+
+Offsets are relative to the end of the counted function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 40 | 4 | `seed` | `u32` | little | spec | 40 and 68 bytes after its counted function name. |
+| 68 | 4 | `plane` | `u32` | little | spec | 40 and 68 bytes after its counted function name. |
+
+Unstated regions:
+
+- `0..40` (40 B): Fields before the seed reference.
+- `44..68` (24 B): Fields between the seed and plane references.
+
+## `early_base_contour_operands`
+
+Spec §10.8 · layout: byte offsets · size: 212 B
+
+Offsets are relative to the end of the counted function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sheet_metal/contour/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `profile` | `u32` | little | spec | 208 bytes after its counted name. |
+| 96 | 4 | `thickness` | `u32` | little | spec | 208 bytes after its counted name. |
+| 124 | 4 | `material_side` | `u32` | little | spec | 208 bytes after its counted name. |
+| 152 | 4 | `extent_kind` | `u32` | little | spec | 208 bytes after its counted name. |
+| 180 | 4 | `extent_side` | `u32` | little | spec | 208 bytes after its counted name. |
+| 208 | 4 | `depth` | `u32` | little | spec | 208 bytes after its counted name. |
+
+Unstated regions:
+
+- `0..68` (68 B): Fields before the next operand reference.
+- `72..96` (24 B): Fields before the next operand reference.
+- `100..124` (24 B): Fields before the next operand reference.
+- `128..152` (24 B): Fields before the next operand reference.
+- `156..180` (24 B): Fields before the next operand reference.
+- `184..208` (24 B): Fields before the next operand reference.
+
+## `early_attached_contour_operands`
+
+Spec §10.8 · layout: byte offsets · size: 212 B
+
+Offsets are relative to the end of the counted function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sheet_metal/contour/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `profile` | `u32` | little | spec | 208 bytes after its counted name. |
+| 96 | 4 | `edge` | `u32` | little | spec | 208 bytes after its counted name. |
+| 124 | 4 | `material_side` | `u32` | little | spec | 208 bytes after its counted name. |
+| 152 | 4 | `thickness` | `u32` | little | spec | 208 bytes after its counted name. |
+| 180 | 4 | `extent_kind` | `u32` | little | spec | 208 bytes after its counted name. |
+| 208 | 4 | `extent_side` | `u32` | little | spec | 208 bytes after its counted name. |
+
+Unstated regions:
+
+- `0..68` (68 B): Fields before the next operand reference.
+- `72..96` (24 B): Fields before the next operand reference.
+- `100..124` (24 B): Fields before the next operand reference.
+- `128..152` (24 B): Fields before the next operand reference.
+- `156..180` (24 B): Fields before the next operand reference.
+- `184..208` (24 B): Fields before the next operand reference.
+
+## `early_pattern_members`
+
+Spec §5.3 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 12 | 4 | `count` | `u32` | little | spec | An early `Pattern Profile Object` stores a `u32` member count at offset 12 |
+
+Unstated regions:
+
+- `0..12` (12 B): Fields before the cached member count.
+
+## `early_pattern_first_member`
+
+Spec §5.3 · layout: byte offsets · size: 20 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches/early.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 16 | 4 | `members` | `u32` | little | spec | and that many `u32` curve identifiers at offset 16. |
+
+Unstated regions:
+
+- `0..16` (16 B): The prefix before the first cached member.
+
+## `early_pattern_parameters`
+
+Spec §8.1 · layout: byte offsets · size: 42 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 6 | 4 | `kind` | `u32` | little | spec | The kind is at 6, the first and second counts are at 18 and 22 |
+| 18 | 4 | `first_count` | `u32` | little | spec | The kind is at 6, the first and second counts are at 18 and 22 |
+| 22 | 4 | `second_count` | `u32` | little | spec | The kind is at 6, the first and second counts are at 18 and 22 |
+| 26 | 8 | `first_step` | `f64` | little | spec | and the first and second steps are at 26 and 34 bytes after that GUID. |
+| 34 | 8 | `second_step` | `f64` | little | spec | and the first and second steps are at 26 and 34 bytes after that GUID. |
+
+Unstated regions:
+
+- `0..6` (6 B): Fields after the last parameter GUID.
+- `10..18` (8 B): Fields before the counts.

@@ -21,6 +21,7 @@ use cadmpeg_ir::design::construction::{kinds, Construction, FrameValue};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
+use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::dressup::{
     Along, BlendControls, Bore, CenterSource, Chamfer, ChamferSet, ChamferSize, Cone, Fillet,
     FilletSection, FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, ShellFeature,
@@ -28,7 +29,7 @@ use cadmpeg_ir::design::ops::dressup::{
 };
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::SketchPlane;
-use cadmpeg_ir::design::options::{Targets, Thickness, WallSide};
+use cadmpeg_ir::design::options::{NativeOption, Targets, Thickness, WallSide};
 use cadmpeg_ir::design::selection::{Anchor, MemberOrder, Picks, Selection};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
@@ -38,11 +39,11 @@ use cadmpeg_ir::units::UnitVector3;
 
 use crate::construction;
 use crate::extents::{
-    dimension_value, double_slot, is, measure_slot, named, profile_selection, real_at, slot,
-    DIMENSION_CLASS, KIND_AFTER_NAME_HOLE, KIND_FINITE, KIND_THROUGH_ALL, MM_PER_M, PART_CLASS,
-    SIDE_AFTER_NAME_HOLE, SIDE_AGAINST, SIDE_ALONG,
+    double_slot, is, measure_slot, named, profile_selection, real_at, slot, KIND_AFTER_NAME_HOLE,
+    KIND_FINITE, KIND_THROUGH_ALL, MM_PER_M, PART_CLASS, SIDE_AFTER_NAME_HOLE, SIDE_AGAINST,
+    SIDE_ALONG,
 };
-use crate::features::{feature_id, function_span, Kind, Listed};
+use crate::features::{feature_id, operand_span, Kind, Listed};
 use crate::layout::{hole_2d, hole_prop_data, hole_thread};
 use crate::loss::SolidEdgeLossCode;
 use crate::proxy::{edge_line, edge_selection, face_selection, vertex_point};
@@ -123,6 +124,8 @@ struct Read {
     selection_unread: bool,
     /// The feature is tapped and its thread is not stated.
     thread_unread: bool,
+    hole_extent_unread: bool,
+    hole_positions_unread: bool,
 }
 
 fn unread<O: MemberOrder>() -> Selection<O> {
@@ -174,11 +177,7 @@ fn dimension_slot(
     if id == 0 {
         return Ok(None);
     }
-    let (found, class) = named(cluster, types, id, what)?;
-    if class != DIMENSION_CLASS {
-        return Err(format!("the {what} object is of class {class}"));
-    }
-    dimension_value(&found, what).map(Some)
+    crate::extents::measure_slot(cluster, types, object, end, after, what).map(Some)
 }
 
 /// Whether the slot names a topology proxy.
@@ -190,9 +189,12 @@ fn is_proxy(
     after: usize,
 ) -> bool {
     slot(object, end, after).is_ok_and(|id| {
-        cluster
-            .object(id)
-            .is_some_and(|found| types.class_name(found.form, found.flags) == Some(PROXY_CLASS))
+        cluster.object(id).is_some_and(|found| {
+            matches!(
+                types.class_name(found.form, found.flags),
+                Some(PROXY_CLASS | "TopologyProxyObject")
+            )
+        })
     })
 }
 
@@ -275,7 +277,7 @@ fn proxy_at<'a>(
     what: &str,
 ) -> Result<Object<'a>, String> {
     let (found, class) = named(cluster, types, slot(object, end, after)?, what)?;
-    if class != PROXY_CLASS {
+    if !matches!(class, PROXY_CLASS | "TopologyProxyObject") {
         return Err(format!("the {what} object is of class {class}"));
     }
     Ok(found)
@@ -389,7 +391,10 @@ fn positions(
         let Some(member) = cluster.object(id) else {
             continue;
         };
-        if types.class_name(member.form, member.flags) != Some(HOLE_2D_CLASS) {
+        if !matches!(
+            types.class_name(member.form, member.flags),
+            Some(HOLE_2D_CLASS | "Hole2d Object")
+        ) {
             continue;
         }
         for at in [hole_2d::X, hole_2d::Y] {
@@ -438,16 +443,30 @@ fn hole(
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
-    frame: &FrameValue,
+    frame: Option<&FrameValue>,
 ) -> Result<Read, String> {
-    let positions = positions(cluster, types, object, end)?;
+    let profile_id = slot(object, end, PROFILE_AFTER_NAME_SHORT)?;
+    let pattern_positions = (frame.is_none()
+        || profile_members(cluster, types, profile_id).is_none())
+        && types.class_name(object.form, object.flags) == Some("PartObject")
+        && cluster.object(profile_id).is_some_and(|profile| {
+            types.class_name(profile.form, profile.flags) == Some("Pattern Profile Object")
+        });
+    let positions = if pattern_positions {
+        HolePositions::Points {
+            points: unread(),
+            centers: None,
+        }
+    } else {
+        positions(cluster, types, object, end)?
+    };
     let (prop, class) = named(
         cluster,
         types,
         slot(object, end, HOLE_PROP_AFTER_NAME)?,
         "hole properties",
     )?;
-    if class != PROP_DATA_CLASS {
+    if !matches!(class, PROP_DATA_CLASS | "Hole Data Holder") {
         return Err(format!("the hole properties object is of class {class}"));
     }
     let code = View::u32_le_at(prop.bytes, hole_prop_data::HOLE_TYPE)
@@ -518,6 +537,8 @@ fn hole(
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME_HOLE, "side")?;
     let extent = if is(kind, KIND_THROUGH_ALL) {
         Limit::ThroughAll
+    } else if is(kind, crate::extents::KIND_THROUGH_NEXT) {
+        Limit::Next
     } else if is(kind, KIND_FINITE) {
         let depth = match dimension_slot(
             cluster,
@@ -537,16 +558,48 @@ fn hole(
             Length::new(depth * MM_PER_M)
                 .ok_or_else(|| "the hole depth is not finite".to_owned())?,
         ))
-    } else if is(kind, 14.0) {
-        Limit::Next
     } else {
         return Err(format!("the extent kind {kind} is not 13, 14 or 16"));
+    };
+    let unstated_extent = types.class_name(object.form, object.flags) == Some("PartObject")
+        && is(side, crate::extents::SIDE_BOTH);
+    let mut native_options = BTreeMap::new();
+    if pattern_positions {
+        let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), "profile-object")
+            .ok_or_else(|| "the hole profile option name does not read".to_owned())?;
+        native_options.insert(
+            key,
+            NativeOption::Integer(Dimension::Literal(i64::from(profile_id))),
+        );
+    }
+    if unstated_extent {
+        for (name, value) in [("side", side), ("extent-kind", kind)] {
+            let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name)
+                .ok_or_else(|| "the hole option name does not read".to_owned())?;
+            native_options.insert(
+                key,
+                NativeOption::Integer(Dimension::Literal(value.round() as i64)),
+            );
+        }
+        if let Limit::Amount(amount) = &extent {
+            let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), "depth")
+                .ok_or_else(|| "the hole depth option name does not read".to_owned())?;
+            native_options.insert(key, NativeOption::Length(amount.clone()));
+        }
+    }
+    let direction = if unstated_extent {
+        None
+    } else {
+        Some(direction(
+            frame.ok_or_else(|| "the hole profile frame does not read".to_owned())?,
+            side,
+        )?)
     };
     Ok(Read {
         operation: FeatureOperation::Hole(Box::new(Hole {
             positions,
             start: None,
-            direction: Some(direction(frame, side)?),
+            direction,
             shape: HoleShape::Bore(Bore {
                 diameter: Some(length(diameter, "hole diameter")?),
                 head: Some(head),
@@ -556,16 +609,18 @@ fn hole(
                 neck_chamfer: None,
                 far_chamfer: None,
             }),
-            extent: Some(extent),
+            extent: (!unstated_extent).then_some(extent),
             standard: None,
             thread,
             targets: Some(Targets::Selected(unread())),
             series: Vec::new(),
-            native_options: BTreeMap::new(),
+            native_options,
             source_settings: BTreeMap::new(),
         })),
         selection_unread: false,
         thread_unread,
+        hole_extent_unread: unstated_extent,
+        hole_positions_unread: pattern_positions,
     })
 }
 
@@ -648,6 +703,8 @@ fn round(
         })),
         selection_unread,
         thread_unread: false,
+        hole_extent_unread: false,
+        hole_positions_unread: false,
     })
 }
 
@@ -728,6 +785,8 @@ fn chamfer(
         })),
         selection_unread: !stated || !reference_stated,
         thread_unread: false,
+        hole_extent_unread: false,
+        hole_positions_unread: false,
     })
 }
 
@@ -786,6 +845,8 @@ fn thinwall(
         })),
         selection_unread: !stated,
         thread_unread: false,
+        hole_extent_unread: false,
+        hole_positions_unread: false,
     })
 }
 
@@ -804,6 +865,9 @@ pub(crate) fn project(
 ) {
     let mut selections = 0_usize;
     let mut threads = 0_usize;
+    let mut hole_extents = 0_usize;
+    let mut early_rounds = 0_usize;
+    let mut hole_positions = 0_usize;
     for entry in listed {
         let Kind::Function(Some(function)) = &entry.kind else {
             continue;
@@ -820,17 +884,18 @@ pub(crate) fn project(
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+        if !matches!(
+            types.class_name(object.form, object.flags),
+            Some(PART_CLASS | "PartObject")
+        ) {
             continue;
         }
-        let Some((_, end)) = function_span(&object) else {
+        let Some((_, end)) = operand_span(&object, types) else {
             continue;
         };
         let id = feature_id(entry.object);
         let read = match function.as_str() {
-            "JMHoleFunction" => frame_of(ir, &id)
-                .ok_or_else(|| "its profile is not a stated sketch".to_owned())
-                .and_then(|frame| hole(cluster, types, &object, end, &frame)),
+            "JMHoleFunction" => hole(cluster, types, &object, end, frame_of(ir, &id).as_ref()),
             "JMRoundFunction" => round(cluster, types, &object, end),
             "JMChamferFunction" => chamfer(cluster, types, &object, end),
             _ => thinwall(cluster, types, &object, end),
@@ -846,8 +911,14 @@ pub(crate) fn project(
                 }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = read.operation;
+                    early_rounds += usize::from(
+                        function == "JMRoundFunction"
+                            && types.class_name(object.form, object.flags) == Some("PartObject"),
+                    );
                     selections += usize::from(read.selection_unread);
                     threads += usize::from(read.thread_unread);
+                    hole_extents += usize::from(read.hole_extent_unread);
+                    hole_positions += usize::from(read.hole_positions_unread);
                 }
             }
             Err(reason) => losses.push(SolidEdgeLossCode::FeatureDressupUnread.note(format!(
@@ -856,6 +927,21 @@ pub(crate) fn project(
                 entry.object
             ))),
         }
+    }
+    if hole_positions > 0 {
+        losses.push(SolidEdgeLossCode::FeatureHolePositionsUnread.note(format!(
+            "{hole_positions} early hole feature(s) retain unread pattern-profile positions; native options retain the profile object identifier"
+        )));
+    }
+    if early_rounds > 0 {
+        losses.push(SolidEdgeLossCode::FeatureEarlyRoundRadiusAssumed.note(format!(
+            "{early_rounds} early round feature(s) interpret the stored set size as a radius; the radius reading is assumed (DR-1262)"
+        )));
+    }
+    if hole_extents > 0 {
+        losses.push(SolidEdgeLossCode::FeatureHoleExtentUnread.note(format!(
+            "{hole_extents} early hole feature(s) store side code 3; their one-sided direction and extent are unstated; native options retain the side and extent-kind codes"
+        )));
     }
     if selections > 0 {
         losses.push(SolidEdgeLossCode::FeatureSelectionUnread.note(format!(

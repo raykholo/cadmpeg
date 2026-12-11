@@ -19,6 +19,7 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 
+mod early;
 use crate::layout::{
     construction_feature_object, folder_object, group_feature_object, part_feature_object,
 };
@@ -145,7 +146,14 @@ pub(crate) fn has_feature_objects(cluster: &Cluster<'_>, types: &TypeTable) -> b
     cluster.objects().any(|object| {
         matches!(
             types.class_name(object.form, object.flags),
-            Some(PART_CLASS | GROUP_CLASS | OWNER_CLASS)
+            Some(
+                PART_CLASS
+                    | GROUP_CLASS
+                    | OWNER_CLASS
+                    | "PartObject"
+                    | "GrouFeatureObject"
+                    | "Construction object"
+            )
         )
     })
 }
@@ -379,13 +387,22 @@ fn function_span_at(object: &Object<'_>, block_at: usize) -> Option<(String, usi
     Some((String::from_utf8(name.to_vec()).ok()?, end))
 }
 
+pub(crate) fn operand_span(object: &Object<'_>, types: &TypeTable) -> Option<(String, usize)> {
+    match types.class_name(object.form, object.flags)? {
+        class @ ("PartObject" | "Construction object" | "GrouFeatureObject") => {
+            early::operand_span(object.bytes, class)
+        }
+        _ => function_span(object),
+    }
+}
+
 /// The operation family of a function name. The families are the decoder's
 /// reading of each function: a protrusion and a cutout extrude, a thin wall
 /// shells, and a base tab and a flange are sheet-metal features.
 fn function_family(function: &str) -> Option<OperationFamily> {
     Some(match function {
         "JMProtrusionFunction" | "JMCutoutFunction" => OperationFamily::Extrude,
-        "JMRevolvedProtrusionFunction" => OperationFamily::Revolve,
+        "JMRevolvedProtrusionFunction" | "JMRevolvedCutoutFunction" => OperationFamily::Revolve,
         "JMMultiSweepProtrusionFunction" => OperationFamily::Sweep,
         "JMHelixProtrusionFunction" => OperationFamily::HelicalSweep,
         "JMLoftedProtrusionFunction" => OperationFamily::Loft,
@@ -394,12 +411,17 @@ fn function_family(function: &str) -> Option<OperationFamily> {
         "JMMultibodyBooleanFunction" => OperationFamily::Combine,
         "JMSketch3DFeatureRecompute" => OperationFamily::SpatialSketch,
         "SEDerivedCurveAssocFunction" => OperationFamily::Extract,
+        "JMMirrorCopyFunction"
+        | "JMFastMirrorFunction"
+        | "JMSmartPatternFunction"
+        | "JMFastPatternFunction" => OperationFamily::Pattern,
         "JMRoundFunction" => OperationFamily::Fillet,
         "JMChamferFunction" => OperationFamily::Chamfer,
         "JMThinwallAssocFunctionNew" => OperationFamily::Shell,
         "JMBaseTabFunction"
         | "JMFlangeFunction"
         | "JMMultiFlangeFunction"
+        | "JMContourFlangeFunction"
         | "JMBaseContourFlangeFunction"
         | "JMHemAssocFunction"
         | "JMUnfoldFunction"
@@ -756,23 +778,36 @@ pub(crate) fn project<'a>(
         ));
         return Ok(());
     };
-    let (last, listed) = match navigator(&cluster, &types) {
-        Navigator::Features { last, listed } => (last, listed),
-        Navigator::Absent => {
-            if has_feature_objects(&cluster, &types) {
-                losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note(
+    let current = navigator(&cluster, &types);
+    let early = if current == Navigator::Absent {
+        early::navigator(&cluster, &types)
+    } else {
+        None
+    };
+    let is_early = early.is_some();
+    let (last, listed) = if let Some(listed) = early {
+        losses.push(SolidEdgeLossCode::FeatureEarlyOrderAssumed.note(
+            "the early navigator identifies the graphic support; feature records use cluster order; rollback, group membership and suppression are unread",
+        ));
+        (listed.last().map_or(0, |entry| entry.object), listed)
+    } else {
+        match current {
+            Navigator::Features { last, listed } => (last, listed),
+            Navigator::Absent => {
+                if has_feature_objects(&cluster, &types) {
+                    losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note(
                     "the document has feature objects and no part feature navigator; the feature \
                      order is not transferred",
                 ));
+                }
+                return Ok(());
             }
-            return Ok(());
-        }
-        Navigator::Unread => {
-            losses.push(SolidEdgeLossCode::FeatureStorageUnread.note(format!(
-                "the feature navigator does not parse: {}; the feature order is not transferred",
-                navigator_failure(&cluster)
-            )));
-            return Ok(());
+            Navigator::Unread => {
+                losses.push(SolidEdgeLossCode::FeatureStorageUnread.note(format!(
+                    "the feature navigator does not parse: {}; the feature order is not transferred", navigator_failure(&cluster)
+                )));
+                return Ok(());
+            }
         }
     };
     let mut notes = Vec::new();
@@ -845,22 +880,38 @@ pub(crate) fn project<'a>(
     });
     ir.design.containers.push(container);
     ir.design.features.extend(features);
-    crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
-    crate::native_curves::project(ctx, &cluster, &types, &listed, ir, losses)?;
-    crate::body_ops::project(&cluster, &types, &listed, ir, losses);
-    crate::extents::project(&cluster, &types, &listed, ir, losses);
-    crate::sweeps::project(&cluster, &types, &listed, ir, losses);
-    crate::helix::project(&cluster, &types, &listed, ir, losses);
-    crate::sheet_metal::project_base_tabs(&cluster, &types, &listed, ir, losses);
-    crate::sheet_metal::flange::project(&cluster, &types, &listed, ir, losses);
-    crate::sheet_metal::hem::project(&cluster, &types, &listed, ir, losses);
-    crate::sheet_metal::contour::project(&cluster, &types, &listed, ir, losses);
-    crate::sheet_metal::unfold::project(&cluster, &types, &listed, ir, losses);
-    crate::sheet_metal::corner::project(&cluster, &types, &listed, ir);
-    crate::lofts::project(&cluster, &types, &listed, ir, losses);
-    crate::dressup::project(&cluster, &types, &listed, ir, losses);
-    crate::patterns::project(&cluster, &types, &listed, ir, losses);
-    crate::sketches::name_untyped_profiles(&listed, ir);
+    if is_early {
+        if !listed.is_empty() {
+            losses.push(SolidEdgeLossCode::FeatureEarlyOperandsAssumed.note(
+                "early feature operands use slots after the counted function name; their field positions are assumed (DR-1262)",
+            ));
+            crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
+            crate::extents::project(&cluster, &types, &listed, ir, losses);
+            crate::lofts::project(&cluster, &types, &listed, ir, losses);
+            crate::sweeps::project(&cluster, &types, &listed, ir, losses);
+            crate::sheet_metal::project_base_tabs(&cluster, &types, &listed, ir, losses);
+            crate::sheet_metal::contour::project(&cluster, &types, &listed, ir, losses);
+            crate::dressup::project(&cluster, &types, &listed, ir, losses);
+            crate::patterns::early::project(&cluster, &types, &listed, ir, losses);
+        }
+    } else {
+        crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
+        crate::native_curves::project(ctx, &cluster, &types, &listed, ir, losses)?;
+        crate::body_ops::project(&cluster, &types, &listed, ir, losses);
+        crate::extents::project(&cluster, &types, &listed, ir, losses);
+        crate::sweeps::project(&cluster, &types, &listed, ir, losses);
+        crate::helix::project(&cluster, &types, &listed, ir, losses);
+        crate::sheet_metal::project_base_tabs(&cluster, &types, &listed, ir, losses);
+        crate::sheet_metal::flange::project(&cluster, &types, &listed, ir, losses);
+        crate::sheet_metal::hem::project(&cluster, &types, &listed, ir, losses);
+        crate::sheet_metal::contour::project(&cluster, &types, &listed, ir, losses);
+        crate::sheet_metal::unfold::project(&cluster, &types, &listed, ir, losses);
+        crate::sheet_metal::corner::project(&cluster, &types, &listed, ir);
+        crate::lofts::project(&cluster, &types, &listed, ir, losses);
+        crate::dressup::project(&cluster, &types, &listed, ir, losses);
+        crate::patterns::project(&cluster, &types, &listed, ir, losses);
+        crate::sketches::name_untyped_profiles(&listed, ir);
+    }
     let pending = ir
         .design
         .features
