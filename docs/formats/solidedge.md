@@ -318,6 +318,11 @@ byte. The function names are:
 
 A `CLSID_JMGroup` feature is a mirror copy or a pattern.
 
+A `CLSID_JMConstruction` object uses the same counted-block and function-name
+grammar, with its block byte count at object offset 136. The function
+`JMSketch3DFeatureRecompute` constructs a spatial sketch.
+`SEDerivedCurveAssocFunction` copies selected curves from an earlier feature.
+
 ### 4.3 Feature state and folders
 
 The `u32` at object offset 8 of a `CLSID_JMPart` object is its state word.
@@ -412,6 +417,16 @@ name. The identifier names a
 `CLSID_JProfile` object, or a `CLSID_JPatternProfile` object for a pattern
 profile. At most one feature names a profile.
 
+An extruded protrusion or cutout can store a list of `n` profiles. Its
+12-byte profile-list header starts 60 bytes after the function name and
+contains the `u32` marker `0x80000010`, the `u32` count, and the `u32`
+marker `0x80000000`. Each entry is a profile identifier and a 16-byte class
+identifier. The first profile identifier is 72 bytes after the name; each
+next entry starts 20 bytes after the preceding entry. The extent slots of
+§6.1 move by 20·(`n` − 1) bytes. The profiles share the extrusion direction
+and extent. The decoder charges `feature.multi-profile-assumed` for that
+reading. Each profile is stated as a sketch and selected by the extrusion.
+
 A feature with function `JMLoftedProtrusionFunction` stores the identifiers
 of its section profiles in loft order. The first is the `u32` 72 bytes after
 the end of its function name. Each later one is 20 bytes after the one
@@ -458,6 +473,31 @@ trace curves as guides. A list that does not fit in the feature block adds
 `sketch.unread`; a profile that is not a stated sketch adds
 `feature.extent-unread`.
 
+### 5.4 Spatial construction curves
+
+`JMSketch3DFeatureRecompute` stores its straight-curve cache 422 bytes after
+the function name. A cache is a `u32` curve count followed by that many
+71-byte records. A line record has a six-byte prefix followed by the
+65-byte straight-edge geometry record of §7.6. The prefix is retained as
+native integers. Its points and lengths are metres. The complete cache states
+the solved spatial entities. This reading charges
+`feature.construction-assumed`.
+
+`SEDerivedCurveAssocFunction` stores its selected-edge list header 88 bytes
+after the function name. The header and 20-byte entries have the profile-list
+form of §5.3. Each entry names a topology proxy. Each proxy names its source
+feature with reference triples of §8.1. The derived curve copies every
+selected edge from that feature. This reading charges
+`feature.construction-assumed`.
+
+A sweep trace can name a topology proxy. All its straight-edge geometry
+records, in stored order, form the trace. Its reference triples name the
+preceding source features. A sweep with one trace list entry and one
+section list entry names its trace construction 472 bytes after the function
+name. That construction owns the selected trace. This reading charges
+`feature.sweep-trace-assumed`. Each selected edge retains its source feature,
+endpoints and direction.
+
 ## 6. Feature extents
 
 ### 6.1 Parameter slots
@@ -480,6 +520,13 @@ count `n`. Counts `1`, `2` and `4` select a parameter displacement of
 20·(`n` - 1) bytes. Apply the displacement to the extent kind, side,
 profile side and depth slots. The first profile stays at position 72.
 
+A plane-limited extrusion stores its limiting plane identifiers
+268 and 296 bytes after the function name, in start and end order.
+Each names a `ReferencePlaneObject` with the point and normal of §8.2.
+For parallel planes with distinct positions along the profile normal, the decoder charges
+`feature.plane-limits-assumed` for their start and end order and states the
+direction from the signed separation along the profile normal. For other plane pairs, geometry limits retain both plane carriers in order along the profile normal.
+
 An identifier `0` names no object. A `Double Value Object` stores its value
 as the `f64` at object offset 8. A `CLSID_JDim` stores its value as §7.1
 states. Lengths are metres and angles are radians.
@@ -493,9 +540,8 @@ function or pattern feature in the feature order (§4) creates the part body.
 The extent kind is a `Double Value Object`. Value `13` is a finite extent,
 value `14` ends at the next face, value `15` runs between two limiting
 planes, and value `16` is an extent through all material. A feature of kind
-`15` names its limiting `ReferencePlaneObject` objects 268 and 296 bytes
-after the function name. The two planes bound the span along the profile
-normal. The side and depth slots do not govern this span.
+`15` names no side and no depth object; its limiting planes are stored as
+§6.1 states.
 
 The side is a `Double Value Object`. Value `2` extends the feature along the
 profile normal `A` (§5.1), value `1` extends it against the normal, and
@@ -565,6 +611,51 @@ a left-hand helix and `2` for a right-hand helix. The height is the
 advance along the axis, equal to the pitch times the revolution count. The
 file stores all three values and does not state which two the user entered.
 The initial helix radius is the distance from the axis to the section.
+
+### 6.6 Plane Boolean features
+
+`JMBooleanFunction` stores these slots after the function name:
+
+| Offset | Object |
+| ---: | --- |
+| 72 | reference-plane tool |
+| 100 | operation selector: double `1`, plane intersection |
+| 128 | real-valued plane option |
+| 156 | kept-side selector: double `1`, normal side; `2`, opposite side |
+| 184 | target part feature |
+
+The tool has the reference-plane layout of §8.2. The target precedes the
+Boolean feature. The operation splits the target with the tool plane and
+keeps the selected side. The plane option is retained as a native real.
+This reading charges `feature.boolean-assumed`.
+
+### 6.7 Multibody intersections
+
+`JMMultibodyBooleanFunction` stores these object references after its function
+name:
+
+| Offset | Object |
+| ---: | --- |
+| 72 | first design-body proxy |
+| 104 | second design-body proxy or reference-plane tool |
+| 124 | operation selector, a double of value `44` |
+| 152 | real-valued option |
+| 180 | first flag, a double |
+| 208 | second flag, a double |
+| 236 | part reference |
+
+With two design bodies and flags `0`, `0`, operation `44` intersects the
+bodies, keeps the second body's identity, and consumes the first body.
+With a plane and flags `1`, `1`, it splits the first body by the plane and
+keeps both pieces as bodies.
+
+### 6.8 Face splits
+
+`JMSplitFaceAssocFunc` stores a selected-face proxy at 72, a reference-plane
+tool at 104 and a target part reference at 244 bytes after its function name.
+The proxy names the preceding target feature and stores each selected planar
+support with the §7.6 geometry grammar. The operation intersects the selected
+faces with the tool plane and retains all pieces as faces of the same body.
 
 ## 7. Holes, rounds, chamfers and thin walls
 
@@ -739,6 +830,9 @@ offset, and its geometry record follows it as above. The geometry record of a
 straight-edge proxy of size `S` starts at offset `S` - 439. A proxy of 563
 bytes stores an 8-byte header extension. A proxy of 575 bytes stores two more
 `(u32 0, u32 n << 16)` pairs in its name list.
+
+A design-body proxy stores the design-body identifier of §13.1 as a little-endian `u32` at object offset 21. This name
+selects one body, independently of the features the proxy also references.
 
 ## 8. Patterns and mirrors
 
@@ -1176,7 +1270,8 @@ a closed construction body to a design body changes the role number from 96 to
 
 The `fields` list of the attribute holds one REAL_VALUES node of two values.
 The first value is a whole number, the body identifier. The second value is
-the entry ordinal of §13.2.
+the entry ordinal of §13.2. The body identifier names a
+design body independently of its display label.
 
 The feature that creates a construction body is an object of class
 `CLSID_JMConstruction`. The object stays in the document when the body is

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The ordered feature tree of a document (`docs/formats/solidedge.md` §4),
-//! projected as one timeline of features that state their operation family
-//! and no operands.
+//! projected as one timeline, with operand readers for its feature functions.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,7 +19,9 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 
-use crate::layout::{folder_object, group_feature_object, part_feature_object};
+use crate::layout::{
+    construction_feature_object, folder_object, group_feature_object, part_feature_object,
+};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
 
@@ -95,7 +96,7 @@ struct Entries {
 /// What a feature object states of its kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// A part function and its function name; `None` where the stored block
+    /// A recompute function and its name; `None` where the stored block
     /// does not read.
     Function(Option<String>),
     /// A mirror copy or pattern.
@@ -257,6 +258,9 @@ fn listed(cluster: &Cluster<'_>, types: &TypeTable, entries: &[u32]) -> Option<V
         };
         let kind = match class {
             PART_CLASS => Kind::Function(function_name(&object)),
+            "CLSID_JMConstruction" => construction_function_span(&object)
+                .map(|(name, _)| Kind::Function(Some(name)))
+                .unwrap_or_else(|| Kind::Other(class.to_owned())),
             GROUP_CLASS => Kind::Group,
             FOLDER_CLASS => Kind::Folder(folder_members(&object)),
             other => Kind::Other(other.to_owned()),
@@ -309,9 +313,17 @@ fn function_name(object: &Object<'_>) -> Option<String> {
 /// The function name of a `CLSID_JMPart` object and the object offset after
 /// its counted name, including the zero byte (§4.2).
 pub(crate) fn function_span(object: &Object<'_>) -> Option<(String, usize)> {
+    function_span_at(object, FUNCTION_BLOCK_AT)
+}
+
+pub(crate) fn construction_function_span(object: &Object<'_>) -> Option<(String, usize)> {
+    function_span_at(object, construction_feature_object::FUNCTION_BLOCK)
+}
+
+fn function_span_at(object: &Object<'_>, block_at: usize) -> Option<(String, usize)> {
     let bytes = object.bytes;
-    let block = usize::try_from(View::u32_le_at(bytes, FUNCTION_BLOCK_AT)?).ok()?;
-    let count_at = FUNCTION_BLOCK_AT.checked_add(4)?.checked_add(block)?;
+    let block = usize::try_from(View::u32_le_at(bytes, block_at)?).ok()?;
+    let count_at = block_at.checked_add(4)?.checked_add(block)?;
     let count = usize::try_from(View::u32_le_at(bytes, count_at)?).ok()?;
     let start = count_at.checked_add(4)?;
     let end = start.checked_add(count)?;
@@ -333,6 +345,10 @@ fn function_family(function: &str) -> Option<OperationFamily> {
         "JMHelixProtrusionFunction" => OperationFamily::HelicalSweep,
         "JMLoftedProtrusionFunction" => OperationFamily::Loft,
         "JMHoleFunction" => OperationFamily::Hole,
+        "JMBooleanFunction" | "JMSplitFaceAssocFunc" => OperationFamily::Split,
+        "JMMultibodyBooleanFunction" => OperationFamily::Combine,
+        "JMSketch3DFeatureRecompute" => OperationFamily::SpatialSketch,
+        "SEDerivedCurveAssocFunction" => OperationFamily::Extract,
         "JMRoundFunction" => OperationFamily::Fillet,
         "JMChamferFunction" => OperationFamily::Chamfer,
         "JMThinwallAssocFunctionNew" => OperationFamily::Shell,
@@ -780,6 +796,8 @@ pub(crate) fn project<'a>(
     ir.design.containers.push(container);
     ir.design.features.extend(features);
     crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
+    crate::native_curves::project(ctx, &cluster, &types, &listed, ir, losses)?;
+    crate::body_ops::project(&cluster, &types, &listed, ir, losses);
     crate::extents::project(&cluster, &types, &listed, ir, losses);
     crate::sweeps::project(&cluster, &types, &listed, ir, losses);
     crate::helix::project(&cluster, &types, &listed, ir, losses);

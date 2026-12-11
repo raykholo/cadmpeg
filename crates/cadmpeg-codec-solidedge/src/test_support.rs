@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
+pub(crate) mod extrusion;
+pub(crate) mod native_operations;
+
 use cadmpeg_container::compound::CompoundClassId;
 use cadmpeg_test_support::bytes::{put_u16, put_u32};
 
@@ -1015,7 +1018,7 @@ pub(crate) fn extent_document_with_streams(
     slots: Slots,
     streams: &[(&str, Vec<u8>)],
 ) -> Vec<u8> {
-    displaced_extent_document(function, frame, members, slots, streams, 1)
+    extrusion::document(function, &[(frame, members)], slots, streams)
 }
 
 pub(crate) fn displaced_extent_document(
@@ -1956,6 +1959,14 @@ pub(crate) fn trimmed_chart_partition() -> Vec<u8> {
 }
 
 pub(crate) fn plane_extent_document(frame: &ProfileFrame, members: &[Member2d]) -> Vec<u8> {
+    plane_extent_document_with_normal(frame, members, [0.0, 0.0, 1.0])
+}
+
+pub(crate) fn plane_extent_document_with_normal(
+    frame: &ProfileFrame,
+    members: &[Member2d],
+    normal: [f64; 3],
+) -> Vec<u8> {
     let mut body = part_body_with_profile("JMProtrusionFunction", 72, EXTENT_SET + 1);
     let end = body.len() - 76;
     body.resize(end + 304, 0);
@@ -1967,7 +1978,10 @@ pub(crate) fn plane_extent_document(frame: &ProfileFrame, members: &[Member2d]) 
         body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
         let mut plane = vec![0_u8; 53];
         plane[21..29].copy_from_slice(&z.to_le_bytes());
-        plane[45..53].copy_from_slice(&1.0_f64.to_le_bytes());
+        for (i, value) in normal.into_iter().enumerate() {
+            let at = 29 + i * 8;
+            plane[at..at + 8].copy_from_slice(&value.to_le_bytes());
+        }
         extra.push(Object {
             id,
             form: 0,

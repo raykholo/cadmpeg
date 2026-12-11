@@ -160,3 +160,53 @@ fn planar_face_selection_keeps_the_carrier_in_millimetres() {
     let (_, stated): (SetSelection, bool) = super::face_selection(&invalid);
     assert!(!stated);
 }
+
+#[test]
+fn a_trace_reads_every_geometry_record_and_rejects_a_partial_read() {
+    let mut bytes = proxy(559, [0.0; 3], [1.0, 0.0, 0.0], 0.010);
+    bytes.extend(proxy(559, [0.010, 0.0, 0.0], [0.0, 1.0, 0.0], 0.020));
+    bytes[104..110].copy_from_slice(&[0x74, 0x0c, 0x54, 0x25, 0x15, 0x3a]);
+    bytes[559 + 104..559 + 110].copy_from_slice(&[0x74, 0x0c, 0x54, 0x25, 0x15, 0x3a]);
+    let lines = super::edge_lines(&bytes).unwrap();
+    assert_eq!(lines.len(), 2);
+    assert!((lines[0].length - 10.0).abs() < EPS_MM);
+    assert!((lines[1].length - 20.0).abs() < EPS_MM);
+    bytes[559 + 177..559 + 185].copy_from_slice(&0.0_f64.to_le_bytes());
+    assert!(super::edge_lines(&bytes).is_none());
+}
+
+#[test]
+fn a_proxy_source_must_be_unique_in_the_selected_feature_scope() {
+    use std::collections::BTreeSet;
+    let bytes: Vec<u8> = [0x10_u32, 0x80000000, 10, 0x10, 0x80000000, 20]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    assert_eq!(
+        super::source_feature(&bytes, &BTreeSet::from([10, 20])),
+        None
+    );
+    assert_eq!(
+        super::source_feature(&bytes, &BTreeSet::from([20])),
+        Some(20)
+    );
+}
+
+#[test]
+fn a_counted_curve_cache_retains_prefixes_and_rejects_incomplete_records() {
+    use crate::test_support::native_operations::{line_geometry, LINES};
+    let mut bytes = 2_u32.to_le_bytes().to_vec();
+    for line in LINES {
+        bytes.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
+        bytes.extend(line_geometry(line));
+    }
+    let lines = super::cached_lines(&bytes, 0).unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].1, [1, 2, 3, 4, 5, 6]);
+    assert!((lines[1].0.length - 20.0).abs() < EPS_MM);
+    assert!(super::cached_lines(&bytes[..bytes.len() - 1], 0).is_none());
+    bytes[4 + 71 + 6] = 14;
+    assert!(super::cached_lines(&bytes, 0).is_none());
+    bytes[..4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(super::cached_lines(&bytes, 0).is_none());
+}

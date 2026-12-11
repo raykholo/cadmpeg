@@ -28,9 +28,11 @@ use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector3};
 use crate::construction;
 use crate::extents::profile_selection;
 use crate::features::{feature_id, function_span, Kind, Listed};
-use crate::layout::{arc_2d, circle_2d, hole_2d, line_2d, profile, profile_2d};
+use crate::layout::{
+    arc_2d, circle_2d, hole_2d, line_2d, profile, profile_2d, profile_list_header,
+};
 use crate::loss::SolidEdgeLossCode;
-use crate::psm::{Cluster, Object, TypeTable};
+use crate::psm::{reference_list, Cluster, Object, TypeTable, REFERENCE_ENTRY};
 
 /// The class of a feature stored as a part function.
 const PART_CLASS: &str = "CLSID_JMPart";
@@ -57,12 +59,7 @@ pub(crate) const PROFILE_AFTER_NAME_SHORT: usize = 68;
 pub(crate) const PROFILE_AFTER_NAME_HELIX: usize = 128;
 /// Bytes of the header that precedes each list of profile identifiers of a
 /// swept protrusion: a flag word, the entry count, and a flag word (§5.3).
-const SWEEP_LIST_HEADER: usize = 12;
-/// Bytes from the start of a list header to its entry count.
-const SWEEP_LIST_COUNT_AT: usize = 4;
-/// Bytes of one list entry: the profile identifier and the 16-byte class
-/// identifier of the profile.
-const SWEEP_LIST_ENTRY: usize = 20;
+const SWEEP_LIST_HEADER: usize = profile_list_header::LEN;
 
 /// The profile identifiers of a swept protrusion: the trace curves, which are
 /// the path and then its guide curves, and the section profiles.
@@ -72,38 +69,51 @@ pub(crate) struct SweepProfiles {
     pub(crate) sections: Vec<u32>,
 }
 
-/// The entries of the list whose header starts at `at`, and the offset after
-/// the list. `None` where the stored block is too short to hold the list.
-fn sweep_list(bytes: &[u8], at: usize) -> Option<(Vec<u32>, usize)> {
-    let count = usize::try_from(View::u32_le_at(
-        bytes,
-        at.checked_add(SWEEP_LIST_COUNT_AT)?,
-    )?)
-    .ok()?;
-    let first = at.checked_add(SWEEP_LIST_HEADER)?;
-    let next = first.checked_add(count.checked_mul(SWEEP_LIST_ENTRY)?)?;
-    if next > bytes.len() {
-        return None;
-    }
-    let mut ids = Vec::new();
-    for index in 0..count {
-        ids.push(View::u32_le_at(
-            bytes,
-            first.checked_add(index.checked_mul(SWEEP_LIST_ENTRY)?)?,
-        )?);
-    }
-    Some((ids, next))
-}
-
 /// The profile lists of a swept protrusion whose function name ends at `end`
 /// (§5.3). `None` where the stored block is too short to hold them.
 pub(crate) fn sweep_profiles(object: &Object<'_>, end: usize) -> Option<SweepProfiles> {
     let header = end
         .checked_add(PROFILE_AFTER_NAME)?
         .checked_sub(SWEEP_LIST_HEADER)?;
-    let (traces, next) = sweep_list(object.bytes, header)?;
-    let (sections, _) = sweep_list(object.bytes, next)?;
+    let (traces, next) = reference_list(object.bytes, header)?;
+    let (sections, _) = reference_list(object.bytes, next)?;
     Some(SweepProfiles { traces, sections })
+}
+
+pub(crate) fn extrusion_profiles(object: &Object<'_>, end: usize) -> Option<(Vec<u32>, usize)> {
+    let header = end
+        .checked_add(PROFILE_AFTER_NAME)?
+        .checked_sub(SWEEP_LIST_HEADER)?;
+    let first = || View::u32_le_at(object.bytes, end.checked_add(PROFILE_AFTER_NAME)?);
+    if View::u32_le_at(
+        object.bytes,
+        header.checked_add(profile_list_header::MARKER)?,
+    )? != profile_list_header::MARKER_VALUE
+        || View::u32_le_at(
+            object.bytes,
+            header.checked_add(profile_list_header::REFERENCES)?,
+        )? != profile_list_header::REFERENCES_VALUE
+    {
+        let count = View::u32_le_at(
+            object.bytes,
+            end.checked_add(crate::layout::extrude_profiles::COUNT)?,
+        )?;
+        let shift = match count {
+            0 | 1 => 0,
+            2 | 4 => (count as usize - 1).checked_mul(REFERENCE_ENTRY)?,
+            _ => return None,
+        };
+        return Some((vec![first()?], shift));
+    }
+    let (mut ids, _) = reference_list(object.bytes, header)?;
+    if ids.is_empty() {
+        ids.push(View::u32_le_at(
+            object.bytes,
+            end.checked_add(PROFILE_AFTER_NAME)?,
+        )?);
+    }
+    let shift = ids.len().checked_sub(1)?.checked_mul(REFERENCE_ENTRY)?;
+    Some((ids, shift))
 }
 
 /// The function of a swept protrusion, whose profiles are two lists (§5.3).
@@ -484,6 +494,19 @@ fn profile_words(
     let Some((function, end)) = function_span(object) else {
         return Vec::new();
     };
+    if matches!(
+        function.as_str(),
+        "JMProtrusionFunction" | "JMCutoutFunction"
+    ) {
+        return extrusion_profiles(object, end)
+            .map(|(ids, _)| ids.into_iter().map(Ok).collect())
+            .unwrap_or_else(|| {
+                vec![end
+                    .checked_add(PROFILE_AFTER_NAME)
+                    .and_then(|at| View::u32_le_at(object.bytes, at))
+                    .ok_or(())]
+            });
+    }
     if function == SWEEP_FUNCTION {
         return match sweep_profiles(object, end) {
             Some(lists) => lists
@@ -551,6 +574,14 @@ pub(crate) fn project(
                 )));
                 continue;
             };
+            if matches!(&entry.kind, Kind::Function(Some(function)) if function == SWEEP_FUNCTION)
+                && cluster.object(profile_id).is_some_and(|object| {
+                    types.class_name(object.form, object.flags) == Some("CLSID_JMTopologyProxy")
+                        && crate::proxy::edge_lines(object.bytes).is_some()
+                })
+            {
+                continue;
+            }
             if !claimed.insert(profile_id) {
                 losses.push(SolidEdgeLossCode::SketchUnread.note(format!(
                     "profile object {profile_id:#x} is named by more than one feature; the sketch is \

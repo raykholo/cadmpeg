@@ -537,30 +537,18 @@ fn displaced_cutout_depth() {
 }
 
 #[test]
-fn limiting_planes_are_sorted_along_the_profile_normal() {
-    use cadmpeg_ir::design::selection::Picks;
-    use cadmpeg_ir::geometry::InlineSurface;
+fn limiting_planes_keep_slot_order_and_direction() {
     let result = decode(crate::test_support::plane_extent_document(&XY, &square()));
-    let Some(Span::Between { start, end }) = &extrude_of(&result).span else {
+    let extrude = extrude_of(&result);
+    assert!(reversed(extrude));
+    let Some(Span::Between { start, end }) = &extrude.span else {
         panic!("expected bounded span")
     };
-    for (limit, expected) in [(start, -10.0), (end, 20.0)] {
-        let Limit::ToGeometry { target, .. } = limit.as_ref() else {
+    for (limit, expected) in [(start, 20.0), (end, -10.0)] {
+        let Limit::ToPlane(plane) = limit.as_ref() else {
             panic!("expected plane target")
         };
-        let Picks::Named(picks) = &target.picks else {
-            panic!("expected plane pick")
-        };
-        let Some(InlineSurface::Plane(plane)) = picks.as_slice()[0]
-            .witness
-            .as_ref()
-            .unwrap()
-            .surface
-            .as_ref()
-        else {
-            panic!("expected plane carrier")
-        };
-        assert!((plane.origin().get().z - expected).abs() <= EPS_VALUE);
+        assert!((plane.resolved.as_ref().unwrap().origin.get().z - expected).abs() <= EPS_VALUE);
     }
 }
 
@@ -598,4 +586,56 @@ fn through_all_cutout_side_six_reads_both_sides_with_a_loss() {
             .count(),
         1
     );
+}
+
+#[test]
+fn construction_curves_do_not_precede_the_first_body_feature() {
+    use crate::features::{Kind, Listed};
+    let listed = [
+        "JMSketch3DFeatureRecompute",
+        "SEDerivedCurveAssocFunction",
+        EXTRUDE,
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, function)| Listed {
+        object: i as u32 + 1,
+        kind: Kind::Function(Some(function.to_owned())),
+        suppressed: None,
+    })
+    .collect::<Vec<_>>();
+    assert_eq!(super::first_feature(&listed), Some(3));
+}
+
+#[test]
+fn oblique_limiting_planes_keep_their_geometry_carriers() {
+    use cadmpeg_ir::design::selection::Picks;
+    use cadmpeg_ir::geometry::InlineSurface;
+    let normal = [0.6, 0.0, 0.8];
+    let result = decode(crate::test_support::plane_extent_document_with_normal(
+        &XY,
+        &square(),
+        normal,
+    ));
+    let Some(Span::Between { start, end }) = &extrude_of(&result).span else {
+        panic!("expected bounded span")
+    };
+    for (limit, expected) in [(start, -10.0), (end, 20.0)] {
+        let Limit::ToGeometry { target, .. } = limit.as_ref() else {
+            panic!("expected geometry target")
+        };
+        let Picks::Named(picks) = &target.picks else {
+            panic!("expected plane pick")
+        };
+        let Some(InlineSurface::Plane(plane)) = picks.as_slice()[0]
+            .witness
+            .as_ref()
+            .unwrap()
+            .surface
+            .as_ref()
+        else {
+            panic!("expected plane carrier")
+        };
+        assert!((plane.origin().get().z - expected).abs() <= EPS_VALUE);
+    }
 }

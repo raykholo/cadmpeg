@@ -33,6 +33,15 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureExtentDimensionAssumed,
     FeatureExtentSideAssumed,
     FeatureExtentKeypointAssumed,
+    FeatureMultiProfileAssumed,
+    FeaturePlaneLimitsAssumed,
+    FeatureSweepTraceAssumed,
+    FeatureConstructionAssumed,
+    FeatureConstructionUnread,
+    FeatureBooleanAssumed,
+    FeatureBooleanUnread,
+    FeatureSplitFaceAssumed,
+    FeatureMultibodyBooleanAssumed,
     FeatureHelixPitchAssumed,
     FeatureDressupUnread,
     FeatureThreadUnread,
@@ -133,6 +142,33 @@ impl SolidEdgeLossCode {
             Self::FeatureExtentSideAssumed => (
                 "feature.extent-side-assumed",
                 LossTaxonomy::TopologyGaugeSubstituted,
+            ),
+            Self::FeatureConstructionAssumed => {
+                ("feature.construction-assumed", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureConstructionUnread => {
+                ("feature.construction-unread", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureBooleanAssumed => {
+                ("feature.boolean-assumed", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureMultibodyBooleanAssumed => (
+                "feature.multibody-boolean-assumed",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::FeatureSplitFaceAssumed => {
+                ("feature.split-face-assumed", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureBooleanUnread => ("feature.boolean-unread", LossTaxonomy::RecordNotTyped),
+            Self::FeatureSweepTraceAssumed => {
+                ("feature.sweep-trace-assumed", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeaturePlaneLimitsAssumed => {
+                ("feature.plane-limits-assumed", LossTaxonomy::RecordNotTyped)
+            }
+            Self::FeatureMultiProfileAssumed => (
+                "feature.multi-profile-assumed",
+                LossTaxonomy::RecordNotTyped,
             ),
             Self::FeatureExtentUnread => ("feature.extent-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureDressupUnread => ("feature.dressup-unread", LossTaxonomy::RecordNotTyped),

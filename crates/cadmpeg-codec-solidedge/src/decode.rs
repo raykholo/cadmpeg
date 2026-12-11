@@ -207,12 +207,16 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                     cadmpeg_core::decode::u64_from_index(candidate.geometry.entity_count()),
                     "admit Solid Edge partition entities",
                 )?;
+                let names = candidate.design.names.entries().clone();
                 ir.try_append(
                     candidate.geometry,
                     candidate.model,
                     candidate.native,
                     |_| Ok(Ok::<_, CodecError>(())),
                 )??;
+                let mut combined_names = ir.design.names.entries().clone();
+                combined_names.extend(names);
+                ir.design.names = cadmpeg_ir::design::names::NameTable::from(combined_names);
                 stored_resolutions.extend(resolutions);
                 Ok::<_, CodecError>(())
             })?;
@@ -261,7 +265,8 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
             body.losses.push(part.commit(ctx, &mut ir, &mut fidelity)?);
         }
         body.losses.push(
-            SolidEdgeLossCode::AttributesPending.note("body names and colours remain undecoded"),
+            SolidEdgeLossCode::AttributesPending
+                .note("body display names and colours remain undecoded"),
         );
     }
     let mut precisions = Vec::new();

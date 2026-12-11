@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::{u64_from_index, DecodeContext};
 use cadmpeg_core::CodecError;
+use cadmpeg_ir::design::names::{NameEntry, NameTable};
+use cadmpeg_ir::design::refs::EntityRef;
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
 use cadmpeg_ir::geometry::{
     Curve, CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, Surface, SurfaceGeometry,
@@ -123,6 +125,7 @@ fn ptr(node: Node<'_>, field: &str) -> Option<u32> {
 const ROLE_DEFINITION: &[u8] = b"MONIKER/BODY_ID_ATTRIB";
 /// The role number of a construction body.
 const ROLE_CONSTRUCTION: u32 = 96;
+const ROLE_DESIGN: u32 = 86;
 
 /// The number of a role string, `SE <build> Type<number>`.
 fn role_number(text: &[u8]) -> Option<u32> {
@@ -559,6 +562,7 @@ pub(crate) fn project(
     let mut ir = CadIr::empty();
     let mut selected_shells = BTreeMap::new();
     let mut stored_resolutions = BTreeMap::new();
+    let mut body_names = BTreeMap::new();
     for body in nodes
         .values()
         .copied()
@@ -594,6 +598,17 @@ pub(crate) fn project(
                 "the body of node {} is a construction body, not design geometry",
                 body.index()
             )));
+        }
+        if body_role(&nodes, body.index()) == Some(ROLE_DESIGN) {
+            if let Some(identifier) = body_identifier(&nodes, body.index()) {
+                body_names.insert(
+                    EntityRef::Body(body_id(stream, body.index())),
+                    NameEntry {
+                        name: None,
+                        native: Some(crate::body_names::native_name(identifier)),
+                    },
+                );
+            }
         }
         ir.geometry.bodies.push(Body {
             id: body_id(stream, body.index()),
@@ -1345,6 +1360,7 @@ pub(crate) fn project(
         });
     }
     trim_edges(ctx, &mut ir, &fit_tolerances, document_linear, losses)?;
+    ir.design.names = NameTable::from(body_names);
     Ok((ir, stored_resolutions))
 }
 
