@@ -84,7 +84,7 @@ def feature_method(op):
 
 def is_asm2(design_id):
     """A11 to A26: the assembly recipes with placements, subassemblies, joints, mirror, flexible and iPart."""
-    return bool(re.fullmatch(r'A(1[1-9]|2[0-6])[a-z]', design_id))
+    return design_id == 'A27a' or bool(re.fullmatch(r'A(1[1-9]|2[0-6])[a-z]', design_id))
 
 
 def lint_vb(text):
@@ -468,7 +468,11 @@ class InventorContractTests(unittest.TestCase):
     def test_every_real_recipe_and_twin(self):
         spec = json.loads(REAL.read_text())
         module = generated(spec)
-        self.assertEqual([d['id'] for d in module.DESIGNS], [r['id']+v for r in spec['recipes'] for v in r['variants']])
+        wanted = [r['id']+v for r in spec['recipes'] for v in r['variants']]
+        # A27b supplies the Pin file consumed by A27a, so it builds first.
+        wanted.remove('A27b')
+        wanted.insert(wanted.index('A27a'), 'A27b')
+        self.assertEqual([d['id'] for d in module.DESIGNS], wanted)
         statuses = {}
         for major in (20, 22):
             for design in module.DESIGNS:
@@ -643,8 +647,9 @@ class InventorContractTests(unittest.TestCase):
             self.skipTest('SPEC lane core pending')
         core = module_at('inventor_shared_spec_core',core_path)
         spec = json.loads(REAL.read_text())
-        self.assertEqual([(d['id'],d['ops']) for d in generated(spec).DESIGNS],
-                         [(d['id'],d['ops']) for d in core.iter_recipes(spec)])
+        # A27 changes dependency order, while each design's resolved operations remain identical.
+        self.assertEqual({d['id']: d['ops'] for d in generated(spec).DESIGNS},
+                         {d['id']: d['ops'] for d in core.iter_recipes(spec)})
 
     def test_physical_parameters_and_flip(self):
         module = generated(SAMPLE)
@@ -684,10 +689,10 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 274)  # Includes the feature isolation cases.
+        self.assertEqual(len(module.DESIGNS), 276)  # A27a/b add nested placements and the Pin helper. Includes the feature isolation cases.
         # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
         # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 261)  # Unsupported property kinds retain explicit API gap reasons; P04f, P04g and P04h now retain suppressed fillets.
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 263)  # A27a/b are scripted. Unsupported property kinds retain explicit API gap reasons; P04f, P04g and P04h now retain suppressed fillets.
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])
@@ -1156,7 +1161,7 @@ class InventorAssemblyV2Tests(unittest.TestCase):
 
     def test_the_spec_has_every_design_and_the_expectations_match_it(self):
         self.assertEqual(sorted(d for d in self.designs if is_asm2(d)), ASM2_IDS)
-        self.assertEqual(len(ASM2_IDS), 44)
+        self.assertEqual(len(ASM2_IDS), 45)  # A27a adds the nested Pair placements.
 
     def test_every_design_builds_at_the_expected_placements_on_2016_and_newer(self):
         for major in (20, 22):
@@ -1470,8 +1475,8 @@ class InventorAssemblyV2Tests(unittest.TestCase):
             any(k in o for k in ('place', 'subassembly', 'motion', 'mirror',
                                 'suppress_constraint', 'flexible', 'move_child', 'edit_source', 'ipart'))
             or 'circular' in o.get('pattern', {}) for o in d['ops'] if o['type'] == 'assembly')]
-        self.assertEqual(len(assembly), 66)
-        self.assertEqual(len(restored), 43)
+        self.assertEqual(len(assembly), 67)  # A27a adds a native assembly.
+        self.assertEqual(len(restored), 44)  # A27a uses the restored nested placement path.
         self.assertFalse(self.designs['A23b']['scripted'])
         self.assertNotIn('run from the Python builder', vb)
         for key in ('place', 'subassembly', 'motion', 'mirror', 'suppress_constraint',

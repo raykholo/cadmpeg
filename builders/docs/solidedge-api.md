@@ -80,7 +80,7 @@ The [DimensionType property page](https://support.industrysoftware.automation.si
 
 ## Remaining coverage review (2026-12-06)
 
-The builder retains 249 scripted designs out of 268. No remaining recipe is
+The builder retains 251 scripted designs out of 270. No remaining recipe is
 promoted by a member-name inventory alone: that inventory gives neither argument
 order nor body-selection semantics. Build and independent read-back must both be
 implemented before changing eligibility.
@@ -100,3 +100,5 @@ implemented before changing eligibility.
 These are source and metadata reviews, not new Solid Edge execution results. A
 Solid Edge installation with callable signatures is needed to resolve the body
 targeting and thread gaps without guessing COM members.
+
+A27 adds nested subassembly placements and its reusable Pin helper.

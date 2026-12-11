@@ -1,3 +1,6 @@
+## v1.93 — 2026-12-10
+- Add A27 r1, nested subassembly placements, for Fusion, SolidWorks, Inventor, Onshape and Solid Edge, with a shared Pin helper and analytic world positions and volume.
+
 ## v1.92 — 2026-12-10
 
 - We add P33: split a top face with a sketch line and an offset plane. Fusion and Inventor reuse native face splits; SolidWorks and Onshape report missing emitter paths.
