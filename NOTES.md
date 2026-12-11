@@ -36,6 +36,22 @@ All remote jobs used buildq and the private input dependency. Each submitted job
 - The previous pass's build job `1797026834.634737-a6b4e52d` ended with exit 2: buildq refused to copy programs from xps because its glibc version exceeds the client's version. It did not provide a runnable lane binary.
 - No Rust test ran. No before/after codec measurement exists because no codec change was made.
 
-## Blockers
+## Third-pass checks
 
-The loaded brief references original steps 2–4 but does not provide them. A request for those steps remains unanswered. Carrier-versus-boundary validity, a failing synthetic SolidCraft reproducer, ownership of the four face failures, and ownership of the cadmpeg orientation warnings remain unresolved. The requested fix or failing synthetic reproducer is incomplete. Further work must use the missing criteria and distinguish carrier evaluation from boundary evaluation before selecting a production change.
+The current brief supplies the carrier-versus-boundary criteria. The missing-criteria blocker from the preceding pass is resolved.
+
+An aurora conversion completed with exit 0. Its text log contains `step/geometry.procedural-reduced-to-carrier`. The matching line supplies no entity identifier. The log search found no `step/geometry.carrier-not-written` code. This establishes a carrier reduction in the conversion, but does not associate that reduction with any of the four dropped faces. It does not establish boundary error.
+
+The installed cadmpeg reports version 0.6.1. Its source dump contains 8 model bodies, 134 model faces, 278 model edges, and 278 model curves. The prior Dutchman STEP contains 953 faces. The installed decoder's dump therefore does not establish the source-to-STEP face correspondence. The expected release and debug executable paths in the aurora main checkout contained no executable.
+
+A lane build with `sldprt,step` features reached exit 2 on xps because buildq refused binary transport across the library-version mismatch. A replacement with `--avoid xps` reached exit 130 without execution after a 45-minute wait returned 124. Its wait log lists aurora memory limits, occupied slots, and worker eligibility constraints. Neither build supplied a usable lane binary.
+
+The remote help and installed-decoder probes completed with exit 0. One detached conversion probe reached exit 130 without execution. A foreground conversion probe reached exit 127 on gd90-1. Requiring `dutchman,solidcraft-cli` routed the replacement to aurora; conversion and loss-code inspection completed with exit 0. A final aurora executable-path and loss-identifier probe also completed with exit 0. All submitted jobs have terminal results. No Rust test ran.
+
+## Outstanding work
+
+1. Blocked: map each dropped STEP face to a source surface with a matching decoder. The installed decoder returns a different face set; the lane build produced no runnable binary.
+2. Blocked: establish whether each written surface is approximate, sample each boundary curve, compute its maximum surface distance, and establish the import tolerance. The reduction loss alone does not supply this evidence.
+3. Blocked: select and implement a writer correction and a synthetic regression test after the boundary measurement establishes ownership. No codec change is proposed from the current evidence.
+4. Blocked: obtain before/after open-body and dropped-face counts after a correction. The baseline remains 1 open body of 8 and 4 dropped faces.
+5. Conditional: produce a synthetic SolidCraft reproducer if exact surfaces and in-tolerance boundaries establish importer ownership. Neither condition has been established. No reproducer has been written.
