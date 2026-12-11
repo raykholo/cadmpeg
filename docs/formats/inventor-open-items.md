@@ -436,7 +436,7 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Need.** Parts with this class from at least three distinct designs, with the stored states before and after the feature. Each operand slot requires its role and valid values. The selected profile, depth rule, direction, and any sheet-normal controls require agreement with the stored result. Controlled changes must separate fixed depth, through-thickness termination, reversed direction, and cuts across bends.
 
-**Note.** The decoder reports `feature.native-class-unrecognized` for this class.
+**Note.** The decoder reports `feature.native-class-unrecognized` for this class. The extrusion-like slot pattern leaves the profile selection, termination, and direction operands unresolved. A typed Cut requires a reading of these operands that agrees with the stored result.
 
 ### DE-26. Zero-distance extrusion Cuts in sheet-metal parts
 
