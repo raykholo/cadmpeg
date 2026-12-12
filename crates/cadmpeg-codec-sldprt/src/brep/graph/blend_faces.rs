@@ -22,6 +22,14 @@ use crate::brep::blend_surface::{self, BlendCache};
 use crate::brep::index::{BlendMemo, CarrierIndex, MAX_FIT_WORKERS};
 use crate::brep::replay_solves::ReplaySolves;
 
+const BOUNDARY_DEVIATION_TOLERANCE_MM: f64 = 1.0e-4;
+
+fn boundary_tolerance(radius: f64, vertex_allowance: f64, fitted: f64) -> f64 {
+    (radius * BLEND_VERTEX_MISS_RADIUS_FRACTION)
+        .min(vertex_allowance + fitted)
+        .min(BOUNDARY_DEVIATION_TOLERANCE_MM)
+}
+
 /// What the blend faces of one graph read.
 #[derive(Clone, Copy)]
 pub(super) struct BlendFaces<'a> {
@@ -344,9 +352,11 @@ impl<'a> BlendFaces<'a> {
         match (&cache, carriers.curve(blend.spine)) {
             (Some((fitted, cache)), Some(spine)) => {
                 let spine = &spine.carrier().geometry;
-                let allowed = (blend.signed_radius.abs()
-                    * BLEND_VERTEX_MISS_RADIUS_FRACTION)
-                    .min(blend_vertex_allowance(t, f, edge_tolerances) + fitted);
+                let allowed = boundary_tolerance(
+                    blend.signed_radius.abs(),
+                    blend_vertex_allowance(t, f, edge_tolerances),
+                    *fitted,
+                );
                 if ReplaySolves::covers(solves, ctx, cache, spine, &boundary, allowed)?
                     == Some(false)
                 {
@@ -363,7 +373,7 @@ impl<'a> BlendFaces<'a> {
                     };
                     note = Some(
                         crate::loss::SldprtLossCode::GeometryCarrierApproximated.note(format!(
-                            "{}: the cache of the rolling-ball blend of radius {} mm misses {at} by {miss} mm, more than the {allowed} mm allowed (its edges' tolerance plus its fit tolerance, at most a quarter of the radius); the face keeps the cache.",
+                            "{}: the cache of the rolling-ball blend of radius {} mm misses {at} by {miss} mm, more than the {allowed} mm boundary check tolerance; the face keeps the cache and its procedural construction.",
                             id_face(f.bridge_attr).as_str(),
                             blend.signed_radius.abs(),
                         )),
@@ -383,5 +393,67 @@ impl<'a> BlendFaces<'a> {
             cache: cache.map(|(_, cache)| cache),
             note,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::brep::blend_surface::{self, BlendInputs};
+    use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
+    use cadmpeg_ir::geometry::analytic::{LineCurve, PlaneSurface};
+    use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry};
+    use cadmpeg_ir::math::{Point3, Vector3};
+
+    #[test]
+    fn loose_fit_tolerance_does_not_hide_a_boundary_deviation() {
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+        let plane = |normal, reference| {
+            SolvedSurfaceGeometry::Plane(
+                PlaneSurface::try_new(Point3::new(0.0, 0.0, 0.0), normal, reference).unwrap(),
+            )
+        };
+        let floor = plane(Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0));
+        let wall = plane(Vector3::new(0.0, 1.0, 0.0), Vector3::new(1.0, 0.0, 0.0));
+        let spine = CurveGeometry::Solved(SolvedCurveGeometry::Line(
+            LineCurve::try_new(Point3::new(0.0, 2.0, 2.0), Vector3::new(1.0, 0.0, 0.0)).unwrap(),
+        ));
+        let boundary = [
+            Point3::new(0.0, 2.0, 0.0),
+            Point3::new(10.0, 2.0, 0.0),
+            Point3::new(0.0, 0.0, 2.0),
+            Point3::new(10.0, 0.0, 2.0),
+        ];
+        let cache = blend_surface::solve(
+            &ctx,
+            &BlendInputs {
+                spine: &spine,
+                supports: [&floor, &wall],
+                radius: 2.0,
+                boundary: &boundary,
+                vertices: &boundary,
+                tolerance: 1.0e-6,
+            },
+            |_, fit| fit(),
+        )
+        .unwrap()
+        .unwrap()
+        .cache;
+        let mut displaced = boundary.to_vec();
+        displaced.push(Point3::new(5.0, 2.0, -0.01));
+        let allowed = super::boundary_tolerance(2.0, 0.5, 0.1);
+        assert_eq!(
+            blend_surface::covers(&ctx, &cache, &spine, &displaced, allowed).unwrap(),
+            Some(false)
+        );
+        let miss = blend_surface::vertex_miss(&ctx, &cache, &spine, &displaced)
+            .unwrap()
+            .unwrap();
+        assert!((miss - 0.01).abs() < 1.0e-5);
+        assert_eq!(
+            blend_surface::covers(&ctx, &cache, &spine, &boundary, allowed).unwrap(),
+            Some(true)
+        );
     }
 }

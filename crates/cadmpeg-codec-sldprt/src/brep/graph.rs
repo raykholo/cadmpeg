@@ -4140,6 +4140,8 @@ fn decode_graph_inner(
                     if emitted_curves.insert(curve_attr) {
                         emit_curve(ctx, &mut out, carrier)?;
                         out.approximations.intersection(indexed);
+                        out.approximations
+                            .intersection_supports(indexed, carriers)?;
                         if matches!(indexed, IndexedCurve::Derived(_)) {
                             let offset = carrier.offset;
                             annotations.note(
@@ -4819,6 +4821,8 @@ fn decode_graph_inner(
                         if emitted_curves.insert(blend.spine) {
                             emit_curve(ctx, &mut out, carrier)?;
                             out.approximations.intersection(indexed);
+                            out.approximations
+                                .intersection_supports(indexed, carriers)?;
                             annotations.note(
                                 id_curve(blend.spine),
                                 &source_stream,

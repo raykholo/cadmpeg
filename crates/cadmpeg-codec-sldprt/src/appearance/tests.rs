@@ -442,10 +442,6 @@ fn decode_binds_entity53_color_to_face() {
     ));
     body.extend(entity53_color(900, [0.25, 0.5, 0.75]));
     body.extend(owned_triangle(0, 700, 0.0));
-    // The fixture declares a `swVersion` so the exact loss count below stays a
-    // statement about appearance binding. Without one the part classifies as
-    // `sldprt:unknown` and picks up `source.dialect-unverified`, which has
-    // nothing to do with what this test asserts.
     let mut fixture = sldprt_with_body(&body);
     add_solidworks_version(&mut fixture, 13100);
     let mut cur = Cursor::new(fixture);
@@ -454,14 +450,17 @@ fn decode_binds_entity53_color_to_face() {
         .unwrap();
     assert_eq!(
         result.report().losses.len(),
-        1,
+        2,
         "{:#?}",
         result.report().losses
     );
-    assert_eq!(
-        result.report().losses[0].message,
-        "1 configuration state(s) are inferred from geometry partitions without native configuration definitions."
-    );
+    assert!(result.report().losses.iter().any(|loss| loss.message ==
+        "1 configuration state(s) are inferred from geometry partitions without native configuration definitions."));
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code.local_code() == "topology.shell-edge-unpaired"));
     let binding = result
         .ir()
         .model

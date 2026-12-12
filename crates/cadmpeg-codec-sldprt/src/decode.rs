@@ -3742,6 +3742,28 @@ pub(crate) fn brep_losses(
     let mut taken = decoded.take_losses()?;
     let s = &decoded.stats;
     let mut losses = Vec::new();
+    let faces: std::collections::BTreeMap<_, _> = decoded
+        .faces
+        .iter()
+        .map(|face| (&face.id, &face.shell))
+        .collect();
+    let loops: std::collections::BTreeMap<_, _> =
+        decoded.loops.iter().map(|lp| (&lp.id, &lp.face)).collect();
+    let mut uses = std::collections::BTreeMap::new();
+    for coedge in &decoded.coedges {
+        if let Some(shell) = loops
+            .get(&coedge.owner_loop)
+            .and_then(|face| faces.get(face))
+        {
+            *uses.entry((*shell, &coedge.edge)).or_insert(0usize) += 1;
+        }
+    }
+    let unpaired = uses.values().filter(|count| **count != 2).count();
+    if unpaired != 0 {
+        losses.push(SldprtLossCode::TopologyShellEdgeUnpaired.note(format!(
+            "{unpaired} shell edge(s) have other than two coedge uses; shell closure is not established."
+        )));
+    }
 
     if s.unknown_surface_faces > 0 || s.unknown_procedural_supports > 0 {
         let mut message = Vec::new();
@@ -3792,11 +3814,11 @@ pub(crate) fn brep_losses(
     if s.wrapper_contained_ranges > 0 {
         losses.push(
             SldprtLossCode::GeometryWrapperRangeContainedAssumed.note(format!(
-            "{} edge(s) on a bounded-curve wrapper whose range ends match the edge vertices in \
+                "{} edge(s) on a bounded-curve wrapper whose range ends match the edge vertices in \
              neither order take the range and direction of the part of the curve between their \
              vertices that the wrapper range holds.",
-            s.wrapper_contained_ranges
-        )),
+                s.wrapper_contained_ranges
+            )),
         );
     }
     if s.ambiguous_pcurve_parameters > 0 {
@@ -4754,10 +4776,10 @@ fn build_container_report(
     if !geometry_given_up {
         losses.push(
             SldprtLossCode::GeometryParasolidNotTransferred.note(format!(
-            "Parasolid B-rep geometry was not transferred: no partition/deltas stream resolved \
+                "Parasolid B-rep geometry was not transferred: no partition/deltas stream resolved \
              into a topology graph. {payload_sources} payload source(s) were enumerated, \
              {parasolid_sources} carrying Parasolid streams."
-        )),
+            )),
         );
         losses.push(SldprtLossCode::TopologyGraphNotTransferred.note(
             "B-rep topology graph (body/region/shell/face/loop/coedge/edge/vertex) was not built \
