@@ -826,7 +826,15 @@ fn plane_projection_retains_conic_carriers() {
     let z = Vector3::new(0.0, 0.0, 1.0);
     let x = Vector3::new(1.0, 0.0, 0.0);
     let plane = SolvedSurfaceGeometry::Plane(PlaneSurface::try_new(origin, z, x).unwrap());
-    let frame = OrthonormalFrame3::new(Vector3::new(0.0, 1.0, 1.0), x).unwrap();
+    let frame = OrthonormalFrame3::new(
+        Vector3::new(
+            0.0,
+            std::f64::consts::FRAC_1_SQRT_2,
+            std::f64::consts::FRAC_1_SQRT_2,
+        ),
+        x,
+    )
+    .unwrap();
     let result = super::certified::conic(&plane, origin, &frame, 2.0, 2.0).unwrap();
     let SolvedCurveGeometry::Ellipse(ellipse) = result else {
         panic!("ellipse required")

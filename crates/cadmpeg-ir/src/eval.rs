@@ -4959,48 +4959,10 @@ fn model_curve_point_by_id_inner(
         ProceduralCurveDefinition::Projection(payload)
             if curve.geometry.solved_cache().is_none() =>
         {
-            let mut supports = payload
-                .context()
-                .sides()
-                .iter()
-                .filter_map(|side| side.surface.as_ref());
-            let support = supports.next().ok_or(EvaluationFailure::NoValue)?;
-            if supports.next().is_some() {
-                return Err(EvaluationFailure::NoValue);
-            }
-            let surface = index
-                .surfaces(support.as_str(), admission)
-                .map_err(EvaluationFailure::from)?
-                .ok_or(EvaluationFailure::NoValue)?;
-            let point =
-                model_curve_point_by_id_inner(admission, index, payload.source(), parameter)?;
-            let solved = surface
-                .geometry
-                .solved()
-                .ok_or(EvaluationFailure::NoValue)?;
-            projected_curve::project(solved, point.get()).ok_or(EvaluationFailure::NoValue)
+            projected_curve::projection_point(admission, index, payload, parameter)
         }
         ProceduralCurveDefinition::Offset(payload) if curve.geometry.solved_cache().is_none() => {
-            use crate::geometry::curve_offsets::{CurveOffsetRange, OffsetSide};
-            if matches!(payload.range(), Some(CurveOffsetRange::Variable { .. })) {
-                return Err(EvaluationFailure::NoValue);
-            }
-            let OffsetSide::PlaneNormal { normal } = payload.side() else {
-                return Err(EvaluationFailure::NoValue);
-            };
-            let source = model_curve_differential_by_id_inner(
-                admission,
-                index,
-                payload.source(),
-                parameter,
-            )?;
-            projected_curve::offset(
-                source.point.get(),
-                source.tangent()?.get(),
-                normal.get(),
-                payload.distance().get(),
-            )
-            .ok_or(EvaluationFailure::NoValue)
+            projected_curve::offset_point(admission, index, payload, parameter)
         }
         ProceduralCurveDefinition::Replica { source, transform } => placed_point(
             *transform,

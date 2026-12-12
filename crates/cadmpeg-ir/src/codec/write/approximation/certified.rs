@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::*;
+use super::{keep_refusal, FitBudget, FitEvaluation, MAX_PATCHES};
+use crate::eval::model_curve_point_by_id;
+use crate::geometry::analytic::{EllipseCurve, LineCurve};
+use crate::geometry::curve_offsets::{CurveOffsetRange, OffsetSide};
+use crate::geometry::nurbs::{NurbsCurve, NurbsPoles3};
+use crate::geometry::{ProceduralCurveDefinition, SolvedCurveGeometry, SolvedSurfaceGeometry};
+use crate::ids::CurveId;
+use crate::index::{ModelIndex, StandardIndex};
+use crate::math::portable::Portable;
+use crate::math::{Point3, Vector3};
+use crate::units::{OrthonormalFrame3, UnitVector3};
 
 pub(super) fn fit(
     index: &ModelIndex<'_>,
@@ -52,7 +62,6 @@ pub(super) fn fit(
         }
         let bound = match definition {
             ProceduralCurveDefinition::Offset(p) => {
-                use crate::geometry::curve_offsets::{CurveOffsetRange, OffsetSide};
                 if matches!(p.range(), Some(CurveOffsetRange::Variable { .. })) {
                     return None;
                 }
@@ -117,20 +126,23 @@ pub(super) fn fit(
                         let height = delta.dot(axis);
                         let radial = (delta - axis.scale(height)).norm();
                         let lower = radial - reach;
-                        let slope = s.half_angle().get().tan();
+                        let slope = s.half_angle().get().portable_tan();
                         let denominator = 1.0 + slope * slope;
                         let radius = (s.radius().get() + slope * height + slope * slope * radial)
                             / denominator;
+                        let meridian = s.radius().get() + slope * height;
                         if lower <= 0.0
                             || radius <= reach * (1.0 + slope.abs())
-                            || slope * height + s.radius().get() <= slope.abs() * reach
+                            || meridian <= slope.abs() * reach
                         {
                             f64::INFINITY
                         } else {
-                            let radius_max = radius + reach * (1.0 + slope.abs());
-                            16.0 * (1.0 + slope.abs()).powi(2)
-                                * (acceleration + speed * speed / lower)
-                                * (1.0 + radius_max / lower)
+                            let turn = speed * speed / lower;
+                            let direction = acceleration / lower + 3.0 * turn / lower;
+                            acceleration
+                                + (slope.abs() * (2.0 * acceleration + 3.0 * turn)
+                                    + (meridian + slope.abs() * reach) * direction)
+                                    / denominator
                         }
                     }
                     _ => return None,
@@ -162,16 +174,15 @@ pub(super) fn fit(
 pub(super) fn conic(
     surface: &SolvedSurfaceGeometry,
     center: Point3,
-    frame: &crate::units::OrthonormalFrame3,
+    frame: &OrthonormalFrame3,
     major: f64,
     minor: f64,
 ) -> Option<SolvedCurveGeometry> {
-    use crate::geometry::analytic::{EllipseCurve, LineCurve};
     let SolvedSurfaceGeometry::Plane(plane) = surface else {
         return None;
     };
     let normal = *plane.frame().axis().as_raw();
-    let flatten = |v: crate::math::Vector3| v - normal.scale(v.dot(normal));
+    let flatten = |v: Vector3| v - normal.scale(v.dot(normal));
     let u = flatten(frame.reference().as_raw().scale(major));
     let v = flatten(
         frame
@@ -181,17 +192,27 @@ pub(super) fn conic(
             .scale(minor),
     );
     let center = crate::eval::projected_curve::project(surface, center)?.get();
-    let angle = 0.5 * (2.0 * u.dot(v)).atan2(u.dot(u) - v.dot(v));
-    let direction = u.scale(angle.cos()) + v.scale(angle.sin());
-    let other = v.scale(angle.cos()) - u.scale(angle.sin());
+    let angle = 0.5 * (2.0 * u.dot(v)).portable_atan2(u.dot(u) - v.dot(v));
+    let (sin, cos) = angle.portable_sin_cos();
+    let direction = u.scale(cos) + v.scale(sin);
+    let other = v.scale(cos) - u.scale(sin);
     let major = direction.norm();
-    let minor = other.norm();
+    let minor = other.norm().min(major);
+    let major_direction = *UnitVector3::normalized(direction)?.as_raw();
     if minor == 0.0 {
         return Some(SolvedCurveGeometry::Line(
-            LineCurve::try_new(center, direction).ok()?,
+            LineCurve::try_new(center, major_direction).ok()?,
         ));
     }
+    let minor_direction = *UnitVector3::normalized(other)?.as_raw();
     Some(SolvedCurveGeometry::Ellipse(
-        EllipseCurve::try_new(center, direction.cross(other), direction, major, minor).ok()?,
+        EllipseCurve::try_new(
+            center,
+            major_direction.cross(minor_direction),
+            major_direction,
+            major,
+            minor,
+        )
+        .ok()?,
     ))
 }
