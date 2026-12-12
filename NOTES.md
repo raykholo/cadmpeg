@@ -67,3 +67,11 @@ The import has 8 bodies; 7 are closed. Face counts are 9, 9, 9, 209, 102, 566, 9
 The source-kind probe failed twice: first because remote scratch artifacts do not persist between jobs, then because a text search for a spline kind returned no match. Neither failure measures surface accuracy. The corrected probe was cancelled while queued at the owner's stop request. All submitted jobs have terminal results.
 
 Source-face mapping, boundary distances, import tolerance, the conditional writer correction and synthetic test, before/after counts, and the conditional importer reproducer remain incomplete. No Rust test ran. Next: run one job that builds, decodes, exports with a structured report, and analyzes its own outputs. Enumerate the serialized surface geometry union kinds before selecting rational surfaces. Match the four written surfaces to source surfaces by their control nets and topology; return only identifiers, kinds, count summaries, and maximum boundary distances. Keep all derived geometry on the worker. Select a correction only after those measurements establish ownership.
+
+## Fifth-pass finding
+
+The STEP NURBS writer emits the IR pole grid, weights, degrees, and compressed knot vectors directly. This path does not fit a replacement surface. A solved NURBS in the IR can already contain a decoder approximation. A carrier-reduction loss alone does not identify the stage that introduced a boundary error.
+
+Surface correspondence requires comparison of pole order, weights, knots, placement, and face topology. A match of sorted pole positions identifies a candidate source surface; it does not prove surface equality. A sampled nearest-surface estimate gives an upper bound on the distance unless the minimizer has a global error bound. These checks must precede a correction to the writer.
+
+The fifth-pass diagnostic job reached exit 0. Its counts-only output and measurement limits are recorded in `.lane/REPORT.md`. No codec change or regression test was made. Defect ownership remains unresolved.
