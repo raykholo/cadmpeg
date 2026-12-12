@@ -823,7 +823,9 @@ operand groups of 13 bytes, at offsets 8 and 21. A group is the `u32`
 identifier of an operand `CLSID_JAsmReference` object, the `u32` identifier of
 its `CLSID_JMembassy` pick object, a direction byte, and the operand identifier
 again. The direction byte is `2` for the original direction and `3` for
-the reversed direction. The groups are followed by:
+the reversed direction. Each direction byte applies to its own operand.
+The stored angle retains its full turn range, including reflex angles.
+The direction bytes and the angle are independent. The groups are followed by:
 
 | Offset | Field |
 | ---: | --- |

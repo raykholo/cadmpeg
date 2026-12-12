@@ -16,7 +16,7 @@
 //! fixed-offset planar relations with plane picks and axial relations with
 //! axis picks and free rotation become typed joints. Tangent relations use
 //! native surface picks and retain their half-space setting. Angular relations use
-//! unresolved picked axes and charge `assembly.angular-sense-assumed`. Other
+//! unresolved picked axes with stored operand directions. Other
 //! placement relations add `assembly.relation-not-typed` once. A relation
 //! that does not read, a relation list entry that does not read and a constant
 //! word with another value add `assembly.relation-unread`.
@@ -412,8 +412,12 @@ fn angular_joint(record: &RelationRecord) -> Option<Joint> {
         return None;
     };
     let connector = |operand: &OperandRecord| {
+        let mut inputs = operand_inputs(operand)?;
+        for input in &mut inputs {
+            input.reversed = Some(operand.reversed.unwrap_or(false));
+        }
         Some(JointConnector::Axis(Construction {
-            inputs: operand_inputs(operand)?,
+            inputs,
             after: Vec::new(),
             solution: None,
             mode: None,
@@ -840,9 +844,6 @@ fn angular_group(
         return Err("an operand group names two different occurrences".into());
     }
     let tag = bytes.get(at + assembly_angular_operand::TAG).copied();
-    if !matches!(tag, Some(2 | 3)) {
-        return Err("an operand group lacks its tag byte".into());
-    }
     let picked = pick(
         cluster,
         types,
@@ -852,7 +853,11 @@ fn angular_group(
     operand.plane = cluster
         .object(picked)
         .and_then(|object| plane_pick(object.bytes));
-    operand.reversed = Some(tag == Some(3));
+    operand.reversed = match tag {
+        Some(2) => Some(false),
+        Some(3) => Some(true),
+        _ => None,
+    };
     Ok(operand)
 }
 
@@ -993,9 +998,15 @@ pub(super) fn project(
                 .or_else(|| tangent_joint(&relation.record, cluster))
                 .or_else(|| angular_joint(&relation.record))
             {
-                if relation.record.kind == "angular" {
+                if relation.record.kind == "angular"
+                    && relation
+                        .record
+                        .operands
+                        .iter()
+                        .any(|operand| operand.reversed.is_none())
+                {
                     losses.push(SolidEdgeLossCode::AssemblyAngularSenseAssumed.note(
-                        "angular scalar is read as radians between the picked entity axes; operand direction bytes reverse the axes; target subentities and measuring sense are unresolved, and the joint is not verified against placed geometry",
+                        "an angular operand direction byte is unknown; the operand uses its original direction",
                     ));
                 }
                 let id = joint_id(relation.record.object);

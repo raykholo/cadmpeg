@@ -1469,6 +1469,7 @@ anchor = "its `CLSID_JMembassy` pick object, a direction byte, and the operand i
 name = "tag"
 offset = 8
 type = "u8"
+note = "Operand direction: 2 original, 3 reversed; independent of the stored angle."
 source = "spec"
 anchor = "its `CLSID_JMembassy` pick object, a direction byte, and the operand identifier"
 

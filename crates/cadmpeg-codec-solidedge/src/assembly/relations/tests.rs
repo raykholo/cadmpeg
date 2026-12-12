@@ -319,7 +319,7 @@ fn an_angular_relation_states_radians_and_its_operand_groups() {
     let operands = angular["operands"].as_array().unwrap();
     assert_eq!(operands[0]["reference"], FIRST);
     assert_eq!(operands[1]["pick"], PICKS[1]);
-    assert_eq!(count(&result, "assembly.angular-sense-assumed"), 1);
+    assert_eq!(count(&result, "assembly.angular-sense-assumed"), 0);
     assert_eq!(count(&result, "assembly.relation-not-typed"), 0);
     let features = joints(&result);
     let joint = typed_joint(features.last().unwrap());
@@ -990,4 +990,54 @@ fn axial_and_tangent_joints_keep_native_operand_picks_and_controls() {
             .value,
         super::NativeNameValue::Integers(vec![i64::from(FIRST), 42])
     );
+}
+
+#[test]
+fn angular_sense_retains_reflex_angles_and_unknown_directions() {
+    for angle in [
+        std::f64::consts::FRAC_PI_4,
+        7.0 * std::f64::consts::FRAC_PI_4,
+    ] {
+        for direction in [2_u8, 3, 0xff] {
+            let result = decode(&[RelationSpec::Patched {
+                spec: Box::new(RelationSpec::Angular {
+                    id: 34,
+                    operands: [FIRST, SECOND],
+                    picks: PICKS,
+                    angle,
+                    flags: 0x3700,
+                    dimension: 52,
+                }),
+                at: crate::layout::assembly_angular::SECOND_GROUP
+                    + crate::layout::assembly_angular_operand::TAG,
+                bytes: vec![direction],
+            }]);
+            let features = joints(&result);
+            let joint = typed_joint(features[0]);
+            let JointKind::Angle {
+                angle: Some(cadmpeg_ir::design::dimension::Dimension::Literal(value)),
+                ..
+            } = &joint.kind
+            else {
+                panic!("expected a literal angle");
+            };
+            assert!((value.get() - angle).abs() <= EPS_VALUE);
+            let JointConnector::Axis(axis) = &joint.connectors[1] else {
+                panic!("expected an axis connector");
+            };
+            assert_eq!(
+                axis.inputs[0].reversed,
+                match direction {
+                    2 => Some(false),
+                    3 => Some(true),
+                    _ => Some(false),
+                }
+            );
+            assert_eq!(
+                count(&result, "assembly.angular-sense-assumed"),
+                usize::from(direction == 0xff)
+            );
+            assert_eq!(count(&result, "assembly.relation-unread"), 0);
+        }
+    }
 }

@@ -640,7 +640,7 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 4 | `reference` | `u32` | little | spec | identifier of an operand `CLSID_JAsmReference` object, the `u32` identifier of |
 | 4 | 4 | `pick` | `u32` | little | spec | its `CLSID_JMembassy` pick object, a direction byte, and the operand identifier |
-| 8 | 1 | `tag` | `u8` | little | spec | its `CLSID_JMembassy` pick object, a direction byte, and the operand identifier |
+| 8 | 1 | `tag` | `u8` | little | spec | Operand direction: 2 original, 3 reversed; independent of the stored angle. |
 | 9 | 4 | `reference_again` | `u32` | little | spec | its `CLSID_JMembassy` pick object, a direction byte, and the operand identifier |
 
 ## `assembly_angular`
