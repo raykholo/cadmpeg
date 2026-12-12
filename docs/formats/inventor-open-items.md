@@ -634,7 +634,7 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Need.** Save a solid bend with each remaining control changed separately. Reverse the sketch line and sketch plane separately. Compare the property vector, profile entity link and fixed material region. Vary the radius reference surface independently.
 
-## Fillet slot-1 auxiliary operand
+## XX-TBD: Fillet slot-1 auxiliary operand
 
 **Question.** Which record grammar and construction role apply to a non-null slot 1 of an edge-fillet property vector?
 
