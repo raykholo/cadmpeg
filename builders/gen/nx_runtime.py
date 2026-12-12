@@ -60,7 +60,7 @@ def read_face_data(uf, face):
     data = uf_readback(uf, 'AskFaceData', face.Tag)
     # Colour and tag alone cannot establish a planar face's position or normal.
     if data is None:
-        raise RuntimeError('face read-back unavailable')
+        raise RuntimeError('face read-back unavailable: unconfirmed NXOpen.UF.Modl.AskFaceData(face.Tag) and NXOpen.UF.ModlGeneral.AskFaceData(face.Tag)')
     return data
 
 
@@ -135,12 +135,12 @@ def make_sketch(part, nx, op):
     finally:
         sb.Destroy()
     curves = []
-    for entity in op['entities']:
-        curves += make_curves(part, nx, normal, entity, origin)
     # NX 2512 (12-09 volunteer run): geometry goes only into the ACTIVE sketch; a sketch fresh from Commit() answers
     # "NXException 910013: Sketch is not initialized" until it is activated. Deactivate updates the model.
     sketch.Activate(nx.Sketch.ViewReorient.FalseValue)
     try:
+        for entity in op['entities']:
+            curves += make_curves(part, nx, normal, entity, origin)
         # No constraints: the curves are added where they were made and nothing is solved, so they stay put.
         # (NX 2512, 12-09 volunteer run: CreateFixedConstraint takes a Sketch.ConstraintGeometry, not a curve.)
         for curve in curves:
@@ -267,6 +267,8 @@ def apply_op(part, nx, uf, op, state):
         finally:
             builder.Destroy()
     elif kind in ('fillet', 'chamfer'):
+        if kind == 'chamfer' and op['mode'] == 'two_distances':
+            raise RuntimeError('two-distance chamfer unavailable: unconfirmed NXOpen.Features.ChamferBuilder.ChamferOption.AsymmetricOffsets')
         body = list(part.Bodies)[0]
         selectors = op['edges'] if kind == 'fillet' else [op['edge']]
         edges = [find_edge(part, nx, body, s['edge']) for s in selectors]
@@ -282,7 +284,7 @@ def apply_op(part, nx, uf, op, state):
             builder = part.Features.CreateChamferBuilder(None)
             try:
                 options = nx.Features.ChamferBuilder.ChamferOption
-                builder.Option = options.SymmetricOffsets if op['mode'] == 'distance' else options.AsymmetricOffsets
+                builder.Option = options.SymmetricOffsets
                 builder.FirstOffset = str(op['d1'])
                 if op['mode'] == 'two_distances':
                     builder.SecondOffset = str(op['d2'])
@@ -411,7 +413,8 @@ def build_assembly(session, nx, out, row):
                 if not ins:
                     continue
                 at = [70, 0, 0] if ins['at'] == 'off_to_side_default' else ins['at']
-                key = names.get(ins['recipe'], ins['recipe'])
+                recipe = ins['recipe']
+                key = names.get(recipe, row['id'] + '-component-' + recipe)
                 if key not in MEASURED:
                     # Run in parts: the part this assembly places was built in another part. Build it here too, so this part's
                     # zip is complete on its own. (It has no row of its own here; its files ride in the zip.)
@@ -419,10 +422,11 @@ def build_assembly(session, nx, out, row):
                         # Built and saved earlier in this run, but its own check failed (so it was never measured): building it
                         # again would only save over its file. The assembly fails with the component's failure instead.
                         raise RuntimeError('component ' + key + ' failed earlier in this run; not built again')
-                    needed = BY_ID.get(key)
+                    needed = BY_ID.get(recipe)
                     if needed is None:
                         raise RuntimeError('component missing')
-                    (build_assembly if key[0] == 'A' else build_part)(session, nx, out, needed)
+                    needed = dict(needed, id=key)
+                    (build_assembly if recipe[0] == 'A' else build_part)(session, nx, out, needed)
                 base, load = session.Parts.OpenBase(str(out / (key + '.prt')))
                 load.Dispose()
                 opened.append(base)

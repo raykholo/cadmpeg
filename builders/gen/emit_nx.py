@@ -8,7 +8,7 @@ try:
     from . import core, version_guard
 except ImportError:
     import core, version_guard
-BUILDER_VERSION = '2026.12.10.2'
+BUILDER_VERSION = '2026.12.12.1'
 LAST_PUBLISHED = '2026.11.28.1'
 SUPPORTED_OPS = ('sketch', 'extrude', 'revolve', 'fillet', 'chamfer', 'shell', 'sweep', 'loft', 'assembly')
 
@@ -92,6 +92,8 @@ def _op_reason(op, ctx):
         if 'groups' in op or any(set(e) != {'edge'} for e in op['edges']):
             return 'Only one constant radius over straight selected edges is made.'
     elif kind == 'chamfer':
+        if op['mode'] == 'two_distances':
+            return 'Two-distance chamfer unavailable: unconfirmed NXOpen.Features.ChamferBuilder.ChamferOption.AsymmetricOffsets.'
         if op['mode'] not in ('distance', 'two_distances') or op.get('flip') or 'edges' in op:
             return ('Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) '
                     'not confirmed in public NX Open documentation.')
