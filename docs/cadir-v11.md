@@ -3477,6 +3477,17 @@ pub struct AngleRange {
 pub enum TableLookup { NextAtOrAbove, Linear }
 pub struct KFactorRow { pub ratio: NonNegativeReal, pub k_factor: Dimension<FiniteReal> }
 pub enum SheetMetalKind {
+    AttachedPlate {
+        profile: ProfileRef, attachment: SetSelection,
+        thickness: Dimension<PositiveLength>, side: NormalSide,
+    },
+    JoiningBend {
+        plate: FeatureId, attachment: SetSelection,
+        inside_radius: Dimension<PositiveLength>,
+        relief_width: Dimension<PositiveLength>, relief_depth: Dimension<PositiveLength>,
+        minimum_remnant: Dimension<NonNegativeLength>, seam_gap: Dimension<NonNegativeLength>,
+        transition_radius: Dimension<NonNegativeLength>,
+    },
     ApplyRule { rule: SheetMetalRuleId, bodies: Option<SetSelection> },
     Wall {
         profile: ProfileRef,

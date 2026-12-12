@@ -53,6 +53,8 @@ pub(crate) enum InventorLossCode {
     DesignRecordsNotStated,
     /// A decoded operation has operands outside the v11 operation contract.
     FeatureDesignOperationNative,
+    /// Joining-bend relief and transition forms are unread.
+    FeatureJoiningBendFormsUnread,
     /// A sketch relation retains operands whose v11 relation is unresolved.
     SketchDesignConstraintNative,
     /// An optional feature label is empty and has no neutral display name.
@@ -426,6 +428,7 @@ impl InventorLossCode {
             Self::TopologyFaceBoundaryUnstated => "topology.face-boundary-unstated",
             Self::RseSegmentPairUntyped => "rse.segment-pair-untyped",
             Self::RseAuxiliarySectionUntyped => "rse.auxiliary-section-untyped",
+            Self::FeatureJoiningBendFormsUnread => "feature.joining-bend-forms-unread",
             Self::FeatureDesignOperationNative => "feature.design-operation-native",
             Self::FeatureOutputNotStated => "feature.output-not-stated",
             Self::DesignRecordsNotStated => "design.records-not-stated",
@@ -707,6 +710,7 @@ impl InventorLossCode {
             | Self::FeatureThickenOperandsNative
             | Self::FeatureThickenConstructionNative
             | Self::FeatureStitchControlsNative
+            | Self::FeatureJoiningBendFormsUnread
             | Self::FeatureDesignOperationNative
             | Self::FeatureOutputNotStated
             | Self::SketchDesignConstraintNative
@@ -893,6 +897,7 @@ mod tests {
                 "feature.output-not-stated",
                 "design.records-not-stated",
                 "feature.design-operation-native",
+                "feature.joining-bend-forms-unread",
                 "sketch.design-constraint-native",
                 "feature.label-unusable",
                 "sketch.construction-unresolved",

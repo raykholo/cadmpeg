@@ -75,17 +75,10 @@ pub(super) fn kind(
 ) -> Projected<sheet::SheetMetalKind> {
     Ok(match operation {
         Operation::Contour { .. } => contour(operation, sketches)?,
-        // The wall of an attached plate leaves out the edges it attaches to.
         Operation::Wall {
             profile,
             thickness,
             side,
-        }
-        | Operation::AttachedPlate {
-            profile,
-            thickness,
-            side,
-            ..
         } => sheet::SheetMetalKind::Wall {
             profile: selections::state_profile(Some(profile), sketches)?,
             thickness: Some(Dimension::Literal(*thickness)),
@@ -103,11 +96,27 @@ pub(super) fn kind(
             side: side.map(normal_side),
             rule: None,
         },
-        Operation::Bend(bend) => unread_bend(
-            &bend.native,
-            cadmpeg_ir::scalar::NonNegativeLength::new(bend.inside_radius.get())
-                .ok_or("the bend radius is invalid")?,
-        )?,
+        Operation::AttachedPlate {
+            profile,
+            thickness,
+            side,
+            attachment,
+        } => sheet::SheetMetalKind::AttachedPlate {
+            profile: selections::state_profile(Some(profile), sketches)?,
+            thickness: Dimension::Literal(*thickness),
+            side: normal_side(*side),
+            attachment: selections::set(selections::edges(attachment)?)?,
+        },
+        Operation::Bend(bend) => sheet::SheetMetalKind::JoiningBend {
+            plate: bend.plate.clone(),
+            attachment: selections::set(selections::edges(&bend.attachment)?)?,
+            inside_radius: Dimension::Literal(bend.inside_radius),
+            relief_width: Dimension::Literal(bend.relief.width),
+            relief_depth: Dimension::Literal(bend.relief.depth),
+            minimum_remnant: Dimension::Literal(bend.relief.minimum_remnant),
+            seam_gap: Dimension::Literal(bend.relief.seam_gap),
+            transition_radius: Dimension::Literal(bend.transition),
+        },
         Operation::BendWithUnreadLine {
             native,
             inside_radius,

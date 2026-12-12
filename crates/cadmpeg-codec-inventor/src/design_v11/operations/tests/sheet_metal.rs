@@ -234,3 +234,40 @@ fn an_attached_contour_with_a_native_profile_keeps_its_dimensions() {
         ))
     );
 }
+
+#[test]
+fn an_attached_plate_keeps_named_input_edges() {
+    let attachment = operands::EdgeRead::Generated {
+        edges: vec![operands::GeneratedEdge {
+            feature: feature_id("test:design:feature#base"),
+            local_id: cadmpeg_core::text::NonBlankString::new("test:edge#1").unwrap(),
+        }],
+        native: "test:attachment".to_owned(),
+    };
+    let recorded = operation::Operation::AttachedPlate {
+        profile: native_profile(PROFILE_NAME),
+        thickness: positive(2.0),
+        side: operands::PlateSide::Forward,
+        attachment,
+    };
+    let FeatureOperation::SheetMetal(sheet) = admit(&recorded) else {
+        panic!("sheet")
+    };
+    let SheetMetalKind::AttachedPlate {
+        attachment,
+        thickness,
+        ..
+    } = sheet.kind
+    else {
+        panic!("plate")
+    };
+    assert_eq!(thickness, Dimension::Literal(positive(2.0)));
+    assert!(matches!(
+        attachment.at,
+        cadmpeg_ir::design::selection::Anchor::Input
+    ));
+    assert!(matches!(
+        attachment.picks,
+        cadmpeg_ir::design::selection::Picks::Named(_)
+    ));
+}

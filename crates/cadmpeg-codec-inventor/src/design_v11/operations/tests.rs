@@ -889,21 +889,53 @@ fn unsupported_operands_keep_the_family_and_pin_loss() {
         );
         assert_eq!(
             losses[0].code,
-            InventorLossCode::FeatureDesignOperationNative.kind()
+            if matches!(recorded, operation::Operation::Bend(_)) {
+                InventorLossCode::FeatureJoiningBendFormsUnread.kind()
+            } else {
+                InventorLossCode::FeatureDesignOperationNative.kind()
+            }
         );
         if matches!(recorded, operation::Operation::Bend(_)) {
+            let wire = json::to_value(&ir).expect("CADIR wire");
+            let restored: CadIr = json::from_value(wire).expect("CADIR round trip");
+            assert_eq!(restored.design.features, ir.design.features);
             let FeatureOperation::SheetMetal(sheet) = &ir.design.features[0].definition.operation
             else {
                 panic!("sheet metal bend");
             };
-            assert!(matches!(
-                sheet.kind,
-                SheetMetalKind::Bend {
-                    radius: Some(_),
-                    angle: None,
-                    ..
-                }
-            ));
+            assert!(matches!(sheet.kind, SheetMetalKind::JoiningBend { .. }));
+            let SheetMetalKind::JoiningBend {
+                plate,
+                inside_radius,
+                relief_width,
+                relief_depth,
+                minimum_remnant,
+                seam_gap,
+                transition_radius,
+                ..
+            } = &sheet.kind
+            else {
+                panic!("joining bend")
+            };
+            assert_eq!(*plate, feature_id("inventor:design:feature#plate"));
+            assert_eq!(*inside_radius, Dimension::Literal(positive(2.0)));
+            assert_eq!(*relief_width, Dimension::Literal(positive(1.0)));
+            assert_eq!(*relief_depth, Dimension::Literal(positive(3.0)));
+            assert_eq!(
+                *minimum_remnant,
+                Dimension::Literal(cadmpeg_ir::scalar::NonNegativeLength::new(0.5).unwrap())
+            );
+            assert_eq!(
+                *seam_gap,
+                Dimension::Literal(cadmpeg_ir::scalar::NonNegativeLength::new(0.25).unwrap())
+            );
+            assert_eq!(
+                *transition_radius,
+                Dimension::Literal(cadmpeg_ir::scalar::NonNegativeLength::new(1.0).unwrap())
+            );
+            let wire = json::to_value(&sheet.kind).unwrap();
+            let restored: SheetMetalKind = json::from_value(wire).unwrap();
+            assert_eq!(restored, sheet.kind);
             for (key, value) in [
                 (cadmpeg_ir::codec_name!("inventor:relief_width"), 1.0),
                 (cadmpeg_ir::codec_name!("inventor:relief_depth"), 3.0),
@@ -982,34 +1014,27 @@ fn unfold_and_refold_keep_selected_and_unread_bends() {
     assert!(matches!(value.kind, SheetMetalKind::Refold { bends: None }));
 }
 
-/// The wall of an attached plate has no field for the edges it attaches to,
-/// so it keeps its profile, thickness, and side, and the feature is marked.
 #[test]
-fn an_attached_plate_is_a_marked_wall() {
+fn an_attached_plate_keeps_its_operands() {
     let (ir, losses) = projected(&operation::Operation::AttachedPlate {
         profile: native_profile(PROFILE_NAME),
         thickness: positive(2.0),
         side: operands::PlateSide::Forward,
         attachment: edges(SELECTION),
     });
-    assert_eq!(losses.len(), 1);
-    assert_eq!(
-        losses[0].code,
-        InventorLossCode::FeatureDesignOperationNative.kind()
-    );
+    assert!(losses.is_empty());
+    let wire = json::to_value(&ir).expect("CADIR wire");
+    let restored: CadIr = json::from_value(wire).expect("CADIR round trip");
+    assert_eq!(restored.design.features, ir.design.features);
     let feature = &ir.design.features[0];
-    assert_eq!(
-        feature.unstated,
-        Some(cadmpeg_ir::topology::Unstated::Members)
-    );
+    assert_eq!(feature.unstated, None);
     let FeatureOperation::SheetMetal(value) = &feature.definition.operation else {
         panic!("sheet metal");
     };
     assert!(matches!(
         &value.kind,
-        SheetMetalKind::Wall {
-            thickness: Some(_),
-            side: Some(NormalSide::Along),
+        SheetMetalKind::AttachedPlate {
+            side: NormalSide::Along,
             ..
         }
     ));

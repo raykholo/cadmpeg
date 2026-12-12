@@ -64,7 +64,7 @@ fn shell_wall_and_thicken_bind_their_thickness() {
         panic!("attached plate")
     };
     assert!(
-        matches!(plate.kind, SheetMetalKind::Wall { thickness: Some(Dimension::Parameter(ref p)), .. } if p == &id)
+        matches!(plate.kind, SheetMetalKind::AttachedPlate { thickness: Dimension::Parameter(ref p), .. } if p == &id)
     );
     let thicken = operation::Operation::Thicken {
         faces: faces(),

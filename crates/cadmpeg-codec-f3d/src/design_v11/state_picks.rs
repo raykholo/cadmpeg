@@ -1860,6 +1860,17 @@ impl FeatureWalker<'_> {
                     bodies: Some(bodies),
                     ..
                 } => self.selection("kind.bodies", bodies, ExpectedKind::Body),
+                SheetMetalKind::AttachedPlate {
+                    profile,
+                    attachment,
+                    ..
+                } => {
+                    self.profile("kind.profile", profile, ExpectedKind::Face);
+                    self.selection("kind.attachment", attachment, ExpectedKind::Edge);
+                }
+                SheetMetalKind::JoiningBend { attachment, .. } => {
+                    self.selection("kind.attachment", attachment, ExpectedKind::Edge);
+                }
                 SheetMetalKind::Wall { profile, .. } => {
                     self.profile("kind.profile", profile, ExpectedKind::Face);
                 }

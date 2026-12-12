@@ -224,6 +224,15 @@ impl Walk for SheetMetal {
 impl Walk for SheetMetalKind {
     fn walk(&mut self, into: &mut Visit<'_, '_>) -> Result<(), CodecError> {
         match self {
+            Self::AttachedPlate {
+                profile,
+                attachment,
+                ..
+            } => {
+                profile.walk(into)?;
+                attachment.walk(into)
+            }
+            Self::JoiningBend { attachment, .. } => attachment.walk(into),
             Self::ApplyRule { rule: _, bodies } => bodies.walk(into),
             Self::Wall {
                 profile,

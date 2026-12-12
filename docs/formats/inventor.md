@@ -1466,6 +1466,8 @@ The ten-property hem form uses slots 0 through 9 for plate-profile selection, di
 
 All property layouts below start after the versioned content header and stamps. All named references use the packed PmDc record-reference grammar of section 12. Length parameters use internal centimetres. Their formula graph preserves the distinction between a literal value and a reference to a sheet-metal style parameter.
 
+An attached plate selects whole attachment edges in the feature input state. Its joining bend identifies the plate feature and repeats the attachment selection. The attachment control supplies the inside radius. Bend relief supplies width, depth, minimum remnant, and seam gap. Transition supplies its radius. Each length retains its literal or parameter-reference form.
+
 Attachment control fields are:
 
 ```text

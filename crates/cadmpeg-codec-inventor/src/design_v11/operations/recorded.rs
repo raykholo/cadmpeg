@@ -114,12 +114,7 @@ fn missing(operation: &Operation) -> Option<&'static str> {
         Operation::MirrorBodies { .. } => {
             Some("the mirror source has no v11 copy or replacement disposition")
         }
-        Operation::AttachedPlate { .. } => {
-            Some("the attached plate has an attachment edge outside the v11 wall contract")
-        }
-        Operation::Bend(_) => Some(
-            "the developed bend line, angle, fixed side, relief, and transition remain unresolved",
-        ),
+        Operation::Bend(_) => Some("the bend relief form and transition form remain unresolved"),
         _ => None,
     }
 }

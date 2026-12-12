@@ -194,6 +194,35 @@ pub(super) fn check_sheet_metal(
         }
     }
     match &sheet.kind {
+        SheetMetalKind::AttachedPlate {
+            profile,
+            attachment,
+            ..
+        } => {
+            options::check_profile(site, "AttachedPlate.profile", profile, findings);
+            if let Some(class) = picks::refused(attachment, picks::is_edge) {
+                error(
+                    findings,
+                    site.entity,
+                    crate::rule!(
+                        "design.attachedplate-attachment-not-edge",
+                        "AttachedPlate.attachment picks {class}, not an edge"
+                    ),
+                );
+            }
+        }
+        SheetMetalKind::JoiningBend { attachment, .. } => {
+            if let Some(class) = picks::refused(attachment, picks::is_edge) {
+                error(
+                    findings,
+                    site.entity,
+                    crate::rule!(
+                        "design.joiningbend-attachment-not-edge",
+                        "JoiningBend.attachment picks {class}, not an edge"
+                    ),
+                );
+            }
+        }
         SheetMetalKind::Wall { profile, .. } => {
             options::check_profile(site, "SheetMetalKind::Wall.profile", profile, findings);
         }

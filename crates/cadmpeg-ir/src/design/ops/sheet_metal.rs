@@ -15,7 +15,7 @@ use super::shared::{Joint, PairElement, Span};
 use crate::design::construction::{kinds, Construction};
 use crate::design::dimension::Dimension;
 use crate::design::expr::Expression;
-use crate::design::ids::SheetMetalRuleId;
+use crate::design::ids::{FeatureId, SheetMetalRuleId};
 use crate::design::options::{NativeOptions, ProfileRef, Thickness};
 use crate::design::selection::{DefinitionRef, OrderedSelection, SetSelection};
 use crate::ids::{Identity, ProductDefinitionId};
@@ -404,6 +404,36 @@ pub struct KFactorRow {
 )]
 #[derive(cadmpeg_derive::OneZero)]
 pub enum SheetMetalKind {
+    /// A flat sheet attached to whole edges of the input sheet.
+    AttachedPlate {
+        /// The closed profile.
+        profile: ProfileRef,
+        /// Named whole edges at the feature input.
+        attachment: SetSelection,
+        /// The sheet thickness.
+        thickness: Dimension<PositiveLength>,
+        /// The thickness side relative to the profile normal.
+        side: NormalSide,
+    },
+    /// The bend that joins an attached plate to the input sheet.
+    JoiningBend {
+        /// The attached plate feature.
+        plate: FeatureId,
+        /// Named whole edges at the feature input.
+        attachment: SetSelection,
+        /// The inside bend radius.
+        inside_radius: Dimension<PositiveLength>,
+        /// The relief width.
+        relief_width: Dimension<PositiveLength>,
+        /// The relief depth.
+        relief_depth: Dimension<PositiveLength>,
+        /// The minimum material remnant.
+        minimum_remnant: Dimension<NonNegativeLength>,
+        /// The seam gap.
+        seam_gap: Dimension<NonNegativeLength>,
+        /// The transition radius.
+        transition_radius: Dimension<NonNegativeLength>,
+    },
     /// A rule made to govern bodies from its position on.
     ApplyRule {
         /// The rule.

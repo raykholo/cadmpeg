@@ -224,7 +224,12 @@ pub(super) fn project(
             target.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
         }
         if let Some(reason) = reason {
-            losses.push(InventorLossCode::FeatureDesignOperationNative.note(format!(
+            let code = if matches!(recorded, Operation::Bend(_)) {
+                InventorLossCode::FeatureJoiningBendFormsUnread
+            } else {
+                InventorLossCode::FeatureDesignOperationNative
+            };
+            losses.push(code.note(format!(
                 "Feature {} has an incomplete operation: {reason}.",
                 node.id
             )));
@@ -336,19 +341,27 @@ fn bind_operands(
             | Operation::AttachedPlate { .. }
             | Operation::WallWithUnreadAttachment { .. },
             FeatureOperation::SheetMetal(sheet),
-        ) => {
-            if let SheetMetalKind::Wall { thickness, .. } = &mut sheet.kind {
-                set(thickness, binding(3));
+        ) => match &mut sheet.kind {
+            SheetMetalKind::Wall { thickness, .. } => set(thickness, binding(3)),
+            SheetMetalKind::AttachedPlate { thickness, .. } => {
+                if let Some(id) = binding(3) {
+                    *thickness = Dimension::Parameter(id);
+                }
             }
-        }
+            _ => {}
+        },
         (
             Operation::Bend(_) | Operation::BendWithUnreadLine { .. },
             FeatureOperation::SheetMetal(sheet),
-        ) => {
-            if let SheetMetalKind::Bend { radius, .. } = &mut sheet.kind {
-                set(radius, binding(1));
+        ) => match &mut sheet.kind {
+            SheetMetalKind::Bend { radius, .. } => set(radius, binding(1)),
+            SheetMetalKind::JoiningBend { inside_radius, .. } => {
+                if let Some(id) = binding(1) {
+                    *inside_radius = Dimension::Parameter(id);
+                }
             }
-        }
+            _ => {}
+        },
         _ => {}
     }
 }

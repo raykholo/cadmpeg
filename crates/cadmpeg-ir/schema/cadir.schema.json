@@ -52924,6 +52924,112 @@
       "description": "What a sheet-metal feature does.",
       "oneOf": [
         {
+          "description": "A flat sheet attached to whole edges of the input sheet.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "attached_plate"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "profile": {
+                  "description": "The closed profile.",
+                  "$ref": "#/$defs/OrderedSelection"
+                },
+                "attachment": {
+                  "description": "Named whole edges at the feature input.",
+                  "$ref": "#/$defs/UnorderedSelection"
+                },
+                "thickness": {
+                  "description": "The sheet thickness.",
+                  "$ref": "#/$defs/Dimension_PositiveLength_ParameterId"
+                },
+                "side": {
+                  "description": "The thickness side relative to the profile normal.",
+                  "$ref": "#/$defs/NormalSide"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "profile",
+                "attachment",
+                "thickness",
+                "side"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "The bend that joins an attached plate to the input sheet.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "joining_bend"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "plate": {
+                  "description": "The attached plate feature.",
+                  "$ref": "#/$defs/FeatureId"
+                },
+                "attachment": {
+                  "description": "Named whole edges at the feature input.",
+                  "$ref": "#/$defs/UnorderedSelection"
+                },
+                "inside_radius": {
+                  "description": "The inside bend radius.",
+                  "$ref": "#/$defs/Dimension_PositiveLength_ParameterId"
+                },
+                "relief_width": {
+                  "description": "The relief width.",
+                  "$ref": "#/$defs/Dimension_PositiveLength_ParameterId"
+                },
+                "relief_depth": {
+                  "description": "The relief depth.",
+                  "$ref": "#/$defs/Dimension_PositiveLength_ParameterId"
+                },
+                "minimum_remnant": {
+                  "description": "The minimum material remnant.",
+                  "$ref": "#/$defs/Dimension_NonNegativeLength_ParameterId"
+                },
+                "seam_gap": {
+                  "description": "The seam gap.",
+                  "$ref": "#/$defs/Dimension_NonNegativeLength_ParameterId"
+                },
+                "transition_radius": {
+                  "description": "The transition radius.",
+                  "$ref": "#/$defs/Dimension_NonNegativeLength_ParameterId"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "plate",
+                "attachment",
+                "inside_radius",
+                "relief_width",
+                "relief_depth",
+                "minimum_remnant",
+                "seam_gap",
+                "transition_radius"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
           "description": "A rule made to govern bodies from its position on.",
           "type": "object",
           "properties": {

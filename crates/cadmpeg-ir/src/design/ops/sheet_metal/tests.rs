@@ -218,6 +218,22 @@ fn k_factor_row_samples() -> Vec<KFactorRow> {
 
 fn sheet_metal_kind_samples() -> Vec<SheetMetalKind> {
     vec![
+        SheetMetalKind::AttachedPlate {
+            profile: selection(3),
+            attachment: selection(1),
+            thickness: Dimension::Literal(PositiveLength::new(2.0).unwrap()),
+            side: NormalSide::Along,
+        },
+        SheetMetalKind::JoiningBend {
+            plate: id("feature", 1),
+            attachment: selection(1),
+            inside_radius: Dimension::Literal(PositiveLength::new(3.0).unwrap()),
+            relief_width: Dimension::Literal(PositiveLength::new(1.0).unwrap()),
+            relief_depth: Dimension::Literal(PositiveLength::new(2.0).unwrap()),
+            minimum_remnant: Dimension::Literal(NonNegativeLength::new(0.0).unwrap()),
+            seam_gap: Dimension::Literal(NonNegativeLength::new(0.0).unwrap()),
+            transition_radius: Dimension::Literal(NonNegativeLength::new(0.0).unwrap()),
+        },
         SheetMetalKind::ApplyRule {
             rule: id("sheet-metal-rule", 1),
             bodies: Some(selection(1)),

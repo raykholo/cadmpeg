@@ -292,6 +292,7 @@ fn thicknesses(index: &DesignIndex<'_>, kind: &SheetMetalKind) -> Option<Vec<f64
         found.push(literal(record.thickness.as_ref()?)?.get());
     }
     match kind {
+        SheetMetalKind::AttachedPlate { thickness, .. } => found.push(literal(thickness)?.get()),
         SheetMetalKind::Wall { thickness, .. } => match thickness {
             Some(thickness) => found.push(literal(thickness)?.get()),
             None => {

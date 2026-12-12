@@ -2364,6 +2364,15 @@ impl WireWalk for SheetMetal {
 impl WireWalk for SheetMetalKind {
     fn walk_wire<'a>(&'a self, owner: &'a str, out: &mut WireFound<'a>) {
         match self {
+            Self::AttachedPlate {
+                profile,
+                attachment,
+                ..
+            } => {
+                profile.walk_wire(owner, out);
+                attachment.walk_wire(owner, out);
+            }
+            Self::JoiningBend { attachment, .. } => attachment.walk_wire(owner, out),
             Self::ApplyRule { rule: _, bodies } => {
                 bodies.walk_wire(owner, out);
             }
