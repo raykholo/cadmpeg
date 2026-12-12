@@ -81,7 +81,7 @@ fn unlinked(feature: &cadmpeg_ir::design::ids::FeatureId, scope: &str, reason: &
 fn producers<'a>(
     scopes: &'a [crate::records::feature::scope::DesignParameterScope],
     item: u64,
-    body_bindings: &[crate::records::bodies::DesignBodyBinding],
+    body_bindings: &'a [crate::records::bodies::DesignBodyBinding],
 ) -> Vec<crate::design::stored_results::Producer<'a>> {
     use crate::records::entity_header::{DesignFeatureTimeline, DesignTimelineFrame};
     use crate::records::identity::Located;

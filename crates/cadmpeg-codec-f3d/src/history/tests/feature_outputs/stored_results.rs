@@ -103,6 +103,7 @@ fn outputs_follow_the_records_of_a_scope() {
             &[crate::design::stored_results::Producer {
                 scope: &scope,
                 id: crate::ids::neutral_feature_id(&scope),
+                history_bindings: None,
                 group: None,
                 results: stated.then(|| vec![body.id.clone()]),
             }],
@@ -114,5 +115,60 @@ fn outputs_follow_the_records_of_a_scope() {
         .unwrap();
         let expected = (!stated).then(|| (scope.id.clone(), vec![body.id.clone()]));
         assert_eq!(bound.bodies, expected.into_iter().collect());
+    }
+}
+
+#[test]
+fn history_only_base_bindings_require_one_active_body_in_their_namespace() {
+    let (_, scope, _, mut body) = native_base_feature();
+    body.id = cadmpeg_ir::ids::BodyId::mint("f3d:brep/selected.smbh/brep:entity#1").unwrap();
+    let binding: crate::records::bodies::DesignBodyBinding =
+        cadmpeg_core::serde_erase::json::from_value(cadmpeg_core::json!({
+            "id": "f3d:Design/BulkStream.dat:design-body-binding#0",
+            "stream": "Design/BulkStream.dat", "pair_count": 1, "pair_ordinal": 0,
+            "asm_body_key": 1, "asm_body_key_offset": 0, "entity_suffix": 20, "entity_suffix_offset": 8,
+            "blob_name": "BREP.selected.smbh", "blob_name_offset": 16, "history_only": true
+        }))
+        .unwrap();
+    for mode in 0..4 {
+        let mut bodies = vec![body.clone()];
+        if mode == 1 {
+            bodies.clear();
+        }
+        if mode == 2 {
+            let mut other = body.clone();
+            other.id = cadmpeg_ir::ids::BodyId::mint("f3d:brep:entity#1").unwrap();
+            bodies.push(other);
+        }
+        if mode == 3 {
+            bodies[0].id =
+                cadmpeg_ir::ids::BodyId::mint("f3d:brep/other.smbh/brep:entity#1").unwrap();
+        }
+        let bound = crate::history::feature_outputs::bind_source_outputs(
+            &[crate::design::stored_results::Producer {
+                scope: &scope,
+                id: crate::ids::neutral_feature_id(&scope),
+                group: None,
+                results: None,
+                history_bindings: Some(vec![&binding]),
+            }],
+            &mut [],
+            &bodies,
+            &Default::default(),
+            Some("BREP.selected.smbh"),
+        )
+        .unwrap();
+        assert_eq!(
+            bound.bodies.get(&scope.id),
+            (mode == 0).then(|| vec![body.id.clone()]).as_ref()
+        );
+        assert_eq!(
+            bound
+                .losses
+                .iter()
+                .filter(|loss| loss.code == F3dLossCode::FeatureOutputBodyUnbound.kind())
+                .count(),
+            usize::from(mode != 0)
+        );
     }
 }

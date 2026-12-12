@@ -96,6 +96,7 @@ fn producers<'a>(features: &[FeatureRow], scopes: &'a [DesignParameterScope]) ->
             Some(Producer {
                 scope,
                 id: feature.id.clone(),
+                history_bindings: None,
                 group: derived_base_scopes(feature, scopes),
                 results,
             })
