@@ -66,6 +66,7 @@ pub(super) fn read<'a>(
     manifest: &Value,
 ) -> Result<Model, Error> {
     let mut model = Model::from_decoded(empty(ctx, root));
+    let mut studio_features = BTreeMap::new();
     let mut bodies = BTreeMap::new();
     let mut single_bodies = BTreeMap::new();
     let mut all_elements = rows(manifest, "elements").map_err(Error::Decode)?.to_vec();
@@ -258,6 +259,42 @@ pub(super) fn read<'a>(
             .annotations
             .append(annotations)
             .map_err(|e| Error::Decode(e.to_string()))?;
+        for scope in &ir.design.scopes {
+            let mut pending = scope.roots.clone();
+            let mut seen = BTreeSet::new();
+            let mut features = BTreeSet::new();
+            while let Some(id) = pending.pop() {
+                if !seen.insert(id.clone()) {
+                    continue;
+                }
+                for container in &ir.design.containers {
+                    use cadmpeg_ir::design::{container::Container, refs::Member};
+                    let members: Vec<_> = match container {
+                        Container::Ordered {
+                            id: own, members, ..
+                        } if *own == id => members.iter().collect(),
+                        Container::Unordered {
+                            id: own, members, ..
+                        }
+                        | Container::Unstated { id: own, members }
+                            if *own == id =>
+                        {
+                            members.iter().collect()
+                        }
+                        _ => continue,
+                    };
+                    for member in members {
+                        match member {
+                            Member::Feature(id) => {
+                                features.insert(id.clone());
+                            }
+                            Member::Container(id) => pending.push(id.clone()),
+                        }
+                    }
+                }
+            }
+            studio_features.insert(scope.definition.clone(), features);
+        }
         merge_design(&mut model.ir.design, ir.design);
         model
             .ir
@@ -361,6 +398,7 @@ pub(super) fn read<'a>(
         model: &mut model,
         index,
         claimed: BTreeMap::new(),
+        studio_features,
         bodies: &bodies,
         single_bodies: &single_bodies,
         microversion: mid,
@@ -595,6 +633,7 @@ struct Structure<'a, 'ctx> {
     index: index::Index<'a>,
     /// The part definition that lists each bound body.
     claimed: BTreeMap<BodyId, ProductDefinitionId>,
+    studio_features: BTreeMap<ProductDefinitionId, BTreeSet<cadmpeg_ir::design::ids::FeatureId>>,
     bodies: &'a BTreeMap<(String, String), Option<BodyId>>,
     single_bodies: &'a BTreeMap<String, Option<BodyId>>,
     microversion: &'a str,
@@ -1083,6 +1122,40 @@ impl Structure<'_, '_> {
             }
             self.claimed.insert(body.clone(), pid.clone());
             product.bodies.push(body.clone());
+            let studio = self
+                .model
+                .ir
+                .model
+                .product_definitions
+                .iter()
+                .find(|definition| definition.bodies.contains(body))
+                .map(|definition| definition.id.clone());
+            if let Some(studio) = studio {
+                if single_part {
+                    for feature in &mut self.model.ir.design.features {
+                        if self
+                            .studio_features
+                            .get(&studio)
+                            .is_some_and(|ids| ids.contains(&feature.id))
+                        {
+                            feature.component = Some(pid.clone());
+                        }
+                    }
+                } else if self
+                    .model
+                    .ir
+                    .design
+                    .scopes
+                    .iter()
+                    .any(|scope| scope.definition == studio)
+                {
+                    self.report.push_coded(
+                        &native,
+                        OnshapeLossCode::AssemblyHistoryOwnershipUnresolved,
+                        "the studio has several parts; feature ownership remains on the studio definition",
+                    );
+                }
+            }
         } else {
             if super::external::entries(self.index.manifest).any(|(entry, _)| {
                 entry.get("documentId") == instance.get("documentId")

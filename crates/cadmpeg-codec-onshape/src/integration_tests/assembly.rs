@@ -631,3 +631,128 @@ fn omitted_or_empty_instance_microversion_binds_the_entrys() {
         }
     }
 }
+
+#[test]
+fn captured_studio_histories_keep_their_placed_components() {
+    let mut definition = definition();
+    let mut other_part = part("third");
+    other_part["elementId"] = json!("other");
+    definition["rootAssembly"]["instances"]
+        .as_array_mut()
+        .unwrap()
+        .push(other_part);
+    definition["rootAssembly"]["occurrences"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"path":["third"],"transform":placement(0.05,0.06),"hidden":true}));
+    let mut other = definition["parts"][0].clone();
+    other["elementId"] = json!("other");
+    definition["parts"].as_array_mut().unwrap().push(other);
+    let bytes = edited(definition, |members| {
+        members["manifest.json"]["elements"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"other","type":"PARTSTUDIO"}));
+        for studio in ["studio", "other"] {
+            members[format!("partstudios/{studio}/features.json")] = json!({"features":[{
+                "featureId":format!("{studio}-operation"),"name":studio,
+                "featureType":"unknownFeature","suppressed":false,"parameters":[]
+            }]});
+        }
+    });
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut members = serde_json::Map::new();
+    use std::io::Read;
+    for index in 0..archive.len() {
+        let mut member = archive.by_index(index).unwrap();
+        if member.name().unwrap().ends_with(".json") {
+            let mut data = Vec::new();
+            member.read_to_end(&mut data).unwrap();
+            members.insert(
+                member.name().unwrap().to_owned(),
+                json::from_slice(&data).unwrap(),
+            );
+        }
+    }
+    let bytes = pack(
+        &serde_json::Value::Object(members),
+        Some(crate::test_support::step()),
+    );
+    let mut report = Report::default();
+    let model = read_bytes(Path::new("synthetic.onshape-bundle"), &bytes, &mut report).unwrap();
+    let ir = &model.ir;
+    assert_eq!(ir.model.occurrences.len(), 3);
+    let occurrence = |name| {
+        ir.model
+            .occurrences
+            .iter()
+            .find(|o| o.name.as_deref() == Some(name))
+            .unwrap()
+    };
+    assert_ne!(occurrence("first").id, occurrence("second").id);
+    assert_eq!(
+        occurrence("first").prototype,
+        occurrence("second").prototype
+    );
+    assert_ne!(occurrence("first").prototype, occurrence("third").prototype);
+    for (studio, placed) in [("studio", "first"), ("other", "third")] {
+        let feature = ir
+            .design
+            .features
+            .iter()
+            .find(|f| f.name.as_deref() == Some(studio))
+            .unwrap();
+        assert_eq!(
+            feature.component.as_ref(),
+            Some(&occurrence(placed).prototype)
+        );
+        let scope = ir
+            .design
+            .scopes
+            .iter()
+            .find(|scope| scope.definition.as_str().ends_with(&format!("/{studio}")))
+            .unwrap();
+        assert!(!scope.roots.is_empty());
+        assert!(!scope.current.is_empty());
+    }
+    let validation = cadmpeg_ir::validate::validate_neutral(ir).unwrap();
+    assert!(
+        !validation
+            .findings
+            .iter()
+            .any(|f| f.severity == cadmpeg_ir::report::Severity::Error),
+        "{:?}",
+        validation.findings
+    );
+}
+
+#[test]
+fn several_parts_do_not_assign_the_studio_history_to_one_part() {
+    let mut definition = definition();
+    let mut extra = definition["parts"][0].clone();
+    extra["partId"] = json!("another");
+    extra["name"] = json!("another body");
+    definition["parts"].as_array_mut().unwrap().push(extra);
+    let bytes = edited(definition, |members| {
+        members["partstudios/studio/features.json"] = json!({"features":[{
+            "featureId":"operation","name":"studio history","featureType":"unknownFeature",
+            "suppressed":false,"parameters":[]
+        }]});
+    });
+    let mut report = Report::default();
+    let model = read_bytes(Path::new("synthetic.onshape-bundle"), &bytes, &mut report).unwrap();
+    assert!(report
+        .losses()
+        .iter()
+        .any(|loss| loss.code.as_deref() == Some("onshape/assembly.history-ownership-unresolved")));
+    assert!(model
+        .ir
+        .design
+        .features
+        .iter()
+        .find(|feature| feature.name.as_deref() == Some("studio history"))
+        .unwrap()
+        .component
+        .is_none());
+    assert_eq!(model.ir.model.occurrences.len(), 2);
+}
