@@ -1222,9 +1222,11 @@ impl<'a> Reader<'a> {
                 .part
                 .get(record)
                 .map_or("missing record", |item| item.name.as_str());
-            self.history.losses.push(AlibreLossCode::HistorySweepSketchUnresolved.note(
-                format!("sweep {role} record #{record} ({class}) has no decoded sketch state"),
-            ));
+            self.history
+                .losses
+                .push(AlibreLossCode::HistorySweepSketchUnresolved.note(format!(
+                    "sweep {role} record #{record} ({class}) has no decoded sketch state"
+                )));
         })
     }
 
@@ -1487,7 +1489,8 @@ impl<'a> Reader<'a> {
                 Operation::Loft { sections }
             }
             "SWEEPSKETCHOPERATION" => {
-                let profile = self.sweep_sketch(record(2, "a sweep has no profile sketch")?, "profile")?;
+                let profile =
+                    self.sweep_sketch(record(2, "a sweep has no profile sketch")?, "profile")?;
                 let path = operation
                     .arg(3)
                     .and_then(Value::refs)
