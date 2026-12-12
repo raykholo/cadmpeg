@@ -82,6 +82,14 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                 &mut ir,
                 &mut body.losses,
             )?;
+            features::project(
+                ctx,
+                &snapshot,
+                cluster,
+                &definition,
+                &mut ir,
+                &mut body.losses,
+            )?;
         }
         let displays = match snapshot.stream(parts_lite::STREAM) {
             Some(entry) => match snapshot.open(ctx, entry) {
@@ -149,6 +157,15 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                     partition::schema(payload).map_err(CodecError::from)?,
                     cadmpeg_parasolid::Carrier::new(entry.path().to_owned()),
                 ));
+                if let Some(assumed) = records.assumed_schema() {
+                    partition_losses.push(SolidEdgeLossCode::KernelSchemaFieldsAssumed.note(
+                        format!(
+                            "partition declares direct schema {}; its nodes frame with the \
+                             field lists of {}",
+                            assumed.schema, assumed.lists
+                        ),
+                    ));
+                }
                 if !records.is_terminated() {
                     partition_losses.push(SolidEdgeLossCode::PartitionIncomplete.note(format!(
                         "partition node framing stopped at {}",
@@ -248,16 +265,7 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
             std::collections::BTreeMap::default(),
         ));
         ir.state_root_definition(ctx, root_definition(), ExternalDocument::default())?;
-        if let Ok(cluster) = cluster {
-            features::project(
-                ctx,
-                &snapshot,
-                cluster,
-                &definition,
-                &mut ir,
-                &mut body.losses,
-            )?;
-        }
+        features::state_current_bodies(&mut ir);
         for part in given_up {
             body.losses.push(part.commit(ctx, &mut ir, &mut fidelity)?);
         }
