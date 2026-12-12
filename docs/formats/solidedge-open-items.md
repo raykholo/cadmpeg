@@ -1,5 +1,14 @@
 # Solid Edge open items
 
+
+### DR-XXXX. Dummy fast-pattern placement operands
+
+**Question.** Where does `JMGroupDummyFastPatternFunction` store its seed and instance placements?
+
+**Known.** A `CLSID_JMGroup` object contains the ASCII function name `JMGroupDummyFastPatternFunction`. The function name alone does not supply a seed reference, a profile frame, instance counts or placement transforms. The `CLSID_JPattern2d` parameter reading requires a parameter object and its referenced sketch geometry.
+
+**Need.** Save a rectangular pattern with this function, then change only its first count. Save again with only its first spacing changed. Compare the group references and referenced records to identify the seed, parameter object and placement frame.
+
 ### DR-1010. Active partition stream and framing
 
 **Question.** How does the document select active partition indices and apply paired delta streams?
