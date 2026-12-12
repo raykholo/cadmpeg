@@ -493,26 +493,66 @@ fn dimension_types_units_and_reference_stride() {
     }
 }
 
+fn assert_non_linear_dimension(selector: u16, kind: PmiDimensionKind, stored: f64, expected: f64) {
+    let shift = usize::from(selector == 258) * 4;
+    let base = dh::LEN - shift;
+    let mut body = vec![0; base + dv::LEN];
+    body[dh::KIND..dh::KIND + 2].copy_from_slice(&selector.to_le_bytes());
+    body[base..base + 8].copy_from_slice(&stored.to_le_bytes());
+    let (actual, value, at) = dimension(&body).expect("dimension");
+    assert_eq!(actual, kind);
+    assert_eq!(
+        value.quantity,
+        if selector == 259 {
+            PmiQuantity::Angle
+        } else {
+            PmiQuantity::Length
+        }
+    );
+    assert_eq!(at, base);
+    assert!((value.value.get() - expected).abs() <= expected.abs() * 1e-9);
+    assert_eq!(dimension_members(&body), Some(vec![0]));
+    for length in [dh::KIND + 1, dh::REFERENCE_COUNT - shift + 3, base + 7] {
+        assert!(dimension(&body[..length]).is_none());
+    }
+}
+
+#[test]
+fn diameter_dimension_converts_metres_to_millimetres() {
+    assert_non_linear_dimension(261, PmiDimensionKind::Diameter, 0.012, 12.0);
+}
+
+#[test]
+fn radius_dimension_uses_short_prefix() {
+    assert_non_linear_dimension(258, PmiDimensionKind::Radius, 0.006, 6.0);
+}
+
+#[test]
+fn angular_dimension_retains_radians() {
+    assert_non_linear_dimension(
+        259,
+        PmiDimensionKind::Angular,
+        std::f64::consts::FRAC_PI_3,
+        std::f64::consts::FRAC_PI_3,
+    );
+}
+
 #[test]
 fn linear_anchor_retains_sheet_coordinates() {
     let at = dh::LEN + dr::LEN;
     let mut body = vec![0; at + dv::LEN];
-    for (offset, value) in [
-        (dv::LINEAR_ANCHOR_X, 0.375f64),
-        (dv::LINEAR_ANCHOR_Y, -0.25),
-    ] {
+    for (offset, value) in [(dv::ANCHOR_X, 0.375f64), (dv::ANCHOR_Y, -0.25)] {
         body[at + offset..at + offset + 8].copy_from_slice(&value.to_le_bytes());
     }
-    let anchor = linear_anchor(&body, at).expect("finite sheet anchor");
+    let anchor = dimension_anchor(&body, at).expect("finite sheet anchor");
     assert_eq!(
         anchor.map(cadmpeg_ir::scalar::FiniteReal::get),
         [0.375, -0.25]
     );
-    assert!(linear_anchor(&body[..at + dv::LINEAR_ANCHOR_Y + 7], at).is_none());
-    body[at + dv::LINEAR_ANCHOR_X..at + dv::LINEAR_ANCHOR_X + 8]
-        .copy_from_slice(&f64::INFINITY.to_le_bytes());
-    assert!(linear_anchor(&body, at).is_none());
-    assert!(linear_anchor(&body, usize::MAX).is_none());
+    assert!(dimension_anchor(&body[..at + dv::ANCHOR_Y + 7], at).is_none());
+    body[at + dv::ANCHOR_X..at + dv::ANCHOR_X + 8].copy_from_slice(&f64::INFINITY.to_le_bytes());
+    assert!(dimension_anchor(&body, at).is_none());
+    assert!(dimension_anchor(&body, usize::MAX).is_none());
 }
 
 fn charged(losses: &[LossNote], code: Loss) -> usize {
@@ -549,6 +589,10 @@ fn edge_broker(identifiers: &[u32]) -> Vec<u8> {
 /// An angular dimension 20 whose header member 11 and entry member 13 are
 /// listed by view member association 10, which each view in `views` lists.
 fn transfer_attached_dimension(views: &[u32]) -> (CadIr, Vec<LossNote>) {
+    transfer_attached_dimension_kind(views, 259)
+}
+
+fn transfer_attached_dimension_kind(views: &[u32], selector: u16) -> (CadIr, Vec<LossNote>) {
     let mut sheet = drawing_sheet(1, 1, 0, "Sheet");
     let mut references = Vec::new();
     for reference in views.iter().chain(&[20]) {
@@ -589,16 +633,20 @@ fn transfer_attached_dimension(views: &[u32]) -> (CadIr, Vec<LossNote>) {
             body,
         });
     }
-    let base = dh::LEN + 2 * dr::LEN;
+    let shift = usize::from(selector == 258) * 4;
+    let base = dh::LEN - shift + 2 * dr::LEN;
     let mut body = vec![0; base + dv::LEN];
-    body[dh::KIND..dh::KIND + 2].copy_from_slice(&259_u16.to_le_bytes());
-    body[dh::REFERENCE_COUNT..dh::REFERENCE_COUNT + 4].copy_from_slice(&2_u32.to_le_bytes());
-    body[dh::MEMBER..dh::MEMBER + 4].copy_from_slice(&11_u32.to_le_bytes());
-    let entry = dh::LEN + dr::MEMBER;
+    body[dh::KIND..dh::KIND + 2].copy_from_slice(&selector.to_le_bytes());
+    body[dh::REFERENCE_COUNT - shift..dh::REFERENCE_COUNT - shift + 4]
+        .copy_from_slice(&2_u32.to_le_bytes());
+    body[dh::MEMBER - shift..dh::MEMBER - shift + 4].copy_from_slice(&11_u32.to_le_bytes());
+    let entry = dh::LEN - shift + dr::MEMBER;
     body[entry..entry + 4].copy_from_slice(&13_u32.to_le_bytes());
     body[dh::TEXT_OFFSET_X..dh::TEXT_OFFSET_X + 4].copy_from_slice(&0.25_f32.to_le_bytes());
     body[dh::TEXT_OFFSET_Y..dh::TEXT_OFFSET_Y + 4].copy_from_slice(&(-0.125_f32).to_le_bytes());
     body[base..base + 8].copy_from_slice(&0.75_f64.to_le_bytes());
+    body[base + dv::ANCHOR_X..base + dv::ANCHOR_X + 8].copy_from_slice(&0.125_f64.to_le_bytes());
+    body[base + dv::ANCHOR_Y..base + dv::ANCHOR_Y + 8].copy_from_slice(&0.0625_f64.to_le_bytes());
     objects.push(Object {
         id: 20,
         form: 7,
@@ -1094,4 +1142,36 @@ fn non_finite_position_is_reported_and_scale_is_kept() {
     assert!(sheet.items[0].position.is_none());
     assert_eq!(loss_count(&losses, "drawing.view-position-unread"), 1);
     assert_eq!(loss_count(&losses, "drawing.view-scale-unread"), 0);
+}
+
+#[test]
+fn non_linear_dimensions_keep_view_and_model_edge_targets() {
+    for (selector, kind) in [
+        (258, PmiDimensionKind::Radius),
+        (261, PmiDimensionKind::Diameter),
+        (259, PmiDimensionKind::Angular),
+    ] {
+        let (ir, losses) = transfer_attached_dimension_kind(&[4], selector);
+        let annotation = attached_dimension(&ir);
+        let PmiDefinition::Dimension(dimension) = &annotation.definition else {
+            panic!("dimension")
+        };
+        assert_eq!(dimension.dimension, kind);
+        assert_eq!(dimension.measured, Some(MeasuredIn::View(id(4))));
+        assert_eq!(annotation.targets.len(), 2);
+        for (name, expected) in [
+            ("dimension-anchor-x", 0.125),
+            ("dimension-anchor-y", 0.0625),
+        ] {
+            let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name).expect("key");
+            let Some(NativeOption::Real(Dimension::Literal(value))) =
+                annotation.native_options.get(&key)
+            else {
+                panic!("anchor")
+            };
+            assert_eq!(value.get(), expected);
+        }
+        assert_eq!(charged(&losses, Loss::DrawingDimensionTargetAssumed), 1);
+        assert_eq!(charged(&losses, Loss::DrawingDimensionTargetUnread), 0);
+    }
 }

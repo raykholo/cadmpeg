@@ -1275,8 +1275,10 @@ select an owning view. Missing or multiple owners
 charge `drawing.dimension-owner-unread`. Unread fields charge
 `drawing.dimension-unread`.
 
-Linear anchor coordinates are two f64 fields at numeric base plus 16 and
-24. They store the first picked endpoint in absolute sheet metres. A view
+Anchor coordinates are two f64 fields at numeric base plus 16 and
+24. Linear anchors store the first picked endpoint in absolute sheet metres.
+Angular anchors store an endpoint of the first line. Radius and diameter
+anchors store the circle centre in the same frame. A view
 translation changes these coordinates; a text translation leaves them fixed.
 The decoder retains them as `solidedge:dimension-anchor-x` and
 `solidedge:dimension-anchor-y` native real options in source units.

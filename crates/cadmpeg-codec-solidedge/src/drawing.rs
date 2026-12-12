@@ -623,10 +623,10 @@ fn dimension(body: &[u8]) -> Option<(PmiDimensionKind, PmiValue, usize)> {
     Some((kind, value, at))
 }
 
-fn linear_anchor(body: &[u8], at: usize) -> Option<[FiniteReal; 2]> {
+fn dimension_anchor(body: &[u8], at: usize) -> Option<[FiniteReal; 2]> {
     Some([
-        FiniteReal::new(View::f64_le_at(body, at.checked_add(dv::LINEAR_ANCHOR_X)?)?)?,
-        FiniteReal::new(View::f64_le_at(body, at.checked_add(dv::LINEAR_ANCHOR_Y)?)?)?,
+        FiniteReal::new(View::f64_le_at(body, at.checked_add(dv::ANCHOR_X)?)?)?,
+        FiniteReal::new(View::f64_le_at(body, at.checked_add(dv::ANCHOR_Y)?)?)?,
     ])
 }
 
@@ -716,8 +716,10 @@ fn dimensions(
         } else {
             losses.push(Loss::DrawingDimensionUnread.note("dimension text offset is unread"));
         }
-        if View::u16_le_at(body, dh::KIND) == Some(257) {
-            if let Some(anchor) = linear_anchor(body, at) {
+        if View::u16_le_at(body, dh::KIND)
+            .is_some_and(|selector| matches!(selector, 257 | 258 | 259 | 261))
+        {
+            if let Some(anchor) = dimension_anchor(body, at) {
                 for (name, value) in ["dimension-anchor-x", "dimension-anchor-y"]
                     .into_iter()
                     .zip(anchor)
@@ -729,7 +731,7 @@ fn dimensions(
                     }
                 }
             } else {
-                losses.push(Loss::DrawingDimensionUnread.note("linear dimension anchor is unread"));
+                losses.push(Loss::DrawingDimensionUnread.note("dimension anchor is unread"));
             }
         }
         let selector = View::u16_le_at(body, dh::KIND);
