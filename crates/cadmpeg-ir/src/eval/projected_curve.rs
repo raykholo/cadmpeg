@@ -15,7 +15,7 @@ pub(crate) fn project(surface: &SolvedSurfaceGeometry, point: Point3) -> Option<
             sphere
                 .center()
                 .get()
-                .translated(*direction.as_raw(), sphere.radius().get().abs())
+                .translated(direction, sphere.radius().get().abs())
         }
         SolvedSurfaceGeometry::Cylinder(cylinder) => {
             let axis = *cylinder.frame().axis().as_raw();
@@ -27,7 +27,7 @@ pub(crate) fn project(surface: &SolvedSurfaceGeometry, point: Point3) -> Option<
                 .origin()
                 .get()
                 .translated(axis, height)
-                .translated(*direction.as_raw(), cylinder.radius().get())
+                .translated(direction, cylinder.radius().get())
         }
         SolvedSurfaceGeometry::Cone(cone) if cone.ratio().get() == 1.0 => {
             let axis = *cone.frame().axis().as_raw();
@@ -49,7 +49,7 @@ pub(crate) fn project(surface: &SolvedSurfaceGeometry, point: Point3) -> Option<
             cone.origin()
                 .get()
                 .translated(axis, projected_height)
-                .translated(*direction.as_raw(), projected_radius)
+                .translated(direction, projected_radius)
         }
         _ => return None,
     };
@@ -63,8 +63,8 @@ pub(crate) fn offset(
     distance: f64,
 ) -> Option<FinitePoint3> {
     let tangent = FiniteVector3::new(tangent)?.unit_nonzero()?;
-    let side = FiniteVector3::new(normal.cross(*tangent.as_raw()))?.unit_nonzero()?;
-    FinitePoint3::new(point.translated(*side.as_raw(), distance))
+    let side = FiniteVector3::new(normal.cross(tangent))?.unit_nonzero()?;
+    FinitePoint3::new(point.translated(side, distance))
 }
 
 #[cfg(test)]
