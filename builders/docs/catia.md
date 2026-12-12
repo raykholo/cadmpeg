@@ -36,3 +36,48 @@ The total bounds are (0,0,0) to (240,60,20). Face counts count trimmed regions,
 including the cylindrical lateral face, rather than distinct carrier surfaces.
 Every variant letter reserves its own CATPart filename; unsupported variants
 report not_scripted and do not replace or overwrite an earlier save.
+
+## 3DEXPERIENCE CATIA (V6 / 3DX), no admin rights
+
+Use the generated `3dx/probe_3dx.catvbs` and
+`3dx/FixtureBuilder-3DX.catvbs` beside the V5 pack. No installation or admin
+rights are needed: Tools > Macro > Macros runs VBScript `.catvbs` files.
+VBA macros instead need the VBA component, an installation option. If company
+policy blocks macros, this pack cannot run; please report that result.
+
+1. Run `probe_3dx.catvbs` first (allow about two minutes). It records configuration,
+   service availability, ActiveEditor, PLMCreate and Part lookup, then attempts
+   the P01a rectangle pad, update and SPA volume/body/vertex read-back routes.
+   It writes `probe-3dx.json` and `probe-3dx.txt` in a new run folder.
+2. Run `FixtureBuilder-3DX.catvbs`. It attempts the same supported recipes as V5,
+   preserving explicit not-scripted reasons for the others. `results.json` is
+   an ordered diagnostic event stream: each design starts with its id, followed
+   by exact calls, errors, built flag and measured values where available.
+   `results.txt` is the readable counterpart. Zip the whole `FixtureOut-3DX`
+   folder by hand in Explorer > Send to > Compressed folder and send that zip.
+   No PowerShell is required.
+
+Both files touch only new folders under
+`%USERPROFILE%\Documents\FixtureOut-3DX` and session-only parts. Existing run
+folders are never reused. Read-back logs volume in m³ and vertex coordinates
+in metres; recipe checks convert to mm³ and mm. Errors include the exact call
+chain. Check the close/discard result before ending the session; if the release
+rejects it, close the created editors manually and choose discard, never save.
+
+3DX documents are PLM objects in the platform database. This pack requests
+`CATIA.GetSessionService("PLMNewService").PLMCreate "3DPart", editor`, then
+tries `editor.ActiveObject.GetItem("Part")` with ActiveObject itself as the
+fallback. Part, Bodies, ShapeFactory, HybridShapeFactory, Sketches and Factory2D
+are the V5 part-design automation objects; the editor/document access differs
+by release. Parts are created in session and closed without saving: nothing
+is propagated or saved to the platform database by these macros. Merely finding
+PLMExportService or XCADExchangeService does not establish an export method.
+No local export route is currently confirmed, so results explicitly say
+"no local export route found"; there are no guessed export calls or placeholder
+geometry. A host-confirmed export signature is needed before local STEP,
+3dxml or CATPart output can be enabled.
+
+**Not yet confirmed on 3DEXPERIENCE.** Nothing 3DX-specific, including
+configuration properties, close/discard, SPA access and units, is confirmed
+yet: the probe results tell us. Review the diagnostics for company-sensitive
+information before sharing.

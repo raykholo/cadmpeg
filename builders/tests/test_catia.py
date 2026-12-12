@@ -61,3 +61,39 @@ class CatiaTests(unittest.TestCase):
         version_guard.parse_version(emit_catia.BUILDER_VERSION)
         self.assertEqual(emit_catia.emit(), emit_catia.emit())
         self.assertIn(emit_catia.BUILDER_VERSION, next(iter(emit_catia.emit().values())))
+
+
+class Catia3dxTests(unittest.TestCase):
+    def test_session_pack(self):
+        import emit_catia_3dx as dx
+        outputs = dx.emit()
+        self.assertEqual(outputs, dx.emit())
+        self.assertEqual(len(outputs), 2)
+        for source in outputs.values():
+            self.assertIn('\\Documents\\FixtureOut-3DX', source)
+            self.assertNotIn('InputBox', source)
+            self.assertNotRegex(source, r'(?i)\.(?:Save|SaveAs|Propagate)\b')
+            self.assertIn('editor.ActiveObject.GetItem(Part)', source)
+            self.assertIn('editor.Close False', source)
+            self.assertIn('measured.Volume', source)
+            self.assertIn('measured.GetPoint p', source)
+            self.assertIn('On Error Resume Next', source)
+        builder = outputs['builders/dist/catia/3dx/FixtureBuilder-3DX.catvbs']
+        for d in emit_catia.designs():
+            self.assertIn('Note "design", '+emit_catia.quote(d['id']), builder)
+            if not emit_catia.reason(d):
+                self.assertIn('Sub Run_'+d['id']+'()', builder)
+        self.assertIn('no local export route found', builder)
+        probe = outputs['builders/dist/catia/3dx/probe_3dx.catvbs']
+        for service in dx.SERVICES:
+            self.assertIn('CATIA.GetSessionService("'+service+'")', probe)
+
+    def test_geometry_statements_guarded(self):
+        import emit_catia_3dx as dx
+        source = next(iter(dx.emit().values()))
+        for routine in re.findall(r'Sub Run_\w+\(\)(.*?)End Sub', source, re.S):
+            lines = routine.splitlines()
+            for i, line in enumerate(lines):
+                if line.strip().startswith(('Set ', 'part.Update', 'sketch.CloseEdition')):
+                    self.assertEqual(lines[i+1].strip(), 'Capture stage')
+                    self.assertEqual(lines[i+2].strip(), 'If failed Then Exit Sub')

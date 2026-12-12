@@ -1,0 +1,769 @@
+Option Explicit
+Const BuilderVersion = "2026.12.11.1"
+Dim output, report, transcript, first, failed, stage, part, doc, editor
+Sub Note(callName, value)
+  If Not first Then report.Write ","
+  first = False
+  report.WriteLine "{" & J("call") & ":" & J(callName) & "," & J("value") & ":" & J(value) & "}"
+  transcript.WriteLine callName & ": " & CStr(value)
+End Sub
+Sub Capture(callName)
+  Dim n, description
+  n = Err.Number
+  description = Err.Description
+  Err.Clear
+  If n <> 0 Then
+    failed = True
+    Note callName, CStr(n) & ": " & description
+  Else
+    Note callName, "ok"
+  End If
+End Sub
+Function J(s)
+  s = Replace(CStr(s), "\", "\\")
+  s = Replace(s, Chr(34), "\" & Chr(34))
+  s = Replace(s, vbCr, "\r")
+  s = Replace(s, vbLf, "\n")
+  s = Replace(s, vbTab, "\t")
+  J = Chr(34) & s & Chr(34)
+End Function
+Sub OpenOutput(base)
+  On Error Resume Next
+  Dim fs, shell, root, n
+  Set fs = CreateObject("Scripting.FileSystemObject")
+  Set shell = CreateObject("WScript.Shell")
+  root = shell.ExpandEnvironmentStrings("%USERPROFILE%") & "\Documents\FixtureOut-3DX"
+  If Not fs.FolderExists(root) Then fs.CreateFolder root
+  output = root & "\" & base
+  n = 1
+  Do While fs.FolderExists(output) Or fs.FileExists(output)
+    n = n + 1
+    output = root & "\" & base & "-" & CStr(n)
+  Loop
+  fs.CreateFolder output
+  If Err.Number <> 0 Then Exit Sub
+  Set report = fs.CreateTextFile(output & "\" & base & ".json", False, True)
+  Set transcript = fs.CreateTextFile(output & "\" & base & ".txt", False, True)
+  If Err.Number <> 0 Then Exit Sub
+  report.Write "["
+  first = True
+End Sub
+Sub NewPart()
+  On Error Resume Next
+  Dim service, active
+  Set editor = Nothing
+  Set doc = Nothing
+  Set part = Nothing
+  Err.Clear
+  Set service = CATIA.GetSessionService("PLMNewService")
+  Capture "CATIA.GetSessionService(PLMNewService)"
+  If failed Then Exit Sub
+  Err.Clear
+  service.PLMCreate "3DPart", editor
+  Capture "CATIA.GetSessionService(PLMNewService).PLMCreate 3DPart, editor"
+  If failed Then Exit Sub
+  Err.Clear
+  Set active = editor.ActiveObject
+  Capture "editor.ActiveObject"
+  If failed Then Exit Sub
+  Note "TypeName(editor.ActiveObject)", TypeName(active)
+  Err.Clear
+  Set part = active.GetItem("Part")
+  Capture "editor.ActiveObject.GetItem(Part)"
+  failed = False
+  If part Is Nothing Then Set part = active
+  Err.Clear
+  Note "editor.ActiveObject[.GetItem(Part)].Bodies.Count", part.Bodies.Count
+  Capture "editor.ActiveObject[.GetItem(Part)].Bodies.Count"
+  Set doc = editor
+End Sub
+Function Workbench(host)
+  On Error Resume Next
+  Dim spa, document
+  Set spa = Nothing
+  Err.Clear
+  Set spa = host.GetWorkbench("SPAWorkbench")
+  Capture "editor.GetWorkbench(SPAWorkbench)"
+  If spa Is Nothing Then
+    failed = False
+    Err.Clear
+    Set document = host.Document
+    Capture "editor.Document"
+    Err.Clear
+    Set spa = document.GetWorkbench("SPAWorkbench")
+    Capture "editor.Document.GetWorkbench(SPAWorkbench)"
+  End If
+  Set Workbench = spa
+End Function
+Sub ClosePart()
+  On Error Resume Next
+  ' Explicit false: discard session changes; never request persistence.
+  Err.Clear
+  If Not editor Is Nothing Then editor.Close False
+  Capture "editor.Close False (discard)"
+End Sub
+
+Function FindEdge(doc, point, axis)
+  Dim sel, spa, m, i, k, coords(8), matches, found, ok, direction, span, lo, hi
+  Err.Clear
+  stage = "Set sel = doc.Selection"
+  Set sel = doc.Selection
+  Capture stage
+  If failed Then Exit Function
+  Set spa = Workbench(doc)
+  Err.Clear
+  stage = "sel.Clear"
+  sel.Clear
+  Capture stage
+  If failed Then Exit Function
+  Err.Clear
+  stage = "sel.Search ""Topology.Edge,all"""
+  sel.Search "Topology.Edge,all"
+  Capture stage
+  If failed Then Exit Function
+  matches = 0
+  direction = InStr("XYZ", axis) - 1
+  For i = 1 To sel.Count2
+  Err.Clear
+  stage = "Set m = spa.GetMeasurable(sel.Item2(i).Reference)"
+    Set m = spa.GetMeasurable(sel.Item2(i).Reference)
+  Capture stage
+  If failed Then Exit Function
+  Err.Clear
+  stage = "m.GetPointsOnCurve coords"
+    m.GetPointsOnCurve coords
+  Capture stage
+  If failed Then Exit Function
+    ' Straight: the curve's midpoint lies halfway between its ends. Along the axis: only that coordinate changes.
+    ' The selector's point must lie on the edge. Positions are read in metres, as CheckBlock reads vertices.
+    ok = True
+    For k = 0 To 2
+      If Abs(coords(k+3) - (coords(k)+coords(k+6))/2) > 0.00000001 Then ok = False
+      If k <> direction Then
+        If Abs(coords(k+6)-coords(k)) > 0.00000001 Then ok = False
+        If Abs(coords(k)*1000-point(k)) > 0.01 Then ok = False
+      End If
+    Next
+    If Abs(coords(direction+6)-coords(direction)) < 0.00000001 Then ok = False
+    lo = coords(direction)*1000
+    hi = coords(direction+6)*1000
+    If lo > hi Then
+      span = lo
+      lo = hi
+      hi = span
+    End If
+    If point(direction) < lo - 0.01 Or point(direction) > hi + 0.01 Then ok = False
+    If ok Then
+      matches = matches + 1
+  Err.Clear
+  stage = "Set found = sel.Item2(i).Reference"
+      Set found = sel.Item2(i).Reference
+  Capture stage
+  If failed Then Exit Function
+    End If
+  Next
+  Err.Clear
+  stage = "sel.Clear"
+  sel.Clear
+  Capture stage
+  If failed Then Exit Function
+  If matches <> 1 Then Err.Raise 5, , "Exact geometric edge selector must match one edge"
+  Set FindEdge = found
+End Function
+
+Sub CheckFaces(doc, expected)
+  Dim sel
+  Err.Clear
+  stage = "Set sel = doc.Selection"
+  Set sel = doc.Selection
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "sel.Clear"
+  sel.Clear
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "sel.Search ""Topology.Face,all"""
+  sel.Search "Topology.Face,all"
+  Capture stage
+  If failed Then Exit Sub
+  If sel.Count2 <> expected Then Err.Raise 5, , "Face count mismatch"
+  Err.Clear
+  stage = "sel.Clear"
+  sel.Clear
+  Capture stage
+  If failed Then Exit Sub
+End Sub
+
+Sub CheckBlock(doc, volume, expectedLo, expectedHi, bodies)
+  Dim spa, measured, sel, ref, i, k, p(2), lo(2), hi(2)
+  Set spa = Workbench(doc)
+  Err.Clear
+  stage = "Set ref = part.CreateReferenceFromObject(part.MainBody)"
+  Set ref = part.CreateReferenceFromObject(part.MainBody)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set measured = spa.GetMeasurable(ref)"
+  Set measured = spa.GetMeasurable(ref)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Note ""volume m3"", measured.Volume"
+  Note "volume m3", measured.Volume
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Note ""body count"", part.Bodies.Count"
+  Note "body count", part.Bodies.Count
+  Capture stage
+  If failed Then Exit Sub
+  If Abs(measured.Volume * 1000000000 - volume) > 0.1 Then Err.Raise 5, , "Volume mismatch (mm3)"
+  If part.Bodies.Count <> bodies Then Err.Raise 5, , "Body count mismatch"
+  Err.Clear
+  stage = "Set sel = doc.Selection"
+  Set sel = doc.Selection
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "sel.Clear"
+  sel.Clear
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "sel.Search ""Topology.Vertex,all"""
+  sel.Search "Topology.Vertex,all"
+  Capture stage
+  If failed Then Exit Sub
+  If sel.Count2 = 0 Then Err.Raise 5, , "Missing vertices"
+  For k = 0 To 2
+    lo(k) = 1E+30
+    hi(k) = -1E+30
+  Next
+  For i = 1 To sel.Count2
+  Err.Clear
+  stage = "Set measured = spa.GetMeasurable(sel.Item2(i).Reference)"
+    Set measured = spa.GetMeasurable(sel.Item2(i).Reference)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "measured.GetPoint p"
+    measured.GetPoint p
+  Capture stage
+  If failed Then Exit Sub
+    Note "vertex metres", Join(p, ",")
+    For k = 0 To 2
+      If p(k) * 1000 < lo(k) Then lo(k) = p(k) * 1000
+      If p(k) * 1000 > hi(k) Then hi(k) = p(k) * 1000
+    Next
+  Next
+  For k = 0 To 2
+    If Abs(lo(k)-expectedLo(k)) > 0.01 Or Abs(hi(k)-expectedHi(k)) > 0.01 Then Err.Raise 5, , "Bounding box mismatch (mm)"
+  Next
+  Err.Clear
+  stage = "sel.Clear"
+  sel.Clear
+  Capture stage
+  If failed Then Exit Sub
+End Sub
+Sub Run_P01a()
+  On Error Resume Next
+  Dim body, sketch, factory, edge, pad, ref, blend
+  Err.Clear
+  stage = "Set body = part.MainBody"
+    Set body = part.MainBody
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)"
+    Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set factory = sketch.OpenEdition()"
+    Set factory = sketch.OpenEdition()
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)"
+  Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)"
+  Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)"
+  Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)"
+  Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "sketch.CloseEdition"
+    sketch.CloseEdition
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set pad = part.ShapeFactory.AddNewPad(sketch, 10)"
+    Set pad = part.ShapeFactory.AddNewPad(sketch, 10)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+
+  Err.Clear
+  stage = "CheckBlock doc, 6000, Array(-10, -15, 0), Array(10, 15, 10), 1"
+    CheckBlock doc, 6000, Array(-10, -15, 0), Array(10, 15, 10), 1
+  Capture stage
+  If failed Then Exit Sub
+End Sub
+Sub Run_P01b()
+  On Error Resume Next
+  Dim body, sketch, factory, edge, pad, ref, blend
+  Err.Clear
+  stage = "Set body = part.MainBody"
+    Set body = part.MainBody
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)"
+    Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set factory = sketch.OpenEdition()"
+    Set factory = sketch.OpenEdition()
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)"
+  Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)"
+  Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)"
+  Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)"
+  Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "sketch.CloseEdition"
+    sketch.CloseEdition
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set pad = part.ShapeFactory.AddNewPad(sketch, 12)"
+    Set pad = part.ShapeFactory.AddNewPad(sketch, 12)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+
+  Err.Clear
+  stage = "CheckBlock doc, 7200, Array(-10, -15, 0), Array(10, 15, 12), 1"
+    CheckBlock doc, 7200, Array(-10, -15, 0), Array(10, 15, 12), 1
+  Capture stage
+  If failed Then Exit Sub
+End Sub
+Sub Run_P04a()
+  On Error Resume Next
+  Dim body, sketch, factory, edge, pad, ref, blend
+  Err.Clear
+  stage = "Set body = part.MainBody"
+    Set body = part.MainBody
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)"
+    Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set factory = sketch.OpenEdition()"
+    Set factory = sketch.OpenEdition()
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)"
+  Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)"
+  Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)"
+  Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)"
+  Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "sketch.CloseEdition"
+    sketch.CloseEdition
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set pad = part.ShapeFactory.AddNewPad(sketch, 10)"
+    Set pad = part.ShapeFactory.AddNewPad(sketch, 10)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set ref = FindEdge(doc, Array(10, 15, 5), ""Z"")"
+    Set ref = FindEdge(doc, Array(10, 15, 5), "Z")
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set blend = part.ShapeFactory.AddNewEdgeFilletWithConstantRadius(ref, 1, 2)"
+    Set blend = part.ShapeFactory.AddNewEdgeFilletWithConstantRadius(ref, 1, 2)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "CheckBlock doc, 5991.42, Array(-10, -15, 0), Array(10, 15, 10), 1"
+    CheckBlock doc, 5991.42, Array(-10, -15, 0), Array(10, 15, 10), 1
+  Capture stage
+  If failed Then Exit Sub
+End Sub
+Sub Run_P04b()
+  On Error Resume Next
+  Dim body, sketch, factory, edge, pad, ref, blend
+  Err.Clear
+  stage = "Set body = part.MainBody"
+    Set body = part.MainBody
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)"
+    Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set factory = sketch.OpenEdition()"
+    Set factory = sketch.OpenEdition()
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)"
+  Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)"
+  Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)"
+  Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)"
+  Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "sketch.CloseEdition"
+    sketch.CloseEdition
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set pad = part.ShapeFactory.AddNewPad(sketch, 10)"
+    Set pad = part.ShapeFactory.AddNewPad(sketch, 10)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set ref = FindEdge(doc, Array(10, 15, 5), ""Z"")"
+    Set ref = FindEdge(doc, Array(10, 15, 5), "Z")
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set blend = part.ShapeFactory.AddNewEdgeFilletWithConstantRadius(ref, 1, 3)"
+    Set blend = part.ShapeFactory.AddNewEdgeFilletWithConstantRadius(ref, 1, 3)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "CheckBlock doc, 5980.69, Array(-10, -15, 0), Array(10, 15, 10), 1"
+    CheckBlock doc, 5980.69, Array(-10, -15, 0), Array(10, 15, 10), 1
+  Capture stage
+  If failed Then Exit Sub
+End Sub
+Sub Run_P04c()
+  On Error Resume Next
+  Dim body, sketch, factory, edge, pad, ref, blend
+  Err.Clear
+  stage = "Set body = part.MainBody"
+    Set body = part.MainBody
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)"
+    Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set factory = sketch.OpenEdition()"
+    Set factory = sketch.OpenEdition()
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)"
+  Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)"
+  Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)"
+  Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)"
+  Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "sketch.CloseEdition"
+    sketch.CloseEdition
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set pad = part.ShapeFactory.AddNewPad(sketch, 10)"
+    Set pad = part.ShapeFactory.AddNewPad(sketch, 10)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set ref = FindEdge(doc, Array(10, 15, 5), ""Z"")"
+    Set ref = FindEdge(doc, Array(10, 15, 5), "Z")
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set blend = part.ShapeFactory.AddNewEdgeFilletWithConstantRadius(ref, 1, 2)"
+    Set blend = part.ShapeFactory.AddNewEdgeFilletWithConstantRadius(ref, 1, 2)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set ref = FindEdge(doc, Array(-10, 15, 5), ""Z"")"
+    Set ref = FindEdge(doc, Array(-10, 15, 5), "Z")
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "blend.AddObjectToFillet ref"
+    blend.AddObjectToFillet ref
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "CheckBlock doc, 5982.83, Array(-10, -15, 0), Array(10, 15, 10), 1"
+    CheckBlock doc, 5982.83, Array(-10, -15, 0), Array(10, 15, 10), 1
+  Capture stage
+  If failed Then Exit Sub
+End Sub
+Sub Run_C02a()
+  On Error Resume Next
+  Dim body, sketch, factory, edge, pad, ref, blend
+  Err.Clear
+  stage = "Set body = part.MainBody"
+    Set body = part.MainBody
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)"
+    Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set factory = sketch.OpenEdition()"
+    Set factory = sketch.OpenEdition()
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(0.0, 0.0, 100.0, 0.0)"
+  Set edge = factory.CreateLine(0.0, 0.0, 100.0, 0.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(100.0, 0.0, 100.0, 60.0)"
+  Set edge = factory.CreateLine(100.0, 0.0, 100.0, 60.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(100.0, 60.0, 0.0, 60.0)"
+  Set edge = factory.CreateLine(100.0, 60.0, 0.0, 60.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set edge = factory.CreateLine(0.0, 60.0, 0.0, 0.0)"
+  Set edge = factory.CreateLine(0.0, 60.0, 0.0, 0.0)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "sketch.CloseEdition"
+    sketch.CloseEdition
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "Set pad = part.ShapeFactory.AddNewPad(sketch, 20)"
+    Set pad = part.ShapeFactory.AddNewPad(sketch, 20)
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "part.Update"
+    part.Update
+  Capture stage
+  If failed Then Exit Sub
+
+  Err.Clear
+  stage = "CheckBlock doc, 120000, Array(0, 0, 0), Array(100, 60, 20), 1"
+    CheckBlock doc, 120000, Array(0, 0, 0), Array(100, 60, 20), 1
+  Capture stage
+  If failed Then Exit Sub
+  Err.Clear
+  stage = "CheckFaces doc, 6"
+    CheckFaces doc, 6
+  Capture stage
+  If failed Then Exit Sub
+End SubSub CATMain()
+  On Error Resume Next
+  Dim config, value, service, active
+  OpenOutput "probe-3dx"
+  Err.Clear
+  Set config = CATIA.SystemConfiguration
+  Capture "Set config = CATIA.SystemConfiguration"
+  Err.Clear
+  Note "CATIA.SystemConfiguration.Version", config.Version
+  Capture "Note ""CATIA.SystemConfiguration.Version"", config.Version"
+  Err.Clear
+  Note "CATIA.SystemConfiguration.Release", config.Release
+  Capture "Note ""CATIA.SystemConfiguration.Release"", config.Release"
+  Err.Clear
+  Note "CATIA.SystemConfiguration.ServicePack", config.ServicePack
+  Capture "Note ""CATIA.SystemConfiguration.ServicePack"", config.ServicePack"
+  Err.Clear
+  Note "CATIA.Name", CATIA.Name
+  Capture "Note ""CATIA.Name"", CATIA.Name"
+  Err.Clear
+  Set active = CATIA.ActiveEditor
+  Capture "Set active = CATIA.ActiveEditor"
+  Err.Clear
+  Set service = CATIA.GetSessionService("PLMNewService")
+  Capture "Set service = CATIA.GetSessionService(""PLMNewService"")"
+  Err.Clear
+  Set service = CATIA.GetSessionService("PLMOpenService")
+  Capture "Set service = CATIA.GetSessionService(""PLMOpenService"")"
+  Err.Clear
+  Set service = CATIA.GetSessionService("PLMPropagateService")
+  Capture "Set service = CATIA.GetSessionService(""PLMPropagateService"")"
+  Err.Clear
+  Set service = CATIA.GetSessionService("PLMExportService")
+  Capture "Set service = CATIA.GetSessionService(""PLMExportService"")"
+  Err.Clear
+  Set service = CATIA.GetSessionService("XCADExchangeService")
+  Capture "Set service = CATIA.GetSessionService(""XCADExchangeService"")"
+  Err.Clear
+  Set service = CATIA.GetSessionService("PLMProductService")
+  Capture "Set service = CATIA.GetSessionService(""PLMProductService"")"
+  Err.Clear
+  Set service = CATIA.GetSessionService("VisuServices")
+  Capture "Set service = CATIA.GetSessionService(""VisuServices"")"
+  Err.Clear
+  Set service = CATIA.GetSessionService("SearchService")
+  Capture "Set service = CATIA.GetSessionService(""SearchService"")"
+  failed = False
+  NewPart
+  If Not failed Then Run_P01a
+  ClosePart
+  report.WriteLine "]"
+  report.Close
+  transcript.Close
+End Sub
