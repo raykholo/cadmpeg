@@ -192,6 +192,13 @@ portal/deploy/deploy.sh --assets   # booklet, PDFs, expect.json only: no restart
 portal/deploy/deploy.sh --restart  # restart the running release, one copy at a time (after an env change)
 ```
 
+A full and an `--assets` deploy both end with `portal/deploy/refresh-static.sh`. The public `/builders/*` (and the other static
+pages) are served by the `dutchman-portal` Worker from the GitHub Pages mirror `dutchman-cad/fixtures-site`, which
+`fixtures-static-refresh.service` on the build host rebuilds (timer: every 15 min). The script starts that refresh (directly on the
+build host, else over ssh to `$FIXTURES_STATIC_HOST`) and waits up to 10 min until every deployed builder file is served byte for byte; a stale one
+fails the deploy. A file the mirror does not carry at all (404) is only a warning. One refresh takes about 6 min. Before this
+(2026-12-12), a deploy could leave the public builders up to 15 min stale.
+
 Two copies of the portal run, `fixture-portal@8787` and `fixture-portal@8788`, sharing the data
 folder (SQLite with a busy timeout). Caddy sends requests to a healthy one (`/healthz`, checked
 every second) and retries on the other while one restarts. On stop, a copy answers `/healthz`
