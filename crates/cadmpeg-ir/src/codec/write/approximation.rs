@@ -740,7 +740,15 @@ impl Approximator<'_> {
             procedural.definition(),
             ProceduralCurveDefinition::Projection(_) | ProceduralCurveDefinition::Offset(_)
         ) {
-            return None;
+            return certified::fit(
+                index,
+                procedural.definition(),
+                range,
+                tolerance,
+                &self.evaluation,
+                &mut self.budget,
+                owner,
+            );
         }
         let evaluation = &self.evaluation;
         if let Some(exact) = spline_through_plane(index, procedural.definition(), range, evaluation)
@@ -1580,6 +1588,20 @@ fn exact_projection_or_offset(
                         .ok()?;
                     Some(SolvedCurveGeometry::Nurbs(result))
                 }
+                SolvedCurveGeometry::Circle(circle) => certified::conic(
+                    surface,
+                    circle.center().get(),
+                    circle.frame(),
+                    circle.radius().get(),
+                    circle.radius().get(),
+                ),
+                SolvedCurveGeometry::Ellipse(ellipse) => certified::conic(
+                    surface,
+                    ellipse.center().get(),
+                    ellipse.frame(),
+                    ellipse.major_radius().get(),
+                    ellipse.minor_radius().get(),
+                ),
                 SolvedCurveGeometry::Line(line) => {
                     let origin = project(surface, line.origin().get())?;
                     let end = project(
@@ -1666,6 +1688,8 @@ fn exact_projection_or_offset(
         _ => None,
     }
 }
+
+mod certified;
 
 struct Grid {
     rows: Vec<Vec<Point3>>,
