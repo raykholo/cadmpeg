@@ -128,15 +128,25 @@ impl Reader<'_> {
                 seed.or_else(|| native_seed(&lane.id, list.at, slot, name.as_deref()))
             });
             picks::named(seeds)
-        } else if let Some(seed) = one(&operands.seeds) {
+        } else if !operands.seeds.is_empty() {
             if let Some(sources) = self.record.properties.get("Seeds") {
-                let selected = sources.trim().parse::<u32>().ok();
-                if !matches!((selected, seed.source_value()), (Some(stated), Some(selected)) if stated == selected)
+                let stated = sources
+                    .split(',')
+                    .map(str::trim)
+                    .map(str::parse::<u32>)
+                    .collect::<Result<Vec<_>, _>>()
+                    .ok();
+                let selected = operands
+                    .seeds
+                    .iter()
+                    .map(|seed| seed.source_value())
+                    .collect::<Option<Vec<_>>>();
+                if !matches!((stated, selected), (Some(stated), Some(selected)) if stated == selected)
                 {
                     self.configuration_conflict();
                 }
             }
-            picks::named(std::iter::once(result(seed)))
+            picks::named(operands.seeds.iter().map(|seed| result(seed)))
         } else if let Some(sources) = self.record.properties.get("Seeds") {
             let seeds = sources.split(',').map(str::trim).map(|source| {
                 let record = source.parse::<u32>().ok().and_then(|id| {

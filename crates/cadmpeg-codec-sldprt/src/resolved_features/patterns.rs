@@ -108,7 +108,7 @@ pub(crate) fn pattern_operands<'a>(
                 }
             } else if class == "moCirPattern_c" {
                 let pattern = patterns.entry(record.id.clone()).or_default();
-                extend(&mut pattern.seeds, object.seed(identities, &records));
+                extend(&mut pattern.seeds, object.seeds(identities, &records));
                 let axis = temporary_axis_reference(&lane.native_payload, start, end);
                 let axis = axis.map(|(origin, direction)| AxisValue { origin, direction });
                 extend(&mut pattern.axes, axis);
@@ -155,14 +155,15 @@ struct Object<'a> {
 }
 
 impl<'a> Object<'a> {
-    /// The one feature that the generated-surface identities of the circular
-    /// pattern name.
-    fn seed(
+    /// The source features named by generated identities in the pattern interval.
+    fn seeds(
         &self,
         identities: &[FeatureInputGeneratedSurfaceIdentity],
         records: &[&'a Feature],
-    ) -> Option<&'a Feature> {
-        let pattern = self.record.source_value()?;
+    ) -> Vec<&'a Feature> {
+        let Some(pattern) = self.record.source_value() else {
+            return Vec::new();
+        };
         let mut seeds = Vec::new();
         for identity in identities {
             let inside = usize::try_from(identity.offset)
@@ -181,17 +182,15 @@ impl<'a> Object<'a> {
             {
                 continue;
             }
-            let mut named = records
-                .iter()
-                .filter(|record| record.source_value() == Some(identity.feature_source_id.value()));
+            let mut named = records.iter().filter(|record| {
+                record.parent == self.record.parent
+                    && record.source_value() == Some(identity.feature_source_id.value())
+            });
             let seed = named.next().filter(|_| named.next().is_none());
             extend(&mut seeds, seed.copied());
         }
         seeds.retain(|seed| seed.id != self.record.id);
-        match seeds[..] {
-            [seed] => Some(seed),
-            _ => None,
-        }
+        seeds
     }
 
     /// The one or two directions of the linear pattern.
