@@ -2416,6 +2416,11 @@ The fixed block of a feature pattern, between its third and its fourth `suObList
 
 The seed list of `moLPattern_c`, `moCirPattern_c` and `moMirrorPattern_c` contains pointers to source features in selection order. Each pointer resolves through the configuration archive object map to a named feature head. The named head identifies the history feature and its source identifier. The list belongs to the enclosing pattern and its configuration. Its count specifies the complete seed roster.
 
+Circular-pattern generated surface identities within a feature-input interval
+name seed features through their terminal source identifiers when the first
+component identifies the pattern. Source identifiers resolve within the
+pattern's history. Repeated references to one seed select that seed once.
+
 A `moInkMarkupView_c` (in a `moInkMarkupFolder_c`) is a feature whose block holds its markup sketches; its block ends inside its name string, whose characters follow, then a flag byte, three or twelve f64 (the view's transform; twelve when the flag is `1`) and 101 bytes (f64 `1`, view fields, i32 `-1`, f64 `-1`, u32 `2002` among them, and a u32 identifier), and a `moDetailFolder_c`. A `moDetailFolder_c` is a folder whose block is followed by 104 bytes (zero but for an f64 `1`), a little-endian u32, the author as a Unicode `CString` and a u32 time stamp. A markup sketch's plane is a reference plane written in place with `moAbsoluteRefPlnData_c`, then u32 `0`, the frame (flag byte, three or twelve f64, f64 `1`) and a short trailer: the identifier's fields, u32, u32 `0`, u32 `1`; the sketch of a sheet-metal edge flange writes twelve zero bytes in place of the last three u32.
 
 Files of `swVersion` 11000 differ further: a unit component has eight bytes after its sixteen `ff` bytes, plane data six bytes after its u32 `1`, a dimension handle's prefix is 91 bytes, a favourite handle with bit 7 writes twelve zero bytes after its last `CString`, a plane trailer can end after its u32 and two zero counts, and a `moCompSketchEntHandle_c` tail holds two i32 `-12345`, the version, eighteen zero bytes and the entity's name. The sketch settings of these files are open item EV-16.
