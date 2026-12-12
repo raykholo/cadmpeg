@@ -340,7 +340,7 @@ fn rollback_ids_bind_multiple_parts_after_names_change() {
     )
     .unwrap();
     let mut second = model.ir.geometry.bodies[0].clone();
-    second.id = id("body", "second").into();
+    second.id = cadmpeg_ir::ids::BodyId::mint(id("body", "second")).unwrap();
     second.name = Some("Final second".into());
     model.ir.geometry.bodies[0].name = Some("Final first".into());
     model.ir.geometry.bodies.push(second);
