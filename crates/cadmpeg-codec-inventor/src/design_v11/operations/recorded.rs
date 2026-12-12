@@ -376,8 +376,10 @@ fn project(
             controls,
         } => dressup::thicken(faces, *thickness, *controls)?,
         Operation::OffsetFaces {
-            faces, distance, ..
-        } => dressup::offset(faces, *distance)?,
+            faces,
+            distance,
+            unread_controls,
+        } => dressup::offset(faces, *distance, *unread_controls)?,
         Operation::MoveFaces {
             faces,
             direction,

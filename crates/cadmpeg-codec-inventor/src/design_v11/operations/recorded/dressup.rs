@@ -9,7 +9,7 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::{body as body_ops, dressup as new};
-use cadmpeg_ir::design::options::Thickness;
+use cadmpeg_ir::design::options::{Boolean, SheetOutput, Solidify, Thickness};
 use cadmpeg_ir::scalar::{Length, PositiveLength};
 use cadmpeg_ir::units::UnitVector3;
 use cadmpeg_ir::units::{FinitePoint3, NonzeroVector3};
@@ -200,13 +200,24 @@ pub(super) fn thicken(
     })))
 }
 
-pub(super) fn offset(faces: &FaceRead, distance: Length) -> Projected<FeatureOperation> {
+pub(super) fn offset(
+    faces: &FaceRead,
+    distance: Length,
+    unread_controls: bool,
+) -> Projected<FeatureOperation> {
     Ok(FeatureOperation::Offset(Box::new(new::Offset {
         sets: vec![new::OffsetSet {
             faces: selections::faces(faces)?,
             distance: Some(Dimension::Literal(distance)),
         }],
-        result: new::OffsetResult::Move {},
+        result: if unread_controls {
+            new::OffsetResult::Copy(SheetOutput {
+                solid: Some(Solidify::Sheet),
+                boolean: Some(Boolean::NewBody),
+            })
+        } else {
+            new::OffsetResult::Move {}
+        },
         join: None,
         face_meeting: None,
         native_options: BTreeMap::default(),
@@ -348,4 +359,33 @@ pub(super) fn thread(
         native_options: BTreeMap::default(),
         source_settings: BTreeMap::default(),
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offset_surface_copy_and_legacy_move() {
+        let distance = Length::new(4.0).unwrap();
+        for (unread_controls, expected) in [
+            (
+                true,
+                new::OffsetResult::Copy(SheetOutput {
+                    solid: Some(Solidify::Sheet),
+                    boolean: Some(Boolean::NewBody),
+                }),
+            ),
+            (false, new::OffsetResult::Move {}),
+        ] {
+            let FeatureOperation::Offset(value) =
+                offset(&FaceRead::Empty, distance, unread_controls).unwrap()
+            else {
+                panic!("expected Offset");
+            };
+            assert_eq!(value.result, expected);
+            assert_eq!(value.sets.len(), 1);
+            assert_eq!(value.sets[0].distance, Some(Dimension::Literal(distance)));
+        }
+    }
 }
