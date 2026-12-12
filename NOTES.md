@@ -55,3 +55,15 @@ The remote help and installed-decoder probes completed with exit 0. One detached
 3. Blocked: select and implement a writer correction and a synthetic regression test after the boundary measurement establishes ownership. No codec change is proposed from the current evidence.
 4. Blocked: obtain before/after open-body and dropped-face counts after a correction. The baseline remains 1 open body of 8 and 4 dropped faces.
 5. Conditional: produce a synthetic SolidCraft reproducer if exact surfaces and in-tolerance boundaries establish importer ownership. Neither condition has been established. No reproducer has been written.
+
+## Fourth-pass checks
+
+No codec code changed. Building and running the pinned decoder in one aurora job completed with exit 0. This resolves the executable-transport blocker. A second combined decode, STEP export, and import job completed with exit 0 and returned a counts-only structure summary.
+
+The pinned source contains 8 bodies, 953 faces, 953 surfaces, 2,154 edges, 2,154 curves, 1,036 loops, and 4,308 coedges. The geometry arena contains zero procedural-surface records and 539 procedural-curve records. Zero procedural-surface records does not establish the surface kinds held by the surface geometry union.
+
+The import has 8 bodies; 7 are closed. Face counts are 9, 9, 9, 209, 102, 566, 9, and 36. The open body has 209 faces. This reproduces the previous baseline. All four target STEP face records exist and reference separate surface records. The conversion log search returned zero matching reduction-code strings; the job did not request a structured report, so this does not establish that export losses are absent.
+
+The source-kind probe failed twice: first because remote scratch artifacts do not persist between jobs, then because a text search for a spline kind returned no match. Neither failure measures surface accuracy. The corrected probe was cancelled while queued at the owner's stop request. All submitted jobs have terminal results.
+
+Source-face mapping, boundary distances, import tolerance, the conditional writer correction and synthetic test, before/after counts, and the conditional importer reproducer remain incomplete. No Rust test ran. Next: run one job that builds, decodes, exports with a structured report, and analyzes its own outputs. Enumerate the serialized surface geometry union kinds before selecting rational surfaces. Match the four written surfaces to source surfaces by their control nets and topology; return only identifiers, kinds, count summaries, and maximum boundary distances. Keep all derived geometry on the worker. Select a correction only after those measurements establish ownership.
