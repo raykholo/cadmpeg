@@ -6217,6 +6217,10 @@ first positional replay-row separator or the following entity label, whichever
 comes first. Positional saved arc bodies begin at the row identifier and end
 before the row-closing `e3`. These bodies preserve the exact stored fields
 independently of decoded geometry.
+A named saved line stores `id`, `end1`, and `end2`. Each endpoint is a
+three-scalar array. Its `f1 f7 <ref> e3` close precedes positional line rows.
+The named endpoints and the positional endpoints use the same section space.
+
 The line prototype can close with `f1 e3`; positional line rows follow that
 close. In saved-section three-scalar coordinate fields and in saved-line and
 positional saved-arc coordinate rows, `e4` and `e5` after a slot repeat that

@@ -6153,7 +6153,31 @@ fn saved_line_entities(
         .filter_map(|next_label| find_bytes(payload, next_label, body_start, end))
         .min()
         .unwrap_or(end);
-        let block = saved_line_block(payload, body_start, body_end, cache);
+        let mut replay_start = body_start;
+        if let Some(entity_id) = saved_entity_id(payload, body_start, body_end) {
+            let first = saved_named_scalars::<3>(payload, b"end1", body_start, body_end, cache);
+            let second = saved_named_scalars::<3>(payload, b"end2", body_start, body_end, cache);
+            if let (Some(first), Some(second), Some(close)) = (
+                first,
+                second,
+                find_bytes(payload, &[0xf1, psb::token::ENTITY_REF], body_start, body_end),
+            ) {
+                if let Ok((reference, next)) = psb::reference_id(payload, close + 2) {
+                    if next < body_end && payload.get(next) == Some(&0xe3) {
+                        entities.push(FeatureSavedEntity::Line(FeatureSavedLine {
+                            entity_id,
+                            references: vec![reference],
+                            attributes: Vec::new(),
+                            endpoints: [first, second],
+                            body: payload[body_start..next].to_vec(),
+                            offset: body_start,
+                        }));
+                        replay_start = next + 1;
+                    }
+                }
+            }
+        }
+        let block = saved_line_block(payload, replay_start, body_end, cache);
         entities.extend(block);
         search = body_end;
     }
