@@ -782,12 +782,26 @@ const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 11] = [
 
 /// Folders inside a builder with their own guide and downloads: (app, folder, title, files). They live in the repository
 /// at builders/<app>/<folder>/ (hand-written, not generated) and deploy.sh syncs them beside the builders/dist scripts.
-const BUILDER_SUBFOLDERS: [(&str, &str, &str, &[&str]); 1] = [(
-    "solidedge",
-    "repro",
-    "Solid Edge repro pairs for cadmpeg",
-    &["build_repro.ps1"],
-)];
+const BUILDER_SUBFOLDERS: [(&str, &str, &str, &[&str]); 3] = [
+    (
+        "solidedge",
+        "repro",
+        "Solid Edge repro pairs for cadmpeg",
+        &["build_repro.ps1"],
+    ),
+    (
+        "catia",
+        "3dx",
+        "CATIA 3DEXPERIENCE fixture run pack",
+        &["FixtureBuilder-3DX.catvbs", "probe_3dx.catvbs"],
+    ),
+    (
+        "fusion",
+        "FixtureBuilder",
+        "Fusion Fixture Builder add-in",
+        &["FixtureBuilder.manifest", "FixtureBuilder.py"],
+    ),
+];
 
 fn builder_root(st: &AppState) -> Result<PathBuf, AppError> {
     Ok(st
@@ -22017,6 +22031,37 @@ esac
         ] {
             assert_eq!(
                 owner_call(&st, path, None).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+        cleanup_state(&st).await;
+    }
+
+    #[tokio::test]
+    async fn builder_subfolder_downloads_serve_every_listed_file() {
+        let mut st = pair_state();
+        let state = Arc::get_mut(&mut st).unwrap();
+        state.booklet_path = state.data_dir.join("recipes.html");
+        std::fs::write(st.data_dir.join("recipes.html"), "booklet").unwrap();
+        for (app, folder, _, files) in BUILDER_SUBFOLDERS {
+            let dir = st.data_dir.join("builders").join(app).join(folder);
+            std::fs::create_dir_all(&dir).unwrap();
+            for file in files {
+                std::fs::write(dir.join(file), format!("{app}/{folder}/{file}")).unwrap();
+                let path = format!("/builders/{app}/{folder}/{file}");
+                let response = owner_call(&st, &path, None).await;
+                assert_eq!(response.status(), StatusCode::OK, "{path}");
+                assert_eq!(
+                    response.headers()[header::CONTENT_DISPOSITION],
+                    format!("attachment; filename=\"{file}\"").as_str(),
+                    "{path}"
+                );
+            }
+            std::fs::write(dir.join("unlisted.txt"), "not listed").unwrap();
+            let path = format!("/builders/{app}/{folder}/unlisted.txt");
+            assert_eq!(
+                owner_call(&st, &path, None).await.status(),
                 StatusCode::NOT_FOUND,
                 "{path}"
             );
