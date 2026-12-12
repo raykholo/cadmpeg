@@ -285,10 +285,11 @@ fn sketch_at(payload: &[u8], heads: &[usize], first: usize) -> Option<SketchReco
     }
     let end = first.checked_add(count)?;
     let points = heads.get(first..end)?;
-    if !points
-        .iter()
-        .all(|&point| point_record(payload, point) || external_record(payload, point))
-    {
+    if !points.iter().all(|&point| {
+        point_record(payload, point)
+            || opaque_point_record(payload, point)
+            || external_record(payload, point)
+    }) {
         return None;
     }
     let run = heads
@@ -376,6 +377,13 @@ fn curve_fields(payload: &[u8], offset: usize) -> Option<usize> {
 
 fn point_record(payload: &[u8], offset: usize) -> bool {
     point_fields(payload, offset).is_some() && curve_fields(payload, offset).is_none()
+}
+
+fn opaque_point_record(payload: &[u8], offset: usize) -> bool {
+    [true, false].into_iter().any(|current| {
+        record_fields(payload, offset, current).and_then(|fields| View::u16_le_at(payload, fields))
+            == Some(0x5e)
+    }) && !curve_record(payload, offset)
 }
 
 fn curve_record(payload: &[u8], offset: usize) -> bool {

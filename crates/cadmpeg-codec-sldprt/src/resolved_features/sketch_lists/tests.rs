@@ -914,3 +914,37 @@ fn projected_records_alone_frame_no_list() {
     let lists = SketchRecordLists::new(&payload);
     assert_eq!(lists.record(first), None);
 }
+
+#[test]
+fn an_opaque_point_holds_its_roster_position() {
+    let mut payload = vec![0; 7];
+    header(&mut payload, 3);
+    let opaque = point(&mut payload, 4.0, 7.0);
+    payload[opaque + CURRENT_FIELDS..opaque + CURRENT_FIELDS + 2]
+        .copy_from_slice(&0x5eu16.to_le_bytes());
+    let start = point(&mut payload, 0.0, 0.0);
+    let end = point(&mut payload, 0.01, 0.0);
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    let line = curve(&mut payload, 1, 2, 0, None);
+    let unread = curve(&mut payload, 0, 2, 0, None);
+    let lists = SketchRecordLists::new(&payload);
+    let Some(ListedRecord::Curve { sketch, .. }) = lists.record(line) else {
+        panic!("the point array must retain opaque slots");
+    };
+    assert_eq!(sketch.point(0), Some(opaque));
+    assert_eq!(sketch.point(1), Some(start));
+    assert_eq!(sketch.point(2), Some(end));
+    assert_eq!(point_coordinates(&payload, opaque), None);
+    assert_eq!(
+        listed_geometry(&payload, line, &millimetres),
+        expected(SketchGeometryDefinition::Line {
+            start: Point2::new(0.0, 0.0),
+            end: Point2::new(10.0, 0.0),
+        })
+    );
+    assert_eq!(listed_geometry(&payload, unread, &millimetres), None);
+    assert_eq!(
+        unresolved_handle_reason(&payload, &lists, unread),
+        "point-record-coordinates-unread"
+    );
+}
