@@ -9304,7 +9304,7 @@
               }
             }
           ],
-          "source_text": "Fusion onlyF07a (check its rule has K-factor 0.44) + one Edge Flange on the top edge at y = 60, height 20, angle 90°, going up, Height Datum Outer Faces, with the bend position or width named by the twin. a: Bend Position Outside (the bend starts at the edge, so the wall sits at y 61…63 and the plate stays 60 long). Volume 16028.32 mm³, bounding box (0, 0, 0)…(100, 63, 20). The default position, Inside, is F53a.How: Flange command, Edge selection, then Bend Position. Width Extents: type Width for c. If a name differs in your release, write the name you used on the card."
+          "source_text": "Fusion onlyF07a (check its rule has K-factor 0.44) + one Edge Flange on the top edge at y = 60, height 20, angle 90°, going up, Height Datum Outer Faces, with the bend position or width named by the twin. a: Bend Position Outside (the wall goes outside the edge: its outer face lands at y = 62, one thickness past the edge). Volume 15828.32 mm³, bounding box (0, 0, 0)…(100, 62, 20). The default position, Inside, is F53a.How: Flange command, Edge selection, then Bend Position. Width Extents: type Width for c. If a name differs in your release, write the name you used on the card."
         },
         "b": {
           "from": "a",
@@ -9375,10 +9375,10 @@
       "rev": 1,
       "app": "fusion",
       "title": "Edge Flange bend position and part width",
-      "source_text": "Fusion onlyF07a (check its rule has K-factor 0.44) + one Edge Flange on the top edge at y = 60, height 20, angle 90°, going up, Height Datum Outer Faces, with the bend position or width named by the twin. a: Bend Position Outside (the bend starts at the edge, so the wall sits at y 61…63 and the plate stays 60 long). Volume 16028.32 mm³, bounding box (0, 0, 0)…(100, 63, 20). The default position, Inside, is F53a.How: Flange command, Edge selection, then Bend Position. Width Extents: type Width for c. If a name differs in your release, write the name you used on the card.",
+      "source_text": "Fusion onlyF07a (check its rule has K-factor 0.44) + one Edge Flange on the top edge at y = 60, height 20, angle 90°, going up, Height Datum Outer Faces, with the bend position or width named by the twin. a: Bend Position Outside (the wall goes outside the edge: its outer face lands at y = 62, one thickness past the edge). Volume 15828.32 mm³, bounding box (0, 0, 0)…(100, 62, 20). The default position, Inside, is F53a.How: Flange command, Edge selection, then Bend Position. Width Extents: type Width for c. If a name differs in your release, write the name you used on the card.",
       "expect": {
         "a": {
-          "volume": 16028.32,
+          "volume": 15828.32,
           "bbox": [
             [
               0,
@@ -9387,7 +9387,7 @@
             ],
             [
               100,
-              63,
+              62,
               20
             ]
           ],
