@@ -576,44 +576,29 @@ fn a_folder_crossing_an_earlier_folder_is_not_stated() {
         .any(|loss| loss.code.local_code() == "feature.folder-unread"));
 }
 
+fn timeline_members(count: u32) -> Vec<cadmpeg_ir::design::refs::Member> {
+    (0..count)
+        .map(|object| cadmpeg_ir::design::refs::Member::Feature(super::feature_id(object)))
+        .collect()
+}
+
 #[test]
-fn history_scope_keeps_partition_bodies_unproduced() {
-    use std::io::Cursor;
-
-    use cadmpeg_container::compound::CompoundSnapshot;
-    use cadmpeg_ir::codec::{Codec, DecodeOptions};
-
-    let partition = crate::test_support::sphere_partition();
-    let decoded = crate::SolidEdgeCodec
-        .decode(
-            &mut Cursor::new(crate::test_support::with_partitions(&[partition])),
-            &DecodeOptions::default(),
-        )
-        .unwrap();
-    let mut ir = decoded.ir().clone();
-    let definition = ir.model.product_definitions[0].id.clone();
-    let bodies = ir.model.product_definitions[0].bodies.clone();
-    assert!(!bodies.is_empty());
-    let file = feature_document(&[Feature::Part("JMProtrusionFunction")]);
-    let arena = DecodeArena::new();
-    let policy = DecodePolicy::default();
-    let (ctx, root) = DecodeContext::from_root_bytes(&file, &arena, &policy).unwrap();
-    let snapshot = CompoundSnapshot::new(&ctx, root).unwrap();
-    let cluster = snapshot
-        .open(&ctx, snapshot.stream("PSMcluster0").unwrap())
-        .unwrap();
-    super::project(
-        &ctx,
-        &snapshot,
-        cluster,
-        &definition,
-        &mut ir,
-        &mut Vec::new(),
-    )
-    .unwrap();
-    assert_eq!(ir.design.scopes[0].unproduced, bodies.into_iter().collect());
-    assert!(ir.design.scopes[0].current.is_empty());
-    let report = cadmpeg_ir::validate::validate_neutral(&ir).unwrap();
-    assert!(report.is_ok(), "{:?}", report.findings);
-    ctx.finish_session().unwrap();
+fn current_state_sits_at_the_rollback_position() {
+    use cadmpeg_ir::design::container::Rollback;
+    use cadmpeg_ir::design::refs::Position;
+    let id = super::container_id();
+    let members = timeline_members(3);
+    assert_eq!(
+        super::current_position(&id, Some(&Rollback::End), &members),
+        Some(Position::After(members[2].clone()))
+    );
+    assert_eq!(
+        super::current_position(&id, Some(&Rollback::Before(members[1].clone())), &members),
+        Some(Position::After(members[0].clone()))
+    );
+    assert_eq!(
+        super::current_position(&id, Some(&Rollback::Before(members[0].clone())), &members),
+        Some(Position::Start(id.clone()))
+    );
+    assert_eq!(super::current_position(&id, None, &members), None);
 }
