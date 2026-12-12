@@ -1326,3 +1326,34 @@ fn versioned_hole_refuses_an_additional_dimension() {
             && loss.message.contains("neckDiameterV2")));
     validate(result);
 }
+
+#[test]
+fn fillet_default_and_explicit_overflow_keep_typed_operations() {
+    for overflow in [None, Some(true), Some(false)] {
+        let bytes = edit(&fixture("plate-fillet"), |path, document| {
+            if path == "partstudios/studio/features.json" {
+                let fillet = &mut document["features"][2];
+                rows(fillet).retain(|row| row["parameterId"] != "allowEdgeOverflow");
+                if let Some(value) = overflow {
+                    rows(fillet).push(json!({"parameterId":"allowEdgeOverflow","value":value}));
+                }
+            }
+        });
+        let result = decode(&bytes);
+        let operation = design_operation(result.ir(), "Corner round");
+        if overflow == Some(false) {
+            assert_ne!(operation["kind"], json!("fillet"));
+            assert!(result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.message.contains("allowEdgeOverflow")));
+        } else {
+            assert_eq!(operation["kind"], json!("fillet"));
+            assert_eq!(
+                operation["value"]["controls"]["overflow"]["kind"],
+                json!("default")
+            );
+        }
+    }
+}

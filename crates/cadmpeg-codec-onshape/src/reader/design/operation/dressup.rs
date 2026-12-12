@@ -7,8 +7,8 @@ use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::dressup::{
     Along, BlendControls, Bore, Chamfer, ChamferMeasure, ChamferSet, ChamferSize, Cone, DepthTo,
     Fillet, FilletProfile, FilletSection, FilletSet, FilletSize, Hole, HoleBottom, HoleHead,
-    HolePositions, HoleShape, ShellFeature, StandardSize, StationAt, Stations, ThreadLength,
-    ThreadSpec, ValueStation,
+    HolePositions, HoleShape, Overflow, ShellFeature, StandardSize, StationAt, Stations,
+    ThreadLength, ThreadSpec, ValueStation,
 };
 use cadmpeg_ir::design::ops::shared::{Interpolation, Limit};
 use cadmpeg_ir::design::options::{
@@ -74,10 +74,21 @@ pub(super) fn fillet(
     {
         return Err("filletType or crossSection is outside the circular edge form".into());
     }
+    if features::parameter(source.record, "allowEdgeOverflow").is_ok() {
+        match source.peek_flag("allowEdgeOverflow") {
+            Ok(false) => {
+                return Err(Refusal::new(
+                    Cause::Parameter("allowEdgeOverflow".into()),
+                    "allowEdgeOverflow=false is an unsupported fillet control",
+                ))
+            }
+            Ok(true) => source.usage.account(&["allowEdgeOverflow"]),
+            Err(error) => return Err(error),
+        }
+    }
     source.usage.ignore_false(&[
         "isVariable",
         "isPartial",
-        "allowEdgeOverflow",
         "smoothCorners",
         "smoothTransition",
     ]);
@@ -147,7 +158,10 @@ pub(super) fn fillet(
         return Ok((
             FeatureOperation::Fillet(Box::new(Fillet {
                 sets,
-                controls: controls(),
+                controls: BlendControls {
+                    overflow: Some(Overflow::Default),
+                    ..controls()
+                },
                 native_options: NativeOptions::new(),
                 source_settings: NativeOptions::new(),
             })),
@@ -204,7 +218,10 @@ pub(super) fn fillet(
                 spine: None,
                 hold: [None, None],
             }],
-            controls: controls(),
+            controls: BlendControls {
+                overflow: Some(Overflow::Default),
+                ..controls()
+            },
             native_options: NativeOptions::new(),
             source_settings: NativeOptions::new(),
         })),

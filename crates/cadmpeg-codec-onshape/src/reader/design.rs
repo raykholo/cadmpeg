@@ -629,6 +629,23 @@ pub(super) fn project<'a>(
     let mut seeds = BTreeSet::new();
     for source in &sources.features {
         let name = source.name.as_str();
+        if !source.dependencies.is_empty() {
+            let identities: BTreeSet<_> = source
+                .dependencies
+                .values()
+                .flat_map(|owners| owners.values().map(String::as_str))
+                .collect();
+            note(
+                notes,
+                OnshapeLossCode::DependencyIdentityUnprojected,
+                name,
+                &format!(
+                    "CADIR v11 has no independent dependency identity field: {}",
+                    identities.into_iter().collect::<Vec<_>>().join(", ")
+                ),
+            );
+        }
+
         let feature = FeatureId::mint(source.id.as_str())
             .map_err(|_| malformed("the feature id is not an id".to_owned()))?;
         let context = operation::Context {

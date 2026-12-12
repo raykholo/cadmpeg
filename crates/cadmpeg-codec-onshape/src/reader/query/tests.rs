@@ -88,3 +88,30 @@ fn query_unions_require_nonempty_operand_arrays() {
         assert!(query::resolved_leaves(&source).is_err());
     }
 }
+
+#[test]
+fn union_operands_inherit_identity_and_refuse_contradictions() {
+    let compact = "%M2S9$queryTypeS5$UNIONSa$subqueriesA1M2S9$queryTypeS5$UNIONSa$subqueriesA1M1S9$featureIdS1$a";
+    let mut source = json!({"featureId":"a", "operationId":["a.op"],
+        "queryString":format!("query=qCompressed(1.0,{},id);",json::to_string(compact).unwrap())});
+    let leaves = query::resolved_leaves(&source).unwrap();
+    assert_eq!(leaves.len(), 1);
+    assert_eq!(leaves[0]["featureId"], json!("a"));
+    assert_eq!(leaves[0]["operationId"], json!(["a.op"]));
+    source["featureId"] = json!("b");
+    assert!(query::resolved_leaves(&source)
+        .unwrap_err()
+        .reason
+        .contains("contradict"));
+}
+
+#[test]
+fn nested_union_rejects_inner_operation_identity_conflicts() {
+    let compact =
+        "%M3S9$queryTypeS5$UNIONSb$operationIdA1S4$a.opSa$subqueriesA1M1Sb$operationIdA1S4$b.op";
+    let source = json!({"queryString":format!("query=qCompressed(1.0,{},id);",json::to_string(compact).unwrap())});
+    assert!(query::resolved_leaves(&source)
+        .unwrap_err()
+        .reason
+        .contains("contradict"));
+}

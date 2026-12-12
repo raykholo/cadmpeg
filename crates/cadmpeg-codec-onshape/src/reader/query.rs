@@ -30,7 +30,8 @@ pub(super) fn has_unresolved_ids(parameter: &Value) -> bool {
 }
 
 pub(super) fn resolved_leaves(source: &Value) -> Reading<Vec<Value>> {
-    let mut pending = vec![resolved(source)?];
+    let root = inherit_operands(source, resolved(source)?)?;
+    let mut pending = vec![root];
     let mut leaves = Vec::new();
     while let Some(query) = pending.pop() {
         if query.get("queryType").and_then(Value::as_str) == Some("UNION") {
@@ -38,7 +39,9 @@ pub(super) fn resolved_leaves(source: &Value) -> Reading<Vec<Value>> {
             if children.is_empty() {
                 return Err("the query union is empty".into());
             }
-            pending.extend(children.iter().rev().cloned());
+            for child in children.iter().rev() {
+                pending.push(inherit_operands(&query, child.clone())?);
+            }
         } else {
             leaves.push(query);
         }
@@ -52,6 +55,21 @@ pub(super) fn resolved_leaves(source: &Value) -> Reading<Vec<Value>> {
         }
     }
     Ok(leaves)
+}
+
+fn inherit_operands(parent: &Value, mut child: Value) -> Reading<Value> {
+    if !child.is_object() {
+        return Err("dependency query is not an object".into());
+    }
+    for key in ["featureId", "operationId", "entityType", "sketchEntityId"] {
+        if let Some(value) = parent.get(key) {
+            if child.get(key).is_some_and(|inner| inner != value) {
+                return Err("feature dependency query fields contradict each other".into());
+            }
+            child[key] = value.clone();
+        }
+    }
+    Ok(child)
 }
 
 pub(crate) fn resolved(query: &Value) -> Reading<Value> {
