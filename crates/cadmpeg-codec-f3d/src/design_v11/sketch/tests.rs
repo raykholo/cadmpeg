@@ -1276,6 +1276,17 @@ fn a_spatial_sketch_is_the_operation_of_its_feature_and_construction_joins_its_g
     assert_eq!(sketch.owner.as_str(), OWNER);
     assert_eq!(sketch.name.as_deref(), Some("Path"));
     assert_eq!(out.spatial_entities.len(), 2);
+    assert!(out
+        .spatial_entities
+        .iter()
+        .all(|entity| entity.construction == Some(false)));
+    for entity in &out.spatial_entities {
+        assert!(names(
+            &losses,
+            F3dLossCode::SketchSpatialConstructionAssumed,
+            entity.id.as_str()
+        ));
+    }
     assert!(out.records.is_empty());
     assert!(names(
         &losses,
@@ -1932,4 +1943,19 @@ fn a_group_of_curves_states_its_members() {
         SketchRelation::Native { kind, operands, .. } if kind.as_str() == "f3d:spline_group"
             && *operands == [Operand::Entity(eid("line")), Operand::Entity(eid("circle"))]
     ));
+}
+
+#[test]
+fn decoded_construction_keeps_false_distinct_from_absent() {
+    let incidence = super::Incidence {
+        construction: std::collections::HashMap::from([
+            ("curve:false".to_owned(), false),
+            ("curve:true".to_owned(), true),
+        ]),
+        ..Default::default()
+    };
+    assert_eq!(incidence.construction(Some("curve:false")), Some(false));
+    assert_eq!(incidence.construction(Some("curve:true")), Some(true));
+    assert_eq!(incidence.construction(Some("curve:absent")), None);
+    assert_eq!(incidence.construction(None), None);
 }
