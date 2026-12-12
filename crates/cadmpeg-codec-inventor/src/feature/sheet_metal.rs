@@ -1188,9 +1188,6 @@ pub(crate) fn retained_control_losses(
         // A bend record reads the radius of its relief and transition only, so
         // both forms are the style's.
         if matches!(operation, Operation::Bend(_)) {
-            losses.push(InventorLossCode::FeatureSheetMetalBendLineUnresolved.note(format!(
-                "Projected {} with its inside radius; the developed line, angle, fixed side, relief, transition, and attachment controls remain in native records.", node.id
-            )));
             losses.push(InventorLossCode::FeatureSheetMetalStyleFormsNative.note(format!(
                 "Projected {} with relief or transition set to StyleDefault; the form definitions remain in the native document style.", node.id
             )));

@@ -152,13 +152,13 @@ fn projected_features_each_report_their_retained_controls() {
         nodes: &nodes,
         operations: &operations,
     });
-    assert_eq!(losses.len(), 4);
+    assert_eq!(losses.len(), 3);
     let text = json::to_string(&losses).expect("losses");
     assert!(text.contains("feature.sheet-metal-attachment-controls-retained"));
     assert!(text.contains("feature.sheet-metal-bend-controls-retained"));
     assert!(text.contains("slot-10 Boolean"));
     assert!(text.contains("feature.sheet-metal-style-forms-native"));
-    assert!(text.contains("feature.sheet-metal-bend-line-unresolved"));
+    assert!(!text.contains("feature.sheet-metal-bend-line-unresolved"));
 }
 
 pub(in crate::feature::sheet_metal) fn label(
