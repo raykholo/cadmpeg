@@ -52,6 +52,14 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Need.** The `FF` and `BF` records of a revolution and of a loft, with the cap of each; the signature of an edge or a face used by a feature other than a fillet or a sketch (a hole direction, an extrusion to a face); and a face that a later feature merges with another, to show what its record then names.
 
+### ALB-14. Variable fillet chain origin
+
+**Question.** Which stored relation binds attribute 3 of `FILLETOPERATION` to an endpoint of the selected edge?
+
+**Known.** A variable `FILLETOPERATION` has an empty list at attribute 0, one `OPERATIONTARGETPROXY` at attribute 1, null at attribute 2, one `DOUBLEPARAMETER` in each list at attributes 3 and 4, and false logicals at attributes 5 and 6. The proxy has null at attribute 0, a `TOPOLOGYSIGNATURE` at attribute 1, and the integers `0,0,3,0` at attributes 2 to 5. The signature selects an edge by its two adjacent faces. The radius at attribute 3 applies at the sketch-plane end in the form described in `alibre.md` §4.5. These attributes give no explicit vertex or station point. The decoder assigns fractions 0 and 1 to the two radii and reports `alibre/history.variable-fillet-direction-assumed`.
+
+**Need.** Save one variable fillet on the same edge with the start end reversed. Repeat on a reversed extrusion and on an edge of a revolution. Compare the proxy integers, the signature face order, and the radius lists with the endpoint positions.
+
 ### ALB-08. Loft settings and sketch constraint kinds
 
 **Question.** What do the loft attributes after the section list state, and which kinds of `CONSTRAINTPAIRUV` besides 2, 4, and 6 exist?
