@@ -432,7 +432,10 @@ class Node:
             doc,feature,expected=args
             bodies=feature.values.get('bodies',[]) if feature is not None else None
             if bodies is None:raise RuntimeError('multi-body cut: returned no feature')
-            if len(bodies)!=expected and not (not bodies and expected==len(doc.values['models'])):raise _mismatch('cut body scope: '+str(len(bodies))+' bodies, expected '+str(expected))
+            if not getattr(self.app,'body_array_unavailable',False) and len(bodies)!=expected and not (not bodies and expected==len(doc.values['models'])):raise _mismatch('cut body scope: '+str(len(bodies))+' bodies, expected '+str(expected))
+            if getattr(self.app,'body_array_unavailable',False):
+                self.app.record('CardNote','GetBodyArray unavailable; checking per-body faces and volumes')
+                if any(m.values.get('volume',0)<=0 for m in doc.values['models']):raise _mismatch('body has no positive volume')
             self.app.record('CheckBodyScope',expected);return None
         if self.kind=='helpers' and name=='FaceCount':
             return _face_count(args[0])
@@ -454,13 +457,17 @@ class Node:
             doc,designation,tolerance,nominal,diameter,internal,depth,offset,left=args
             if designation not in THREAD_TABLE:raise _mismatch('thread standard table: no row for designation '+designation)
             if not isinstance(internal,bool) or not isinstance(left,bool) or diameter<=0:raise TypeError('thread data arguments')
-            data=Node(self.app,'HoleData');data.values.update(description=designation,nominal=THREAD_TABLE[designation]/1000,left=left,offset=offset,depth=depth,internal=internal)
+            data=Node(self.app,'HoleData');data.values.update(description=designation,nominal=0 if getattr(self.app,'zero_thread_nominal',False) else THREAD_TABLE[designation]/1000,left=left,offset=offset,depth=depth,internal=internal)
+            if data.values['nominal']==0:self.app.record('CardNote','nominal diameter 0')
             self.app.record('ThreadData',designation,tolerance,round(nominal*1000,4),internal,depth,offset,left);return data
         if self.kind=='Threads' and name=='AddEx':
             data,count,cylinders,ends,physical=args[:5]
             if not isinstance(data,Node) or data.kind!='HoleData' or 'description' not in data.values:raise TypeError('Threads.AddEx takes thread HoleData')
             if count!=len(cylinders) or count!=len(ends):raise TypeError('cylinder count differs from its arrays')
             if cylinders.element!='Face' or ends.element!='Face' or not isinstance(physical,bool):raise TypeError('Threads.AddEx argument types')
+            if getattr(self.app,'refuse_thread_face_arrays',False):
+                self.app.record('CardNote','Threads.AddEx Face arrays refused; trying Object arrays')
+                if getattr(self.app,'refuse_thread_object_arrays',False):raise _mismatch('Threads.AddEx Face arrays: E_INVALIDARG; Object arrays: E_INVALIDARG')
             feature=self.created_feature(name,self.parent,'Thread',-1e-9 if physical else 0)
             feature.values.update(physical=physical,description=data.values['description'])
             self.parent.values['threads']=self.parent.values.get('threads',0)+1
