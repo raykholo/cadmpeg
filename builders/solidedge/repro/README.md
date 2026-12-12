@@ -23,7 +23,7 @@ The folder for the files is chosen with `-OutputFolder`. Without it, the script 
 - 1863: an empty part, then a 40 x 30 x 20 mm block (stream map of a part).
 - 1865 and 1866: one block, then two bodies (a second block 60 mm along X).
 - 1867: a block from the millimeter template, then the same block from the inch template.
-- 1868: a block, then the same block with a 10 x 10 mm square cut 5 mm deep.
+- 1868: three pairs, so the one-, two- and three-feature parts are all there, plus a synchronous part: a block, then the block with a 10 x 10 mm square cut 5 mm deep; the block with that cut, then the same plus a 2 mm fillet on a vertical corner edge; and the block from an ordered part, then the same block from a synchronous part.
 - 1869: a block extruded 10 mm from a 40 x 30 mm rectangle on the Top plane, with a corner at the origin, then the same block plus a 5 mm high boss from a circle of radius 5 mm centered at (12, 7) mm. The circle is sketched on a reference plane at z = 10 mm, the height of the top face. Both sketches are used by a feature, because a sketch that no feature uses is not saved in the file. No STEP copy is made for this issue.
 - 1870: a block, then the block plus a revolved ring.
 - 1871: three pairs on the same block: a 4 mm hole through, a 2 mm fillet on an edge, a 2 mm chamfer on the same edge.
