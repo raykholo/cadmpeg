@@ -897,3 +897,49 @@ Parsed by:
 Unstated regions:
 
 - `0..32` (32 B): Fields before the member list.
+
+## `round_operand_list`
+
+Spec §7.3 · layout: byte offsets · size: 8 B
+
+The list header. A nonempty list adds a scope and entries.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dressup.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `tag` | `u32` | little | spec | Each · value `2147483664` |
+| 4 | 4 | `count` | `u32` | little | spec | a `u32` count at offset 4. |
+
+## `round_operand_scope`
+
+Spec §7.3 · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dressup.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `scope` | `u32` | little | spec | A nonempty list has scope `0x80000000` at offset 8 · value `2147483648` |
+
+Unstated regions:
+
+- `0..8` (8 B): The list header.
+
+## `round_operand_prefix`
+
+Spec §7.3 · layout: byte offsets · size: 64 B
+
+Offsets are relative to the end of the counted function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dressup.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 60 | 4 | `list` | `u32` | little | spec | The counted round suffix starts 60 bytes after the function name. |
+
+Unstated regions:
+
+- `0..60` (60 B): Fields before the edge-set list.

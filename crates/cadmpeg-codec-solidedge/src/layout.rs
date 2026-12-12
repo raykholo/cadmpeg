@@ -658,3 +658,45 @@ pub(crate) mod early_user_pattern {
     /// Offset of `first` (`u32`, little-endian). Spec §8.1.
     pub(crate) const FIRST: usize = 44;
 }
+
+/// Byte offsets for the `round_operand_list` record.
+///
+/// Spec §7.3. Record length 8 B.
+///
+/// ```text
+/// The list header. A nonempty list adds a scope and entries.
+/// ```
+pub(crate) mod round_operand_list {
+    /// Record length in bytes. Spec §7.3.
+    pub(crate) const LEN: usize = 8;
+    /// Offset of `tag` (`u32`, little-endian). Spec §7.3.
+    pub(crate) const TAG: usize = 0;
+    /// Stated value of `tag` (`u32`). Spec §7.3.
+    pub(crate) const TAG_VALUE: u32 = 0x8000_0010;
+    /// Offset of `count` (`u32`, little-endian). Spec §7.3.
+    pub(crate) const COUNT: usize = 4;
+}
+
+/// Byte offsets for the `round_operand_scope` record.
+///
+/// Spec §7.3. Record length 12 B.
+pub(crate) mod round_operand_scope {
+    /// Record length in bytes. Spec §7.3.
+    pub(crate) const LEN: usize = 12;
+    /// Offset of `scope` (`u32`, little-endian). Spec §7.3.
+    pub(crate) const SCOPE: usize = 8;
+    /// Stated value of `scope` (`u32`). Spec §7.3.
+    pub(crate) const SCOPE_VALUE: u32 = 0x8000_0000;
+}
+
+/// Byte offsets for the `round_operand_prefix` record.
+///
+/// Spec §7.3. Record length 64 B.
+///
+/// ```text
+/// Offsets are relative to the end of the counted function name.
+/// ```
+pub(crate) mod round_operand_prefix {
+    /// Offset of `list` (`u32`, little-endian). Spec §7.3.
+    pub(crate) const LIST: usize = 60;
+}

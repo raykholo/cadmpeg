@@ -1987,3 +1987,69 @@ offset = 44
 type = "u32"
 source = "spec"
 anchor = "Members start at 44;"
+
+[[record]]
+name = "round_operand_list"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dressup.rs"
+section = "7.3"
+anchor = "Each entry is a `u32` object identifier and a 16-byte GUID."
+size = 8
+note = "The list header. A nonempty list adds a scope and entries."
+
+[[record.field]]
+name = "tag"
+offset = 0
+type = "u32"
+value = 2147483664
+source = "spec"
+anchor = "Each"
+
+[[record.field]]
+name = "count"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "a `u32` count at offset 4."
+
+[[record]]
+name = "round_operand_scope"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dressup.rs"
+section = "7.3"
+anchor = "A nonempty list has scope `0x80000000` at offset 8"
+size = 12
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "The list header."
+
+[[record.field]]
+name = "scope"
+offset = 8
+type = "u32"
+value = 2147483648
+source = "spec"
+anchor = "A nonempty list has scope `0x80000000` at offset 8"
+
+[[record]]
+name = "round_operand_prefix"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dressup.rs"
+section = "7.3"
+anchor = "The counted round suffix starts 60 bytes after the function name."
+size = 64
+note = "Offsets are relative to the end of the counted function name."
+
+[[record.gap]]
+offset = 0
+size = 60
+note = "Fields before the edge-set list."
+
+[[record.field]]
+name = "list"
+offset = 60
+type = "u32"
+source = "spec"
+anchor = "The counted round suffix starts 60 bytes after the function name."

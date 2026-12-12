@@ -1008,3 +1008,48 @@ fn early_pattern_hole_retains_its_bore_without_stated_positions() {
     };
     assert!(near(diameter.get(), 4.0));
 }
+
+fn operand_lists(counts: [u32; 3]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for count in counts {
+        bytes.extend_from_slice(&0x80000010_u32.to_le_bytes());
+        bytes.extend_from_slice(&count.to_le_bytes());
+        if count > 0 {
+            bytes.extend_from_slice(&0x80000000_u32.to_le_bytes());
+            for id in 1..=count {
+                bytes.extend_from_slice(&id.to_le_bytes());
+                bytes.extend_from_slice(&[0_u8; 16]);
+            }
+        }
+    }
+    bytes
+}
+
+#[test]
+fn round_operand_counts_read_parallel_lists() {
+    for count in 0..=3 {
+        let bytes = operand_lists([count; 3]);
+        assert_eq!(super::round_count(&bytes, 0).unwrap(), Some(count as usize));
+    }
+}
+
+#[test]
+fn round_operand_counts_require_complete_matching_lists() {
+    assert!(super::round_count(&operand_lists([2, 1, 2]), 0).is_err());
+    assert!(super::round_count(&operand_lists([2, 2, 1]), 0).is_err());
+    let bytes = operand_lists([3; 3]);
+    for end in 4..bytes.len() {
+        assert!(super::round_count(&bytes[..end], 0).is_err());
+    }
+    let mut bytes = operand_lists([1; 3]);
+    bytes[8..12].copy_from_slice(&0_u32.to_le_bytes());
+    assert!(super::round_count(&bytes, 0).is_err());
+    bytes[8..12].copy_from_slice(&0x80000000_u32.to_le_bytes());
+    bytes[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(super::round_count(&bytes, 0).is_err());
+}
+
+#[test]
+fn round_operand_counts_keep_the_uncounted_reading() {
+    assert_eq!(super::round_count(&[0; 12], 0).unwrap(), None);
+}

@@ -621,25 +621,73 @@ fn hole(
     })
 }
 
+fn round_list(bytes: &[u8], at: usize) -> Result<(usize, usize), String> {
+    use crate::layout::{round_operand_list as list, round_operand_scope as scope};
+    let fail = || "the round operand list does not read".to_owned();
+    if View::u32_le_at(bytes.get(at..).unwrap_or_default(), list::TAG) != Some(list::TAG_VALUE) {
+        return Err(fail());
+    }
+    let tail = bytes.get(at..).ok_or_else(fail)?;
+    let count = View::u32_le_at(tail, list::COUNT)
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or_else(fail)?;
+    let size = if count == 0 {
+        list::LEN
+    } else {
+        if View::u32_le_at(tail, scope::SCOPE) != Some(scope::SCOPE_VALUE) {
+            return Err(fail());
+        }
+        count
+            .checked_mul(ROUND_STRIDE)
+            .and_then(|n| n.checked_add(scope::LEN))
+            .ok_or_else(fail)?
+    };
+    let end = at
+        .checked_add(size)
+        .filter(|end| *end <= bytes.len())
+        .ok_or_else(fail)?;
+    Ok((count, end))
+}
+
+fn round_count(bytes: &[u8], at: usize) -> Result<Option<usize>, String> {
+    use crate::layout::round_operand_list as list;
+    if View::u32_le_at(bytes.get(at..).unwrap_or_default(), list::TAG) != Some(list::TAG_VALUE) {
+        return Ok(None);
+    }
+    let (count, kinds) = round_list(bytes, at)?;
+    let (kind_count, radii) = round_list(bytes, kinds)?;
+    let (radius_count, _) = round_list(bytes, radii)?;
+    if count != kind_count || count != radius_count {
+        return Err("the round operand list counts differ".to_owned());
+    }
+    Ok(Some(count))
+}
+
 /// The round of a `JMRoundFunction` feature (§7.3).
 fn round(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
+    stored_count: Option<usize>,
 ) -> Result<Read, String> {
-    let mut count = 0_usize;
-    while is_proxy(
-        cluster,
-        types,
-        object,
-        end,
-        stride(ROUND_PROXY_AFTER_NAME, count, ROUND_STRIDE)?,
-    ) {
-        count = count
-            .checked_add(1)
-            .ok_or_else(|| "the set count overflows".to_owned())?;
-    }
+    let count = if let Some(count) = stored_count {
+        count
+    } else {
+        let mut count = 0_usize;
+        while is_proxy(
+            cluster,
+            types,
+            object,
+            end,
+            stride(ROUND_PROXY_AFTER_NAME, count, ROUND_STRIDE)?,
+        ) {
+            count = count
+                .checked_add(1)
+                .ok_or_else(|| "the set count overflows".to_owned())?;
+        }
+        count
+    };
     if count == 0 {
         return Err("it names no edge set".to_owned());
     }
@@ -870,7 +918,23 @@ pub(crate) fn project(
         let id = feature_id(entry.object);
         let read = match function.as_str() {
             "JMHoleFunction" => hole(cluster, types, &object, end, frame_of(ir, &id).as_ref()),
-            "JMRoundFunction" => round(cluster, types, &object, end),
+            "JMRoundFunction" => {
+                let list_at = end.checked_add(crate::layout::round_operand_prefix::LIST);
+                let count = list_at
+                    .ok_or_else(|| "the round list offset overflows".to_owned())
+                    .and_then(|at| round_count(object.bytes, at));
+                match count {
+                    Ok(count) => round(cluster, types, &object, end, count),
+                    Err(reason) => {
+                        losses.push(SolidEdgeLossCode::FeatureRoundOperandCountAssumed.note(
+                            format!(
+                            "{reason}; the set count is inferred from consecutive topology proxies"
+                        ),
+                        ));
+                        round(cluster, types, &object, end, None)
+                    }
+                }
+            }
             "JMChamferFunction" => chamfer(cluster, types, &object, end),
             _ => thinwall(cluster, types, &object, end),
         };

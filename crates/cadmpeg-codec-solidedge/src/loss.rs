@@ -32,6 +32,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureExtrudeSideUnread,
     FeatureHelixPitchAssumed,
     FeatureDressupUnread,
+    FeatureRoundOperandCountAssumed,
     FeatureHoleExtentUnread,
     FeatureHolePositionsUnread,
     FeatureEarlyRoundRadiusAssumed,
@@ -178,6 +179,10 @@ impl SolidEdgeLossCode {
             Self::FeatureHoleExtentUnread => {
                 ("feature.hole-extent-unread", LossTaxonomy::RecordNotTyped)
             }
+            Self::FeatureRoundOperandCountAssumed => (
+                "feature.round-operand-count-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::FeatureDressupUnread => ("feature.dressup-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureThreadUnread => ("feature.thread-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureSelectionUnread => {

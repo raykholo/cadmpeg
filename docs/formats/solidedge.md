@@ -719,6 +719,17 @@ Its object identifiers after the end of its function name are:
 72 bytes after the name. A round of the three edges that meet at one corner
 holds three sets of kind `1`, one for each edge, each with its own radius.
 
+The counted round suffix starts 60 bytes after the function name. Each
+list has a `u32` tag `0x80000010` at offset 0 and a `u32` count at offset 4.
+A nonempty list has scope `0x80000000` at offset 8, followed by entries at
+offset 12. Each entry is a `u32` object identifier and a 16-byte GUID.
+An empty list occupies 8 bytes. A nonempty list occupies `12 + 20·n` bytes.
+The edge-set, set-kind and radius lists are consecutive and have equal counts.
+If a counted list is malformed, the reader infers the set count from consecutive
+topology proxy references and charges `feature.round-operand-count-assumed`.
+The list count measures operand sets. A topology proxy can select several edges.
+Hole positions are profile members; the hole suffix stores one profile reference.
+
 Set kind `2` is a variable radius. In a round of one set of kind `2`, the
 radius slot of the set holds `0`. The vertex proxies follow: `m` consecutive
 `CLSID_JMTopologyProxy` identifiers, 20 bytes apart, start 168 bytes after the
