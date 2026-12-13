@@ -82,7 +82,7 @@ def generate(output_dir=None, coverage_only=False):
     guide.write_bytes((core.BUILDERS/'docs'/'freecad.md').read_bytes())
     written.append(guide)
     catia = core.load_emitter('catia')
-    for relative, content in catia.emit().items():
+    for relative, content in {**catia.emit(), **core.load_emitter("catia_3dx").emit()}.items():
         target = destination/Path(relative).relative_to('builders/dist')
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content.encode('utf-8'))
