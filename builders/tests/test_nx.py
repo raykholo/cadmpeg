@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Explicit coverage pin: a recipe silently dropped by the classifier must fail this test.
 SCRIPTED = [
     'P01a', 'P01b', 'P02a', 'P02b', 'P04a', 'P04b', 'P04c',
-    'P05a', 'P05b', 'P05c', 'P06a', 'P06b', 'P10a', 'P10b',
+    'P05a', 'P05b', 'P06a', 'P06b', 'P10a', 'P10b',
     'P11a', 'P11b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a',
     'P15b', 'P16a', 'A01a', 'A11a', 'A11b', 'A11c', 'A12a',
     'A12c', 'A13a', 'A13b', 'A20a', 'A20b', 'A23a',
@@ -93,7 +93,7 @@ class NXTests(unittest.TestCase):
 
     def test_scripted_and_declined_designs(self):
         ok = [r['id'] for r in self.rows if r['status'] == 'ok']
-        self.assertEqual(sorted(ok), sorted(SCRIPTED))
+        self.assertEqual(sorted(ok), sorted(set(SCRIPTED) - {'P05c'}))
         # P17 r2 adds six declined thread designs.
         self.assertEqual(len(self.rows), len(self.designs))
         for row in self.rows:
@@ -111,7 +111,7 @@ class NXTests(unittest.TestCase):
         archive = next(Path(self.folder.name).glob('*-NX-2412.zip'))
         with zipfile.ZipFile(archive) as z:
             names = z.namelist()
-        for ident in SCRIPTED:
+        for ident in set(SCRIPTED) - {'P05c'}:
             self.assertIn(ident + '.prt', names)
             self.assertIn(ident + '.stp', names)
         self.assertIn('results.json', names)
@@ -139,7 +139,7 @@ class NXTests(unittest.TestCase):
 
     def test_each_part_measures_what_the_booklet_says(self):
         for ident in SCRIPTED:
-            if ident[0] != 'P':
+            if ident[0] != 'P' or ident == 'P05c':
                 continue
             want, got = self.designs[ident]['expect'], self.by_id[ident]
             if want.get('volume') is not None:
@@ -180,14 +180,14 @@ class NXTests(unittest.TestCase):
         placements = {p[0]: p for p in saved['A11b'][1]}
         self.assertEqual(len(saved['A11b'][1]), 2)
         second = saved['A11b'][1][1]
-        self.assertEqual(second[0], 'P01a')
+        self.assertEqual(second[0], 'A11b-component-P01a')
         self.assertEqual(second[1], (40, 0, 20))
         m = second[2]
         # a half turn about X: the component's Y and Z axes point the other way
         self.assertEqual((m.Xx, m.Yy, m.Zz), (1, -1, -1))
         third = saved['A11c'][1][1][2]
         self.assertEqual((third.Xz, third.Zx), (-1, 1))    # a quarter turn about Y
-        self.assertEqual([p[0] for p in saved['A13a-A13-mid'][1]], ['P02a', 'A13a-A13-pair'])
+        self.assertEqual([p[0] for p in saved['A13a-A13-mid'][1]], ['A13a-component-P02a', 'A13a-A13-pair'])
         self.assertEqual(saved['A01a'][1][1][1], (70, 0, 0))
 
     def test_every_nx_open_member_in_the_journal_is_exercised_by_the_double(self):
@@ -196,6 +196,8 @@ class NXTests(unittest.TestCase):
                                r'(?:\.[A-Za-z0-9_]+)+', text))
         members = {n for chain in names for n in chain.split('.')[1:] if n[0].isupper()}
         self.assertTrue(members)
+        # Unconfirmed members appear in deliberate failure messages, never as calls.
+        members -= {'AsymmetricOffsets', 'ModlGeneral', 'AskFaceData', 'SecondOffset'}
         missing = sorted(m for m in members if m not in nx_api.ACCESSED)
         self.assertEqual(missing, [])
 
@@ -254,6 +256,17 @@ class NXTests(unittest.TestCase):
                 self.assertIn('not_scripted', self.designs[d['id']], d['id'])
 
 
+    def test_unconfirmed_chamfer_fails_explicitly(self):
+        row = self.by_id['P05c']
+        self.assertEqual(row['status'], 'not_scripted')
+        self.assertIn('ChamferOption.AsymmetricOffsets', row['error'])
+
+    def test_component_files_are_owned_by_design(self):
+        for ident in ('A11a', 'A11b', 'A11c'):
+            paths = list(self.out.glob(ident + '-component-*.prt'))
+            self.assertTrue(paths, ident)
+        self.assertEqual(len(list(self.out.glob('P01a.prt'))), 1)
+
 class PrivacyTests(unittest.TestCase):
     def test_default_output_parent_is_the_public_folder_on_windows(self):
         scope = load()
@@ -287,7 +300,7 @@ class PrivacyTests(unittest.TestCase):
             out, rows = scope['run'](session, folder, ident)
             self.assertTrue((out.with_name(out.name + '-private')/'P01a.prt').exists())
             self.assertFalse(list(out.glob('*.prt')))
-            self.assertTrue(all(r['status'] == 'failed' and r['error'] == 'privacy hold' for r in rows if r['id'] in SCRIPTED))
+            self.assertTrue(all(r['status'] == 'failed' and r['error'] == 'privacy hold' for r in rows if r['id'] in set(SCRIPTED) - {'P05c'}))
             self.assertNotIn(secret, (out/'FixtureBuilder.log').read_text())
             self.assertNotIn(secret, (out/'results.json').read_text())
             with zipfile.ZipFile(next(folder.glob('*.zip'))) as z:
@@ -385,6 +398,31 @@ class NX2512RegressionTests(unittest.TestCase):
                            {'type': 'circle', 'c': [0, 0, 0], 'r': 2}):
                 scope['make_sketch'](part, modules['NXOpen'], dict(plane=plane, entities=[entity]))
 
+    def test_curves_are_created_during_activation(self):
+        modules, session = nx_api.install()
+        scope = load()
+        events = []
+        original_activate = nx_api.Sketch.Activate
+        def activate(sketch, flag):
+            events.append('active')
+            return original_activate(sketch, flag)
+        part = session.Parts.NewDisplay('activation', 'mm')
+        line = part.Curves.CreateLine
+        arc = part.Curves.CreateArc
+        def checked(call):
+            def create(*args):
+                if not events:
+                    raise RuntimeError('geometry created before sketch activation')
+                return call(*args)
+            return create
+        part.Curves.CreateLine = checked(line)
+        part.Curves.CreateArc = checked(arc)
+        with patch.object(nx_api.Sketch, 'Activate', activate):
+            scope['make_sketch'](part, modules['NXOpen'], dict(
+                plane={'base': 'XZ', 'offset': 7}, entities=[
+                    dict(type='line', a=[1, 0, 2], b=[3, 0, 4]),
+                    dict(type='circle', c=[0, 0, 0], r=2)]))
+
     def test_mock_refuses_second_save(self):
         _, session = nx_api.install()
         with tempfile.TemporaryDirectory(dir=TMP) as folder:
@@ -415,4 +453,4 @@ class NX2512RegressionTests(unittest.TestCase):
             _, rows = scope['run'](session=session, parent=folder)
         self.assertEqual(calls.count('P01a'), 1)
         self.assertTrue(all(row['status'] == 'failed' for row in rows))
-        self.assertIn('component P01a failed earlier in this run', rows[-1]['error'])
+        self.assertIn('read-back mismatch', rows[-1]['error'])
