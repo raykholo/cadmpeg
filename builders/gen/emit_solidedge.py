@@ -1345,6 +1345,8 @@ def module_source(spec):
             rendered=[argument(a) for a in args]
             target='' if receiver=='helpers' else receiver+'.'
             if action=='set':statement=target+member+' = '+vb_literal(args[0])
+            elif receiver=='model.Threads' and member=='AddEx':
+                statement=dest+' = AddThread('+receiver+', '+', '.join(rendered)+')'
             elif member in TYPED_MEMBERS:
                 statement=dest+' = InvokeTyped('+receiver+', '+vb_literal(TYPED_MEMBERS[member])+', '+vb_literal(member)+', New Object() {'+', '.join(rendered)+'})'
             elif member in ('AddSweptProtrusion','AddLoftedProtrusion'):
@@ -1789,11 +1791,28 @@ Public Module SolidEdgeFixtureBuilder
         Try
         ' ExtrudedCutout.GetBodyArray(ByRef MultiBodyCut, ByRef NumberOfBodies, ByRef BodyArray) reports the design bodies the cut was given.
         If feature Is Nothing Then Throw New Exception("multi-body cut: returned no feature")
-        Dim method As System.Reflection.MethodInfo = ApiType("ExtrudedCutout").GetMethod("GetBodyArray")
-        If method Is Nothing Then Throw New Exception("Installed ExtrudedCutout.GetBodyArray signature missing")
-        Dim args As Object() = New Object() {False, 0, Nothing}
-        method.Invoke(feature, args)
-        Dim chosen As Boolean = CBool(args(0)), count As Integer = CInt(args(1))
+        Dim chosen As Boolean = False, count As Integer = 0, bodies As Object = Nothing
+        Try
+            feature.GetBodyArray(chosen, count, bodies)
+        Catch lateFailure As Exception
+            Try
+                Dim method As System.Reflection.MethodInfo = ApiType("_IExtrudedCutoutAuto").GetMethod("GetBodyArray")
+                If method Is Nothing Then Throw New Exception("GetBodyArray signature missing")
+                Dim args As Object() = {False, 0, Nothing}
+                method.Invoke(feature, args)
+                chosen = CBool(args(0)) : count = CInt(args(1)) : bodies = args(2)
+            Catch reflectionFailure As Exception
+                CardNote("GetBodyArray unavailable: " & lateFailure.Message & "; interface: " & reflectionFailure.ToString() & "; checking per-body faces and volumes")
+                For i As Integer = 1 To CInt(doc.Models.Count)
+                    Dim body As Object = doc.Models.Item(i).Body
+                    Dim volume As Double = CDbl(body.Volume)
+                    If volume <= 0 Then Throw Mismatch("body " & CStr(i) & " has no positive volume")
+                    CardNote("body " & CStr(i) & ": faces=" & CStr(body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll")).Count) & ", volume=" & CStr(volume))
+                Next
+                ' CheckBodyFaces at recipe completion checks the expected faces per body.
+                Return
+            End Try
+        End Try
         ' A cut that takes every body may report itself as an ordinary cut; any other scope must be stored as a body list.
         Dim everything As Boolean = (expected = CInt(doc.Models.Count))
         If Not ((chosen AndAlso count = expected) OrElse (Not chosen AndAlso everything)) Then Throw Mismatch("cut body scope: reads back MultiBodyCut=" & CStr(chosen) & " with " & CStr(count) & " bodies; expected " & CStr(expected) & " of " & CStr(doc.Models.Count))
@@ -1864,7 +1883,7 @@ Public Module SolidEdgeFixtureBuilder
         Dim chosen As String = Nothing, tried As String = ""
         For Each candidate As String In candidates
             Try
-                CallByName(data, "ThreadDataByDescription", CallType.Set, candidate)
+                ApiType("HoleData").InvokeMember("ThreadDescription", System.Reflection.BindingFlags.SetProperty, Nothing, data, New Object() {candidate})
                 Dim read As String = CStr(data.ThreadDescription)
                 If ThreadKey(read).Contains(ThreadKey(designation)) Then
                     chosen = candidate
@@ -1894,6 +1913,18 @@ Public Module SolidEdgeFixtureBuilder
         Catch ex As Exception
             If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
+        End Try
+    End Function
+    Private Function AddThread(ByVal threads As Object, ByVal data As Object, ByVal count As Integer, ByVal cylinders As Array, ByVal ends As Array, ByVal physical As Boolean, ByVal reserved1 As Object, ByVal reserved2 As Object) As Object
+        Try
+            Return threads.AddEx(data, count, cylinders, ends, physical, reserved1, reserved2)
+        Catch faceFailure As Exception
+            CardNote("Threads.AddEx Face arrays refused: " & faceFailure.Message & "; trying Object arrays")
+            Try
+                Return threads.AddEx(data, count, TypedArray("Object", New Object() {cylinders.GetValue(0)}), TypedArray("Object", New Object() {ends.GetValue(0)}), physical, reserved1, reserved2)
+            Catch objectFailure As Exception
+                Throw Mismatch("Threads.AddEx Face arrays: " & faceFailure.Message & "; Object arrays: " & objectFailure.Message)
+            End Try
         End Try
     End Function
     Private Sub CheckThread(ByVal doc As Object, ByVal model As Object, ByVal feature As Object, ByVal data As Object, ByVal designation As String, ByVal physical As Boolean, ByVal facesBefore As Integer, ByVal volumeBefore As Double)

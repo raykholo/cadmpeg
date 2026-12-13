@@ -150,6 +150,26 @@ class SolidEdgeTests(unittest.TestCase):
         wrong['ops'][-1]['body_scope'] = 'third'
         self.assertIn('names no body', reason(wrong))
 
+    def test_measured_2026_interop_fallbacks(self):
+        source = module_source(self.spec)
+        self.assertIn('feature.GetBodyArray(chosen, count, bodies)', source)
+        self.assertIn('ApiType("_IExtrudedCutoutAuto").GetMethod("GetBodyArray")', source)
+        self.assertIn('ApiType("HoleData").InvokeMember("ThreadDescription", System.Reflection.BindingFlags.SetProperty', source)
+        self.assertIn('TypedArray("Face", New Object()', source)
+        self.assertIn('TypedArray("Object", New Object() {cylinders.GetValue(0)})', source)
+        for rid in ('P17a', 'P18a', 'P20a', 'P20b'):
+            app = Application()
+            app.zero_thread_nominal = True
+            app.refuse_thread_face_arrays = True
+            app.body_array_unavailable = True
+            doc = Node(app, 'Document');doc.set('ModelingMode', 2)
+            execute(plan(self.by_id[rid]), doc, ['', 0])
+            self.assertTrue(any(c[0] == 'CardNote' for c in app.calls))
+        app = Application();app.refuse_thread_face_arrays = True;app.refuse_thread_object_arrays = True
+        doc = Node(app, 'Document');doc.set('ModelingMode', 2)
+        with self.assertRaisesRegex(RuntimeError, 'Object arrays: E_INVALIDARG'):
+            execute(plan(self.by_id['P17a']), doc, ['', 0])
+
     def test_remaining_gaps_keep_semantics_and_checked_call_evidence(self):
         checked = {
             'S02i': 'MultiEdgeFlanges.Add', 'S03f': 'UseGlobalBendReliefWidth',
