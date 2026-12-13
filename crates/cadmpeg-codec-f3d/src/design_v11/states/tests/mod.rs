@@ -1965,3 +1965,42 @@ fn a_member_scope_reads_the_histories_of_its_own_document() {
 }
 
 mod current_body;
+
+#[test]
+fn timeline_order_controls_states_when_feature_arena_order_differs() {
+    let mut design = design(&["extrude", "fillet", "last"], "last", Vec::new());
+    design.ir.design.features[1].definition.operation =
+        FeatureOperation::unresolved(OperationFamily::Fillet);
+    design.ir.design.features.swap(0, 1);
+    let stored = [Stored {
+        name: "BREP.x",
+        states: &[1, 2, 3],
+    }];
+    let (entries, inferred) = walk(
+        &design,
+        vec![
+            bound(0, 1, None),
+            bound(0, 2, Some(1)),
+            bound(0, 3, Some(2)),
+        ],
+        &stored,
+    );
+    assert!(inferred.is_empty());
+    assert_eq!(design.ir.design.features[0].id, feature_id("fillet"));
+    let plan = plan_of(&entries, &stored);
+    assert!(plan.stop.is_none());
+    assert!(plan.gaps.is_empty());
+    assert_eq!(
+        plan.planned
+            .iter()
+            .map(|planned| (
+                entries[planned.entry].feature.clone(),
+                planned.targets.clone()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (feature_id("fillet"), vec![Some(2)]),
+            (feature_id("extrude"), vec![Some(1)])
+        ]
+    );
+}
