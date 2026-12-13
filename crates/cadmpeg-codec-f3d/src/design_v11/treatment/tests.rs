@@ -1008,3 +1008,62 @@ fn a_bounded_center_face_without_a_scalar_owner_is_a_full_round() {
         );
     }
 }
+
+#[test]
+fn fillet_native_seed_without_a_slot_is_reported() {
+    let stated = Document::new([scope(DesignFeatureKind::Fillet)])
+        .groups([group(0, 100, &[101, 102], EDGES)])
+        .stated();
+    assert!(stated.noted(F3dLossCode::FeatureFilletSeedSlotMissing));
+    let (edges, _) = section(&fillet(&stated).sets[0]);
+    assert_eq!(names(edges), [101, 102]);
+}
+
+#[test]
+fn fillet_seed_distinguishes_missing_input_from_unmapped_edge() {
+    for present in [false, true] {
+        let mut scope = scope(DesignFeatureKind::Fillet);
+        if present {
+            scope.input_states = vec![state(
+                4,
+                vec![edge_at(
+                    7,
+                    FinitePoint3::new(Point3::new(1.0, 0.0, 0.0)).unwrap(),
+                )],
+            )];
+        }
+        let mut edges = group(0, 100, &[101], EDGES);
+        edges.selected = Some(DesignGroupSelection {
+            entity: DesignGroupEntity::Edge,
+            state_id: 4,
+            member_slots: vec![Some(7)],
+            slots: vec![7],
+            inferred: false,
+        });
+        let stated = Document::new([scope]).groups([edges]).stated();
+        assert!(stated.noted(if present {
+            F3dLossCode::FeatureFilletSeedEdgeUnmapped
+        } else {
+            F3dLossCode::FeatureFilletSeedInputMissing
+        }));
+    }
+}
+
+#[test]
+fn fillet_seed_with_conflicting_member_slots_is_reported() {
+    let groups = [7, 8].map(|slot| {
+        let mut edges = group(0, 100 + slot as u32, &[101], EDGES);
+        edges.selected = Some(DesignGroupSelection {
+            entity: DesignGroupEntity::Edge,
+            state_id: 4,
+            member_slots: vec![Some(slot)],
+            slots: vec![slot],
+            inferred: false,
+        });
+        edges
+    });
+    let stated = Document::new([scope(DesignFeatureKind::Fillet)])
+        .groups(groups)
+        .stated();
+    assert!(stated.noted(F3dLossCode::FeatureFilletSeedSlotAmbiguous));
+}

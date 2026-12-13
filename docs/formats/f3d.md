@@ -4772,3 +4772,26 @@ A sketch profile selection stores loop indices. A loop-index selection
 without exterior flags states a region only when the sketch has one profile
 loop, the selection is index zero, and all non-construction curves belong
 to that loop. Profile joins use the document linear tolerance.
+
+### Fillet operand seed resolution
+
+A construction group lists operand record indices, not B-rep edge slots.
+An edge selection with `member_slots` associates each member with the slot at
+the same list position. The selected state identifies that slot's B-rep state.
+An edge identity operand, edge recipe operand, or entity selection operand can
+also supply a resolved slot. A recipe state takes precedence over the feature's
+previous history state. Conflicting candidates do not establish a unique slot.
+A group-wide edge list does not establish a member-to-edge assignment.
+
+The v11 projection retains the native operand index and any input-state witness.
+A witness does not establish an IR edge identity. Each native fillet edge seed
+charges one of these structured losses while its IR edge identity is absent:
+
+- `feature.fillet-seed-slot-missing`: no decoded member slot.
+- `feature.fillet-seed-slot-ambiguous`: conflicting decoded member slots.
+- `feature.fillet-seed-input-missing`: no selected input state or no edge in that state.
+- `feature.fillet-seed-edge-unmapped`: an input-state edge exists, but the projection
+  has no proven mapping to an IR edge.
+
+Synthetic tests retain native seeds when no slot is decoded. These losses do not
+permit a target writer to treat a native operand integer as an IR edge ID.

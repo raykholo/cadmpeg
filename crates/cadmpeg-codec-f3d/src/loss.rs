@@ -497,6 +497,15 @@ pub(crate) enum F3dLossCode {
     FeatureFilletMemberEdgeOrderAssumed,
     /// A Fillet set uses an inferred input assignment or retains an unresolved input.
     FeatureFilletSetInputUnresolved,
+    /// A Fillet seed has no decoded edge slot.
+    FeatureFilletSeedSlotMissing,
+    /// A Fillet seed has conflicting decoded edge slots.
+    FeatureFilletSeedSlotAmbiguous,
+    /// A Fillet seed has no edge in its selected input state.
+    FeatureFilletSeedInputMissing,
+    /// A Fillet input-state edge has no proven IR edge mapping.
+    FeatureFilletSeedEdgeUnmapped,
+
     HoleStandardSizingAssumed,
     /// Align operand roles and motion have no neutral binding.
     AlignOperandsUnresolved,
@@ -1690,6 +1699,10 @@ impl F3dLossCode {
             Self::FeatureFilletPaddingAssumed => "feature.fillet-padding-assumed",
             Self::FeatureFilletMidpointOrderAssumed => "feature.fillet-midpoint-order-assumed",
             Self::FeatureFilletMemberEdgeOrderAssumed => "feature.fillet-member-edge-order-assumed",
+            Self::FeatureFilletSeedSlotMissing => "feature.fillet-seed-slot-missing",
+            Self::FeatureFilletSeedSlotAmbiguous => "feature.fillet-seed-slot-ambiguous",
+            Self::FeatureFilletSeedInputMissing => "feature.fillet-seed-input-missing",
+            Self::FeatureFilletSeedEdgeUnmapped => "feature.fillet-seed-edge-unmapped",
             Self::FeatureFilletSetInputUnresolved => "feature.fillet-set-input-unresolved",
             Self::HoleStandardSizingAssumed => "feature.hole-standard-sizing-assumed",
             Self::FeatureScopeUnprojected => "feature.scope-unprojected",
@@ -2547,6 +2560,10 @@ impl F3dLossCode {
             | Self::FeatureFilletMemberEdgeOrderAssumed
             | Self::FeatureFilletMidpointOrderAssumed
             | Self::FeatureFilletSetInputUnresolved
+            | Self::FeatureFilletSeedSlotMissing
+            | Self::FeatureFilletSeedSlotAmbiguous
+            | Self::FeatureFilletSeedInputMissing
+            | Self::FeatureFilletSeedEdgeUnmapped
             | Self::ThreadModeledFlagAssumed
             | Self::ThreadModeledEntriesAbsent
             | Self::ThreadDetailNative
@@ -3157,6 +3174,10 @@ impl F3dLossCode {
             | Self::FeatureFilletMemberEdgeOrderAssumed
             | Self::FeatureFilletMidpointOrderAssumed
             | Self::FeatureFilletSetInputUnresolved
+            | Self::FeatureFilletSeedSlotMissing
+            | Self::FeatureFilletSeedSlotAmbiguous
+            | Self::FeatureFilletSeedInputMissing
+            | Self::FeatureFilletSeedEdgeUnmapped
             | Self::ThreadModeledFlagAssumed
             | Self::ThreadModeledEntriesAbsent
             | Self::ThreadDetailNative

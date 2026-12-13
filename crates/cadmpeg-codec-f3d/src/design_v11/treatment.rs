@@ -164,6 +164,7 @@ pub(super) fn fillet(stored: &DesignFilletScope, source: &mut Source<'_>) -> Fea
         }
     };
     lost_groups(source);
+    unresolved_seeds(source);
     let corner_style = stored
         .sets
         .as_ref()
@@ -181,6 +182,31 @@ pub(super) fn fillet(stored: &DesignFilletScope, source: &mut Source<'_>) -> Fea
         native_options,
         source_settings: NativeOptions::new(),
     }))
+}
+
+fn unresolved_seeds(source: &mut Source<'_>) {
+    let losses = source
+        .read
+        .groups(source.scope)
+        .iter()
+        .filter(|group| group.role() == DesignOperandRole::BODIES_B)
+        .flat_map(|group| group.members().iter())
+        .filter_map(|member| {
+            let pick = source.read.pick(source.scope, member.value);
+            pick.resolved.is_none().then(|| {
+                (
+                    source.read.fillet_seed_loss(source.scope, member.value),
+                    member.value,
+                )
+            })
+        })
+        .collect::<Vec<_>>();
+    for (code, record) in losses {
+        source.assume(
+            code,
+            format!("Fillet operand record {record} retains its native seed"),
+        );
+    }
 }
 
 /// Reports each group whose every member is a lost edge reference and whose

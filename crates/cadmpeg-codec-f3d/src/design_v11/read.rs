@@ -827,6 +827,31 @@ impl<'a> Read<'a> {
         }
     }
 
+    pub(super) fn fillet_seed_loss(
+        &self,
+        scope: &'a DesignParameterScope,
+        record: u32,
+    ) -> crate::loss::F3dLossCode {
+        use crate::loss::F3dLossCode;
+        let Some(stream) = native_stream(&scope.id) else {
+            return F3dLossCode::FeatureFilletSeedSlotMissing;
+        };
+        let key = (stream, scope.record_index, record);
+        let Some(edge) = self.index.edges.get(&key) else {
+            return F3dLossCode::FeatureFilletSeedSlotMissing;
+        };
+        let Some((recipe, slot)) = *edge else {
+            return F3dLossCode::FeatureFilletSeedSlotAmbiguous;
+        };
+        let Some(state) = recipe.or(scope.previous_history_state_id()) else {
+            return F3dLossCode::FeatureFilletSeedInputMissing;
+        };
+        if Self::input(scope, state, DesignGroupEntity::Edge, slot).is_none() {
+            return F3dLossCode::FeatureFilletSeedInputMissing;
+        }
+        F3dLossCode::FeatureFilletSeedEdgeUnmapped
+    }
+
     pub(super) fn bind_model_faces(
         &mut self,
         faces: &[cadmpeg_ir::topology::Face],
