@@ -58,6 +58,10 @@ jobs:
         run: |
           rm -rf /tmp/portal-only && cp -r portal /tmp/portal-only
           cargo build --bins --manifest-path /tmp/portal-only/Cargo.toml --target-dir "$PWD/portal/target"
+      # deploy.sh ends by refreshing the public static mirror and waiting until it matches the deploy (12-12).
+      - name: deploy refresh-static check
+        if: steps.scope.outputs.run == 'true'
+        run: bash portal/deploy/tests/refresh-static-test.sh
   worker:
     runs-on: dutchman-node
     timeout-minutes: 10

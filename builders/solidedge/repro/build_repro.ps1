@@ -17,7 +17,7 @@ param(
     [string]$OutputFolder = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'SolidEdgeRepro')
 )
 $ErrorActionPreference = 'Stop'
-$ReproVersion = '2026.11.22.1'
+$ReproVersion = '2026.12.12.1'
 $source = @'
 Option Explicit On
 Option Strict Off
@@ -290,14 +290,16 @@ If New List(Of String)(New String() {"author", "company", "lastauthor", "lastsav
         Dim after As Double=Volume(doc)
         If Double.IsNaN(after) OrElse Math.Abs(after-before)<1.0E-15 OrElse (increase AndAlso after<=before) Then Throw New Exception("feature-volume-check")
     End Sub
-    Private Function NewDoc(ByVal kind As String, ByVal inch As Boolean) As Object
+    Private Function NewDoc(ByVal kind As String, ByVal inch As Boolean, Optional ByVal synchronous As Boolean=False) As Object
         phase="new-document"
         Dim label As String=If(inch,"ANSI Inch","ANSI Metric")
         Dim stem As String=If(inch,"ansi inch ","ansi metric ")
         Dim type As String=If(kind="psm","SheetMetal",If(kind="asm","Assembly","Part"))
         Dim template As String=Path.Combine(Path.GetDirectoryName(programFolder),"Template",label,stem & If(kind="psm","sheet metal",If(kind="asm","assembly","part")) & "." & kind)
         Dim doc As Object=app.Documents.Add("SolidEdge." & type & "Document",template)
-        If kind<>"asm" Then doc.ModelingMode=2
+        ' Ordered mode is 2; synchronous mode is 1 (issue 1868 compares the two).
+        If kind<>"asm" Then doc.ModelingMode=If(synchronous,1,2)
+        If kind<>"asm" AndAlso CInt(doc.ModelingMode)<>If(synchronous,1,2) Then Throw New Exception("modeling-mode")
         Return doc
     End Function
     Private Function Rect(ByVal doc As Object, ByVal plane As Object, ByVal a As Double(), ByVal b As Double(), ByVal c As Double(), ByVal d As Double(), Optional ByVal circle As Boolean=False) As Object
@@ -456,6 +458,8 @@ If New List(Of String)(New String() {"author", "company", "lastauthor", "lastsav
             Else
                 model=Block(doc)
                 If operation="pattern" OrElse operation="mirror" Then Seed(doc,model)
+                ' Issue 1868, two features before and three after: the cut is in both files, the fillet only in the second.
+                If operation="cut-fillet" Then AddOperation(doc,model,"cut")
             End If
             row("before")=Measure(doc,False)
             Save(doc,basename & "-before",ext)
@@ -465,6 +469,14 @@ If New List(Of String)(New String() {"author", "company", "lastauthor", "lastsav
                 doc.Models.AddBody(ApiConstant("AddBodyTypeConstants","igPartType"),"Block2")
                 model=Block(doc,0.06)
                 If CInt(doc.Models.Count)<>2 Then Throw New Exception("expected-two-models")
+            ElseIf operation="synchronous" Then
+                ' Issue 1868: the same block, saved from a synchronous part instead of an ordered one.
+                doc.Close(False,System.Reflection.Missing.Value,False)
+                doc=Nothing
+                doc=NewDoc("par",False,True)
+                model=Block(doc)
+            ElseIf operation="cut-fillet" Then
+                AddOperation(doc,model,"fillet")
             ElseIf operation="units" Then
                 doc.Close(False,System.Reflection.Missing.Value,False)
                 doc=Nothing
@@ -583,7 +595,10 @@ If New List(Of String)(New String() {"author", "company", "lastauthor", "lastsav
             Case "1865" : Pair("1865","bodies","bodies")
             Case "1866" : Pair("1866","bodies","bodies")
             Case "1867" : Pair("1867","units","units")
-            Case "1868" : Pair("1868","feature-tree","cut")
+            Case "1868"
+                Pair("1868","feature-tree","cut")
+                Pair("1868","third-feature","cut-fillet")
+                Pair("1868","synchronous","synchronous")
             Case "1869" : Pair("1869","profile","sketch")
             Case "1870" : Pair("1870","extrude-revolve","revolve")
             Case "1871"

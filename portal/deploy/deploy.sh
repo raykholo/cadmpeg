@@ -2,6 +2,7 @@
 # Deploys the portal to the VM with no gap for volunteers. Run on the build host from the main checkout:
 #   portal/deploy/deploy.sh            # build, copy, restart the two copies one at a time
 #   portal/deploy/deploy.sh --assets   # booklet, PDFs, expect.json only (no restart needed)
+# Both end with refresh-static.sh: the public static mirror is rebuilt and checked against this deploy.
 #   portal/deploy/deploy.sh --restart  # restart the running release, one copy at a time
 #                                      # (after a change to /etc/fixture-portal.env)
 # The binary is built here in a Debian 13 container (the VM's glibc), not on the VM, so the
@@ -109,6 +110,7 @@ if [[ ${1:-} == --assets ]]; then
 	install_content "$live"
 	sync_checkout
 	echo "deploy: assets done (the portal reloads the booklet itself)"
+	"$repo/portal/deploy/refresh-static.sh" || die "the public mirror does not match this deploy yet (see above)"
 	exit 0
 fi
 
@@ -243,3 +245,5 @@ fi
 # Keep the last five releases.
 ssh "$host" 'cd /opt/fixture-portal/releases && ls -1t | tail -n +6 | xargs -r rm -rf'
 echo "deploy: $rev is live on both copies"
+# The public builders come from the GitHub Pages mirror: refresh it now and wait until it matches (12-12: 15 min stale otherwise).
+"$repo/portal/deploy/refresh-static.sh" || die "the public mirror does not match this deploy yet (see above)"
