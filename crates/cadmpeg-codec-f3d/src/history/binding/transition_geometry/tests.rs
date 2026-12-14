@@ -394,3 +394,29 @@ fn a_wrapped_name_can_contain_hyphens_inside_an_identifier() {
     wrapped.name = "a-bc-d".into();
     assert_eq!(payload(&wrapped), wrapped.tokens.as_ref());
 }
+
+fn body_record(leading_name: bool, attribute: i64, lump: i64) -> Record {
+    let mut tokens = Vec::new();
+    if leading_name {
+        tokens.push(Token::Ident("body".into()));
+    }
+    tokens.extend([
+        Token::Ref(attribute),
+        Token::Long(204),
+        Token::Ref(-1),
+        Token::Ref(lump),
+        Token::Ref(-1),
+        Token::Ref(4),
+    ]);
+    named("body", tokens)
+}
+
+#[test]
+fn an_archived_body_record_keeps_its_leading_name_in_the_geometry_flag() {
+    assert!(!same_content(
+        &body_record(true, 149, 3),
+        &body_record(false, 2, 3)
+    ));
+    assert_eq!(payload(&body_record(true, 1, 3)).len(), 6);
+    assert_eq!(payload(&body_record(false, 1, 3)).len(), 6);
+}

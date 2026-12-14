@@ -376,3 +376,101 @@ fn review_sole_square_accepts_document_join_gap() {
     assert_eq!(result.regions[0].outer, boundary(&[0, 1, 2, 3]));
     assert!(result.regions[0].holes.is_empty());
 }
+
+fn two_circle_regions(center: f64, radius: f64) -> Option<Vec<SketchRegion>> {
+    let mut second = circle(1);
+    second.geometry = SketchGeometry::circle(
+        Point2::new(center, 0.0),
+        cadmpeg_ir::scalar::Length::new(radius).unwrap(),
+    )
+    .unwrap();
+    nested_regions(&sketch(2), &[circle(0), second], &[0, 1], 1.0e-6)
+}
+
+#[test]
+fn disjoint_circles_select_discs() {
+    let regions = two_circle_regions(3.0, 1.0).unwrap();
+    assert_eq!(
+        regions
+            .iter()
+            .map(|region| region.holes.len())
+            .collect::<Vec<_>>(),
+        vec![0, 0]
+    );
+}
+
+#[test]
+fn concentric_circles_select_annulus_and_disc() {
+    let regions = two_circle_regions(0.0, 0.5).unwrap();
+    assert_eq!(
+        regions
+            .iter()
+            .map(|region| region.holes.len())
+            .collect::<Vec<_>>(),
+        vec![1, 0]
+    );
+}
+
+#[test]
+fn crossing_and_tangent_circles_refuse() {
+    for (center, radius) in [(1.0, 1.0), (2.0, 1.0), (0.0, 1.0), (0.5, 0.5)] {
+        assert!(two_circle_regions(center, radius).is_none());
+    }
+}
+
+#[test]
+fn sole_selected_loop_projects_without_nesting() {
+    let source = sketch(1);
+    assert_eq!(
+        nested_regions(&source, &[circle(0)], &[0], 1.0e-6),
+        Some(vec![SketchRegion {
+            outer: boundary(&[0]),
+            holes: vec![]
+        }])
+    );
+}
+
+#[test]
+fn sole_open_chain_requires_region_semantics() {
+    let source = sketch(1);
+    let entity = SketchEntity::new(
+        curve(0),
+        source.id.clone(),
+        SketchGeometry::line(Point2::new(0.0, 0.0), Point2::new(1.0, 0.0)).unwrap(),
+    );
+    assert!(nested_regions(&source, &[entity], &[0], 1.0e-6).is_none());
+}
+
+#[test]
+fn closed_line_loop_selects_region() {
+    let points = [
+        Point2::new(0.0, 0.0),
+        Point2::new(2.0, 0.0),
+        Point2::new(2.0, 2.0),
+        Point2::new(0.0, 2.0),
+    ];
+    let mut source = sketch(1);
+    let entities = (0..4)
+        .map(|index| {
+            SketchEntity::new(
+                curve(index),
+                source.id.clone(),
+                SketchGeometry::line(points[index], points[(index + 1) % 4]).unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    source.profiles = vec![(0..4)
+        .map(|index| SketchEntityUse {
+            entity: curve(index),
+            reversed: false,
+        })
+        .collect()];
+    let regions = nested_regions(&source, &entities, &[0], 1.0e-6).unwrap();
+    assert_eq!(
+        regions
+            .iter()
+            .map(|region| region.holes.len())
+            .collect::<Vec<_>>(),
+        vec![0]
+    );
+}

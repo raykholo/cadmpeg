@@ -1102,3 +1102,74 @@ fn compact_tail_comparisons_match_record_content_for_short_and_long_runs() {
         }
     }
 }
+
+#[test]
+fn body_record_equality_ignores_attribute_links_and_native_keys_and_keeps_changed_geometry() {
+    use crate::history_records::{AsmEntityVersion, CachedRecordArchive};
+    use cadmpeg_asm::sab::{Record, Token};
+
+    for changed_geometry in [false, true] {
+        let mut history = history();
+        for index in 0..2 {
+            crate::test_support::history::edit(&mut history, index, |topology, versions| {
+                *topology = self::topology(false);
+                *versions = topology
+                    .slots()
+                    .into_iter()
+                    .map(|slot| AsmEntityVersion {
+                        entity_ref: slot,
+                        record_ref: slot + if index == 0 { 1000 } else { 0 },
+                    })
+                    .collect();
+            });
+        }
+        let mut archive = crate::history::HistoricalRecordArchive::new();
+        for slot in topology(false).slots() {
+            for revision in [slot, slot + 1000] {
+                archive.insert(
+                    revision,
+                    Record {
+                        index: usize::try_from(slot).unwrap(),
+                        name: "face".into(),
+                        tokens: vec![
+                            Token::Ref(revision),
+                            Token::Long(revision),
+                            Token::Long(i64::from(
+                                changed_geometry && slot == 10 && revision > 1000,
+                            )),
+                        ]
+                        .into(),
+                        offset: 0,
+                        len: 0,
+                    },
+                );
+            }
+        }
+        history.cache_record_archive(CachedRecordArchive {
+            archive,
+            subtypes: cadmpeg_asm::nurbs::toks::SubtypeTable::from_records(&[]),
+        });
+        assert_eq!(
+            changed_bodies(
+                &history,
+                &history.states()[1],
+                &history.states()[0],
+                vec![1],
+                &WorkBudget::new(MAX_HISTORY_TAIL_WORK),
+                &mut Revisions::new(&history),
+            )
+            .is_empty(),
+            !changed_geometry
+        );
+        let scope = scope(59);
+        let before = feature(&scope, 1);
+        let features = [before.clone()];
+        let placements = [Some(PlacedState {
+            history: 0,
+            state_id: 59,
+        })];
+        let histories = [history];
+        let found = super::collect(&changes(&features, &placements), &histories, None);
+        assert_eq!(1 + found.tails.len(), if changed_geometry { 2 } else { 1 });
+    }
+}
