@@ -13,7 +13,7 @@ from types import SimpleNamespace as NS
 # Independent documented numeric API values, NOT values copied from the emitter.
 # https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/fusion_<enum>.htm
 # DocumentTypes, SurfaceTypes and Curve3DTypes use core_<enum>.htm.
-ENUMS = {'FlangeOrientations': {'SideOneFlangeOrientation': 0, 'SideTwoFlangeOrientation': 1}, 'ThinExtrudeWallLocation': {'Center': 0},'FeatureOperations': {'CutFeatureOperation': 1,
+ENUMS = {'FlangeOrientations': {'SideOneFlangeOrientation': 0, 'SideTwoFlangeOrientation': 1}, 'ThinExtrudeWallLocation': {'Side1': 0, 'Center': 1, 'Side2': 2},'FeatureOperations': {'CutFeatureOperation': 1,
                        'IntersectFeatureOperation': 2,
                        'JoinFeatureOperation': 0,
                        'NewBodyFeatureOperation': 3,
@@ -716,6 +716,7 @@ class Input:
     def setThinExtrude(self, location, thickness):
         validate_enum('ThinExtrudeWallLocation', location)
         self.thin_thickness = number(thickness)
+        self.thin_location = location
         self.log.append(('thin_extrude', location, thickness))
         return True
 
@@ -971,7 +972,8 @@ class FeatureCollection:
                 if inp.direction == 'two_sides':
                     low = -number(inp.second_extent)
                 high = height if inp.direction != 'sym' or not inp.whole else height/2
-                sheet = Body((a.x, a.y-thickness/2, low), (b.x, b.y+thickness/2, high))
+                offset = {0: 0, 1: -thickness/2, 2: -thickness}[inp.thin_location]
+                sheet = Body((a.x, a.y+offset, low), (b.x, b.y+offset+thickness, high))
                 sheet.mock_volume = (b.x-a.x)*thickness*(high-low)
             self.root.bRepBodies.append(sheet)
             self.log.append(('surface_extrude', inp.isSolid))
@@ -1554,6 +1556,9 @@ class SheetInput:
         self.hem_edge = edge
         return True
 
+    def setFlatHem(self, edge, length, flipped, position):
+        return self.hem('hem_flat', edge, length, flipped, position)
+
     def setOpenHem(self, edge, length, gap, flipped, position):
         return self.hem('hem_open', edge, length, gap, flipped, position)
 
@@ -1632,7 +1637,10 @@ def sheet_metal(root, log):
                     inner = a.y - t if a.y > 0 else a.y + t
                     for y in (a.y, inner):
                         made.edge((a.x, y, inp.height), (b.x, y, inp.height))
-            return feature('Flange', made)
+            obj = feature('Flange', made)
+            obj.twoBendCornerOverride = inp.twoBendCornerOverride
+            obj.timelineObject = NS(rollTo=lambda before: True)
+            return obj
 
     class Hems:
         def createHemFeatureInput(self):
@@ -1644,6 +1652,27 @@ def sheet_metal(root, log):
             log.append(('hem', inp.hem_edge.startVertex.geometry.y))
             return feature('Hem', root.bRepBodies[0])
 
+    class Unfolds:
+        def createInput(self, stationary):
+            log.append(('unfold_stationary', stationary))
+            return NS(stationaryFace=stationary)
+
+        def add(self, inp):
+            log.append(('unfold', inp.isUnfoldAllBends))
+            return feature('Unfold', root.bRepBodies[0])
+
+    class Refolds:
+        def createInput(self, unfold):
+            if unfold.name != 'Unfold':
+                raise TypeError('Refold requires the Unfold feature')
+            return NS(unfold=unfold)
+
+        def add(self, inp):
+            log.append(('refold', inp.unfold.name))
+            return feature('Refold', root.bRepBodies[0])
+
+    root.features.unfoldFeatures = Unfolds()
+    root.features.refoldFeatures = Refolds()
     root.features.flangeFeatures = Flanges()
     root.features.hemFeatures = Hems()
     root.flatPattern = None
