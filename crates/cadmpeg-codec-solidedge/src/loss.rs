@@ -27,20 +27,6 @@ pub(crate) enum SolidEdgeLossCode {
     SketchUnread,
     SketchRelationsUnread,
     FeatureExtentUnread,
-    FeaturePatternUnread,
-    FeaturePatternSenseUnread,
-    AssemblyOccurrenceUnread,
-    AssemblyReferenceTailShifted,
-    AssemblyOccurrenceOrderAssumed,
-    AssemblyReferenceUnread,
-    AssemblyVisibilityUnread,
-    AssemblyRelationUnread,
-    AssemblyOldRelationPrefixAssumed,
-    AssemblyOldListAssumed,
-    AssemblyRefPlanePickAssumed,
-    AssemblyRatioUnread,
-    AssemblyRelationNotTyped,
-    AssemblyGroundDisagrees,
     PartitionIncomplete,
     PrimaryStateAssumed,
     SurfaceUnsupported,
@@ -137,52 +123,6 @@ impl SolidEdgeLossCode {
                 "partition.primary-state-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
-            Self::FeaturePatternUnread => ("feature.pattern-unread", LossTaxonomy::RecordNotTyped),
-            Self::FeaturePatternSenseUnread => {
-                ("feature.pattern-sense-unread", LossTaxonomy::RecordNotTyped)
-            }
-            Self::AssemblyOccurrenceOrderAssumed => (
-                "assembly.occurrence-order-assumed",
-                LossTaxonomy::DecodeDiagnostic,
-            ),
-            Self::AssemblyReferenceTailShifted => (
-                "assembly.reference-tail-shifted",
-                LossTaxonomy::DecodeDiagnostic,
-            ),
-            Self::AssemblyOccurrenceUnread => {
-                ("assembly.occurrence-unread", LossTaxonomy::DecodeDiagnostic)
-            }
-            Self::AssemblyReferenceUnread => {
-                ("assembly.reference-unread", LossTaxonomy::DecodeDiagnostic)
-            }
-            Self::AssemblyVisibilityUnread => (
-                "assembly.visibility-unread",
-                LossTaxonomy::MetadataNotTransferred,
-            ),
-            Self::AssemblyOldListAssumed => {
-                ("assembly.old-list-assumed", LossTaxonomy::DecodeDiagnostic)
-            }
-            Self::AssemblyRefPlanePickAssumed => (
-                "assembly.ref-plane-pick-assumed",
-                LossTaxonomy::DecodeDiagnostic,
-            ),
-            Self::AssemblyOldRelationPrefixAssumed => (
-                "assembly.old-relation-prefix-assumed",
-                LossTaxonomy::DecodeDiagnostic,
-            ),
-            Self::AssemblyRelationUnread => {
-                ("assembly.relation-unread", LossTaxonomy::DecodeDiagnostic)
-            }
-            Self::AssemblyRatioUnread => (
-                "assembly.ratio-unread",
-                LossTaxonomy::MetadataNotTransferred,
-            ),
-            Self::AssemblyRelationNotTyped => {
-                ("assembly.relation-not-typed", LossTaxonomy::RecordNotTyped)
-            }
-            Self::AssemblyGroundDisagrees => {
-                ("assembly.ground-disagrees", LossTaxonomy::DecodeDiagnostic)
-            }
             Self::PartitionIncomplete => {
                 ("partition.incomplete", LossTaxonomy::GeometryNotTransferred)
             }

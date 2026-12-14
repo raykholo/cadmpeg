@@ -792,7 +792,6 @@ pub(crate) fn project<'a>(
         placement: None,
     };
     ir.design.scopes.push(DesignScope {
-        unstated: None,
         definition: definition.clone(),
         roots: vec![id],
         active_configuration: None,
@@ -807,7 +806,6 @@ pub(crate) fn project<'a>(
     crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
     crate::extents::project(&cluster, &types, &listed, ir, losses);
     crate::dressup::project(&cluster, &types, &listed, ir, losses);
-    crate::patterns::project(&cluster, &types, &listed, ir, losses);
     crate::sketches::name_untyped_profiles(&listed, ir);
     let pending = ir
         .design
