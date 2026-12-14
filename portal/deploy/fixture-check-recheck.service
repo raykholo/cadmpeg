@@ -20,6 +20,8 @@ SuccessExitStatus=75
 ExecStart=/usr/bin/flock -n -E 75 /run/fixture-check/lock /opt/fixture-portal/current/fixture-check --recheck
 # Clean abandoned scratch after forced termination, only while holding the shared lock.
 ExecStopPost=-/usr/bin/flock -n /run/fixture-check/lock /usr/bin/find /var/lib/fixture-check -mindepth 1 -maxdepth 1 -type d -name fixture-check-* -exec /usr/bin/rm -rf -- {} +
+# Safety cap. A stopped run resumes on the next: only recipe uploads that the current cadmpeg has
+# not rechecked are listed.
 TimeoutStartSec=8h
 NoNewPrivileges=yes
 ProtectSystem=strict

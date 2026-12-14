@@ -2058,10 +2058,14 @@ async fn run() -> Result<()> {
     let portal = connect(&config)?;
     if config.recheck && !config.large {
         let ids: Vec<u64> = portal
-            .get("/api/check/recipes/solidworks")
+            .get("/api/check/recipes/solidworks?stale=1")
             .await?
             .json()
             .await?;
+        eprintln!(
+            "fixture-check: {} SolidWorks recipe uploads to recheck",
+            ids.len()
+        );
         for id in ids {
             portal
                 .client
