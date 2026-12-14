@@ -133,6 +133,7 @@ fn records() -> Records {
         .push(face_operand(201, 0, vec![10]));
     let mut operands = group(0, 200, &[201], DesignOperandRole::ROLE_0X9);
     operands.selected = Some(DesignGroupSelection {
+        member_evidence: Vec::new(),
         entity: DesignGroupEntity::Edge,
         state_id: 1,
         slots: vec![20, 21],

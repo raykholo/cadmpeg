@@ -487,6 +487,7 @@ pub(crate) fn bind(
             let member_order_assumed = assumed.is_some();
             let member_slots = assumed.unwrap_or_else(|| member_slots(&members, slots, whole));
             group.selected = Some(DesignGroupSelection {
+                member_evidence: evidence(group, operands, identities, *state_id, slots),
                 entity: DesignGroupEntity::Edge,
                 state_id: *state_id,
                 member_slots,
@@ -495,6 +496,92 @@ pub(crate) fn bind(
             });
         }
     }
+}
+
+fn evidence(
+    group: &DesignConstructionOperandGroup,
+    operands: &[DesignEdgeOperand],
+    identities: &[DesignEdgeIdentityOperand],
+    state_id: i64,
+    slots: &[i64],
+) -> Vec<crate::records::topology::construction::DesignMemberEvidence> {
+    use crate::records::topology::construction::{
+        DesignMemberEvidence as E, DesignMemberUnresolved as R,
+    };
+    let stream = native_stream(&group.id);
+    let mut selected = HashMap::new();
+    group
+        .members()
+        .iter()
+        .enumerate()
+        .map(|(ordinal, member)| {
+            let operands = operands
+                .iter()
+                .filter(|operand| {
+                    native_stream(&operand.id) == stream
+                        && operand.scope_record_index == group.scope_record_index
+                        && operand.record_index() == member.value
+                })
+                .collect::<Vec<_>>();
+            let identities = identities
+                .iter()
+                .filter(|identity| {
+                    native_stream(&identity.id) == stream
+                        && identity.scope_record_index == group.scope_record_index
+                        && identity.group_record_index == group.record_index
+                        && identity.record_index() == member.value
+                })
+                .collect::<Vec<_>>();
+            let mut candidates = operands
+                .iter()
+                .filter_map(|operand| resolved_edge_operand(operand))
+                .chain(
+                    identities
+                        .iter()
+                        .filter_map(|identity| identity.resolved_edge_slot),
+                )
+                .collect::<Vec<_>>();
+            let conflicting = candidates.iter().collect::<BTreeSet<_>>().len() > 1;
+            candidates.extend(
+                identities
+                    .iter()
+                    .flat_map(|identity| identity.resolved_edge_slots.iter().copied()),
+            );
+            candidates.sort_unstable();
+            candidates.dedup();
+            let reason = if operands.iter().any(|operand| {
+                operand
+                    .recipe_state_id
+                    .is_some_and(|state| state != state_id)
+            }) {
+                Some(R::DifferentInputState)
+            } else if conflicting {
+                Some(R::ConflictingIdentities)
+            } else if candidates.len() > 1 {
+                Some(R::MultipleCandidates)
+            } else if candidates.is_empty() {
+                Some(R::MissingIdentity)
+            } else if !slots.contains(&candidates[0]) {
+                Some(R::NotSelected)
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                return E::Unresolved { reason, candidates };
+            }
+            let slot = candidates[0];
+            match selected.get(&slot) {
+                Some(member) => E::Alias {
+                    slot,
+                    member: *member,
+                },
+                None => {
+                    selected.insert(slot, ordinal);
+                    E::Edge { slot }
+                }
+            }
+        })
+        .collect()
 }
 
 /// The edge that the operand records of each member state alone.

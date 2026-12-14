@@ -33,6 +33,7 @@ fn fillet(slots: &[i64], inferred: bool, held: &[(i64, f64)]) -> Stated {
     scope.input_states = vec![state(4, held)];
     let mut edges = group(0, 100, &[101], DesignOperandRole::BODIES_B);
     edges.selected = Some(DesignGroupSelection {
+        member_evidence: Vec::new(),
         entity: DesignGroupEntity::Edge,
         state_id: 4,
         member_slots: vec![Some(7)],
@@ -135,6 +136,7 @@ fn the_set_is_marked_under_each_rule_of_its_members() {
     *edges = ruled(edges.clone(), &of);
     let mut members = group(0, 100, &[101], DesignOperandRole::BODIES_B);
     members.selected = Some(DesignGroupSelection {
+        member_evidence: Vec::new(),
         entity: DesignGroupEntity::Edge,
         state_id: 4,
         member_slots: vec![Some(7)],

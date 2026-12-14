@@ -1,0 +1,51 @@
+name: f3d-gate (scratch, not a PR)
+on:
+  push:
+    branches: ['scratch/f3d-gate-*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: fmt
+        id: fmt
+        continue-on-error: true
+        run: cargo fmt --all --check 2>&1 | tee fmt.log | head -80
+      - name: tests
+        id: tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          crates="-p cadmpeg-codec-f3d"
+          if [ -f .scratch-crates ]; then crates="$crates $(cat .scratch-crates)"; fi
+          cargo test -q --no-fail-fast $crates --lib 2>&1 | tee tests.log | tail -5
+      - name: clippy
+        id: clippy
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          crates="-p cadmpeg-codec-f3d"
+          if [ -f .scratch-crates ]; then crates="$crates $(cat .scratch-crates)"; fi
+          cargo clippy -q $crates --all-targets -- -D warnings 2>&1 | tee clippy.log | tail -5
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "fmt=${{ steps.fmt.outcome }} tests=${{ steps.tests.outcome }} clippy=${{ steps.clippy.outcome }}"
+            echo "--- fmt (first 40 lines)"; head -40 fmt.log 2>/dev/null
+            echo "--- compile errors (first 80 lines)"; grep -A12 -E '^error(\[|:)' tests.log 2>/dev/null | head -80
+            echo "--- test results"; grep -E '^test result:' tests.log 2>/dev/null
+            echo "--- failed tests"; grep -E '^    [a-z_0-9:]+$' tests.log 2>/dev/null | sort -u | head -200
+            echo "--- panics (first 60 lines)"; grep -A4 -E "panicked at" tests.log 2>/dev/null | head -60
+            echo "--- clippy (first 80 lines)"; grep -A10 -E '^(error|warning)' clippy.log 2>/dev/null | head -80
+          } > gate-summary.txt
+          printf '%s-%s\n' GATE BEGIN; cat gate-summary.txt; printf '%s-%s\n' GATE END

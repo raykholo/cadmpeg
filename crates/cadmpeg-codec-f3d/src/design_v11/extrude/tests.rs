@@ -515,6 +515,7 @@ fn a_body_target_names_the_operand_and_the_faces_that_it_selects() {
     document.records.design_face_operands.clear();
     let mut body = group(1, 120, &[121], DesignOperandRole::ROLE_0X5);
     body.selected = Some(DesignGroupSelection {
+        member_evidence: Vec::new(),
         entity: DesignGroupEntity::Face,
         state_id: 4,
         member_slots: vec![None],

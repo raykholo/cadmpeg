@@ -814,6 +814,7 @@ fn design_projection_gaps_count_each_retained_selection_family() {
         .unwrap();
     group.selected = Some(
         crate::records::topology::construction::DesignGroupSelection {
+            member_evidence: Vec::new(),
             entity: crate::records::topology::construction::DesignGroupEntity::Edge,
             state_id: 1,
             member_slots: vec![None],

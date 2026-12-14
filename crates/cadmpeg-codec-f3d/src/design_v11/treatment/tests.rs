@@ -178,6 +178,7 @@ fn a_fillet_group_whose_every_member_is_a_lost_edge_reference_reports_it_by_ordi
     }
 
     document.records.design_construction_operand_groups[1].selected = Some(DesignGroupSelection {
+        member_evidence: Vec::new(),
         entity: DesignGroupEntity::Edge,
         state_id: 7,
         member_slots: vec![Some(3), Some(4)],
@@ -451,6 +452,7 @@ fn the_picks_of_a_group_carry_their_edges_and_the_edges_that_it_selects_together
     let stated = |slots: Vec<i64>| {
         let mut edges = group(0, 100, &[101], EDGES);
         edges.selected = Some(DesignGroupSelection {
+            member_evidence: Vec::new(),
             entity: DesignGroupEntity::Edge,
             state_id: 4,
             member_slots: vec![Some(7)],
@@ -1034,6 +1036,7 @@ fn fillet_seed_distinguishes_missing_input_from_unmapped_edge() {
         }
         let mut edges = group(0, 100, &[101], EDGES);
         edges.selected = Some(DesignGroupSelection {
+            member_evidence: Vec::new(),
             entity: DesignGroupEntity::Edge,
             state_id: 4,
             member_slots: vec![Some(7)],
@@ -1054,6 +1057,7 @@ fn fillet_seed_with_conflicting_member_slots_is_reported() {
     let groups = [7, 8].map(|slot| {
         let mut edges = group(0, 100 + slot as u32, &[101], EDGES);
         edges.selected = Some(DesignGroupSelection {
+            member_evidence: Vec::new(),
             entity: DesignGroupEntity::Edge,
             state_id: 4,
             member_slots: vec![Some(slot)],
