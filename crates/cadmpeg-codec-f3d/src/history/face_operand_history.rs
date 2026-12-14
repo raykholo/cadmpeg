@@ -471,7 +471,11 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
         let recipe_index = face_recipes.get(topology, super::face_recipe::FaceRecipeIndex::new);
         recipe_face = recipe_index.resolve(operand);
         if recipe_face.is_none()
-            && feature_family == Some(crate::design::DesignFeatureFamily::Extrude)
+            && matches!(
+                scope.kind(),
+                crate::records::feature::scope::DesignFeatureKind::Extrude
+                    | crate::records::feature::scope::DesignFeatureKind::Loft
+            )
             && is_profile_operand(operand, scope, operand_groups)
         {
             recipe_face = recipe_index.resolve_prior_feature(operand);

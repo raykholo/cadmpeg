@@ -156,7 +156,24 @@ fn an_incomplete_boundary_has_no_prior_feature_assumption() {
     check_profile_binding(true, false);
 }
 
+#[test]
+fn loft_prior_feature_sections_require_a_complete_input_boundary() {
+    for missing_transition in [false, true] {
+        for complete in [false, true] {
+            check_binding(DesignFeatureKind::Loft, missing_transition, complete);
+        }
+    }
+}
+
 fn check_profile_binding(missing_transition: bool, complete_boundary: bool) {
+    check_binding(
+        DesignFeatureKind::Extrude,
+        missing_transition,
+        complete_boundary,
+    );
+}
+
+fn check_binding(kind: DesignFeatureKind, missing_transition: bool, complete_boundary: bool) {
     for ordinal in [0, 1, 2, 3] {
         let mut topology = topology();
         for face in 0..4 {
@@ -182,8 +199,7 @@ fn check_profile_binding(missing_transition: bool, complete_boundary: bool) {
         }
         let mut group = super::group(0x41_0000_0000, 21, 10);
         group.scope_reference_ordinal = ordinal;
-        let scope =
-            DesignParameterScope::empty("f3d:test:scope#10", DesignFeatureKind::Extrude, 10);
+        let scope = DesignParameterScope::empty("f3d:test:scope#10", kind.clone(), 10);
         let fallback_previous = state(1);
         let fallback_current = state(2);
         let history = if missing_transition {
