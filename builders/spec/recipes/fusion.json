@@ -10685,15 +10685,69 @@
         },
         "d": {
           "source_text": "Circle R10 centered on XY. Thin Extrude thickness 2, wall inside, direction +, distance 10; second side 4 for two sides; symmetric 10 each way. New Body. For open inside use y0…2, outside y−2…0.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "ThinExtrudeWallLocation inside/outside enum is not used in the repository."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 10
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "extent": "distance",
+              "op": "new",
+              "thin": true,
+              "thickness": 2,
+              "wall_location": "inside"
+            }
+          ],
+          "scripted": true
         },
         "e": {
           "source_text": "Circle R10 centered on XY. Thin Extrude thickness 2, wall outside, direction +, distance 10; second side 4 for two sides; symmetric 10 each way. New Body. For open inside use y0…2, outside y−2…0.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "ThinExtrudeWallLocation inside/outside enum is not used in the repository."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 10
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "extent": "distance",
+              "op": "new",
+              "thin": true,
+              "thickness": 2,
+              "wall_location": "outside"
+            }
+          ],
+          "scripted": true
         }
       },
       "expect": {
@@ -10908,15 +10962,79 @@
         },
         "d": {
           "source_text": "Open XY line (0,0) to (20,0). Thin Extrude thickness 2, wall inside, direction +, distance 10; second side 4 for two sides; symmetric 10 each way. New Body. For open inside use y0…2, outside y−2…0.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested inside/outside Y bounds."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    20,
+                    0,
+                    0
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "op": "new",
+              "distance": 10,
+              "direction": "+",
+              "thin": true,
+              "thickness": 2,
+              "wall_location": "inside",
+              "open_profile": true,
+              "profile": "last",
+              "extent": "distance"
+            }
+          ],
+          "scripted": true
         },
         "e": {
           "source_text": "Open XY line (0,0) to (20,0). Thin Extrude thickness 2, wall outside, direction +, distance 10; second side 4 for two sides; symmetric 10 each way. New Body. For open inside use y0…2, outside y−2…0.",
-          "ops": [],
-          "scripted": false,
-          "why_not": "ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested inside/outside Y bounds."
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    20,
+                    0,
+                    0
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "op": "new",
+              "distance": 10,
+              "direction": "+",
+              "thin": true,
+              "thickness": 2,
+              "wall_location": "outside",
+              "open_profile": true,
+              "profile": "last",
+              "extent": "distance"
+            }
+          ],
+          "scripted": true
         }
       },
       "expect": {

@@ -11,7 +11,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 151 | 82 | 69 |
-| Fusion | 537 | 402 | 135 |
+| Fusion | 537 | 415 | 122 |
 | Inventor | 276 | 264 | 12 |
 | NX | 149 | 33 | 116 |
 | Onshape | 228 | 205 | 23 |
@@ -335,31 +335,31 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F51c | — | scripted | — | — | — | — | — | — | — | — |
 | F51d | — | scripted | — | — | — | — | — | — | — | — |
 | F52a | — | scripted | — | — | — | — | — | — | — | — |
-| F52b | — | not yet: No verified Profile member for point containment (Profile.containsPoint) selects the Face region with inner loops | — | — | — | — | — | — | — | — |
+| F52b | — | scripted | — | — | — | — | — | — | — | — |
 | F53a | — | scripted | — | — | — | — | — | — | — | — |
 | F53b | — | scripted | — | — | — | — | — | — | — | — |
 | F53c | — | scripted | — | — | — | — | — | — | — | — |
 | F54a | — | scripted | — | — | — | — | — | — | — | — |
-| F54b | — | not yet: Unverified BendPositionTypes member for adjacent_to_side_faces on EdgeFlangeInput.bendPositionType | — | — | — | — | — | — | — | — |
+| F54b | — | scripted | — | — | — | — | — | — | — | — |
 | F54c | — | scripted | — | — | — | — | — | — | — | — |
 | F55a | — | scripted | — | — | — | — | — | — | — | — |
 | F55b | — | scripted | — | — | — | — | — | — | — | — |
 | F55c | — | scripted | — | — | — | — | — | — | — | — |
-| F56a | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
-| F56b | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
-| F56c | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
-| F57a | — | not yet: Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a st… | — | — | — | — | — | — | — | — |
-| F57b | — | not yet: Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a st… | — | — | — | — | — | — | — | — |
-| F57c | — | not yet: Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a st… | — | — | — | — | — | — | — | — |
+| F56a | — | scripted | — | — | — | — | — | — | — | — |
+| F56b | — | scripted | — | — | — | — | — | — | — | — |
+| F56c | — | scripted | — | — | — | — | — | — | — | — |
+| F57a | — | not yet: FoldFeatureInput.bendLines is verified, but the supplied references omit its collection add signature and angle/direc… | — | — | — | — | — | — | — | — |
+| F57b | — | not yet: FoldFeatureInput.bendLines is verified, but the supplied references omit its collection add signature and angle/direc… | — | — | — | — | — | — | — | — |
+| F57c | — | not yet: FoldFeatureInput.bendLines is verified, but the supplied references omit its collection add signature and angle/direc… | — | — | — | — | — | — | — | — |
 | F58a | — | scripted | — | — | — | — | — | — | — | — |
 | F58b | — | scripted | — | — | — | — | — | — | — | — |
 | F59a | — | scripted | — | — | — | — | — | — | — | — |
 | F59b | — | scripted | — | — | — | — | — | — | — | — |
-| F60a | — | not yet: Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner | — | — | — | — | — | — | — | — |
-| F60b | — | not yet: Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner | — | — | — | — | — | — | — | — |
-| F60c | — | not yet: Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner | — | — | — | — | — | — | — | — |
+| F60a | — | scripted | — | — | — | — | — | — | — | — |
+| F60b | — | scripted | — | — | — | — | — | — | — | — |
+| F60c | — | scripted | — | — | — | — | — | — | — | — |
 | F60d | — | not yet: Sheet-metal corner_closure is not implemented | — | — | — | — | — | — | — | — |
-| F61a | — | not yet: Sheet-metal hem gap must be a positive number | — | — | — | — | — | — | — | — |
+| F61a | — | scripted | — | — | — | — | — | — | — | — |
 | F61b | — | scripted | — | — | — | — | — | — | — | — |
 | F61c | — | scripted | — | — | — | — | — | — | — | — |
 | F62a | — | scripted | — | — | — | — | — | — | — | — |
@@ -367,13 +367,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F63a | — | scripted | — | — | — | — | — | — | — | — |
 | F63b | — | scripted | — | — | — | — | — | — | — | — |
 | F63c | — | scripted | — | — | — | — | — | — | — | — |
-| F63d | — | not yet: ThinExtrudeWallLocation inside/outside enum is not used in the repository. | — | — | — | — | — | — | — | — |
-| F63e | — | not yet: ThinExtrudeWallLocation inside/outside enum is not used in the repository. | — | — | — | — | — | — | — | — |
+| F63d | — | scripted | — | — | — | — | — | — | — | — |
+| F63e | — | scripted | — | — | — | — | — | — | — | — |
 | F64a | — | scripted | — | — | — | — | — | — | — | — |
 | F64b | — | scripted | — | — | — | — | — | — | — | — |
 | F64c | — | scripted | — | — | — | — | — | — | — | — |
-| F64d | — | not yet: ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested in… | — | — | — | — | — | — | — | — |
-| F64e | — | not yet: ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested in… | — | — | — | — | — | — | — | — |
+| F64d | — | scripted | — | — | — | — | — | — | — | — |
+| F64e | — | scripted | — | — | — | — | — | — | — | — |
 | F65a | — | scripted | — | — | — | — | — | — | — | — |
 | F65b | — | scripted | — | — | — | — | — | — | — | — |
 | F65c | — | scripted | — | — | — | — | — | — | — | — |

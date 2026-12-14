@@ -139,7 +139,11 @@ async fn iges_is_measured_by_solidcraft_directly_not_through_a_cadmpeg_step() {
     )
     .unwrap();
     let renderer = root.0.join("renderer");
-    fs::write(&renderer, "#!/bin/sh\necho \"$2\" > evaluated\ncp \"$2\" \"$4\"\n").unwrap();
+    fs::write(
+        &renderer,
+        "#!/bin/sh\necho \"$2\" > evaluated\ncp \"$2\" \"$4\"\n",
+    )
+    .unwrap();
     for path in [&reader, &renderer] {
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     }
@@ -159,16 +163,35 @@ async fn iges_is_measured_by_solidcraft_directly_not_through_a_cadmpeg_step() {
         running: Default::default(),
     };
     let body = json!({"volume_mm3":1000,"faces":6,"bbox":{"min":[0,0,0],"max":[10,10,10]}});
-    for (file, converts) in [("native.igs", false), ("native.IGES", false), ("native.f3d", true)] {
+    for (file, converts) in [
+        ("native.igs", false),
+        ("native.IGES", false),
+        ("native.f3d", true),
+    ] {
         let scratch = Scratch::new(&root.0).unwrap();
         fs::write(scratch.0.join("check.json"), reports().0.to_string()).unwrap();
-        fs::write(scratch.0.join(file), json!({"bodies":[body.clone()]}).to_string()).unwrap();
+        fs::write(
+            scratch.0.join(file),
+            json!({"bodies":[body.clone()]}).to_string(),
+        )
+        .unwrap();
         let a = analyze(&config, &scratch.0, file).await.unwrap();
         assert_eq!((a.bodies, a.volume), (1., Some(1000.)), "{file}");
-        assert_eq!(scratch.0.join("convert-called").exists(), converts, "{file}");
+        assert_eq!(
+            scratch.0.join("convert-called").exists(),
+            converts,
+            "{file}"
+        );
         let evaluated = fs::read_to_string(scratch.0.join("evaluated")).unwrap();
-        assert_eq!(evaluated.trim(), if converts { "measure.step" } else { file }, "{file}");
-        assert!(!scratch.0.join("measure.step").exists() && !scratch.0.join("eval.json").exists(), "{file}");
+        assert_eq!(
+            evaluated.trim(),
+            if converts { "measure.step" } else { file },
+            "{file}"
+        );
+        assert!(
+            !scratch.0.join("measure.step").exists() && !scratch.0.join("eval.json").exists(),
+            "{file}"
+        );
     }
 }
 
@@ -1982,4 +2005,93 @@ fn report_parser_bounds_individual_tokens_and_retained_fields() {
     let value = summary::read(&path, REPORT_DISK_CAP).unwrap();
     assert!(value.get("geometry").is_none());
     assert!(serde_json::to_vec(&value).unwrap().len() < 200);
+}
+
+#[test]
+fn solidworks_checks_exact_geometry_and_typed_sheet_settings_v11() {
+    use crate::check::{solidworks as sw, Expect, Verdict};
+    let dump = json!({"model":{"features":[
+        {"id":"sheet","definition":{"kind":"Sheet-Metal"}},
+        {"id":"raw","definition":{"kind":"Sheet-Metal"}},
+        {"id":"bend","definition":{"kind":"EdgeBend"},"suppressed":true}],
+        "parameters":[
+        {"owner":"sheet","name":"Thickness","value":{"kind":"integer","value":2}},
+        {"owner":"sheet","name":"D1","value":{"kind":"length","value":0.74}},
+        {"owner":"sheet","name":"D2","value":{"kind":"real","value":0.44}},
+        {"owner":"raw","name":"D1","value":{"kind":"real","value":0.00074}},
+        {"owner":"bend","name":"D1","value":{"kind":"length","value":1}}]}});
+    let mut r = sw::Readings {
+        sheet: sw::read_sheet(&check::solidworks::v11_dump(dump.clone())),
+        ..Default::default()
+    };
+    assert_eq!(r.sheet.bend_radius, Some(0.74));
+    sw::read_measure(
+        &json!({"status":"ok","measure":{"document":{"bodies":1,"faces":6,
+        "closed_volume":{"status":"measured","value":12000,"unit":"mm3"},
+        "bbox":{"status":"measured","unit":"mm","min":{"x":0,"y":0,"z":0},"max":{"x":100,"y":60,"z":2}}}}}),
+        &mut r,
+    );
+    let e: Expect = serde_json::from_value(json!({"volume":12000,"bbox":[[0,0,0],[100,60,2]],
+        "solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44}}))
+    .unwrap();
+    let judge = |r: &sw::Readings| sw::judge("S01a", r, Some(&e), 1, &Default::default());
+    let (v, _, notes) = judge(&r);
+    assert_eq!(v, Verdict::Mismatch);
+    assert!(notes.iter().any(|n| n.contains("bend radius is 0.74 mm")));
+    r.sheet.bend_radius = Some(1.0);
+    assert_eq!(judge(&r).0, Verdict::Match);
+    r.volume = Some(12002.0);
+    assert_eq!(judge(&r).0, Verdict::Mismatch, "existing volume tolerance");
+    r.volume = None;
+    assert_eq!(judge(&r).0, Verdict::Unchecked);
+    assert!(judge(&r).1.contains("volume"));
+    r.sheet.thickness = Some(3.0);
+    assert_eq!(
+        judge(&r).0,
+        Verdict::Mismatch,
+        "a known mismatch beats missing volume"
+    );
+    assert!(r.measured().is_none());
+    let restored: sw::Readings = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+    assert_eq!(restored.sheet.thickness, Some(3.0));
+
+    let mut flange = dump.clone();
+    flange["model"]["features"][2]["suppressed"] = json!(false);
+    assert_eq!(
+        sw::read_sheet(&check::solidworks::v11_dump(flange.clone())).bend_radius,
+        Some(1.0),
+        "bend overrides default"
+    );
+}
+
+#[test]
+fn solidworks_sheet_overrides_do_not_use_stale_or_untyped_dimensions_v11() {
+    use crate::check::solidworks as sw;
+    let dump = json!({"model":{"features":[
+        {"id":"sheet","definition":{"kind":"Sheet-Metal"}},
+        {"id":"flange","definition":{"kind":"Edge-Flange"}},
+        {"id":"bend","definition":{"kind":"EdgeBend"}}],"parameters":[
+        {"owner":"sheet","name":"Thickness","value":{"kind":"integer","value":2}},
+        {"owner":"sheet","name":"D7","value":{"kind":"real","value":0.003}},
+        {"owner":"sheet","name":"D2","value":{"kind":"real","value":0.44}},
+        {"owner":"sheet","name":"D1","value":{"kind":"length","value":0.74}},
+        {"owner":"flange","name":"D1","value":{"kind":"length","value":1}},
+        {"owner":"flange","name":"D2","expression":"0.44","value":null},
+        {"owner":"bend","name":"D1","value":{"kind":"integer","value":30}},
+        {"owner":"bend","name":"D2","value":{"kind":"integer","value":10}}]}});
+    let sheet = sw::read_sheet(&check::solidworks::v11_dump(dump.clone()));
+    assert_eq!(sheet.thickness, None);
+    assert_eq!(sheet.bend_radius, Some(1.0));
+    assert_eq!(sheet.k_factor, Some(0.44));
+    let mut r = sw::Readings {
+        sheet,
+        ..Default::default()
+    };
+    sw::read_measure(
+        &json!({"status":"ok","measure":{"document":{"bodies":1,"faces":6,
+        "closed_volume":{"status":"measured","value":18000,"unit":"mm3"},
+        "bbox":{"status":"measured","unit":"mm","min":{"x":0,"y":0,"z":0},"max":{"x":100,"y":60,"z":3}}}}}),
+        &mut r,
+    );
+    assert_eq!(r.sheet.thickness, Some(3.0));
 }
