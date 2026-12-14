@@ -46,6 +46,15 @@ fi
 version=${version%%$'\n'*}
 [[ $version =~ ^cadmpeg\ ([a-zA-Z0-9.+_-]+)(\ .*)?$ ]] || refuse 'invalid candidate version'
 candidate=${BASH_REMATCH[1]}
+# The commit the candidate was built from, from CANDIDATE.rev (7-40 hex digits) written by whoever staged it. A release
+# binary's --version names no commit, and the portal's public check builds cadmpeg at the commit it reads from the
+# installed note's "at <commit>" (pairs.rs build_rev); without it that check stops with "version mismatch".
+rev=
+if [[ -f $source_binary.rev ]]; then
+    rev=$(tr -d '[:space:]' <"$source_binary.rev")
+    [[ $rev =~ ^[0-9a-fA-F]{7,40}$ ]] || refuse 'candidate .rev is not a 7-40 digit hex commit'
+    rev=${rev,,}
+fi
 if ! result=$(python3 "$SMOKE/run.py" "$mode" "$work/cadmpeg" "$REFS" "$SMOKE" "$work/results" 2>&1); then
     refuse "$result"
 fi
@@ -69,8 +78,8 @@ staged=$(mktemp "$BIN/.cadmpeg.XXXXXX")
 trap 'rm -rf "$work"; rm -f "${staged:-}" "${note:-}"' EXIT
 install -m 755 "$work/cadmpeg" "$staged"
 note=$(mktemp "$BIN/.cadmpeg.VERSION.XXXXXX")
-printf '%s; sha256 %s; portal reference commands match%s; installed by cadmpeg-update; previous %s\n' \
-    "$version" "$(sha256sum "$work/cadmpeg" | cut -d' ' -f1)" "${result:+ ($result)}" "$old" >"$note"
+printf '%s%s; sha256 %s; portal reference commands match%s; installed by cadmpeg-update; previous %s\n' \
+    "$version" "${rev:+ at $rev}" "$(sha256sum "$work/cadmpeg" | cut -d' ' -f1)" "${result:+ ($result)}" "$old" >"$note"
 chmod 644 "$note"
 mv -f -- "$staged" "$BIN/cadmpeg"
 mv -f -- "$note" "$BIN/cadmpeg.VERSION"
