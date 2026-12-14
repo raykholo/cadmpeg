@@ -384,3 +384,17 @@ fn loft_curve_region_evidence_retains_selected_loops_and_unresolved_members() {
         assert_eq!(selected, loops);
     }
 }
+
+#[test]
+fn loft_profile_with_a_hole_keeps_its_sketch_operand() {
+    let (losses, group, _, _, _) = binding_with_regions(
+        [0, 0],
+        93,
+        Some(&[(11, 115, true), (12, 116, false)]),
+        DesignOperandRole::PROFILE,
+        1,
+        [0, 1, 1],
+    );
+    assert!(losses.is_empty());
+    assert!(group.sketch_profile.is_some());
+}

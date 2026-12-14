@@ -4772,3 +4772,7 @@ A sketch profile selection stores loop indices. A loop-index selection
 without exterior flags states a region only when the sketch has one profile
 loop, the selection is index zero, and all non-construction curves belong
 to that loop. Profile joins use the document linear tolerance.
+
+A Loft profile section can select an outer curve loop and inner curve loops
+in one profile operand. The outer loop bounds the region. The inner loops
+bound its holes. Each curve identity belongs to the selected sketch.

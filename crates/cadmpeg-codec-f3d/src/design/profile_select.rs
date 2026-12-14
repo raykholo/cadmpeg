@@ -6425,13 +6425,6 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 && selection.group_member_ordinal == 0
                 && selection.record_index == group.members()[0].value
         });
-        if curve_selection.is_some_and(|selection| {
-            selection
-                .regions()
-                .any(|loops| !matches!(loops.as_slice(), [loop_] if loop_.outer))
-        }) {
-            continue;
-        }
         let mut matches = resolution.placements.iter().filter(|placement| {
             native_stream(&placement.id) == Some(stream) && placement.entity_id == profile.entity_id
         });
