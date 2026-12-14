@@ -3258,11 +3258,11 @@ DR-481 tracks a Chamfer group with two bounded-face members and a nonempty trans
 
 **Note.** The decoder projects the scope from its ordered reference table and keeps these lanes in the native scope bytes.
 
-### DR-315. Offset-21 Boolean of the compact, marked, and counted Shell prefixes
+### DR-315. Booleans of the compact, marked, and counted Shell prefixes
 
-**Question.** Which `Shell` option does the Boolean at primary-header offset 21 of the compact, marked, and counted prefixes store?
+**Question.** Which `Shell` options do the Boolean at primary-header offset 21 of the compact, marked, and counted prefixes and the counted-prefix Boolean at offset 26 store?
 
-**Known.** `f3d.md` §3.1 "One of four prefixes precedes the slots" defines the four prefixes. The byte is `0` or `1`. The present wall slot sets the wall direction: inside-slot scopes with either value of the byte add their walls inside the kept faces. The cornered prefix stores the tangent-chain Boolean at the same offset. The decoder stores the byte and its offset in the `prefix_flag` field of the native `Shell` operation and reports `feature.shell-prefix-flag-assumed` with the value and offset for each such scope.
+**Known.** `f3d.md` §3.1 "One of four prefixes precedes the slots" defines the four prefixes. The byte is `0` or `1`. The present wall slot sets the wall direction: inside-slot scopes with either value of the byte add their walls inside the kept faces. The cornered prefix stores the tangent-chain Boolean at the same offset. The counted prefix also admits Boolean `1` at offset 26 before its wall slots. The decoder assumes inside-first wall ordering for this value and reports the value and offset with `feature.shell-prefix-flag-assumed`. The decoder stores the offset-21 byte and its offset in the `prefix_flag` field of the native `Shell` operation and reports `feature.shell-prefix-flag-assumed` with the value and offset for each such scope.
 
 **Need.** Controlled saves of one `Shell` in each prefix that change only the tangent-chain option, and saves that change only the corner type, with the byte compared across each pair.
 

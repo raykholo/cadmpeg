@@ -1350,3 +1350,152 @@ mod extrude_extents {
                 .ends_with("the decoded design holds no input state for the feature.")));
     }
 }
+
+#[test]
+fn shell_and_following_chamfers_bind_their_entering_box_entities() {
+    let selection = |record| {
+        cadmpeg_core::json!({
+            "at": {"kind": "input"},
+            "picks": {"kind": "named", "value": [{
+                "target": {"kind": "native", "value": {}},
+                "native": {"codec": "f3d", "value": {"kind": "integers", "value": [record]}}
+            }]}
+        })
+    };
+    let extrude = feature(
+        "f3d:model:feature#box",
+        None,
+        json::from_value(cadmpeg_core::json!({
+            "kind": "extrude", "value": {
+                "profile": {"at": {"kind": "input"}, "picks": {"kind": "unread"}},
+                "output": {}, "native_options": {}, "source_settings": {}
+            }
+        }))
+        .unwrap(),
+    );
+    assert!(matches!(
+        extrude.definition.operation,
+        FeatureOperation::Extrude(_)
+    ));
+    let shell_scope = scope_at(DesignFeatureKind::Shell, SCOPE);
+    let chamfer_scopes = [
+        scope_at(DesignFeatureKind::Chamfer, SCOPE + 1),
+        scope_at(DesignFeatureKind::Chamfer, SCOPE + 2),
+    ];
+    let shell = feature("f3d:model:feature#shell", Some(&shell_scope.id), json::from_value(cadmpeg_core::json!({
+        "kind": "shell", "value": {"removed": selection(201), "faces": [], "native_options": {}, "source_settings": {}}
+    })).unwrap());
+    let chamfers = chamfer_scopes
+        .iter()
+        .enumerate()
+        .map(|(index, scope)| {
+            feature(
+                &format!("f3d:model:feature#chamfer-{index}"),
+                Some(&scope.id),
+                json::from_value(cadmpeg_core::json!({"kind": "chamfer", "value": {
+                    "sets": [{"edges": selection(301 + u32::try_from(index).unwrap())}],
+                    "controls": {"corners": [], "limits": [], "transitions": []},
+                    "native_options": {}, "source_settings": {}
+                }}))
+                .unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let topology = Topology {
+        faces: (1..=6)
+            .map(|slot| bare_face(&format!("f3d:brep:entity#{slot}")))
+            .collect(),
+        edges: (20..32)
+            .map(|slot| bare_edge(&format!("f3d:brep:entity#{slot}")))
+            .collect(),
+        ..Topology::default()
+    };
+    let extrude_id = extrude.id.clone();
+    let shell_id = shell.id.clone();
+    let chamfer_id = chamfers[0].id.clone();
+    let (mut ir, scope_def) = base_ir(
+        vec![extrude, shell].into_iter().chain(chamfers).collect(),
+        Some((&extrude_id, topology)),
+    );
+    for (index, after) in [shell_id, chamfer_id].into_iter().enumerate() {
+        let mut evaluation = ir.design.evaluations[0].clone();
+        evaluation.id =
+            EvaluationId::mint(format!("f3d:eval:evaluation#after-{}", index + 2)).unwrap();
+        evaluation.of = Evaluated::State(Position::After(Member::Feature(after)));
+        ir.design.evaluations.push(evaluation);
+    }
+    let mut records = Records {
+        design_parameter_scopes: vec![shell_scope],
+        ..Records::default()
+    };
+    records.design_parameter_scopes.extend(chamfer_scopes);
+    for (index, (record, slot, entity)) in [
+        (201, 2, DesignGroupEntity::Face),
+        (301, 20, DesignGroupEntity::Edge),
+        (302, 21, DesignGroupEntity::Edge),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut selected = group(
+            0,
+            record - 1,
+            &[record],
+            if index == 0 {
+                DesignOperandRole::ROLE_0X10
+            } else {
+                DesignOperandRole::ROLE_0X9
+            },
+        );
+        selected.scope_record_index = SCOPE + u32::try_from(index).unwrap();
+        selected.selected = Some(DesignGroupSelection {
+            entity,
+            state_id: i64::try_from(index).unwrap() + 1,
+            member_slots: vec![Some(slot)],
+            slots: vec![slot],
+            inferred: false,
+        });
+        records.design_construction_operand_groups.push(selected);
+    }
+    let mut losses = Vec::new();
+    resolve(
+        &mut ir,
+        &records,
+        &scope_def,
+        &Inputs {
+            scope_histories: &HashMap::new(),
+            body_tails: &[],
+            bound_move_faces: &BTreeSet::new(),
+        },
+        &mut Vec::new(),
+        &mut losses,
+    )
+    .unwrap();
+    let FeatureOperation::Shell(shell) = &ir.design.features[1].definition.operation else {
+        panic!("Shell kind");
+    };
+    let Picks::Named(removed) = &shell.removed.picks else {
+        panic!("removed face");
+    };
+    assert_eq!(
+        removed.as_slice()[0].resolved.as_deref(),
+        Some(&[EntityRef::Face(FaceId::mint("f3d:brep:entity#2").unwrap())][..])
+    );
+    for (index, feature) in ir.design.features[2..].iter().enumerate() {
+        let FeatureOperation::Chamfer(chamfer) = &feature.definition.operation else {
+            panic!("Chamfer kind");
+        };
+        let Picks::Named(edges) = &chamfer.sets[0].edges.picks else {
+            panic!("edge picks");
+        };
+        assert_eq!(
+            edges.as_slice()[0].resolved.as_deref(),
+            Some(
+                &[EntityRef::Edge(
+                    EdgeId::mint(format!("f3d:brep:entity#{}", 20 + index)).unwrap()
+                )][..]
+            )
+        );
+    }
+    assert!(losses.is_empty());
+}

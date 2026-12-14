@@ -621,3 +621,18 @@ fn shell_wall_slots_accept_typed_local_references() {
         assert!(!actual.outward);
     }
 }
+
+#[test]
+fn counted_boolean_preserves_inside_wall_with_named_assumption() {
+    let mut fixture = prefixed(Prefix::Counted(Vec::new()), Some(INSIDE), None);
+    fixture.corrupt = Some((26, 1));
+    let (operation, losses) = fixture.decode_with_losses();
+    let operation = operation.expect("counted Boolean wall slots");
+    assert!(!operation.outward);
+    assert_eq!(operation.thickness_record_index, INSIDE);
+    assert_eq!(losses.len(), 2);
+    assert_eq!(
+        losses[1].code,
+        crate::loss::F3dLossCode::FeatureShellPrefixFlagAssumed.kind()
+    );
+}

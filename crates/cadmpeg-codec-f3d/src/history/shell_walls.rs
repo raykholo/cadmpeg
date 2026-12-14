@@ -168,6 +168,128 @@ pub(crate) fn losses(
     scopes.iter().filter_map(read).collect()
 }
 
+pub(crate) fn bind(
+    scopes: &[DesignParameterScope],
+    groups: &mut [DesignConstructionOperandGroup],
+    operands: &[DesignFaceOperand],
+    scope_histories: &HashMap<String, String>,
+    histories: &[AsmHistory],
+) -> Vec<LossNote> {
+    let mut losses = Vec::new();
+    for scope in scopes {
+        let DesignScopePayload::Shell(Some(stored)) = scope.payload() else {
+            continue;
+        };
+        if stored
+            .wall_slots
+            .as_ref()
+            .and_then(|slots| slots.outside.as_ref())
+            .is_some_and(|outside| {
+                outside.thickness.get().to_bits() != stored.thickness.get().to_bits()
+            })
+        {
+            continue;
+        }
+        let Some(found) = super::face_selections::scope_selection_state(
+            scope,
+            scope_histories,
+            histories,
+            |_, _| false,
+        ) else {
+            continue;
+        };
+        let history = &histories[found.history];
+        let state = &history.states()[found.state];
+        let (Some(transition), Some(input), Some(output)) = (
+            state.transition.as_ref(),
+            history.topology(&history.states()[found.previous]),
+            history.topology(state),
+        ) else {
+            continue;
+        };
+        let removed_groups = groups
+            .iter()
+            .filter(|group| {
+                native_stream(&group.id) == native_stream(&scope.id)
+                    && group.scope_record_index == scope.record_index
+                    && group.role() == DesignOperandRole::ROLE_0X10
+                    && !group.members().is_empty()
+            })
+            .count();
+        if removed_groups != 1 {
+            continue;
+        }
+        for group in groups.iter_mut().filter(|group| {
+            native_stream(&group.id) == native_stream(&scope.id)
+                && group.scope_record_index == scope.record_index
+                && group.role() == DesignOperandRole::ROLE_0X10
+                && group.selected.is_none()
+        }) {
+            if crate::design::face_resolve::historical_face_group_slots(
+                group,
+                operands,
+                crate::design::face_resolve::FaceGroupMembers::Resolved,
+            )
+            .is_some()
+            {
+                continue;
+            }
+            let members = group
+                .members()
+                .iter()
+                .map(|member| member.value)
+                .collect::<Vec<_>>();
+            let Some(selected) = wall_group_selection(
+                &members,
+                stored.thickness.get() * MM_PER_CM,
+                found.previous_state_id,
+                transition,
+                &input,
+                &output,
+            ) else {
+                continue;
+            };
+            if operands
+                .iter()
+                .filter(|operand| {
+                    native_stream(&operand.id) == native_stream(&scope.id)
+                        && operand.scope_record_index == scope.record_index
+                        && operand.group_record_index() == Some(group.record_index)
+                })
+                .flat_map(|operand| &operand.resolved_face_slots)
+                .any(|slot| !selected.slots.contains(slot))
+            {
+                continue;
+            }
+            group.selected = Some(selected);
+            losses.push(F3dLossCode::FeatureShellRemovedFacesAssumed.note(format!(
+                "Shell {} assumes its removed-face group selects the changed input faces without a wall at the stated thickness; the face count equals the distinct member count (DR-223).", scope.id,
+            )));
+        }
+    }
+    losses
+}
+
+fn wall_group_selection(
+    members: &[u32],
+    offset: f64,
+    state_id: i64,
+    transition: &AsmHistoricalTransition,
+    input: &AsmHistoricalTopology,
+    output: &AsmHistoricalTopology,
+) -> Option<crate::records::topology::construction::DesignGroupSelection> {
+    let slots = removed_face_selection(members, offset, transition, input, output)?;
+    Some(
+        crate::records::topology::construction::DesignGroupSelection {
+            entity: crate::records::topology::construction::DesignGroupEntity::Face,
+            state_id,
+            member_slots: members.iter().map(|_| None).collect(),
+            slots,
+            inferred: true,
+        },
+    )
+}
+
 fn dispute(scope: &str, recipes: &BTreeSet<i64>, walls: &[i64]) -> Option<LossNote> {
     (*recipes != walls.iter().copied().collect()).then(|| {
         F3dLossCode::FeatureShellRemovedFacesAssumed.note(format!(

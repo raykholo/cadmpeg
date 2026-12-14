@@ -316,3 +316,29 @@ fn a_loss_names_the_recipe_faces_and_a_different_wall_set() {
     assert!(loss.message.contains("{2}") && loss.message.contains("[4]"));
     assert!(dispute("shell", &[4].into(), &walls).is_none());
 }
+
+#[test]
+fn inferred_box_top_selection_names_the_input_state() {
+    let selected = super::wall_group_selection(
+        &[7],
+        2.0,
+        3,
+        &transition(&[2], &[]),
+        &box_faces().0,
+        &inside_shell().0,
+    )
+    .unwrap();
+    assert_eq!(selected.state_id, 3);
+    assert_eq!(selected.slots, [2]);
+    assert_eq!(selected.member_slots, [None]);
+    assert!(selected.inferred);
+    assert!(super::wall_group_selection(
+        &[7],
+        2.0,
+        3,
+        &transition(&[1], &[]),
+        &box_faces().0,
+        &inside_shell().0,
+    )
+    .is_none());
+}

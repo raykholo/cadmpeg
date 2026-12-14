@@ -1740,6 +1740,13 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
         &design.asm_histories,
         &scope_histories,
     );
+    losses.extend(crate::history::shell_walls::bind(
+        &design.design_parameter_scopes,
+        &mut design.design_construction_operand_groups,
+        &design.design_face_operands,
+        &scope_histories,
+        &design.asm_histories,
+    ));
     crate::history::input_states::bind(
         &mut design.design_parameter_scopes,
         &crate::history::input_states::Sources {

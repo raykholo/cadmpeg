@@ -914,8 +914,10 @@ impl<'a> Read<'a> {
         scope: &DesignParameterScope,
         group: &DesignConstructionOperandGroup,
     ) -> Option<Anchor> {
-        let state = if group.extrude_face_role()
-            == Some(crate::records::topology::extrude_selection::DesignExtrudeFaceRole::Start)
+        let state = if (scope.kind() == DesignFeatureKind::Shell
+            && group.role() == DesignOperandRole::ROLE_0X10)
+            || group.extrude_face_role()
+                == Some(crate::records::topology::extrude_selection::DesignExtrudeFaceRole::Start)
             || (group.extrude_face_role()
                 == Some(
                     crate::records::topology::extrude_selection::DesignExtrudeFaceRole::Termination,
@@ -954,7 +956,9 @@ impl<'a> Read<'a> {
                     .collect::<Vec<_>>();
                 let [tail] = tails.as_slice() else {
                     let mut pick = self.pick(scope, member.value);
-                    if matches!(
+                    if (scope.kind() == DesignFeatureKind::Shell
+                        && group.role() == DesignOperandRole::ROLE_0X10)
+                        || matches!(
                         group.extrude_face_role(),
                         Some(
                             crate::records::topology::extrude_selection::DesignExtrudeFaceRole::Start
@@ -963,7 +967,7 @@ impl<'a> Read<'a> {
                     )
                     {
                         pick.resolved = self
-                            .extrude_face(scope, member.value)
+                            .input_face(scope, member.value)
                             .map(|face| vec![cadmpeg_ir::design::refs::EntityRef::Face(face)]);
                     }
                     return vec![pick];
@@ -1003,7 +1007,7 @@ impl<'a> Read<'a> {
             .collect()
     }
 
-    fn extrude_face(
+    fn input_face(
         &self,
         scope: &'a DesignParameterScope,
         record: u32,
@@ -1199,7 +1203,10 @@ impl<'a> Read<'a> {
                 let held = Self::input(scope, selected.state_id, selected.entity, *slot)?;
                 Some(Picked {
                     resolved: (selected.entity == DesignGroupEntity::Face
-                        && group.extrude_face_role().is_some()
+                        && (group.extrude_face_role().is_some()
+                            || (scope.kind() == DesignFeatureKind::Shell
+                                && group.role() == DesignOperandRole::ROLE_0X10
+                                && scope.previous_history_state_id() == Some(selected.state_id)))
                         && self.face_state_anchor(scope, group).is_some()
                         && group.members().iter().all(|member| {
                             self.face(scope, member.value).is_some_and(|operand| {
@@ -1992,7 +1999,15 @@ mod start_face_tests {
                 draft.layout_fixture_tail();
             })
             .unwrap();
-        let mut document = Document::new([stored, missing, plate]);
+        let mut shell_scope = scope(DesignScopePayload::Shell(None));
+        shell_scope
+            .try_edit(|draft| {
+                draft.previous_history_state_id = Some(4);
+                draft.layout_fixture_tail();
+            })
+            .unwrap();
+        shell_scope.input_states = stored.input_states.clone();
+        let mut document = Document::new([stored, missing, plate, shell_scope]);
         let plate_feature =
             crate::ids::neutral_feature_id(&document.records.design_parameter_scopes[2]);
         document
@@ -2070,9 +2085,36 @@ mod start_face_tests {
                 assert!(pick.native.is_some());
             }
         }
+        read.assumed_faces.take();
+        let shell = &document.records.design_parameter_scopes[3];
+        let removed = group(1, 120, &[121], DesignOperandRole::ROLE_0X10);
+        for (faces, expected) in [(vec![a.clone()], Some(a.clone())), (Vec::new(), None)] {
+            read.model_faces.insert(shell.id.clone(), faces);
+            let selection: cadmpeg_ir::design::selection::SetSelection =
+                read.group_selection(shell, &removed).unwrap();
+            if expected.is_some() {
+                assert_eq!(
+                    selection.at,
+                    Anchor::Pinned(Position::After(Member::Feature(plate_feature.clone())))
+                );
+            }
+            let Picks::Named(picks) = selection.picks else {
+                panic!("expected removed-face picks")
+            };
+            let picks = picks.as_slice();
+            assert_eq!(picks.len(), 1);
+            assert_eq!(
+                picks[0].resolved,
+                expected.map(|face| vec![cadmpeg_ir::design::refs::EntityRef::Face(face)])
+            );
+            assert!(picks[0].native.is_some());
+            let mut losses = Vec::new();
+            read.report_face_assumptions(&mut losses);
+            assert_eq!(losses.len(), usize::from(picks[0].resolved.is_some()));
+        }
         read.model_faces.insert(scope.id.clone(), vec![a]);
         assert!(read
-            .extrude_face(&document.records.design_parameter_scopes[1], 121)
+            .input_face(&document.records.design_parameter_scopes[1], 121)
             .is_none());
         start.operand_role = DesignConstructionOperandRole::ExtrudeFaces {
             encoding: DesignExtrudeFaceEncoding::Faces,
@@ -2098,7 +2140,7 @@ mod start_face_tests {
             )]),
         );
         assert_eq!(
-            read.extrude_face(scope, 121),
+            read.input_face(scope, 121),
             Some(FaceId::mint(unqualified).unwrap())
         );
         let mut losses = Vec::new();
