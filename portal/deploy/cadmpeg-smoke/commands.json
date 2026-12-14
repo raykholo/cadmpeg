@@ -8,5 +8,6 @@
   "worker-preview": {"extensions": ["*"], "args": ["convert", "{input}", "-o", "preview.step"], "output": "preview.step"},
   "worker-check": {"extensions": ["*"], "args": ["check", "--json", "{input}"]},
   "worker-convert": {"extensions": [".f3d", ".ipt", ".sldprt"], "args": ["convert", "{input}", "-o", "measure.step"], "output": "measure.step"},
-  "worker-step-convert": {"extensions": [".step", ".stp"], "args": ["convert", "{input}", "-o", "measure.step", "--to", "step:ap214"], "output": "measure.step"}
+  "worker-step-convert": {"extensions": [".step", ".stp"], "args": ["convert", "{input}", "-o", "measure.step", "--to", "step:ap214"], "output": "measure.step"},
+  "worker-measure": {"extensions": ["*"], "args": ["measure", "--json", "--limits", "service", "{input}"], "json": "measure"}
 }

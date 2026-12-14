@@ -10,6 +10,7 @@
 # cadmpeg check --json INPUT
 # cadmpeg convert INPUT -o measure.step
 # cadmpeg convert INPUT.step -o measure.step --to step:ap214
+# cadmpeg measure --json --limits service INPUT
 # INPUT is an absolute path for intake inspect and a scratch-relative name for the worker.
 # commands.json is the executable list; check-commands.py guards it against Rust source drift.
 set -euo pipefail
