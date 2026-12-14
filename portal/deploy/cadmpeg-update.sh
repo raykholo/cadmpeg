@@ -79,7 +79,7 @@ trap 'rm -rf "$work"; rm -f "${staged:-}" "${note:-}"' EXIT
 install -m 755 "$work/cadmpeg" "$staged"
 note=$(mktemp "$BIN/.cadmpeg.VERSION.XXXXXX")
 printf '%s%s; sha256 %s; portal reference commands match%s; installed by cadmpeg-update; previous %s\n' \
-    "$version" "${rev:+ at $rev}" "$(sha256sum "$work/cadmpeg" | cut -d' ' -f1)" "${result:+ ($result)}" "$old" >"$note"
+    "$version" "${rev:+ at $rev (from CANDIDATE.rev)}" "$(sha256sum "$work/cadmpeg" | cut -d' ' -f1)" "${result:+ ($result)}" "$old" >"$note"
 chmod 644 "$note"
 mv -f -- "$staged" "$BIN/cadmpeg"
 mv -f -- "$note" "$BIN/cadmpeg.VERSION"
