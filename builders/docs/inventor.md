@@ -54,6 +54,8 @@ Before saving, the builder blanks author, company, and related personal document
 
 Native CAD files (.ipt, .iam, .idw…) carry your Windows user and computer name inside them; we keep native files private and publish only STEP and files we've checked clean.
 
+The zip includes `results.json` and a redacted `run.log`, including failing-step details. We need only the zip; no separate log is needed.
+
 Open your private contributor page on the portal, go to its **bulk upload** page, and choose the generated zip. Say “Inventor Fixture Builder” and give your Inventor version and build in the note. Read the receipt and any rejected-file reasons. If the page cannot accept your batch, use the link option below.
 
 Alternatively, upload the zip to **Google Drive or Dropbox** and send the sharing link to **Dutchy in a DM**, with the same version and builder note. Keep your portal link private. Do not describe a scripted batch as made by hand or agree to a statement that does not describe your run.
