@@ -548,7 +548,7 @@ Parsed by:
 
 ## `constraint_entry`
 
-Spec §9.5 · layout: byte offsets · size: 5 B
+Spec §9.6 · layout: byte offsets · size: 5 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
@@ -560,7 +560,7 @@ Parsed by:
 
 ## `constraints_collection`
 
-Spec §9.5 · layout: byte offsets · size: 20 B
+Spec §9.6 · layout: byte offsets · size: 20 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
@@ -575,7 +575,7 @@ Unstated regions:
 
 ## `assembly_ground`
 
-Spec §9.6 · layout: byte offsets · size: 116 B
+Spec §9.7 · layout: byte offsets · size: 116 B
 
 The size is the length through the unit word; an object can be longer.
 
@@ -595,7 +595,7 @@ Unstated regions:
 
 ## `assembly_planar`
 
-Spec §9.7 · layout: byte offsets · size: 52 B
+Spec §9.8 · layout: byte offsets · size: 52 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
@@ -618,7 +618,7 @@ Unstated regions:
 
 ## `assembly_axial`
 
-Spec §9.7 · layout: byte offsets · size: 64 B
+Spec §9.8 · layout: byte offsets · size: 64 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
@@ -642,7 +642,7 @@ Unstated regions:
 
 ## `assembly_tangent`
 
-Spec §9.7 · layout: byte offsets · size: 60 B
+Spec §9.8 · layout: byte offsets · size: 60 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
@@ -667,7 +667,7 @@ Unstated regions:
 
 ## `assembly_angular_operand`
 
-Spec §9.8 · layout: byte offsets · size: 13 B
+Spec §9.9 · layout: byte offsets · size: 13 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
@@ -681,7 +681,7 @@ Parsed by:
 
 ## `assembly_angular`
 
-Spec §9.8 · layout: byte offsets · size: 54 B
+Spec §9.9 · layout: byte offsets · size: 54 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
@@ -794,7 +794,7 @@ Unstated regions:
 
 ## `assembly_plane_pick`
 
-Spec §9.7 · layout: byte offsets · size: 71 B
+Spec §9.8 · layout: byte offsets · size: 71 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
@@ -813,7 +813,7 @@ Unstated regions:
 
 ## `assembly_point`
 
-Spec §9.9 · layout: byte offsets · size: 62 B
+Spec §9.10 · layout: byte offsets · size: 62 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
@@ -836,7 +836,7 @@ Unstated regions:
 
 ## `assembly_gear`
 
-Spec §9.10 · layout: byte offsets · size: 41 B
+Spec §9.11 · layout: byte offsets · size: 41 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
@@ -859,7 +859,7 @@ Unstated regions:
 
 ## `assembly_ratio_value`
 
-Spec §9.10 · layout: byte offsets · size: 16 B
+Spec §9.11 · layout: byte offsets · size: 16 B
 
 The size ends after the value; the object can be longer.
 

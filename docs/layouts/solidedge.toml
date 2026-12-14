@@ -1208,7 +1208,7 @@ anchor = "| 18 | `u32` byte count `n` |"
 name = "constraint_entry"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
-section = "9.5"
+section = "9.6"
 anchor = "`n` entries of five"
 size = 5
 
@@ -1231,7 +1231,7 @@ anchor = "bytes. An entry is a `u32` identifier of a relation object and one zer
 name = "constraints_collection"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
-section = "9.5"
+section = "9.6"
 anchor = "The cluster-0 object of class `Constraints Collection Object` lists the"
 size = 20
 
@@ -1251,7 +1251,7 @@ anchor = "relations of an assembly document. The `u32` at object offset 16 is th
 name = "assembly_ground"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
-section = "9.6"
+section = "9.7"
 anchor = "A `CLSID_JAsmGroundConstraint` object stores:"
 size = 116
 note = "The size is the length through the unit word; an object can be longer."
@@ -1294,7 +1294,7 @@ anchor = "| 108 | `f64` `1` |"
 name = "assembly_planar"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
-section = "9.7"
+section = "9.8"
 anchor = "A `CLSID_JAsmPlanarConstraint` object is 52 bytes long and continues:"
 size = 52
 
@@ -1368,7 +1368,7 @@ anchor = "| 48 | `u32` identifier of the `CLSID_JDim` object of the offset |"
 name = "assembly_axial"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
-section = "9.7"
+section = "9.8"
 anchor = "A `CLSID_JAsmAxialConstraint` object is 64 bytes long and continues:"
 size = 64
 
@@ -1446,7 +1446,7 @@ note = "§9.7 states these bytes as zero."
 name = "assembly_tangent"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
-section = "9.7"
+section = "9.8"
 anchor = "A `CLSID_JAsmTangentConstraint` object is 60 bytes long and continues:"
 size = 60
 
@@ -1531,7 +1531,7 @@ note = "§9.7 states these bytes as zero."
 name = "assembly_angular_operand"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
-section = "9.8"
+section = "9.9"
 anchor = "A group is the `u32`"
 size = 13
 
@@ -1567,7 +1567,7 @@ anchor = "its `CLSID_JMembassy` pick object, a direction byte, and the operand i
 name = "assembly_angular"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
-section = "9.8"
+section = "9.9"
 anchor = "A `CLSID_JAsmAngularConstraint` object is 54 bytes long."
 size = 54
 
@@ -1854,7 +1854,7 @@ anchor = "| 76 | `u32` body name count `k` |"
 [[record]]
 name = "assembly_plane_pick"
 kind = "byte"
-section = "9.7"
+section = "9.8"
 anchor = "is 71 bytes long."
 size = 71
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
@@ -1903,7 +1903,7 @@ anchor = "| 47 | three `f64` components of the outward unit normal |"
 name = "assembly_point"
 kind = "byte"
 size = 62
-section = "9.9"
+section = "9.10"
 anchor = "A `CLSID_JAsmPointConstraint` object is 62 bytes long."
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
 
@@ -1975,7 +1975,7 @@ note = "No field is stated in this range."
 name = "assembly_gear"
 kind = "byte"
 size = 41
-section = "9.10"
+section = "9.11"
 anchor = "A `CLSID_JAsmGearConstraint` object is 41 bytes long."
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
 
@@ -2050,7 +2050,7 @@ name = "assembly_ratio_value"
 kind = "byte"
 note = "The size ends after the value; the object can be longer."
 size = 16
-section = "9.10"
+section = "9.11"
 anchor = "has class `CLSID_JDoubleValue` and stores its dimensionless `f64` value at"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
 
