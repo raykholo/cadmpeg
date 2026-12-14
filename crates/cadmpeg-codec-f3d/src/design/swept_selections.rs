@@ -131,6 +131,7 @@ impl Selected {
     ) {
         if let Some(group) = sources.groups.iter().find(|group| group.id == native) {
             let selection = DesignGroupSelection {
+                member_evidence: Vec::new(),
                 entity: DesignGroupEntity::Face,
                 state_id,
                 member_slots: member_slots(group, sources.faces),

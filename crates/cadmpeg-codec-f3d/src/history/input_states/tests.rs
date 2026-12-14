@@ -139,6 +139,7 @@ fn group(
     })
     .unwrap();
     group.selected = Some(DesignGroupSelection {
+        member_evidence: Vec::new(),
         entity,
         state_id: 4,
         member_slots,

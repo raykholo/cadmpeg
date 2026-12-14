@@ -488,6 +488,7 @@ fn resolves_rule_picks_with_face_seeds_and_inferred_together_edges() {
         .push(face_operand(201, 0, vec![10]));
     let mut grp = group(0, 200, &[201], DesignOperandRole::ROLE_0X9);
     grp.selected = Some(DesignGroupSelection {
+        member_evidence: Vec::new(),
         entity: DesignGroupEntity::Edge,
         state_id: 1,
         slots: vec![20, 21],

@@ -62,6 +62,33 @@ impl DesignConstructionOperandRole {
     }
 }
 
+/// Evidence for one requested member in its owning input state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "result", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum DesignMemberEvidence {
+    Edge {
+        slot: i64,
+    },
+    Alias {
+        slot: i64,
+        member: usize,
+    },
+    Unresolved {
+        reason: DesignMemberUnresolved,
+        candidates: Vec<i64>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DesignMemberUnresolved {
+    MissingIdentity,
+    ConflictingIdentities,
+    MultipleCandidates,
+    DifferentInputState,
+    NotSelected,
+}
+
 /// What the members of an operand group select in a history state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,6 +99,8 @@ pub(crate) struct DesignGroupSelection {
     pub(crate) state_id: i64,
     /// The entity of each member, in member order, where one is its own.
     pub(crate) member_slots: Vec<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) member_evidence: Vec<DesignMemberEvidence>,
     /// The entities that the members select together, where no member is left
     /// out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

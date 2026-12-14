@@ -4820,3 +4820,16 @@ entity reference when its historical family is Edge and its state list contains
 the feature input state. The stored-state binding pass must still find one
 live edge for that reference. A binding from another state or another topology
 family supplies no edge. This rule does not infer tangent-chain membership.
+
+### Historical edge member evidence
+
+An edge group's `selected.member_evidence` follows its requested member order.
+`edge` names one slot in `selected.state_id`. `alias` names the same slot and
+an earlier zero-based member index. `unresolved` retains candidate slots and
+separates missing identities, conflicting identities, multiple candidates,
+a different input state, and an identity outside the selected set. An unresolved
+member does not prove an alias or membership in a tangent chain. `member_slots`
+retains explicit seed bindings; `slots` retains the aggregate selection proven
+by the group resolver. The feature's tangent propagation rule remains separate.
+This evidence is in the native decode records. It is not yet part of the neutral
+design selection contract.

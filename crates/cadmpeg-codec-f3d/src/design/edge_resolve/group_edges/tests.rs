@@ -99,3 +99,76 @@ fn only_a_blend_proven_group_assumes_member_order_and_charges_a_loss() {
         }
     }
 }
+
+#[test]
+fn historical_member_evidence_distinguishes_aliases_and_failures() {
+    use crate::records::topology::construction::{
+        DesignMemberEvidence as E, DesignMemberUnresolved as R,
+    };
+    let mut selected = std::collections::HashMap::new();
+    let mut resolve = |candidates, conflict, foreign, ordinal| {
+        super::member_evidence(
+            candidates,
+            true,
+            conflict,
+            foreign,
+            &[7, 8],
+            ordinal,
+            &mut selected,
+        )
+    };
+    let evidence = vec![
+        resolve(vec![7], false, false, 0),
+        resolve(vec![7], false, false, 1),
+        resolve(vec![], false, false, 2),
+        resolve(vec![7, 8], true, false, 3),
+        resolve(vec![7, 8], false, false, 4),
+        resolve(vec![7], false, true, 5),
+        resolve(vec![9], false, false, 6),
+    ];
+    assert_eq!(
+        evidence,
+        vec![
+            E::Edge { slot: 7 },
+            E::Alias { slot: 7, member: 0 },
+            E::Unresolved {
+                reason: R::MissingIdentity,
+                candidates: vec![]
+            },
+            E::Unresolved {
+                reason: R::ConflictingIdentities,
+                candidates: vec![7, 8]
+            },
+            E::Unresolved {
+                reason: R::MultipleCandidates,
+                candidates: vec![7, 8]
+            },
+            E::Unresolved {
+                reason: R::DifferentInputState,
+                candidates: vec![7]
+            },
+            E::Unresolved {
+                reason: R::NotSelected,
+                candidates: vec![9]
+            },
+        ]
+    );
+    let wire = json::to_value(&evidence).expect("serialize evidence");
+    let restored: Vec<E> = json::from_value(wire).expect("deserialize evidence");
+    assert_eq!(restored, evidence);
+}
+
+#[test]
+fn an_unproven_candidate_is_not_an_alias_of_a_seed() {
+    use crate::records::topology::construction::{
+        DesignMemberEvidence as E, DesignMemberUnresolved as R,
+    };
+    let mut selected = [(7, 0)].into();
+    assert_eq!(
+        super::member_evidence(vec![7], false, false, false, &[7, 8], 1, &mut selected),
+        E::Unresolved {
+            reason: R::MissingIdentity,
+            candidates: vec![7]
+        }
+    );
+}

@@ -152,6 +152,7 @@ fn bound_under(
 fn a_group_holds_the_faces_that_its_operand_selects_in_the_input_state() {
     let faces = PlanarProfileRef::historical_faces(4, vec![7, 9], vec![GROUP.into()]).unwrap();
     let expected = DesignGroupSelection {
+        member_evidence: Vec::new(),
         entity: DesignGroupEntity::Face,
         state_id: 4,
         member_slots: vec![None],
@@ -164,6 +165,7 @@ fn a_group_holds_the_faces_that_its_operand_selects_in_the_input_state() {
     assert_eq!(profiled.profile, None);
     let limited = bound(whole.clone(), Some((4, 7)), sketch(1), &[]);
     let expected = DesignGroupSelection {
+        member_evidence: Vec::new(),
         slots: vec![7],
         ..expected
     };
