@@ -205,7 +205,7 @@ pub(crate) fn project(
             losses.extend(found);
             ir.design.evaluations.extend(evaluations);
             let mut marks = Vec::new();
-            super::input_faces::resolve(ctx, ir, scope, &mut marks, losses)?;
+            super::input_faces::resolve(ctx, ir, scope, records, &mut marks, losses)?;
             Ok(Projection {
                 carried,
                 projected_ends,

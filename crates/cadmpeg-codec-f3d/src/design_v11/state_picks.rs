@@ -247,7 +247,7 @@ fn unbound_tail_nodes(
         .count()
 }
 
-fn history_prefix(definition: &str) -> String {
+pub(super) fn history_prefix(definition: &str) -> String {
     match crate::ids::member_definition_key(definition) {
         Some(key) => format!("{key}@"),
         None => crate::ids::document_prefix(definition).to_owned(),
@@ -954,7 +954,12 @@ fn container_rollback_position(
     )
 }
 
-fn entity_matches_slot(id: &str, prefix: &str, brep_source: Option<&str>, slot: i64) -> bool {
+pub(super) fn entity_matches_slot(
+    id: &str,
+    prefix: &str,
+    brep_source: Option<&str>,
+    slot: i64,
+) -> bool {
     let Some(rest) = id.strip_prefix("f3d:") else {
         return false;
     };

@@ -23,9 +23,11 @@ pub(super) fn resolve(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
     scope: &super::states::Scope,
+    records: &super::records::Records,
     marks: &mut Vec<super::exactness::Mark>,
     losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
+    resolve_extents(ctx, ir, scope, records, marks, losses)?;
     for pair in scope.members.windows(2) {
         let [Member::Feature(base), Member::Feature(feature)] = pair else {
             continue;
@@ -100,6 +102,160 @@ pub(super) fn resolve(
         *picks = Members::new(updated).map_err(CodecError::malformed)?;
     }
     Ok(())
+}
+
+fn resolve_extents(
+    ctx: &DecodeContext<'_>,
+    ir: &mut CadIr,
+    scope: &super::states::Scope,
+    records: &super::records::Records,
+    marks: &mut Vec<super::exactness::Mark>,
+    losses: &mut Vec<LossNote>,
+) -> Result<(), CodecError> {
+    for pair in scope.members.windows(2) {
+        let [previous, Member::Feature(feature)] = pair else {
+            continue;
+        };
+        let Some(index) = ir.design.features.iter().position(|f| {
+            &f.id == feature && matches!(f.definition.operation, FeatureOperation::Extrude(_))
+        }) else {
+            continue;
+        };
+        let mut evaluations = ir.design.evaluations.iter().filter(|e| {
+            e.scope == scope.definition
+                && e.of == Evaluated::State(Position::After(previous.clone()))
+        });
+        let state = match (evaluations.next(), evaluations.next()) {
+            (Some(e), None) => ir
+                .resolved_evaluation_state(&e.id, &ctx.policy().limits)
+                .ok(),
+            _ => None,
+        };
+        let native_scope = ir.design.features[index]
+            .native_ref
+            .as_ref()
+            .and_then(|id| {
+                records
+                    .design_parameter_scopes
+                    .iter()
+                    .find(|scope| scope.id == id.as_str())
+            });
+        let FeatureOperation::Extrude(extrude) =
+            &mut ir.design.features[index].definition.operation
+        else {
+            continue;
+        };
+        let Some(cadmpeg_ir::design::ops::shared::Span::Between { start, end }) = &mut extrude.span
+        else {
+            continue;
+        };
+        for (side, limit) in [("start", start), ("end", end)] {
+            let cadmpeg_ir::design::ops::shared::Limit::ToGeometry { target, .. } = limit.as_mut()
+            else {
+                continue;
+            };
+            if target.at != Anchor::Input {
+                continue;
+            }
+            let Picks::Named(picks) = &mut target.picks else {
+                continue;
+            };
+            let mut updated = picks.as_slice().to_vec();
+            for (position, pick) in updated.iter_mut().enumerate() {
+                let unresolved = pick.resolved.is_none();
+                ctx.charge_entities(1, "resolve F3D extent face")?;
+                let slot = native_scope.and_then(|scope| {
+                    let native = pick.native.as_ref()?;
+                    let cadmpeg_ir::design::names::NativeNameValue::Integers(values) =
+                        &native.value
+                    else {
+                        return None;
+                    };
+                    let [record] = values.as_slice() else {
+                        return None;
+                    };
+                    let stream = crate::ids::native_stream(&scope.id)?;
+                    let mut candidates = records.design_face_operands.iter().filter(|operand| {
+                        crate::ids::native_stream(&operand.id) == Some(stream)
+                            && operand.scope_record_index == scope.record_index
+                            && i64::from(operand.record_index()) == *record
+                    });
+                    let operand = candidates.next()?;
+                    if candidates.next().is_some() {
+                        return None;
+                    }
+                    let [slot] = operand.resolved_face_slots.as_slice() else {
+                        return None;
+                    };
+                    Some(*slot)
+                });
+                resolve_extent_pick(
+                    pick,
+                    slot,
+                    state.as_ref().map(ResolvedState::records),
+                    &super::state_picks::history_prefix(scope.definition.as_str()),
+                    feature,
+                    losses,
+                );
+                if unresolved && pick.resolved.is_some() {
+                    marks.push(super::exactness::Mark {
+                        feature: feature.clone(),
+                        field: format!(
+                            "value.span.{side}.value.target.picks.value.{position}.resolved"
+                        ),
+                        exactness: cadmpeg_ir::Exactness::Inferred,
+                    });
+                }
+            }
+            *picks = Members::new(updated).map_err(CodecError::malformed)?;
+        }
+    }
+    Ok(())
+}
+
+fn resolve_extent_pick(
+    pick: &mut Picked,
+    slot: Option<i64>,
+    state: Option<&Topology>,
+    prefix: &str,
+    feature: &FeatureId,
+    losses: &mut Vec<LossNote>,
+) {
+    if !matches!(pick.target, PickTarget::Native { within: None }) || pick.context.is_some() {
+        return;
+    }
+    let Some(state) = state else {
+        losses.push(F3dLossCode::FeatureDesignOperandNative.note(format!(
+            "feature {feature}: extent face identity has no unique input evaluation."
+        )));
+        return;
+    };
+    if pick.resolved.is_none() {
+        let matches: Vec<_> = state
+            .faces
+            .iter()
+            .filter(|face| {
+                slot.is_some_and(|slot| {
+                    super::state_picks::entity_matches_slot(face.id.as_str(), prefix, None, slot)
+                })
+            })
+            .collect();
+        if matches.len() != 1 {
+            losses.push(F3dLossCode::FeatureDesignOperandNative.note(format!(
+                "feature {feature}: extent native identity matches {} input faces; exactly one is required.", matches.len())));
+            return;
+        }
+        pick.resolved = Some(vec![EntityRef::Face(matches[0].id.clone())]);
+        losses.push(F3dLossCode::HistoricalFaceSlotIdentityAssumed.note(format!(
+            "feature {feature}: extent operand face slot is assumed to name the input face."
+        )));
+    }
+    let bodies = state
+        .bodies
+        .iter()
+        .map(|b| b.id.clone())
+        .collect::<Vec<_>>();
+    retain_resolved_witness(pick, state, &bodies);
 }
 
 fn retain_resolved_witness(pick: &mut Picked, state: &Topology, bodies: &[BodyId]) {

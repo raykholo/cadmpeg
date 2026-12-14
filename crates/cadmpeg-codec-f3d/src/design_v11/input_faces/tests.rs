@@ -458,7 +458,15 @@ mod validated {
         let mut losses = Vec::new();
         let mut marks = Vec::new();
         crate::test_support::with_decode_context(|ctx| {
-            resolve(ctx, &mut ir, &scope, &mut marks, &mut losses).unwrap();
+            resolve(
+                ctx,
+                &mut ir,
+                &scope,
+                &crate::design_v11::records::Records::default(),
+                &mut marks,
+                &mut losses,
+            )
+            .unwrap();
         });
         let findings = cadmpeg_ir::validate::validate_neutral(&ir)
             .unwrap()
@@ -504,4 +512,46 @@ mod validated {
         assert!(picks(&ir)[0].resolved.is_none());
         assert_eq!(losses.len(), 1);
     }
+}
+
+#[test]
+fn extent_native_identity_resolves_and_retains_carrier() {
+    use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
+    let (mut state, _) = state(1);
+    state.faces[0].id = FaceId::mint("f3d:brep:entity#42").unwrap();
+    let mut pick = super::super::selections::picked(PickTarget::Native { within: None });
+    pick.native = Some(NativeName {
+        codec: cadmpeg_ir::codec_id!("f3d"),
+        value: NativeNameValue::Integers(vec![42]),
+    });
+    let feature = FeatureId::mint("f3d:test:feature#2").unwrap();
+    let mut losses = Vec::new();
+    resolve_extent_pick(&mut pick, Some(42), Some(&state), "", &feature, &mut losses);
+    assert_eq!(
+        pick.resolved,
+        Some(vec![EntityRef::Face(state.faces[0].id.clone())])
+    );
+    assert!(pick.witness.unwrap().surface.is_some());
+}
+
+#[test]
+fn extent_missing_native_identity_keeps_pick_and_reports_reason() {
+    let (state, _) = state(1);
+    let mut pick = super::super::selections::picked(PickTarget::Native { within: None });
+    pick.native = Some(cadmpeg_ir::design::names::NativeName {
+        codec: cadmpeg_ir::codec_id!("f3d"),
+        value: cadmpeg_ir::design::names::NativeNameValue::Integers(vec![999]),
+    });
+    let original = pick.clone();
+    let mut losses = Vec::new();
+    resolve_extent_pick(
+        &mut pick,
+        Some(999),
+        Some(&state),
+        "",
+        &FeatureId::mint("f3d:test:feature#2").unwrap(),
+        &mut losses,
+    );
+    assert_eq!(pick, original);
+    assert_eq!(losses.len(), 1);
 }
