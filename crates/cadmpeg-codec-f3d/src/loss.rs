@@ -593,6 +593,8 @@ pub(crate) enum F3dLossCode {
     HistoryRollbackBoundUnread,
     /// The stored state after a timeline item has no evaluation.
     HistoryStateUnread,
+    /// Resolved blend edges have no proof in the preceding timeline state.
+    BlendInputStateAssumed,
     /// The stored states after the items of a timeline have no evaluations.
     HistoryStatesUnread,
     /// The evaluations of a timeline's states omit a body of the history
@@ -1729,6 +1731,7 @@ impl F3dLossCode {
             Self::ConfigurationPropertyUnprojected => "configuration.property-unprojected",
             Self::HistoryRollbackUnread => "history.rollback-unread",
             Self::HistoryRollbackBoundUnread => "history.rollback-bound-unread",
+            Self::BlendInputStateAssumed => "history.blend-input-state-assumed",
             Self::HistoryStateUnread => "history.state-unread",
             Self::HistoryStatesUnread => "history.states-unread",
             Self::HistoryStateBodyOmitted => "history.state-body-omitted",
@@ -2591,6 +2594,7 @@ impl F3dLossCode {
             | Self::ConfigurationPropertyUnprojected
             | Self::HistoryRollbackUnread
             | Self::HistoryRollbackBoundUnread
+            | Self::BlendInputStateAssumed
             | Self::HistoryStateUnread
             | Self::HistoryStatesUnread
             | Self::HistoryStateBodyOmitted
@@ -3196,6 +3200,7 @@ impl F3dLossCode {
             | Self::ConfigurationPropertyUnprojected
             | Self::HistoryRollbackUnread
             | Self::HistoryRollbackBoundUnread
+            | Self::BlendInputStateAssumed
             | Self::HistoryStateUnread
             | Self::HistoryStatesUnread
             | Self::HistoryStateBodyOmitted

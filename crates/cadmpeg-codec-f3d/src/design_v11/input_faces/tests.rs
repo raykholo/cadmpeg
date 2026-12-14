@@ -505,3 +505,45 @@ mod validated {
         assert_eq!(losses.len(), 1);
     }
 }
+
+#[test]
+fn absent_input_state_counts_every_resolved_blend_edge() {
+    let first = cadmpeg_ir::ids::EdgeId::mint("f3d:test:edge#1").unwrap();
+    let second = cadmpeg_ir::ids::EdgeId::mint("f3d:test:edge#2").unwrap();
+    assert_eq!(missing_blend_edges(&[&first, &second], None), 2);
+    assert_eq!(
+        missing_blend_edges(&[&first], Some(&Topology::default())),
+        1
+    );
+    assert_eq!(missing_blend_edges(&[], None), 0);
+}
+
+#[test]
+fn blend_audit_keeps_resolved_references_and_witness() {
+    let edge = cadmpeg_ir::ids::EdgeId::mint("f3d:test:edge#1").unwrap();
+    let mut picked = pick();
+    picked.resolved = Some(vec![EntityRef::Edge(edge.clone())]);
+    let picks: Picks<cadmpeg_ir::design::selection::Ordered> =
+        Picks::Named(Members::new(vec![picked]).unwrap());
+    let before = picks.clone();
+    let mut edges = Vec::new();
+    resolved_edges(&picks, &mut edges);
+    assert_eq!(edges, vec![&edge]);
+    assert_eq!(missing_blend_edges(&edges, None), 1);
+    assert_eq!(picks, before);
+}
+
+#[test]
+fn input_membership_counts_only_absent_blend_edges() {
+    let first = cadmpeg_ir::ids::EdgeId::mint("f3d:test:edge#1").unwrap();
+    let second = cadmpeg_ir::ids::EdgeId::mint("f3d:test:edge#2").unwrap();
+    let mut state = Topology::default();
+    state.edges.push(cadmpeg_ir::topology::Edge {
+        id: first.clone(),
+        carrier: cadmpeg_ir::topology::EdgeCarrier::Free,
+        ends: None,
+        tolerance: None,
+    });
+    assert_eq!(missing_blend_edges(&[&first], Some(&state)), 0);
+    assert_eq!(missing_blend_edges(&[&first, &second], Some(&state)), 1);
+}

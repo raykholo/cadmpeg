@@ -26,6 +26,7 @@ pub(super) fn resolve(
     marks: &mut Vec<super::exactness::Mark>,
     losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
+    audit_blend_inputs(ctx, ir, scope, losses)?;
     for pair in scope.members.windows(2) {
         let [Member::Feature(base), Member::Feature(feature)] = pair else {
             continue;
@@ -289,3 +290,104 @@ fn same_surface(
 
 #[cfg(test)]
 mod tests;
+
+fn audit_blend_inputs(
+    ctx: &DecodeContext<'_>,
+    ir: &CadIr,
+    scope: &super::states::Scope,
+    losses: &mut Vec<LossNote>,
+) -> Result<(), CodecError> {
+    use cadmpeg_ir::design::ops::dressup::FilletSet;
+    let mut previous = None;
+    for member in &scope.members {
+        if let Member::Feature(id) = member {
+            if let Some(feature) = ir.design.features.iter().find(|feature| feature.id == *id) {
+                let mut edges = Vec::new();
+                match &feature.definition.operation {
+                    FeatureOperation::Fillet(fillet) => {
+                        for set in &fillet.sets {
+                            if let FilletSet::Edges {
+                                edges: selection, ..
+                            } = set
+                            {
+                                resolved_edges(&selection.picks, &mut edges);
+                            }
+                        }
+                    }
+                    FeatureOperation::Chamfer(chamfer) => {
+                        for set in &chamfer.sets {
+                            resolved_edges(&set.edges.picks, &mut edges);
+                        }
+                    }
+                    _ => {}
+                }
+                if !edges.is_empty() {
+                    ctx.charge_entities(
+                        cadmpeg_core::decode::u64_from_index(edges.len()),
+                        "check F3D blend input edges",
+                    )?;
+                    let state = previous.and_then(|evaluation| {
+                        ir.resolved_evaluation_state(evaluation, &ctx.policy().limits)
+                            .ok()
+                    });
+                    let missing =
+                        missing_blend_edges(&edges, state.as_ref().map(ResolvedState::records));
+                    if missing > 0 {
+                        losses.push(F3dLossCode::BlendInputStateAssumed.note(format!(
+                            "feature {id}: {} of {} resolved edge references are absent from the nearest preceding timeline evaluation; assume the stored timeline and snapshot attribution, retain the decoded references without input-state proof.",
+                            missing, edges.len()
+                        )));
+                    }
+                }
+            }
+        }
+        let mut evaluations = ir.design.evaluations.iter().filter(|evaluation| {
+            evaluation.scope == scope.definition
+                && evaluation.of == Evaluated::State(Position::After(member.clone()))
+        });
+        if let (Some(evaluation), None) = (evaluations.next(), evaluations.next()) {
+            previous = Some(&evaluation.id);
+        }
+    }
+    Ok(())
+}
+
+fn resolved_edges<'a, O: cadmpeg_ir::design::selection::MemberOrder>(
+    picks: &'a Picks<O>,
+    edges: &mut Vec<&'a cadmpeg_ir::ids::EdgeId>,
+) {
+    let picks = match picks {
+        Picks::Named(picks)
+        | Picks::Rule {
+            resolved: Some(picks),
+            ..
+        } => picks,
+        _ => return,
+    };
+    for pick in picks.as_slice() {
+        if let Some(resolved) = &pick.resolved {
+            edges.extend(resolved.iter().filter_map(|entity| match entity {
+                EntityRef::Edge(id) => Some(id),
+                _ => None,
+            }));
+        }
+    }
+}
+
+fn missing_blend_edges(edges: &[&cadmpeg_ir::ids::EdgeId], state: Option<&Topology>) -> usize {
+    let present = state.map(|state| {
+        state
+            .edges
+            .iter()
+            .map(|edge| &edge.id)
+            .collect::<std::collections::BTreeSet<_>>()
+    });
+    edges
+        .iter()
+        .filter(|id| {
+            !present
+                .as_ref()
+                .is_some_and(|present| present.contains(*id))
+        })
+        .count()
+}
