@@ -314,7 +314,7 @@ fn variable_size(
         at.checked_add(SECTION_GAP)
             .ok_or_else(|| "a slot offset overflows".to_owned())
     })?;
-    let mut points = Vec::new();
+    let mut points: Vec<(f64, NonNegativeLength)> = Vec::new();
     for j in 0..count {
         let vertex = proxy_at(
             cluster,
