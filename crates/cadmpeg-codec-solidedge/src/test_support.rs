@@ -1153,6 +1153,16 @@ pub(crate) fn dressup_document(
     feature_with_groups(body, extra, &DRESSUP_CLASSES)
 }
 
+mod patterns;
+pub(crate) use patterns::{mirror_document, pattern_document, MirrorSpec, PatternSpec};
+
+mod assembly;
+pub(crate) use assembly::{
+    assembly_document, assembly_document_with_list, assembly_document_with_relations,
+    assembly_document_with_structure, link_stream, plane_pick_bytes, relation_list_body,
+    structure_stream, OccurrenceSpec, RelationSpec, SiteSpec,
+};
+
 pub(crate) fn with_partitions(streams: &[Vec<u8>]) -> Vec<u8> {
     let fat = 2 + 8 * streams.len();
     let mut file = vec![0u8; (fat + 2) * 512];
@@ -1355,7 +1365,7 @@ pub(crate) fn role_partition_with_identifier(
     bytes
 }
 
-/// A `PartsLiteData` body entry (`solidedge.md` §10.2) with the given flag
+/// A `PartsLiteData` body entry (`solidedge.md` §12.2) with the given flag
 /// word, entry kind, body identifier and body name.
 pub(crate) fn body_entry(flags: u32, kind: u32, identifier: u32, name: &str) -> Vec<u8> {
     let feature: Vec<u16> = "Feature_1".encode_utf16().chain([0]).collect();
