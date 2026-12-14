@@ -1145,3 +1145,18 @@ fn reverse_normal_preserves_existing_body_binding() {
     assert_eq!(pick.resolved, Some(vec![EntityRef::Body(body)]));
     assert!(marks.is_empty());
 }
+
+#[test]
+fn historical_seed_requires_an_edge_in_the_input_state() {
+    use crate::records::topology::body_recipe::AsmHistoricalEntityKind;
+    use crate::records::topology::fillet::HistoricalBinding;
+    let mut binding = HistoricalBinding {
+        kind: AsmHistoricalEntityKind::Edge,
+        entity_ref: 17,
+        state_ids: vec![4, 5],
+    };
+    assert_eq!(super::historical_seed_slot(&binding, 4), Some(17));
+    assert_eq!(super::historical_seed_slot(&binding, 6), None);
+    binding.kind = AsmHistoricalEntityKind::Face;
+    assert_eq!(super::historical_seed_slot(&binding, 4), None);
+}

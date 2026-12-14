@@ -4795,3 +4795,9 @@ charges one of these structured losses while its IR edge identity is absent:
 
 Synthetic tests retain native seeds when no slot is decoded. These losses do not
 permit a target writer to treat a native operand integer as an IR edge ID.
+
+An edge identity operand with no resolved slot can supply its historical
+entity reference when its historical family is Edge and its state list contains
+the feature input state. The stored-state binding pass must still find one
+live edge for that reference. A binding from another state or another topology
+family supplies no edge. This rule does not infer tangent-chain membership.

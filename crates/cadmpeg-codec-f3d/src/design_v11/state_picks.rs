@@ -283,6 +283,15 @@ struct BodyRecipeSlots {
     face: Option<i64>,
 }
 
+fn historical_seed_slot(
+    binding: &crate::records::topology::fillet::HistoricalBinding,
+    input: i64,
+) -> Option<i64> {
+    use crate::records::topology::body_recipe::AsmHistoricalEntityKind;
+    (binding.kind == AsmHistoricalEntityKind::Edge && binding.state_ids.contains(&input))
+        .then_some(binding.entity_ref)
+}
+
 /// Resolved ASM historical slots indexed by `(stream, scope_record, operand_record)`.
 struct OperandSlots<'a> {
     bodies: HashMap<OperandKey<'a>, Option<BodyRecipeSlots>>,
@@ -417,7 +426,20 @@ impl<'a> OperandSlots<'a> {
                     None if !operand.resolved_edge_slots.is_empty() => {
                         operand.resolved_edge_slots.clone()
                     }
-                    None => return None,
+                    None => {
+                        let mut scopes = records.design_parameter_scopes.iter().filter(|scope| {
+                            native_stream(&scope.id) == Some(stream)
+                                && scope.record_index == operand.scope_record_index
+                        });
+                        let scope = scopes.next()?;
+                        if scopes.next().is_some() {
+                            return None;
+                        }
+                        vec![historical_seed_slot(
+                            operand.historical.as_ref()?,
+                            scope.previous_history_state_id()?,
+                        )?]
+                    }
                 };
                 Some((
                     (stream, operand.scope_record_index, operand.record_index()),
