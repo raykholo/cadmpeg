@@ -20,7 +20,7 @@ class RecipeGapsTests(unittest.TestCase):
         self.assertGreaterEqual(len(scripted), 10)
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, scripted, rows)
         # F63a-c plus F64a-c (a thin extrude of an open profile, centred) since Fusion 2026.12.10.4
-        self.assertEqual(sum(c[0] == 'thin_extrude' for c in log), 6)
+        self.assertEqual(sum(c[0] == 'thin_extrude' for c in log), 10)
         # F68b rotates; F68c rotates then translates.
         self.assertEqual(sum(c[0] == 'free_move' for c in log), 5)
         self.assertEqual(sum(c[0] == 'remove_body' for c in log), 2)
