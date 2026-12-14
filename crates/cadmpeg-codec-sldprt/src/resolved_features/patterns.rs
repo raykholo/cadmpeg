@@ -103,6 +103,7 @@ pub(crate) fn pattern_operands<'a>(
                 let slice = &lane.native_payload[start..end];
                 let frame = explicit_reference_plane_frame(slice);
                 let pattern = patterns.entry(record.id.clone()).or_default();
+                extend(&mut pattern.seeds, object.seed(identities, &records));
                 extend(&mut pattern.planes, frame.ok().flatten());
                 let compact = plane_index.reference_source(start, end);
                 let embedded = mirror_plane_source(slice);
@@ -387,3 +388,6 @@ impl<'a> Object<'a> {
         unique
     }
 }
+
+#[cfg(test)]
+mod tests;
