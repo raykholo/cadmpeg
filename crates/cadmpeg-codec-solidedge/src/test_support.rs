@@ -1850,3 +1850,14 @@ pub(crate) fn trimmed_chart_partition() -> Vec<u8> {
     bytes.extend_from_slice(&[0, 1, 0, 1]);
     bytes
 }
+
+mod patterns;
+pub(crate) use patterns::{mirror_document, pattern_document, MirrorSpec, PatternSpec};
+
+mod assembly;
+pub(crate) use assembly::{
+    assembly_document, assembly_document_unprefixed, assembly_document_with_list,
+    assembly_document_with_relation_classes, assembly_document_with_relations,
+    assembly_document_with_structure, link_stream, plane_pick_bytes, relation_list_body,
+    structure_stream, OccurrenceSpec, RelationSpec, SiteSpec,
+};

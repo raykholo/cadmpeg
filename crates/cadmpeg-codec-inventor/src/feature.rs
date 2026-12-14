@@ -2141,11 +2141,11 @@ impl FeatureFamily {
         match self {
             Self::Base => 1,
             Self::Extrusion if source.properties.references().len() == 20 => 19,
-            Self::Extrusion => 26,
+            Self::Extrusion => ResultSlots::EXTRUSION.slot(source),
             Self::SurfaceExtrusion => 16,
-            Self::Fillet => 15,
-            Self::Chamfer => 11,
-            Self::Hole => 24,
+            Self::Fillet => ResultSlots::FILLET.slot(source),
+            Self::Chamfer => ResultSlots::CHAMFER.slot(source),
+            Self::Hole => ResultSlots::HOLE.slot(source),
             Self::Plate
                 if source.properties.references().len() == 17
                     && source.properties.references()[6].index() == 0 =>
@@ -2166,6 +2166,7 @@ impl FeatureFamily {
             Self::Loft => 13,
             Self::SurfaceLoft => 6,
             Self::Coil => 19,
+            Self::Revolve if revolve::is_body_form(source) => revolve::BODY_SLOT,
             Self::Revolve => 17,
             Self::Motion if source.properties.references().len() == 13 => 8,
             Self::Motion => 0,
@@ -4686,6 +4687,17 @@ impl ResultSlots {
         collection: 11,
         body: 7,
     };
+
+    /// The slot that holds the result of `source`: the body-reference slot in
+    /// segment major versions 10 and 13, and the object-collection slot in
+    /// later versions.
+    fn slot(self, source: &PmDcFeature) -> usize {
+        if crate::pmdc::class_offsets::stores_class_offsets(source.save_version_major()) {
+            self.body
+        } else {
+            self.collection
+        }
+    }
 }
 
 /// The result of `source`. In segment major versions 10 and 13 the property
@@ -4697,13 +4709,14 @@ fn versioned_result(
     slots: ResultSlots,
     index: &ProjectionIndex<'_>,
 ) -> Option<Result<FeatureResult, CodecError>> {
-    if crate::pmdc::class_offsets::stores_class_offsets(source.save_version_major()) {
+    let slot = slots.slot(source);
+    if slot == slots.body {
         if source.properties.references().len() > slots.collection {
             return None;
         }
-        body_result(ctx, source, slots.body, index)
+        body_result(ctx, source, slot, index)
     } else {
-        feature_result(ctx, source, slots.collection, index)
+        feature_result(ctx, source, slot, index)
     }
 }
 
@@ -4982,6 +4995,28 @@ use cadmpeg_core::serde_erase::json as json_wire;
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn output_slots_follow_the_segment_version() {
+        for major in [10, 13, 16] {
+            let source = test_feature_at(major, 100, 27, &[]);
+            let old = crate::pmdc::class_offsets::stores_class_offsets(major);
+            for (family, slots) in [
+                (
+                    super::FeatureFamily::Extrusion,
+                    super::ResultSlots::EXTRUSION,
+                ),
+                (super::FeatureFamily::Fillet, super::ResultSlots::FILLET),
+                (super::FeatureFamily::Chamfer, super::ResultSlots::CHAMFER),
+                (super::FeatureFamily::Hole, super::ResultSlots::HOLE),
+            ] {
+                assert_eq!(
+                    family.output_slot(&source),
+                    if old { slots.body } else { slots.collection }
+                );
+            }
+        }
+    }
+
     #[test]
     fn solid_bend_part_class_has_a_distinct_native_family() {
         let class = super::ClassId::try_from("07bf96d3344d4745cb00a48531198cd7".to_owned())

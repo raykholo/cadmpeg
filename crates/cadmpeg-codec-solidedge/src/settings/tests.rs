@@ -262,3 +262,24 @@ fn omitted_unit_settings_have_one_loss_per_set() {
         assert!(!losses[0].message.contains("345"));
     }
 }
+
+#[test]
+fn missing_angle_keeps_the_length_unit() {
+    let bytes = property_set(2, &[("DefaultDistancePrimary", RecordValue::Word(2, 61))]);
+    let mut losses = Vec::new();
+    let system = unit_system(&sets(&bytes), &mut losses).unwrap();
+    assert_eq!(system.length, UnitSymbol::Mm);
+    assert_eq!(system.angle, None);
+    assert_eq!(losses.len(), 1);
+    assert_eq!(losses[0].code.local_code(), "units.unread");
+}
+
+#[test]
+fn unknown_angle_keeps_the_length_unit() {
+    let mut losses = Vec::new();
+    let system = unit_system(&sets(&units(61, 1000)), &mut losses).unwrap();
+    assert_eq!(system.length, UnitSymbol::Mm);
+    assert_eq!(system.angle, None);
+    assert_eq!(losses.len(), 1);
+    assert_eq!(losses[0].code.local_code(), "units.code-unknown");
+}
