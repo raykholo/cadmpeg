@@ -29,7 +29,7 @@ rev=$(git rev-parse --short HEAD)
 
 sync_checkout() {
 	rsync -a --delete --exclude target --exclude data --exclude incoming --exclude TRACKER.md \
-		--exclude /bin --exclude /releases --exclude /current --exclude .git --exclude 'grabcad-*' \
+		--exclude /bin --exclude /releases --exclude /current --exclude .git --exclude 'grabcad-*' --exclude __pycache__ \
 		"$repo/" "$host:/opt/fixture-portal/"
 }
 # Copies the booklet, answer key and PDFs into a release folder. Each file lands in a temporary
