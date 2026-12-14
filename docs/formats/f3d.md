@@ -4391,6 +4391,8 @@ A bounded-face extent group retains its selected historical face slots in the se
 
 A selected-face Extrude start whose bounded-face recipe resolves to one face slot selects that face in the preceding history state. The preceding state supplies the face witness. The selection keeps its native operand name and preceding-state witness. The selection anchors at the timeline position after the item that commits the preceding state. A missing preceding-state face, or a preceding state that no item of the document commits, keeps the native selection and the entering-state anchor.
 
+A Loft profile member with a bounded-face recipe that resolves to one face slot selects that face of the state before the Loft. The pick keeps its native operand name and the input-state witness. Its selection anchors after the item that commits that state. A missing input-state face, an ambiguous model identity, or a state without a committing item leaves the member unresolved. The section list keeps its native order.
+
 An `Extrude` start face and each geometry limit of its span anchor at the state before the feature. A face operand with one selected face slot selects the one face of the stored input state at that slot. The pick keeps its native operand name and gets the face witness of the preceding state. A limit can also name a whole-body recipe operand. That operand selects the one body of the stored input state at its body slot. When a pick selects no entity, it keeps its native identity and charges `feature.extrude-limit-face-unresolved`. The loss gives one of these reasons:
 
 - The decoded design holds no input state for the feature.

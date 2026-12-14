@@ -907,15 +907,17 @@ impl<'a> Read<'a> {
 
     /// The anchor of the state that supplies the faces that `group` resolves to
     /// model geometry: the selected extent-group state, or the preceding
-    /// state of an Extrude start or termination member. `None` where that state is not a
-    /// state of the document.
+    /// state of a Loft profile or an Extrude start or termination member.
+    /// `None` where that state is not a state of the document.
     fn face_state_anchor(
         &self,
         scope: &DesignParameterScope,
         group: &DesignConstructionOperandGroup,
     ) -> Option<Anchor> {
-        let state = if group.extrude_face_role()
-            == Some(crate::records::topology::extrude_selection::DesignExtrudeFaceRole::Start)
+        let state = if (scope.kind() == DesignFeatureKind::Loft
+            && group.role() == DesignOperandRole::PROFILE)
+            || group.extrude_face_role()
+                == Some(crate::records::topology::extrude_selection::DesignExtrudeFaceRole::Start)
             || (group.extrude_face_role()
                 == Some(
                     crate::records::topology::extrude_selection::DesignExtrudeFaceRole::Termination,
@@ -954,7 +956,9 @@ impl<'a> Read<'a> {
                     .collect::<Vec<_>>();
                 let [tail] = tails.as_slice() else {
                     let mut pick = self.pick(scope, member.value);
-                    if matches!(
+                    if (scope.kind() == DesignFeatureKind::Loft
+                        && group.role() == DesignOperandRole::PROFILE)
+                        || matches!(
                         group.extrude_face_role(),
                         Some(
                             crate::records::topology::extrude_selection::DesignExtrudeFaceRole::Start
@@ -2121,6 +2125,121 @@ mod start_face_tests {
             read.group_selection(scope, &start).unwrap();
         assert_eq!(
             anchored.at,
+            Anchor::Pinned(Position::After(Member::Feature(plate_feature)))
+        );
+    }
+
+    #[test]
+    fn loft_face_resolution_requires_one_input_face_and_keeps_its_anchor() {
+        let mut stored = scope(DesignFeatureKind::Loft);
+        stored
+            .try_edit(|draft| {
+                draft.previous_history_state_id = Some(4);
+                draft.layout_fixture_tail();
+            })
+            .unwrap();
+        stored.input_states = vec![state(
+            4,
+            vec![DesignInputEntity {
+                entity: DesignGroupEntity::Face,
+                slot: 7,
+                witness: Witness::default(),
+                reversed: false,
+            }],
+        )];
+        let mut missing = stored.clone();
+        missing.input_states.clear();
+        let mut plate = scope_at(DesignScopePayload::Extrude(None), 421);
+        plate
+            .try_edit(|draft| {
+                draft.history_state_id = Some(4);
+                draft.layout_fixture_tail();
+            })
+            .unwrap();
+        let mut document = Document::new([stored, missing, plate]);
+        let plate_feature =
+            crate::ids::neutral_feature_id(&document.records.design_parameter_scopes[2]);
+        document
+            .records
+            .design_face_operands
+            .push(face_operand(121, 7));
+        let mut start = group(1, 120, &[121], DesignOperandRole::FACES);
+        start.operand_role = DesignConstructionOperandRole::ExtrudeFaces {
+            encoding: DesignExtrudeFaceEncoding::Faces,
+            usage: DesignExtrudeFaceRole::Start,
+        };
+        let root = crate::tree::file_root_id();
+        let definitions = BTreeMap::from([(String::new(), root.clone())]);
+        let spanned = BTreeSet::from([root.clone()]);
+        let places = crate::design_v11::joint::Places::new(
+            &[],
+            &[],
+            crate::design::assembly::operand_keys::OperandKeys::new(&[], &[], &[]),
+        );
+        let ids = BTreeSet::from([plate_feature.clone()]);
+        let index = Index::new(
+            &document.records,
+            &document.ir.model.assets,
+            None,
+            (
+                &document.ir.geometry.bodies,
+                &document.ir.geometry.subds,
+                &document.ir.geometry.procedural_surfaces,
+            ),
+            &document.ir.design.features,
+        );
+        let mut read = Read::new(
+            &index,
+            &document.sketches,
+            &ids,
+            Scope {
+                definition: &root,
+                spanned: &spanned,
+                definitions: &definitions,
+                places: &places,
+                inserted: None,
+            },
+        );
+        let scope = &document.records.design_parameter_scopes[0];
+        let a = FaceId::mint("f3d:brep/a:entity#7").unwrap();
+        let b = FaceId::mint("f3d:brep/b:entity#7").unwrap();
+        for (faces, expected) in [
+            (vec![a.clone()], Some(a.clone())),
+            (vec![], None),
+            (vec![a.clone(), b], None),
+            (vec![FaceId::mint("f3d:brep/a:entity#8").unwrap()], None),
+        ] {
+            read.model_faces.insert(scope.id.clone(), faces);
+            {
+                start.operand_role =
+                    DesignConstructionOperandRole::Other(DesignOperandRole::PROFILE);
+                let selection: cadmpeg_ir::design::selection::SetSelection =
+                    read.group_selection(scope, &start).unwrap();
+                let Picks::Named(members) = selection.picks else {
+                    panic!("expected named picks")
+                };
+                let pick = &members.as_slice()[0];
+                assert_eq!(
+                    pick.resolved,
+                    expected
+                        .clone()
+                        .map(|face| vec![cadmpeg_ir::design::refs::EntityRef::Face(face)])
+                );
+                assert_eq!(pick.witness, Some(Witness::default()));
+                assert!(pick.native.is_some());
+            }
+        }
+        read.model_faces.insert(scope.id.clone(), vec![a]);
+        let missing = &document.records.design_parameter_scopes[1];
+        let unresolved: OrderedSelection = read.group_selection(missing, &start).unwrap();
+        let Picks::Named(picks) = unresolved.picks else {
+            panic!("expected named picks")
+        };
+        assert!(picks.as_slice()[0].resolved.is_none());
+        assert_eq!(unresolved.at, Anchor::Input);
+        let selection: OrderedSelection = read.group_selection(scope, &start).unwrap();
+        assert_eq!(
+            selection.at,
             Anchor::Pinned(Position::After(Member::Feature(plate_feature)))
         );
     }
