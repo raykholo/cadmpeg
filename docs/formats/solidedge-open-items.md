@@ -153,3 +153,32 @@
 **Known.** The slots from offset 292 on hold relief and corner codes, among them 57, 44, 76, 5, 79 and 80, and are the same in every stored base contour flange.
 
 **Need.** A base contour flange with a different corner relief. The interface that creates a base contour flange has no relief argument.
+
+### DR-1098. Relation pick objects
+
+**Question.** Which fields identify cylinder face and edge selections, and which fields link a plane pick to persistent topology?
+
+**Known.** A plane pick has marker `0x4B02280C` at offset 8, byte `14` at offset 22, a local point of three `f64` values at offset 23 in metres, and a local outward unit normal at offset 47. Occurrence placement preserves these fields. A `CLSID_JRelationElemList` lists the picks and companion `CLSID_JMembassy` objects. A companion holds a 16-byte identifier that also occurs in the referenced document cluster.
+
+**Need.** Cylinder face and circular edge selection pairs that change one operand at a time, with independent repeats and occurrence translation and rotation controls. Compare the picks and companion objects with the referenced document topology.
+
+**Note.** The construction API rejected the boss extrusion with a type mismatch. Later retries failed at the shared part save. Cylinder and edge relations were not saved.
+
+### DR-1099. Axial normal sense and driven dimensions
+
+**Question.** Which field states axial normal sense, and which dimension field states driving or driven status?
+
+**Known.** The axial flags include `0x80003000`. Bit `0x8` locks rotation. Placement relation state `0x80000200` states suppression. Planar flag bit `0x4` states a free offset. Angular operand direction bytes are `2` and `3` for original and reversed directions.
+
+**Need.** Save a dimension with each constraint state, reopen it, and read its constraint state. Save axial relations with opposed and aligned axes and read the solved axes. Compare the dimension and operand records.
+
+### DR-1065. Further relation layouts and controls
+
+**Question.** Which layouts store rigid sets, coordinate-system alignment, centre planes, cam and path relations, and which fields select gear modes and point relation states?
+
+**Known.** A point connect relation has class `CLSID_JAsmPointConstraint`, length 62, operand groups at offsets 8 and 17, and flags at offset 30. Each group holds a `u32` occurrence identifier, a `u32` pick identifier and a selector byte. A gear relation has class `CLSID_JAsmGearConstraint`, length 41, occurrence identifiers at offsets 8 and 12, pick identifiers at 16 and 20, ratio value references at 24 and 28, `u32` `1` at 32 and flags at 36. Each ratio reference names a `CLSID_JDoubleValue` with a dimensionless `f64` at offset 8. Rigid sets use `CLSID_SEAssemblyRigidSetConstraint`; coordinate-system alignment uses `CLSID_JAsmCoordinateSystemConstraint`; centre planes use `CLSID_SECenterPlaneConstraint`.
+
+**Need.** For each rigid set, coordinate-system and centre-plane relation, two saves with different operands. For each gear mode, two saves with a changed ratio or sense. A point connect pair with one changed key point and a pair with one changed range limit. Valid cam, path and axial parallel-offset relations with a changed operand or offset.
+
+**Note.** The automation interface rejects the cam, path, axial parallel-offset and non-rotary gear operand combinations used for these controls. A coordinate-origin point target saves with missing geometry; plane and axis targets solve. The interface has no separate fixed, parallel, perpendicular or distance creation methods.
+

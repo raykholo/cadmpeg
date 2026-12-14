@@ -40,6 +40,10 @@ pub(crate) enum SolidEdgeLossCode {
     SheetMetalHemFieldUnread,
     SheetMetalContourFlangeUnread,
     SheetMetalBendOperandUnread,
+    AssemblyRelationUnread,
+    AssemblyRatioUnread,
+    AssemblyRelationNotTyped,
+    AssemblyGroundDisagrees,
     PartitionIncomplete,
     PrimaryStateAssumed,
     SurfaceUnsupported,
@@ -169,6 +173,19 @@ impl SolidEdgeLossCode {
                 "sheet-metal.bend-operand-unread",
                 LossTaxonomy::RecordNotTyped,
             ),
+            Self::AssemblyRelationUnread => {
+                ("assembly.relation-unread", LossTaxonomy::DecodeDiagnostic)
+            }
+            Self::AssemblyRatioUnread => (
+                "assembly.ratio-unread",
+                LossTaxonomy::MetadataNotTransferred,
+            ),
+            Self::AssemblyRelationNotTyped => {
+                ("assembly.relation-not-typed", LossTaxonomy::RecordNotTyped)
+            }
+            Self::AssemblyGroundDisagrees => {
+                ("assembly.ground-disagrees", LossTaxonomy::DecodeDiagnostic)
+            }
             Self::FeatureRollbackUnread => (
                 "feature.rollback-unread",
                 LossTaxonomy::FeatureHistoryRetained,

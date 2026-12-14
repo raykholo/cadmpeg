@@ -801,6 +801,144 @@ occurrence has `m` `0`. Hiding an occurrence leaves its
 `CLSID_JAsmReference` object, `JAsmRefAttr`, `JSitesList` and `PSMroots`
 unchanged. The stream `JVisibleData` states no visibility.
 
+### 9.6 Relation list
+
+The cluster-0 object of class `Constraints Collection Object` lists the
+relations of an assembly document. The `u32` at object offset 16 is the
+relation count `n`. `ceil(n / 8)` bytes follow it, then `n` entries of five
+bytes. An entry is a `u32` identifier of a relation object and one zero byte.
+Every relation object of the document has an entry. The class of a relation
+object selects its layout:
+
+| Class | Relation | Section |
+| --- | --- | --- |
+| `CLSID_JAsmGroundConstraint` | ground | 9.7 |
+| `CLSID_JAsmPlanarConstraint` | planar | 9.8 |
+| `CLSID_JAsmAxialConstraint` | axial | 9.8 |
+| `CLSID_JAsmTangentConstraint` | tangent | 9.8 |
+| `CLSID_JAsmAngularConstraint` | angular | 9.9 |
+| `CLSID_JAsmPointConstraint` | point connect | 9.10 |
+| `CLSID_JAsmGearConstraint` | gear | 9.11 |
+
+### 9.7 Ground relation
+
+A `CLSID_JAsmGroundConstraint` object stores:
+
+| Offset | Field |
+| ---: | --- |
+| 8 | `u32` identifier of the grounded `CLSID_JAsmReference` object (§9.2) |
+| 12 | nine `f64`: the rotation of the occurrence, row-major |
+| 84 | three `f64`: the translation of the occurrence, in metres |
+| 108 | `f64` `1` |
+
+The values at offsets 12, 84 and 108 equal the placement words of the
+grounded occurrence (§9.2). An occurrence has a ground relation if and only
+if its state word is `2`. An assembly can ground several occurrences.
+
+### 9.8 Placement relations
+
+A planar, axial or tangent relation object starts with four `u32` values:
+
+| Offset | Field |
+| ---: | --- |
+| 8 | identifier of the first operand `CLSID_JAsmReference` object (§9.2) |
+| 12 | identifier of the second operand `CLSID_JAsmReference` object |
+| 16 | identifier of the `CLSID_JMembassy` pick object of the first operand |
+| 20 | identifier of the `CLSID_JMembassy` pick object of the second operand |
+
+A pick object selects the entity of the referenced document that the
+relation constrains on its operand.
+
+A plane pick uses the `CLSID_JMembassy` form with `u32` marker
+`0x4B02280C` at offset 8 and byte `14` at offset 22. Its plane prefix
+is 71 bytes long. All multi-byte fields are little-endian.
+
+| Offset | Field |
+| ---: | --- |
+| 8 | `u32` plane pick marker `0x4B02280C` |
+| 22 | byte `14` |
+| 23 | three `f64` coordinates of a point on the plane, in metres |
+| 47 | three `f64` components of the outward unit normal |
+
+The point and normal use the local coordinates of the referenced document.
+The occurrence placement transforms them into assembly coordinates. Each
+operand has its own plane pick. A change of the selected face changes that
+operand's point and normal. A change of occurrence placement preserves
+these local fields.
+
+A `CLSID_JAsmPlanarConstraint` object is 52 bytes long and continues:
+
+| Offset | Field |
+| ---: | --- |
+| 32 | `f64` offset between the two planes, in metres |
+| 40 | `u32` relation state |
+| 44 | `u32` flags: bit `0x2` is set when the plane normals oppose and clear when they point the same way |
+| 48 | `u32` identifier of the `CLSID_JDim` object of the offset |
+
+A `CLSID_JAsmAxialConstraint` object is 64 bytes long and continues:
+
+| Offset | Field |
+| ---: | --- |
+| 32 | `u32` relation state |
+| 36 | `u32` flags |
+| 52 | `u32` `1` |
+
+A `CLSID_JAsmTangentConstraint` object is 60 bytes long and continues:
+
+| Offset | Field |
+| ---: | --- |
+| 32 | `u32` relation state |
+| 36 | `u32` flags |
+| 40 | `u32` identifier of the `CLSID_JDim` object of the relation |
+| 52 | `u32` `4` |
+
+The relation state is `1` for an active relation and `0x80000200` for a
+suppressed relation. A suppressed relation remains in the relation list.
+The planar flag bit `0x4` states a free offset when set and a fixed offset
+when clear. The axial flag bit `0x8` locks rotation when set. The tangent
+flag bit `0x40` selects the positive half-space when set and the negative
+half-space when clear.
+
+The bytes of these objects that no table states are zero.
+
+### 9.9 Angular relation
+
+A `CLSID_JAsmAngularConstraint` object is 54 bytes long. It starts with two
+operand groups of 13 bytes, at offsets 8 and 21. A group is the `u32`
+identifier of an operand `CLSID_JAsmReference` object, the `u32` identifier of
+its `CLSID_JMembassy` pick object, a direction byte, and the operand identifier
+again. The direction byte is `2` for the original direction and `3` for
+the reversed direction. The groups are followed by:
+
+| Offset | Field |
+| ---: | --- |
+| 34 | `f64` angle between the two picked entities, in radians |
+| 42 | `u32` relation state |
+| 46 | `u32` flags |
+| 50 | `u32` identifier of the `CLSID_JDim` object of the angle |
+
+The relation state has the same values as in §9.8. Angular flag bits
+`0x100` and `0x200` select the positive measure-to and measure-from sides,
+respectively, when set. Each bit selects the negative side when clear.
+Bit `0x400` selects counterclockwise measurement when set and clockwise
+measurement when clear.
+
+### 9.10 Point connect relation
+
+A `CLSID_JAsmPointConstraint` object is 62 bytes long. Two operand groups
+start at offsets 8 and 17. Each group holds a `u32` occurrence identifier,
+a `u32` pick identifier and one key-point selector byte. The selector belongs
+to the operand; a change of target geometry can retain its value. Point,
+plane and axis targets use this class. The `u32` at offset 30 holds flags.
+
+### 9.11 Gear relation
+
+A `CLSID_JAsmGearConstraint` object is 41 bytes long. Its occurrence and pick
+identifiers use the four-word layout of §9.8. The `u32` values at offsets 24
+and 28 identify the first and second ratio value objects. Each value object
+has class `CLSID_JDoubleValue` and stores its dimensionless `f64` value at
+offset 8. The `u32` at offset 32 is `1`; the `u32` at offset 36 holds flags.
+
 ## 10. Sheet metal
 
 ### 10.1 Variable table

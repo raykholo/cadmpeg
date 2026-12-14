@@ -1340,9 +1340,10 @@ pub(crate) use patterns::{mirror_document, pattern_document, MirrorSpec, Pattern
 
 mod assembly;
 pub(crate) use assembly::{
-    assembly_document, assembly_document_with_structure, assembly_document_with_table,
-    assembly_document_with_visibility, link_stream, structure_stream, visibility_stream,
-    OccurrenceSpec, SiteSpec,
+    assembly_document, assembly_document_with_list, assembly_document_with_relations,
+    assembly_document_with_structure, assembly_document_with_table,
+    assembly_document_with_visibility, link_stream, plane_pick_bytes, relation_list_body,
+    structure_stream, visibility_stream, OccurrenceSpec, RelationSpec, SiteSpec,
 };
 
 mod flange;
