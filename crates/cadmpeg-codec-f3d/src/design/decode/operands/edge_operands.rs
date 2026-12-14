@@ -242,7 +242,7 @@ pub(crate) fn decode_edge_treatment_vertex_operands(
 
             out.push(DesignEdgeTreatmentVertexOperand {
                 id: design_record_id(
-                    stream,
+                    &entry.name,
                     ":edge-treatment-vertex-operand#",
                     header.byte_offset,
                 ),
@@ -302,7 +302,8 @@ pub(crate) fn has_edge_recipe_operands(
     matches!(
         design_feature_family(kind),
         Some(
-            DesignFeatureFamily::Fillet
+            DesignFeatureFamily::Sketch
+                | DesignFeatureFamily::Fillet
                 | DesignFeatureFamily::Chamfer
                 | DesignFeatureFamily::Revolve
                 | DesignFeatureFamily::Loft

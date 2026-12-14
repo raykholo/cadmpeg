@@ -35,6 +35,7 @@ use crate::records::feature::timeline_group::DesignTimelineGroup;
 use crate::records::mesh::DesignMeshFeature;
 use crate::records::parameters::{DesignParameter, DesignParameterCompanion, DesignParameterOwner};
 use crate::records::placement_construction::DesignPlacementConstruction;
+use crate::records::recipes::ConstructionRecipe;
 use crate::records::sheet_metal_settings::DesignSheetMetalSettings;
 use crate::records::sketch_geometry::{
     SketchCurveIdentity, SketchDerivation, SketchPoint, SketchSurface, SketchText,
@@ -145,6 +146,7 @@ macro_rules! declare_records {
 }
 
 declare_records! {
+    construction_recipes: ConstructionRecipe, |record| &record.id;
     design_feature_timelines: DesignFeatureTimeline, |record| record.id();
     design_new_components: DesignNewComponent, |record| &record.id;
     design_timeline_groups: DesignTimelineGroup, |record| &record.id;

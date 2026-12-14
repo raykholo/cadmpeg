@@ -71,6 +71,29 @@ pub(crate) fn resolve(
     marks: &mut Vec<Mark>,
     losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
+    resolve_scope(ir, records, scope_definition, inputs, marks, losses, false)
+}
+
+pub(super) fn resolve_sketches(
+    ir: &mut CadIr,
+    records: &Records,
+    scope_definition: &ProductDefinitionId,
+    inputs: &Inputs<'_>,
+    marks: &mut Vec<Mark>,
+    losses: &mut Vec<LossNote>,
+) -> Result<(), CodecError> {
+    resolve_scope(ir, records, scope_definition, inputs, marks, losses, true)
+}
+
+fn resolve_scope(
+    ir: &mut CadIr,
+    records: &Records,
+    scope_definition: &ProductDefinitionId,
+    inputs: &Inputs<'_>,
+    marks: &mut Vec<Mark>,
+    losses: &mut Vec<LossNote>,
+    sketches_only: bool,
+) -> Result<(), CodecError> {
     let Inputs {
         scope_histories,
         body_tails,
@@ -93,9 +116,16 @@ pub(crate) fn resolve(
         })
         .collect();
     let groups_by_scope = groups_by_scope(records);
+    let mut input_edges = crate::history::edge_operand_history::InputEdges::new(
+        &records.histories,
+        &records.construction_recipes,
+    );
 
     let mut refreshed = Vec::new();
     for feature in &mut ir.design.features {
+        if sketches_only && !matches!(feature.definition.operation, FeatureOperation::Sketch(_)) {
+            continue;
+        }
         if !states.owns_feature(&feature.id) {
             continue;
         }
@@ -129,6 +159,44 @@ pub(crate) fn resolve(
             unresolved: Vec::new(),
         };
         walker.operation(&mut feature.definition.operation);
+        if let FeatureOperation::Sketch(sketch) = &feature.definition.operation {
+            use cadmpeg_ir::design::ops::sketch::{EntityDefinition, EntityForm};
+            for entity in ir
+                .design
+                .sketch_entities
+                .iter_mut()
+                .filter(|entity| &entity.sketch == sketch)
+            {
+                let EntityDefinition::Defined { form, .. } = &mut entity.definition else {
+                    continue;
+                };
+                let EntityForm::Derived(derivation) = form.as_mut() else {
+                    continue;
+                };
+                let mark_start = walker.marks.len();
+                walker.selection("", &mut derivation.source, ExpectedKind::Any);
+                let inferred = walker.marks[mark_start..]
+                    .iter()
+                    .any(|mark| mark.exactness == Exactness::Inferred);
+                walker.marks.truncate(mark_start);
+                let input_inferred = resolve_sketch_input_edges(
+                    &walker,
+                    &mut derivation.source,
+                    records,
+                    &mut input_edges,
+                )?;
+                if input_inferred {
+                    losses.push(F3dLossCode::DesignSketchDerivationPickAssumed.note(format!(
+                        "sketch entity {} assumes that the one edge selected by its source recipe across historical snapshots and present in every stored input state is its picked edge", entity.id
+                    )));
+                } else if inferred {
+                    losses.push(F3dLossCode::DesignSketchDerivationPickAssumed.note(format!(
+                        "sketch entity {} uses an inferred historical operand slot for its source in the stored input state", entity.id
+                    )));
+                }
+            }
+        }
+
         for reason in std::mem::take(&mut walker.unresolved) {
             losses.push(
                 F3dLossCode::FeatureExtrudeLimitFaceUnresolved
@@ -172,7 +240,80 @@ pub(crate) fn resolve(
     for (feature_id, selected) in refreshed {
         refresh_native_loss(losses, &feature_id, &selected.native);
     }
+    super::sketch::charge_derivation_sources(ir, losses);
     Ok(())
+}
+
+fn resolve_sketch_input_edges(
+    walker: &FeatureWalker<'_>,
+    selection: &mut cadmpeg_ir::design::selection::OrderedSelection,
+    records: &Records,
+    input_edges: &mut crate::history::edge_operand_history::InputEdges<'_>,
+) -> Result<bool, CodecError> {
+    let stored = walker.states.anchored_states(walker.feature, &selection.at);
+    if stored.is_empty() {
+        return Ok(false);
+    }
+    let Picks::Named(members) = &mut selection.picks else {
+        return Ok(false);
+    };
+    let mut picks = members.as_slice().to_vec();
+    let mut changed = false;
+    for pick in &mut picks {
+        if pick.resolved.is_some() || !matches!(pick.target, PickTarget::Native { .. }) {
+            continue;
+        }
+        let Some(NativeNameValue::Integers(values)) = pick.native.as_ref().map(|name| &name.value)
+        else {
+            continue;
+        };
+        let [record] = values.as_slice() else {
+            continue;
+        };
+        let Some(operand) = records.design_edge_operands.iter().find(|operand| {
+            native_stream(&operand.id) == Some(walker.stream)
+                && operand.scope_record_index == walker.scope_record_index
+                && i64::from(operand.record_index()) == *record
+        }) else {
+            continue;
+        };
+        if let Some(entity) = unique_input_edge(
+            walker.states,
+            &stored,
+            walker.prefix,
+            input_edges.candidates(operand)?,
+        ) {
+            pick.resolved = Some(vec![entity]);
+            changed = true;
+        }
+    }
+    if changed {
+        *members = Members::new(picks).map_err(CodecError::malformed)?;
+    }
+    Ok(changed)
+}
+
+fn unique_input_edge(
+    states: &ScopeStates,
+    stored: &[&LiveState],
+    prefix: &str,
+    candidates: &[(String, i64)],
+) -> Option<EntityRef> {
+    let mut matched = BTreeSet::new();
+    for (history, slot) in candidates {
+        let Some(source) = historical_brep_source(history) else {
+            continue;
+        };
+        if let Some(entity) =
+            states.match_slot(stored, prefix, Some(source), EntityKind::Edge, *slot)
+        {
+            matched.insert(entity);
+        }
+    }
+    if matched.len() != 1 {
+        return None;
+    }
+    matched.into_iter().next()
 }
 
 fn groups_by_scope(

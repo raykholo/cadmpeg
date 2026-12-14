@@ -61,7 +61,8 @@ pub(crate) fn decode_construction_operand_groups(
     let mut record_offsets = HashMap::<&str, OnceCell<IndexedRecordOffsets>>::new();
     let mut split_metadata = HashMap::new();
     for scope in scopes.iter_mut().filter(|scope| {
-        design_feature_family(&scope.kind()) == Some(DesignFeatureFamily::Extrude)
+        scope.kind() == crate::records::feature::scope::DesignFeatureKind::Sketch
+            || design_feature_family(&scope.kind()) == Some(DesignFeatureFamily::Extrude)
             || design_feature_family(&scope.kind()) == Some(DesignFeatureFamily::Coil)
             || design_feature_family(&scope.kind()) == Some(DesignFeatureFamily::Loft)
             || design_feature_family(&scope.kind()) == Some(DesignFeatureFamily::Sweep)

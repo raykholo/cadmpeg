@@ -699,10 +699,13 @@ pub(crate) fn project_with_states(
             },
             losses,
         )?;
-        read.report_face_assumptions(losses);
         marks.extend(body_projected.marks);
         incomplete.extend(body_projected.incomplete);
         bound_move_faces.extend(body_projected.bound_move_faces);
+        let derivation_sources =
+            sketch::derivation_sources(&scope_sketches, &incidence, scope_records, &read);
+        read.report_face_assumptions(losses);
+        sketch::bind_derivation_sources(&mut scope_sketches, derivation_sources);
         sketches.append(scope_sketches);
         ctx.charge_entities(1, "project F3D v11 design scope")?;
         ir.design.scopes.push(DesignScope {
@@ -843,6 +846,27 @@ pub(crate) fn project_with_states(
                 &mut marks,
                 losses,
             )?;
+            let member_scopes = ir
+                .design
+                .scopes
+                .iter()
+                .filter(|scope| scope.definition != root.definition)
+                .map(|scope| scope.definition.clone())
+                .collect::<Vec<_>>();
+            for definition in member_scopes {
+                state_picks::resolve_sketches(
+                    ir,
+                    records,
+                    &definition,
+                    &state_picks::Inputs {
+                        scope_histories: walk.scope_histories,
+                        body_tails: &body_tails,
+                        bound_move_faces: &bound_move_faces,
+                    },
+                    &mut marks,
+                    losses,
+                )?;
+            }
         }
         (Some(root), None) if records.stored_histories => {
             losses.push(F3dLossCode::HistoryStatesUnread.note(format!(
@@ -852,6 +876,7 @@ pub(crate) fn project_with_states(
         }
         _ => {}
     }
+    sketch::charge_derivation_sources(ir, losses);
     if !retain_member_scopes {
         mark_incomplete_scopes(ir, losses);
     }

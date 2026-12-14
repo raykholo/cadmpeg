@@ -22,6 +22,80 @@ use super::treatment_index::TreatmentCache;
 use crate::history_records::{AsmDeltaState, AsmHistoricalTopology, AsmHistory};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+pub(crate) struct InputEdges<'a> {
+    histories: &'a [AsmHistory],
+    recipes: &'a [crate::records::recipes::ConstructionRecipe],
+    held: crate::history_records::HeldTopologies<'a>,
+    candidates: HashMap<String, Vec<(String, i64)>>,
+}
+
+impl<'a> InputEdges<'a> {
+    pub(crate) fn new(
+        histories: &'a [AsmHistory],
+        recipes: &'a [crate::records::recipes::ConstructionRecipe],
+    ) -> Self {
+        Self {
+            histories,
+            recipes,
+            held: crate::history_records::HeldTopologies::new(histories),
+            candidates: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn candidates(
+        &mut self,
+        operand: &crate::records::topology::edge_identity::DesignEdgeOperand,
+    ) -> Result<&[(String, i64)], cadmpeg_core::CodecError> {
+        let candidates = match self.candidates.entry(operand.id.clone()) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let mut edges = BTreeSet::new();
+                let mut queries = TopologyQueryCache::default();
+                let mut recipe_topologies = RecipeTopologyCache::default();
+                let recipe_record = self
+                    .recipes
+                    .iter()
+                    .find(|recipe| recipe.id == operand.recipe_id)
+                    .and_then(|recipe| recipe.record_index)
+                    .map(|record| i64::from(record.value));
+                for history in self.histories.iter().filter(|history| {
+                    crate::ids::member_key(&history.id) == crate::ids::member_key(&operand.id)
+                }) {
+                    for state in history.states() {
+                        let Some(topology) = self.held.topology(history, state) else {
+                            continue;
+                        };
+                        let mut selected = operand.clone();
+                        selected.resolved_edge_slot = None;
+                        for reference in &mut selected.recipe_references {
+                            bind_historical_recipe_reference_candidates(
+                                reference,
+                                topology,
+                                &mut recipe_topologies,
+                            )?;
+                        }
+                        selected.candidate_faces = if let Some(record) = recipe_record {
+                            historical_recipe_faces(record, topology, &mut recipe_topologies)?
+                        } else {
+                            Vec::new()
+                        };
+                        bind_active_edge_operand_candidates(
+                            &mut selected,
+                            &[(state.state_id, topology)],
+                            &mut queries,
+                        )?;
+                        if let Some(edge) = selected.resolved_edge_slot {
+                            edges.insert((history.id.clone(), edge));
+                        }
+                    }
+                }
+                entry.insert(edges.into_iter().collect())
+            }
+        };
+        Ok(candidates.as_slice())
+    }
+}
+
 pub(crate) fn bind_edge_operand_history_candidates(
     operands: &mut [crate::records::topology::edge_identity::DesignEdgeOperand],
     scopes: &[crate::records::feature::scope::DesignParameterScope],

@@ -159,3 +159,77 @@ fn an_entry_that_names_no_result_takes_no_piece() {
         .iter()
         .any(|loss| loss.code == F3dLossCode::SketchDerivationUndecoded.kind()));
 }
+
+#[test]
+fn binding_derivation_sources_keeps_the_anchor_pieces_and_solved_curves() {
+    let (mut out, _) = derived(&[derivation(true, 1, &[11, 10])]);
+    let before = out.entities.clone();
+    let source = super::super::super::read::record(202_u32);
+    let updates = out.entities.iter().enumerate().filter_map(|(index, entity)| {
+        matches!(&entity.definition, EntityDefinition::Defined { form, .. } if matches!(form.as_ref(), EntityForm::Derived(_)))
+            .then_some((index, source.clone()))
+    }).collect();
+    super::super::bind_derivation_sources(&mut out, updates);
+    for (old, new) in before.iter().zip(&out.entities) {
+        if let (
+            EntityDefinition::Defined {
+                form: old_form,
+                solved: old_solved,
+            },
+            EntityDefinition::Defined {
+                form: new_form,
+                solved: new_solved,
+            },
+        ) = (&old.definition, &new.definition)
+        {
+            if let (EntityForm::Derived(old), EntityForm::Derived(new)) =
+                (old_form.as_ref(), new_form.as_ref())
+            {
+                assert_eq!(old_solved, new_solved);
+                assert_eq!(old.mode, new.mode);
+                assert_eq!(old.piece, new.piece);
+                assert_eq!(old.source.at, new.source.at);
+                assert_eq!(new.source.picks, source.picks);
+            }
+        }
+    }
+}
+
+#[test]
+fn unresolved_source_loss_remains_until_each_native_pick_resolves() {
+    use cadmpeg_ir::design::refs::EntityRef;
+    use cadmpeg_ir::design::selection::Members;
+    use cadmpeg_ir::ids::EdgeId;
+
+    let (out, mut losses) = derived(&[derivation(true, 1, &[11, 10])]);
+    let mut ir = cadmpeg_ir::CadIr::empty();
+    ir.design.sketch_entities = out.entities;
+    super::super::charge_derivation_sources(&ir, &mut losses);
+    assert_eq!(
+        losses
+            .iter()
+            .filter(|loss| loss.code == F3dLossCode::DesignSketchDerivationSourceNative.kind())
+            .count(),
+        1
+    );
+    for entity in &mut ir.design.sketch_entities {
+        let EntityDefinition::Defined { form, .. } = &mut entity.definition else {
+            continue;
+        };
+        let EntityForm::Derived(derivation) = form.as_mut() else {
+            continue;
+        };
+        let Picks::Named(members) = &mut derivation.source.picks else {
+            panic!("named picks");
+        };
+        let mut picks = members.as_slice().to_vec();
+        picks[0].resolved = Some(vec![EntityRef::Edge(
+            EdgeId::mint("f3d:brep:entity#20").unwrap(),
+        )]);
+        *members = Members::new(picks).unwrap();
+    }
+    super::super::charge_derivation_sources(&ir, &mut losses);
+    assert!(!losses
+        .iter()
+        .any(|loss| loss.code == F3dLossCode::DesignSketchDerivationSourceNative.kind()));
+}

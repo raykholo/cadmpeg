@@ -157,6 +157,9 @@ pub(super) fn validate_construction_operand_groups(ctx: &Ctx, findings: &mut Vec
             });
         let valid = scope.is_some_and(|scope| {
             let role_is_valid = match design::design_feature_family(&scope.kind()) {
+                Some(design::DesignFeatureFamily::Sketch) => {
+                    group.extrude_role().is_none()
+                }
                 Some(design::DesignFeatureFamily::Extrude) => {
                     match group.operand_role {
                         records::topology::construction::DesignConstructionOperandRole::ExtrudeBodiesA

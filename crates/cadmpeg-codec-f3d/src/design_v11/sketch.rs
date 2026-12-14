@@ -43,7 +43,7 @@ use cadmpeg_ir::design::parameter::{
     DesignParameter, ParameterDefinition, ParameterOwner, ParameterValue,
 };
 use cadmpeg_ir::design::refs::Member;
-use cadmpeg_ir::design::selection::{Anchor, Picks, Selection};
+use cadmpeg_ir::design::selection::{Anchor, OrderedSelection, Picks, Selection};
 use cadmpeg_ir::design::units::{Quantity, ValueKind};
 use cadmpeg_ir::ids::{Identity, IdentityKeyTail, ProductDefinitionId};
 use cadmpeg_ir::native::native_record_id;
@@ -468,6 +468,50 @@ struct Derived {
     /// The selection record of the picked model entities.
     source: u32,
     piece: Option<u32>,
+}
+
+pub(super) fn derivation_sources<'a>(
+    sketches: &Sketches,
+    incidence: &Incidence,
+    scopes: &'a [crate::records::feature::scope::DesignParameterScope],
+    read: &super::read::Read<'a>,
+) -> Vec<(usize, OrderedSelection)> {
+    sketches
+        .entities
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entity)| {
+            let native = entity.native_ref.as_ref()?.as_str();
+            let derived = incidence.derived.get(native)?;
+            let stream = crate::ids::native_stream(native)?;
+            let mut sources = scopes.iter().filter_map(|scope| {
+                if crate::ids::native_stream(&scope.id) != Some(stream) {
+                    return None;
+                }
+                let group = read.group_at(scope, derived.source)?;
+                read.group_selection(scope, group)
+            });
+            let source = sources.next()?;
+            sources.next().is_none().then_some((index, source))
+        })
+        .collect()
+}
+
+pub(super) fn bind_derivation_sources(
+    sketches: &mut Sketches,
+    sources: Vec<(usize, OrderedSelection)>,
+) {
+    for (index, mut source) in sources {
+        let EntityDefinition::Defined { form, .. } = &mut sketches.entities[index].definition
+        else {
+            continue;
+        };
+        let EntityForm::Derived(derivation) = form.as_mut() else {
+            continue;
+        };
+        source.at = derivation.source.at.clone();
+        derivation.source = source;
+    }
 }
 
 /// The mode of `derivation`: a flag-0 record copies its source, and the kind
@@ -909,6 +953,45 @@ impl DerivedEntities {
             losses.push(F3dLossCode::DesignSketchDerivationModeNative.note(format!(
                 "{} derived entities of sketch {sketch}, first {first}, have a derivation kind with no typed mode; they state the native kind",
                 self.native.len()
+            )));
+        }
+    }
+}
+
+pub(super) fn charge_derivation_sources(ir: &cadmpeg_ir::CadIr, losses: &mut Vec<LossNote>) {
+    losses.retain(|loss| loss.code != F3dLossCode::DesignSketchDerivationSourceNative.kind());
+    let mut unresolved = BTreeMap::<&SketchId, Vec<&SketchEntity<Planar>>>::new();
+    for entity in &ir.design.sketch_entities {
+        let EntityDefinition::Defined { form, .. } = &entity.definition else {
+            continue;
+        };
+        let EntityForm::Derived(derivation) = form.as_ref() else {
+            continue;
+        };
+        let unresolved_pick = |pick: &cadmpeg_ir::design::selection::Picked| {
+            matches!(
+                pick.target,
+                cadmpeg_ir::design::selection::PickTarget::Native { .. }
+            ) && pick.resolved.as_ref().is_none_or(Vec::is_empty)
+        };
+        let unread = match &derivation.source.picks {
+            Picks::Unread => true,
+            Picks::Named(members) => {
+                members.as_slice().is_empty() || members.as_slice().iter().any(unresolved_pick)
+            }
+            Picks::Rule { resolved, .. } => resolved.as_ref().is_none_or(|members| {
+                members.as_slice().is_empty() || members.as_slice().iter().any(unresolved_pick)
+            }),
+        };
+        if unread {
+            unresolved.entry(&entity.sketch).or_default().push(entity);
+        }
+    }
+    for (sketch, entities) in unresolved {
+        if let Some(first) = entities.first() {
+            losses.push(F3dLossCode::DesignSketchDerivationSourceNative.note(format!(
+                "{} derived entities of sketch {sketch}, first {}, retain native source picks that do not resolve in their input state",
+                entities.len(), first.id
             )));
         }
     }

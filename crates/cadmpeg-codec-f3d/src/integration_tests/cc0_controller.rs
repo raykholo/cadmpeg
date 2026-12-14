@@ -20,6 +20,16 @@ fn controller_1wire_rgbw_corpus_decode() {
         .unwrap();
     controller_manifest_feature_families_and_closed_bodies(&decoded);
     controller_1wire_rgbw_corpus_decodes_display_names(&decoded);
+    let native = crate::test_support::native_fixture::f3d_native(decoded.ir());
+    assert!(!native.design_edge_treatment_vertex_operands.is_empty());
+    let findings = crate::test_support::with_decode_context(|ctx| {
+        crate::validate::validate_native(ctx, decoded.ir()).unwrap()
+    });
+    let errors = findings
+        .iter()
+        .filter(|finding| finding.severity == cadmpeg_ir::report::Severity::Error)
+        .collect::<Vec<_>>();
+    assert!(errors.is_empty(), "native validation errors: {errors:#?}");
 }
 
 fn controller_manifest_feature_families_and_closed_bodies(decoded: &DecodeResult) {

@@ -1350,3 +1350,191 @@ mod extrude_extents {
                 .ends_with("the decoded design holds no input state for the feature.")));
     }
 }
+
+#[test]
+fn sketch_derivation_edge_picks_use_the_stored_input_state() {
+    use crate::records::feature::scope::DesignParameterScope;
+    use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
+    use cadmpeg_ir::design::ops::sketch::{
+        Derivation, DerivationMode, EntityDefinition, EntityForm, SketchEntity,
+    };
+    use cadmpeg_ir::design::options::NativeOptions;
+
+    for mode in [
+        DerivationMode::Project,
+        DerivationMode::Include,
+        DerivationMode::Intersect,
+    ] {
+        for stored in [true, false] {
+            for intervening in [false, true] {
+                let creator = feature(
+                    "f3d:design:feature#creator",
+                    None,
+                    FeatureOperation::unresolved(OperationFamily::Extrude),
+                );
+                let sketch_id = SketchId::mint("f3d:design:sketch#derived").unwrap();
+                let sketch_scope = DesignParameterScope::empty(
+                    &format!("{STREAM}:scope#{SCOPE}"),
+                    DesignFeatureKind::Sketch,
+                    SCOPE,
+                );
+                let sketch_feature = feature(
+                    "f3d:design:feature#sketch",
+                    Some(&sketch_scope.id),
+                    FeatureOperation::Sketch(sketch_id.clone()),
+                );
+                let mut topology = Topology::default();
+                topology.edges.push(bare_edge("f3d:brep:entity#20"));
+                let creator_id = creator.id.clone();
+                let mut features = vec![creator];
+                let intermediate = feature(
+                    "f3d:design:feature#intervening",
+                    None,
+                    FeatureOperation::unresolved(OperationFamily::Extrude),
+                );
+                let second = feature(
+                    "f3d:design:feature#second-intervening",
+                    None,
+                    FeatureOperation::unresolved(OperationFamily::Extrude),
+                );
+                if intervening {
+                    features.push(intermediate);
+                    features.push(second);
+                }
+                features.push(sketch_feature);
+                let (mut ir, scope_def) =
+                    base_ir(features, stored.then_some((&creator_id, topology)));
+                ir.design.sketch_entities.push(SketchEntity {
+                    id: SketchEntityId::mint("f3d:design:sketch-entity#derived").unwrap(),
+                    sketch: sketch_id,
+                    definition: EntityDefinition::Defined {
+                        form: Box::new(EntityForm::Derived(Box::new(Derivation {
+                            mode: mode.clone(),
+                            source: crate::design_v11::read::record(201_u32),
+                            piece: None,
+                            link: None,
+                        }))),
+                        solved: None,
+                    },
+                    roles: Vec::new(),
+                    construction: None,
+                    centerline: None,
+                    native: None,
+                    native_options: NativeOptions::new(),
+                    source_settings: NativeOptions::new(),
+                    native_ref: None,
+                });
+                let mut records = Records::default();
+                records.design_parameter_scopes.push(sketch_scope);
+                let mut selected = group(0, 200, &[201], DesignOperandRole::ROLE_0X9);
+                selected.selected = Some(DesignGroupSelection {
+                    entity: DesignGroupEntity::Edge,
+                    state_id: 1,
+                    slots: vec![20],
+                    member_slots: vec![Some(20)],
+                    inferred: false,
+                });
+                records.design_construction_operand_groups.push(selected);
+                let mut losses = Vec::new();
+                resolve(
+                    &mut ir,
+                    &records,
+                    &scope_def,
+                    &Inputs {
+                        scope_histories: &HashMap::new(),
+                        body_tails: &[],
+                        bound_move_faces: &BTreeSet::new(),
+                    },
+                    &mut Vec::new(),
+                    &mut losses,
+                )
+                .unwrap();
+                let EntityDefinition::Defined { form, .. } =
+                    &ir.design.sketch_entities[0].definition
+                else {
+                    panic!("defined entity");
+                };
+                let EntityForm::Derived(derivation) = form.as_ref() else {
+                    panic!("derived entity");
+                };
+                assert_eq!(derivation.mode, mode);
+                assert_eq!(derivation.source.at, Anchor::Input);
+                assert!(
+                    !losses
+                        .iter()
+                        .any(|loss| loss.code
+                            == F3dLossCode::DesignSketchDerivationPickAssumed.kind())
+                );
+                let Picks::Named(picks) = &derivation.source.picks else {
+                    panic!("named picks");
+                };
+                assert_eq!(
+                    picks.as_slice()[0].resolved,
+                    (stored && !intervening).then(|| vec![EntityRef::Edge(
+                        EdgeId::mint("f3d:brep:entity#20").unwrap()
+                    )])
+                );
+                assert!(picks.as_slice()[0].native.is_some());
+            }
+        }
+    }
+}
+
+#[test]
+fn historical_sketch_edge_candidates_must_agree_in_the_entering_state() {
+    use super::{unique_input_edge, ScopeStates};
+    const HISTORY: &str = "f3d:asset/Breps.BlobParts/BREP.a.smbh:asm-history#1";
+    let creator = feature(
+        "f3d:design:feature#creator",
+        None,
+        FeatureOperation::unresolved(OperationFamily::Extrude),
+    );
+    let consumer = feature(
+        "f3d:design:feature#consumer",
+        None,
+        FeatureOperation::unresolved(OperationFamily::Extrude),
+    );
+    let consumer_id = consumer.id.clone();
+    let creator_id = creator.id.clone();
+    let mut topology = Topology::default();
+    for slot in [20, 21] {
+        topology
+            .edges
+            .push(bare_edge(&format!("f3d:brep/a.smbh/brep:entity#{slot}")));
+    }
+    let (mut ir, scope) = base_ir(vec![creator, consumer], Some((&creator_id, topology)));
+    ir.geometry
+        .edges
+        .push(bare_edge("f3d:brep/a.smbh/brep:entity#30"));
+    let states = ScopeStates::build(&ir, &scope).unwrap();
+    let entering = states.anchored_states(&consumer_id, &Anchor::Input);
+    let candidates = [(HISTORY.to_owned(), 20), (HISTORY.to_owned(), 30)];
+    assert_eq!(
+        unique_input_edge(&states, &entering, "", &candidates),
+        Some(EntityRef::Edge(
+            EdgeId::mint("f3d:brep/a.smbh/brep:entity#20").unwrap()
+        ))
+    );
+    assert_eq!(
+        unique_input_edge(
+            &states,
+            &entering,
+            "",
+            &[(HISTORY.to_owned(), 20), (HISTORY.to_owned(), 21)]
+        ),
+        None
+    );
+    assert_eq!(
+        unique_input_edge(
+            &states,
+            &entering,
+            "",
+            &[(
+                "f3d:asset/Breps.BlobParts/BREP.b.smbh:asm-history#1".to_owned(),
+                20
+            )]
+        ),
+        None
+    );
+    assert_eq!(unique_input_edge(&states, &[], "", &candidates), None);
+}
