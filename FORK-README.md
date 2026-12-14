@@ -2,20 +2,18 @@
 
 This branch carries cadmpeg 0.7.7 plus backports that Dutchman needs until upstream includes them. When an upstream merge contains a carried change, drop that change here on the next rebase. The goal is zero carried changes.
 
-The lane rules prohibit git metadata writes. These changes are prepared in the working tree. New SHAs remain pending until the commits are created; this table does not claim a cherry-pick history.
+The eight Solid Edge changes below are carried together in commit 79d5af55d0 (applied by hand onto 0.7.7, not cherry-picked); the original fork commits are listed for tracing.
 
-| New SHA | Original SHA | Subject | Upstream status | Owner |
+| Carried in | Original SHA | Subject | Upstream status | Owner |
 | --- | --- | --- | --- | --- |
-| pending | addb783b13 | solidedge: backport the assembly occurrence reader onto pin8460 | OPEN #2056 | cadmpeg solid edge |
-| pending | e8e58a5a8c | solidedge: adapt the backport to pin8460 cadmpeg-ir | OPEN #2056 | cadmpeg solid edge |
-| pending | 60650573be | solidedge: match the occurrence layout anchors to the specification | OPEN #2056 | cadmpeg solid edge |
-| pending | 24f44c2dc8 | solidedge: name the option map type in test operations | OPEN #2056 | cadmpeg solid edge |
-| pending | 60dfdc003c | solidedge: read both assembly relation class spellings | MISSING | cadmpeg solid edge |
-| pending | ed777ccc55 | Keep operand prefixes and control bytes of short Solid Edge relations | MISSING | cadmpeg solid edge |
-| pending | 497bd68d8c | Decode old Solid Edge relation collection framing | MISSING | cadmpeg solid edge |
-| pending | 5ad8a9e4cb | solidedge: number the old relation control open item | MISSING | cadmpeg solid edge |
-| pending | 31ce680f5a | inventor: validate older feature results through the versioned result slot | MISSING | cadmpeg worker 2 |
-| pending | 5f385a6e81 | inventor: validate a body-form revolve result at its body slot | MISSING | cadmpeg worker 2 |
+| 79d5af55d0 | addb783b13 | solidedge: backport the assembly occurrence reader onto pin8460 | OPEN #2056 | cadmpeg solid edge |
+| 79d5af55d0 | e8e58a5a8c | solidedge: adapt the backport to pin8460 cadmpeg-ir | OPEN #2056 | cadmpeg solid edge |
+| 79d5af55d0 | 60650573be | solidedge: match the occurrence layout anchors to the specification | OPEN #2056 | cadmpeg solid edge |
+| 79d5af55d0 | 24f44c2dc8 | solidedge: name the option map type in test operations | OPEN #2056 | cadmpeg solid edge |
+| 79d5af55d0 | 60dfdc003c | solidedge: read both assembly relation class spellings | MISSING | cadmpeg solid edge |
+| 79d5af55d0 | ed777ccc55 | Keep operand prefixes and control bytes of short Solid Edge relations | MISSING | cadmpeg solid edge |
+| 79d5af55d0 | 497bd68d8c | Decode old Solid Edge relation collection framing | MISSING | cadmpeg solid edge |
+| 79d5af55d0 | 5ad8a9e4cb | solidedge: number the old relation control open item | MISSING | cadmpeg solid edge |
 
 ## Conflict resolutions and adaptations
 
@@ -27,9 +25,9 @@ The lane rules prohibit git metadata writes. These changes are prepared in the w
 - `ed777ccc55`: Conflict: layout reference. Carry operand prefixes, short relation control bytes and loss codes.
 - `497bd68d8c`: Conflict: open items and layout reference. Carry old collection framing, control losses and layout records.
 - `5ad8a9e4cb`: Conflict: open items. Add DR-1246.
-- `31ce680f5a`: Conflict: feature selection and validation tests. Retain current carrier validation and compact extrusion selection; add versioned result slots and a current-API slot test.
-- `5f385a6e81`: Conflict: feature dispatch. Add revolve body-form selection before the collection case.
 
 ## Verification
 
 `cargo fmt --all --check` passed. Builds and tests were not run, as requested. Compilation and behavior checks remain pending.
+
+Dropped: 31ce680f5a and 5f385a6e81 (Inventor result-slot validation) are obsolete upstream: #2712 removed that validator, and the revolve decoder reads body-form results at its body slot.
