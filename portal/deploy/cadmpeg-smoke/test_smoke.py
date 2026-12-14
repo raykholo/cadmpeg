@@ -133,6 +133,24 @@ else: print('{}')
         self.assertIn("sha256", (self.bin / "cadmpeg.VERSION").read_text())
         self.assertTrue((self.state / "recheck").exists())
 
+    def test_rev_sidecar_names_the_commit_in_the_note(self):
+        self.seed()
+        new = self.candidate(version="1.2.4")
+        Path(str(new) + ".rev").write_text("BB7402D9C85C34E5FA448B8BAFD4BB7CAF7F6E20\n")
+        result = self.update(new)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        note = (self.bin / "cadmpeg.VERSION").read_text()
+        self.assertTrue(note.startswith("cadmpeg 1.2.4 at bb7402d9c85c34e5fa448b8bafd4bb7caf7f6e20; sha256 "), note)
+
+    def test_bad_rev_sidecar_is_refused(self):
+        self.seed()
+        original = self.candidate()
+        shutil.copyfile(original, self.bin / "cadmpeg")
+        new = self.candidate(version="1.2.4")
+        Path(str(new) + ".rev").write_text("main\n")
+        self.assertNotEqual(self.update(new).returncode, 0)
+        self.assertEqual((self.bin / "cadmpeg").read_bytes(), original.read_bytes())
+
     def test_refusals_preserve_binary(self):
         self.seed()
         original = self.candidate()
