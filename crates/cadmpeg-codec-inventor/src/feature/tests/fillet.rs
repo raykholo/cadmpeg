@@ -240,6 +240,7 @@ fn projects_generated_fillet_and_chamfer() {
         &[],
     );
     let generated_edge = crate::feature::operation::operands::GeneratedEdge {
+        name: None,
         feature: crate::feature::history_feature_id(&test_feature(90, 0, &[]).identity)
             .expect("valid named feature fixture"),
         local_id: cadmpeg_core::text::NonBlankString::new(

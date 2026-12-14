@@ -281,6 +281,7 @@ fn an_unchanged_corner_bend_selects_one_generated_or_stored_edge() {
     use cadmpeg_ir::ids::{HistoricalEdgeId, IdentityKey};
     let native = "inventor:pmdc:feature-property#fixture-10".to_owned();
     let named = |name: &str| GeneratedEdge {
+        name: None,
         feature: FeatureId::compose(
             &cadmpeg_ir::identity_namespace!("test", "design", "feature"),
             IdentityKey::try_new("base").expect("key"),

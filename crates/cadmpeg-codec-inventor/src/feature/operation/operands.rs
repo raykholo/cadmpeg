@@ -15,6 +15,7 @@ use crate::feature::edge_selection::geometry::EdgeGeometry;
 pub(crate) struct GeneratedEdge {
     pub(crate) feature: FeatureId,
     pub(crate) local_id: NonBlankString,
+    pub(crate) name: Option<cadmpeg_ir::design::names::TopoName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

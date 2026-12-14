@@ -63,6 +63,7 @@ fn generated_edges_keep_their_feature_and_local_name() {
     let feature = FeatureId::mint("inventor:design:feature#producer").expect("id");
     let value = edges(&EdgeRead::Generated {
         edges: vec![GeneratedEdge {
+            name: None,
             feature: feature.clone(),
             local_id: cadmpeg_core::nonblank_literal!("named-edge"),
         }],
@@ -178,4 +179,48 @@ fn input_faces_keep_their_selectors_and_the_items_that_did_not_join() {
             NativeNameValue::Integers(vec![9]),
         ]
     );
+}
+
+#[test]
+fn generated_blend_picks_carry_structured_names_without_reading_native_text() {
+    use cadmpeg_ir::design::names::{GenerationRole, Generator, NameKind, TopoName};
+
+    let feature = FeatureId::mint("test:feature#extrusion").expect("feature");
+    for entity in ["line", "arc"] {
+        for role in [
+            GenerationRole::Side,
+            GenerationRole::Start,
+            GenerationRole::End,
+        ] {
+            let name = TopoName::Generated {
+                kind: NameKind::Edge,
+                feature: feature.clone(),
+                role: Some(role),
+                generator: Some(Generator::SketchEntity(
+                    SketchEntityId::mint(format!("test:entity#{entity}")).expect("entity"),
+                )),
+                index: None,
+            };
+            let read = EdgeRead::Generated {
+                edges: vec![GeneratedEdge {
+                    feature: feature.clone(),
+                    local_id: cadmpeg_core::nonblank_literal!("opaque-provenance"),
+                    name: Some(name.clone()),
+                }],
+                native: GROUP.to_owned(),
+            };
+            let selected = edges(&read).expect("selection");
+            assert_eq!(selected.at, Anchor::Input);
+            let Picks::Named(picks) = selected.picks else {
+                panic!("named picks");
+            };
+            let pick = &picks.as_slice()[0];
+            assert_eq!(pick.target, PickTarget::Entity(name));
+            assert_eq!(
+                pick.native.as_ref().expect("native").value,
+                text("opaque-provenance")
+            );
+            assert!(pick.resolved.is_none());
+        }
+    }
 }

@@ -218,6 +218,7 @@ fn feature_with_generated_group() -> (Vec<Node>, Operations) {
         sets: vec![FilletSet {
             edges: EdgeRead::Generated {
                 edges: vec![GeneratedEdge {
+                    name: None,
                     feature: producer.id.clone(),
                     local_id: NonBlankString::new("named-edge").expect("edge"),
                 }],
@@ -277,6 +278,7 @@ fn absent_or_later_producers_keep_the_native_group() {
     ] {
         let mut selection = EdgeRead::Generated {
             edges: vec![GeneratedEdge {
+                name: None,
                 feature: producer.clone(),
                 local_id: NonBlankString::new("named-edge").expect("valid edge selection fixture"),
             }],

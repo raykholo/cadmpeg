@@ -659,3 +659,11 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 **Known.** The ten-slot solid Bend Part vector has a boundary patch in slot 0, radius in slot 1, angle in slot 2 or arc length in slot 3, side in slot 5, body selection in slot 8, and dimensions in slot 9. Slots 4 and 6 are false; slot 7 is true. Side false selects positive and true selects negative. The boundary patch contains a profile selection of type `3b2477a4d1118f96000826bd0663dc09`. The body selection contains a surface-body wrapper. The size-mode selector is the null pattern of slots 2 and 3.
 
 **Need.** Save a solid bend with each remaining control changed separately. Reverse the sketch line and sketch plane separately. Compare the property vector, profile entity link and fixed material region. Vary the radius reference surface independently.
+
+## XX-TBD: Generated edge cap roles
+
+**Question.** Which of generated edge roles 2 and 10 identifies the start cap and which identifies the end cap?
+
+**Known.** The generated name stores a generator feature, an associative identifier, and role 2, 10, or 18. Roles 2 and 10 link sketch curves. Role 18 links sketch points. The matching attribute identifies a stored owning edge revision.
+
+**Need.** Save a synthetic extrusion with a line and an arc. Select each cap edge separately for a constant-radius fillet and an equal-distance chamfer. Reverse the extrusion direction and compare the generated role and selected revision.

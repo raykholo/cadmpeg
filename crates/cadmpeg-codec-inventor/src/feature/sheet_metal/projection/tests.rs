@@ -31,6 +31,7 @@ fn attached(fixture: &Fixture) -> TestFeature {
     node.ordinal = 1;
     let attachment = EdgeRead::Generated {
         edges: vec![GeneratedEdge {
+            name: None,
             feature: FeatureId::compose(
                 &cadmpeg_ir::identity_namespace!("test", "design", "feature"),
                 IdentityKey::try_new("base").expect("key"),
@@ -573,6 +574,7 @@ fn refusal(result: Result<EdgeRead, PlateError>) -> Result<EdgeRead, PlateRefusa
 }
 
 fn named_edge() -> GeneratedEdge {
+    name: None,
     GeneratedEdge {
         feature: FeatureId::compose(
             &cadmpeg_ir::identity_namespace!("test", "design", "feature"),
@@ -1235,6 +1237,7 @@ fn a_seventeen_property_plate_selects_its_joined_edge_through_slot_five() {
     assert_eq!(
         edges,
         vec![GeneratedEdge {
+            name: None,
             feature: edge.feature,
             local_id: edge.local_id
         }]

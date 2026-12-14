@@ -867,7 +867,25 @@ pub(super) fn generated_names(
             ))?;
             Some((
                 (token.clone(), *source),
-                Some(GeneratedEdge { feature, local_id }),
+                Some(GeneratedEdge {
+                    name: Some(cadmpeg_ir::design::names::TopoName::Generated {
+                        kind: cadmpeg_ir::design::names::NameKind::Edge,
+                        feature: feature.clone(),
+                        generator: Some(cadmpeg_ir::design::names::Generator::SketchEntity(entity)),
+                        role: Some(match name.role {
+                            18 => cadmpeg_ir::design::names::GenerationRole::Side,
+                            2 => cadmpeg_ir::design::names::GenerationRole::Other(
+                                cadmpeg_ir::codec_name!("inventor:nmx_role_2"),
+                            ),
+                            _ => cadmpeg_ir::design::names::GenerationRole::Other(
+                                cadmpeg_ir::codec_name!("inventor:nmx_role_10"),
+                            ),
+                        }),
+                        index: None,
+                    }),
+                    feature,
+                    local_id,
+                }),
             ))
         })
         .collect()

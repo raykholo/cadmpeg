@@ -158,10 +158,14 @@ pub(super) fn edges(value: &EdgeRead) -> Projected<OrderedSelection> {
             edges
                 .iter()
                 .map(|edge| {
-                    named(
+                    let mut pick = named(
                         edge.local_id.as_str(),
                         Some(NativeOwner::Feature(edge.feature.clone())),
-                    )
+                    )?;
+                    if let Some(name) = &edge.name {
+                        pick.target = PickTarget::Entity(name.clone());
+                    }
+                    Ok(pick)
                 })
                 .collect::<Projected<_>>()?,
             group,

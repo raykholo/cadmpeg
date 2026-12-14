@@ -124,10 +124,12 @@ fn attached_plate_requires_a_separate_plate_contract() {
     let generated = EdgeRead::Generated {
         edges: vec![
             GeneratedEdge {
+                name: None,
                 feature: feature_id("base"),
                 local_id: NonBlankString::new("edge-2".to_owned()).expect("name"),
             },
             GeneratedEdge {
+                name: None,
                 feature: feature_id("other"),
                 local_id: NonBlankString::new("edge-1".to_owned()).expect("name"),
             },
@@ -238,6 +240,7 @@ fn generated_attachments_keep_producer_and_local_name() {
     let value = EdgeRead::Generated {
         edges: ["edge-2", "edge-1"]
             .map(|name| GeneratedEdge {
+                name: None,
                 feature: producer.clone(),
                 local_id: NonBlankString::new(name.to_owned()).expect("name"),
             })

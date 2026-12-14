@@ -61,6 +61,7 @@ fn paired_inputs_select_their_own_complete_independent_rows() {
     .expect("operands");
     let selection = EdgeRead::Generated {
         edges: vec![GeneratedEdge {
+            name: None,
             feature: cadmpeg_ir::design::ids::FeatureId::mint("test:design:feature#base")
                 .expect("producer"),
             local_id: cadmpeg_core::text::NonBlankString::new("cap").expect("name"),
