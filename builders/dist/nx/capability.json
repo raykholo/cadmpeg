@@ -324,12 +324,12 @@
   "why_not": ""
  },
  "P05c": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "Two-distance chamfer unavailable: unconfirmed NXOpen.Features.ChamferBuilder.ChamferOption.AsymmetricOffsets."
  },
  "P05d": {
   "scripted": false,
-  "why_not": "Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed in public NX Open documentation."
+  "why_not": "Two-distance chamfer unavailable: unconfirmed NXOpen.Features.ChamferBuilder.ChamferOption.AsymmetricOffsets."
  },
  "P05e": {
   "scripted": false,

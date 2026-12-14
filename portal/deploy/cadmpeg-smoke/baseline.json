@@ -94,6 +94,24 @@
       "worker-check": {
         "exit": 0
       },
+      "worker-measure": {
+        "exit": 0,
+        "geometry": {
+          "bodies": 1,
+          "faces": 6,
+          "max": [
+            40.0,
+            30.0,
+            20.0
+          ],
+          "min": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "volume": 24000.0
+        }
+      },
       "worker-preview": {
         "exit": 0
       },
@@ -483,6 +501,24 @@
       },
       "worker-convert": {
         "exit": 0
+      },
+      "worker-measure": {
+        "exit": 0,
+        "geometry": {
+          "bodies": 1,
+          "faces": 43,
+          "max": [
+            128.0,
+            41.507478786263476,
+            18.67457182412973
+          ],
+          "min": [
+            -1.1102230246251565e-15,
+            -41.507478786263476,
+            0.0
+          ],
+          "volume": 23286.021000519933
+        }
       },
       "worker-preview": {
         "exit": 0
@@ -1088,6 +1124,24 @@
       },
       "worker-convert": {
         "exit": 0
+      },
+      "worker-measure": {
+        "exit": 0,
+        "geometry": {
+          "bodies": 1,
+          "faces": 6,
+          "max": [
+            10.0,
+            15.0,
+            10.0
+          ],
+          "min": [
+            -10.0,
+            -15.0,
+            0.0
+          ],
+          "volume": 6000.0
+        }
       },
       "worker-preview": {
         "exit": 0
@@ -2293,6 +2347,7 @@
                   "kind": "admitted"
                 },
                 "declared": {
+                  "storage_version": "16000",
                   "sw_version": "16000"
                 },
                 "dialect": "sldprt:sw-version-12000-plus"
@@ -2337,6 +2392,24 @@
       },
       "worker-convert": {
         "exit": 0
+      },
+      "worker-measure": {
+        "exit": 0,
+        "geometry": {
+          "bodies": 1,
+          "faces": 6,
+          "max": [
+            10.000000000000002,
+            15.0,
+            10.0
+          ],
+          "min": [
+            -9.999999999999998,
+            -15.0,
+            0.0
+          ],
+          "volume": 6000.0
+        }
       },
       "worker-preview": {
         "exit": 0

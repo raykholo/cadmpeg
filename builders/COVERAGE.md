@@ -13,9 +13,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 151 | 82 | 69 |
-| Fusion | 537 | 402 | 135 |
+| Fusion | 537 | 415 | 122 |
 | Inventor | 276 | 257 | 19 |
-| NX | 149 | 34 | 115 |
+| NX | 149 | 33 | 116 |
 | Onshape | 228 | 205 | 23 |
 | Solid Edge | 270 | 263 | 7 |
 | SolidWorks | 211 | 189 | 22 |
@@ -41,8 +41,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | P04h | not yet: suppressing a feature (left in the tree) is not in this builder yet | scripted | scripted | not yet: suppressing a feature (left in the tree) is not in this builder yet | not yet: Part Studio feature suppression is not scripted: the REST adapter and repository API notes confirm no write call for… | scripted | scripted | scripted | not yet: no Creo.JS function for this design yet: write P04h in creo_recipes.creojs, or make p04h.prt by hand from its steps a… | not yet: fillet build and read-back not implemented |
 | P05a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock cannot model PartDesign::Chamfer recompute geometry | not yet: no Creo.JS function for this design yet: write P05a in creo_recipes.creojs, or make p05a.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05b | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock cannot model PartDesign::Chamfer recompute geometry | not yet: its base P05a is not built: run P05a first (it is in an earlier part, or failed), in this same folder | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
-| P05c | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock cannot model PartDesign::Chamfer recompute geometry | not yet: no Creo.JS function for this design yet: write P05c in creo_recipes.creojs, or make p05c.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
-| P05d | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | scripted | scripted | scripted | not yet: recording mock cannot model PartDesign::Chamfer recompute geometry | not yet: no Creo.JS function for this design yet: write P05d in creo_recipes.creojs, or make p05d.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
+| P05c | scripted | scripted | scripted | not yet: Two-distance chamfer unavailable: unconfirmed NXOpen.Features.ChamferBuilder.ChamferOption.AsymmetricOffsets. | scripted | scripted | scripted | not yet: recording mock cannot model PartDesign::Chamfer recompute geometry | not yet: no Creo.JS function for this design yet: write P05c in creo_recipes.creojs, or make p05c.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
+| P05d | scripted | scripted | scripted | not yet: Two-distance chamfer unavailable: unconfirmed NXOpen.Features.ChamferBuilder.ChamferOption.AsymmetricOffsets. | scripted | scripted | scripted | not yet: recording mock cannot model PartDesign::Chamfer recompute geometry | not yet: no Creo.JS function for this design yet: write P05d in creo_recipes.creojs, or make p05d.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05e | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | scripted | scripted | scripted | not yet: recording mock cannot model PartDesign::Chamfer recompute geometry | not yet: no Creo.JS function for this design yet: write P05e in creo_recipes.creojs, or make p05e.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05f | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | scripted | scripted | scripted | not yet: recording mock cannot model PartDesign::Chamfer recompute geometry | not yet: no Creo.JS function for this design yet: write P05f in creo_recipes.creojs, or make p05f.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P06a | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock cannot model PartDesign::Thickness recompute geometry | not yet: no Creo.JS function for this design yet: write P06a in creo_recipes.creojs, or make p06a.prt by hand from its steps a… | not yet: shell build and read-back not implemented |
@@ -337,31 +337,31 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F51c | — | scripted | — | — | — | — | — | — | — | — |
 | F51d | — | scripted | — | — | — | — | — | — | — | — |
 | F52a | — | scripted | — | — | — | — | — | — | — | — |
-| F52b | — | not yet: No verified Profile member for point containment (Profile.containsPoint) selects the Face region with inner loops | — | — | — | — | — | — | — | — |
+| F52b | — | scripted | — | — | — | — | — | — | — | — |
 | F53a | — | scripted | — | — | — | — | — | — | — | — |
 | F53b | — | scripted | — | — | — | — | — | — | — | — |
 | F53c | — | scripted | — | — | — | — | — | — | — | — |
 | F54a | — | scripted | — | — | — | — | — | — | — | — |
-| F54b | — | not yet: Unverified BendPositionTypes member for adjacent_to_side_faces on EdgeFlangeInput.bendPositionType | — | — | — | — | — | — | — | — |
+| F54b | — | scripted | — | — | — | — | — | — | — | — |
 | F54c | — | scripted | — | — | — | — | — | — | — | — |
 | F55a | — | scripted | — | — | — | — | — | — | — | — |
 | F55b | — | scripted | — | — | — | — | — | — | — | — |
 | F55c | — | scripted | — | — | — | — | — | — | — | — |
-| F56a | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
-| F56b | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
-| F56c | — | not yet: Sheet-metal unfold is not implemented | — | — | — | — | — | — | — | — |
-| F57a | — | not yet: Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a st… | — | — | — | — | — | — | — | — |
-| F57b | — | not yet: Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a st… | — | — | — | — | — | — | — | — |
-| F57c | — | not yet: Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a st… | — | — | — | — | — | — | — | — |
+| F56a | — | scripted | — | — | — | — | — | — | — | — |
+| F56b | — | scripted | — | — | — | — | — | — | — | — |
+| F56c | — | scripted | — | — | — | — | — | — | — | — |
+| F57a | — | not yet: FoldFeatureInput.bendLines is verified, but the supplied references omit its collection add signature and angle/direc… | — | — | — | — | — | — | — | — |
+| F57b | — | not yet: FoldFeatureInput.bendLines is verified, but the supplied references omit its collection add signature and angle/direc… | — | — | — | — | — | — | — | — |
+| F57c | — | not yet: FoldFeatureInput.bendLines is verified, but the supplied references omit its collection add signature and angle/direc… | — | — | — | — | — | — | — | — |
 | F58a | — | scripted | — | — | — | — | — | — | — | — |
 | F58b | — | scripted | — | — | — | — | — | — | — | — |
 | F59a | — | scripted | — | — | — | — | — | — | — | — |
 | F59b | — | scripted | — | — | — | — | — | — | — | — |
-| F60a | — | not yet: Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner | — | — | — | — | — | — | — | — |
-| F60b | — | not yet: Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner | — | — | — | — | — | — | — | — |
-| F60c | — | not yet: Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner | — | — | — | — | — | — | — | — |
+| F60a | — | scripted | — | — | — | — | — | — | — | — |
+| F60b | — | scripted | — | — | — | — | — | — | — | — |
+| F60c | — | scripted | — | — | — | — | — | — | — | — |
 | F60d | — | not yet: Sheet-metal corner_closure is not implemented | — | — | — | — | — | — | — | — |
-| F61a | — | not yet: Sheet-metal hem gap must be a positive number | — | — | — | — | — | — | — | — |
+| F61a | — | scripted | — | — | — | — | — | — | — | — |
 | F61b | — | scripted | — | — | — | — | — | — | — | — |
 | F61c | — | scripted | — | — | — | — | — | — | — | — |
 | F62a | — | scripted | — | — | — | — | — | — | — | — |
@@ -369,13 +369,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F63a | — | scripted | — | — | — | — | — | — | — | — |
 | F63b | — | scripted | — | — | — | — | — | — | — | — |
 | F63c | — | scripted | — | — | — | — | — | — | — | — |
-| F63d | — | not yet: ThinExtrudeWallLocation inside/outside enum is not used in the repository. | — | — | — | — | — | — | — | — |
-| F63e | — | not yet: ThinExtrudeWallLocation inside/outside enum is not used in the repository. | — | — | — | — | — | — | — | — |
+| F63d | — | scripted | — | — | — | — | — | — | — | — |
+| F63e | — | scripted | — | — | — | — | — | — | — | — |
 | F64a | — | scripted | — | — | — | — | — | — | — | — |
 | F64b | — | scripted | — | — | — | — | — | — | — | — |
 | F64c | — | scripted | — | — | — | — | — | — | — | — |
-| F64d | — | not yet: ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested in… | — | — | — | — | — | — | — | — |
-| F64e | — | not yet: ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested in… | — | — | — | — | — | — | — | — |
+| F64d | — | scripted | — | — | — | — | — | — | — | — |
+| F64e | — | scripted | — | — | — | — | — | — | — | — |
 | F65a | — | scripted | — | — | — | — | — | — | — | — |
 | F65b | — | scripted | — | — | — | — | — | — | — | — |
 | F65c | — | scripted | — | — | — | — | — | — | — | — |

@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.10.8'
+BUILDER_VERSION = '2026.12.14.1'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -1585,8 +1585,10 @@ def build(design, recipe, adsk, component=None):
                 ok = inp.setOneSideExtent(extent, direction, taper)
             if not ok:
                 raise RuntimeError('Extrude extent input failed')
+            # Side1 is left of the directed curve viewed from the sketch normal;
+            # for +X on XY this is +Y. A CCW circle therefore has Side1 inward.
             if spec.get('thin'):
-                if not inp.setThinExtrude(fusion.ThinExtrudeWallLocation.Center, V(spec['thickness'])):
+                if not inp.setThinExtrude(getattr(fusion.ThinExtrudeWallLocation, {'center': 'Center', 'inside': 'Side1', 'outside': 'Side2'}[spec['wall_location']]), V(spec['thickness'])):
                     raise RuntimeError('Thin extrude input failed')
             if spec.get('body_scope'):
                 bodies = [root.bRepBodies.item(i) for i in range(root.bRepBodies.count)]
@@ -1780,7 +1782,7 @@ def build(design, recipe, adsk, component=None):
             sheet_rule[0] = rule
             flanges = root.features.flangeFeatures
             if kind == 'SheetBase':
-                profiles = selected_profiles('last')
+                profiles = selected_profiles(spec.get('profile', 'last'))
                 obj = flanges.add(flanges.createBaseFlangeInput([profiles.item(i) for i in range(profiles.count)]))
             else:
                 lines = sketches[-1].sketchCurves.sketchLines
@@ -1807,6 +1809,7 @@ def build(design, recipe, adsk, component=None):
                 'inner_faces': 'InnerFacesFlangeHeightDatumType',
                 'tangent_to_side_faces': 'TangentToBendFlangeHeightDatumType'}[spec['datum']])
             inp.bendPositionType = (fusion.BendPositionTypes.InsideBendPositionType if spec['position'] in ('default', 'inside')
+                                    else fusion.BendPositionTypes.TangentToSideBendPositionType if spec['position'] == 'adjacent_to_side_faces'
                                     else fusion.BendPositionTypes.OutsideBendPositionType)
             if spec['bend_radius'] is not None:
                 if not inp.bendRadiusOverride.setOverride(V(spec['bend_radius'])):
@@ -1851,8 +1854,26 @@ def build(design, recipe, adsk, component=None):
                         fusion.CornerTwoBendReliefPlacementTypes.VertexCornerTwoBendReliefPlacementType):
                     raise RuntimeError('Flange corner relief override failed')
             obj = flanges.add(inp)
+            last_flange = obj
             observations['flange_width_range'] = [round(v * 10, 3) for v in (min(f.boundingBox.minPoint.x for f in obj.faces),
                                                                              max(f.boundingBox.maxPoint.x for f in obj.faces))]
+        elif kind == 'SheetUnfold':
+            inp = root.features.unfoldFeatures.createInput(face_at(spec['params']['stationary_face']))
+            inp.isUnfoldAllBends = True
+            obj = root.features.unfoldFeatures.add(inp)
+            last_unfold = obj
+        elif kind == 'SheetRefold':
+            obj = root.features.refoldFeatures.add(root.features.refoldFeatures.createInput(last_unfold))
+        elif kind == 'SheetCornerEdit':
+            obj = last_flange
+            obj.timelineObject.rollTo(True)
+            settings = spec['params']
+            shape = {'round': 'Round', 'square': 'Square', 'tear_or_nearest': 'Tear'}[settings['relief_shape']]
+            if not obj.twoBendCornerOverride.setOverride(
+                    getattr(fusion.CornerTwoBendReliefShapeTypes, shape + 'CornerTwoBendReliefShapeType'),
+                    V(settings['relief_size']), fusion.CornerTwoBendReliefPlacementTypes.VertexCornerTwoBendReliefPlacementType):
+                raise RuntimeError('Corner override failed')
+            design.timeline.moveToEnd()
         elif kind == 'SheetHem':
             body = [b for b in root.bRepBodies if b.isSolid][0]
             top = max(max(item.startVertex.geometry.z, item.endVertex.geometry.z) for item in body.edges
@@ -1877,7 +1898,9 @@ def build(design, recipe, adsk, component=None):
             # "As they come" has no Fusion default to read through the API, so a recipe that leaves a value out gets
             # these: single gap 1 length 8 (the S04a values); double gap = thickness, length 8, setback 0; teardrop
             # radius = thickness, length 8, gap 1; rolled radius = thickness, 180 degrees.
-            if spec['hem'] == 'single':
+            if spec['hem'] == 'single' and spec['gap'] == 0:
+                done = inp.setFlatHem(free_edge, pick(spec['length'], 8), flipped, position)
+            elif spec['hem'] == 'single':
                 done = inp.setOpenHem(free_edge, pick(spec['length'], 8), pick(spec['gap'], 1), flipped, position)
             elif spec['hem'] == 'double':
                 done = inp.setDoubleHem(free_edge, pick(spec['gap'], thickness), pick(spec['length'], 8), V(0), flipped, position)
@@ -2577,12 +2600,14 @@ def translate(ops):
     def sheet_op(action, a):
         corner_shapes = {'round': 'Round', 'square': 'Square', 'tear': 'Tear'}
         if action == 'bend':
-            reject('Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a stationary side')
+            reject('FoldFeatureInput.bendLines is verified, but the supplied references omit its collection add signature and angle/direction members')
         if action == 'corner':
-            reject('Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner')
+            return dict(type='SheetCornerEdit', params=a)
+        if action in ('unfold', 'refold'):
+            if a.get('bends') != 'all':
+                reject('Only all-bend unfold/refold is mapped')
+            return dict(type='SheetUnfold' if action == 'unfold' else 'SheetRefold', params=a)
         if action == 'face' and ('k_factor' in a or 'rule_name' in a):
-            if a.get('profile') != 'last':
-                reject('No verified Profile member for point containment (Profile.containsPoint) selects the Face region with inner loops')
             if (set(a) - {'profile', 'thickness', 'bend_radius', 'gap', 'k_factor', 'rule_name', 'thickness_source', 'material_side'}
                     or last_support != 'XY' or a.get('thickness_source') != 'rule' or a.get('material_side') != 'side_one'):
                 reject('Unsupported sheet-metal Face settings')
@@ -2593,7 +2618,7 @@ def translate(ops):
                         gap=number(a['gap'], 'gap'), k_factor=k, corner_relief=None, corner_relief_size=None,
                         name=a.get('rule_name', 'Fixture rule'))
             sheet['rule'] = rule
-            return dict(type='SheetBase', rule=rule)
+            return dict(type='SheetBase', rule=rule, profile=a.get('profile', 'last'))
         if action == 'face':
             if (set(a) != {'profile', 'thickness', 'bend_radius', 'gap', 'thickness_source', 'material_side'}
                     or a['profile'] != 'last' or last_support != 'XY' or a['thickness_source'] != 'rule'
@@ -2617,7 +2642,7 @@ def translate(ops):
                         k_factor=None if k == 'default' else k, gap=a.get('gap', a.get('corner_gap')),
                         corner_relief=a.get('corner_relief'), corner_relief_size=a.get('corner_relief_size'))
             sheet['rule'] = rule
-            return dict(type='SheetBase', rule=rule)
+            return dict(type='SheetBase', rule=rule, profile=a.get('profile', 'last'))
         if action == 'contour_flange':
             # Shared S08 uses an axis and default material side rather than a direction.
             if a.get('axis') == 'Y' and a.get('thickness_side') == 'default':
@@ -2661,7 +2686,7 @@ def translate(ops):
                 reject('A flange rises +Z (up)')
             if a.get('height_datum', 'default') not in ('default', 'alternative_default_record_option', 'outer_faces', 'inner_faces', 'tangent_to_side_faces'):
                 reject('Unknown flange height datum')
-            if a.get('bend_position', 'default') not in ('default', 'alternative_default_record_option', 'inside', 'outside'):
+            if a.get('bend_position', 'default') not in ('default', 'alternative_default_record_option', 'inside', 'outside', 'adjacent_to_side_faces'):
                 reject('Unverified BendPositionTypes member for adjacent_to_side_faces on EdgeFlangeInput.bendPositionType')
             angle = a.get('angle', 90)
             if not (isinstance(angle, (int, float)) and 0 < angle < 180):
@@ -2732,7 +2757,7 @@ def translate(ops):
             if kind_of not in ('single', 'double', 'teardrop', 'rolled'):
                 reject('Unknown hem type')
             for k in ('gap', 'length'):
-                if a.get(k, 'default') != 'default':
+                if a.get(k, 'default') != 'default' and not (k == 'gap' and a[k] == 0 and kind_of == 'single'):
                     number(a[k], 'hem ' + k)
             return dict(type='SheetHem', hem=kind_of, direction=a['direction'], gap=a.get('gap', 'default'),
                         length=a.get('length', 'default'), thickness=rule['thickness'])
@@ -2858,7 +2883,7 @@ def translate(ops):
             if op.get('open_profile') and not op.get('thin'):
                 reject('An open solid profile requires thin extrude')
             if op.get('thin'):
-                if op.get('wall_location') != 'center' or op.get('thickness', 0) <= 0 or op.get('surface'):
+                if op.get('wall_location') not in ('center', 'inside', 'outside') or op.get('thickness', 0) <= 0 or op.get('surface'):
                     reject('Thin extrude requires positive thickness and center wall location on a solid profile')
             elif 'thickness' in op or 'wall_location' in op:
                 reject('Thickness and wall location require thin extrude')

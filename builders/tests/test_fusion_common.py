@@ -390,13 +390,16 @@ class CommonTests(unittest.TestCase):
             row, log = self.run_designs(did)[did]
             self.assertEqual(row['status'], 'ok', row)
             self.assertIn(('flange', 'base'), log)
-        for did, member in (('F52b', 'Profile'), ('F54b', 'BendPositionTypes'),
-                            ('F57a', 'Features'), ('F57b', 'Features'), ('F57c', 'Features'),
-                            ('F60a', 'FlangeFeature'), ('F60b', 'FlangeFeature'), ('F60c', 'FlangeFeature')):
+        for did in 'F52b F54b F56a F56b F56c F60a F60b F60c F61a F63d F63e F64d F64e'.split():
             row, log = self.run_designs(did)[did]
-            self.assertEqual(row['status'], 'not_scripted', row)
-            self.assertIn(member, row['error'])
-            self.assertFalse(log)
+            self.assertEqual(row['status'], 'ok', row)
+            self.assertTrue(log)
+        self.assertIn(('unfold', True), self.sheet_calls('F56a'))
+        self.assertIn(('refold', 'Unfold'), self.sheet_calls('F56b'))
+        self.assertIn(('hem_flat', '8 mm', False), self.sheet_calls('F61a'))
+        self.assertIn(('flange_property', 'bendPositionType', 4), self.sheet_calls('F54b'))
+        for did, side in [('F63d', 0), ('F63e', 2), ('F64d', 0), ('F64e', 2)]:
+            self.assertIn(('thin_extrude', side, '2 mm'), self.sheet_calls(did))
 
     def test_s02i_bend_transition_has_no_call(self):
         row, _ = self.run_designs('S02i')['S02i']

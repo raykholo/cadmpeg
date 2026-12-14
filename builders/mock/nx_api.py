@@ -364,7 +364,7 @@ def install():
     nx.Section = ns(Mode=ns(Create=0))
     nx.StepCreator = ns(ExportAsOption=ns(Ap214=214))
     nx.BasePart = ns(CloseWholeTree=ns(FalseValue=0), CloseModified=ns(CloseModified=0, UseResponses=1))
-    nx.Features = ns(ChamferBuilder=ns(ChamferOption=ns(SymmetricOffsets='sym', AsymmetricOffsets='asym')))
+    nx.Features = ns(ChamferBuilder=ns(ChamferOption=ns(SymmetricOffsets='sym')))
     session = Session()
     nx.Session = ns(GetSession=lambda: session)
     uf.UFSession = ns(GetUFSession=lambda: ns(Modl=ns(AskBoundingBox=lambda tag: tag, AskFaceData=lambda tag: FACES[tag])))

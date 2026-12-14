@@ -38,7 +38,85 @@ impl Readings {
 
 /// A parameter belongs to a feature only by a real id. Two absent ids are not a match.
 fn owns(feature: &Value, parameter: &Value) -> bool {
-    !feature["id"].is_null() && parameter["owner"] == feature["id"]
+    let owner = &parameter["owner"];
+    !feature["id"].is_null()
+        && (owner == &feature["id"]
+            || (owner["kind"] == "feature" && owner["value"] == feature["id"]))
+}
+
+fn design(dump: &Value) -> &Value {
+    if dump["ir_version"] == "11"
+        || dump["ir_version"] == 11
+        || (dump.get("design").is_some()
+            && dump["model"]["features"]
+                .as_array()
+                .is_none_or(Vec::is_empty))
+    {
+        &dump["design"]
+    } else {
+        &dump["model"]
+    }
+}
+fn features(dump: &Value) -> &[Value] {
+    design(dump)["features"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+fn parameters(dump: &Value) -> &[Value] {
+    design(dump)["parameters"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+fn suppressed(f: &Value) -> bool {
+    f["suppressed"] == true
+        || (f["suppressed"]["kind"] == "literal" && f["suppressed"]["value"] == true)
+}
+fn uncertain(f: &Value) -> bool {
+    // Parameter-bound suppression stays active for completeness, but cannot supply a setting.
+    f["suppressed"]["kind"] == "parameter"
+}
+fn quantity(p: &Value, length: i64) -> bool {
+    let k = &p["kind"];
+    k["kind"] == "quantity"
+        && k["value"]["length"] == length
+        && ["mass", "angle", "time"]
+            .iter()
+            .all(|axis| k["value"][axis] == 0)
+        && p["value"]["kind"] == "number"
+}
+fn typed_length(p: &Value) -> bool {
+    if p.get("kind").is_some() {
+        quantity(p, 1)
+    } else {
+        p["value"]["kind"] == "length"
+    }
+}
+fn typed_unitless(p: &Value) -> bool {
+    if p.get("kind").is_some() {
+        quantity(p, 0) || (p["kind"]["kind"] == "integer" && p["value"]["kind"] == "integer")
+    } else {
+        matches!(p["value"]["kind"].as_str(), Some("real" | "integer"))
+    }
+}
+fn dimension(d: &Value, parameters: &[Value], length: bool) -> Option<f64> {
+    let v = match d["kind"].as_str()? {
+        "literal" => d["value"].as_f64(),
+        "parameter" => parameters.iter().find(|p| {
+            p["id"] == d["value"]
+                && !p["id"].is_null()
+                && p.get("kind").is_some()
+                && if length {
+                    typed_length(p)
+                } else {
+                    typed_unitless(p)
+                }
+        })?["value"]["value"]
+            .as_f64(),
+        _ => None,
+    }?;
+    (v.is_finite() && (length || (0.0..=1.0).contains(&v))).then_some(v)
 }
 
 /// K-factors differ in the third decimal, which the two-place display would hide.
@@ -49,6 +127,11 @@ fn fmt_k(v: f64) -> String {
 
 fn feature_kind(feature: &Value) -> Option<&str> {
     let definition = &feature["definition"];
+    if let Some(op) = definition.get("operation") {
+        return (op["kind"] == "native")
+            .then(|| op["value"]["kind"].as_str())?
+            .map(|kind| kind.strip_prefix("sldprt:").unwrap_or(kind));
+    }
     match definition["kind"].as_str() {
         Some("operation") => definition["value"]["value"]["kind"].as_str(),
         Some("native") => definition["value"]["kind"].as_str(),
@@ -59,29 +142,20 @@ fn feature_kind(feature: &Value) -> Option<&str> {
 /// Typed parameter values are already in document units. Raw native D1 strings can instead
 /// be metres; never interpret those or infer a setting from a feature's display name.
 pub fn read_sheet(dump: &Value) -> Sheet {
-    let model = &dump["model"];
-    let features = model["features"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let parameters = model["parameters"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let features = features(dump);
+    let parameters = parameters(dump);
+    let v11 = !design(dump).is_null() && std::ptr::eq(design(dump), &dump["design"]);
     let values = |kind: &str, name: &str, length: bool| -> Vec<f64> {
         features
             .iter()
-            .filter(|f| f["suppressed"] != true && feature_kind(f) == Some(kind))
+            .filter(|f| !suppressed(f) && !uncertain(f) && feature_kind(f) == Some(kind))
             .flat_map(|f| parameters.iter().filter(move |p| owns(f, p)))
-            .filter(|p| p["name"] == name)
+            .filter(|p| p["name"] == name && (!v11 || p.get("kind").is_some()))
             .filter(|p| {
                 if length {
-                    p["value"]["kind"] == "length"
+                    typed_length(p)
                 } else {
-                    matches!(
-                        p["value"]["kind"].as_str(),
-                        Some("length" | "real" | "integer")
-                    )
+                    typed_length(p) || typed_unitless(p)
                 }
             })
             .filter_map(|p| p["value"]["value"].as_f64())
@@ -97,19 +171,23 @@ pub fn read_sheet(dump: &Value) -> Sheet {
     // unitless allowance rather than combining settings from different owners.
     let use_bend = !values("EdgeBend", "D1", true).is_empty()
         && features.iter().any(|f| {
-            f["suppressed"] != true && feature_kind(f) == Some("Edge-Flange")
-                && !parameters.iter().any(|p| owns(f, p) && p["name"] == "D2"
-                    && matches!(p["value"]["kind"].as_str(), Some("real" | "integer"))
-                    && p["value"]["value"].as_f64().is_some())
+            !suppressed(f)
+                && feature_kind(f) == Some("Edge-Flange")
+                && !parameters.iter().any(|p| {
+                    owns(f, p)
+                        && p["name"] == "D2"
+                        && typed_unitless(p)
+                        && p["value"]["value"].as_f64().is_some()
+                })
         });
     // The flange owns its radius; EdgeBend's anonymous D slots can instead be flange
     // offsets. Use its typed length only when no Edge-Flange radius is exposed.
     let flange = values("Edge-Flange", "D1", true);
     let bend = values("EdgeBend", "D1", true);
-    let has_bends = features.iter().any(|f| {
-        f["suppressed"] != true && matches!(feature_kind(f), Some("Edge-Flange" | "EdgeBend"))
-    });
-    let radius = if use_bend {
+    let has_bends = features
+        .iter()
+        .any(|f| !suppressed(f) && matches!(feature_kind(f), Some("Edge-Flange" | "EdgeBend")));
+    let mut radius = if use_bend {
         bend
     } else if !flange.is_empty() {
         flange
@@ -124,24 +202,26 @@ pub fn read_sheet(dump: &Value) -> Sheet {
     // native scalars are not reliable lengths (some are stored in meters).
     let has_override = features
         .iter()
-        .filter(|f| f["suppressed"] != true && feature_kind(f) == Some("Sheet-Metal"))
-        .any(|f| {
-            parameters
-                .iter()
-                .any(|p| owns(f, p) && p["name"] == "D7")
-        });
+        .filter(|f| !suppressed(f) && feature_kind(f) == Some("Sheet-Metal"))
+        .any(|f| parameters.iter().any(|p| owns(f, p) && p["name"] == "D7"));
     let flanges: Vec<_> = features
         .iter()
-        .filter(|f| !use_bend && f["suppressed"] != true && feature_kind(f) == Some("Edge-Flange"))
+        .filter(|f| !use_bend && !suppressed(f) && feature_kind(f) == Some("Edge-Flange"))
         .collect();
     let flange_k: Vec<Option<f64>> = flanges
         .iter()
         .map(|f| {
+            if uncertain(f) {
+                return None;
+            }
             let p = parameters
                 .iter()
                 .find(|p| owns(f, p) && p["name"] == "D2")?;
             // The flange's K-factor may retain only a plain, unitless expression. Do not
             // use EdgeBend D2 here: that slot can be a component of a flange offset.
+            if v11 && !typed_unitless(p) && !p["value"].is_null() {
+                return None;
+            }
             p["value"]["value"]
                 .as_f64()
                 .or_else(|| p["expression"].as_str()?.parse::<f64>().ok())
@@ -149,7 +229,7 @@ pub fn read_sheet(dump: &Value) -> Sheet {
         })
         .collect();
     let complete_k = flange_k.iter().all(Option::is_some);
-    let k_values = if flanges.is_empty() {
+    let mut k_values = if flanges.is_empty() {
         values("Sheet-Metal", "D2", false)
     } else {
         flange_k.into_iter().flatten().collect()
@@ -157,7 +237,7 @@ pub fn read_sheet(dump: &Value) -> Sheet {
     let radius_count = features
         .iter()
         .filter(|f| {
-            f["suppressed"] != true
+            !suppressed(f)
                 && feature_kind(f)
                     == Some(if flanges.is_empty() {
                         "EdgeBend"
@@ -166,7 +246,38 @@ pub fn read_sheet(dump: &Value) -> Sheet {
                     })
         })
         .count();
-    let radius_incomplete = has_bends && radius.len() != radius_count;
+    let mut thickness = if has_override {
+        values("Sheet-Metal", "D7", true)
+    } else {
+        values("Sheet-Metal", "Thickness", true)
+    };
+    let original_radius_count = radius.len();
+    if let Some(rules) = design(dump)["sheet_metal_rules"].as_array() {
+        for rule in rules {
+            for (d, length, target) in [
+                (&rule["thickness"], true, &mut thickness),
+                (&rule["bend"]["radius"], true, &mut radius),
+            ] {
+                if let Some(v) = dimension(d, parameters, length) {
+                    if target.is_empty() || !target.iter().all(|n| close(*n, v, 1e-8)) {
+                        target.push(v);
+                    } else {
+                        target[0] = v;
+                    }
+                }
+            }
+            if rule["allowance"]["kind"] == "k_factor" {
+                if let Some(v) = dimension(&rule["allowance"]["value"], parameters, false) {
+                    if k_values.is_empty() || !k_values.iter().all(|n| close(*n, v, 1e-8)) {
+                        k_values.push(v);
+                    } else {
+                        k_values[0] = v;
+                    }
+                }
+            }
+        }
+    }
+    let radius_incomplete = has_bends && original_radius_count != radius_count;
     let bend_radius = if radius_incomplete {
         None
     } else {
@@ -180,19 +291,15 @@ pub fn read_sheet(dump: &Value) -> Sheet {
     Sheet {
         bend_radius_incomplete: radius_incomplete,
         k_factor_incomplete: !complete_k,
-        thickness: if has_override {
-            unique(values("Sheet-Metal", "D7", true))
-        } else {
-            unique(values("Sheet-Metal", "Thickness", true))
-        },
+        thickness: unique(thickness),
         bend_radius,
         k_factor,
-        bend_radii: if has_bends && bend_radius.is_none() {
+        bend_radii: if (has_bends || v11) && bend_radius.is_none() {
             radius
         } else {
             vec![]
         },
-        k_factors: if !flanges.is_empty() && k_factor.is_none() {
+        k_factors: if (!flanges.is_empty() || v11) && k_factor.is_none() {
             k_values
         } else {
             vec![]
@@ -403,7 +510,13 @@ pub fn judge(
                 match got {
                     Some(got) if !close(got, target, tol) => {
                         verdict = Verdict::Mismatch;
-                        let show = |v: f64| if unit.is_empty() { fmt_k(v) } else { fmt_num(v) };
+                        let show = |v: f64| {
+                            if unit.is_empty() {
+                                fmt_k(v)
+                            } else {
+                                fmt_num(v)
+                            }
+                        };
                         notes.push(format!(
                             "The {name} is {}{unit}; the recipe gives {}{unit}.",
                             show(got),
@@ -430,6 +543,51 @@ pub fn judge(
         summary = format!("Got it, and it opens fine. {}", notes.join(" "));
     }
     (verdict, summary, notes)
+}
+
+#[cfg(test)]
+pub(crate) fn v11_dump(mut dump: Value) -> Value {
+    use serde_json::json;
+    let Some(model) = dump.get_mut("model").and_then(Value::as_object_mut) else {
+        return dump;
+    };
+    if let Some(fs) = model.get_mut("features").and_then(Value::as_array_mut) {
+        for f in fs {
+            if let Some(kind) = feature_kind(f).map(str::to_owned) {
+                f["definition"] = json!({"operation":{"kind":"native","value":{"kind":format!("sldprt:{kind}")}}});
+            }
+            if let Some(b) = f["suppressed"].as_bool() {
+                f["suppressed"] = json!({"kind":"literal","value":b});
+            }
+        }
+    }
+    if let Some(ps) = model.get_mut("parameters").and_then(Value::as_array_mut) {
+        for p in ps {
+            if let Some(owner) = p.get("owner").cloned() {
+                p["owner"] = json!({"kind":"feature","value":owner});
+            }
+            let kind = p["value"]["kind"].as_str().unwrap_or("");
+            let (k, v) = match kind {
+                "length" | "real" => (
+                    json!({"kind":"quantity","value":{"length":if kind == "length" {1} else {0},"mass":0,"angle":0,"time":0}}),
+                    "number",
+                ),
+                "integer" => (json!({"kind":"integer"}), "integer"),
+                _ => (
+                    json!({"kind":"native","value":"sldprt:dimension"}),
+                    "number",
+                ),
+            };
+            if p["value"].is_object() {
+                p["kind"] = k;
+                p["value"]["kind"] = json!(v);
+            }
+        }
+    }
+    let design = dump.as_object_mut().unwrap().remove("model").unwrap();
+    dump["design"] = design;
+    dump["ir_version"] = json!("11");
+    dump
 }
 
 #[cfg(test)]
@@ -472,7 +630,10 @@ mod tests {
     fn expect(sheet: Sheet) -> Expect {
         Expect {
             volume: Some(6000.0),
-            bbox: Some([[Some(0.), Some(0.), Some(0.)], [Some(30.), Some(100.), Some(2.)]]),
+            bbox: Some([
+                [Some(0.), Some(0.), Some(0.)],
+                [Some(30.), Some(100.), Some(2.)],
+            ]),
             solidworks_sheet: Some(sheet),
             ..Default::default()
         }
@@ -517,17 +678,27 @@ mod tests {
     #[test]
     fn display_unit_thickness_is_unknown_and_untyped_override_blocks_fallback() {
         let f = vec![feat(1, "Sheet-Metal")];
-        assert_eq!(read_sheet(&dump(f.clone(), vec![param(1, "Thickness", "real", 0.08)])).thickness, None);
+        assert_eq!(
+            read_sheet(&dump(f.clone(), vec![param(1, "Thickness", "real", 0.08)])).thickness,
+            None
+        );
         let typed = param(1, "Thickness", "length", 2.0);
-        assert_eq!(read_sheet(&dump(f.clone(), vec![typed.clone()])).thickness, Some(2.0));
-        assert_eq!(read_sheet(&dump(f, vec![typed, param(1, "D7", "real", 0.2)])).thickness, None);
+        assert_eq!(
+            read_sheet(&dump(f.clone(), vec![typed.clone()])).thickness,
+            Some(2.0)
+        );
+        assert_eq!(
+            read_sheet(&dump(f, vec![typed, param(1, "D7", "real", 0.2)])).thickness,
+            None
+        );
     }
 
     #[test]
     fn feature_kind_unwraps_operation_and_native_definitions() {
         let op = json!({"id": 1, "definition": {"kind": "operation",
             "value": {"value": {"kind": "Sheet-Metal"}}}});
-        let native = json!({"id": 1, "definition": {"kind": "native", "value": {"kind": "Sheet-Metal"}}});
+        let native =
+            json!({"id": 1, "definition": {"kind": "native", "value": {"kind": "Sheet-Metal"}}});
         let plain = feat(1, "Sheet-Metal");
         for f in [op, native, plain] {
             assert_eq!(feature_kind(&f), Some("Sheet-Metal"));
@@ -556,7 +727,13 @@ mod tests {
     fn parameter_kinds_and_values_are_filtered() {
         let f = vec![feat(1, "Sheet-Metal")];
         // Thickness requires explicit length units, including for numeric scalars.
-        for (kind, ok) in [("length", true), ("real", false), ("integer", false), ("angle", false), ("string", false)] {
+        for (kind, ok) in [
+            ("length", true),
+            ("real", false),
+            ("integer", false),
+            ("angle", false),
+            ("string", false),
+        ] {
             let s = read_sheet(&dump(f.clone(), vec![param(1, "Thickness", kind, 2.0)]));
             assert_eq!(s.thickness.is_some(), ok, "{kind}");
         }
@@ -564,7 +741,8 @@ mod tests {
         let s = read_sheet(&dump(f.clone(), vec![param(1, "D1", "real", 3.0)]));
         assert_eq!(s.bend_radius, None);
         // A value that isn't a number is dropped.
-        let bad = json!({"owner": 1, "name": "Thickness", "value": {"kind": "length", "value": "2"}});
+        let bad =
+            json!({"owner": 1, "name": "Thickness", "value": {"kind": "length", "value": "2"}});
         assert_eq!(read_sheet(&dump(f.clone(), vec![bad])).thickness, None);
         let none = json!({"owner": 1, "name": "Thickness"});
         assert_eq!(read_sheet(&dump(f.clone(), vec![none])).thickness, None);
@@ -585,16 +763,25 @@ mod tests {
     #[test]
     fn differing_thicknesses_give_no_thickness() {
         let f = vec![feat(1, "Sheet-Metal"), feat(2, "Sheet-Metal")];
-        let same = vec![param(1, "Thickness", "length", 2.0), param(2, "Thickness", "length", 2.0 + 1e-10)];
+        let same = vec![
+            param(1, "Thickness", "length", 2.0),
+            param(2, "Thickness", "length", 2.0 + 1e-10),
+        ];
         assert_eq!(read_sheet(&dump(f.clone(), same)).thickness, Some(2.0));
-        let apart = vec![param(1, "Thickness", "length", 2.0), param(2, "Thickness", "length", 2.5)];
+        let apart = vec![
+            param(1, "Thickness", "length", 2.0),
+            param(2, "Thickness", "length", 2.5),
+        ];
         assert_eq!(read_sheet(&dump(f, apart)).thickness, None);
     }
 
     #[test]
     fn a_d7_override_replaces_the_thickness_dimension() {
         let f = vec![feat(1, "Sheet-Metal")];
-        let both = vec![param(1, "Thickness", "length", 2.0), param(1, "D7", "length", 1.0)];
+        let both = vec![
+            param(1, "Thickness", "length", 2.0),
+            param(1, "D7", "length", 1.0),
+        ];
         assert_eq!(read_sheet(&dump(f.clone(), both)).thickness, Some(1.0));
         // An untyped D7 (maybe metres) is present, so Thickness is not trusted either.
         let untyped = vec![
@@ -606,7 +793,11 @@ mod tests {
 
     #[test]
     fn typed_bend_wins_over_a_flange_without_typed_allowance() {
-        let f = vec![feat(1, "Sheet-Metal"), feat(2, "Edge-Flange"), feat(3, "EdgeBend")];
+        let f = vec![
+            feat(1, "Sheet-Metal"),
+            feat(2, "Edge-Flange"),
+            feat(3, "EdgeBend"),
+        ];
         let p = vec![
             param(1, "D1", "length", 9.0),
             param(2, "D1", "length", 3.0),
@@ -623,7 +814,11 @@ mod tests {
 
     #[test]
     fn historical_flange_does_not_override_typed_bend_and_sheet_allowance() {
-        let f = vec![feat(1, "Sheet-Metal"), feat(2, "Edge-Flange"), feat(3, "EdgeBend")];
+        let f = vec![
+            feat(1, "Sheet-Metal"),
+            feat(2, "Edge-Flange"),
+            feat(3, "EdgeBend"),
+        ];
         let p = vec![
             param(1, "D2", "real", 0.35),
             param(2, "D1", "length", 8.0),
@@ -712,7 +907,11 @@ mod tests {
 
     #[test]
     fn flange_k_factor_ignores_edge_bend_and_sheet_metal_d2() {
-        let f = vec![feat(1, "Sheet-Metal"), feat(2, "Edge-Flange"), feat(3, "EdgeBend")];
+        let f = vec![
+            feat(1, "Sheet-Metal"),
+            feat(2, "Edge-Flange"),
+            feat(3, "EdgeBend"),
+        ];
         let p = vec![
             param(1, "D2", "real", 0.9),
             param(2, "D2", "real", 0.4),
@@ -753,6 +952,384 @@ mod tests {
         assert_eq!(s.k_factor, None);
         assert!(s.k_factor_incomplete);
         assert_eq!(s.k_factors, vec![0.3]);
+    }
+
+    fn read_sheet_v11(dump: &Value) -> Sheet {
+        super::read_sheet(&v11_dump(dump.clone()))
+    }
+    // ---- read_sheet ----
+
+    #[test]
+    fn sheet_of_garbage_is_empty_v11() {
+        for v in [json!(null), json!({}), json!({"model": 3}), json!([1, 2])] {
+            let s = read_sheet_v11(&v);
+            assert_eq!(s.thickness, None);
+            assert_eq!(s.bend_radius, None);
+            assert_eq!(s.k_factor, None);
+            assert!(!s.bend_radius_incomplete);
+            assert!(s.bend_radii.is_empty() && s.k_factors.is_empty());
+        }
+        // Features that aren't objects, and a wrong-typed array, are skipped without a panic.
+        let s = read_sheet_v11(&json!({"model": {"features": [1, null, "x"], "parameters": {}}}));
+        assert_eq!(s.thickness, None);
+    }
+
+    #[test]
+    fn plain_sheet_metal_reads_thickness_radius_and_k_v11() {
+        let (f, p) = plate();
+        let s = read_sheet_v11(&dump(f, p));
+        assert_eq!(s.thickness, Some(2.0));
+        assert_eq!(s.bend_radius, Some(3.0));
+        assert_eq!(s.k_factor, Some(0.5));
+        assert!(!s.bend_radius_incomplete && !s.k_factor_incomplete);
+        assert!(s.bend_radii.is_empty() && s.k_factors.is_empty());
+    }
+
+    #[test]
+    fn display_unit_thickness_is_unknown_and_untyped_override_blocks_fallback_v11() {
+        let f = vec![feat(1, "Sheet-Metal")];
+        assert_eq!(
+            read_sheet_v11(&dump(f.clone(), vec![param(1, "Thickness", "real", 0.08)])).thickness,
+            None
+        );
+        let typed = param(1, "Thickness", "length", 2.0);
+        assert_eq!(
+            read_sheet_v11(&dump(f.clone(), vec![typed.clone()])).thickness,
+            Some(2.0)
+        );
+        assert_eq!(
+            read_sheet_v11(&dump(f, vec![typed, param(1, "D7", "real", 0.2)])).thickness,
+            None
+        );
+    }
+
+    #[test]
+    fn feature_kind_unwraps_operation_and_native_definitions_v11() {
+        let op = json!({"id": 1, "definition": {"kind": "operation",
+            "value": {"value": {"kind": "Sheet-Metal"}}}});
+        let native =
+            json!({"id": 1, "definition": {"kind": "native", "value": {"kind": "Sheet-Metal"}}});
+        let plain = feat(1, "Sheet-Metal");
+        for f in [op, native, plain] {
+            assert_eq!(feature_kind(&f), Some("Sheet-Metal"));
+            let s = read_sheet_v11(&dump(vec![f], vec![param(1, "Thickness", "length", 1.5)]));
+            assert_eq!(s.thickness, Some(1.5));
+        }
+        assert_eq!(feature_kind(&json!({})), None);
+        let odd = json!({"definition": {"kind": "operation", "value": 7}});
+        assert_eq!(feature_kind(&odd), None);
+    }
+
+    #[test]
+    fn suppressed_features_are_ignored_v11() {
+        let mut f = feat(1, "Sheet-Metal");
+        f["suppressed"] = json!(true);
+        let s = read_sheet_v11(&dump(vec![f], vec![param(1, "Thickness", "length", 2.0)]));
+        assert_eq!(s.thickness, None);
+        // Only a literal `true` suppresses.
+        let mut f = feat(1, "Sheet-Metal");
+        f["suppressed"] = json!("true");
+        let s = read_sheet_v11(&dump(vec![f], vec![param(1, "Thickness", "length", 2.0)]));
+        assert_eq!(s.thickness, Some(2.0));
+    }
+
+    #[test]
+    fn parameter_kinds_and_values_are_filtered_v11() {
+        let f = vec![feat(1, "Sheet-Metal")];
+        // Thickness requires explicit length units, including for numeric scalars.
+        for (kind, ok) in [
+            ("length", true),
+            ("real", false),
+            ("integer", false),
+            ("angle", false),
+            ("string", false),
+        ] {
+            let s = read_sheet_v11(&dump(f.clone(), vec![param(1, "Thickness", kind, 2.0)]));
+            assert_eq!(s.thickness.is_some(), ok, "{kind}");
+        }
+        // Other length-typed slots (radius) need a real length; a bare real is not metres or mm.
+        let s = read_sheet_v11(&dump(f.clone(), vec![param(1, "D1", "real", 3.0)]));
+        assert_eq!(s.bend_radius, None);
+        // A value that isn't a number is dropped.
+        let bad =
+            json!({"owner": 1, "name": "Thickness", "value": {"kind": "length", "value": "2"}});
+        assert_eq!(read_sheet_v11(&dump(f.clone(), vec![bad])).thickness, None);
+        let none = json!({"owner": 1, "name": "Thickness"});
+        assert_eq!(read_sheet_v11(&dump(f.clone(), vec![none])).thickness, None);
+        // Parameters owned by another feature don't count.
+        let s = read_sheet_v11(&dump(f, vec![param(9, "Thickness", "length", 2.0)]));
+        assert_eq!(s.thickness, None);
+    }
+
+    #[test]
+    fn a_parameter_with_no_owner_does_not_belong_to_a_feature_with_no_id_v11() {
+        // Both are `null`, and null == null: it must not be read as ownership.
+        let f = json!({"definition": {"kind": "Sheet-Metal"}});
+        let p = json!({"name": "Thickness", "value": {"kind": "length", "value": 2.0}});
+        let s = read_sheet_v11(&json!({"model": {"features": [f], "parameters": [p]}}));
+        assert_eq!(s.thickness, None);
+    }
+
+    #[test]
+    fn differing_thicknesses_give_no_thickness_v11() {
+        let f = vec![feat(1, "Sheet-Metal"), feat(2, "Sheet-Metal")];
+        let same = vec![
+            param(1, "Thickness", "length", 2.0),
+            param(2, "Thickness", "length", 2.0 + 1e-10),
+        ];
+        assert_eq!(read_sheet_v11(&dump(f.clone(), same)).thickness, Some(2.0));
+        let apart = vec![
+            param(1, "Thickness", "length", 2.0),
+            param(2, "Thickness", "length", 2.5),
+        ];
+        assert_eq!(read_sheet_v11(&dump(f, apart)).thickness, None);
+    }
+
+    #[test]
+    fn a_d7_override_replaces_the_thickness_dimension_v11() {
+        let f = vec![feat(1, "Sheet-Metal")];
+        let both = vec![
+            param(1, "Thickness", "length", 2.0),
+            param(1, "D7", "length", 1.0),
+        ];
+        assert_eq!(read_sheet_v11(&dump(f.clone(), both)).thickness, Some(1.0));
+        // An untyped D7 (maybe metres) is present, so Thickness is not trusted either.
+        let untyped = vec![
+            param(1, "Thickness", "length", 2.0),
+            json!({"owner": 1, "name": "D7", "value": {"kind": "string", "value": 1.0}}),
+        ];
+        assert_eq!(read_sheet_v11(&dump(f, untyped)).thickness, None);
+    }
+
+    #[test]
+    fn typed_bend_wins_over_a_flange_without_typed_allowance_v11() {
+        let f = vec![
+            feat(1, "Sheet-Metal"),
+            feat(2, "Edge-Flange"),
+            feat(3, "EdgeBend"),
+        ];
+        let p = vec![
+            param(1, "D1", "length", 9.0),
+            param(2, "D1", "length", 3.0),
+            param(3, "D1", "length", 4.0),
+        ];
+        let s = read_sheet_v11(&dump(f, p));
+        // Without a typed flange allowance, the typed bend is the reliable owner.
+        assert_eq!(s.bend_radius, Some(4.0));
+
+        let f = vec![feat(1, "Sheet-Metal"), feat(3, "EdgeBend")];
+        let p = vec![param(1, "D1", "length", 9.0), param(3, "D1", "length", 4.0)];
+        assert_eq!(read_sheet_v11(&dump(f, p)).bend_radius, Some(4.0));
+    }
+
+    #[test]
+    fn historical_flange_does_not_override_typed_bend_and_sheet_allowance_v11() {
+        let f = vec![
+            feat(1, "Sheet-Metal"),
+            feat(2, "Edge-Flange"),
+            feat(3, "EdgeBend"),
+        ];
+        let p = vec![
+            param(1, "D2", "real", 0.35),
+            param(2, "D1", "length", 8.0),
+            json!({"owner": 2, "name": "D2", "expression": "0.65"}),
+            param(3, "D1", "length", 2.5),
+            param(3, "D2", "real", 0.6),
+        ];
+        let s = read_sheet_v11(&dump(f, p));
+        assert_eq!(s.bend_radius, Some(2.5));
+        assert_eq!(s.k_factor, Some(0.35));
+        assert!(!s.bend_radius_incomplete && !s.k_factor_incomplete);
+    }
+
+    #[test]
+    fn bends_without_a_typed_radius_are_incomplete_not_the_sheet_metal_radius_v11() {
+        let f = vec![feat(1, "Sheet-Metal"), feat(2, "Edge-Flange")];
+        let p = vec![param(1, "D1", "length", 9.0), param(2, "D1", "real", 3.0)];
+        let s = read_sheet_v11(&dump(f, p));
+        assert_eq!(s.bend_radius, None);
+        assert!(s.bend_radius_incomplete);
+        assert!(s.bend_radii.is_empty());
+    }
+
+    #[test]
+    fn a_suppressed_bend_does_not_hide_the_sheet_metal_radius_v11() {
+        let mut bend = feat(2, "EdgeBend");
+        bend["suppressed"] = json!(true);
+        let f = vec![feat(1, "Sheet-Metal"), bend];
+        let p = vec![param(1, "D1", "length", 9.0), param(2, "D1", "length", 4.0)];
+        let s = read_sheet_v11(&dump(f, p));
+        assert_eq!(s.bend_radius, Some(9.0));
+        assert!(!s.bend_radius_incomplete);
+    }
+
+    #[test]
+    fn differing_flange_radii_are_kept_for_comparison_v11() {
+        let f = vec![feat(2, "Edge-Flange"), feat(3, "Edge-Flange")];
+        let p = vec![param(2, "D1", "length", 3.0), param(3, "D1", "length", 5.0)];
+        let s = read_sheet_v11(&dump(f, p));
+        assert_eq!(s.bend_radius, None);
+        assert!(!s.bend_radius_incomplete);
+        assert_eq!(s.bend_radii, vec![3.0, 5.0]);
+    }
+
+    #[test]
+    fn one_flange_missing_its_radius_is_incomplete_but_keeps_the_known_one_v11() {
+        let f = vec![feat(2, "Edge-Flange"), feat(3, "Edge-Flange")];
+        let p = vec![param(2, "D1", "length", 3.0)];
+        let s = read_sheet_v11(&dump(f, p));
+        assert_eq!(s.bend_radius, None);
+        assert!(s.bend_radius_incomplete);
+        assert_eq!(s.bend_radii, vec![3.0]);
+    }
+
+    #[test]
+    fn flange_k_factor_reads_value_or_plain_expression_within_zero_to_one_v11() {
+        let f = vec![feat(2, "Edge-Flange")];
+        let s = read_sheet_v11(&dump(f.clone(), vec![param(2, "D2", "real", 0.44)]));
+        assert_eq!(s.k_factor, Some(0.44));
+        assert!(!s.k_factor_incomplete);
+        let expr = json!({"owner": 2, "name": "D2", "expression": "0.3"});
+        assert_eq!(
+            read_sheet_v11(&dump(f.clone(), vec![expr])).k_factor,
+            Some(0.3)
+        );
+        // The value wins over the expression text.
+        let both = json!({"owner": 2, "name": "D2", "value": {"kind":"real","value":0.4}, "expression": "0.3"});
+        assert_eq!(
+            read_sheet_v11(&dump(f.clone(), vec![both])).k_factor,
+            Some(0.4)
+        );
+        // Out of range, units in the expression, or garbage: not a K-factor.
+        for bad in [
+            param(2, "D2", "real", 1.5),
+            param(2, "D2", "real", -0.1),
+            json!({"owner": 2, "name": "D2", "expression": "0.3mm"}),
+            json!({"owner": 2, "name": "D2", "expression": 0.3}),
+            json!({"owner": 2, "name": "D2", "expression": "NaN"}),
+            json!({"owner": 2, "name": "D2", "expression": "inf"}),
+            json!({"owner": 2, "name": "D2"}),
+        ] {
+            let s = read_sheet_v11(&dump(f.clone(), vec![bad.clone()]));
+            assert_eq!(s.k_factor, None, "{bad}");
+            assert!(s.k_factor_incomplete, "{bad}");
+        }
+        // The bounds are inclusive.
+        for edge in [0.0, 1.0] {
+            let s = read_sheet_v11(&dump(f.clone(), vec![param(2, "D2", "real", edge)]));
+            assert_eq!(s.k_factor, Some(edge));
+        }
+    }
+
+    #[test]
+    fn flange_k_factor_ignores_edge_bend_and_sheet_metal_d2_v11() {
+        let f = vec![
+            feat(1, "Sheet-Metal"),
+            feat(2, "Edge-Flange"),
+            feat(3, "EdgeBend"),
+        ];
+        let p = vec![
+            param(1, "D2", "real", 0.9),
+            param(2, "D2", "real", 0.4),
+            param(3, "D2", "real", 0.1),
+        ];
+        assert_eq!(read_sheet_v11(&dump(f, p)).k_factor, Some(0.4));
+        // With no flange, EdgeBend's D2 is never a K-factor either.
+        let f = vec![feat(3, "EdgeBend")];
+        let s = read_sheet_v11(&dump(f, vec![param(3, "D2", "real", 0.1)]));
+        assert_eq!(s.k_factor, None);
+        assert!(s.k_factors.is_empty());
+    }
+
+    #[test]
+    fn sheet_metal_k_factor_needs_no_flange_and_accepts_any_numeric_kind_v11() {
+        let f = vec![feat(1, "Sheet-Metal")];
+        let s = read_sheet_v11(&dump(f.clone(), vec![param(1, "D2", "integer", 1.0)]));
+        assert_eq!(s.k_factor, Some(1.0));
+        // This path doesn't range-limit; a length-typed D2 is still numeric here.
+        let s = read_sheet_v11(&dump(f, vec![param(1, "D2", "length", 0.5)]));
+        assert_eq!(s.k_factor, Some(0.5));
+        // No D2 at all: nothing to read, and with no flange it's not "incomplete".
+        let s = read_sheet_v11(&dump(vec![feat(1, "Sheet-Metal")], vec![]));
+        assert_eq!(s.k_factor, None);
+        assert!(!s.k_factor_incomplete);
+    }
+
+    #[test]
+    fn differing_flange_k_factors_are_kept_for_comparison_v11() {
+        let f = vec![feat(2, "Edge-Flange"), feat(3, "Edge-Flange")];
+        let p = vec![param(2, "D2", "real", 0.3), param(3, "D2", "real", 0.5)];
+        let s = read_sheet_v11(&dump(f.clone(), p));
+        assert_eq!(s.k_factor, None);
+        assert!(!s.k_factor_incomplete);
+        assert_eq!(s.k_factors, vec![0.3, 0.5]);
+        // One flange without a K makes the whole reading incomplete.
+        let s = read_sheet_v11(&dump(f, vec![param(2, "D2", "real", 0.3)]));
+        assert_eq!(s.k_factor, None);
+        assert!(s.k_factor_incomplete);
+        assert_eq!(s.k_factors, vec![0.3]);
+    }
+
+    #[test]
+    fn v11_suppression_and_non_native_operations() {
+        let mut d = v11_dump(dump(
+            vec![feat(1, "Sheet-Metal"), feat(2, "Edge-Flange")],
+            vec![param(1, "D1", "length", 3.0), param(2, "D1", "length", 8.0)],
+        ));
+        d["design"]["features"][1]["suppressed"] = json!({"kind":"literal","value":true});
+        assert_eq!(read_sheet(&d).bend_radius, Some(3.0));
+        d["design"]["features"][0]["definition"]["operation"]["kind"] = json!("sheet_metal");
+        assert_eq!(read_sheet(&d).bend_radius, None);
+        d["design"]["features"][0]["definition"]["operation"]["kind"] = json!("native");
+        d["design"]["parameters"][0]["kind"] = json!({"kind":"native","value":"sldprt:dimension"});
+        assert_eq!(read_sheet(&d).bend_radius, None);
+        d["design"]["parameters"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("kind");
+        assert_eq!(read_sheet(&d).bend_radius, None);
+        d.as_object_mut().unwrap().remove("ir_version");
+        d["model"] = json!({"features":[]});
+        assert_eq!(features(&d).len(), 2);
+    }
+
+    #[test]
+    fn v11_rules_and_typed_owners() {
+        let (f, p) = plate();
+        let mut d = v11_dump(dump(f, p));
+        d["design"]["sheet_metal_rules"] = json!([{"thickness":{"kind":"literal","value":2.0},
+            "bend":{"radius":{"kind":"literal","value":3.0}},
+            "allowance":{"kind":"k_factor","value":{"kind":"literal","value":0.5}}}]);
+        let s = read_sheet(&d);
+        assert_eq!(
+            (s.thickness, s.bend_radius, s.k_factor),
+            (Some(2.0), Some(3.0), Some(0.5))
+        );
+        d["design"]["sheet_metal_rules"][0] = json!({"thickness":{"kind":"literal","value":4.0},
+            "bend":{"radius":{"kind":"literal","value":6.0}},
+            "allowance":{"kind":"k_factor","value":{"kind":"literal","value":0.7}}});
+        let s = read_sheet(&d);
+        assert_eq!(s.thickness, None);
+        assert_eq!(s.bend_radii, vec![3.0, 6.0]);
+        assert_eq!(s.k_factors, vec![0.5, 0.7]);
+        d["design"]["parameters"] = json!([]);
+        assert_eq!(read_sheet(&d).thickness, Some(4.0));
+        d["design"]["parameters"] = json!([{"id":"p","kind":{"kind":"quantity","value":{"length":1,"mass":0,"angle":0,"time":0}},"value":{"kind":"number","value":4.0}}]);
+        d["design"]["sheet_metal_rules"][0]["thickness"] = json!({"kind":"parameter","value":"p"});
+        assert_eq!(read_sheet(&d).thickness, Some(4.0));
+        d["design"]["parameters"][0]["kind"] = json!({"kind":"native","value":"sldprt:dimension"});
+        assert_eq!(read_sheet(&d).thickness, None);
+        d["design"]["sheet_metal_rules"] = json!([]);
+        d["design"]["parameters"][0]["owner"] = json!({"kind":"container","value":1});
+        d["design"]["parameters"][0]["name"] = json!("D1");
+        assert_eq!(read_sheet(&d).bend_radius, None);
+        d["design"]["parameters"][0]["kind"] =
+            json!({"kind":"quantity","value":{"length":1,"mass":0,"angle":0,"time":0}});
+        assert_eq!(read_sheet(&d).bend_radius, None);
+        d["design"]["parameters"][0]["owner"]["kind"] = json!("feature");
+        assert_eq!(read_sheet(&d).bend_radius, Some(4.0));
+        d["design"]["features"][0]["suppressed"] = json!({"kind":"parameter","value":"unknown"});
+        assert_eq!(read_sheet(&d).bend_radius, None);
     }
 
     // ---- read_measure ----
@@ -817,7 +1394,13 @@ mod tests {
             read_measure(&rep, &mut r);
             assert_eq!(r.volume.is_some(), ok, "{unit}");
         }
-        for (key, value) in [("status", json!("estimated")), ("value", json!(0.0)), ("value", json!(-5.0)), ("value", json!("6000")), ("value", json!(null))] {
+        for (key, value) in [
+            ("status", json!("estimated")),
+            ("value", json!(0.0)),
+            ("value", json!(-5.0)),
+            ("value", json!("6000")),
+            ("value", json!(null)),
+        ] {
             let mut rep = report();
             rep["measure"]["document"]["closed_volume"][key] = value.clone();
             let mut r = Readings::default();
@@ -868,7 +1451,11 @@ mod tests {
     #[test]
     fn bbox_needs_status_unit_all_six_finite_numbers_and_ordered_corners() {
         let mut r = Readings::default();
-        for (key, value) in [("status", json!("estimated")), ("unit", json!("in")), ("unit", json!(null))] {
+        for (key, value) in [
+            ("status", json!("estimated")),
+            ("unit", json!("in")),
+            ("unit", json!(null)),
+        ] {
             let mut rep = report();
             rep["measure"]["document"]["bbox"][key] = value;
             measured(&mut r, &rep);
@@ -882,7 +1469,10 @@ mod tests {
                 measured(&mut r, &rep);
                 assert_eq!(r.bbox, None, "{key}.{axis} text");
                 let mut rep = report();
-                rep["measure"]["document"]["bbox"][key].as_object_mut().unwrap().remove(axis);
+                rep["measure"]["document"]["bbox"][key]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(axis);
                 measured(&mut r, &rep);
                 assert_eq!(r.bbox, None, "{key}.{axis} missing");
             }
@@ -898,7 +1488,10 @@ mod tests {
         assert!(r.bbox.is_some());
         // A report with no box at all.
         let mut rep = report();
-        rep["measure"]["document"].as_object_mut().unwrap().remove("bbox");
+        rep["measure"]["document"]
+            .as_object_mut()
+            .unwrap()
+            .remove("bbox");
         measured(&mut r, &rep);
         assert_eq!(r.bbox, None);
     }
@@ -921,11 +1514,16 @@ mod tests {
         let off = json!({"min": {"x": 0.0, "y": 0.0, "z": 0.0}, "max": {"x": 30.0, "y": 100.0, "z": 2.5}});
         measured(&mut r, &conservative(off));
         assert_eq!(r.bbox, None);
-        assert_eq!(r.volume, Some(6000.0), "the volume is read before the box is judged");
+        assert_eq!(
+            r.volume,
+            Some(6000.0),
+            "the volume is read before the box is judged"
+        );
         // No boundary, or a partial one: no tight box.
         measured(&mut r, &conservative(json!(null)));
         assert_eq!(r.bbox, None);
-        let partial = json!({"min": {"x": 0.0, "y": 0.0}, "max": {"x": 30.0, "y": 100.0, "z": 2.0}});
+        let partial =
+            json!({"min": {"x": 0.0, "y": 0.0}, "max": {"x": 30.0, "y": 100.0, "z": 2.0}});
         measured(&mut r, &conservative(partial));
         assert_eq!(r.bbox, None);
         // Any other kind ignores a boundary entirely.
@@ -938,7 +1536,12 @@ mod tests {
     #[test]
     fn a_plate_reveals_its_thickness_only_when_it_is_a_full_six_face_box() {
         let sheet = |k: Option<f64>, rad: Option<f64>, t: Option<f64>| Readings {
-            sheet: Sheet { k_factor: k, bend_radius: rad, thickness: t, ..Default::default() },
+            sheet: Sheet {
+                k_factor: k,
+                bend_radius: rad,
+                thickness: t,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let run = |mut r: Readings, rep: &Value| {
@@ -951,22 +1554,42 @@ mod tests {
             assert_eq!(r.sheet.thickness, Some(2.0));
         }
         // Not a sheet reading, or a thickness already known: left alone.
-        assert_eq!(run(sheet(None, None, None), &report()).sheet.thickness, None);
-        assert_eq!(run(sheet(Some(0.5), None, Some(1.0)), &report()).sheet.thickness, Some(1.0));
+        assert_eq!(
+            run(sheet(None, None, None), &report()).sheet.thickness,
+            None
+        );
+        assert_eq!(
+            run(sheet(Some(0.5), None, Some(1.0)), &report())
+                .sheet
+                .thickness,
+            Some(1.0)
+        );
         // Wrong faces, wrong bodies, or a volume that isn't the box's: not a plain plate.
         let mut rep = report();
         rep["measure"]["document"]["faces"] = json!(7);
-        assert_eq!(run(sheet(Some(0.5), None, None), &rep).sheet.thickness, None);
+        assert_eq!(
+            run(sheet(Some(0.5), None, None), &rep).sheet.thickness,
+            None
+        );
         let mut rep = report();
         rep["measure"]["document"]["bodies"] = json!(2);
         rep["measure"].as_object_mut().unwrap().remove("bodies");
-        assert_eq!(run(sheet(Some(0.5), None, None), &rep).sheet.thickness, None);
+        assert_eq!(
+            run(sheet(Some(0.5), None, None), &rep).sheet.thickness,
+            None
+        );
         let mut rep = report();
         rep["measure"]["document"]["closed_volume"]["value"] = json!(5000.0);
-        assert_eq!(run(sheet(Some(0.5), None, None), &rep).sheet.thickness, None);
+        assert_eq!(
+            run(sheet(Some(0.5), None, None), &rep).sheet.thickness,
+            None
+        );
         let mut rep = report();
         rep["measure"]["document"]["closed_volume"]["status"] = json!("unavailable");
-        assert_eq!(run(sheet(Some(0.5), None, None), &rep).sheet.thickness, None);
+        assert_eq!(
+            run(sheet(Some(0.5), None, None), &rep).sheet.thickness,
+            None
+        );
     }
 
     // ---- judge ----
@@ -1009,7 +1632,10 @@ mod tests {
         assert!(s.starts_with("Got it, and it opens fine."));
         assert!(s.contains("can't tell the volume"));
         // A size-only expectation also needs the box.
-        let e = Expect { size: Some([1., 2., 3.]), ..Default::default() };
+        let e = Expect {
+            size: Some([1., 2., 3.]),
+            ..Default::default()
+        };
         let (v, _, n) = judge_it(&Readings::default(), Some(&e));
         assert_eq!(v, Verdict::Unchecked);
         assert_eq!(n.len(), 1);
@@ -1040,11 +1666,21 @@ mod tests {
     }
 
     fn want() -> Sheet {
-        Sheet { thickness: Some(2.0), bend_radius: Some(3.0), k_factor: Some(0.5), ..Default::default() }
+        Sheet {
+            thickness: Some(2.0),
+            bend_radius: Some(3.0),
+            k_factor: Some(0.5),
+            ..Default::default()
+        }
     }
     fn got() -> Readings {
         let mut r = full_readings();
-        r.sheet = Sheet { thickness: Some(2.0), bend_radius: Some(3.0), k_factor: Some(0.5), ..Default::default() };
+        r.sheet = Sheet {
+            thickness: Some(2.0),
+            bend_radius: Some(3.0),
+            k_factor: Some(0.5),
+            ..Default::default()
+        };
         r
     }
 
@@ -1064,9 +1700,18 @@ mod tests {
     fn each_wrong_sheet_setting_is_a_mismatch_naming_both_numbers() {
         type SheetCase = (fn(&mut Sheet), &'static str);
         let cases: [SheetCase; 3] = [
-            (|s| s.thickness = Some(2.5), "The thickness is 2.5 mm; the recipe gives 2 mm."),
-            (|s| s.bend_radius = Some(4.0), "The bend radius is 4 mm; the recipe gives 3 mm."),
-            (|s| s.k_factor = Some(0.44), "The K-factor is 0.44; the recipe gives 0.5."),
+            (
+                |s| s.thickness = Some(2.5),
+                "The thickness is 2.5 mm; the recipe gives 2 mm.",
+            ),
+            (
+                |s| s.bend_radius = Some(4.0),
+                "The bend radius is 4 mm; the recipe gives 3 mm.",
+            ),
+            (
+                |s| s.k_factor = Some(0.44),
+                "The K-factor is 0.44; the recipe gives 0.5.",
+            ),
         ];
         for (change, note) in cases {
             let mut r = got();
@@ -1094,12 +1739,18 @@ mod tests {
         assert_eq!(n.len(), 3);
         assert!(s.contains("thickness") && s.contains("bend radius") && s.contains("K-factor"));
         // The recipe only gives a thickness, so the rest isn't asked for.
-        let only = Sheet { thickness: Some(2.0), ..Default::default() };
+        let only = Sheet {
+            thickness: Some(2.0),
+            ..Default::default()
+        };
         let (v, _, n) = judge_it(&r, Some(&expect(only)));
         assert_eq!(v, Verdict::Unchecked);
         assert_eq!(n.len(), 1);
         // An expectation with an empty sheet block asks for nothing.
-        assert_eq!(judge_it(&r, Some(&expect(Sheet::default()))).0, Verdict::Match);
+        assert_eq!(
+            judge_it(&r, Some(&expect(Sheet::default()))).0,
+            Verdict::Match
+        );
     }
 
     #[test]
@@ -1122,7 +1773,10 @@ mod tests {
         r.sheet.bend_radii = vec![3.0, 5.0];
         let (v, _, n) = judge_it(&r, Some(&expect(want())));
         assert_eq!(v, Verdict::Mismatch);
-        assert_eq!(n, vec!["The bend radius is 5 mm; the recipe gives 3 mm.".to_string()]);
+        assert_eq!(
+            n,
+            vec!["The bend radius is 5 mm; the recipe gives 3 mm.".to_string()]
+        );
         // All close to the target and complete: they match.
         r.sheet.bend_radii = vec![3.0, 3.01];
         assert_eq!(judge_it(&r, Some(&expect(want()))).0, Verdict::Match);
@@ -1146,7 +1800,10 @@ mod tests {
         r.sheet.k_factors = vec![0.5, 0.5003];
         let (v, _, n) = judge_it(&r, Some(&expect(want())));
         assert_eq!(v, Verdict::Mismatch);
-        assert_eq!(n, vec!["The K-factor is 0.5003; the recipe gives 0.5.".to_string()]);
+        assert_eq!(
+            n,
+            vec!["The K-factor is 0.5003; the recipe gives 0.5.".to_string()]
+        );
         r.sheet.k_factors = vec![0.5, 0.50005];
         assert_eq!(judge_it(&r, Some(&expect(want()))).0, Verdict::Match);
         // With no target for K there is nothing to disagree with.
@@ -1192,7 +1849,12 @@ mod tests {
     #[test]
     fn decode_of_a_missing_input_is_an_error_not_a_panic() {
         let d = scratch("missing");
-        let err = decode(&tools(Path::new("/nonexistent")), &d.join("nope.sldprt"), &d.join("w")).unwrap_err();
+        let err = decode(
+            &tools(Path::new("/nonexistent")),
+            &d.join("nope.sldprt"),
+            &d.join("w"),
+        )
+        .unwrap_err();
         assert!(!err.is_empty());
     }
 
@@ -1258,7 +1920,9 @@ mod tests {
         assert!(err.contains("not millimeters"));
         // No units at all is just as unsafe.
         let prog = fake_decoder(&d, "{}", "{}", 0);
-        assert!(decode(&tools(&prog), &input, &d.join("w2")).unwrap_err().contains("not millimeters"));
+        assert!(decode(&tools(&prog), &input, &d.join("w2"))
+            .unwrap_err()
+            .contains("not millimeters"));
         // A dump that isn't JSON.
         let prog = fake_decoder(&d, "not json", "{}", 0);
         assert!(decode(&tools(&prog), &input, &d.join("w3")).is_err());
