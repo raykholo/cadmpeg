@@ -643,7 +643,8 @@ fn current_position(
 }
 
 /// Give each current state of the document the bodies of the root
-/// definition: the stored bodies are the state at the rollback position.
+/// definition: the stored bodies are the state at the rollback position. A
+/// scope with no root container produces none of them.
 pub(crate) fn state_current_bodies(ir: &mut CadIr) {
     let Some(root) = ir
         .model
@@ -655,6 +656,9 @@ pub(crate) fn state_current_bodies(ir: &mut CadIr) {
     };
     let bodies = root.bodies.clone();
     for scope in &mut ir.design.scopes {
+        if scope.roots.is_empty() {
+            scope.unproduced.extend(bodies.iter().cloned());
+        }
         for current in &mut scope.current {
             current.bodies.clone_from(&bodies);
         }
