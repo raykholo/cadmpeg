@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.11.1'
+BUILDER_VERSION = '2026.12.13.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -84,7 +84,7 @@ for _id, _why in [('S10a', _R_BEND2FACES)]:
 WHOLE_PROFILE_PICKS = frozenset('X01a X01b X02a'.split())
 
 
-SUPPORTED_OPS = frozenset(('sketch extrude revolve hole fillet fillet_variable chamfer pattern_rect pattern_circ shell sweep loft').split())
+SUPPORTED_OPS = frozenset(('sketch extrude revolve hole fillet fillet_variable chamfer pattern_rect pattern_circ shell sweep loft thread').split())
 
 
 _MODEL_LOOKUP = {}
@@ -173,7 +173,12 @@ def ops_of(design):
     return result
 
 
-_R_BODY_SCOPE = "Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its design bodies, but neither has been run on our Solid Edge test PC yet, so a scoped cut is refused rather than built unchecked"
+_R_BODY_SCOPE = ("A cut that chooses its design bodies is mapped for a distance or through-all extrusion cut after two or more New Solid "
+                 "bodies, aimed at all bodies, at one named body, or (with no scope given) at the bodies its sketch lies over; nothing else is mapped")
+THREAD_KEYS = frozenset(('profile size designation pitch class modeled hand internal full_length length offset length_expression').split())
+# The faces each body of a multi-body recipe ends with, in body order (from the recipe's own expected text: 9 plate faces and 6
+# block faces; two blocks of 8 after a notch; an untouched block of 6 and a notched one of 8).
+BODY_FACES = {'P18a':[9,6],'P20a':[8,8],'P20b':[6,8]}
 
 
 def _suppressed_reason(ops):
@@ -181,30 +186,69 @@ def _suppressed_reason(ops):
         from . import core as _c
     except ImportError:
         import core as _c
-    # P04f-h must retain their Round in the tree; assembly/member suppression is distinct.
-    return 'Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route' if _c.suppressed_reason(ops) else ""
+    # P04f-h keep their Round in the tree and suppress it; a suppressed operation of any other kind is not mapped.
+    return _c.SUPPRESSED_REASON if any(isinstance(o,dict) and o.get('suppressed_in_tree') and o['type']!='fillet' for o in ops or []) else ''
+
+
+def multibody(ops):
+    """True when the recipe keeps several design bodies and a cut has to choose among them (P18, P20)."""
+    news=[i for i,o in enumerate(ops) if o['type']=='extrude' and o.get('op')=='new' and not o.get('surface')]
+    return len(news)>1 and any(o['type']=='extrude' and o.get('op')=='cut' and (o.get('body_scope') or i>news[1]) for i,o in enumerate(ops))
+
+
+def cut_targets(ops,index):
+    """The 1-based design bodies the cut ops[index] is aimed at: all, the named one, or those its sketch lies over."""
+    news=[(i,o) for i,o in enumerate(ops[:index]) if o['type']=='extrude' and o.get('op')=='new' and not o.get('surface')]
+    scope=ops[index].get('body_scope')
+    if scope=='all':return list(range(1,len(news)+1))
+    if scope:
+        names=[o.get('name') for _,o in news]
+        if scope not in names:raise ValueError('body scope '+str(scope)+' names no body')
+        return [names.index(scope)+1]
+    sketch=next(o for o in reversed(ops[:index]) if o['type']=='sketch')
+    boxes=[loop_box(e) for e in sketch['entities']];boxes=[b for b in boxes if b]
+    hit=[]
+    for number,(i,o) in enumerate(news,1):
+        box=extrusion_box(ops,i)
+        if box and any(b[0]<box[2] and box[0]<b[2] and b[1]<box[3] and box[1]<b[3] for b in boxes):hit.append(number)
+    if not hit:raise ValueError('the cut lies over no body')
+    return hit
+
+
+def _thread_reason(design,ops):
+    threads=[(i,o) for i,o in enumerate(ops) if o['type']=='thread']
+    if not threads:return ''
+    for i,o in threads:
+        spec=o.get('spec') or {}
+        if not spec or set(spec)-THREAD_KEYS or 'face' not in o or 'face' not in o['face']:return 'Thread options are mapped for a face, a standard-table designation, hand, modeled or cosmetic, length and offset only'
+        if spec.get('hand','right') not in ('right','left'):return 'Thread hand must be right or left'
+        if not spec.get('full_length',True) and 'length' not in spec:return 'A part-length thread needs its length'
+        news=[x for x in ops[:i] if x['type']=='extrude' and x.get('op')=='new' and x.get('extent')=='distance']
+        if len(news)!=1 or not any(x['type']=='sketch' for x in ops[:i]) or sum(1 for x in ops[:i] if x['type']=='extrude')!=1:return 'Threads are mapped on one extruded rod or one extruded plate with a through hole'
+        sk=next((x for x in ops[:i] if x['type']=='sketch'),None)
+        if sk is None or sk.get('plane','XY')!='XY' or news[0].get('direction')!='+':return 'Threads are mapped on a part extruded up from the XY plane'
+        if spec.get('internal') and not any(x['type']=='hole' and x.get('through_all') for x in ops[:i]):return 'An internal thread is mapped on the wall of a through-all hole'
+    return ''
 
 
 def reason(design):
     # Eligibility comes from the actual operation semantics, not stale lane flags.
     if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
     if _suppressed_reason(ops_of(design)):return _suppressed_reason(ops_of(design))
-    if any(o['type'] == 'thread' for o in ops_of(design)):
-        return 'Thread feature adapter and standard-table designation lookup are not implemented in this builder.'
     ops = ops_of(design)
-    # A cut that names its bodies (P20) has its own, more specific reason; check it before the earlier-body rule.
-    if any(o.get('body_scope') for o in ops):return _R_BODY_SCOPE
-    for index, op in enumerate(ops):
-        if op['type'] == 'extrude' and op.get('op') == 'cut' and sum(
-                previous['type'] == 'extrude' and previous.get('op') == 'new'
-                for previous in ops[:index]) > 1:
-            return "Solid Edge 2026's type libraries list TargetDesignBodyOption for choosing the design body a feature changes, but it has not been run on our Solid Edge test PC yet, so a cut and its feature pattern aimed at an earlier body after a second new body are refused rather than built unchecked"
+    if _thread_reason(design,ops):return _thread_reason(design,ops)
+    # A cut that chooses which design bodies it changes (P18, P20): AddThroughAllMultiBody / AddFiniteMultiBody take the bodies.
+    if multibody(ops):
+        for index,op in enumerate(ops):
+            if op['type']=='extrude' and op.get('op')=='cut':
+                if op.get('extent') not in ('distance','through_all') or op.get('surface') or op.get('direction') not in ('+','-'):return _R_BODY_SCOPE
+                try:cut_targets(ops,index)
+                except ValueError as error:return _R_BODY_SCOPE+' ('+str(error)+')'
+            if op['type']=='extrude' and op.get('op') not in ('new','cut'):return _R_BODY_SCOPE
     seen_extrude=False;seen_before=False
     if any(o['type']=='drawing' for o in design['ops']):return draft_reason(design)
     for index,o in enumerate(ops_of(design)):
         t = o['type']
-        # A cut that chooses which solids it touches: no verified Solid Edge route, so refuse rather than cut every body.
-        if o.get('body_scope'):return _R_BODY_SCOPE
         if t == 'assembly':
             if 'break_link' in o:return _R_BREAK_LINK
             # The routes below were measured for these exact shapes; anything else is refused rather than built wrong.
@@ -278,8 +322,9 @@ def reason(design):
             for e in o['entities']:
                 if e['type']=='arc' and 'through' in e and (o.get('plane','XY')!='XY' or o.get('on_face')):return 'Three-point arcs are mapped on the XY plane only'
         if t=='pattern_rect':
-            flips=(bool(o['dir1'].get('flip')),bool(o['dir2'].get('flip')))
-            if flips==(True,True) or (any(flips) and (o['dir1']['count'],o['dir2']['count'])!=(3,2)):return _R_FLIP
+            dir2=o.get('dir2',{'count':1})
+            flips=(bool(o['dir1'].get('flip')),bool(dir2.get('flip')))
+            if flips==(True,True) or (any(flips) and (o['dir1']['count'],dir2['count'])!=(3,2)):return _R_FLIP
         if t == 'fillet_variable' and o.get('intermediate_points'):
             return 'Rounds.AddVariable supports vertex radii; intermediate edge points require splitting the edge first'
         if t=='extrude' and o.get('surface') and (o.get('extent')!='distance' or o.get('op')!='new'):return 'Surface extrusions are mapped by distance only'
@@ -703,7 +748,7 @@ def plan(design):
         return []
     if any(o['type']=='drawing' for o in design['ops']):return []
     if design['ops'] and design['ops'][0]['type']=='assembly':return assembly_plan(design)
-    if any(o['type']=='app_specific' and o['op']=='parameter' for o in design['ops']):
+    if any(o['type']=='app_specific' and o['op']=='parameter' for o in design['ops']) and not any(o['type']=='thread' for o in design['ops']):
         parameter,sketch_op,extrude_op=design['ops']
         entity=sketch_op['entities'][0]
         if sketch_op['plane']!='XY' or entity['type']!='rect_center' or extrude_op['op']!='new' or extrude_op['direction']!='+':raise ValueError('Unsupported parametric plate semantics')
@@ -716,8 +761,11 @@ def plan(design):
     sketch_entities={}
     paths3d=set()
     serial = [0]
+    model_slots={'model'}   # the slots that hold a Model (more are added for the design bodies a cut chooses)
+    owner={}                # feature name -> the slot of the model it lives in
     def call(dest, receiver, member, *args, action='call'):
-        creates = member.startswith('Add') and (receiver == 'doc.Models' or receiver.startswith('model.'))
+        # A thread is cosmetic or physical; the volume need not change, so it has its own read-back (CheckThread).
+        creates = member.startswith('Add') and (receiver == 'doc.Models' or receiver.split('.')[0] in model_slots) and not receiver.endswith('.Threads')
         if creates:
             label = receiver+'.'+member
             before = fresh('volume')
@@ -725,8 +773,8 @@ def plan(design):
         commands.append([dest, receiver, member, list(args), action])
         if creates:
             effect = 'add' if receiver == 'doc.Models' or receiver.endswith(('Protrusions', 'Flanges')) else 'change'
-            if receiver in ('model.Patterns','model.MirrorCopies'):
-                source_array=args[1 if receiver=='model.Patterns' else 2]
+            if receiver.endswith(('.Patterns','.MirrorCopies')):
+                source_array=args[1 if receiver.endswith('.Patterns') else 2]
                 if source_array['array'] in ('ExtrudedProtrusion','RevolvedProtrusion','SweptProtrusion','LoftedProtrusion','Flange','Tab'):
                     effect='add'
             commands.append(['', 'helpers', 'CheckFeature', ['@doc', '@'+dest, '@'+before, effect, label, receiver == 'doc.Models'], 'call'])
@@ -879,7 +927,7 @@ def plan(design):
         return p,rp
     # A sketch whose regions are only picked by later extrusions is never drawn: each picked region is drawn as a
     # profile of its own where it is extruded (Solid Edge extrudes every closed region of a profile).
-    picked_sketches=set();extruded=False
+    picked_sketches=set();extruded=False;multi=multibody(ops)
     for index,o in enumerate(ops):
         if o['type']=='extrude' and isinstance(o.get('profile'),(dict,list)) and design.get('id') not in WHOLE_PROFILE_PICKS:
             picked_sketches.add(pick_sketch_index(ops,index))
@@ -995,7 +1043,7 @@ def plan(design):
                 names[o.get('name','surface')]=helper('surface','SurfaceBody','@doc',p,side,o['distance']/1000)
                 continue
             op=o['op'];extent=o['extent'];collection='model.ExtrudedCutouts' if op=='cut' else 'model.ExtrudedProtrusions'
-            if op in ('new','intersect') and extruded and extent=='distance' and not separate_solid(ops,index):
+            if op in ('new','intersect') and extruded and extent=='distance' and (multi or not separate_solid(ops,index)):
                 # An overlapping New Solid is a second separate body (measured on Solid Edge 2026: Models.AddBody first); Intersect
                 # makes that second body and keeps only the overlap of the two.
                 call('','helpers','NewBody','@doc','Body'+str(index))
@@ -1023,6 +1071,16 @@ def plan(design):
                     before=helper('volume','BodyVolume','@doc')
                     call('','helpers','TaperExtrusion','@doc',feature,math.radians(abs(o['taper'])),o['taper']<0)
                     call('','helpers','CheckFeature','@doc','@model',before,'change','taper',True)
+            elif op=='cut' and multi:
+                # A cut that chooses its design bodies (measured API: ExtrudedCutouts.AddThroughAllMultiBody / AddFiniteMultiBody take the body
+                # array last). The cut lives in the first chosen body's model; CheckBodyScope reads the chosen bodies back from the feature.
+                targets=cut_targets(ops,index)
+                slot=call(fresh('bodymodel'),'doc.Models','Item',targets[0])[1:];model_slots.add(slot)
+                chosen=array('Object',[helper('bodyof','BodyOf','@doc',k) for k in targets])
+                if extent=='through_all':feature=call(fresh('feature'),slot+'.ExtrudedCutouts','AddThroughAllMultiBody',1,array('Object',[p]),1,side,len(targets),chosen)
+                else:feature=call(fresh('feature'),slot+'.ExtrudedCutouts','AddFiniteMultiBody',1,array('Object',[p]),1,side,o['distance']/1000,len(targets),chosen)
+                call('','helpers','CheckBodyScope','@doc',feature,len(targets))
+                owner[o.get('name','last')]=slot
             elif extent=='distance':feature=call(fresh('feature'),collection,'AddFinite',p,1,side,o['distance']/1000)
             elif extent=='through_all':feature=call(fresh('feature'),collection,'AddThroughAll',p,1,side)
             elif extent=='to_face':feature=call(fresh('feature'),'helpers','FromToFace','@model','ExtrudedCutouts' if op=='cut' else 'ExtrudedProtrusions',p,rp,select(o['to_face']),side)
@@ -1054,6 +1112,27 @@ def plan(design):
             for g in o.get('groups',[o]):
                 edges=[select(e) for e in g['edges']]
                 feature=call(fresh('round'),'model.Rounds','Add',len(edges),array('Edge',edges),array('Double',[g['r']/1000]*len(edges)))
+                # Round.Suppress (measured on Solid Edge 2026: get/set Boolean): the Round stays in the tree, switched off; SuppressRound
+                # reads the state back, the Rounds count and the sharp edge (volume back up).
+                if o.get('suppressed_in_tree'):call('','helpers','SuppressRound','@doc','@model',feature)
+        elif t=='thread':
+            spec=o['spec'];internal=bool(spec.get('internal'))
+            first=next(x for x in ops if x['type']=='extrude');sketch_op=next(x for x in ops if x['type']=='sketch')
+            hole=next((x for x in ops if x['type']=='hole'),None);top=first['distance']
+            if internal:
+                shape=sketch_op['entities'][0];diameter=hole['dia'];end_at=[shape['c'][0]+shape['w']/2-1,shape['c'][1]]
+            else:
+                shape=sketch_op['entities'][0];diameter=2*shape['r'];end_at=shape['c'][:2]
+            nominal=spec['size']*(25.4 if spec['profile'].startswith('ANSI') else 1)/1000
+            face=select(o['face']);end=helper('face','FaceAt','@model',end_at[0]/1000,end_at[1]/1000,top/1000,0,0,1)
+            data=helper('threaddata','ThreadData','@doc',spec['designation'],spec['class'],nominal,diameter/1000,internal,-1.0 if spec.get('full_length',True) else spec['length']/1000,spec.get('offset',0)/1000,spec.get('hand','right')=='left')
+            faces_before=helper('facecount','FaceCount','@doc');volume_before=helper('volume','BodyVolume','@doc')
+            # Threads.AddEx(HoleData, NumberOfCylinders, CylinderArray, CylinderEndArray, bPhysicalThread, Reserved1, Reserved2): the cylinder
+            # face and the end face the thread starts from.
+            feature=call(fresh('thread'),'model.Threads','AddEx',data,1,array('Face',[face]),array('Face',[end]),bool(spec['modeled']),{'missing':True},{'missing':True})
+            call('','helpers','CheckThread','@doc','@model',feature,data,spec['designation'],bool(spec['modeled']),faces_before,volume_before)
+            if spec.get('length_expression'):
+                call('','helpers','CardNote','thread length '+str(spec['length'])+' mm is set as a number; the live '+spec['length_expression']+' expression is checked by hand')
         elif t=='fillet_variable':
             edge=select(o['edge']);vertices=[]
             for end in ('r_start','r_end'):vertices.append(helper('vertex','VertexAt',edge,*[v/1000 for v in o[end]['at']]))
@@ -1069,21 +1148,21 @@ def plan(design):
         elif t=='shell':
             feature=call(fresh('thinwall'),'model.Thinwalls','Add',enum('igInside' if o.get('direction','inside')=='inside' else 'igOutside'),o['thickness']/1000,array('Face',[select(f) for f in o['remove_faces']]))
         elif t.startswith('pattern_'):
-            source,kind=features[o['feature']];a=array(kind,[source]);base=plane('XY' if o.get('axis','Z')=='Z' else {'X':'YZ','Y':'XZ'}[o['axis']])
+            source,kind=features[o['feature']];a=array(kind,[source]);pattern_on=owner.get(o['feature'],'model')+'.Patterns';base=plane('XY' if o.get('axis','Z')=='Z' else {'X':'YZ','Y':'XZ'}[o['axis']])
             if t=='pattern_rect':
-                d1,d2=o['dir1'],o['dir2'];angle=0 if d1['axis']=='X' else math.pi/2
+                d1,d2=o['dir1'],o.get('dir2',{'count':1,'spacing':o['dir1']['spacing']});angle=0 if d1['axis']=='X' else math.pi/2
                 # Measured on Solid Edge 2026 (3 x 2 pattern): the reference index says which instance is the original hole. Index 5
                 # puts the original at the +X end (X runs 0, -10, -20), index 2 at the +Y end (Y runs 0, -10).
                 flips=(bool(d1.get('flip')),bool(d2.get('flip')))
                 reference={(False,False):0,(True,False):5,(False,True):2}[flips]
-                feature=call(fresh('pattern'),'model.Patterns','AddByRectangular',1,a,base,d1['count'],d2['count'],d1['spacing']/1000,d2['spacing']/1000,angle,enum('sePatternFixedOffset','PatternOffsetTypeConstants'),reference)
+                feature=call(fresh('pattern'),pattern_on,'AddByRectangular',1,a,base,d1['count'],d2['count'],d1['spacing']/1000,d2['spacing']/1000,angle,enum('sePatternFixedOffset','PatternOffsetTypeConstants'),reference)
                 if any(flips):
                     hole=next(x for x in ops if x.get('name')==o['feature']);x0,y0=hole['at'][0]/1000,hole['at'][1]/1000
                     xs=[x0+(-1 if flips[0] else 1)*d1['spacing']/1000*i for i in range(d1['count'])];ys=[y0+(-1 if flips[1] else 1)*d2['spacing']/1000*i for i in range(d2['count'])]
                     call('','helpers','CheckHolePattern','@model',hole['dia']/1000,min(xs),max(xs),min(ys),max(ys))
             else:
                 full=abs(o['angle'])==360;spacing=math.radians(o['angle'])/(o['count'] if full else o['count']-1)
-                feature=call(fresh('pattern'),'model.Patterns','AddByCircular',1,a,base,o['count'],spacing,array('Double',[0,0,0]),enum('sePatternFixedOffset','PatternOffsetTypeConstants'),enum('sePatternCurveLeftSide','PatternCurveAnchorSideConstants'),not full)
+                feature=call(fresh('pattern'),pattern_on,'AddByCircular',1,a,base,o['count'],spacing,array('Double',[0,0,0]),enum('sePatternFixedOffset','PatternOffsetTypeConstants'),enum('sePatternCurveLeftSide','PatternCurveAnchorSideConstants'),not full)
         elif t=='sweep' and o['path'] in paths3d:
             # The path is a connected 3D polyline; the sweep follows the derived composite curve of its edges.
             before=fresh('volume')
@@ -1164,8 +1243,11 @@ def plan(design):
                 spec=params.get('plane',params.get('base','XY'))
                 plane(dict(params,base=spec) if isinstance(spec,str) else dict(spec,**{k:v for k,v in params.items() if k!='plane'}))
         if feature:
-            kinds={'extrude':'ExtrudedCutout' if o.get('op')=='cut' else 'ExtrudedProtrusion','revolve':'RevolvedCutout' if o.get('op')=='cut' else 'RevolvedProtrusion','hole':'Hole','fillet':'Round','fillet_variable':'Round','chamfer':'Chamfer','shell':'Thinwall','pattern_rect':'Pattern','pattern_circ':'Pattern','sweep':'SweptProtrusion','loft':'LoftedProtrusion','app_specific':'MirrorCopy','sheetmetal':'Flange'}
+            kinds={'extrude':'ExtrudedCutout' if o.get('op')=='cut' else 'ExtrudedProtrusion','revolve':'RevolvedCutout' if o.get('op')=='cut' else 'RevolvedProtrusion','hole':'Hole','fillet':'Round','fillet_variable':'Round','chamfer':'Chamfer','shell':'Thinwall','pattern_rect':'Pattern','pattern_circ':'Pattern','sweep':'SweptProtrusion','loft':'LoftedProtrusion','app_specific':'MirrorCopy','sheetmetal':'Flange','thread':'Thread'}
             features[o.get('name','last')]=(feature,kinds[t])
+    if design.get('id') in BODY_FACES and multi:
+        # The faces each design body ends with (the recipe's expected text), read back after the last feature.
+        call('','helpers','CheckBodyFaces','@doc',array('Int32',BODY_FACES[design['id']]))
     return commands
 
 
@@ -1227,6 +1309,10 @@ TYPED_CALLS = {('doc.Models','AddBaseContourFlange'):'Models',('model.ContourFla
                ('model.Unbends','Add'):'Unbends',('model.Rebends','Add'):'Rebends'}
 
 
+# Members whose ByRef Object[] arguments the installed interface takes by reflection (the body array of a multi-body cut).
+TYPED_MEMBERS = {'AddThroughAllMultiBody':'ExtrudedCutouts','AddFiniteMultiBody':'ExtrudedCutouts'}
+
+
 def vb_literal(value):
     if value is None:return 'Nothing'
     if isinstance(value,dict):
@@ -1259,6 +1345,10 @@ def module_source(spec):
             rendered=[argument(a) for a in args]
             target='' if receiver=='helpers' else receiver+'.'
             if action=='set':statement=target+member+' = '+vb_literal(args[0])
+            elif receiver=='model.Threads' and member=='AddEx':
+                statement=dest+' = AddThread('+receiver+', '+', '.join(rendered)+')'
+            elif member in TYPED_MEMBERS:
+                statement=dest+' = InvokeTyped('+receiver+', '+vb_literal(TYPED_MEMBERS[member])+', '+vb_literal(member)+', New Object() {'+', '.join(rendered)+'})'
             elif member in ('AddSweptProtrusion','AddLoftedProtrusion'):
                 statement=dest+' = TrySectionShapes('+receiver+', '+vb_literal(member)+', New Object() {'+', '.join(rendered)+'})'
             elif receiver=='model.Flanges' and member=='Add':
@@ -1682,6 +1772,176 @@ Public Module SolidEdgeFixtureBuilder
             ex.Data("ExpectationMismatch") = True
             Throw ex
         End If
+        Catch ex As Exception
+            If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+            Throw
+        End Try
+    End Sub
+    Private Function BodyOf(ByVal doc As Object, ByVal index As Integer) As Object
+        Try
+        ' The design body of the index-th model (Models.Item order is creation order: measured with Models.AddBody / Intersects).
+        If index < 1 OrElse index > CInt(doc.Models.Count) Then Throw New Exception("design body " & CStr(index) & " does not exist: the part has " & CStr(doc.Models.Count) & " models")
+        Return doc.Models.Item(index).Body
+        Catch ex As Exception
+            If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+            Throw
+        End Try
+    End Function
+    Private Sub CheckBodyScope(ByVal doc As Object, ByVal feature As Object, ByVal expected As Integer)
+        Try
+        ' ExtrudedCutout.GetBodyArray(ByRef MultiBodyCut, ByRef NumberOfBodies, ByRef BodyArray) reports the design bodies the cut was given.
+        If feature Is Nothing Then Throw New Exception("multi-body cut: returned no feature")
+        Dim chosen As Boolean = False, count As Integer = 0, bodies As Object = Nothing
+        Try
+            feature.GetBodyArray(chosen, count, bodies)
+        Catch lateFailure As Exception
+            Try
+                Dim method As System.Reflection.MethodInfo = ApiType("_IExtrudedCutoutAuto").GetMethod("GetBodyArray")
+                If method Is Nothing Then Throw New Exception("GetBodyArray signature missing")
+                Dim args As Object() = {False, 0, Nothing}
+                method.Invoke(feature, args)
+                chosen = CBool(args(0)) : count = CInt(args(1)) : bodies = args(2)
+            Catch reflectionFailure As Exception
+                CardNote("GetBodyArray unavailable: " & lateFailure.Message & "; interface: " & reflectionFailure.ToString() & "; checking per-body faces and volumes")
+                For i As Integer = 1 To CInt(doc.Models.Count)
+                    Dim body As Object = doc.Models.Item(i).Body
+                    Dim volume As Double = CDbl(body.Volume)
+                    If volume <= 0 Then Throw Mismatch("body " & CStr(i) & " has no positive volume")
+                    CardNote("body " & CStr(i) & ": faces=" & CStr(body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll")).Count) & ", volume=" & CStr(volume))
+                Next
+                ' CheckBodyFaces at recipe completion checks the expected faces per body.
+                Return
+            End Try
+        End Try
+        ' A cut that takes every body may report itself as an ordinary cut; any other scope must be stored as a body list.
+        Dim everything As Boolean = (expected = CInt(doc.Models.Count))
+        If Not ((chosen AndAlso count = expected) OrElse (Not chosen AndAlso everything)) Then Throw Mismatch("cut body scope: reads back MultiBodyCut=" & CStr(chosen) & " with " & CStr(count) & " bodies; expected " & CStr(expected) & " of " & CStr(doc.Models.Count))
+        Catch ex As Exception
+            If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+            Throw
+        End Try
+    End Sub
+    Private Function FaceCount(ByVal doc As Object) As Integer
+        Dim total As Integer = 0
+        For i As Integer = 1 To CInt(doc.Models.Count)
+            Try
+                total += CInt(doc.Models.Item(i).Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll")).Count)
+            Catch readFailure As System.Runtime.InteropServices.COMException
+                Continue For
+            End Try
+        Next
+        Return total
+    End Function
+    Private Sub CheckBodyFaces(ByVal doc As Object, ByVal expected As Integer())
+        Try
+        ' Faces of each design body in body order, read from the bodies themselves (a cut that missed its body shows here).
+        Dim found As New List(Of Integer)()
+        For i As Integer = 1 To CInt(doc.Models.Count)
+            Try
+                found.Add(CInt(doc.Models.Item(i).Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll")).Count))
+            Catch readFailure As System.Runtime.InteropServices.COMException
+                Continue For
+            End Try
+        Next
+        Dim wanted As New List(Of Integer)(expected)
+        Dim same As Boolean = (found.Count = wanted.Count)
+        For i As Integer = 0 To Math.Min(found.Count, wanted.Count) - 1
+            If found(i) <> wanted(i) Then same = False
+        Next
+        If Not same Then Throw Mismatch("faces per design body: measured " & String.Join(", ", found.ConvertAll(Function(v As Integer) CStr(v)).ToArray()) & "; expected " & String.Join(", ", wanted.ConvertAll(Function(v As Integer) CStr(v)).ToArray()))
+        Catch ex As Exception
+            If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+            Throw
+        End Try
+    End Sub
+    Private Sub SuppressRound(ByVal doc As Object, ByVal model As Object, ByVal feature As Object)
+        Try
+        ' Round.Suppress (Boolean get/set, measured by reflection on Solid Edge 2026): the Round stays in the feature tree, switched off.
+        Dim before As Double = BodyVolume(doc)
+        Dim rounds As Integer = CInt(model.Rounds.Count)
+        If rounds < 1 Then Throw New Exception("suppress: the part has no Round")
+        feature.Suppress = True
+        If Not CBool(feature.Suppress) Then Throw Mismatch("Round.Suppress reads back False after it was set True")
+        If CInt(model.Rounds.Count) <> rounds Then Throw Mismatch("the suppressed Round left the tree: Rounds.Count " & CStr(rounds) & " before, " & CStr(model.Rounds.Count) & " after")
+        Dim after As Double = BodyVolume(doc)
+        If after <= before + Math.Abs(before) * 0.000000001 Then Throw Mismatch("the suppressed Round did not give the sharp edge back: volume before=" & CStr(before) & " after=" & CStr(after) & " m^3")
+        CardNote("Round suppressed (Round.Suppress read back True, Rounds.Count " & CStr(rounds) & ", volume " & CStr(Math.Round(before * 1000000000.0, 3)) & " -> " & CStr(Math.Round(after * 1000000000.0, 3)) & " mm3)")
+        Catch ex As Exception
+            If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+            Throw
+        End Try
+    End Sub
+    Private Function ThreadKey(ByVal text As String) As String
+        Return System.Text.RegularExpressions.Regex.Replace(text.ToLowerInvariant(), "[^0-9a-z]", "")
+    End Function
+    Private Function ThreadData(ByVal doc As Object, ByVal designation As String, ByVal tolerance As String, ByVal nominal As Double, ByVal diameter As Double, ByVal internal As Boolean, ByVal depth As Double, ByVal offset As Double, ByVal leftHanded As Boolean) As Object
+        Try
+        ' HoleData of the thread: the standard-table row comes from HoleData.ThreadDataByDescription (set only); the description read back
+        ' must hold the designation, so a row that was not found cannot pass as the requested thread.
+        Dim data As Object = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), diameter, 0, 0, 0, 0, 0)
+        Dim candidates As New List(Of String) From {designation, designation.Replace(" ", ""), designation & " " & tolerance, designation & "-" & tolerance, designation.Replace("-", " "), designation.Replace("x", " x ")}
+        Dim chosen As String = Nothing, tried As String = ""
+        For Each candidate As String In candidates
+            Try
+                ApiType("HoleData").InvokeMember("ThreadDescription", System.Reflection.BindingFlags.SetProperty, Nothing, data, New Object() {candidate})
+                Dim read As String = CStr(data.ThreadDescription)
+                If ThreadKey(read).Contains(ThreadKey(designation)) Then
+                    chosen = candidate
+                    Exit For
+                End If
+                tried &= "'" & candidate & "' gave '" & read & "'; "
+            Catch lookup As Exception
+                tried &= "'" & candidate & "' refused (" & lookup.Message & "); "
+            End Try
+        Next
+        If chosen Is Nothing Then Throw Mismatch("thread standard table: no row for designation " & designation & ": " & tried)
+        data.ThreadDiameterOption = CInt(ApiConstant("ThreadDiameterOptionConstants", If(internal, "seInternalMinorDiameter", "seNominalDiameter")))
+        data.IsThreadLeftHanded = If(leftHanded, 1, 0)
+        data.ThreadOffset = offset
+        If depth < 0 Then
+            data.ThreadDepthMethod = ApiConstant("FeaturePropertyConstants", "igFull")
+        Else
+            data.ThreadDepthMethod = ApiConstant("FeaturePropertyConstants", "igFinite")
+            data.ThreadDepth = depth
+        End If
+        If (CInt(data.IsThreadLeftHanded) <> 0) <> leftHanded Then Throw Mismatch("thread hand did not read back")
+        If Math.Abs(CDbl(data.ThreadOffset) - offset) > 0.0000001 Then Throw Mismatch("thread offset reads back " & CStr(data.ThreadOffset) & " m; expected " & CStr(offset))
+        If depth >= 0 AndAlso Math.Abs(CDbl(data.ThreadDepth) - depth) > 0.0000001 Then Throw Mismatch("thread length reads back " & CStr(data.ThreadDepth) & " m; expected " & CStr(depth))
+        Dim got As Double = CDbl(data.ThreadNominalDiameter)
+        If Math.Abs(got - nominal) > 0.000001 Then CardNote("standard table " & designation & ": nominal diameter " & CStr(Math.Round(got * 1000, 4)) & " mm, not the requested " & CStr(Math.Round(nominal * 1000, 4)) & " mm")
+        Return data
+        Catch ex As Exception
+            If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+            Throw
+        End Try
+    End Function
+    Private Function AddThread(ByVal threads As Object, ByVal data As Object, ByVal count As Integer, ByVal cylinders As Array, ByVal ends As Array, ByVal physical As Boolean, ByVal reserved1 As Object, ByVal reserved2 As Object) As Object
+        Try
+            Return threads.AddEx(data, count, cylinders, ends, physical, reserved1, reserved2)
+        Catch faceFailure As Exception
+            CardNote("Threads.AddEx Face arrays refused: " & faceFailure.Message & "; trying Object arrays")
+            Try
+                Return threads.AddEx(data, count, TypedArray("Object", New Object() {cylinders.GetValue(0)}), TypedArray("Object", New Object() {ends.GetValue(0)}), physical, reserved1, reserved2)
+            Catch objectFailure As Exception
+                Throw Mismatch("Threads.AddEx Face arrays: " & faceFailure.Message & "; Object arrays: " & objectFailure.Message)
+            End Try
+        End Try
+    End Function
+    Private Sub CheckThread(ByVal doc As Object, ByVal model As Object, ByVal feature As Object, ByVal data As Object, ByVal designation As String, ByVal physical As Boolean, ByVal facesBefore As Integer, ByVal volumeBefore As Double)
+        Try
+        If feature Is Nothing Then Throw New Exception("Threads.AddEx: returned no feature")
+        If CInt(model.Threads.Count) < 1 Then Throw Mismatch("Threads.Count is 0 after Threads.AddEx")
+        If CBool(feature.Suppress) Then Throw Mismatch("the thread feature is suppressed")
+        Dim facesAfter As Integer = FaceCount(doc)
+        Dim volumeAfter As Double = BodyVolume(doc)
+        If physical Then
+            ' A modeled thread cuts or adds helical faces: more faces and a changed volume.
+            If facesAfter <= facesBefore Then Throw Mismatch("modeled thread added no helical faces: " & CStr(facesBefore) & " faces before, " & CStr(facesAfter) & " after")
+            If Math.Abs(volumeAfter - volumeBefore) <= Math.Abs(volumeBefore) * 0.000000001 Then Throw Mismatch("modeled thread left the volume unchanged (" & CStr(volumeBefore) & " m^3)")
+        ElseIf facesAfter <> facesBefore Then
+            Throw Mismatch("cosmetic thread changed the face count: " & CStr(facesBefore) & " before, " & CStr(facesAfter) & " after")
+        End If
+        CardNote("thread " & designation & " (" & CStr(data.ThreadDescription) & "), nominal " & CStr(Math.Round(CDbl(data.ThreadNominalDiameter) * 1000, 4)) & " mm, " & If(physical, "modeled", "cosmetic") & ": faces " & CStr(facesBefore) & " -> " & CStr(facesAfter) & ", volume " & CStr(Math.Round(volumeBefore * 1000000000.0, 3)) & " -> " & CStr(Math.Round(volumeAfter * 1000000000.0, 3)) & " mm3")
         Catch ex As Exception
             If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
