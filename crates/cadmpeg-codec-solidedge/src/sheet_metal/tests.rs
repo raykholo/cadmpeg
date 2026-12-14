@@ -10,7 +10,7 @@ use cadmpeg_ir::design::ops::sheet_metal::{BendAllowance, NormalSide, SheetMetal
 use cadmpeg_ir::design::options::NativeOption;
 
 use crate::test_support::{
-    extent_document_with_streams, variable_table, Member2d, ProfileFrame, Slot, Slots,
+    document, extent_document_with_streams, variable_table, Member2d, ProfileFrame, Slot, Slots,
 };
 use crate::SolidEdgeCodec;
 
@@ -104,13 +104,9 @@ fn twelve_records_state_a_rule() {
     let rules = &result.ir().design.sheet_metal_rules;
     assert_eq!(rules.len(), 1);
     let rule = &rules[0];
-    assert_eq!(
-        rule.native_ref,
-        Some(cadmpeg_ir::ids::Identity::compose(
-            &cadmpeg_ir::identity_namespace!("solidedge", "container", "stream"),
-            cadmpeg_ir::ids::IdentityKey::encode_key_text("CustomPropertyVariableInfo"),
-        ))
-    );
+    assert_eq!(rule.native_ref, None);
+    let errors = design_errors(&result);
+    assert!(errors.is_empty(), "{errors:?}");
     let Some(Dimension::Literal(thickness)) = &rule.thickness else {
         panic!("expected a literal thickness");
     };
@@ -144,6 +140,37 @@ fn twelve_records_state_a_rule() {
         .1;
     assert_eq!(method, &NativeOption::Integer(Dimension::Literal(0)));
     assert!(!codes(&result).contains(&"sheet-metal.bend-method-unread".to_owned()));
+}
+
+/// The validation errors of `result`, with the source metadata removed.
+fn design_errors(result: &DecodeResult) -> Vec<String> {
+    let mut ir = result.ir().clone();
+    ir.source = None;
+    cadmpeg_ir::validate::validate_neutral(&ir)
+        .expect("validation runs")
+        .findings
+        .into_iter()
+        .filter(|finding| finding.severity >= cadmpeg_ir::report::Severity::Error)
+        .map(|finding| finding.message)
+        .collect()
+}
+
+#[test]
+fn rule_without_feature_order_has_its_own_scope() {
+    let result = decode(document(&[(
+        "CustomPropertyVariableInfo",
+        variable_table(12, &records(0.0)),
+    )]));
+    let design = &result.ir().design;
+    assert_eq!(design.sheet_metal_rules.len(), 1);
+    assert_eq!(design.scopes.len(), 1);
+    assert_eq!(
+        design.scopes[0].definition,
+        design.sheet_metal_rules[0].scope
+    );
+    assert!(design.scopes[0].roots.is_empty());
+    let errors = design_errors(&result);
+    assert!(errors.is_empty(), "{errors:?}");
 }
 
 #[test]

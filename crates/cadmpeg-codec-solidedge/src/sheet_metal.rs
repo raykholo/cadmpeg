@@ -264,11 +264,38 @@ fn rule(
         allowance,
         native_options,
         source_settings,
-        native_ref: Some(cadmpeg_ir::ids::Identity::compose(
-            &cadmpeg_ir::identity_namespace!("solidedge", "container", "stream"),
-            cadmpeg_ir::ids::IdentityKey::encode_key_text(STREAM),
-        )),
+        native_ref: None,
     }))
+}
+
+/// Give the sheet-metal rule of `definition` a design scope where the
+/// feature order states none.
+pub(crate) fn scope_rule(definition: &ProductDefinitionId, ir: &mut CadIr) {
+    let ruled = ir
+        .design
+        .sheet_metal_rules
+        .iter()
+        .any(|rule| rule.scope == *definition);
+    if ruled
+        && !ir
+            .design
+            .scopes
+            .iter()
+            .any(|scope| scope.definition == *definition)
+    {
+        ir.design
+            .scopes
+            .push(cadmpeg_ir::design::scope::DesignScope {
+                definition: definition.clone(),
+                roots: Vec::new(),
+                active_configuration: None,
+                active_arrangements: std::collections::BTreeSet::new(),
+                occurrences: std::collections::BTreeMap::new(),
+                current: Vec::new(),
+                unproduced: std::collections::BTreeSet::new(),
+                unstated: None,
+            });
+    }
 }
 
 /// State the sheet-metal rule of the variable table, when it lists the
