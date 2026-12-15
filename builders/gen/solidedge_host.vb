@@ -451,7 +451,7 @@ Public Module SolidEdgeFixtureHost
             PrivacySweep(run)
             UpdatePrivacyResults(run)
         End If
-        If crash IsNot Nothing Then Throw New Exception(HidePrivatePath(SolidEdgeFixtureBuilder.PersonMessage(crash), False), crash)
+        If crash IsNot Nothing AndAlso Not File.Exists(Path.Combine(run, "results.json")) Then Throw New Exception(HidePrivatePath(SolidEdgeFixtureBuilder.PersonMessage(crash), False), crash)
         Dim zip As String = WriteZip(run)
         If Not String.Equals(buildParent, chosen, StringComparison.OrdinalIgnoreCase) Then
             Directory.CreateDirectory(chosen)
@@ -494,6 +494,25 @@ Public Module SolidEdgeFixtureHost
         Next
         Lines.Add("Output folder: " & HidePrivatePath(run, False))
         Lines.Add(CStr(rows.Length) & " recipe" & If(rows.Length = 1, "", "s") & If(part > 0, " in part " & CStr(part) & " of " & CStr(parts), "") & ": " & CStr(built) & " built, " & CStr(rows.Length - built - notScripted) & " failed, " & CStr(notScripted) & " not scripted (details in FixtureBuilder.log).")
+        If crash IsNot Nothing Then
+            Dim retryPart As Integer = part
+            If retryPart <= 0 Then
+                Dim groups As List(Of List(Of Object)) = PartGroups(PayloadDesigns(payload))
+                Dim lastId As String = CStr(CType(rows(rows.Length - 1), Dictionary(Of String, Object))("id"))
+                For k As Integer = 0 To groups.Count - 1
+                    For Each design As Object In groups(k)
+                        If CStr(design("id")) = lastId Then retryPart = k + 1
+                    Next
+                Next
+            End If
+            ' Remember this part, rather than advancing past unfinished work.
+            If retryPart = 1 Then
+                RememberFinishedPart(parts, parts)
+            Else
+                RememberFinishedPart(retryPart - 1, parts)
+            End If
+            Throw New Exception("The builder stopped: " & HidePrivatePath(SolidEdgeFixtureBuilder.PersonMessage(crash), False) & vbCrLf & "Finished recipes are saved. Attach this file in the DM:" & vbCrLf & HandedOver & vbCrLf & "Restart Solid Edge and run part " & CStr(retryPart) & " of " & CStr(parts) & " again.", crash)
+        End If
         If part > 0 AndAlso part < parts Then Lines.Add("Then run part " & CStr(part + 1) & " of " & CStr(parts) & ".")
     End Sub
     ' Select the zip in Explorer (a person only).
