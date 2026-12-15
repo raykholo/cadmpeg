@@ -8,12 +8,11 @@ try:
     from . import core, version_guard
 except ImportError:
     import core, version_guard
-BUILDER_VERSION = '2026.12.14.1'
+BUILDER_VERSION = '2026.12.15.1'
 LAST_PUBLISHED = '2026.11.28.1'
-SUPPORTED_OPS = ('sketch', 'extrude', 'revolve', 'fillet', 'chamfer', 'shell', 'sweep', 'loft', 'assembly')
+SUPPORTED_OPS = ('sketch', 'extrude', 'revolve', 'fillet', 'chamfer', 'shell', 'sweep', 'loft', 'hole', 'assembly')
 
 OPS_NOT_EXPRESSIBLE = {
-    'hole': 'Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature.',
     'pattern_rect': 'Feature patterns need NXOpen.Features.PatternFeatureBuilder; its member names are not confirmed in public NX Open documentation.',
     'pattern_circ': 'Feature patterns need NXOpen.Features.PatternFeatureBuilder; its member names are not confirmed in public NX Open documentation.',
     'fillet_variable': 'Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public NX Open documentation.',
@@ -30,7 +29,7 @@ APP_SPECIFIC = {
     'appearance': 'Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirmed in public NX Open documentation.',
 }
 ASSEMBLY_NOT_EXPRESSIBLE = {
-    'constraint': 'Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation.',
+    'constraint': 'Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal.',
     'pattern': 'Component patterns need the component pattern builders, not confirmed in public NX Open documentation.',
     'mirror': 'Mirror assemblies need the mirror assembly wizard builders, not confirmed in public NX Open documentation.',
     'joint': 'Joints and motion need the Motion application, not covered by this journal.',
@@ -110,7 +109,7 @@ def _assembly_reason(op):
     if 'insert' in keys:
         ins = op['insert']
         at = ins.get('at')
-        if not (at == 'off_to_side_default' or (isinstance(at, list) and len(at) == 3)):
+        if not ((isinstance(at, str) and at in ('off_to_side_default', 'default')) or (isinstance(at, list) and len(at) == 3)):
             return ASSEMBLY_NOT_EXPRESSIBLE['other']
         if set(ins) - {'recipe', 'at', 'name', 'grounded', 'rotate', 'R_scored'}:
             return ASSEMBLY_NOT_EXPRESSIBLE['other']
@@ -121,7 +120,12 @@ def _assembly_reason(op):
             if why:
                 return why
         return ''
-    for key in ('constraint', 'pattern', 'mirror', 'joint'):
+    if 'constraint' in keys:
+        c = op['constraint']
+        if c['type'] in ('mate', 'flush', 'angle', 'insert', 'tangent', 'concentric', 'distance', 'parallel', 'perpendicular', 'fix') and not ('limit' in c or 'cone_limit' in c):
+            return ''
+        return ASSEMBLY_NOT_EXPRESSIBLE['constraint']
+    for key in ('pattern', 'mirror', 'joint'):
         if key in keys:
             return ASSEMBLY_NOT_EXPRESSIBLE[key]
     if 'component' in keys:

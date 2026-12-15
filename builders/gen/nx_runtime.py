@@ -232,6 +232,27 @@ def make_direction(part, nx, vector, origin=(0, 0, 0)):
 
 def find_edge(part, nx, body, selector):
     """The one straight edge of `body` through selector['through'] along selector['dir']; zero or several is an error."""
+    if 'tangent' in selector:
+        from NXOpen import UF
+        evaluator = UF.UFSession.GetUFSession().Eval
+        found = []
+        free = nx_member(evaluator, 'Free', 'UF.Eval.Free')
+        for edge in body.GetEdges():
+            handle = nx_member(evaluator, 'Initialize2', 'UF.Eval.Initialize2')(edge.Tag)
+            try:
+                if not nx_member(evaluator, 'IsArc', 'UF.Eval.IsArc')(handle):
+                    continue
+                arc = nx_member(evaluator, 'AskArc', 'UF.Eval.AskArc')(handle)
+                radial = [selector['through'][i]-arc.center[i] for i in range(3)]
+                tangent = selector['tangent']
+                normal = [arc.x_axis[1]*arc.y_axis[2]-arc.x_axis[2]*arc.y_axis[1], arc.x_axis[2]*arc.y_axis[0]-arc.x_axis[0]*arc.y_axis[2], arc.x_axis[0]*arc.y_axis[1]-arc.x_axis[1]*arc.y_axis[0]]
+                if abs(sum(v*v for v in radial)-arc.radius**2) < 1e-4 and abs(sum(radial[i]*normal[i] for i in range(3))) < 1e-4 and abs(sum(radial[i]*tangent[i] for i in range(3))) < 1e-4 and abs(sum(normal[i]*tangent[i] for i in range(3))) < 1e-4:
+                    found.append(edge)
+            finally:
+                free(handle)
+        if len(found) != 1:
+            raise RuntimeError('circular edge selection')
+        return found[0]
     through, axis = selector['through'], 'XYZ'.index(selector['dir'])
     found = []
     for edge in body.GetEdges():
@@ -254,6 +275,14 @@ def find_face(uf, body, selector):
         data = read_face_data(uf, face, body)
         if len(data) > 7 and data[7]:
             APPROXIMATE.add('face-vertex-fallback')
+        if data[0] == 16:  # cylindrical face: radial outward normal at the selector point
+            centre, direction, radius, flag = data[1], data[2], data[4], data[6]
+            delta = [point[i]-centre[i] for i in range(3)]
+            axial = sum(delta[i]*direction[i] for i in range(3))
+            radial = [delta[i]-axial*direction[i] for i in range(3)]
+            if abs(sum(v*v for v in radial)-radius*radius) < 1e-4 and abs(radial[axis]*flag-radius*sign) < 1e-4:
+                found.append(face)
+            continue
         if data[0] != 22:
             continue
         # (type, point on the plane, plane normal, box, radius, radius data, normal flag: 1 same as the plane normal, -1 opposite)
@@ -270,6 +299,110 @@ def rule_collector(part, rule):
     collector = part.ScCollectors.CreateCollector()
     collector.ReplaceRules([rule], False)
     return collector
+
+
+def nx_member(owner, name, call):
+    """Resolve a required member without exposing NX's path-bearing exception text."""
+    try:
+        return getattr(owner, name)
+    except AttributeError:
+        raise RuntimeError('Required NX Open call unavailable: ' + call) from None
+
+
+def nx_set(owner, name, value, call):
+    nx_member(owner, name, call)
+    try:
+        setattr(owner, name, value)
+    except AttributeError:
+        raise RuntimeError('Required NX Open call unavailable: ' + call) from None
+
+
+def hole_feature(part, nx, uf, op):
+    find_face(uf, list(part.Bodies)[0], op['on_face']['face'])
+    hp = nx_member(nx.Features, 'HolePackage', 'NXOpen.Features.HolePackage')
+    enums = nx_member(nx.Features, 'HolePackageBuilder', 'NXOpen.Features.HolePackageBuilder')
+    builder = nx_member(part.Features, 'CreateHolePackageBuilder', 'Features.CreateHolePackageBuilder')(
+        nx_member(hp, 'Null', 'HolePackage.Null'))
+    destroy = nx_member(builder, 'Destroy', 'HolePackageBuilder.Destroy')
+    def enum(group, name):
+        return nx_member(nx_member(enums, group, 'HolePackageBuilder.' + group), name, 'HolePackageBuilder.' + group + '.' + name)
+    def formula(name, value):
+        expression = nx_member(builder, name, 'HolePackageBuilder.' + name)
+        nx_member(expression, 'SetFormula', name + '.SetFormula')(str(value))
+    try:
+        nx_set(builder, 'Type', enum('Types', 'GeneralHole'), 'HolePackageBuilder.Type')
+        formula('GeneralSimpleHoleDiameter', op['dia'])
+        nx_set(builder, 'HoleDepthLimitOption', enum('HoleDepthLimitOptions', 'ThroughBody' if op.get('through_all') else 'Value'), 'HolePackageBuilder.HoleDepthLimitOption')
+        if not op.get('through_all'):
+            formula('GeneralSimpleHoleDepth', op['depth'])
+        form = op.get('hole_type', 'simple')
+        if form != 'simple':
+            nx_set(builder, 'GeneralHoleForm', enum('HoleForms', {'counterbore': 'Counterbored', 'countersink': 'Countersunk'}[form]), 'HolePackageBuilder.GeneralHoleForm')
+            for name, key in ((('GeneralCounterboreDiameter', 'cb_dia'), ('GeneralCounterboreDepth', 'cb_depth')) if form == 'counterbore' else (('GeneralCountersinkDiameter', 'cs_dia'), ('GeneralCountersinkAngle', 'cs_angle'))):
+                formula(name, op[key])
+        point = nx_member(part.Points, 'CreatePoint', 'Points.CreatePoint')(p3(nx, op['at']))
+        rule = nx_member(part.ScRuleFactory, 'CreateRuleCurveDumbFromPoints', 'ScRuleFactory.CreateRuleCurveDumbFromPoints')([point])
+        section = nx_member(builder, 'HolePosition', 'HolePackageBuilder.HolePosition')
+        nx_member(section, 'AddToSection', 'HolePosition.AddToSection')([rule], point, None, None, p3(nx, op['at']), nx.Section.Mode.Create, False)
+        return nx_member(builder, 'Commit', 'HolePackageBuilder.Commit')()
+    finally:
+        destroy()
+
+
+def assembly_constraint(part, nx, uf, components, spec):
+    positioner = nx_member(part.ComponentAssembly, 'Positioner', 'ComponentAssembly.Positioner')
+    nx_member(positioner, 'BeginAssemblyConstraints', 'Positioner.BeginAssemblyConstraints')()
+    end = nx_member(positioner, 'EndAssemblyConstraints', 'Positioner.EndAssemblyConstraints')
+    try:
+        try:
+            establish = nx_member(positioner, 'EstablishNetwork', 'Positioner.EstablishNetwork')
+        except RuntimeError:
+            establish = nx_member(positioner, 'CreateNetwork', 'Positioner.CreateNetwork')
+        network = establish()
+        positioning = nx_member(nx, 'Positioning', 'NXOpen.Positioning')
+        enums = nx_member(positioning, 'Constraint', 'Positioning.Constraint')
+        kind = spec['type']
+        def reference(side, edge=False):
+            component, base, grounded, at = components[side['component']]
+            body = list(base.Bodies)[0]
+            selector = dict(side.get('edge', side.get('face')))
+            # Select in prototype coordinates, then map to the occurrence.
+            # Selectors describe prototype geometry, independent of placement.
+            geometry = find_edge(base, nx, body, selector) if edge else find_face(uf, body, selector)
+            geometry = nx_member(component, 'FindOccurrence', 'Component.FindOccurrence')(geometry)
+            return component, geometry, grounded
+        types = {'mate':'Touch', 'flush':'Touch', 'angle':'Angle', 'insert':'Concentric', 'tangent':'Tangent', 'concentric':'Concentric', 'distance':'Distance', 'parallel':'Parallel', 'perpendicular':'Perpendicular', 'fix':'Fix'}
+        def add(ctype, refs):
+            constraint = nx_member(positioner, 'CreateConstraint', 'Positioner.CreateConstraint')(True)
+            align = 'ContraAlign' if kind in ('mate','insert') or spec.get('solution') == 'inside' else 'CoAlign'
+            nx_set(constraint, 'ConstraintAlignment', nx_member(nx_member(enums, 'Alignment', 'Constraint.Alignment'), align, 'Constraint.Alignment.'+align), 'ComponentConstraint.ConstraintAlignment')
+            nx_set(constraint, 'ConstraintType', nx_member(nx_member(enums, 'Type', 'Constraint.Type'), ctype, 'Constraint.Type.'+ctype), 'ComponentConstraint.ConstraintType')
+            for component, geometry, grounded in refs:
+                ref = nx_member(constraint, 'CreateConstraintReference', 'ComponentConstraint.CreateConstraintReference')(component, geometry, False, False, False)
+                if grounded:
+                    nx_member(ref, 'SetFixHint', 'ConstraintReference.SetFixHint')(True)
+            if ctype in ('Distance', 'Angle'):
+                nx_member(constraint, 'SetExpression', 'ComponentConstraint.SetExpression')(str(spec.get('angle', spec.get('distance', spec.get('offset', 0)))))
+            nx_member(network, 'AddConstraint', 'Network.AddConstraint')(constraint)
+        refs = [reference(spec[k], kind in ('insert','concentric')) for k in ('a','b')]
+        add('Distance' if kind in ('mate','flush') and spec.get('offset') else types[kind], refs)
+        if kind == 'insert':
+            faces = []
+            for k in ('a','b'):
+                side = spec[k]
+                component, base, grounded, at = components[side['component']]
+                edge = find_edge(base, nx, list(base.Bodies)[0], side['edge'])
+                # The seating face is the planar face adjacent to the selected circular edge.
+                adjacent = nx_member(edge, 'GetFaces', 'Edge.GetFaces')()
+                candidates = [f for f in adjacent if read_face_data(uf, f)[0] == 22]
+                if len(candidates) != 1:
+                    raise RuntimeError('insert seating face selection')
+                face = nx_member(component, 'FindOccurrence', 'Component.FindOccurrence')(candidates[0])
+                faces.append((component, face, grounded))
+            add('Distance' if spec.get('offset') else 'Touch', faces)
+        nx_member(network, 'Solve', 'Network.Solve')()
+    finally:
+        end()
 
 
 def apply_op(part, nx, uf, op, state):
@@ -364,6 +497,8 @@ def apply_op(part, nx, uf, op, state):
                 builder.CommitFeature()
             finally:
                 builder.Destroy()
+    elif kind == 'hole':
+        hole_feature(part, nx, uf, op)
     elif kind == 'shell':
         body = list(part.Bodies)[0]
         faces = [find_face(uf, body, s['face']) for s in op['remove_faces']]
@@ -481,11 +616,12 @@ def build_assembly(session, nx, out, row):
         part = session.Parts.NewDisplay(ident, nx.Part.Units.Millimeters)
         try:
             volume, lows, highs = 0.0, [], []
+            components = {}
             for op in ops:
                 ins = op.get('insert')
                 if not ins:
                     continue
-                at = [70, 0, 0] if ins['at'] == 'off_to_side_default' else ins['at']
+                at = [70, 0, 0] if ins['at'] == 'off_to_side_default' else [0, 0, 0] if ins['at'] == 'default' else ins['at']
                 recipe = ins['recipe']
                 key = names.get(recipe, row['id'] + '-component-' + recipe)
                 if key not in MEASURED:
@@ -516,6 +652,7 @@ def build_assembly(session, nx, out, row):
                 matrix.Zx, matrix.Zy, matrix.Zz = r[0][2], r[1][2], r[2][2]
                 component, load = part.ComponentAssembly.AddComponent(base, 'Entire Part', ins.get('name', key), p3(nx, at), matrix, -1)
                 load.Dispose()
+                components[ins.get('name', recipe)] = (component, base, ins.get('grounded', False), at)
                 if key in APPROXIMATE:
                     APPROXIMATE.add(ident)
                 vol, box = MEASURED[key]
@@ -524,6 +661,22 @@ def build_assembly(session, nx, out, row):
                 world = [[sum(r[a][b] * c[b] for b in range(3)) + at[a] for a in range(3)] for c in corners]
                 lows.append([min(w[a] for w in world) for a in range(3)])
                 highs.append([max(w[a] for w in world) for a in range(3)])
+            from NXOpen import UF
+            for op in ops:
+                if 'constraint' in op:
+                    assembly_constraint(part, nx, UF.UFSession.GetUFSession(), components, op['constraint'])
+            if any('constraint' in op for op in ops):
+                lows, highs = [], []
+                for component, base, grounded, at in components.values():
+                    origin, matrix = nx_member(component, 'GetPosition', 'Component.GetPosition')()
+                    r = [[matrix.Xx, matrix.Yx, matrix.Zx], [matrix.Xy, matrix.Yy, matrix.Zy], [matrix.Xz, matrix.Yz, matrix.Zz]]
+                    at = [origin.X, origin.Y, origin.Z]
+                    boxes = [read_bounding_box(UF.UFSession.GetUFSession(), body)[0] for body in base.Bodies]
+                    for box in boxes:
+                        corners = [[box[i],box[j],box[k]] for i in (0,3) for j in (1,4) for k in (2,5)]
+                        world = [[sum(r[a][b]*c[b] for b in range(3))+at[a] for a in range(3)] for c in corners]
+                        lows.append([min(w[a] for w in world) for a in range(3)])
+                        highs.append([max(w[a] for w in world) for a in range(3)])
             save_and_export(session, nx, out, part, ident)
             # Volume is the sum of the measured component volumes; the box is the corners of each measured component box,
             # moved by its placement (exact for the 90-degree turns the recipes use).
@@ -598,6 +751,7 @@ def failure_detail(exc, ident):
 def run(session=None, parent=None, ident=None):
     import NXOpen as nx
     import NXOpen.Features
+    import NXOpen.Positioning
     import NXOpen.UF
     session = session or nx.Session.GetSession()
     ident = ident or privacy_identity()
