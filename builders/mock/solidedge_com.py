@@ -24,7 +24,7 @@ SIGNATURES = {
  'Relations2d': {'AddKeypoint': (4, 'Relation', ()), 'AddFix': (1, 'Relation', ()), 'AddHorizontal': (1, 'Relation', ()), 'AddVertical': (1, 'Relation', ())},
  'Dimensions': {'AddLength': (1, 'Dimension', ()), 'AddCircularDiameter': (1, 'Dimension', ())},
  'Profile': {'End': (1, None, ()), 'ToggleConstruction': (1, None, ()), 'ProjectEdge': (1, 'Geometry', ())},
- 'Models': {'AddFiniteExtrudedProtrusion': (4, 'Model', (1,))},
+ 'Models': {'AddFiniteExtrudedProtrusion': (8, 'Model', (1,))},
  'Document': {'SaveAs': (1, None, ()), 'Close': (3, None, ())},
  'PropertySets': {'Item': (1, 'PropertySet', ())},
  'PropertySet': {'Item': (1, 'Property', ())},
@@ -41,9 +41,9 @@ SETTERS = {'Application': {'DisplayAlerts'}, 'Document': {'ModelingMode'},
 
 
 # Expected ordered API signatures; official Siemens links are in solidedge-api.md.
-# counts are required arguments actually emitted; optional tails are omitted.
+# Counts include optional tails; MIN_ARGUMENTS below records legal omissions.
 SIGNATURES.update({
- 'Models': {'AddFiniteExtrudedProtrusion': (4,'Model',(1,)), 'AddFiniteRevolvedProtrusion': (5,'Model',(1,)), 'AddSweptProtrusion': (15,'Model',(1,2,4,5,6)), 'AddLoftedProtrusion': (16,'Model',(1,2,3)), 'AddFiniteBaseHelix': (9,'Model',(3,)), 'AddBody': (2,None,())},
+ 'Models': {'AddFiniteExtrudedProtrusion': (8,'Model',(1,)), 'AddFiniteRevolvedProtrusion': (7,'Model',(1,)), 'AddSweptProtrusion': (15,'Model',(1,2,4,5,6)), 'AddLoftedProtrusion': (18,'Model',(1,2,3)), 'AddFiniteBaseHelix': (17,'Model',(3,)), 'AddBody': (2,None,())},
  'ExtrudedProtrusions': {'Item': (1,'ExtrudedProtrusion',()), 'AddFinite': (4,'ExtrudedProtrusion',()), 'AddThroughAll': (3,'ExtrudedProtrusion',()), 'AddFromTo': (4,'ExtrudedProtrusion',())},
  'ExtrudedCutouts': {'AddFinite': (4,'ExtrudedCutout',()), 'AddThroughAll': (3,'ExtrudedCutout',()), 'AddFromTo': (4,'ExtrudedCutout',())},
  'RevolvedProtrusions': {'Item': (1,'RevolvedProtrusion',()), 'AddFinite': (5,'RevolvedProtrusion',())},
@@ -52,9 +52,9 @@ SIGNATURES.update({
  'LoftedProtrusions': {'Item': (1,'LoftedProtrusion',())},
  'Arcs2d': {'AddByCenterStartEnd': (6,'Arc',())},
  'Points2d': {'Add': (2,'Point',())}, 'Holes2d': {'Add': (2,'Point',())},
- 'HoleDataCollection': {'Add': (7,'HoleData',())},
+ 'HoleDataCollection': {'Add': (21,'HoleData',())},
  'Holes': {'AddFinite': (4,'Hole',()), 'AddThroughAll': (3,'Hole',()), 'AddFromTo': (4,'Hole',())},
- 'Rounds': {'Add': (3,'Round',(1,2)), 'AddVariable': (5,'Round',(1,3,4))},
+ 'Rounds': {'Add': (7,'Round',(1,2)), 'AddVariable': (9,'Round',(1,3,4))},
  'Chamfers': {'AddEqualSetback': (3,'Chamfer',(1,)), 'AddUnequalSetback': (5,'Chamfer',(2,)), 'AddSetbackAngle': (5,'Chamfer',(2,))},
  'Thinwalls': {'Add': (3,'Thinwall',(2,))},
  'Patterns': {'AddByRectangular': (10,'Pattern',(1,)), 'AddByCircular': (9,'Pattern',(1,5))},
@@ -108,6 +108,19 @@ SIGNATURES['helpers'].update({'BodyOf':(2,'Body',()),'CheckBodyScope':(3,None,()
                               'ThreadData':(9,'HoleData',()),'CheckThread':(8,None,())})
 # The standard-table rows the oracle knows (designation -> nominal diameter, mm), like the installed table.
 THREAD_TABLE={'1/4-20 UNC':6.35,'M6x1':6.0,'#10-32 UNF':4.826}
+
+
+# Full reflected arities, with the optional tails used by the builder.
+# SIGNATURES describes the installed API; MIN_ARGUMENTS describes legal omissions.
+MIN_ARGUMENTS = {
+    ('Models', 'AddFiniteExtrudedProtrusion'): 4,
+    ('Models', 'AddFiniteRevolvedProtrusion'): 5,
+    ('Models', 'AddLoftedProtrusion'): 16,
+    ('Models', 'AddFiniteBaseHelix'): 9,
+    ('HoleDataCollection', 'Add'): 7,
+    ('Rounds', 'Add'): 3,
+    ('Rounds', 'AddVariable'): 5,
+}
 
 
 def _mismatch(text):
@@ -405,13 +418,13 @@ class Node:
             raise TypeError('invalid member: '+self.kind+'.'+name)
         count, result, arrays = SIGNATURES[self.kind][name]
         planes=None
-        if self.kind=='Models' and name=='AddFiniteExtrudedProtrusion' and len(args)==8:
+        if self.kind=='Models' and name=='AddFiniteExtrudedProtrusion' and len(args)==8 and all(isinstance(p,Node) and p.kind=='Plane' for p in args[6:8]):
             # Measured on the test machine: the from and to planes come after the distance; the extent is the span between them.
             for plane in args[6:8]:
                 if not isinstance(plane,Node) or plane.kind!='Plane':raise TypeError('from/to must be planes')
             planes=(args[6].values.get('offset',0),args[7].values.get('offset',0))
             args=(args[0],args[1],2,planes[1]-planes[0])+()
-        if len(args) != count:
+        if not MIN_ARGUMENTS.get((self.kind,name),count) <= len(args) <= count:
             raise TypeError(name+': argument count')
         for i in arrays:
             if self.kind=='Models' and name in ('AddSweptProtrusion','AddLoftedProtrusion') and i==(6 if name=='AddSweptProtrusion' else 3) and (args[i] is None or isinstance(args[i],DoubleMatrix)):continue

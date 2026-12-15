@@ -28,6 +28,19 @@ HOST=(ROOT/'builders/gen/solidedge_host.vb').read_text(encoding='utf-8')     # b
 MAIN=(ROOT/'builders/gen/solidedge_main.vb').read_text(encoding='utf-8')     # the program Solid Edge starts (Tools > Macros > Run Macro)
 
 class SolidEdgeTests(unittest.TestCase):
+    def test_measured_mock_signatures(self):
+        # Checked-in reflection excerpt: independent of the mock's declarations.
+        rows = (Path(__file__).with_name('solidedge-signatures.txt')).read_text().splitlines()
+        self.assertGreater(len(rows), 20)
+        for row in rows:
+            match = re.fullmatch(r'(\w+)\.(\w+)\((.*)\) As \w+', row)
+            self.assertIsNotNone(match, row)
+            kind, member, parameters = match.groups()
+            with self.subTest(member=kind+'.'+member):
+                self.assertIn(member, SIGNATURES[kind])
+                self.assertEqual(SIGNATURES[kind][member][0],
+                                 len(parameters.split(',')) if parameters else 0)
+
     @classmethod
     def setUpClass(cls):
         cls.spec=core.load_spec('solidedge');cls.designs=designs(cls.spec);cls.by_id={d['id']:d for d in cls.designs}
@@ -1366,7 +1379,7 @@ class SolidEdgeTests(unittest.TestCase):
             key=(kind,member)
             if key in seen:continue
             seen.add(key);args=list(c[1:]);target=Node(all_app,kind)
-            with self.subTest(api=c[0]),self.assertRaises(TypeError):target.call(member,*(args+[None]))
+            with self.subTest(api=c[0]),self.assertRaises(TypeError):target.call(member,*(args+[None]*(SIGNATURES[kind][member][0]-len(args)+1)))
             for index in SIGNATURES[kind][member][2]:
                 bad=args.copy();bad[index]=list(args[index])
                 with self.subTest(api=c[0],array=index),self.assertRaises(TypeError):target.call(member,*bad)
