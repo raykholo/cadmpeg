@@ -6,6 +6,9 @@ use crate::records::feature::scope::{DesignFeatureKind, DesignScopePayload};
 use crate::records::feature::thread::DesignThreadForm;
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_core::text::NonBlankString;
+use cadmpeg_ir::design::parameter::ParameterValue;
+use cadmpeg_ir::design::units::ValueKind;
+use cadmpeg_ir::scalar::FiniteReal;
 
 const FACES: DesignOperandRole = DesignOperandRole::ROLE_0X10;
 
@@ -271,4 +274,90 @@ fn a_hole_owns_the_adjacent_result_of_its_one_thread() {
     assert!(result_scope(&hole, &scopes).is_none());
     thread.output_bodies.clear();
     assert!(result_scope(&hole, &[hole.clone(), thread]).is_none());
+}
+
+fn offset_thread() -> DesignThreadConstruction {
+    let mut stored = construction();
+    stored.extended = None;
+    stored.form = DesignThreadForm::StandardOwnersLeading;
+    stored
+}
+
+#[test]
+fn a_thread_states_its_flank_angle_and_start_offset_as_native_options() {
+    let stated = document(&offset_thread())
+        .owners([(20, 0.25), (30, 1.0)])
+        .stated();
+    let options = &stated_thread(&stated).native_options;
+    let Some(NativeOption::Angle(Dimension::Literal(angle))) =
+        options.get(&cadmpeg_ir::codec_name!("f3d:thread_flank_angle"))
+    else {
+        panic!("expected the flank angle")
+    };
+    assert!((angle.get() - std::f64::consts::FRAC_PI_3).abs() < 1e-12);
+    let Some(NativeOption::Length(Dimension::Literal(offset))) =
+        options.get(&cadmpeg_ir::codec_name!("f3d:thread_offset"))
+    else {
+        panic!("expected the start offset")
+    };
+    assert!((offset.get() - 2.5).abs() < 1e-12);
+    assert!(stated.lost("the start of the thread"));
+
+    let without = document(&offset_thread()).stated();
+    let options = &stated_thread(&without).native_options;
+    assert!(!options.contains_key(&cadmpeg_ir::codec_name!("f3d:thread_offset")));
+    assert!(options.contains_key(&cadmpeg_ir::codec_name!("f3d:thread_flank_angle")));
+}
+
+#[test]
+fn the_start_offset_of_a_thread_follows_its_parameter() {
+    let mut document = document(&offset_thread())
+        .owners([(20, 0.25), (30, 1.0)])
+        .parameter(
+            "ThreadOffset",
+            ValueKind::Quantity(Quantity::LENGTH),
+            ParameterValue::Number(FiniteReal::new(2.5).unwrap()),
+        );
+    let native = format!(
+        "{}:design-parameter#19",
+        crate::design_v11::body::tests::STREAM
+    );
+    document.parameters[0].native_ref = cadmpeg_ir::native::native_record_id(native.clone());
+    document.places.insert(
+        native,
+        crate::design_v11::parameters::OwnerPlace {
+            list: (
+                crate::design_v11::body::tests::STREAM.to_owned(),
+                crate::design_v11::body::tests::SCOPE,
+            ),
+            ordinal: 0,
+            owner_index: 20,
+            evaluated: FiniteReal::new(0.25).unwrap(),
+        },
+    );
+    let stated = document.stated();
+    assert_eq!(
+        stated_thread(&stated).native_options[&cadmpeg_ir::codec_name!("f3d:thread_offset")],
+        NativeOption::Length(Dimension::Parameter(document.parameters[0].id.clone()))
+    );
+}
+
+#[test]
+fn a_tapped_hole_keeps_the_native_detail_of_its_thread() {
+    let mut stored = construction();
+    stored.form = DesignThreadForm::CompactExtended(crate::records::identity::Located {
+        value: std::num::NonZeroU32::new(10).unwrap(),
+        offset: 0,
+    });
+    let stated = Document::new([
+        scope(DesignFeatureKind::Hole),
+        scope_at(DesignScopePayload::Thread(Some(stored)), 40),
+    ])
+    .stated();
+    let FeatureOperation::Hole(hole) = &stated.operation else {
+        panic!("expected a hole")
+    };
+    assert!(hole
+        .native_options
+        .contains_key(&cadmpeg_ir::codec_name!("f3d:thread_flank_angle")));
 }

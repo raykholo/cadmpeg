@@ -384,7 +384,7 @@ pub(crate) enum F3dLossCode {
     /// An extended Thread prefix stores no face entries for a thread whose
     /// modeled flag is `1`; the thread is read as modeled.
     ThreadModeledEntriesAbsent,
-    /// Thread side, flank angle, exact groove profile, and hand outside the extended prefix stay native.
+    /// Thread side, exact groove profile, and hand outside the extended prefix stay native. The flank angle and start offset have only native options.
     ThreadDetailNative,
     /// The stored radius of the face an external Thread names exceeds half its
     /// major diameter; it is read as the radius before the operation resizes the

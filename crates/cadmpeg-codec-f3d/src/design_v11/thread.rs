@@ -11,7 +11,7 @@ use cadmpeg_ir::design::ops::dressup::{
 use cadmpeg_ir::design::options::{Hand, NativeOption, NativeOptions};
 use cadmpeg_ir::design::units::Quantity;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::PositiveLength;
+use cadmpeg_ir::scalar::{Angle, Length, PositiveLength};
 
 use super::body::{Source, MM_PER_CM};
 use super::read::Read;
@@ -77,7 +77,10 @@ pub(super) fn thread(
         face,
         start: None,
         spec: spec_with_geometric_hand(stored, length, source.read),
-        native_options: options(stored),
+        native_options: options(stored)
+            .into_iter()
+            .chain(native_detail(stored, source.scope, source))
+            .collect(),
         source_settings: NativeOptions::new(),
     })))
 }
@@ -123,6 +126,8 @@ pub(super) fn of_hole(hole: &mut Hole, source: &mut Source<'_>) {
     if stored.external() != Some(false) {
         hole.native_options.extend(options(stored));
     }
+    hole.native_options
+        .extend(native_detail(stored, scope, source));
 }
 
 /// Note what the operation does not state of the thread of `scope`.
@@ -139,7 +144,7 @@ fn detail(
         source.unstated("the start of the thread");
     }
     let mut text = format!(
-        "its thread {} retains its flank angle of {} degrees in its native construction; its groove profile table is unresolved",
+        "its thread {} states its flank angle of {} degrees and its start offset in native options only; its groove profile table is unresolved",
         scope.id,
         stored.angle.degrees(),
     );
@@ -154,6 +159,42 @@ fn detail(
         text.push_str("; its hand is unread");
     }
     source.assume(F3dLossCode::ThreadDetailNative, text);
+}
+
+/// The flank angle and the start offset of the thread of `scope`, which the
+/// thread specification has no field for.
+///
+/// The flank angle is the stored profile angle between the flanks. The start
+/// offset is the value of the owner at local ordinal 0, the distance from the
+/// start of the threaded face to the start of the thread.
+fn native_detail(
+    stored: &DesignThreadConstruction,
+    scope: &DesignParameterScope,
+    source: &Source<'_>,
+) -> NativeOptions {
+    let mut options = NativeOptions::new();
+    if let Some(angle) = Angle::new(stored.angle.degrees().to_radians()) {
+        options.insert(
+            cadmpeg_ir::codec_name!("f3d:thread_flank_angle"),
+            NativeOption::Angle(Dimension::Literal(angle)),
+        );
+    }
+    if let Some(owner) = source.read.local_owner(scope, 0) {
+        let value = owner.evaluated_value().get() * MM_PER_CM;
+        if let Some(literal) = Length::new(value) {
+            options.insert(
+                cadmpeg_ir::codec_name!("f3d:thread_offset"),
+                NativeOption::Length(source.listed_in(
+                    literal,
+                    value,
+                    Quantity::LENGTH,
+                    scope.record_index,
+                    owner.record_index(),
+                )),
+            );
+        }
+    }
+    options
 }
 
 /// Report each thread that names a hole whose feature does not state it.
