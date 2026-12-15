@@ -10456,7 +10456,7 @@
       "rev": 1,
       "app": "solidedge",
       "title": "Hole pattern kinds",
-      "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Along curve: on the same 60 x 60 x 5 plate, seed diameter 4 through hole at (-15,0,5); straight guide segment in XY from (-15,0,0) to (15,0,0), four centers including the seed, spacing 10 toward +X, at x=-15,-5,5,15 and y=0. Suppressed occurrence: use rectangular variant a (seed (5,5,5), three columns toward +X and two rows toward +Y, pitch 10); suppress only the occurrence centered at (25,15,5), leaving five holes.",
+      "source_text": "Solid Edge only Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0.",
       "expect": {
         "a": {
           "volume": 17623.008881569225,
@@ -10775,7 +10775,7 @@
       "app": "solidedge",
       "base": null,
       "title": "View edge display",
-      "source_text": "Solid Edge only. View edge display: one A4 landscape drawing of F04a with a Top part view at 1:1 and hidden lines shown. Each variant must preserve its display setting after save and reopen. Automated view edge display changes are unsupported. CC0: these recipe instructions are dedicated to the public domain. e: In the Top view of F04a, hide only the straight top perimeter edge from (-10,15,10) to (10,15,10) in model coordinates; keep all other edges visible.",
+      "source_text": "Solid Edge only. View edge display: one A4 landscape drawing of F04a with a Top part view at 1:1 and hidden lines shown. Each variant must preserve its display setting after save and reopen. Automated view edge display changes are unsupported. CC0: these recipe instructions are dedicated to the public domain.",
       "expect": {
         "a": {
           "sheets": 1,
@@ -10942,7 +10942,7 @@
       "app": "solidedge",
       "base": null,
       "title": "Dimension text position",
-      "source_text": "Solid Edge onlyDimension text position: draw F04a on one A4 landscape sheet in ISO millimeters, with the default title block, one Top view at 1:1 and one linear width dimension reading 20 mm with default text. Save the native drawing and a PDF. How: create the Top view, dimension the block width, and leave text at its default position. This recipe text is dedicated to the public domain under CC0. f: Radius text moved: dimension the centered diameter 5 hole in F04a as R2.5; place the text anchor 15 mm right and 10 mm above the projected circle center in the Top view (sheet +X right, +Y up).",
+      "source_text": "Solid Edge only Dimension text position: draw F04a on one A4 landscape sheet in ISO millimeters, with the default title block, one Top view at 1:1 and one linear width dimension reading 20 mm with default text. Save the native drawing and a PDF. How: create the Top view, dimension the block width, and leave text at its default position. This recipe text is dedicated to the public domain under CC0.",
       "expect": {
         "a": {
           "sheets": 1,

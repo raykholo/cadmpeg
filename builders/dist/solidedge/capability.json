@@ -278,16 +278,16 @@
   "why_not": ""
  },
  "A28a": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen."
  },
  "A28b": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen."
  },
  "A28c": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen."
  },
  "D01a": {
   "scripted": true,
@@ -423,23 +423,47 @@
  },
  "D21a": {
   "scripted": false,
-  "why_not": "Unmeasured hidden-line display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+  "why_not": "Solid Edge 2026: Unmeasured hidden-line display; the display probe failed before creating its part view. Unblock: verify a display setter and its value after save and reopen."
  },
  "D21b": {
   "scripted": false,
-  "why_not": "Unmeasured hidden-line display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+  "why_not": "Solid Edge 2026: Unmeasured hidden-line display; the display probe failed before creating its part view. Unblock: verify a display setter and its value after save and reopen."
  },
  "D21c": {
   "scripted": false,
-  "why_not": "Unmeasured tangent-edge display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+  "why_not": "Solid Edge 2026: Unmeasured tangent-edge display; the display probe failed before creating its part view. Unblock: verify a display setter and its value after save and reopen."
  },
  "D21d": {
   "scripted": false,
-  "why_not": "Unmeasured tangent-edge display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+  "why_not": "Solid Edge 2026: Unmeasured tangent-edge display; the display probe failed before creating its part view. Unblock: verify a display setter and its value after save and reopen."
  },
  "D21e": {
   "scripted": false,
-  "why_not": "Unmeasured individual edge visibility: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+  "why_not": "Solid Edge 2026: Unmeasured individual edge visibility; the display probe failed before creating its part view. Unblock: verify a display setter and its value after save and reopen."
+ },
+ "D22a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D22b": {
+  "scripted": false,
+  "why_not": "Solid Edge 2026: SetTextOffsets is accepted but GetTextOffsets reads 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested placement. Unblock: verify saved left, right, above and radial text positions."
+ },
+ "D22c": {
+  "scripted": false,
+  "why_not": "Solid Edge 2026: SetTextOffsets is accepted but GetTextOffsets reads 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested placement. Unblock: verify saved left, right, above and radial text positions."
+ },
+ "D22d": {
+  "scripted": false,
+  "why_not": "Solid Edge 2026: SetTextOffsets is accepted but GetTextOffsets reads 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested placement. Unblock: verify saved left, right, above and radial text positions."
+ },
+ "D22e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D22f": {
+  "scripted": false,
+  "why_not": "Solid Edge 2026: SetTextOffsets is accepted but GetTextOffsets reads 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested placement. Unblock: verify saved left, right, above and radial text positions."
  },
  "E01a": {
   "scripted": true,
@@ -795,19 +819,39 @@
  },
  "P36a": {
   "scripted": false,
-  "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+  "why_not": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
  },
  "P36b": {
   "scripted": false,
-  "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+  "why_not": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
  },
  "P36c": {
   "scripted": false,
-  "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+  "why_not": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
  },
  "P37a": {
   "scripted": true,
   "why_not": ""
+ },
+ "P38a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P38b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P38c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P38d": {
+  "scripted": false,
+  "why_not": "Solid Edge 2026: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe failed, so no successful suppression route is measured. Unblock: verify saved curve-pattern and suppression readbacks."
+ },
+ "P38e": {
+  "scripted": false,
+  "why_not": "Solid Edge 2026: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe failed, so no successful suppression route is measured. Unblock: verify saved curve-pattern and suppression readbacks."
  },
  "S01a": {
   "scripted": true,

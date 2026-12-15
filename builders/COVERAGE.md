@@ -15,7 +15,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Inventor | 276 | 264 | 12 |
 | NX | 149 | 55 | 94 |
 | Onshape | 228 | 205 | 23 |
-| Solid Edge | 270 | 266 | 4 |
+| Solid Edge | 299 | 278 | 21 |
 | SolidWorks | 211 | 189 | 22 |
 | FreeCAD | 356 | 28 | 328 |
 | Creo | 157 | 0 | 157 |
@@ -569,6 +569,35 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | O07a | — | — | — | — | scripted | — | — | — | — | — |
 | O08a | — | — | — | — | scripted | — | — | — | — | — |
 | O09a | — | — | — | — | scripted | — | — | — | — | — |
+| P34a | — | — | — | — | — | scripted | — | — | — | — |
+| P34b | — | — | — | — | — | scripted | — | — | — | — |
+| P34c | — | — | — | — | — | scripted | — | — | — | — |
+| P35a | — | — | — | — | — | scripted | — | — | — | — |
+| P35b | — | — | — | — | — | scripted | — | — | — | — |
+| P35c | — | — | — | — | — | scripted | — | — | — | — |
+| P36a | — | — | — | — | — | not yet: Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed… | — | — | — | — |
+| P36b | — | — | — | — | — | not yet: Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed… | — | — | — | — |
+| P36c | — | — | — | — | — | not yet: Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed… | — | — | — | — |
+| P37a | — | — | — | — | — | scripted | — | — | — | — |
+| P38a | — | — | — | — | — | scripted | — | — | — | — |
+| P38b | — | — | — | — | — | scripted | — | — | — | — |
+| P38c | — | — | — | — | — | scripted | — | — | — | — |
+| P38d | — | — | — | — | — | not yet: Solid Edge 2026: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe failed, so no succes… | — | — | — | — |
+| P38e | — | — | — | — | — | not yet: Solid Edge 2026: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe failed, so no succes… | — | — | — | — |
+| A28a | — | — | — | — | — | not yet: Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face direction… | — | — | — | — |
+| A28b | — | — | — | — | — | not yet: Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face direction… | — | — | — | — |
+| A28c | — | — | — | — | — | not yet: Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face direction… | — | — | — | — |
+| D21a | — | — | — | — | — | not yet: Solid Edge 2026: Unmeasured hidden-line display; the display probe failed before creating its part view. Unblock: ver… | — | — | — | — |
+| D21b | — | — | — | — | — | not yet: Solid Edge 2026: Unmeasured hidden-line display; the display probe failed before creating its part view. Unblock: ver… | — | — | — | — |
+| D21c | — | — | — | — | — | not yet: Solid Edge 2026: Unmeasured tangent-edge display; the display probe failed before creating its part view. Unblock: ve… | — | — | — | — |
+| D21d | — | — | — | — | — | not yet: Solid Edge 2026: Unmeasured tangent-edge display; the display probe failed before creating its part view. Unblock: ve… | — | — | — | — |
+| D21e | — | — | — | — | — | not yet: Solid Edge 2026: Unmeasured individual edge visibility; the display probe failed before creating its part view. Unblo… | — | — | — | — |
+| D22a | — | — | — | — | — | scripted | — | — | — | — |
+| D22b | — | — | — | — | — | not yet: Solid Edge 2026: SetTextOffsets is accepted but GetTextOffsets reads 0,0; reflected BreakPosition and TrackDistance s… | — | — | — | — |
+| D22c | — | — | — | — | — | not yet: Solid Edge 2026: SetTextOffsets is accepted but GetTextOffsets reads 0,0; reflected BreakPosition and TrackDistance s… | — | — | — | — |
+| D22d | — | — | — | — | — | not yet: Solid Edge 2026: SetTextOffsets is accepted but GetTextOffsets reads 0,0; reflected BreakPosition and TrackDistance s… | — | — | — | — |
+| D22e | — | — | — | — | — | scripted | — | — | — | — |
+| D22f | — | — | — | — | — | not yet: Solid Edge 2026: SetTextOffsets is accepted but GetTextOffsets reads 0,0; reflected BreakPosition and TrackDistance s… | — | — | — | — |
 | S02j | — | — | — | — | — | — | scripted | — | — | — |
 | W01a | — | — | — | — | — | — | scripted | — | — | — |
 | W01b | — | — | — | — | — | — | scripted | — | — | — |

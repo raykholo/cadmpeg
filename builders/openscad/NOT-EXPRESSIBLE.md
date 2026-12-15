@@ -379,6 +379,11 @@ These exclusions concern the required native feature semantics or unspecified ke
 - P36b: history-only: native Hole feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.
 - P36c: history-only: native Hole feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.
 - P37a: history-only: editing an upstream extrusion while retaining its Round requires native feature history; OpenSCAD keeps only the resulting solid.
+- P38a: history-only: native feature patterns and suppressed occurrences require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P38b: history-only: native feature patterns and suppressed occurrences require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P38c: history-only: native feature patterns and suppressed occurrences require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P38d: history-only: native feature patterns and suppressed occurrences require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P38e: history-only: native feature patterns and suppressed occurrences require a saved feature tree; OpenSCAD keeps only the resulting solid.
 - S01a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S01b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S02a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
