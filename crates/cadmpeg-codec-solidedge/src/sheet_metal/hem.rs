@@ -114,26 +114,30 @@ pub(crate) fn project(
             }
         };
         let mut native_options = NativeOptions::new();
+        for (name, after, what) in [
+            ("hem_inner_radius", RADIUS_AFTER_NAME, "inner radius"),
+            ("hem_straight_length", STRAIGHT_AFTER_NAME, "straight length"),
+        ] {
+            match double_slot(cluster, types, &object, end, after, what) {
+                Ok(metres) => {
+                    length_option(&mut native_options, name, metres, losses, entry);
+                }
+                Err(reason) => unread(losses, entry, &reason),
+            }
+        }
+        if let Some(side) = double_slot(cluster, types, &object, end, SIDE_AFTER_NAME, "side")
+            .ok()
+            .and_then(code_of)
+        {
+            if let Some(key) = option_key("hem_side_code") {
+                native_options.insert(key, NativeOption::Integer(Dimension::Literal(side)));
+            }
+        }
         let form = match double_slot(cluster, types, &object, end, FORM_AFTER_NAME, "form") {
             Ok(code) => match code_of(code) {
                 Some(n) => {
                     if let Some(key) = option_key("hem_form_code") {
                         native_options.insert(key, NativeOption::Integer(Dimension::Literal(n)));
-                    }
-                    for (name, after, what) in [
-                        ("hem_inner_radius", RADIUS_AFTER_NAME, "inner radius"),
-                        (
-                            "hem_straight_length",
-                            STRAIGHT_AFTER_NAME,
-                            "straight length",
-                        ),
-                    ] {
-                        match double_slot(cluster, types, &object, end, after, what) {
-                            Ok(metres) => {
-                                length_option(&mut native_options, name, metres, losses, entry);
-                            }
-                            Err(reason) => unread(losses, entry, &reason),
-                        }
                     }
                     if matches!(n, 211 | 213) {
                         for (name, after) in [
@@ -160,16 +164,6 @@ pub(crate) fn project(
                                 }
                             }
                             None => unread(losses, entry, "the sweep angle does not read"),
-                        }
-                    }
-                    if let Some(side) =
-                        double_slot(cluster, types, &object, end, SIDE_AFTER_NAME, "side")
-                            .ok()
-                            .and_then(code_of)
-                    {
-                        if let Some(key) = option_key("hem_side_code") {
-                            native_options
-                                .insert(key, NativeOption::Integer(Dimension::Literal(side)));
                         }
                     }
                     if is(code, FORM_SINGLE) {

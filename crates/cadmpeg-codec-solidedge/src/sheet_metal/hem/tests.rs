@@ -140,6 +140,8 @@ fn a_missing_form_slot_gives_a_form_without_a_code() {
         codes(&result),
         [
             "sheet-metal.hem-field-unread",
+            "sheet-metal.hem-field-unread",
+            "sheet-metal.hem-field-unread",
             "sheet-metal.hem-field-unread"
         ]
     );
@@ -232,5 +234,35 @@ fn loop_forms_keep_both_bends_and_the_sweep() {
             panic!("expected a sweep angle");
         };
         assert!((value.get() - 2.7).abs() <= EPS_VALUE);
+    }
+}
+
+#[test]
+fn an_unreadable_form_keeps_independent_lengths_and_side() {
+    for form in [None, Some(208.5)] {
+        let mut slots = vec![
+            (124, Slot::Double(2.0)),
+            (208, Slot::Double(0.003)),
+            (236, Slot::Double(0.008)),
+        ];
+        if let Some(form) = form {
+            slots.push((96, Slot::Double(form)));
+        }
+        let result = decode(&Operand::Edge(EdgeSpec::default()), &slots);
+        let (hem, options) = hem(&result);
+        assert_eq!(native_name(hem), "solidedge:hem-form");
+        assert!(option(options, "hem_form_code").is_none());
+        for (name, expected) in [("hem_inner_radius", 3.0), ("hem_straight_length", 8.0)] {
+            let Some(NativeOption::Length(Dimension::Literal(value))) = option(options, name)
+            else {
+                panic!("expected an independent length");
+            };
+            assert!((value.get() - expected).abs() <= EPS_VALUE);
+        }
+        assert!(matches!(
+            option(options, "hem_side_code"),
+            Some(NativeOption::Integer(Dimension::Literal(2)))
+        ));
+        assert_eq!(codes(&result).len(), 2);
     }
 }
