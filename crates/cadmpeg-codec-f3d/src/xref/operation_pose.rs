@@ -272,6 +272,7 @@ pub(super) fn carrier_index(body: &[u8]) -> Option<u64> {
 pub(crate) struct OperationTables {
     pub(crate) poses: BTreeMap<(String, Vec<u64>), Option<OperationPose>>,
     pub(crate) native: usize,
+    pub(crate) empty_context: usize,
 }
 
 pub(crate) fn read(
@@ -341,6 +342,40 @@ pub(crate) fn read(
     Ok(table)
 }
 
+fn empty_context_table(body: &[u8]) -> Option<()> {
+    use crate::bytes::Reference;
+    use crate::layout::operation_table_empty_context as layout;
+
+    class_tag(body)?;
+    if body.len() != layout::LEN
+        || body
+            .get(layout::ZERO_PREFIX..layout::MARKER)?
+            .iter()
+            .any(|b| *b != 0)
+        || body.get(layout::MARKER) != Some(&layout::MARKER_VALUE)
+        || View::u32_le_at(body, layout::ORDINAL_COUNT)? != 0
+        || View::u32_le_at(body, layout::CURSOR)? != u32::MAX
+        || View::u32_le_at(body, layout::ENTRY_COUNT)? != 0
+    {
+        return None;
+    }
+    let mut at = layout::CONTEXT;
+    match take_owned_reference(body, &mut at)? {
+        Reference::CrossSegment {
+            target,
+            inline_type_guid: None,
+            segment,
+            asset_guid: None,
+        } if target != 0 && segment != 0 => {}
+        _ => return None,
+    }
+    if at != layout::ROOT {
+        return None;
+    }
+    let (root, inline) = take_owned_reference(body, &mut at)?.into_local()?;
+    (root != 0 && inline.is_none() && at == layout::CURSOR).then_some(())
+}
+
 fn register(
     ctx: &DecodeContext<'_>,
     table: &mut OperationTables,
@@ -348,6 +383,10 @@ fn register(
     body: &[u8],
     version: Option<u32>,
 ) -> Result<(), CodecError> {
+    if version == Some(4) && empty_context_table(body).is_some() {
+        table.empty_context += 1;
+        return Ok(());
+    }
     let parsed = version
         .and_then(TableForm::of_version)
         .and_then(|form| parse_table(body).filter(|_| parse_form(body, form).is_some()));

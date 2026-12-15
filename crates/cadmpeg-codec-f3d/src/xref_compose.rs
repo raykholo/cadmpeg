@@ -309,6 +309,12 @@ pub(crate) mod operation_pose {
         }
         let mut matched = BTreeSet::new();
         let mut table = read(ctx, scan)?;
+        if table.empty_context != 0 {
+            losses.push(F3dLossCode::OperationPoseEmptyContextAssumed.note(format!(
+                "{} empty context operation table(s): the empty entry run is read as no pose contribution; stored occurrence poses remain in use",
+                table.empty_context
+            )));
+        }
         if table.native != 0 {
             losses.push(F3dLossCode::OperationPoseNative.note(format!("{} operation table(s) have no unique admitted direct occurrence frame; they stay native", table.native)));
         }

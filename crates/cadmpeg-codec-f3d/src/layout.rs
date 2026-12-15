@@ -14993,3 +14993,27 @@ pub(crate) mod pathless_attributed_external_placement_prefix {
     #[cfg(test)]
     pub(crate) const PATH_FLAG: usize = 19;
 }
+
+/// Byte offsets for the `operation_table_empty_context` record.
+///
+/// Spec §1.4. Record length 72 B.
+pub(crate) mod operation_table_empty_context {
+    /// Record length in bytes. Spec §1.4.
+    pub(crate) const LEN: usize = 72;
+    /// Offset of `zero_prefix` (`bytes[18]`). Spec §1.4.
+    pub(crate) const ZERO_PREFIX: usize = 15;
+    /// Offset of `marker` (`u8`). Spec §1.4.
+    pub(crate) const MARKER: usize = 33;
+    /// Stated value of `marker` (`u8`). Spec §1.4.
+    pub(crate) const MARKER_VALUE: u8 = 3;
+    /// Offset of `ordinal_count` (`u32`, little-endian). Spec §1.4.
+    pub(crate) const ORDINAL_COUNT: usize = 34;
+    /// Offset of `context` (`bytes[15]`). Spec §1.4.
+    pub(crate) const CONTEXT: usize = 38;
+    /// Offset of `root` (`bytes[11]`). Spec §1.4.
+    pub(crate) const ROOT: usize = 53;
+    /// Offset of `cursor` (`u32`, little-endian). Spec §1.4.
+    pub(crate) const CURSOR: usize = 64;
+    /// Offset of `entry_count` (`u32`, little-endian). Spec §1.4.
+    pub(crate) const ENTRY_COUNT: usize = 68;
+}

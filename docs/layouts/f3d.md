@@ -17828,6 +17828,27 @@ Parsed by:
 | 15 | 4 | `empty_name` | `u32` | little | spec | Its 20-byte prefix · value `0` |
 | 19 | 1 | `path_flag` | `u8` | little | spec | Its 20-byte prefix · value `0` |
 
+## `operation_table_empty_context`
+
+Spec §1.4 · layout: byte offsets · size: 72 B
+
+Parsed by:
+- `crates/cadmpeg-codec-f3d/src/xref/operation_pose.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 15 | 18 | `zero_prefix` | `bytes[18]` | little | spec | Eighteen zero bytes follow the indexed header |
+| 33 | 1 | `marker` | `u8` | little | spec | The context marker at offset 33 is 3 · value `3` |
+| 34 | 4 | `ordinal_count` | `u32` | little | spec | The ordinal count at offset 34 is zero · value `0` |
+| 38 | 15 | `context` | `bytes[15]` | little | spec | A 15-byte cross-segment reference at offset 38 |
+| 53 | 11 | `root` | `bytes[11]` | little | spec | An eleven-byte local root reference at offset 53 |
+| 64 | 4 | `cursor` | `u32` | little | spec | The cursor at offset 64 is u32::MAX |
+| 68 | 4 | `entry_count` | `u32` | little | spec | The entry count at offset 68 is zero · value `0` |
+
+Unstated regions:
+
+- `0..15` (15 B): Indexed operation-table header.
+
 ## Not tabulated
 
 | Area | Spec | Reason |

@@ -951,3 +951,56 @@ fn version_0_to_3_multi_reference_paths_pose_occurrences_and_drop_removed_tails(
     project(&ctx, &mut ir, &poses, &BTreeSet::new(), &mut Vec::new()).unwrap();
     assert!((ir.model.occurrences[0].transform.unwrap().rows()[0][3] - 25.0).abs() < 1e-9);
 }
+
+fn empty_context_frame() -> Vec<u8> {
+    let mut body = 3_u32.to_le_bytes().to_vec();
+    body.extend(b"318");
+    body.extend(20_u64.to_le_bytes());
+    body.extend([0; 18]);
+    body.push(3);
+    body.extend(0_u32.to_le_bytes());
+    body.push(1);
+    body.extend(2_u64.to_le_bytes());
+    body.extend([0, 1]);
+    body.extend(1_u32.to_le_bytes());
+    body.extend(local_reference(3));
+    body.extend(u32::MAX.to_le_bytes());
+    body.extend(0_u32.to_le_bytes());
+    body
+}
+
+#[test]
+fn empty_context_has_no_pose_contribution() {
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    let body = empty_context_frame();
+    assert!(empty_context_table(&body).is_some());
+    assert!(parse(&body).is_none());
+    let mut table = OperationTables::default();
+    register(&ctx, &mut table, "Design/BulkStream.dat", &body, Some(4)).unwrap();
+    assert_eq!(table.empty_context, 1);
+    assert_eq!(table.native, 0);
+    assert!(table.poses.is_empty());
+}
+
+#[test]
+fn empty_context_requires_the_complete_empty_grammar_and_version() {
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    let body = empty_context_frame();
+    for offset in [15, 32, 33, 34, 38, 48, 49, 53, 54, 64, 68] {
+        let mut changed = body.clone();
+        changed[offset] = if matches!(offset, 49 | 54 | 64) { 0 } else { 2 };
+        assert!(empty_context_table(&changed).is_none(), "offset {offset}");
+    }
+    for end in 0..body.len() {
+        assert!(empty_context_table(&body[..end]).is_none());
+    }
+    let mut tail = body.clone();
+    tail.push(0);
+    assert!(empty_context_table(&tail).is_none());
+    for version in [None, Some(0), Some(3), Some(5)] {
+        let mut table = OperationTables::default();
+        register(&ctx, &mut table, "Design/BulkStream.dat", &body, version).unwrap();
+        assert_eq!(table.empty_context, 0);
+        assert_eq!(table.native, 1);
+    }
+}

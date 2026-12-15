@@ -102,6 +102,8 @@ pub(crate) enum F3dLossCode {
     OperationPoseDisagrees,
     /// An operation table has no unique admitted neutral placement.
     OperationPoseNative,
+    /// An empty context table is read as no pose contribution.
+    OperationPoseEmptyContextAssumed,
     /// Payload-bearing Design dimension companions have no typed locus frame.
     DimensionCompanionUntyped,
     /// A whole-body reference tail has no admitted standard reference-run frame.
@@ -1454,6 +1456,9 @@ impl F3dLossCode {
             }
             Self::OperationPoseVersionAssumed => "assembly.operation-table-version-assumed",
             Self::OperationPoseDisagrees => "assembly.operation-table-pose-disagrees",
+            Self::OperationPoseEmptyContextAssumed => {
+                "assembly.operation-table-empty-context-assumed"
+            }
             Self::OperationPoseNative => "assembly.operation-table-pose-native",
             Self::DimensionCompanionUntyped => "dimension.companion-untyped",
             Self::BodyReferenceTailUntyped => "body-reference.tail-untyped",
@@ -2396,6 +2401,7 @@ impl F3dLossCode {
             Self::ScopeOwnerUnresolved
             | Self::ScopeOutputOwnerUnresolved
             | Self::OperationPoseApplied
+            | Self::OperationPoseEmptyContextAssumed
             | Self::OperationPosePathOrdinalAssumed
             | Self::OperationPoseVersionAssumed
             | Self::OperationPoseNative
@@ -3091,6 +3097,7 @@ impl F3dLossCode {
             | Self::CoilTargetMembersAssumed
             | Self::CoilShortControlsAssumed
             | Self::OperationPoseApplied
+            | Self::OperationPoseEmptyContextAssumed
             | Self::OperationPosePathOrdinalAssumed
             | Self::OperationPoseVersionAssumed
             | Self::OperationPoseDisagrees
@@ -3805,6 +3812,7 @@ mod tests {
                 "scope.sketch-owner-mismatch",
                 "assembly.operation-table-pose-disagrees",
                 "assembly.operation-table-pose-native",
+                "assembly.operation-table-empty-context-assumed",
                 "dimension.companion-untyped",
                 "body-reference.tail-untyped",
                 "body-recipe.serialization-form-assumed",
