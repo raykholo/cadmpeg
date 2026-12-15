@@ -161,8 +161,7 @@ pub(super) fn curve(mut reader: Reader<'_>) -> FeatureOperation {
     }))
 }
 
-/// A helix: its pitch `D4` and its turns `D5`, or the height `D3` and the
-/// turns of a record without a pitch, and its start angle `D7`.
+/// Bind the helix dimensions to their source parameters.
 fn helix(reader: &mut Reader<'_>) -> CurveDefinition {
     let fit = reader
         .context
@@ -172,7 +171,8 @@ fn helix(reader: &mut Reader<'_>) -> CurveDefinition {
         .get(&reader.record.id)
         .and_then(|fit| fitted_frame(fit).map(|frame| (fit.clone(), frame)));
     let pitch = reader
-        .named_size("D4", &LENGTH, PositiveLength::new)
+        .helix_length("D4")
+        .or_else(|| reader.helix_length("Pitch"))
         .or_else(|| {
             let (fit, _) = fit.as_ref()?;
             reader.inferred(
@@ -180,11 +180,15 @@ fn helix(reader: &mut Reader<'_>) -> CurveDefinition {
             );
             PositiveLength::new(fit.pitch.get().abs()).map(Dimension::Literal)
         });
-    let turns = reader.named_size("D5", &REAL, PositiveReal::new);
+    let turns = reader
+        .named_size("D5", &REAL, PositiveReal::new)
+        .or_else(|| reader.named_size("Revolutions", &REAL, PositiveReal::new));
     let law = match pitch {
         Some(_) => HelixLaw::PitchTurns { pitch, turns },
         None => HelixLaw::HeightTurns {
-            height: reader.named_size("D3", &LENGTH, PositiveLength::new),
+            height: reader
+                .helix_length("D3")
+                .or_else(|| reader.helix_length("Height")),
             turns,
         },
     };
@@ -201,20 +205,29 @@ fn helix(reader: &mut Reader<'_>) -> CurveDefinition {
             Hand::Right
         })
     });
-    let radius = fit.map(|(fit, frame)| {
+    let fitted_radius = fit.map(|(fit, frame)| {
         placement.resolved = Some(frame);
         reader.inferred("definition.operation.value.definition.value.placement.resolved");
         reader.inferred("definition.operation.value.definition.value.start.radius");
         RadialDimension::Radius(Dimension::Literal(fit.radius))
     });
+    let radius = reader
+        .named_size("Radius", &LENGTH, PositiveLength::new)
+        .map(RadialDimension::Radius)
+        .or(fitted_radius);
     if radius.is_none() {
-        reader.unread("the radius and the hand of a helix");
+        reader.unread("the radius of a helix");
+    }
+    if hand.is_none() {
+        reader.unread("the hand of a helix");
     }
     CurveDefinition::Helix(Helix {
         placement,
         start: Some(HelixStart::Radius {
             radius,
-            angle: reader.named_size("D7", &ANGLE, Angle::new),
+            angle: reader
+                .named_size("D7", &ANGLE, Angle::new)
+                .or_else(|| reader.named_size("StartAngle", &ANGLE, Angle::new)),
         }),
         shape: HelixShape::Helix {
             law: Some(law),
@@ -222,6 +235,20 @@ fn helix(reader: &mut Reader<'_>) -> CurveDefinition {
         },
         hand,
     })
+}
+
+impl Reader<'_> {
+    fn helix_length(&mut self, name: &str) -> Option<Dimension<PositiveLength>> {
+        let negative = self
+            .value(name, &LENGTH, Length::new)?
+            .0
+            .is_some_and(|value| value.get() < 0.0);
+        let value = self.named_size(name, &LENGTH, |value| PositiveLength::new(value.abs()))?;
+        Some(match value {
+            Dimension::Parameter(parameter) if negative => Dimension::Negated(parameter),
+            value => value,
+        })
+    }
 }
 
 /// The cone angle of a fitted conical helix, positive where the radius grows

@@ -227,6 +227,49 @@ fn decode_reads_native_axis_helix() {
 }
 
 #[test]
+fn helix_signed_dimensions_keep_parameter_bindings() {
+    use cadmpeg_ir::design::{
+        dimension::Dimension,
+        ops::swept::{HelixLaw, HelixShape},
+    };
+    use cadmpeg_ir::design::ops::surface::CurveDefinition;
+    for (dimensions, height) in [
+        ("<Dimension Name=\"D4\">-2mm</Dimension><Dimension Name=\"D5\">3</Dimension>", false),
+        ("<Dimension Name=\"D3\">-6mm</Dimension><Dimension Name=\"D5\">3</Dimension>", true),
+        ("<Dimension Name=\"Pitch\">-2mm</Dimension><Dimension Name=\"Revolutions\">3</Dimension>", false),
+    ] {
+        let mut source = sldprt_with_body(&triangle_body());
+        let xml = format!(
+            "<Keywords><Feature Name=\"Coil\" Type=\"Helix/Spiral\" id=\"30\">{dimensions}</Feature></Keywords>"
+        );
+        source.extend(make_block(0x42, "swXmlContents/KeyWords", xml.as_bytes()));
+        let decoded = SldprtCodec
+            .decode(&mut Cursor::new(source), &DecodeOptions::default())
+            .unwrap();
+        let CurveDefinition::Helix(helix) = curve(decoded.ir(), "Coil") else {
+            panic!("helix")
+        };
+        match &helix.shape {
+            HelixShape::Helix {
+                law: Some(HelixLaw::HeightTurns {
+                    height: Some(Dimension::Negated(_)),
+                    turns: Some(Dimension::Parameter(_)),
+                }),
+                ..
+            } if height => {}
+            HelixShape::Helix {
+                law: Some(HelixLaw::PitchTurns {
+                    pitch: Some(Dimension::Negated(_)),
+                    turns: Some(Dimension::Parameter(_)),
+                }),
+                ..
+            } if !height => {}
+            shape => panic!("{shape:?}"),
+        }
+    }
+}
+
+#[test]
 fn decode_reads_wrap() {
     use cadmpeg_ir::design::feature::FeatureOperation;
     let base_bytes = sldprt_with_body(&triangle_body());
