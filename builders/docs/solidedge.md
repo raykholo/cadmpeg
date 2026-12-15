@@ -154,3 +154,14 @@ The builder is measured on Solid Edge 2026. Other major versions are marked unme
 ## Feature operand recipes
 
 P34 and P35 add six scripted designs: one, two or three top edges in one round or chamfer feature. All use one edge set with a typed Edge array. Inspect operand counts in the saved feature tree; the measured saved volumes and face counts coincide across counts. P36 adds three explicitly unsupported hole designs because the measured call removed no material. P37 adds one scripted upstream depth edit with its existing round retained.
+
+P38 covers native hole pattern kinds on a centered 60 × 60 × 5 mm plate.
+Rectangular and circular patterns contain six occurrences (12 faces,
+17623.0088815692 mm³); rectangular fill contains sixteen (22 faces,
+16994.6903508513 mm³). The builder uses typed Hole feature arrays and a
+ typed Profile boundary array for fill, checks NumberOfOccurrences, and
+reads back body volume and faces through the normal part acceptance checks.
+The along-curve and suppressed-occurrence variants remain unscripted: curve
+inputs returned DISP_E_TYPEMISMATCH and no successful suppression route was
+measured. Their cards retain the measured failure reason. These recipes are
+CC0 and marked Solid Edge only in the shared part table of the booklet.

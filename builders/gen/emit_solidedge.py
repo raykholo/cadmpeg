@@ -281,8 +281,19 @@ def reason(design):
         if t == 'app_specific' and o['op']=='drive_joint':
             continue
         if t == 'app_specific':
-            if o['op'] not in ('mirror', 'work_plane','appearance','model_state','view_representation','parameter','sketch3d','split','coil'):
+            if o['op']=='unmeasured_pattern':
+                return design.get('why_not') or 'Unmeasured pattern route: DISP_E_TYPEMISMATCH; no successful suppression route'
+            if o['op'] not in ('fill_pattern', 'mirror', 'work_plane','appearance','model_state','view_representation','parameter','sketch3d','split','coil'):
                 return 'Solid Edge mapping not implemented for '+o['op']+'; preserve requested '+('expression history' if o['op']=='parameter' else 'application semantics')
+            if o['op']=='fill_pattern' and o['params']!={'feature':'hole','region':'region'}:
+                return 'Only the measured rectangular fill of the hole in the named region is mapped'
+            if o['op']=='fill_pattern':
+                prefix=ops_of(design)[:index]
+                region=next((x for x in prefix if x.get('name')=='region'),{})
+                hole=next((x for x in prefix if x.get('name')=='hole'),{})
+                if (region.get('plane')!='XY' or region.get('entities')!=[{'type':'rect_center','c':[0,0,0],'w':40,'h':40}]
+                        or hole.get('type')!='hole' or hole.get('at')!=[-15,-7.5,5] or hole.get('dia')!=4 or not hole.get('through_all')):
+                    return 'Only the measured fill region and diameter 4 seed at (-15,-7.5,5) are mapped'
             if o['op']=='coil' and o['params']['size_type']=='spiral':
                 q=o['params'];ops_list=ops_of(design)
                 sk=next((x for x in reversed(ops_list[:index]) if x['type']=='sketch'),None)
@@ -1184,6 +1195,7 @@ def plan(design):
             else:
                 full=abs(o['angle'])==360;spacing=math.radians(o['angle'])/(o['count'] if full else o['count']-1)
                 feature=call(fresh('pattern'),pattern_on,'AddByCircular',1,a,base,o['count'],spacing,array('Double',[0,0,0]),enum('sePatternFixedOffset','PatternOffsetTypeConstants'),enum('sePatternCurveLeftSide','PatternCurveAnchorSideConstants'),not full)
+            call('','helpers','CheckPatternOccurrences',feature,d1['count']*d2['count'] if t=='pattern_rect' else o['count'])
         elif t=='sweep' and o['path'] in paths3d:
             # The path is a connected 3D polyline; the sweep follows the derived composite curve of its edges.
             before=fresh('volume')
@@ -1211,7 +1223,11 @@ def plan(design):
             paths3d.add(params['name'])
         elif t=='app_specific':
             params=o['params']
-            if o['op']=='mirror':
+            if o['op']=='fill_pattern':
+                source,kind=features[params['feature']]
+                feature=call(fresh('pattern'),'model.Patterns','AddByFill',1,array(kind,[source]),1,array('Profile',[names[params['region']]]),enum('seRectangularFillMethod','FillPatternMethodConstants'),.01,.01,0.0,0.0,False,0.0,0.0)
+                call('','helpers','CheckPatternOccurrences',feature,16)
+            elif o['op']=='mirror':
                 # A flange is mirrored through its multi-edge flange interface (real run on Solid Edge 2026: a plane at y 30 on the
                 # reverse-normal side of the XZ plane, MultiEdgeFlange[] as the feature array: 15428.319 -> 18856.637 mm3).
                 fs=[(features['last'][0],'MultiEdgeFlange') if n=='flange' and n not in features else features[n] for n in params['features']]
@@ -1793,6 +1809,10 @@ __LINE_STEPS__
             If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
+    End Sub
+    Private Sub CheckPatternOccurrences(ByVal pattern As Object, ByVal expected As Integer)
+        Dim actual As Integer = CInt(pattern.NumberOfOccurrences)
+        If actual <> expected Then Throw New Exception("Pattern occurrences: " & actual & ", expected " & expected)
     End Sub
     Private Sub CheckHolePattern(ByVal model As Object, ByVal diameter As Double, ByVal minX As Double, ByVal maxX As Double, ByVal minY As Double, ByVal maxY As Double)
         Try

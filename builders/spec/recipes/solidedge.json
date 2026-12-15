@@ -10063,6 +10063,314 @@
       },
       "scripted": true,
       "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 60,
+                  "h": 60
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "at": [
+                5,
+                5,
+                5
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 4,
+              "through_all": true,
+              "name": "hole"
+            },
+            {
+              "type": "pattern_rect",
+              "feature": "hole",
+              "dir1": {
+                "axis": "X",
+                "count": 3,
+                "spacing": 10
+              },
+              "dir2": {
+                "axis": "Y",
+                "count": 2,
+                "spacing": 10
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: rectangular.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 60,
+                  "h": 60
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "at": [
+                15,
+                0,
+                5
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    15,
+                    0,
+                    5
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 4,
+              "through_all": true,
+              "name": "hole"
+            },
+            {
+              "type": "pattern_circ",
+              "feature": "hole",
+              "axis": "Z",
+              "count": 6,
+              "angle": 360
+            }
+          ],
+          "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: circular.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 60,
+                  "h": 60
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "at": [
+                -15,
+                -7.5,
+                5
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    -15,
+                    -7.5,
+                    5
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 4,
+              "through_all": true,
+              "name": "hole"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "name": "region",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 40
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "app_specific",
+              "app": "solidedge",
+              "op": "fill_pattern",
+              "params": {
+                "feature": "hole",
+                "region": "region"
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: fill.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "d": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "solidedge",
+              "op": "unmeasured_pattern",
+              "params": {
+                "kind": "along curve"
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: along curve.",
+          "scripted": false,
+          "why_not": "Unmeasured native route: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe also failed, so no successful suppression route is measured."
+        },
+        "e": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "solidedge",
+              "op": "unmeasured_pattern",
+              "params": {
+                "kind": "suppressed occurrence"
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: suppressed occurrence.",
+          "scripted": false,
+          "why_not": "Unmeasured native route: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe also failed, so no successful suppression route is measured."
+        }
+      },
+      "id": "P38",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Hole pattern kinds",
+      "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0.",
+      "expect": {
+        "a": {
+          "volume": 17623.008881569225,
+          "faces": 12,
+          "bodies": 1,
+          "bbox": [
+            [
+              -30,
+              -30,
+              0
+            ],
+            [
+              30,
+              30,
+              5
+            ]
+          ]
+        },
+        "b": {
+          "volume": 17623.008881569225,
+          "faces": 12,
+          "bodies": 1,
+          "bbox": [
+            [
+              -30,
+              -30,
+              0
+            ],
+            [
+              30,
+              30,
+              5
+            ]
+          ]
+        },
+        "c": {
+          "volume": 16994.690350851266,
+          "faces": 22,
+          "bodies": 1,
+          "bbox": [
+            [
+              -30,
+              -30,
+              0
+            ],
+            [
+              30,
+              30,
+              5
+            ]
+          ]
+        },
+        "d": {},
+        "e": {}
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
     }
   ]
 }
