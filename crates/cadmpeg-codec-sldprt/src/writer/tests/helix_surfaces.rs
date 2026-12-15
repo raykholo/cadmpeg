@@ -228,11 +228,11 @@ fn decode_reads_native_axis_helix() {
 
 #[test]
 fn helix_signed_dimensions_keep_parameter_bindings() {
+    use cadmpeg_ir::design::ops::surface::CurveDefinition;
     use cadmpeg_ir::design::{
         dimension::Dimension,
         ops::swept::{HelixLaw, HelixShape},
     };
-    use cadmpeg_ir::design::ops::surface::CurveDefinition;
     for (dimensions, height) in [
         ("<Dimension Name=\"D4\">-2mm</Dimension><Dimension Name=\"D5\">3</Dimension>", false),
         ("<Dimension Name=\"D3\">-6mm</Dimension><Dimension Name=\"D5\">3</Dimension>", true),
