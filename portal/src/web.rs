@@ -7360,18 +7360,43 @@ fn solidworks_outcome(
     }
 }
 
-async fn solidworks_uploads(State(st): St) -> R {
+#[derive(Deserialize)]
+struct RecheckQuery {
+    /// `1`: only uploads the current cadmpeg has not rechecked.
+    stale: Option<String>,
+}
+
+/// The cadmpeg a recheck runs now: the build commit installed beside it, else the version the
+/// large-file checker last reported.
+fn current_checker(st: &AppState, c: &Connection) -> Result<Option<String>, AppError> {
+    Ok(
+        match crate::pairs::cadmpeg_build_rev(&st.tools.cadmpeg_inventor) {
+            Some(rev) => Some(rev),
+            None => db::setting(c, "checker_cadmpeg")?,
+        },
+    )
+}
+
+async fn solidworks_uploads(State(st): St, Query(q): Query<RecheckQuery>) -> R {
     let c = st.conn()?;
+    let stale = q.stale.as_deref() == Some("1");
+    let current = current_checker(&st, &c)?;
     let mut ids = Vec::new();
     for v in db::volunteers(&c)? {
         for u in db::uploads_for(&c, v.id)? {
+            // A hand verdict is never rechecked, so it is never stale. With no known current
+            // cadmpeg, nothing counts as up to date.
+            let done =
+                stale && (hand_checked(&u.outcome) || (current.is_some() && u.checker == current));
             if Step::parse(&u.step)
                 .is_some_and(|s| s.app.kind == Kind::SolidWorks && !s.is_drawing())
+                && !done
             {
                 ids.push(u.id);
             }
         }
     }
+    ids.sort_unstable();
     Ok(axum::Json(ids).into_response())
 }
 
@@ -7384,9 +7409,11 @@ async fn recheck_solidworks(State(st): St, Path(id): Path<i64>) -> R {
         .await
         .map_err(|e| format!("check queue: {e}"))?;
     let content = st.content();
-    let u = {
+    // The checker is read before decoding: an update during the decode leaves this upload stale.
+    let (u, checker) = {
         let c = st.conn()?;
-        db::upload(&c, id)?.ok_or_else(not_found)?
+        let u = db::upload(&c, id)?.ok_or_else(not_found)?;
+        (u, current_checker(&st, &c)?)
     };
     let s = Step::parse(&u.step)
         .filter(|s| s.app.kind == Kind::SolidWorks && !s.is_drawing())
@@ -7432,7 +7459,7 @@ async fn recheck_solidworks(State(st): St, Path(id): Path<i64>) -> R {
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default();
     let json = serde_json::to_string(&o).map_err(|e| format!("outcome: {e}"))?;
-    db::set_outcome(&*st.conn()?, id, &name, &json)?;
+    db::set_rechecked(&*st.conn()?, id, &name, &json, checker.as_deref())?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -22652,6 +22679,79 @@ esac
         assert_eq!(after.outcome, o, "outcome kept byte for byte");
         let s = Step::parse(&after.step).unwrap();
         assert!(!needs_redecode(&after, &s));
+    }
+
+    #[tokio::test]
+    async fn stale_recheck_list_skips_uploads_the_current_cadmpeg_rechecked() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "sw-stale", None, "solidworks");
+        // Assemblies are recorded without running a decoder.
+        let prior =
+            r#"{"verdict":"unchecked","summary":"","notes":[],"measured":null,"internal":""}"#;
+        let add = || {
+            let u = db::NewUpload {
+                volunteer_id: v.id,
+                step: "solidworks-2023:A01a",
+                original_name: "A01a.sldasm",
+                stored_path: "x",
+                sha256: "x",
+                size: 1,
+                verdict: "unchecked",
+                outcome: prior,
+                note: None,
+                booklet: "1.2",
+                app_version: None,
+                rev: 1,
+            };
+            db::insert_upload(&st.conn().unwrap(), &u).unwrap()
+        };
+        let (current, older, never) = (add(), add(), add());
+        let list = |path: &'static str| {
+            let st = st.clone();
+            async move {
+                use tower::ServiceExt;
+                let response = router(st)
+                    .oneshot(
+                        axum::http::Request::get(path)
+                            .header(header::AUTHORIZATION, "Bearer check-secret")
+                            .body(axum::body::Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                let body = axum::body::to_bytes(response.into_body(), 4096)
+                    .await
+                    .unwrap();
+                serde_json::from_slice::<Vec<i64>>(&body).unwrap()
+            }
+        };
+        let all = "/api/check/recipes/solidworks";
+        let stale = "/api/check/recipes/solidworks?stale=1";
+
+        // A row from before the checker was recorded still loads, and is stale.
+        let old = db::upload(&st.conn().unwrap(), never).unwrap().unwrap();
+        assert_eq!(old.checker, None);
+        assert!(serde_json::from_str::<Outcome>(&old.outcome).is_ok());
+
+        db::set_setting(&st.conn().unwrap(), "checker_cadmpeg", "cadmpeg 1").unwrap();
+        for id in [current, older] {
+            recheck_solidworks(State(st.clone()), Path(id))
+                .await
+                .unwrap();
+        }
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE uploads SET checker='cadmpeg 0' WHERE id=?1",
+                [older],
+            )
+            .unwrap();
+        assert_eq!(list(stale).await, [older, never]);
+        assert_eq!(list(all).await, [current, older, never]);
+
+        db::set_setting(&st.conn().unwrap(), "checker_cadmpeg", "cadmpeg 2").unwrap();
+        assert_eq!(list(stale).await, [current, older, never]);
     }
 
     #[test]

@@ -2354,7 +2354,7 @@ async fn check_claim(State(st): St, Path(id): Path<i64>, headers: HeaderMap) -> 
 }
 /// The cadmpeg commit the checker runs, from the note installed beside it
 /// (`cadmpeg.VERSION`: "cadmpeg 0.6.7 at 65129d8f12e7 (…)"); `--version` alone names no commit.
-fn cadmpeg_build_rev(tool: &std::path::Path) -> Option<String> {
+pub(crate) fn cadmpeg_build_rev(tool: &std::path::Path) -> Option<String> {
     let note = std::fs::read_to_string(format!("{}.VERSION", tool.display())).ok()?;
     build_rev(&note)
 }
