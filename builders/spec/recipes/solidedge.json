@@ -9524,7 +9524,7 @@
               "r": 2
             }
           ],
-          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One round feature, radius 2. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. Multi-edge automation is unsupported. CC0. Variant a: 1 selected edges.",
+          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One round feature, radius 2. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. CC0. Variant a: 1 selected edges.",
           "scripted": true,
           "why_not": ""
         },
@@ -9582,9 +9582,9 @@
               "r": 2
             }
           ],
-          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One round feature, radius 2. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. Multi-edge automation is unsupported. CC0. Variant b: 2 selected edges.",
-          "scripted": false,
-          "why_not": "Solid Edge 2026: typed multi-edge arrays saved only the single-edge volume and seven faces for every operand count. Unblock: measure a multi-edge route with matching volume, faces and operands."
+          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One round feature, radius 2. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. CC0. Variant b: 2 selected edges.",
+          "scripted": true,
+          "why_not": ""
         },
         "c": {
           "ops": [
@@ -9650,17 +9650,17 @@
               "r": 2
             }
           ],
-          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One round feature, radius 2. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. Multi-edge automation is unsupported. CC0. Variant c: 3 selected edges.",
-          "scripted": false,
-          "why_not": "Solid Edge 2026: typed multi-edge arrays saved only the single-edge volume and seven faces for every operand count. Unblock: measure a multi-edge route with matching volume, faces and operands."
+          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One round feature, radius 2. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. CC0. Variant c: 3 selected edges.",
+          "scripted": true,
+          "why_not": ""
         }
       },
-      "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One round feature, radius 2. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. Multi-edge automation is unsupported. CC0.",
+      "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One round feature, radius 2. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. CC0.",
       "expect": {
         "a": {
           "volume": 11974.247779607695,
           "faces": 7,
-          "manual": "Verify 1 operands retained in one feature."
+          "manual": "Verify 1 operand retained in one feature."
         },
         "b": {
           "volume": 11940.678448470258,
@@ -9729,7 +9729,7 @@
               ]
             }
           ],
-          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One chamfer feature, equal setback 1. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. Multi-edge automation is unsupported. CC0. Variant a: 1 selected edges.",
+          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One chamfer feature, equal setback 1. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. CC0. Variant a: 1 selected edges.",
           "scripted": true,
           "why_not": ""
         },
@@ -9789,9 +9789,9 @@
               ]
             }
           ],
-          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One chamfer feature, equal setback 1. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. Multi-edge automation is unsupported. CC0. Variant b: 2 selected edges.",
-          "scripted": false,
-          "why_not": "Solid Edge 2026: typed multi-edge arrays saved only the single-edge volume and seven faces for every operand count. Unblock: measure a multi-edge route with matching volume, faces and operands."
+          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One chamfer feature, equal setback 1. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. CC0. Variant b: 2 selected edges.",
+          "scripted": true,
+          "why_not": ""
         },
         "c": {
           "ops": [
@@ -9859,17 +9859,17 @@
               ]
             }
           ],
-          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One chamfer feature, equal setback 1. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. Multi-edge automation is unsupported. CC0. Variant c: 3 selected edges.",
-          "scripted": false,
-          "why_not": "Solid Edge 2026: typed multi-edge arrays saved only the single-edge volume and seven faces for every operand count. Unblock: measure a multi-edge route with matching volume, faces and operands."
+          "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One chamfer feature, equal setback 1. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. CC0. Variant c: 3 selected edges.",
+          "scripted": true,
+          "why_not": ""
         }
       },
-      "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One chamfer feature, equal setback 1. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. Multi-edge automation is unsupported. CC0.",
+      "source_text": "Centered 40 x 30 block on XY, extruded 10 along +Z. One chamfer feature, equal setback 1. a: top Y edge through (20,0,10). b: also top X edge through (0,15,10). c: also top Y edge through (-20,0,10). Retain all selected edges in one feature. CC0.",
       "expect": {
         "a": {
           "volume": 11985.0,
           "faces": 7,
-          "manual": "Verify 1 operands retained in one feature."
+          "manual": "Verify 1 operand retained in one feature."
         },
         "b": {
           "volume": 11965.333333333334,

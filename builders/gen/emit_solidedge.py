@@ -1146,7 +1146,7 @@ def plan(design):
         elif t=='fillet':
             for g in o.get('groups',[o]):
                 edges=[select(e) for e in g['edges']]
-                feature=call(fresh('round'),'model.Rounds','Add',1 if design['id'].startswith('P34') else len(edges),array('Edge',edges),array('Double',[g['r']/1000]*(1 if design['id'].startswith('P34') else len(edges))))
+                feature=call(fresh('round'),'model.Rounds','Add',len(edges),array('Edge',edges),array('Double',[g['r']/1000]*len(edges)))
                 # Round.Suppress (measured on Solid Edge 2026: get/set Boolean): the Round stays in the tree, switched off; SuppressRound
                 # reads the state back, the Rounds count and the sharp edge (volume back up).
                 if o.get('upstream_depth'):
@@ -1175,7 +1175,7 @@ def plan(design):
             for end in ('r_start','r_end'):vertices.append(helper('vertex','VertexAt',edge,*[v/1000 for v in o[end]['at']]))
             feature=call(fresh('round'),'model.Rounds','AddVariable',1,array('Edge',[edge]),2,array('Vertex',vertices),array('Double',[o['r_start']['r']/1000,o['r_end']['r']/1000]))
         elif t=='chamfer':
-            edges=[select(e) for e in o.get('edges',[o.get('edge')])];a=array('Edge',edges);n=1 if design['id'].startswith('P35') else len(edges);mode=o['mode']
+            edges=[select(e) for e in o.get('edges',[o.get('edge')])];a=array('Edge',edges);n=len(edges);mode=o['mode']
             if mode=='distance':feature=call(fresh('chamfer'),'model.Chamfers','AddEqualSetback',n,a,o['d1']/1000)
             else:
                 face=select(o['ref_face']) if o.get('ref_face') else helper('face','ChamferFace','@model',edges[0],bool(o.get('flip')))

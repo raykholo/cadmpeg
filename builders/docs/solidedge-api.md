@@ -64,7 +64,7 @@ still applies.
 | Builder call | Measured Solid Edge 2026 contract |
 | --- | --- |
 | Base extrusion | Pass imported `Profile[]` for the profile array. |
-| `Rounds.Add` | `Rounds.Add(1, TypedArray("Edge", edges), radii)` groups the selected edges into one edge set; `radii` is a `Double[]`, for example `{0.002}`. The first argument counts edge sets, not individual edges. The one-, two- and three-edge probes saved and reopened successfully. |
+| `Rounds.Add` | `Rounds.Add(n, TypedArray("Edge", edges), TypedArray("Double", radii))`: the first argument is the number of edge sets, one set and one radius per edge, so it equals the number of edges. Measured live as one Round feature on two edges (P04c) and four edges (S07c, X14a). Passing 1 with a longer edge array silently rounds only the first edge. |
 | `Rounds.AddVariable` | Edge and vertex arrays use imported `Edge[]` and `Vertex[]`; vertex radii use `Double[]`. |
 | `Patterns.AddByRectangular` / `AddByCircular` | The reflected feature argument is `Object[]`; circular axis coordinates are `Double[]`. PatternMethod belongs to `PatternOffsetTypeConstants`: use `sePatternFixedOffset`, not a feature-property constant. |
 | `ExtrudedCutouts.AddFiniteMultiBody` / `AddThroughAllMultiBody` | The installed signature requires by-reference `Object[]` profile and target-body arrays. The builder invokes the imported collection interface for these calls. Supply both counts and the selected bodies explicitly. |
@@ -179,7 +179,7 @@ The [DimensionType property page](https://support.industrysoftware.automation.si
 
 ## Remaining coverage review (2026-12-11)
 
-The builder retains 274 scripted designs out of 299. The twenty-five limitations are P34b–c, P35b–c, A28a–c, S02i, S03f, S10a, A23b, P36a–c, P38d–e, D21a–e and D22b–d/f. S09a and S09b are scripted with explicit contour-flange arguments and F10h with a typed rigid set; they have not had a full run on an installed Solid Edge yet.
+The builder retains 278 scripted designs out of 299. The twenty-one limitations are A28a–c, S02i, S03f, S10a, A23b, P36a–c, P38d–e, D21a–e and D22b–d/f. S09a and S09b are scripted with explicit contour-flange arguments and F10h with a typed rigid set; they have not had a full run on an installed Solid Edge yet.
 P04f-h, P17a-f, P18a, P20a and P20b are scripted from signatures read by reflection on Solid Edge 2026; none of
 them has had a full run on an installed Solid Edge yet. Each one fails loudly (never builds something else) when
 a call or its read-back does not match.
@@ -244,13 +244,14 @@ and restoring 8 mm. A successful numeric read-back alone cannot pass that check.
 ### Feature operand recipes
 
 P34 and P35 request one, two and three edges in a single Round or Chamfer.
-All six variants use the measured route: one edge set, a typed Edge array
-containing one, two or three edges, and one radius for a Round. Each saved
-and reopened successfully. Recorded volume and face counts coincide across
-counts, so feature operand counts must still be inspected manually.
+All six variants pass one edge set per edge (`n` = number of edges), the route measured live for rounds on two and four edges. Multi-edge
+chamfers use the same convention and have not been run live yet. Every variant fails when its volume or face count differs from the
+analytic value, so a call that treats only one edge cannot pass.
+
 P36 requests one, two and three holes in one feature. The measured profile
 route saved the unchanged block, so all three variants report a gap rather
 than claiming a successful hole.
+
 P37 creates the round before changing ExtrudedProtrusion.Depth, then calls
 Model.Recompute with no arguments and reads back Depth and Rounds.Count.
 It does not call PartDocument.UpdateAll. Final volume, face and edge counts

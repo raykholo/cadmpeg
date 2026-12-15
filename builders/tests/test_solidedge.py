@@ -95,13 +95,11 @@ class SolidEdgeTests(unittest.TestCase):
         for family, receiver, method in [('P34','model.Rounds','Add'), ('P35','model.Chamfers','AddEqualSetback')]:
             for count, suffix in enumerate('abc', 1):
                 row = self.by_id[family+suffix]
-                if count > 1:
-                    self.assertIn('single-edge', reason(row))
-                    self.assertEqual(plan(row), [])
-                    continue
                 self.assertEqual(reason(row), '')
                 call = next(c for c in plan(row) if c[1] == receiver and c[2] == method)
-                self.assertEqual(call[3][0], 1)
+                # one edge set per edge: a count of 1 with a longer array rounds only the first edge
+                self.assertEqual(call[3][0], count)
+                self.assertEqual(len(call[3][1]['items']), count)
                 self.execute_design(row)
                 for field in ('volume', 'faces'):
                     bad = copy.deepcopy(row)
@@ -121,7 +119,7 @@ class SolidEdgeTests(unittest.TestCase):
             expected=[e for e in expected if not (e[0][0]=='A' and int(e[0][1:])>=11)]
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
         self.assertEqual(len(self.designs),sum(len(r[3]) for r in expected) + 115)  # A27a/b add two designs.  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
-        self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+["P34a","P35a","P37a","P38a","P38b","P38c"]+['D22a','D22e']+SCRIPTED_COMMON)
+        self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+["P34a","P34b","P34c","P35a","P35b","P35c","P37a","P38a","P38b","P38c"]+['D22a','D22e']+SCRIPTED_COMMON)
         for original in core.iter_recipes(self.spec):  # A27b builds before A27a in dependency order.
             d = self.by_id[original['id']]
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
@@ -632,8 +630,8 @@ class SolidEdgeTests(unittest.TestCase):
     def test_complete_batch_native_types_units_and_archive(self):
         app=Application();rows=run(self.designs,app,self.tmp.name)
         self.assertEqual([r['id'] for r in rows],[d['id'] for d in self.designs])
-        self.assertEqual([r['id'] for r in rows if r['status']=='ok'],SCRIPTED+["P34a","P35a","P37a","P38a","P38b","P38c"]+['D22a','D22e']+SCRIPTED_COMMON)
-        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),len(SCRIPTED+['P34a','P35a','P37a','P38a','P38b','P38c']+['D22a','D22e']+SCRIPTED_COMMON)-len(DRAFTS)-len(COMPANION_DRAFTS))
+        self.assertEqual([r['id'] for r in rows if r['status']=='ok'],SCRIPTED+["P34a","P34b","P34c","P35a","P35b","P35c","P37a","P38a","P38b","P38c"]+['D22a','D22e']+SCRIPTED_COMMON)
+        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),len(SCRIPTED+['P34a','P34b','P34c','P35a','P35b','P35c','P37a','P38a','P38b','P38c']+['D22a','D22e']+SCRIPTED_COMMON)-len(DRAFTS)-len(COMPANION_DRAFTS))
         for kind in ('SolidEdge.PartDocument','SolidEdge.SheetMetalDocument','SolidEdge.AssemblyDocument'):
             self.assertIn(('Documents.Add',kind),app.calls)
         self.assertIn(('Lines2d.AddBy2Points',-.01,-.015,.01,-.015),app.calls)
