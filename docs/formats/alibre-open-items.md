@@ -42,7 +42,7 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Known.** `CHAMFERDDOPERATION` stores the first distance at attribute 2, an optional second distance at 3, and an optional angle at 4. Attributes 5 and 6 are logicals and attribute 7 is an integer. The decoder keeps these fields as native options with `history.chamfer-settings-unmapped`.
 
-**Need.** Save a two-distance chamfer with its reference side reversed, then change each propagation control separately. Compare attributes 5 to 7 and the selected faces.
+**Need.** Save a rectangular block before and after a chamfer on one straight edge with unequal distances, such as 2 mm and 5 mm. Save a second chamfer state with only the reference side reversed. Export a STEP twin of each state. Compare each chamfer boundary edge with the original edge on each adjacent planar face in the cached bodies and the STEP twins. Relate the two measured setbacks to attributes 2 and 3 and to the face order of the selected edge signature. Then change attributes 5 to 7 through one propagation control at a time and compare the selected faces and boundary edges.
 
 ### ALB-06. Logicals and integers of the operation entities
 
