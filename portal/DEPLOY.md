@@ -49,8 +49,10 @@ Their values live in the operators' private notes, not here.
 SolidWorks recipe checks need a cadmpeg with `dump` and native `measure --json`
 (verified with 0.6.12); the portal uses `FH_CADMPEG_INVENTOR` for both. After installing
 this portal and reader, run the existing `fixture-check --recheck` worker. Before checking
-pairs, it lists SolidWorks recipe upload IDs and asks the portal to re-decode each part,
-including older and replaced uploads; assemblies get an explicit by-hand summary. The portal runs the tools under its own sandbox
+pairs, it lists the SolidWorks recipe upload IDs that the current cadmpeg has not rechecked
+(`?stale=1`; without it the list holds every one) and asks the portal to re-decode each part,
+including older and replaced uploads; assemblies get an explicit by-hand summary. A stopped run
+resumes on the next, and a cadmpeg update rechecks them all. Hand verdicts are left alone. The portal runs the tools under its own sandbox
 and saves the new outcome on `/me`. This recipe pass is separate from the pair cap.
 The ordinary check token authorizes `GET /api/check/recipes/solidworks` and
 `POST /api/check/recipes/solidworks/<upload-id>`; large/public worker tokens cannot use

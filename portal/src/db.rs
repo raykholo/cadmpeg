@@ -803,6 +803,15 @@ fn migrate_schema(c: &Connection) -> Res<()> {
         c.execute_batch("ALTER TABLE uploads ADD COLUMN rev INTEGER")
             .map_err(e)?;
     }
+    // Added later: the cadmpeg that last rechecked a SolidWorks recipe upload (empty before that).
+    let has_checker: bool = c
+        .prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name='checker'")
+        .and_then(|mut s| s.exists([]))
+        .map_err(e)?;
+    if !has_checker {
+        c.execute_batch("ALTER TABLE uploads ADD COLUMN checker TEXT")
+            .map_err(e)?;
+    }
     // Per-file release consent defaults to private, including existing uploads.
     for (col, def) in [
         (
@@ -1371,10 +1380,12 @@ pub struct Upload {
     pub privacy_hit: bool,
     /// 1 when the privacy scan finished, 2 when it stopped at its cap, None before it ran.
     pub privacy_scan: Option<i64>,
+    /// The cadmpeg that last rechecked a SolidWorks recipe upload; None if never rechecked.
+    pub checker: Option<String>,
 }
 
 const UP_COLS: &str =
-    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept, booklet, app_version, rev, consent, consent_note, consent_at, privacy_hit, privacy_scan";
+    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept, booklet, app_version, rev, consent, consent_note, consent_at, privacy_hit, privacy_scan, checker";
 
 fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
     Ok(Upload {
@@ -1398,6 +1409,7 @@ fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
         consent_at: r.get(17)?,
         privacy_hit: r.get::<_, i64>(18)? != 0,
         privacy_scan: r.get(19)?,
+        checker: r.get(20)?,
     })
 }
 
@@ -1890,6 +1902,22 @@ pub fn set_outcome(c: &Connection, id: i64, verdict: &str, outcome: &str) -> Res
     c.execute(
         "UPDATE uploads SET verdict=?1, outcome=?2 WHERE id=?3",
         params![verdict, outcome, id],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+/// A recheck's result, with the cadmpeg that produced it.
+pub fn set_rechecked(
+    c: &Connection,
+    id: i64,
+    verdict: &str,
+    outcome: &str,
+    checker: Option<&str>,
+) -> Res<()> {
+    c.execute(
+        "UPDATE uploads SET verdict=?1, outcome=?2, checker=?3 WHERE id=?4",
+        params![verdict, outcome, checker, id],
     )
     .map_err(e)?;
     Ok(())

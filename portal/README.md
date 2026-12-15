@@ -925,7 +925,7 @@ URLs and service tokens are never included in fetch logs or API responses.
 ## Checker pairs API
 
 `fixture-check` is the separate one-shot worker for this API. It checks 20 new rows per run;
-`--recheck` also lists partial, failed, and unknown pair rows, and re-decodes every stored SolidWorks recipe part through the portal so its `/me` result is updated; assembly results are refreshed as by-hand. Its private system user downloads files over
+`--recheck` also lists partial, failed, and unknown pair rows, and re-decodes through the portal each stored SolidWorks recipe part that the current cadmpeg has not rechecked, so its `/me` result is updated; assembly results are refreshed as by-hand. Its private system user downloads files over
 loopback, verifies hashes, runs bounded cadmpeg checks and measurements, and posts sanitized
 numeric results without opening the portal store. See [Pair intake and checking](DEPLOY.md#pair-intake-and-checking)
 for one-time setup, the owner-created token, timers, and public synthetic analysis.
