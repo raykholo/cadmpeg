@@ -5,7 +5,7 @@
 # -Part k builds part k of N (about 20 recipes each, a family of variants never split); -Whole builds every recipe; with
 # neither, a person is asked (the next part is remembered) and an unattended run builds every recipe.
 param([string]$OutputFolder = '', [int]$Part = -1, [switch]$Whole, [int]$PartSize = 20, [switch]$RetrySkipped,
-      [string]$PartTemplate = '', [string]$SheetMetalTemplate = '', [string]$AssemblyTemplate = '', [string]$DraftTemplate = '')
+      [string]$PartTemplate = '', [string]$SheetMetalTemplate = '', [string]$AssemblyTemplate = '', [string]$DraftTemplate = '', [switch]$Unattended)
 $ErrorActionPreference = 'Stop'
 function Hide-PrivatePath([string]$text) {
     if ('SolidEdgeFixtureHost' -as [type]) { return [SolidEdgeFixtureHost]::HidePrivatePath($text, $false) }

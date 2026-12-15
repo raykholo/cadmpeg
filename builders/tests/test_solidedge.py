@@ -1512,6 +1512,41 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertNotRegex(ps,r'Directory\.Delete|Remove-Item|RemoveDirectory|Clear-Content|Directory\.Move|Rename-Item')
         self.assertNotRegex(HOST+MAIN,r'Directory\.Delete|Directory\.Move|File\.Move')
 
+    def test_powershell_and_exe_shared_source_version_and_arguments(self):
+        import hashlib
+        from builders.gen.emit_solidedge import BUILDER_VERSION
+
+        generated = emit(self.spec)
+        paths = ('builders/dist/solidedge/build_solidedge.ps1',
+                 'builders/dist/solidedge/FixtureBuilder-SolidEdge.vb')
+        # The exe adds its entry point after the shared builder and host modules.
+        # Hash the whole shared section, excluding only the here-string delimiter newline.
+        for label, texts in (('generated', generated),
+                             ('shipped', {p: (ROOT / p).read_text(encoding='utf-8') for p in paths})):
+            with self.subTest(route=label):
+                ps, exe = (texts[p] for p in paths)
+                shared_ps = ps.split("$source = @'\n", 1)[1].split("\n'@", 1)[0]
+                shared_exe = exe.split("' The program Solid Edge starts:", 1)[0]
+                self.assertIn('Public Module SolidEdgeFixtureHost', shared_ps)
+                self.assertIn('Public Module FixtureBuilderProgram', exe[len(shared_exe):])
+                digest = lambda text: hashlib.sha256(text.rstrip('\n').encode('utf-8')).hexdigest()
+                self.assertEqual(digest(shared_ps), digest(shared_exe), 'shared VB differs')
+                for source in (shared_ps, shared_exe):
+                    self.assertEqual(re.findall(r'Public Const BuilderVersion As String = "([^"]+)"', source),
+                                     [BUILDER_VERSION])
+                parameters = ps.split('param(', 1)[1].split('\n$ErrorActionPreference', 1)[0]
+                ps_names = set(re.findall(r'\[\w+\]\$(\w+)', parameters))
+                exe_names = set(re.findall(r'^\s*Case "(--[a-z-]+)"', exe, re.M))
+                aliases = {'OutputFolder': '--output'}
+                normalized = {aliases.get(name, '--' + re.sub(r'(?<!^)([A-Z])', r'-\1', name).lower())
+                              for name in ps_names}
+                self.assertEqual(normalized, exe_names)
+                self.assertIn("if ($Unattended -or [Console]::IsOutputRedirected", ps)
+                self.assertIn('Case "--unattended" : Environment.SetEnvironmentVariable("FIXTURE_UNATTENDED", "1")', exe)
+        compile_ps = (ROOT / 'builders/solidedge/compile_exe.ps1').read_text()
+        self.assertIn("..\\dist\\solidedge\\FixtureBuilder-SolidEdge.vb", compile_ps)
+        self.assertIn('"/r:$refs" $Source $stamp', compile_ps)
+
     def test_inside_solid_edge_program_parts_budget_preflight_and_desktop(self):
         # Lessons from the SolidWorks volunteer runs on a locked-down VM (2026-12-01): no PowerShell in the run path, templates may
         # be missing, the zip is handed over on the Desktop, short resumable parts, one up-front check that decides the run.
