@@ -524,6 +524,16 @@ pub(super) fn hole(mut reader: Reader<'_>) -> FeatureOperation {
         .and_then(|pick| super::picks::named(std::iter::once(Some(pick))))
         .map(|picks| reader.selection(picks))
         .or_else(|| {
+            let faces = context.read.faces(reader.record);
+            let [face] = faces.as_slice() else {
+                return None;
+            };
+            let start = reader.faces(std::iter::once(face))?;
+            reader.inferred("definition.operation.value.start");
+            reader.out.hole_starts.push(reader.feature.id.clone());
+            Some(start)
+        })
+        .or_else(|| {
             let position = position?;
             let faces = context.read.faces(position);
             if !faces.is_empty() {

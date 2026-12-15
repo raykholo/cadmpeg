@@ -1211,6 +1211,90 @@ fn a_hole_uses_only_one_face_of_its_position_sketch() {
     }
 }
 
+#[test]
+fn a_hole_uses_only_one_face_of_its_operation() {
+    check_operation_face("Feature", Some("moHoleWzd_c"));
+    check_operation_face("Hole", None);
+}
+
+fn check_operation_face(element: &str, class: Option<&str>) {
+    for count in [0, 1, 2] {
+        let keywords = format!(
+            r#"<Keywords Name="Part"><Sketch Name="Sketch1" id="7"/><Sketch Name="Sketch2" id="8"><Dimension Name="D1">&lt;MOD-DIAM&gt;5</Dimension></Sketch><{element} Name="Hole1" id="9" DissectableChildren="7,8"/></Keywords>"#,
+        );
+        let mut classes = vec![
+            ("moProfileFeature_c", "Sketch1", 7),
+            ("moProfileFeature_c", "Sketch2", 8),
+        ];
+        if let Some(class) = class {
+            classes.push((class, "Hole1", 9));
+        }
+        let ir = part_with_history(keywords.as_bytes(), &classes);
+        let mut native = crate::test_support::native::load_under(
+            ir.native.namespace("sldprt").unwrap(),
+            cadmpeg_core::decode::ResourceLimits::default(),
+            ir.tolerances.linear,
+        )
+        .unwrap();
+        let history = &native.feature_histories[0];
+        let id = |name: &str| {
+            history
+                .features
+                .iter()
+                .find(|feature| feature.name == name)
+                .unwrap()
+                .id
+                .clone()
+        };
+        let operation = id("Hole1");
+        let profile = id("Sketch2");
+        let mut lane = EdgeLane::new().lane();
+        lane.surface_selections = (0..=count)
+            .map(|ordinal| FeatureInputSurfaceSelection {
+                id: format!("face:{ordinal}"),
+                parent: "lane".into(),
+                ordinal,
+                offset: u64::from(ordinal),
+                selector: 0,
+                kind: FeatureInputSurfaceSelectionKind::Component,
+                object_name_ref: "name".into(),
+                feature_ref: if ordinal == count {
+                    profile.clone()
+                } else {
+                    operation.clone()
+                },
+                producer_feature_refs: Vec::new(),
+                terminal_feature_ref: None,
+                components: vec![FeatureInputComponentPathEntry {
+                    instance: Some(1),
+                    type_signature: [0; 12].into(),
+                    local_id: Some(7 + ordinal),
+                }],
+            })
+            .collect();
+        native.feature_input_lanes = vec![lane];
+        let (timeline, _, typed) = typed_timeline(&ir, &native);
+        let feature = timeline_feature(&timeline, "Hole1");
+        let FeatureOperation::Hole(hole) = &feature.definition.operation else {
+            panic!("hole")
+        };
+        assert_eq!(hole.start.is_some(), count == 1);
+        if let Some(start) = &hole.start {
+            let Picks::Named(picks) = &start.picks else {
+                panic!("start face")
+            };
+            assert_eq!(picks.as_slice().len(), 1);
+            assert!(matches!(
+                picks.as_slice()[0].target,
+                PickTarget::Native { .. }
+            ));
+            assert_eq!(named_natively(feature, &typed), 1);
+        } else {
+            assert!(unread(feature, &typed).contains("the start face of a hole"));
+        }
+    }
+}
+
 fn hole_case_setup(
     keywords: &str,
     classes: &[(&str, &str, u32)],
