@@ -182,6 +182,10 @@ fn each_face_draft_node_reports_the_assumed_family() {
         loss.code,
         crate::loss::InventorLossCode::FeatureClassFamilyAssumed.kind()
     );
+    for role in ["face picks", "pull direction or neutral plane", "angle", "side"] {
+        assert!(loss.message.contains(role), "{loss:?}");
+    }
+    assert!(loss.message.contains("these operands remain native"));
     assert!(loss.message.contains(&CLASS_ID.to_string()), "{loss:?}");
     assert!(loss.message.contains(nodes[0].id.as_str()), "{loss:?}");
     let unrecognized = crate::feature::unrecognized_class_losses(crate::feature::node::Nodes {

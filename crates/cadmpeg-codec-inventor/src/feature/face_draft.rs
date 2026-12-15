@@ -63,7 +63,7 @@ pub(crate) fn assumed_family_losses(nodes: Nodes<'_>) -> Vec<cadmpeg_ir::report:
         .filter(|node| matches!(&node.kind, NodeKind::Feature(family) if family == KIND))
         .map(|node| {
             crate::loss::InventorLossCode::FeatureClassFamilyAssumed.note(format!(
-                "Feature {} of feature-label class {CLASS_ID} is stated as a draft with unread operands, an assumed family: the class's 21-slot record form and its default label stem support it, and the native class family is passed over.",
+                "Feature {} of feature-label class {CLASS_ID} is stated as a draft with unread face picks, pull direction or neutral plane, angle, and side; these operands remain native. The draft family is assumed: the class's 21-slot record form and its default label stem support it, and the native class family is passed over.",
                 node.id
             ))
         })
