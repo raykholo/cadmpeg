@@ -323,6 +323,16 @@ fn unreadable_feature_cannot_be_a_seed() {
 }
 
 #[test]
+fn unreadable_function_cannot_be_a_seed() {
+    let listed = [crate::features::Listed {
+        object: 10,
+        kind: crate::features::Kind::Function(None),
+        suppressed: None,
+    }];
+    assert!(super::seed_of(&listed, 10).is_err());
+}
+
+#[test]
 fn pattern_without_the_parameter_guid_is_unread() {
     let result = decode(pattern_document(&PatternSpec {
         frame: &XY,

@@ -96,7 +96,11 @@ fn word(object: &Object<'_>, at: usize, what: &str) -> Result<u32, String> {
 /// The preceding readable feature `id` names.
 fn seed_of(listed: &[Listed], id: u32) -> Result<u32, String> {
     if listed.iter().any(|entry| {
-        entry.object == id && !matches!(entry.kind, Kind::Folder(_) | Kind::Unreadable)
+        entry.object == id
+            && !matches!(
+                entry.kind,
+                Kind::Folder(_) | Kind::Unreadable | Kind::Function(None)
+            )
     }) {
         Ok(id)
     } else {
