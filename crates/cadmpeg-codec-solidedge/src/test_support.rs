@@ -1038,6 +1038,7 @@ pub(crate) struct HoleProps {
     pub(crate) head_diameter: f64,
     pub(crate) head_depth: f64,
     pub(crate) sink_degrees: f64,
+    pub(crate) thread: Option<(usize, f64, f64, &'static str)>,
     pub(crate) depth: f64,
 }
 
@@ -1137,6 +1138,17 @@ pub(crate) fn dressup_document(
                 put_reals(&mut bytes, 12, &[props.diameter, props.head_diameter]);
                 put_reals(&mut bytes, 28, &[props.head_depth, props.sink_degrees]);
                 put_reals(&mut bytes, 72, &[props.depth]);
+                if let Some((padding, major, minor, designation)) = props.thread {
+                    bytes.resize(bytes.len() + padding, 0);
+                    bytes.extend_from_slice(&major.to_le_bytes());
+                    bytes.extend_from_slice(&minor.to_le_bytes());
+                    bytes.extend_from_slice(
+                        &(designation.encode_utf16().count() as u32).to_le_bytes(),
+                    );
+                    for unit in designation.encode_utf16() {
+                        bytes.extend_from_slice(&unit.to_le_bytes());
+                    }
+                }
                 Some(Object {
                     id,
                     form: 18,

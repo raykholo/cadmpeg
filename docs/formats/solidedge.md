@@ -499,6 +499,25 @@ A `CLSID_JMHolePropData` object stores:
 | 36 | `f64` countersink angle, in degrees |
 | 72 | `f64` hole depth |
 
+A candidate tapped-hole thread block has this relative layout:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `f64` thread diameter A, in millimetres |
+| 8 | `f64` thread diameter B, in millimetres |
+| 16 | `u32` designation character count |
+| 20 | UTF-16LE designation |
+
+The block has no established absolute offset. The reader searches after the
+fixed property fields. It accepts one candidate with two distinct positive
+finite diameters and a nonempty designation of at most 256 code units that
+contains a digit and no control characters. A terminal null is permitted.
+It assumes that the larger diameter is major and the smaller is minor, and
+uses `unspecified` for the unknown standard. It reports
+`feature.thread-layout-assumed`. It does not infer pitch, hand, or thread
+length. No candidate or multiple candidates leave the thread unread and
+report `feature.thread-unread`. DR-1022 retains the verification requirement.
+
 ### 7.3 Rounds
 
 A `CLSID_JMPart` feature with function `JMRoundFunction` holds `n` edge sets.

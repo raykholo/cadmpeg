@@ -85,6 +85,7 @@ fn props(kind: u32, diameter: f64) -> HoleProps {
         head_diameter: 0.0,
         head_depth: 0.0,
         sink_degrees: 0.0,
+        thread: None,
         depth: 0.0,
     }
 }
@@ -647,4 +648,51 @@ fn unknown_chamfer_type_stays_unresolved() {
     let result = chamfer_with(44.0, Slot::Dim(0.003), Slot::Empty);
     assert!(unresolved(&result, OperationFamily::Chamfer));
     assert!(codes(&result).contains(&"feature.dressup-unread".to_owned()));
+}
+
+#[test]
+fn tapped_holes_read_variable_thread_blocks_with_and_without_heads() {
+    for (padding, major, minor, designation) in [(0, 8.0, 6.8, "M8"), (37, 12.0, 10.2, "M12")] {
+        for head in [false, true] {
+            let mut stored = props(3, minor / 1000.0);
+            stored.thread = Some((padding, major, minor, designation));
+            if head {
+                stored.head_diameter = 0.020;
+                stored.head_depth = 0.003;
+            }
+            let result = hole_with(stored, 16.0, 1.0, &[[0.0, 0.0]], &[]);
+            let thread = hole(&result).thread.as_ref().unwrap();
+            assert!(near(mm(thread.major_diameter.as_ref()), major));
+            assert!(near(mm(thread.minor_diameter.as_ref()), minor));
+            assert_eq!(
+                thread.standard.as_ref().unwrap().size.as_ref(),
+                Some(&Dimension::Literal(
+                    cadmpeg_core::text::NonBlankString::new(designation).unwrap()
+                ))
+            );
+            assert!(!codes(&result).contains(&"feature.thread-unread".to_owned()));
+            assert!(codes(&result).contains(&"feature.thread-layout-assumed".to_owned()));
+        }
+    }
+}
+
+#[test]
+fn truncated_or_ambiguous_thread_blocks_stay_unread() {
+    let block = |designation: &str| {
+        let mut bytes = vec![0; 80];
+        bytes.extend_from_slice(&8.0_f64.to_le_bytes());
+        bytes.extend_from_slice(&6.8_f64.to_le_bytes());
+        bytes.extend_from_slice(&(designation.encode_utf16().count() as u32).to_le_bytes());
+        for unit in designation.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        bytes
+    };
+    let bytes = block("M8");
+    for end in 80..bytes.len() {
+        assert!(super::hole_thread(&bytes[..end]).is_none());
+    }
+    let mut ambiguous = bytes;
+    ambiguous.extend_from_slice(&block("M12")[80..]);
+    assert!(super::hole_thread(&ambiguous).is_none());
 }

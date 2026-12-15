@@ -84,7 +84,7 @@
 
 **Known.** A tapped hole's property data holds two `f64` diameters in millimetres, then a `u32` character count and the UTF-16LE thread designation. The block's offset varies with the object length. A tapped M6 hole with a 12.7 mm by 12.7 mm counterbore stores a tap drill diameter of 5 mm, and its solid removes about 200 mm³ more than a 5 mm bore with that counterbore.
 
-**Need.** Tapped holes of two thread sizes, with and without a counterbore.
+**Need.** Confirm the thread block location and diameter roles with tapped holes of two thread sizes, with and without a counterbore. The reader projects a unique candidate block under `feature.thread-layout-assumed` (§7.2); the absolute location and diameter roles remain assumptions.
 
 ### DR-1025. Round set kinds
 

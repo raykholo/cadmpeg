@@ -1132,3 +1132,32 @@ offset = 76
 type = "u32"
 source = "spec"
 anchor = "| 76 | `u32` body name count `k` |"
+
+[[record]]
+name = "hole_thread_block"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dressup.rs"
+section = "7.2"
+anchor = "A candidate tapped-hole thread block has this relative layout:"
+size = 20
+
+[[record.field]]
+name = "diameter_a"
+offset = 0
+type = "f64"
+source = "spec"
+anchor = "| 0 | `f64` thread diameter A, in millimetres |"
+
+[[record.field]]
+name = "diameter_b"
+offset = 8
+type = "f64"
+source = "spec"
+anchor = "| 8 | `f64` thread diameter B, in millimetres |"
+
+[[record.field]]
+name = "designation_count"
+offset = 16
+type = "u32"
+source = "spec"
+anchor = "| 16 | `u32` designation character count |"

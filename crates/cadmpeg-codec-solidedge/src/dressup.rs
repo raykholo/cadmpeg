@@ -13,14 +13,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::View;
+use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::construction::{kinds, Construction, FrameValue};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::dressup::{
     Along, BlendControls, Bore, CenterSource, Chamfer, ChamferSet, ChamferSize, Cone, Fillet,
-    FilletSection, FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, StationAt,
-    Stations, ValueStation,
+    FilletSection, FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, StandardSize,
+    StationAt, Stations, ThreadSpec, ValueStation,
 };
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::SketchPlane;
@@ -39,7 +40,7 @@ use crate::extents::{
     SIDE_AFTER_NAME_HOLE, SIDE_AGAINST, SIDE_ALONG,
 };
 use crate::features::{feature_id, function_span, Kind, Listed};
-use crate::layout::{hole_2d, hole_prop_data};
+use crate::layout::{hole_2d, hole_prop_data, hole_thread_block};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{profile_members, sketch_id, HOLE_2D_CLASS, PROFILE_AFTER_NAME_SHORT};
@@ -414,6 +415,64 @@ fn direction(frame: &FrameValue, side: f64) -> Result<Construction<kinds::Direct
     })
 }
 
+// resource-cap: MAX_THREAD_DESIGNATION_UNITS = ValidityBound
+const MAX_THREAD_DESIGNATION_UNITS: usize = 256;
+
+fn hole_thread(bytes: &[u8]) -> Option<ThreadSpec> {
+    let mut found = None;
+    for at in (hole_prop_data::DEPTH + 8)..bytes.len().saturating_sub(20) {
+        let a = View::f64_le_at(bytes, at + hole_thread_block::DIAMETER_A)?;
+        let b = View::f64_le_at(bytes, at + hole_thread_block::DIAMETER_B)?;
+        if !a.is_finite() || !b.is_finite() || a <= 0.0 || b <= 0.0 || a == b {
+            continue;
+        }
+        let count = usize::try_from(View::u32_le_at(
+            bytes,
+            at + hole_thread_block::DESIGNATION_COUNT,
+        )?)
+        .ok()?;
+        if count == 0 || count > MAX_THREAD_DESIGNATION_UNITS {
+            continue;
+        }
+        let Some(raw) = bytes.get(at + 20..at + 20 + count * 2) else {
+            continue;
+        };
+        let units = raw
+            .chunks_exact(2)
+            .filter_map(|pair| View::u16_le_at(pair, 0));
+        let Ok(text) = char::decode_utf16(units).collect::<Result<String, _>>() else {
+            continue;
+        };
+        let text = text.trim_end_matches('\0');
+        if text.is_empty()
+            || text.chars().any(char::is_control)
+            || !text.chars().any(|c| c.is_ascii_digit())
+        {
+            continue;
+        }
+        let spec = ThreadSpec {
+            standard: Some(StandardSize {
+                standard: NonBlankString::new("unspecified")?,
+                kind: None,
+                size: Some(Dimension::Literal(NonBlankString::new(text)?)),
+                class: None,
+            }),
+            major_diameter: Some(Dimension::Literal(PositiveLength::new(a.max(b))?)),
+            minor_diameter: Some(Dimension::Literal(PositiveLength::new(a.min(b))?)),
+            pitch_diameter: None,
+            pitch: None,
+            hand: None,
+            length: None,
+            modeled: None,
+        };
+        if found.is_some() {
+            return None;
+        }
+        found = Some(spec);
+    }
+    found
+}
+
 /// The hole of a `JMHoleFunction` feature (§7.2).
 fn hole(
     cluster: &Cluster<'_>,
@@ -453,6 +512,11 @@ fn hole(
             depth: Some(length(head_depth, "counterbore depth")?),
         })
     };
+    let thread = if code == HOLE_TAPPED {
+        hole_thread(prop.bytes)
+    } else {
+        None
+    };
     let mut thread_unread = false;
     let head = match code {
         HOLE_SIMPLE => HoleHead::Plain,
@@ -478,7 +542,7 @@ fn hole(
         }
         HOLE_COUNTERBORE => counterbore()?,
         HOLE_TAPPED => {
-            thread_unread = true;
+            thread_unread = thread.is_none();
             if head_diameter > 0.0 && head_depth > 0.0 {
                 counterbore()?
             } else {
@@ -536,7 +600,7 @@ fn hole(
             }),
             extent: Some(extent),
             standard: None,
-            thread: None,
+            thread,
             targets: Some(Targets::Selected(Selection {
                 at: Anchor::Input,
                 picks: Picks::Unread,
@@ -730,6 +794,13 @@ pub(crate) fn project(
         };
         match read {
             Ok(read) => {
+                if matches!(&read.operation, FeatureOperation::Hole(hole) if hole.thread.is_some())
+                {
+                    losses.push(SolidEdgeLossCode::FeatureThreadLayoutAssumed.note(format!(
+                        "feature object {:#x}: thread block found by its diameters and counted designation; larger diameter assumed major, smaller assumed minor; standard unspecified",
+                        entry.object
+                    )));
+                }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = read.operation;
                     selections += usize::from(read.selection_unread);

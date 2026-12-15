@@ -486,6 +486,19 @@ Unstated regions:
 
 - `0..76` (76 B): §10.2 states no field between the end of the feature name and the body name count.
 
+## `hole_thread_block`
+
+Spec §7.2 · layout: byte offsets · size: 20 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dressup.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 8 | `diameter_a` | `f64` | little | spec | \| 0 \| `f64` thread diameter A, in millimetres \| |
+| 8 | 8 | `diameter_b` | `f64` | little | spec | \| 8 \| `f64` thread diameter B, in millimetres \| |
+| 16 | 4 | `designation_count` | `u32` | little | spec | \| 16 \| `u32` designation character count \| |
+
 ## Not tabulated
 
 | Area | Spec | Reason |

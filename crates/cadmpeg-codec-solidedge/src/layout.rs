@@ -373,3 +373,15 @@ pub(crate) mod parts_lite_body_name {
     /// Offset of `count` (`u32`, little-endian). Spec §10.2.
     pub(crate) const COUNT: usize = 76;
 }
+
+/// Byte offsets for the `hole_thread_block` record.
+///
+/// Spec §7.2. Record length 20 B.
+pub(crate) mod hole_thread_block {
+    /// Offset of `diameter_a` (`f64`, little-endian). Spec §7.2.
+    pub(crate) const DIAMETER_A: usize = 0;
+    /// Offset of `diameter_b` (`f64`, little-endian). Spec §7.2.
+    pub(crate) const DIAMETER_B: usize = 8;
+    /// Offset of `designation_count` (`u32`, little-endian). Spec §7.2.
+    pub(crate) const DESIGNATION_COUNT: usize = 16;
+}
