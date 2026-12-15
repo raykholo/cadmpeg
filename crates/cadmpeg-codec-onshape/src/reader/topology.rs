@@ -511,6 +511,29 @@ impl<'a> Inputs<'a> {
         .to_owned())
     }
 
+    pub(crate) fn query_producer(
+        &self,
+        ordinal: usize,
+        native: &str,
+        kind: OperandKind,
+        explicit: &[String],
+    ) -> Mapping<String> {
+        match self.producer(ordinal, native, kind) {
+            Err(reason) if reason == "feature dependency topology id has no rollback producer" => {
+                let producer = assumed_query_producer(self.features, ordinal, explicit)?;
+                self.sampling_report.borrow_mut().push_coded(
+                    native,
+                    crate::loss::OnshapeLossCode::QueryProducerAssumed,
+                    format!(
+                        "topology id {native} is absent from the stored rollback topology through index {ordinal}; assumed the query's sole earlier feature {producer} produces this id; no split, merge, sketch or import lineage is stated"
+                    ),
+                );
+                Ok(producer.to_owned())
+            }
+            result => result,
+        }
+    }
+
     /// The body-producing feature `creator` comes strictly before the feature `later`,
     /// and each id names exactly one feature.
     pub(crate) fn created_before(&self, creator: &str, later: &str) -> bool {
@@ -1257,4 +1280,30 @@ fn snapshot_plane(plane: &Value) -> Mapping<(Value, Option<String>)> {
         )
     });
     Ok((json!({"origin": origin, "normal": normal, "x": x}), reason))
+}
+
+fn assumed_query_producer<'a>(
+    features: &'a [Value],
+    ordinal: usize,
+    explicit: &[String],
+) -> Mapping<&'a str> {
+    let [named] = explicit else {
+        return Err(
+            "feature dependency topology id has no rollback producer and no unique query producer"
+                .into(),
+        );
+    };
+    let mut matches = features.iter().enumerate().filter(|(_, feature)| {
+        feature.get("featureId").and_then(Value::as_str) == Some(named.as_str())
+    });
+    match (matches.next(), matches.next()) {
+        (Some((at, feature)), None)
+            if at < ordinal
+                && feature.get("suppressed").and_then(Value::as_bool) != Some(true)
+                && feature.get("parentSuppressed").and_then(Value::as_bool) != Some(true) =>
+        {
+            text(feature, "featureId")
+        }
+        _ => Err("feature dependency query producer is not a unique earlier feature".into()),
+    }
 }

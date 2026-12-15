@@ -720,7 +720,7 @@ pub(super) fn validate_dependencies(
                     return Err("feature dependency selection is empty".into());
                 }
                 for selected in leaf_ids {
-                    let producer = inputs.producer(ordinal, selected, kind)?;
+                    let producer = inputs.query_producer(ordinal, selected, kind, &explicit)?;
                     superseded += explicit
                         .iter()
                         .filter(|named| {
@@ -762,7 +762,10 @@ pub(super) fn validate_dependencies(
             }
             if let Operation::Fillet { edges, .. } | Operation::Chamfer { edges, .. } = operation {
                 for edge in &edges.ids {
-                    let producer = inputs.producer(ordinal, edge, topology::OperandKind::Edge)?;
+                    let producer = match dependencies.get(key).and_then(|ids| ids.get(edge)) {
+                        Some(producer) => producer.clone(),
+                        None => inputs.producer(ordinal, edge, topology::OperandKind::Edge)?,
+                    };
                     dependencies
                         .entry(key.to_owned())
                         .or_default()

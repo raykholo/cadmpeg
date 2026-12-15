@@ -212,6 +212,14 @@ revolution that creates one named rollback body charges
 `history.intermediate-part-name-untransferred` when that body is absent from
 the final rollback state and has no final body binding.
 
+A topology dependency uses the producer interval from the indexed rollback
+body details. If the ID is absent from every stored state through the
+consumer, a query with one unique earlier feature uses that feature as the
+producer and charges `history.query-producer-assumed`. The note states the
+ID, rollback limit and assumed feature. It does not infer a split, merge,
+sketch or import lineage. A query without one earlier feature keeps its
+native operation and reports the unresolved dependency.
+
 Final STEP topology describes final geometry. Historical selections use
 the rollback response for their consuming feature. A deterministic ID must
 resolve uniquely in that response. Tangent chains follow the response's
