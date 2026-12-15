@@ -197,7 +197,7 @@ class NXTests(unittest.TestCase):
         members = {n for chain in names for n in chain.split('.')[1:] if n[0].isupper()}
         self.assertTrue(members)
         # Unconfirmed members appear in deliberate failure messages, never as calls.
-        members -= {'AsymmetricOffsets', 'ModlGeneral', 'AskFaceData', 'SecondOffset'}
+        members -= {'AsymmetricOffsets', 'ModlGeneral', 'AskFaceData', 'SecondOffset', 'Eval'}
         missing = sorted(m for m in members if m not in nx_api.ACCESSED)
         self.assertEqual(missing, [])
 
@@ -373,13 +373,59 @@ class NX2512RegressionTests(unittest.TestCase):
         self.assertTrue(approximate)
         with self.assertRaisesRegex(RuntimeError, 'face read-back unavailable'):
             scope['read_face_data'](missing, body.GetFaces()[0])
-        self.assertEqual(len(scope['UF_DIAGNOSTIC']), 1)
+        self.assertEqual(len(scope['UF_DIAGNOSTIC']), 2)
         general = types.SimpleNamespace(AskBoundingBox=lambda tag: tag, AskFaceData=lambda tag: 'face')
         missing.ModlGeneral = general
         self.assertFalse(scope['read_bounding_box'](missing, body)[1])
         self.assertEqual(scope['read_face_data'](missing, body.GetFaces()[0]), 'face')
         missing.Modl.AskBoundingBox = lambda tag: [1] * 6
         self.assertEqual(scope['read_bounding_box'](missing, body), ([1] * 6, False))
+
+    def test_repeated_component_reuses_loaded_part(self):
+        modules, session = nx_api.install()
+        scope = load()
+        scope['MEASURED']['A11b-component-P01a'] = (8000, [-10, -10, -10, 10, 10, 10])
+        with tempfile.TemporaryDirectory(dir=TMP) as folder, patch.dict(sys.modules, modules):
+            out = Path(folder)
+            (out/'A11b-component-P01a.prt').write_text('mock')
+            scope['build_assembly'](session, modules['NXOpen'], out, scope['BY_ID']['A11b'])
+            self.assertEqual(len(session.Parts.loaded), 1)
+            self.assertEqual(len(session.saved['A11b'][1]), 2)
+
+    def test_sketch_readback_mismatch(self):
+        modules, session = nx_api.install()
+        scope = load()
+        for plane in (('plane', (0, 0, 0), (0, 0, 1)),
+                      ('plane', (0, 8, 0), (0, 1, 0))):
+            with patch.object(nx_api.SketchBuilder, 'Commit', return_value=nx_api.Sketch(plane)):
+                with self.assertRaisesRegex(RuntimeError, 'requested normal.*actual normal'):
+                    scope['make_sketch'](session.Parts.NewDisplay('bad', 'mm'), modules['NXOpen'],
+                                         dict(plane='XZ', entities=[]))
+
+    def test_eval_plane_and_cleanup(self):
+        scope = load()
+        freed = []
+        evaluator = types.SimpleNamespace(Initialize2=lambda tag: tag, IsPlane=lambda ev: True,
+            AskPlane=lambda ev: types.SimpleNamespace(origin=(0, 0, 4), normal=(0, 0, 1)), Free=freed.append)
+        data = scope['read_face_data'](types.SimpleNamespace(Eval=evaluator), types.SimpleNamespace(Tag=9))
+        self.assertEqual((data[0], data[1], data[2], data[6]), (22, (0, 0, 4), (0, 0, 1), 1))
+        self.assertEqual(freed, [9])
+        evaluator.AskPlane = lambda ev: ((0, 0, 4), (0, 0, 1))
+        self.assertEqual(scope['read_face_data'](types.SimpleNamespace(Eval=evaluator), types.SimpleNamespace(Tag=9))[0], 22)
+
+    def test_face_vertices_require_extreme_plane(self):
+        scope = load()
+        body = nx_api.Body([0, 0, 0, 2, 3, 4], 24, [0., 0., 0.], [2., 3., 4.])
+        def face_at(z):
+            pts = [(0., 0., z), (2., 0., z), (2., 3., z), (0., 3., z)]
+            return types.SimpleNamespace(Tag=0, GetEdges=lambda: [nx_api.Edge(a, b) for a, b in zip(pts, pts[1:]+pts[:1])])
+        uf = types.SimpleNamespace()
+        for z, sign in ((0., -1), (4., 1)):
+            data = scope['read_face_data'](uf, face_at(z), body)
+            self.assertEqual(data[2], [0, 0, sign])
+            self.assertTrue(data[7])
+        with self.assertRaisesRegex(RuntimeError, 'face orientation unknown'):
+            scope['read_face_data'](uf, face_at(2.), body)
 
     def test_mock_rejects_geometry_outside_plane(self):
         sketch = nx_api.Sketch(('plane', (0, 0, 5), (0, 0, 1)))

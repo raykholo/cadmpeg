@@ -103,7 +103,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.12.10.5"
+Private Const BuilderVersion As String = "2026.12.14.2"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
@@ -541,6 +541,8 @@ Sub RunRecipes(major As Integer, output As String)
     End If
     System.IO.File.WriteAllText(System.IO.Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
+    archiveFiles.Add("run.log")
+    System.IO.File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
     Dim stuckFiles As Integer = SweepOutput(root, archiveFiles, finalRows)
     ' the sweep may have failed rows: results.json says so (and is looked at once more)
     System.IO.File.WriteAllText(System.IO.Path.Combine(root, "results.json"), ScrubText(serializer.Serialize(finalRows)), New System.Text.UTF8Encoding(False))
@@ -555,12 +557,17 @@ Sub RunRecipes(major As Integer, output As String)
             For Each fileName As String In archiveFiles
                 Dim zipEntry As ZipArchiveEntry = archive.CreateEntry(folderName & "/" & fileName, CompressionLevel.Optimal)
                 Using source As New FileStream(System.IO.Path.Combine(root, fileName), FileMode.Open, FileAccess.Read, FileShare.Read), target As Stream = zipEntry.Open()
-                    source.CopyTo(target)
+                    If fileName = "run.log" Then
+                        Using writer As New StreamWriter(target, New System.Text.UTF8Encoding(False))
+                            writer.Write(ScrubText(System.IO.File.ReadAllText(logPath).Replace(root, folderName)))
+                        End Using
+                    Else
+                        source.CopyTo(target)
+                    End If
                 End Using
             Next
         End Using
     End Using
-    System.IO.File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
     Dim okCount As Integer = 0, failCount As Integer = 0, skipCount As Integer = 0
     For Each finalRow As Object In finalRows
         Select Case CStr(finalRow("status"))
