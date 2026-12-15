@@ -1148,7 +1148,7 @@ def plan(design):
             feature=call(fresh('thread'),'model.Threads','AddEx',data,1,array('Face',[face]),array('Face',[end]),bool(spec['modeled']),{'missing':True},{'missing':True})
             call('','helpers','CheckThread','@doc','@model',feature,data,spec['designation'],bool(spec['modeled']),faces_before,volume_before)
             if spec.get('length_expression'):
-                call('','helpers','CardNote','Solid Edge 2026: thread length '+str(spec['length'])+' mm is numeric; no verified API binds the live '+spec['length_expression']+' expression. Unblock: verify expression binding and readback; check the expression by hand meanwhile.')
+                call('','helpers','CardNote','Solid Edge 2026: thread length '+str(spec['length'])+' mm is set and read back as a number; HoleData.set_ThreadDepth(Double) takes no formula, so '+spec['length_expression']+' is not bound by this builder. Check by hand: change it to 6 mm, then restore 8 mm. Unblock: verify a thread-depth formula binding.')
         elif t=='fillet_variable':
             edge=select(o['edge']);vertices=[]
             for end in ('r_start','r_end'):vertices.append(helper('vertex','VertexAt',edge,*[v/1000 for v in o[end]['at']]))
