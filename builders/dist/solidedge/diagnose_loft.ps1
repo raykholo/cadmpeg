@@ -30,7 +30,7 @@ Imports System.Collections.Generic
 Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
-    Public Const BuilderVersion As String = "2026.12.13.1"
+    Public Const BuilderVersion As String = "2026.12.14.1"
     Public RunFolder As String
     ' "k/n" when this run is part k of n (the run folder and every results row say so); "" for a whole run.
     Public PartLabel As String = ""
@@ -7337,7 +7337,7 @@ Public Module SolidEdgeFixtureBuilder
 7314: stepName = "helpers.CheckThread"
 7315: CheckThread(doc, model, thread14, threaddata11, "1/4-20 UNC", False, facecount12, volume13)
 7316: stepName = "helpers.CardNote"
-7317: CardNote("thread length 8 mm is set as a number; the live thread_len expression is checked by hand")
+7317: CardNote("Solid Edge 2026: thread length 8 mm is numeric; no verified API binds the live thread_len expression. Unblock: verify expression binding and readback; check the expression by hand meanwhile.")
             Case "P18a"
 7319: stepName = "helpers.BasePlane"
 7320: plane1 = BasePlane(doc, "XY")
@@ -11307,7 +11307,7 @@ Public Module SolidEdgeFixtureBuilder
 11284: stepName = "relation13.NormalsAligned"
 11285: relation13.NormalsAligned = True
 11286: stepName = "helpers.CardNote"
-11287: CardNote("no limit stored: Solid Edge stores no rotation, cone or in-plane limit through its API")
+11287: CardNote("Solid Edge 2026: RangedAngle never solved; no measured API stores cone or in-plane limits. The pose is built without a stored limit. Unblock: verify saved limit values and enforced motion bounds.")
 11288: stepName = "occurrence5.PutTransform"
 11289: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
 11290: stepName = "helpers.CheckJoint"
@@ -11365,7 +11365,7 @@ Public Module SolidEdgeFixtureBuilder
 11342: stepName = "relation13.NormalsAligned"
 11343: relation13.NormalsAligned = True
 11344: stepName = "helpers.CardNote"
-11345: CardNote("no limit stored: Solid Edge stores no rotation, cone or in-plane limit through its API")
+11345: CardNote("Solid Edge 2026: RangedAngle never solved; no measured API stores cone or in-plane limits. The pose is built without a stored limit. Unblock: verify saved limit values and enforced motion bounds.")
 11346: stepName = "occurrence5.PutTransform"
 11347: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0.5235987755982988)
 11348: stepName = "helpers.CheckJoint"
@@ -11423,7 +11423,7 @@ Public Module SolidEdgeFixtureBuilder
 11400: stepName = "relation13.NormalsAligned"
 11401: relation13.NormalsAligned = True
 11402: stepName = "helpers.CardNote"
-11403: CardNote("no limit stored: Solid Edge stores no rotation, cone or in-plane limit through its API")
+11403: CardNote("Solid Edge 2026: RangedAngle never solved; no measured API stores cone or in-plane limits. The pose is built without a stored limit. Unblock: verify saved limit values and enforced motion bounds.")
 11404: stepName = "occurrence5.PutTransform"
 11405: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 1.5707963267948966)
 11406: stepName = "helpers.CheckJoint"
@@ -11731,7 +11731,7 @@ Public Module SolidEdgeFixtureBuilder
 11708: stepName = "relation12.NormalsAligned"
 11709: relation12.NormalsAligned = False
 11710: stepName = "helpers.CardNote"
-11711: CardNote("no limit stored: Solid Edge stores no rotation, cone or in-plane limit through its API")
+11711: CardNote("Solid Edge 2026: RangedAngle never solved; no measured API stores cone or in-plane limits. The pose is built without a stored limit. Unblock: verify saved limit values and enforced motion bounds.")
 11712: stepName = "occurrence5.PutTransform"
 11713: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
 11714: stepName = "helpers.CheckJoint"
@@ -11785,7 +11785,7 @@ Public Module SolidEdgeFixtureBuilder
 11762: stepName = "relation12.NormalsAligned"
 11763: relation12.NormalsAligned = False
 11764: stepName = "helpers.CardNote"
-11765: CardNote("no limit stored: Solid Edge stores no rotation, cone or in-plane limit through its API")
+11765: CardNote("Solid Edge 2026: RangedAngle never solved; no measured API stores cone or in-plane limits. The pose is built without a stored limit. Unblock: verify saved limit values and enforced motion bounds.")
 11766: stepName = "occurrence5.PutTransform"
 11767: occurrence5.PutTransform(0.015, 0.005, 0.01, 0, 0, 0.5235987755982988)
 11768: stepName = "helpers.CheckJoint"
@@ -11839,7 +11839,7 @@ Public Module SolidEdgeFixtureBuilder
 11816: stepName = "relation12.NormalsAligned"
 11817: relation12.NormalsAligned = False
 11818: stepName = "helpers.CardNote"
-11819: CardNote("no limit stored: Solid Edge stores no rotation, cone or in-plane limit through its API")
+11819: CardNote("Solid Edge 2026: RangedAngle never solved; no measured API stores cone or in-plane limits. The pose is built without a stored limit. Unblock: verify saved limit values and enforced motion bounds.")
 11820: stepName = "occurrence5.PutTransform"
 11821: occurrence5.PutTransform(0.02, -0.02, 0.01, 0, 0, 1.5707963267948966)
 11822: stepName = "helpers.CheckJoint"
@@ -11933,7 +11933,7 @@ Public Module SolidEdgeFixtureBuilder
 11910: stepName = "helpers.BallJoint"
 11911: BallJoint(doc, occurrence5, occurrence2, 0.0025, 0.0, 0.0, 0.0, 0.0, 0.01)
 11912: stepName = "helpers.CardNote"
-11913: CardNote("no limit stored: Solid Edge stores no rotation, cone or in-plane limit through its API")
+11913: CardNote("Solid Edge 2026: RangedAngle never solved; no measured API stores cone or in-plane limits. The pose is built without a stored limit. Unblock: verify saved limit values and enforced motion bounds.")
 11914: stepName = "occurrence5.PutTransform"
 11915: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0.7853981633974483, 0)
 11916: stepName = "helpers.CheckFree"
@@ -12199,7 +12199,7 @@ Public Module SolidEdgeFixtureBuilder
 12176: stepName = "helpers.MoveSubOccurrence"
 12177: MoveSubOccurrence(occurrence4, 2, 0.006, 0.0, 0.0)
 12178: stepName = "helpers.CardNote"
-12179: CardNote("flexible subassembly: Solid Edge does not solve its relations for a part moved through the API, so the free moves are checked and the locked ones are not (the rigid copy refuses every move)")
+12179: CardNote("Solid Edge 2026: API moves did not solve flexible subassembly relations; only free moves are checked (the rigid copy refuses all moves). Unblock: verify relation solving and locked-motion readback after an API move.")
 12180: stepName = "helpers.CheckFreeInSub"
 12181: CheckFreeInSub(occurrence2, 2, "pair1/pin", "", "", False)
 12182: stepName = "helpers.CheckFreeInSub"
@@ -12237,7 +12237,7 @@ Public Module SolidEdgeFixtureBuilder
 12214: stepName = "helpers.MoveSubOccurrence"
 12215: MoveSubOccurrence(occurrence4, 2, 0.006, 0.0, 0.0)
 12216: stepName = "helpers.CardNote"
-12217: CardNote("flexible subassembly: Solid Edge does not solve its relations for a part moved through the API, so the free moves are checked and the locked ones are not (the rigid copy refuses every move)")
+12217: CardNote("Solid Edge 2026: API moves did not solve flexible subassembly relations; only free moves are checked (the rigid copy refuses all moves). Unblock: verify relation solving and locked-motion readback after an API move.")
 12218: stepName = "helpers.CheckFreeInSub"
 12219: CheckFreeInSub(occurrence2, 2, "pair1/pin", "Z", "XY", True)
 12220: stepName = "helpers.CheckFreeInSub"

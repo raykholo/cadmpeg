@@ -98,3 +98,19 @@ The recording mock checks dispatch, typed arguments, acceptance and failure life
 
 P20 is not yet scripted: the ordered multi-model cut body-scope adapter is
 not implemented. We do not replace one scoped cut with independent cut features.
+
+Unscripted reasons identify the Solid Edge 2026 measurement (or the missing API)
+and the verification needed to enable the design. S02i needs a retained bend
+transition; S03f needs geometry distinct from S03a with default full-width relief;
+S09a/b need an edge-attached contour flange; S10a needs a bend joining separate
+faces; A23b needs an embedded pin with the block still linked; F10h needs a saved,
+locked 30-degree turn. The capability table carries the concise reasons.
+
+Card notes distinguish limitations from measured results. Flexible subassemblies
+need verified relation solving after API moves; rotation, cone and in-plane limits
+need saved values and enforced motion bounds; thread expressions need verified
+live binding and readback. External-file notes describe the actual placement.
+Body, suppressed-round and thread diagnostics retain their measured counts,
+volumes, nominal diameters and API errors; they do not mark a recipe unsupported.
+View representations require a visible window because hidden Configurations.Apply
+left every occurrence visible in Solid Edge 2026.

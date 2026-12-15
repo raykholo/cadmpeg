@@ -110,7 +110,7 @@ class SolidEdgeTests(unittest.TestCase):
         data = next(c for c in app.calls if c[0] == 'ThreadData')
         self.assertAlmostEqual(data[5], 8 / 1000)
         notes = [c[3][0] for c in self.by_id['P17f']['plan'] if c[2] == 'CardNote']
-        self.assertTrue(any('thread_len' in note and 'checked by hand' in note for note in notes))
+        self.assertTrue(any('thread_len' in note and 'check the expression by hand' in note for note in notes))
         # a thread row the table does not hold is a mismatch, not a pass
         bad = json.loads(json.dumps(self.by_id['P17a']))
         for c in bad['plan']:
@@ -182,20 +182,25 @@ class SolidEdgeTests(unittest.TestCase):
             with self.subTest(recipe=rid):
                 self.assertFalse(self.by_id[rid]['plan'])
                 self.assertIn(member, self.by_id[rid]['why_not'])
-        alternatives = {
-            'S09a': ('ContourFlanges.Add', 'AddEx', 'AddSync', 'Models.AddBaseContourFlange'),
-            'S09b': ('ContourFlanges.Add', 'AddEx', 'AddSync', 'Models.AddBaseContourFlange'),
-            'S02i': ('AddByMatchFace', 'AddFlangeByFace'),
-            'S03f': ('BendReliefType', 'BendReliefWidth', 'CloseCorners.Add'),
-            'A23b': ('Occurrence.Replace', 'embedded local copy'),
-            'F10h': ('Relations3d.AddRigidSet', 'measured rigid-set failure'),
-            'S10a': ('Bends.Add', 'AddByMatchFace', 'AddFlangeByFace'),
-        }
-        for rid, members in alternatives.items():
-            for member in members:
-                with self.subTest(recipe=rid, member=member):
-                    self.assertIn(member, self.by_id[rid]['why_not'])
-        self.assertIn('local copy', self.by_id['A23b']['why_not'])
+        for row in self.designs:
+            if row['scripted']:
+                continue
+            with self.subTest(recipe=row['id']):
+                why = row['why_not'].strip()
+                self.assertTrue(why)
+                self.assertIn('Solid Edge 2026:', why)
+                self.assertIn('Unblock:', why)
+                self.assertLess(len(why), 300)
+        from builders.gen.emit_solidedge import visible_only
+        notes = list(visible_only(self.spec).values())
+        notes += [call[3][0] for row in self.designs for call in row['plan']
+                  if tuple(call[1:3]) == ('helpers', 'CardNote')
+                  and not call[3][0].startswith('every part is already its own file link:')]
+        self.assertTrue(notes)
+        for note in notes:
+            self.assertIn('Unblock:', note)
+            self.assertIn('Solid Edge 2026:', note)
+            self.assertLess(len(note), 300)
         inventory = json.loads((ROOT/'builders/spec/solidedge-2026-api-members.json').read_text())
         self.assertNotIn('AddByEdge', inventory['members'])
 
