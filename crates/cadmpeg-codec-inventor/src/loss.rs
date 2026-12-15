@@ -109,6 +109,8 @@ pub(crate) enum InventorLossCode {
     FeatureEdgeSelectionEmptyItemsNative,
     /// An edge treatment retains an unresolved input-edge selection.
     FeatureEdgeSelectionNative,
+    /// A generated edge retains a cap role whose direction is not established.
+    FeatureEdgeCapDirectionUnresolved,
     /// A fillet omits an edge set whose items all store empty index-reference lists.
     FeatureFilletEmptyEdgeSetsOmitted,
     /// A fillet omits edge items with empty index-reference lists beside listed items of an edge set.
@@ -515,6 +517,7 @@ impl InventorLossCode {
             Self::FeatureEdgeSelectionEmptyItemsNative => {
                 "feature.edge-selection-empty-items-native"
             }
+            Self::FeatureEdgeCapDirectionUnresolved => "feature.edge-cap-direction-unresolved",
             Self::FeatureEdgeSelectionNative => "feature.edge-selection-native",
             Self::FeatureFilletEmptyEdgeSetsOmitted => "feature.fillet-empty-edge-sets-omitted",
             Self::FeatureFilletEmptyEdgeItemsOmitted => "feature.fillet-empty-edge-items-omitted",
@@ -758,6 +761,7 @@ impl InventorLossCode {
             Self::FeatureOperationGraphOpen
             | Self::FeatureEdgeSelectionEmptyItemsNative
             | Self::FeatureEdgeSelectionNative
+            | Self::FeatureEdgeCapDirectionUnresolved
             | Self::FeatureFilletEmptyEdgeSetsOmitted
             | Self::FeatureFilletEmptyEdgeItemsOmitted
             | Self::FeatureEdgeInputStateAssumed
@@ -1011,6 +1015,7 @@ mod tests {
                 "feature.operation-graph-open",
                 "feature.edge-selection-empty-items-native",
                 "feature.edge-selection-native",
+                "feature.edge-cap-direction-unresolved",
                 "feature.fillet-empty-edge-sets-omitted",
                 "feature.fillet-empty-edge-items-omitted",
                 "feature.edge-input-state-assumed",

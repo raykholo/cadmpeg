@@ -1038,6 +1038,29 @@ pub(crate) fn native_losses(
     let operations = nodes.operations;
     let mut losses = empty_item_losses(inventory, nodes);
     losses.extend(empty_set_losses(inventory, operations));
+    let cap_count = operations
+        .iter()
+        .flat_map(|(_, operation)| operation.edges())
+        .filter_map(|read| match read {
+            EdgeRead::Generated { edges, .. } => Some(edges),
+            _ => None,
+        })
+        .flatten()
+        .filter(|edge| {
+            matches!(
+                &edge.name,
+                Some(cadmpeg_ir::design::names::TopoName::Generated {
+                    role: Some(cadmpeg_ir::design::names::GenerationRole::Other(_)),
+                    ..
+                })
+            )
+        })
+        .count();
+    if cap_count > 0 {
+        losses.push(crate::loss::InventorLossCode::FeatureEdgeCapDirectionUnresolved.note(
+            format!("Retained {cap_count} generated edge pick(s) with native cap roles; start and end direction is unresolved."),
+        ));
+    }
     losses.extend(historical::native_losses(operations));
     losses.extend(historical::input_state_losses(operations));
     losses.extend(historical::ambiguous_owner_losses(inventory, operations));

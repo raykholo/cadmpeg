@@ -254,6 +254,7 @@ mod tests {
             secondary: 0,
             item: 3,
             geometry: EdgeGeometry {
+                carrier: None,
                 start: point(0.0),
                 end: point(end),
                 interior: point(end / 2.0),

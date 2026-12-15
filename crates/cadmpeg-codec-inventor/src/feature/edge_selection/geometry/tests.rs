@@ -98,6 +98,10 @@ fn sample(records: &[Record]) -> Option<EdgeGeometry> {
 #[test]
 fn revision_geometry_uses_vertex_positions_and_scaled_carrier_parameters() {
     let value = sample(&fixture()).expect("line");
+    assert!(matches!(
+        value.carrier,
+        Some(cadmpeg_ir::geometry::InlineCurve::Line(_))
+    ));
     assert_eq!(value.start.as_raw(), &Point3::new(30.0, 0.0, 0.0));
     assert_eq!(value.end.as_raw(), &Point3::new(110.0, 0.0, 0.0));
     assert_eq!(value.interior.as_raw(), &Point3::new(70.0, 0.0, 0.0));
@@ -322,6 +326,10 @@ fn closed_circle_revision_uses_the_carrier_point_at_the_parameter_midpoint() {
         [-1.0, 2.0, 3.0],
     )))
     .expect("circle");
+    assert!(matches!(
+        value.carrier,
+        Some(cadmpeg_ir::geometry::InlineCurve::Circle(_))
+    ));
     assert_eq!(value.start.as_raw(), &Point3::new(-10.0, 20.0, 30.0));
     assert_eq!(value.end.as_raw(), &Point3::new(-10.0, 20.0, 30.0));
     assert!(same_point(value.interior.as_raw(), 30.0, 20.0, 30.0));

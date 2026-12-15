@@ -92,6 +92,7 @@ fn paired_inputs_select_their_own_complete_independent_rows() {
         ),
     ]);
     let sample = crate::feature::edge_selection::geometry::EdgeGeometry {
+        carrier: None,
         start: cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0))
             .expect("start"),
         end: cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(8.0, 0.0, 0.0))

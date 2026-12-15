@@ -559,6 +559,7 @@ pub(crate) fn fixture(
         .identity
         .record_ordinal;
     let sample = EdgeGeometry {
+        carrier: None,
         start: cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0))
             .expect("point"),
         end: cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(2.0, 0.0, 0.0))

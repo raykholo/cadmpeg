@@ -35,6 +35,7 @@ const EPS_SAME_TANGENT: f64 = 1.0e-6;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct EdgeGeometry {
+    pub(crate) carrier: Option<cadmpeg_ir::geometry::InlineCurve>,
     pub(crate) start: FinitePoint3,
     pub(crate) end: FinitePoint3,
     pub(crate) interior: FinitePoint3,
@@ -256,6 +257,7 @@ fn spline(
     .map(|tangent| {
         (
             EdgeGeometry {
+                carrier: None,
                 start,
                 end,
                 interior,
@@ -342,6 +344,18 @@ fn ellipse(edge: &Record, records: &HashMap<i64, &Record>) -> Option<EdgeGeometr
     let u = sign * middle;
     let tangent = (major.scale(-u.sin()) + minor.scale(u.cos())).scale(sign);
     Some(EdgeGeometry {
+        carrier: if ratio.abs() == 1.0 {
+            cadmpeg_ir::geometry::analytic::CircleCurve::try_new(
+                Point3::new(cx * CM_TO_MM, cy * CM_TO_MM, cz * CM_TO_MM),
+                normal,
+                major.scale(1.0 / major_length),
+                major_length * CM_TO_MM,
+            )
+            .ok()
+            .map(cadmpeg_ir::geometry::InlineCurve::Circle)
+        } else {
+            None
+        },
         start,
         end,
         interior: at(middle)?,
@@ -389,6 +403,12 @@ pub(super) fn line(edge: &Record, records: &HashMap<i64, &Record>) -> Option<Edg
         return None;
     }
     Some(EdgeGeometry {
+        carrier: Some(cadmpeg_ir::geometry::InlineCurve::Line(
+            cadmpeg_ir::geometry::analytic::LineCurve::new(
+                FinitePoint3::new(Point3::new(x * CM_TO_MM, y * CM_TO_MM, z * CM_TO_MM))?,
+                UnitVector3::normalized(direction)?,
+            ),
+        )),
         start,
         end,
         interior: at(first.midpoint(*last))?,

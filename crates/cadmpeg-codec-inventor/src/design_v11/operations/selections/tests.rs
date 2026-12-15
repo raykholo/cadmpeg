@@ -34,6 +34,7 @@ fn text(value: &str) -> NativeNameValue {
 #[test]
 fn input_edges_keep_their_selector_and_sample() {
     let sample = EdgeGeometry {
+        carrier: None,
         start: point(0.0),
         end: point(2.0),
         interior: point(1.0),
@@ -128,6 +129,7 @@ fn wire_path_keeps_its_edges_in_chain_order_with_their_witnesses() {
     let edge = |name: i64, from: f64, to: f64| WireEdge {
         name,
         geometry: EdgeGeometry {
+            carrier: None,
             start: point(from),
             end: point(to),
             interior: point(f64::midpoint(from, to)),
@@ -223,4 +225,39 @@ fn generated_blend_picks_carry_structured_names_without_reading_native_text() {
             assert!(pick.resolved.is_none());
         }
     }
+}
+
+#[test]
+fn stored_edge_witness_keeps_the_whole_carrier_without_resolving_an_identity() {
+    use cadmpeg_ir::geometry::{analytic::LineCurve, InlineCurve};
+
+    let sample = EdgeGeometry {
+        carrier: Some(InlineCurve::Line(LineCurve::new(
+            point(0.0),
+            UnitVector3::X_AXIS,
+        ))),
+        start: point(0.0),
+        end: point(2.0),
+        interior: point(1.0),
+        tangent: UnitVector3::X_AXIS,
+    };
+    let selected = edges(&EdgeRead::Historical {
+        edges: vec![InputEdge {
+            id: HistoricalEdgeId::mint("inventor:input-edge#test").expect("id"),
+            selector: 42,
+            sample: sample.clone(),
+        }],
+        native: GROUP.to_owned(),
+    })
+    .expect("selection");
+    assert_eq!(selected.at, Anchor::Input);
+    let Picks::Named(picks) = selected.picks else {
+        panic!("named picks");
+    };
+    let pick = &picks.as_slice()[0];
+    assert!(pick.resolved.is_none());
+    assert_eq!(
+        pick.witness.as_ref().expect("witness").curves,
+        sample.carrier.into_iter().collect::<Vec<_>>()
+    );
 }

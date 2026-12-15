@@ -664,6 +664,6 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Question.** Which of generated edge roles 2 and 10 identifies the start cap and which identifies the end cap?
 
-**Known.** The generated name stores a generator feature, an associative identifier, and role 2, 10, or 18. Roles 2 and 10 link sketch curves. Role 18 links sketch points. The matching attribute identifies a stored owning edge revision.
+**Known.** The generated name stores a generator feature, an associative identifier, and role 2, 10, or 18. Roles 2 and 10 link sketch curves. Role 18 links sketch points. The matching attribute identifies a stored owning edge revision. The reader retains roles 2 and 10 as `Other` and reports `feature.edge-cap-direction-unresolved`.
 
 **Need.** Save a synthetic extrusion with a line and an arc. Select each cap edge separately for a constant-radius fillet and an equal-distance chamfer. Reverse the extrusion direction and compare the generated role and selected revision.

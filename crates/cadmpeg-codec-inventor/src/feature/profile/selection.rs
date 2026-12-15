@@ -707,6 +707,7 @@ fn straight_wire_edges(
         out.push(WireEdge {
             name: *name,
             geometry: EdgeGeometry {
+                carrier: None,
                 start: FinitePoint3::new(from)?,
                 end: FinitePoint3::new(to)?,
                 interior: FinitePoint3::new(middle)?,

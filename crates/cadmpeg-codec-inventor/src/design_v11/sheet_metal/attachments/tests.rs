@@ -166,6 +166,7 @@ fn edge_geometry(source: u32) -> crate::feature::edge_selection::geometry::EdgeG
     let offset = f64::from(source - 900);
     let point = |values| json::from_value(cadmpeg_core::json!(values)).expect("point");
     crate::feature::edge_selection::geometry::EdgeGeometry {
+        carrier: None,
         interior: point([1., offset, 0.]),
         tangent: cadmpeg_ir::units::UnitVector3::X_AXIS,
         start: point([0., offset, 0.]),

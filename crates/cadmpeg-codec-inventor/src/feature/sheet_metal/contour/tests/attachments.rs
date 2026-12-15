@@ -313,6 +313,7 @@ fn native_contour_retains_unique_item_matched_brep_revisions() {
                             edge.item.record_ordinal().expect("item")
                         },
                         geometry: EdgeGeometry {
+                            carrier: None,
                             start: point(0.0),
                             end: point(1.0),
                             interior: point(0.5),

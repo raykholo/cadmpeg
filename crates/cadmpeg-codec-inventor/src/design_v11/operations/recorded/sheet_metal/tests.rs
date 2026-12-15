@@ -65,6 +65,7 @@ fn input_edge(name: &str, selector: u32) -> InputEdge {
         id: HistoricalEdgeId::mint(format!("inventor:input-edge#{name}")).expect("edge identity"),
         selector,
         sample: EdgeGeometry {
+            carrier: None,
             start: point([0.0, 0.0, 0.0]),
             end: point([2.0, 0.0, 0.0]),
             interior: point([1.0, 0.0, 0.0]),

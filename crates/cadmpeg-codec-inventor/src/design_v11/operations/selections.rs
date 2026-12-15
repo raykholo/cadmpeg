@@ -111,6 +111,7 @@ pub(in crate::design_v11) fn edge_witness(sample: &EdgeGeometry) -> Witness {
         point: Some(sample.interior),
         direction: Some(sample.tangent),
         endpoints: Some([sample.start, sample.end]),
+        curves: sample.carrier.iter().cloned().collect(),
         ..Witness::default()
     }
 }

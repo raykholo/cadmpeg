@@ -119,6 +119,7 @@ fn fixture() -> (FeatureInventory, TestFeature) {
             secondary: 0,
             item: 2,
             geometry: EdgeGeometry {
+                carrier: None,
                 start: point(0.0),
                 end: point(2.0),
                 interior: point(1.0),

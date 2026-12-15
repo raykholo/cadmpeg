@@ -15,6 +15,7 @@ fn point(x: f64) -> FinitePoint3 {
 
 pub(crate) fn sample() -> EdgeGeometry {
     EdgeGeometry {
+        carrier: None,
         start: point(0.0),
         end: point(2.0),
         interior: point(1.0),

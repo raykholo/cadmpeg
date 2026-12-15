@@ -574,8 +574,8 @@ fn refusal(result: Result<EdgeRead, PlateError>) -> Result<EdgeRead, PlateRefusa
 }
 
 fn named_edge() -> GeneratedEdge {
-    name: None,
     GeneratedEdge {
+        name: None,
         feature: FeatureId::compose(
             &cadmpeg_ir::identity_namespace!("test", "design", "feature"),
             IdentityKey::try_new("base").expect("key"),
@@ -761,6 +761,7 @@ fn stored_edge(item: u32) -> historical::SelectedEdge {
         secondary: 0,
         item,
         geometry: crate::feature::edge_selection::geometry::EdgeGeometry {
+            carrier: None,
             start: point(0.0),
             end: point(2.0),
             interior: point(1.0),
