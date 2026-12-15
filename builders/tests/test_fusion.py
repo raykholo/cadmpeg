@@ -781,3 +781,18 @@ class FusionPrivacyTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EmbossFoldContractProbeTests(unittest.TestCase):
+    def test_reports_missing_types_and_available_member_documentation(self):
+        probe = load('probe_fusion_emboss_fold', ROOT / 'builders/tools/probe_fusion_emboss_fold.py')
+
+        class Features:
+            def createInput(self):
+                """Installed binding signature placeholder for the inspection test."""
+
+        output = []
+        probe.report_contracts(types.SimpleNamespace(EmbossFeatures=Features), output.append)
+        self.assertTrue(any('EmbossFeatures.createInput: Installed binding signature' in s for s in output))
+        for name in ('EmbossFeatureInput', 'FoldFeatures', 'FoldFeatureInput'):
+            self.assertTrue(any(s.startswith(name + ': unavailable:') for s in output))
