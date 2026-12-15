@@ -8,16 +8,15 @@ try:
     from . import core, version_guard
 except ImportError:
     import core, version_guard
-BUILDER_VERSION = '2026.12.15.1'
+BUILDER_VERSION = '2026.12.15.3'
 LAST_PUBLISHED = '2026.11.28.1'
 SUPPORTED_OPS = ('sketch', 'extrude', 'revolve', 'fillet', 'chamfer', 'shell', 'sweep', 'loft', 'hole', 'assembly')
 
 OPS_NOT_EXPRESSIBLE = {
     'pattern_rect': 'Feature patterns need NXOpen.Features.PatternFeatureBuilder; its member names are not confirmed in public NX Open documentation.',
     'pattern_circ': 'Feature patterns need NXOpen.Features.PatternFeatureBuilder; its member names are not confirmed in public NX Open documentation.',
-    'fillet_variable': 'Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public NX Open documentation.',
+    'fillet_variable': 'NXOpen.Features.EdgeBlendBuilder.AddChainset is confirmed for constant radii only; variable-radius point member signatures are unconfirmed offline.',
     'thread': 'Thread features need NXOpen.Features.ThreadBuilder; its member names are not confirmed in public NX Open documentation.',
-    'sheetmetal': 'Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation.',
     'drawing': 'Drawings need the NX Drafting application builders; not covered by this journal.',
 }
 APP_SPECIFIC = {
@@ -36,6 +35,35 @@ ASSEMBLY_NOT_EXPRESSIBLE = {
     'component': 'Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation.',
     'other': 'Mirrored part files, breaking an external link and editing a source part are not covered by this journal.',
 }
+
+
+# Factory names supplied by the public SheetmetalManager API. A factory alone
+# does not establish the feature's section, selection or measurement contract.
+SHEETMETAL_FACTORIES = {
+    'base_flange': 'CreateTabFeatureBuilder',
+    'flange': 'CreateFlangeBuilder',
+    'contour_flange': 'CreateContourFlangeBuilder',
+    'hem': 'CreateHemFlangeBuilder',
+    'bend': 'CreateBendBuilder',
+    'flat_pattern': 'CreateFlatPatternBuilder',
+}
+
+
+def sheetmetal_reason(op):
+    action = op.get('action', '')
+    factory = SHEETMETAL_FACTORIES.get(action)
+    if not factory:
+        return 'Sheet metal action %s: no confirmed NXOpen.Features.SheetMetal builder mapping.' % action
+    missing = {
+        'base_flange': 'profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)',
+        'flange': 'edge selection, height datum, bend position, direction and relief setters',
+        'contour_flange': 'profile section, thickness direction and bend setters',
+        'hem': 'edge selection, hem type, direction, gap and length setters',
+        'bend': 'bend selection, direction and angle setters',
+        'flat_pattern': 'stationary face selection and folded save-state control',
+    }[action]
+    return ('NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.%s: '
+            'unconfirmed public API contract for %s.' % (factory, missing))
 
 
 def check_version_date(version=None, today=None):
@@ -57,8 +85,18 @@ def core_normal(plane):
 
 def _op_reason(op, ctx):
     kind = op['type']
+    if kind == 'sheetmetal':
+        return sheetmetal_reason(op)
+    if op.get('suppressed_in_tree') and kind not in ('fillet', 'chamfer'):
+        return core.SUPPRESSED_REASON
     if kind in OPS_NOT_EXPRESSIBLE:
         return OPS_NOT_EXPRESSIBLE[kind]
+    if kind == 'app_specific' and op.get('op') == 'parameter':
+        params = op['params']
+        if params.get('units') != 'mm' or not params.get('name', '').isidentifier() or not isinstance(params.get('value'), (int, float)):
+            return APP_SPECIFIC['parameter']
+        ctx.setdefault('parameters', set()).add(params['name'])
+        return ''
     if kind == 'app_specific' and op.get('op') == 'appearance':
         params = op['params']
         if params.get('color') not in ('red', 'blue') or not (params.get('target') == 'part' or isinstance(params.get('target'), dict) and 'face' in params['target']):
@@ -76,17 +114,17 @@ def _op_reason(op, ctx):
             return 'Sketches on a model face need face selection; only datum planes are made.'
         if any(e['type'] not in ('rect_center', 'rect_2pt', 'circle', 'line', 'arc') or e.get('construction') for e in op['entities']):
             return 'Sketch entity type not made by the journal.'
-        if 'width_expression' in op:
+        if 'width_expression' in op and (op['width_expression'] not in ctx.get('parameters', set()) or op['plane'] != 'XY' or len(op['entities']) != 1 or op['entities'][0]['type'] != 'rect_center'):
             return 'Expression-driven sketch dimensions are not made (sketches are fixed).'
         plane = op['plane']
         ctx['normal'] = (core_normal(plane))
     elif kind == 'extrude':
-        if ctx.get('normal') != 'Z' or op['op'] != 'new' or op['extent'] != 'distance' or op.get('direction') != '+' \
-                or 'distance_expression' in op or op.get('axis'):
-            return 'Only a new body extruded a distance in the positive sketch normal direction is made.'
+        if ctx.get('normal') != 'Z' or op['op'] not in ('new', 'cut') or op['extent'] != 'distance' or op.get('direction') not in ('+', '-') \
+                or ('distance_expression' in op and op['distance_expression'] not in {name + '/2' for name in ctx.get('parameters', set())}) or op.get('axis'):
+            return 'Only new or cut distance extrudes along the Z sketch normal are made.'
     elif kind == 'revolve':
-        if op['op'] != 'new' or op['axis'] != 'Z':
-            return 'Only a new body revolved about the world Z axis is made.'
+        if op['op'] not in ('new', 'cut') or op['axis'] != 'Z':
+            return 'Only new or cut revolves about the world Z axis are made.'
     elif kind == 'fillet':
         if 'groups' in op or any(set(e) != {'edge'} for e in op['edges']):
             return 'Only one constant radius over straight selected edges is made.'
@@ -106,6 +144,12 @@ def _op_reason(op, ctx):
 
 def _assembly_reason(op):
     keys = set(op) - {'type'}
+    if 'part_file' in keys and op['part_file'].get('mirror'):
+        return 'NXOpen.Features.FeatureCollection.CreateMirrorBodyBuilder: plane, body selection and linked part setup signatures are unconfirmed offline.'
+    if 'break_link' in keys:
+        return 'NXOpen.Features.ExtractFaceBuilder.Associative: linked body creation and extract feature selection are unconfirmed offline.'
+    if 'source_edit' in keys or 'part_file' in keys or 'step_check' in keys:
+        return 'NXOpen.Features.FeatureCollection.CreateExtrudeBuilder: reopening and updating the source feature in an assembly are not implemented.'
     if 'insert' in keys:
         ins = op['insert']
         at = ins.get('at')
@@ -128,6 +172,8 @@ def _assembly_reason(op):
     for key in ('pattern', 'mirror', 'joint'):
         if key in keys:
             return ASSEMBLY_NOT_EXPRESSIBLE[key]
+    if 'component' in keys and keys == {'component', 'visible'} and isinstance(op['visible'], bool):
+        return ''
     if 'component' in keys:
         return ASSEMBLY_NOT_EXPRESSIBLE['component']
     return ASSEMBLY_NOT_EXPRESSIBLE['other']
@@ -135,8 +181,6 @@ def _assembly_reason(op):
 
 def reason(design):
     """'' when the journal builds this design, else the one-line reason it declines."""
-    if core.suppressed_reason(design['ops']):
-        return core.suppressed_reason(design['ops'])
     ctx, found = {}, []
     for op in design['ops']:
         why = _op_reason(op, ctx)

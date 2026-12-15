@@ -78,12 +78,12 @@
  "A09a": {
   "scripted": true,
   "visible_only": true,
-  "why_not": "View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves every occurrence visible (measured on Solid Edge 2026), so the hidden view cannot be applied and read back; a run with Solid Edge visible builds it; hidden/unattended runs skip it unless --visible-for-representations is set"
+  "why_not": "Solid Edge 2026: with Application.Visible = False, Configurations.Apply left every occurrence visible. Unblock: use a visible Solid Edge window (unattended: --visible-for-representations), where the hidden view applies and reads back."
  },
  "A09b": {
   "scripted": true,
   "visible_only": true,
-  "why_not": "View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves every occurrence visible (measured on Solid Edge 2026), so the hidden view cannot be applied and read back; a run with Solid Edge visible builds it; hidden/unattended runs skip it unless --visible-for-representations is set"
+  "why_not": "Solid Edge 2026: with Application.Visible = False, Configurations.Apply left every occurrence visible. Unblock: use a visible Solid Edge window (unattended: --visible-for-representations), where the hidden view applies and reads back."
  },
  "A10a": {
   "scripted": true,
@@ -231,7 +231,7 @@
  },
  "A23b": {
   "scripted": false,
-  "why_not": "We checked the public SDK Occurrence.Replace: it replaces the referenced file, without documenting an embedded local copy. We place linked external parts with Occurrences.AddByFilename (A23a); A23b requests break_link on the pin, producing a local copy while the block stays linked. AddByFilename retains an external file reference; we have no verified embedding or link-breaking call for this operation. Reflected Occurrences.AddByFilename takes only a filename and optional UseSimplifiedPart; AddAsAdjustablePart and Occurrence.MakeAdjustablePart create adjustable parts, and MakeWritable changes write access. None is an embedding operation. Occurrence.IsCopy reads False on the measured placements; there is no IsEmbedded or IsLocal property. Copying the source file would still leave an external reference"
+  "why_not": "Solid Edge 2026: Occurrences.AddByFilename retained an external file reference; Occurrence.Replace has no documented embedded local copy API. Unblock: verify embedding or breaking the pin link while the block stays linked."
  },
  "A23c": {
   "scripted": true,
@@ -851,7 +851,7 @@
  },
  "S02i": {
   "scripted": false,
-  "why_not": "The reflected Flanges.Add signature has 16 arguments, including relief and flange extent but no bend-transition selector; the default-flange probe failed with E_POINTER before any transition could be tested. We checked the public SDK Flanges.Add, AddByMatchFace and AddFlangeByFace; matching or referencing a face does not select a bend transition. We have no verified transition-selection path through Flanges.Add or MultiEdgeFlanges.Add. Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet (the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected"
+  "why_not": "Solid Edge 2026: Flanges.Add and MultiEdgeFlanges.Add expose no bend-transition choice; the BendTransition setter was rejected. Unblock: verify an API that selects and retains the requested transition."
  },
  "S03a": {
   "scripted": true,
@@ -875,7 +875,7 @@
  },
  "S03f": {
   "scripted": false,
-  "why_not": "The reflected Flanges.Add relief arguments do not establish the requested distinct twin; the default-flange probe failed with E_POINTER, and the explicit-argument proposal has not been run. We checked the public SDK Flange.BendReliefType, BendReliefWidth and UseGlobalBendReliefWidth, and CloseCorners.Add; none establishes a different result while retaining full-width/default relief. We checked MultiEdgeFlanges.Add, BendReliefType, UseGlobalBendReliefWidth, BendReliefWidth and CloseCorners.Add; an explicit width would change the requested default. Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
+  "why_not": "Solid Edge 2026: MultiEdgeFlanges.Add with UseGlobalBendReliefWidth and circular corner relief matched S03a in volume, faces, bounds and vertices; differs_from failed. Unblock: verify distinct geometry while retaining default full-width relief."
  },
  "S04a": {
   "scripted": true,
@@ -955,7 +955,7 @@
  },
  "S10a": {
   "scripted": false,
-  "why_not": "The two-island Bends.Add probe failed with E_FAIL; the corrected typed-enum proposal has not been run and still folds a profile rather than joining the requested perpendicular faces. We checked the public SDK Bends.Add (one profile), Flanges.AddByMatchFace (match a face or plane) and Flanges.AddFlangeByFace (an edge and its connecting face); none documents joining two separate faces. We have no verified two-face join path: Bends.Add folds one existing sheet, while Tabs.AddTab adds a flat face. Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a moving side and a direction, and folds that one sheet about the line (a 100 x 60 plate with a line at y 30 folded 90 degrees gave bounds y 28.477 to 60, z 0 to 31.523); Tabs has only AddTab (one more flat face), and no member of Bends, Tabs, Flanges, ContourFlanges or Unbends takes two separate faces and joins them with a bend"
+  "why_not": "Solid Edge 2026: Bends.Add folded one sheet; Tabs.AddTab added a flat face. No measured API joins two separate faces with a bend. Unblock: verify a two-face bend join and saved readback."
  },
  "S11a": {
   "scripted": true,

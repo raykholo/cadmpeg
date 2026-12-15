@@ -178,6 +178,15 @@ def make_curves(part, nx, normal, entity, origin=(0, 0, 0)):
     return [part.Curves.CreateArc(p3(nx, centre), v3(nx, u), v3(nx, v), float(entity['r']), float(start), float(end))]
 
 
+def guarded_call(name, action):
+    """Name a failed public API call without exposing its exception text."""
+    try:
+        return action()
+    except Exception:
+        raise RuntimeError('NX call failed: ' + name) from None
+
+
+
 def make_sketch(part, nx, op):
     origin, normal = plane_of(op['plane'])
     plane = part.Planes.CreatePlane(p3(nx, origin), v3(nx, UNIT[normal]), nx.SmartObject.UpdateOption.WithinModeling)
@@ -213,6 +222,22 @@ def make_sketch(part, nx, op):
         # (NX 2512, 12-09 volunteer run: CreateFixedConstraint takes a Sketch.ConstraintGeometry, not a curve.)
         for curve in curves:
             sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
+        if 'width_expression' in op:
+            first = guarded_call('NXOpen.Sketch.DimensionGeometry', lambda: nx.Sketch.DimensionGeometry())
+            second = guarded_call('NXOpen.Sketch.DimensionGeometry', lambda: nx.Sketch.DimensionGeometry())
+            def associate():
+                first.Geometry = curves[0]
+                first.PointType = nx.Sketch.AssocType.StartPoint
+                first.AssocValue = 0
+                second.Geometry = curves[0]
+                second.PointType = nx.Sketch.AssocType.EndPoint
+                second.AssocValue = 0
+            guarded_call('Sketch.DimensionGeometry association', associate)
+            dimension = guarded_call('Sketch.CreateDimension', lambda: sketch.CreateDimension(
+                nx.Sketch.ConstraintType.HorizontalDim, first, second, p3(nx, origin),
+                nx.Sketch.DimensionOption.CreateAsDriving))
+            guarded_call('SketchDimensionalConstraint.Expression.RightHandSide',
+                         lambda: setattr(dimension.Expression, 'RightHandSide', op['width_expression']))
         sketch.Update()
     finally:
         sketch.Deactivate(nx.Sketch.ViewReorient.FalseValue, nx.Sketch.UpdateLevel.Model)
@@ -403,6 +428,55 @@ def assembly_constraint(part, nx, uf, components, spec):
         nx_member(network, 'Solve', 'Network.Solve')()
     finally:
         end()
+def nx_guard(label, action):
+    """Keep the exact public member name without leaking an NX exception path."""
+    try:
+        return action()
+    except Exception:
+        raise RuntimeError('NX call failed: ' + label) from None
+
+
+def sheetmetal_builder(part, factory, configure):
+    """Shared lifecycle for confirmed factories; configuration must be verified separately.
+
+    Deliberately not dispatched by apply_op until the feature-specific setters
+    are confirmed. Each configure callback must guard its own NX calls.
+    """
+    prefix = 'workPart.Features.SheetmetalManager'
+    manager = nx_guard(prefix, lambda: part.Features.SheetmetalManager)
+    builder = nx_guard(prefix + '.' + factory + '(None)', lambda: getattr(manager, factory)(None))
+    try:
+        configure(builder)
+        return nx_guard(factory + '.Commit()', lambda: builder.Commit())
+    finally:
+        nx_guard(factory + '.Destroy()', lambda: builder.Destroy())
+def nx_call(name, call):
+    """Name the precise public API call when a binding is unavailable."""
+    try:
+        return call()
+    except Exception as exc:
+        raise RuntimeError(name + ' failed: ' + type(exc).__name__) from None
+
+
+def measured_volume(part):
+    bodies = nx_call('part.Bodies', lambda: list(part.Bodies))
+    units = [nx_call('part.UnitCollection.FindObject(' + n + ')',
+                     lambda: part.UnitCollection.FindObject(n))
+             for n in ('SquareMilliMeter', 'CubicMilliMeter', 'Kilogram', 'MilliMeter')]
+    measure = nx_call('part.MeasureManager.NewMassProperties',
+                      lambda: part.MeasureManager.NewMassProperties(units, 0.99, bodies))
+    try:
+        return nx_call('measure.Volume', lambda: measure.Volume)
+    finally:
+        nx_call('measure.Dispose', lambda: measure.Dispose())
+
+
+def subtract_builder(part, nx, builder):
+    # NXOpen.GeometricUtilities.BooleanOperation is shared by ExtrudeBuilder and RevolveBuilder.
+    operation = nx_call('builder.BooleanOperation', lambda: builder.BooleanOperation)
+    nx_call('builder.BooleanOperation.Type = Subtract',
+            lambda: setattr(operation, 'Type', nx.GeometricUtilities.BooleanOperation.BooleanType.Subtract))
+    nx_call('builder.BooleanOperation.SetTargetBodies', lambda: operation.SetTargetBodies(list(part.Bodies)))
 
 
 def apply_op(part, nx, uf, op, state):
@@ -410,6 +484,10 @@ def apply_op(part, nx, uf, op, state):
     if kind == 'sketch':
         sketch = make_sketch(part, nx, op)
         state['sketches'][op.get('name', 'last')] = state['sketches']['last'] = sketch
+    elif kind == 'app_specific' and op['op'] == 'parameter':
+        params = op['params']
+        guarded_call('Expressions.CreateExpression', lambda: part.Expressions.CreateExpression(
+            'Number', params['name'] + '=' + str(params['value'])))
     elif kind == 'app_specific' and op['op'] == 'sketch3d':
         # NX spatial wire paths are model curves, collected into the sweep guide section.
         params = op['params']
@@ -436,9 +514,12 @@ def apply_op(part, nx, uf, op, state):
         builder = part.Features.CreateExtrudeBuilder(None)
         try:
             builder.Section = make_section(part, nx, sketch)
-            builder.Direction = make_direction(part, nx, UNIT[sketch['normal']], sketch['origin'])
+            builder.Direction = make_direction(part, nx, [v * (-1 if op.get('direction') == '-' else 1) for v in UNIT[sketch['normal']]], sketch['origin'])
             builder.Limits.StartExtend.Value.RightHandSide = '0'
-            builder.Limits.EndExtend.Value.RightHandSide = str(op['distance'])
+            guarded_call('ExtrudeBuilder.Limits.EndExtend.Value.RightHandSide', lambda: setattr(
+                builder.Limits.EndExtend.Value, 'RightHandSide', str(op.get('distance_expression', op['distance']))))
+            if op['op'] == 'cut':
+                subtract_builder(part, nx, builder)
             builder.CommitFeature()
         finally:
             builder.Destroy()
@@ -452,6 +533,8 @@ def apply_op(part, nx, uf, op, state):
                                                 nx.SmartObject.UpdateOption.WithinModeling)
             builder.Limits.StartExtend.Value.RightHandSide = '0'
             builder.Limits.EndExtend.Value.RightHandSide = str(op['angle'])
+            if op['op'] == 'cut':
+                subtract_builder(part, nx, builder)
             builder.CommitFeature()
         finally:
             builder.Destroy()
@@ -479,12 +562,14 @@ def apply_op(part, nx, uf, op, state):
         edges = [find_edge(part, nx, body, s['edge']) for s in selectors]
         collector = rule_collector(part, part.ScRuleFactory.CreateRuleEdgeDumb(edges))
         if kind == 'fillet':
-            builder = part.Features.CreateEdgeBlendBuilder(None)
+            builder = nx_call('FeatureCollection.CreateEdgeBlendBuilder', lambda: part.Features.CreateEdgeBlendBuilder(None))
             try:
-                builder.AddChainset(collector, str(op['r']))
-                builder.CommitFeature()
+                nx_call('EdgeBlendBuilder.AddChainset', lambda: builder.AddChainset(collector, str(op['r'])))
+                feature = nx_call('EdgeBlendBuilder.CommitFeature', builder.CommitFeature)
+                if op.get('suppressed_in_tree'):
+                    guarded_call('NXOpen.Features.Feature.Suppress()', lambda: feature.Suppress())
             finally:
-                builder.Destroy()
+                nx_call('EdgeBlendBuilder.Destroy', builder.Destroy)
         else:
             builder = part.Features.CreateChamferBuilder(None)
             try:
@@ -494,7 +579,9 @@ def apply_op(part, nx, uf, op, state):
                 if op['mode'] == 'two_distances':
                     builder.SecondOffset = str(op['d2'])
                 builder.SmartCollector = collector
-                builder.CommitFeature()
+                feature = builder.CommitFeature()
+                if op.get('suppressed_in_tree'):
+                    guarded_call('NXOpen.Features.Feature.Suppress()', lambda: feature.Suppress())
             finally:
                 builder.Destroy()
     elif kind == 'hole':
@@ -564,18 +651,19 @@ def build_part(session, nx, out, row):
         state = dict(sketches={})
         for op in row['ops']:
             budget_step('feature ' + str(op['type']))
+            cutting = op['type'] == 'hole' or op['type'] in ('extrude', 'revolve') and op.get('op') == 'cut'
+            before = measured_volume(part) if cutting else None
             apply_op(part, nx, uf, op, state)
+            if cutting:
+                after = measured_volume(part)
+                if not (math.isfinite(before) and math.isfinite(after) and after < before):
+                    raise RuntimeError('step ' + op.get('name', op['type']) + ': cut removed no material')
         budget_step('before the save')
         save_and_export(session, nx, out, part, row['id'])
         budget_step('after the save and STEP export')
         # Measure actual solid bodies, never substitute recipe expectations.
         bodies = list(part.Bodies)
-        units = [part.UnitCollection.FindObject(n) for n in ('SquareMilliMeter', 'CubicMilliMeter', 'Kilogram', 'MilliMeter')]
-        measure = part.MeasureManager.NewMassProperties(units, 0.99, bodies)
-        try:
-            volume = measure.Volume
-        finally:
-            measure.Dispose()
+        volume = measured_volume(part)
         readings = [read_bounding_box(uf, body) for body in bodies]
         boxes = [box for box, approximate in readings]
         if any(approximate for box, approximate in readings) or 'face-vertex-fallback' in APPROXIMATE:
@@ -618,6 +706,14 @@ def build_assembly(session, nx, out, row):
             volume, lows, highs = 0.0, [], []
             components = {}
             for op in ops:
+                if 'component' in op:
+                    component = components[op['component']][0]
+                    if 'visible' in op:
+                        if op['visible']:
+                            guarded_call('NXOpen.DisplayableObject.Unblank()', lambda: component.Unblank())
+                        else:
+                            guarded_call('NXOpen.DisplayableObject.Blank()', lambda: component.Blank())
+                    continue
                 ins = op.get('insert')
                 if not ins:
                     continue
@@ -750,6 +846,7 @@ def failure_detail(exc, ident):
 
 def run(session=None, parent=None, ident=None):
     import NXOpen as nx
+    import NXOpen.GeometricUtilities
     import NXOpen.Features
     import NXOpen.Positioning
     import NXOpen.UF

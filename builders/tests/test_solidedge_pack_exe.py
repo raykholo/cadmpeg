@@ -62,7 +62,7 @@ class SolidEdgePackExeTests(unittest.TestCase):
         # on the action, approximate duration, part size and continuation prompt.
         patterns = [r'builds? every recipe .*about 15 minutes',
                     r'builds? in short parts of about 20 recipes .*about 5 minutes each.*asks which part.*offers the next one',
-                    r'stops?\.?$']
+                    r'^stops?\b']
         for options in (readme_options, guide_options):
             for (label, description), pattern in zip(options, patterns):
                 with self.subTest(option=label, description=description):

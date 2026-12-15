@@ -463,7 +463,7 @@ Public Module SolidEdgeFixtureHost
             PrivacySweep(run)
             UpdatePrivacyResults(run)
         End If
-        If crash IsNot Nothing AndAlso Not File.Exists(Path.Combine(run, "results.json")) Then Throw New Exception(HidePrivatePath(SolidEdgeFixtureBuilder.PersonMessage(crash), False), crash)
+        If crash IsNot Nothing AndAlso (String.IsNullOrEmpty(run) OrElse Not File.Exists(Path.Combine(run, "results.json"))) Then Throw New Exception(HidePrivatePath(SolidEdgeFixtureBuilder.PersonMessage(crash), False), crash)
         Dim zip As String = WriteZip(run)
         If Not String.Equals(buildParent, chosen, StringComparison.OrdinalIgnoreCase) Then
             Directory.CreateDirectory(chosen)

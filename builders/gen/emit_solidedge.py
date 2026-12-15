@@ -997,7 +997,7 @@ def plan(design):
                              sheet_settings['bend_radius']/1000,enum('igRectangularBendRelief'),
                              .003,.004,enum('igBendOnlyCornerRelief'),sheet_settings['k_factor'],
                              enum('igNFType'),*([missing]*14),array('Edge',[edge]))
-                call('','helpers','CardNote','Edge-attached contour flange; inspect the wall and lip by hand. A rejected call fails this recipe.')
+                call('','helpers','CardNote','Solid Edge 2026: the edge-attached contour flange has no finished live run yet. Unblock: inspect the wall and the lip by hand.')
             elif o['action']=='unfold':
                 call(fresh('unbend'),'model.Unbends','Add',select(a['stationary_face']),helper('bend','BendFace','@model'))
             elif o['action']=='refold':
@@ -1169,7 +1169,7 @@ def plan(design):
             feature=call(fresh('thread'),'model.Threads','AddEx',data,1,array('Face',[face]),array('Face',[end]),bool(spec['modeled']),{'missing':True},{'missing':True})
             call('','helpers','CheckThread','@doc','@model',feature,data,spec['designation'],bool(spec['modeled']),faces_before,volume_before)
             if spec.get('length_expression'):
-                call('','helpers','CardNote','Solid Edge 2026: thread length '+str(spec['length'])+' mm is set and read back as a number; HoleData.set_ThreadDepth(Double) takes no formula, so '+spec['length_expression']+' is not bound by this builder. Unblock: verify a thread-depth formula binding.')
+                call('','helpers','CardNote','Solid Edge 2026: thread length '+str(spec['length'])+' mm is set as a number; HoleData.set_ThreadDepth(Double) takes no formula, so '+spec['length_expression']+' is not bound by this builder. By hand: create/bind it, set it to 6 mm, verify the thread length changes, then restore 8 mm. Unblock: a measured thread-depth formula binding.')
         elif t=='fillet_variable':
             edge=select(o['edge']);vertices=[]
             for end in ('r_start','r_end'):vertices.append(helper('vertex','VertexAt',edge,*[v/1000 for v in o[end]['at']]))
@@ -3639,10 +3639,10 @@ __LINE_STEPS__
                 visibility.Add(CBool(occurrence.Visible))
                 If CBool(occurrence.Visible)<>(active="Default") Then Throw New Exception("View representation visibility did not persist")
             Next
+            readbacks("occurrence_visible")=visibility.ToArray()
             Finally
                 If restoreHidden Then doc.Application.Visible = False
             End Try
-            readbacks("occurrence_visible")=visibility.ToArray()
         End If
     End Sub
 

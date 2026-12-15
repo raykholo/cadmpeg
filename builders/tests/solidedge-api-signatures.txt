@@ -78,6 +78,7 @@ Relations3d.AddAxial(Object Axis1, Object Axis2, Boolean NormalsAligned) As Axia
 Relations3d.AddGround(Occurrence Occurrence) As Object
 Relations3d.AddPlanar(Object Plane1, Object Plane2, Boolean NormalsAligned, Double[]& ConstrainingPoint1, Double[]& ConstrainingPoint2) As PlanarRelation3d
 Relations3d.AddPoint(Object PointGeometry, Relation3dGeometryConstants PointKeyPoint, Object ConnectGeometry, Object ConnectKeyPoint) As PointRelation3d
+Relations3d.AddRigidSet(Int32 OccurrenceCount, Object[]& Occurrences) As RigidSetRelation3d
 Relations3d.AddTangent(Object Element1, Object Element2, Double[]& ConstrainingPoint1, Double[]& ConstrainingPoint2, Double Offset, Boolean IsHalfSpacePositive) As TangentRelation3d
 Relations3d.Item(Object Index) As Object
 RevolvedCutout.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void

@@ -278,7 +278,8 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertAlmostEqual(data[5], 8 / 1000)
         notes = [c[3][0] for c in self.by_id['P17f']['plan'] if c[2] == 'CardNote']
         note = next(note for note in notes if 'thread_len' in note)
-        for detail in ('not bound by this builder', 'set_ThreadDepth(Double)', 'Check by hand', '6 mm', 'restore 8 mm'):
+        for detail in ('not bound by this builder', 'set_ThreadDepth(Double)', 'create/bind it', '6 mm',
+                       'verify the thread length changes', 'restore 8 mm'):
             self.assertIn(detail, note)
         # a thread row the table does not hold is a mismatch, not a pass
         bad = json.loads(json.dumps(self.by_id['P17a']))
@@ -588,7 +589,8 @@ class SolidEdgeTests(unittest.TestCase):
                     self.assertTrue(all(isinstance(v,int) for v in m['views']))
                     self.assertTrue(all(math.isfinite(v) for v in m['dimensions']))
                 else:
-                    self.assertEqual(set(m),{'components','relationships','joints'})
+                    self.assertEqual(set(m)-{'occurrence_visible'},{'components','relationships','joints'})
+                    self.assertEqual('occurrence_visible' in m,row['id'] in ('A09a','A09b'))
                     for key in ('components','relationships'):self.assertIsInstance(m[key],int)
                     self.assertIsInstance(m['joints'],list)
         # Independent known box: detects accidental metre / cubic-metre output.
@@ -1163,8 +1165,11 @@ class SolidEdgeTests(unittest.TestCase):
                        'joint turn z degrees', 'joint tilt x', 'joint tilt y',
                        'tilt about y +10', 'Rigid set did not solve'):
             self.assertIn(needle, src)
-        for needle in ('UseSimplifiedPart', 'IsCopy', 'IsEmbedded', 'MakeWritable'):
-            self.assertIn(needle, self.by_id['A23b']['why_not'])
+        # The card reason is short; the checked members are listed in the API notes.
+        api_notes = (ROOT/'builders/docs/solidedge-api.md').read_text(encoding='utf-8')
+        for needle in ('Occurrence.IsCopy', 'Occurrence.MakeWritable'):
+            self.assertIn(needle, api_notes)
+        self.assertIn('Occurrence.Replace', self.by_id['A23b']['why_not'])
 
     def test_fusion_joints_f10_map_to_measured_relationships_with_a_freedom_check(self):
         # measured on the test machine (2026-11-23): F10a-g build; rigid 3 planars, revolute axial (FixedRotate off) + mate, slider 2 flush planars
@@ -1202,12 +1207,19 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertEqual(rows[-1]['status'], expected, rows[-1])
                 self.assertEqual(app.visible, visible)
                 if expected == 'not_scripted':
-                    self.assertIn('measured on Solid Edge 2026', rows[-1]['error'])
+                    self.assertIn('Solid Edge 2026: with Application.Visible = False', rows[-1]['error'])
                     self.assertEqual(rows[-1]['files'], [])
         source = module_source(self.spec)
         self.assertIn('If restoreHidden Then doc.Application.Visible = True', source)
         self.assertRegex(source, r'Finally\n\s*(?:\d+: )?\s*If restoreHidden Then doc\.Application\.Visible = False')
         self.assertIn('Case "--visible-for-representations"', MAIN)
+        # VB block scope: the read-back must be stored inside the Try that declares it.
+        block = source[source.index('Dim visibility As New List(Of Boolean)()'):]
+        self.assertLess(block.index('readbacks("occurrence_visible")'), block.index('Finally'))
+
+    def test_a_crash_before_the_run_folder_exists_keeps_its_own_message(self):
+        host = (ROOT / 'builders/gen/solidedge_host.vb').read_text()
+        self.assertIn('crash IsNot Nothing AndAlso (String.IsNullOrEmpty(run) OrElse Not File.Exists(', host)
 
     def test_l_bracket_and_sloped_plate_parts_for_the_drawing_recipes(self):
         for rid in ('D04a','D06a'):

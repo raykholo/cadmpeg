@@ -91,7 +91,7 @@ Common recipes (families S, X, E, F and D) are shared with the other programs, s
 
 What Solid Edge cannot express exactly, and why (every other reason from the earlier builders was tried on a real Solid Edge 2026 install and turned out to be buildable):
 
-- S09a and S09b (contour flange on an existing edge). No working call in ordered sheet metal: ContourFlanges.Add, AddEx and Add3 return E_FAIL (or a server fault with an Object[] edge set) for every extent, side, relief, edge-set form and profile plane tried on our test PC; the same profile builds as a base contour flange, so the failure is the edge-attached call. Two stacked flanges would make the shape but not a contour flange.
+- S09a and S09b (contour flange on an existing edge) are scripted but not yet run live in this form. Earlier ContourFlanges.Add, AddEx and Add3 calls returned E_FAIL on our test PC. The builder now passes all 28 AddEx arguments with a typed edge array; if Solid Edge still refuses the call, the recipe fails with that error and the others go on.
 - Drawings (D01 to D22) are made as Draft documents from the ISO Metric draft template: the model they show is built first and saved beside the drawing (F01a, F04a, F10a and the D09 part are built from the recipe text; D04a and D06a are the recipes of that name), then the sheet size, the views (base, projected, section, detail, isometric), the dimensions, the note, the parts list and balloons, the title block fields and the PDF (every sheet, with Solid Edge's PDF sheet option put back afterwards) and DXF where the recipe asks are made, the .dft is saved and reopened (every model a drawing shows is also saved as STEP beside its native file, the reference a reader's result is compared with; D09b saves its part's STEP again after the edit), and a drawing counts as built only when the reopened file has the recipe's sheets, view count and kinds and scales, and dimension values (read back, in millimeters), and every view, dimension and balloon lies on the sheet. The author and company fields of the drawing say Fixture Builder; the title block gets only what the recipe gives, and its date fields are left empty. The ISO template draws first-angle projection, so the Top view of a Front base view sits below it and the Right view to its left. Every sheet's layout is checked: each view inside the sheet, no two views overlapping, and none over the title block or the revision table (both read from the lines of the sheet's background); a wrong layout is laid out again (the base view and the views folded from it stay put when they lie right, every other view goes to the first free place), and a layout still wrong fails the run. Drawing companions (D10 to D19, a standard drawing of one part each, named by id like the others: D11a.dft, .pdf, .dxf) add an isometric view at 1:2 (view orientation 9) and a section cut measured from the left edge of the base view; a dimension to a hole center or an inner edge is placed by position (the model point mapped into each view picks the circle or edge there). D20 is one dimension of each kind on one Top view of F04a: a diameter (Dimensions.AddCircularDiameter on the circle), a radius, and a 90 degree angle between the two edges the recipe names. Confirmed on Solid Edge 2026 (real runs of builder 2026.12.08.1): every drawing recipe, D01a to D20c (33). PDFs from the Community Edition carry its watermark.
 
 How the picked and edited recipes are built (all measured on a real install, builder 2026.11.23.4):
@@ -126,17 +126,16 @@ The recording mock checks dispatch, typed arguments, acceptance and failure life
 - **A real run.** One whole run and one part on our Solid Edge test PC before the version goes out.
 - **The DM.** Register the expected file first (`dutchy-expect-file add <user> '<topic>' --match zip`). The steps in the DM are the six in RUN-ME-FIRST.txt: extract the zip; start Solid Edge and close your own documents; Tools > Macros > Run Macro, pick the exe (More info > Run anyway if Windows warns); Yes or No for parts; leave it alone; attach the file the last box names. When a run fails, reply personally within minutes: what was found, in one sentence, and when the fix comes.
 
-P20 is not yet scripted: the ordered multi-model cut body-scope adapter is
-not implemented. We do not replace one scoped cut with independent cut features.
+P18a, P20a and P20b use one cut aimed at the listed bodies. They are never
+replaced by independent cut features.
 
 Builder errors in `results.json` retain their VB line label and include the emitter step and recipe operation. Generated statements use a line-to-step table; errors inside shared helpers show the helper containing the line and the active recipe operation. Operation numbers are one-based in the emitted recipe plan.
 
 Unscripted reasons identify the Solid Edge 2026 measurement (or the missing API)
 and the verification needed to enable the design. S02i needs a retained bend
 transition; S03f needs geometry distinct from S03a with default full-width relief;
-S09a/b need an edge-attached contour flange; S10a needs a bend joining separate
-faces; A23b needs an embedded pin with the block still linked; F10h needs a saved,
-locked 30-degree turn. The capability table carries the concise reasons.
+S10a needs a bend joining separate faces; A23b needs an embedded pin with the
+block still linked. The capability table carries the concise reasons.
 
 Card notes distinguish limitations from measured results. Flexible subassemblies
 need verified relation solving after API moves; rotation, cone and in-plane limits

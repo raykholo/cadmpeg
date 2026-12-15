@@ -16,8 +16,8 @@
   },
   "nx": {
     "designs": 149,
-    "scripted": 49,
-    "not_yet": 100
+    "scripted": 55,
+    "not_yet": 94
   },
   "onshape": {
     "designs": 228,
@@ -26,8 +26,8 @@
   },
   "solidedge": {
     "designs": 270,
-    "scripted": 265,
-    "not_yet": 5
+    "scripted": 266,
+    "not_yet": 4
   },
   "solidworks": {
     "designs": 211,
