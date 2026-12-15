@@ -23,6 +23,31 @@ RUN_ME_FIRST='''Solid Edge Fixture Builder: run it inside Solid Edge (no PowerSh
 6. Attach that zip in your Discord direct message to Dutchy. With parts: send each part's zip, then run the
    next part (step 3 again).
 
+Optional executable arguments (skip this section when using the steps above)
+Start Solid Edge and save and close your own documents first. Open Command Prompt in the folder containing
+this exe, or add arguments after the exe path in a Windows shortcut's Target. Examples below use Command Prompt.
+
+--part <k>: build only numbered part k (starting at 1), in its own folder and zip.
+  FixtureBuilder-SolidEdge.exe --part 3
+--part-size <n>: approximate recipes per part (default 20); variant families stay together, so parts can be larger.
+Keep the same size across runs so the part numbers select the same recipes.
+  FixtureBuilder-SolidEdge.exe --part-size 10
+--whole: build every recipe in one run without asking which part. Choose either a numbered part or a whole run.
+  FixtureBuilder-SolidEdge.exe --whole
+--unattended: no questions, template pickers or message boxes; print the outcome and leave the zip in the output
+location without copying to the Desktop or opening Explorer. With no part selection, build every recipe.
+Solid Edge must already be running.
+  FixtureBuilder-SolidEdge.exe --unattended
+--output <folder>: choose the output parent (default C:\\Users\\Public\\FixtureOut), not the final run folder.
+Quote paths containing spaces. If the location could expose your identity, build in the neutral default folder
+and copy the finished zip to the chosen folder.
+  FixtureBuilder-SolidEdge.exe --output "C:\\Users\\Public\\Fixture Output"
+
+--visible-for-representations is not implemented in this executable; passing it has no effect. For view
+representations, start Solid Edge with its window visible before running the builder. Example (after starting
+Solid Edge visibly):
+  FixtureBuilder-SolidEdge.exe
+
 If something is missing (a template, a licence for sheet metal or assemblies), the builder says so before it
 builds anything, with what to do. If a box does not tell you what to do, send a screenshot of it to Dutchy.
 Your user and computer names are kept out of the zip and the log.
