@@ -182,26 +182,49 @@ def curve_area(curves):
     return spans[1] * spans[2]
 
 
+class BooleanOperation(Rec):
+    FIELDS = ('Type',)
+    def __init__(self): self.Type, self.targets = 'new', []
+    def SetTargetBodies(self, bodies): self.targets = list(bodies)
+
+
+def commit_solid(builder, tool):
+    operation = builder.BooleanOperation
+    if operation.Type != 'subtract':
+        builder._part.Bodies = [tool]
+        return
+    assert operation.targets == builder._part.Bodies
+    for body in operation.targets:
+        # Exact for disjoint boxes and fully contained tools, the cases exercised here.
+        if any(tool.Tag[i+3] <= body.Tag[i] or tool.Tag[i] >= body.Tag[i+3] for i in range(3)):
+            continue
+        if not all(body.Tag[i] <= tool.Tag[i] and tool.Tag[i+3] <= body.Tag[i+3] for i in range(3)):
+            raise NotImplementedError('mock cut requires a contained tool')
+        body.volume -= tool.volume
+
+
 class Extrude(Disposable):
-    FIELDS = ('Section', 'Direction', 'Limits')
-    def __init__(self, part): self._part, self.Limits = part, Limits()
+    FIELDS = ('Section', 'Direction', 'Limits', 'BooleanOperation')
+    def __init__(self, part): self._part, self.Limits, self.BooleanOperation = part, Limits(), BooleanOperation()
     def CommitFeature(self):
         sec, d = self.Section, self.Direction
         assert float(self.Limits.StartExtend.Value.RightHandSide) == 0
-        dist = float(self.Limits.EndExtend.Value.RightHandSide)
+        dist = self._part.Expressions.evaluate(self.Limits.EndExtend.Value.RightHandSide)
         lo, hi = curve_bounds(sec.curves)
         axis = next(i for i in range(3) if d[i])
-        assert d[axis] == 1 and abs(lo[axis] - hi[axis]) < 1e-9
-        top = list(hi); top[axis] += dist
+        assert abs(d[axis]) == 1 and abs(lo[axis] - hi[axis]) < 1e-9
+        top = list(hi)
+        if d[axis] > 0: top[axis] += dist
+        else: lo[axis] -= dist
         volume = curve_area(sec.curves) * dist
-        self._part.Bodies = [Body(lo + top, volume, *((lo, top) if sec.curves[0][0] == 'line' else (None, None)))]
+        commit_solid(self, Body(lo + top, volume, *((lo, top) if sec.curves[0][0] == 'line' else (None, None))))
         if sec.curves[0][0] == 'arc':
             cylinder_faces(self._part.Bodies[0], sec.curves[0][1], sec.curves[0][4], lo[2], top[2])
 
 
 class Revolve(Disposable):
-    FIELDS = ('Section', 'Axis', 'Limits')
-    def __init__(self, part): self._part, self.Limits = part, Limits()
+    FIELDS = ('Section', 'Axis', 'Limits', 'BooleanOperation')
+    def __init__(self, part): self._part, self.Limits, self.BooleanOperation = part, Limits(), BooleanOperation()
     def CommitFeature(self):
         lo, hi = curve_bounds(self.Section.curves)
         assert self.Axis == ('axis', (0, 0, 0), (0, 0, 1)) and float(self.Limits.StartExtend.Value.RightHandSide) == 0
@@ -209,7 +232,7 @@ class Revolve(Disposable):
         r1, r2, h = lo[0], hi[0], hi[2] - lo[2]
         pts = [(r * math.cos(math.radians(t * angle / 360)), r * math.sin(math.radians(t * angle / 360))) for t in range(361) for r in (r1, r2)]
         box = [min(p[0] for p in pts), min(p[1] for p in pts), lo[2], max(p[0] for p in pts), max(p[1] for p in pts), hi[2]]
-        self._part.Bodies = [Body(box, math.pi * (r2 ** 2 - r1 ** 2) * h * angle / 360)]
+        commit_solid(self, Body(box, math.pi * (r2 ** 2 - r1 ** 2) * h * angle / 360))
         if angle == 360:
             cylinder_faces(self._part.Bodies[0], [0,0,0], r2, lo[2], hi[2])
 
@@ -237,15 +260,30 @@ class Loft(Disposable):
         self._part.Bodies = [Body(lo + hi, sum(areas) / 2 * height)]
 
 
+class SuppressibleFeature(Rec):
+    def __init__(self, body, volume):
+        self.body, self.volume, self.suppressed = body, volume, False
+    def Suppress(self):
+        self.body.volume = self.volume
+        self.suppressed = True
+
+
 class Blend(Disposable):
     def __init__(self, part): self._part, self._chains = part, []
-    def AddChainset(self, collector, radius): self._chains.append((collector, radius))
+    def AddChainset(self, collector, radius):
+        assert isinstance(radius, str) and float(radius) > 0
+        assert collector.items
+        self._chains.append((collector, radius))
+        return len(self._chains) - 1
     def CommitFeature(self):
         body = self._part.Bodies[0]
+        original_volume = body.volume
         for collector, radius in self._chains:
             r = float(radius)
             for edge in collector.items:
                 body.volume -= (1 - math.pi / 4) * r * r * edge_length(edge)
+
+        return SuppressibleFeature(body, original_volume)
 
 
 class Chamfer(Disposable):
@@ -253,10 +291,13 @@ class Chamfer(Disposable):
     def __init__(self, part): self._part = part
     def CommitFeature(self):
         body = self._part.Bodies[0]
+        original_volume = body.volume
         d1 = float(self.FirstOffset)
         d2 = d1 if self.Option == 'sym' else float(self.SecondOffset)
         for edge in self.SmartCollector.items:
             body.volume -= d1 * d2 / 2 * edge_length(edge)
+
+        return SuppressibleFeature(body, original_volume)
 
 
 class Shell(Disposable):
@@ -264,6 +305,7 @@ class Shell(Disposable):
     def __init__(self, part): self._part, self.DefaultThickness = part, Expr()
     def CommitFeature(self):
         body = self._part.Bodies[0]
+        original_volume = body.volume
         t = float(self.DefaultThickness.RightHandSide)
         faces = self.RemovedFacesCollector.items
         assert len(faces) == 1 and FACES[faces[0].Tag][1][2] == body.hi[2]
@@ -271,7 +313,28 @@ class Shell(Disposable):
         body.volume = w * d * h - (w - 2 * t) * (d - 2 * t) * (h - t)
 
 
+class Expressions(Rec):
+    def __init__(self): self.values = {}
+    def CreateExpression(self, kind, text):
+        assert kind == 'Number'
+        name, value = text.split('=')
+        assert name.isidentifier() and name not in self.values
+        self.values[name] = float(value)
+        expression = Expr()
+        expression.RightHandSide = value
+        return expression
+    def evaluate(self, text):
+        numerator, *denominator = text.split('/')
+        value = self.values[numerator] if numerator in self.values else float(numerator)
+        return value / float(denominator[0]) if denominator else value
+
+
+class DimensionGeometry(Rec):
+    FIELDS = ('Geometry', 'PointType', 'AssocValue')
+
+
 class SketchBuilder(Disposable):
+    def __init__(self, part): self._part = part
     FIELDS = ('PlaneReference', 'PlaneOption')
     def __setattr__(self, name, value):
         super().__setattr__(name, value)
@@ -279,14 +342,12 @@ class SketchBuilder(Disposable):
             super().__setattr__('PlaneReference', ('plane', (0, 0, 0), (0, 0, 1)))
     def Commit(self):
         assert self.PlaneOption == 1
-        return Sketch(self.PlaneReference)
+        return Sketch(self.PlaneReference, self._part)
 
 
 class Sketch(Rec):
     # Like NX 2512: geometry and constraints only go into the active sketch (NXException 910013 otherwise).
     active = False
-    def __init__(self, plane):
-        self.plane = plane
     @property
     def Orientation(self):
         matrix = Matrix3x3()
@@ -295,6 +356,7 @@ class Sketch(Rec):
     @property
     def Origin(self):
         return Point3d(*map(float, self.plane[1]))
+    def __init__(self, plane, part=None): self.plane, self._part = plane, part
     def Activate(self, reorient): assert reorient is False; self.active = True
     def Deactivate(self, reorient, level): assert reorient is False and level == 1 and self.active; self.active = False
     def AddGeometry(self, curve, inference):
@@ -310,6 +372,14 @@ class Sketch(Rec):
     def CreateFixedConstraint(self, geometry):
         # Like NX 2512: a bare curve is refused; NX wants a Sketch.ConstraintGeometry.
         raise TypeError('First parameter is invalid. Expecting NXOpen.Sketch.ConstraintGeometry type.')
+    def CreateDimension(self, kind, first, second, origin, option):
+        assert self.active and kind == 1 and option == 1
+        assert first.Geometry is second.Geometry and first.Geometry[0] == 'line'
+        assert first.PointType == 1 and second.PointType == 2
+        assert first.AssocValue == second.AssocValue == 0
+        dimension = ns(Expression=Expr())
+        self._part.dimensions.append(dimension)
+        return dimension
     def Update(self): assert self.active, 'Sketch is not initialized'
 
 
@@ -373,6 +443,15 @@ class Positioner(Rec):
     def CreateConstraint(self, persistent):
         assert persistent is True and self.active
         return Constraint()
+class Component(Rec):
+    FIELDS = ('Name',)
+    def __init__(self, name, origin=None, matrix=None):
+        self.Name, self.name, self.blanked = name, name, False
+        self.origin, self.matrix = origin, matrix
+    def FindOccurrence(self, geometry): return geometry
+    def GetPosition(self): return self.origin, self.matrix
+    def Blank(self): self.blanked = True
+    def Unblank(self): self.blanked = False
 
 
 class ComponentAssembly(Rec):
@@ -380,7 +459,7 @@ class ComponentAssembly(Rec):
     def AddComponent(self, base, ref_set, name, origin, matrix, layer):
         assert isinstance(base, Base) and ref_set == 'Entire Part' and layer == -1 and isinstance(matrix, Matrix3x3)
         self._part.placements.append((base.stem, tuple(origin), matrix))
-        return ns(Name=name, FindOccurrence=lambda geometry: geometry, GetPosition=lambda: (origin, matrix)), Disposable()
+        return Component(name, origin, matrix), Disposable()
 
 
 class Base(Rec):
@@ -389,12 +468,42 @@ class Base(Rec):
     def Close(self, *a): pass
 
 
+class SheetmetalBuilder(Disposable):
+    """Lifecycle contract only: no invented configuration or measured geometry."""
+    def __init__(self):
+        self.committed = False
+        self.destroyed = False
+    def Commit(self):
+        assert not self.destroyed
+        self.committed = True
+        return self
+    def Destroy(self):
+        self.destroyed = True
+
+
+class SheetmetalManager(Rec):
+    def __init__(self): self.builders = []
+    def create(self, feature):
+        assert feature is None
+        builder = SheetmetalBuilder()
+        self.builders.append(builder)
+        return builder
+    def CreateTabFeatureBuilder(self, feature): return self.create(feature)
+    def CreateFlangeBuilder(self, feature): return self.create(feature)
+    def CreateContourFlangeBuilder(self, feature): return self.create(feature)
+    def CreateHemFlangeBuilder(self, feature): return self.create(feature)
+    def CreateBendBuilder(self, feature): return self.create(feature)
+    def CreateFlatPatternBuilder(self, feature): return self.create(feature)
+
+
 class Part(Rec):
     FIELDS = ('Bodies',)
     def __init__(self, session, name):
         self._session, self.name, self.Bodies, self.attributes, self.placements = session, name, [], {}, []
+        self.dimensions = []
+        self.Expressions = Expressions()
         self.Planes = ns(CreatePlane=lambda o, n, u: ('plane', tuple(o), tuple(n)))
-        self.Sketches = ns(CreateSketchInPlaceBuilder2=lambda a: SketchBuilder())
+        self.Sketches = ns(CreateSketchInPlaceBuilder2=lambda a: SketchBuilder(self))
         self.Curves = ns(CreateLine=lambda a, b: ('line', tuple(a), tuple(b)), CreateArc=self.arc)
         self.Sections = ns(CreateSection=lambda *a: Section())
         self.ScRuleFactory = ns(CreateRuleCurveDumb=lambda c: ('curves', list(c)), CreateRuleCurveDumbFromPoints=lambda c: ('curves', list(c)), CreateRuleEdgeDumb=lambda e: ('edges', list(e)),
@@ -403,7 +512,7 @@ class Part(Rec):
         self.Directions = ns(CreateDirection=lambda o, v, u: tuple(v))
         self.Points = ns(CreatePoint=lambda p: tuple(p))
         self.Axes = ns(CreateAxis=lambda point, direction, u: ('axis', point, direction))
-        self.Features = ns(CreateExtrudeBuilder=lambda a: Extrude(self), CreateRevolveBuilder=lambda a: Revolve(self),
+        self.Features = ns(SheetmetalManager=SheetmetalManager(), CreateExtrudeBuilder=lambda a: Extrude(self), CreateRevolveBuilder=lambda a: Revolve(self),
                            CreateSweepAlongGuideBuilder=lambda a: Sweep(self), CreateThroughCurvesBuilder=lambda a: Loft(self),
                            CreateEdgeBlendBuilder=lambda a: Blend(self), CreateChamferBuilder=lambda a: Chamfer(self),
                            CreateShellBuilder=lambda a: Shell(self), CreateHolePackageBuilder=lambda a: Hole(self))
@@ -471,20 +580,21 @@ def install():
     nx.Part = ns(Units=ns(Millimeters='mm'))
     nx.SmartObject = ns(UpdateOption=ns(WithinModeling=0))
     nx.Update = ns(Option=ns(Now=0))
-    nx.Sketch = ns(PlaneOption=ns(ExistingPlane=1), InferConstraintsOption=ns(InferNoConstraints=0), ViewReorient=ns(FalseValue=False, TrueValue=True),
+    nx.Sketch = ns(DimensionGeometry=DimensionGeometry, AssocType=ns(StartPoint=1, EndPoint=2), ConstraintType=ns(HorizontalDim=1), DimensionOption=ns(CreateAsDriving=1), PlaneOption=ns(ExistingPlane=1), InferConstraintsOption=ns(InferNoConstraints=0), ViewReorient=ns(FalseValue=False, TrueValue=True),
                    UpdateLevel=ns(SketchOnly=0, Model=1))
     nx.Section = ns(Mode=ns(Create=0))
     nx.StepCreator = ns(ExportAsOption=ns(Ap214=214))
     nx.BasePart = ns(CloseWholeTree=ns(FalseValue=0), CloseModified=ns(CloseModified=0, UseResponses=1))
     nx.Positioning = ns(Constraint=ns(Alignment=ns(ContraAlign='ContraAlign', CoAlign='CoAlign', InferAlign='InferAlign'), Type=ns(**{k:k for k in ('Touch','Concentric','Distance','Angle','Parallel','Perpendicular','Fix','Tangent')})))
     nx.Features = ns(HolePackage=ns(Null=None), HolePackageBuilder=ns(Types=ns(GeneralHole='GeneralHole'), HoleDepthLimitOptions=ns(Value='Value', ThroughBody='ThroughBody'), HoleForms=ns(Counterbored='Counterbored', Countersunk='Countersunk')), ChamferBuilder=ns(ChamferOption=ns(SymmetricOffsets='sym')))
+    nx.GeometricUtilities = ns(BooleanOperation=ns(BooleanType=ns(Subtract='subtract')))
     session = Session()
     nx.Session = ns(GetSession=lambda: session)
     uf.UFSession = ns(GetUFSession=lambda: ns(Eval=ns(Initialize2=lambda tag: tag, Free=lambda h: None, IsArc=lambda h: isinstance(h, RoundEdge), AskArc=lambda h: h.arc), Modl=ns(AskBoundingBox=lambda tag: tag, AskFaceData=lambda tag: FACES[tag])))
     nx.UF = uf
     nx.NXMessageBox = ns(DialogType=ns(Information='info', Error='error'))
     nx.UI = ns(GetUI=lambda: ns(NXMessageBox=ns(Show=lambda title, kind, text: session.shown.append(text))))
-    return {'NXOpen': nx, 'NXOpen.UF': uf, 'NXOpen.Features': nx.Features, 'NXOpen.Positioning': nx.Positioning}, session
+    return {'NXOpen': nx, 'NXOpen.UF': uf, 'NXOpen.Features': nx.Features, 'NXOpen.GeometricUtilities': nx.GeometricUtilities, 'NXOpen.Positioning': nx.Positioning}, session
 
 
 def run_source(source, folder, ident=None):

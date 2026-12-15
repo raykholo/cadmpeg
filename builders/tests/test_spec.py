@@ -136,8 +136,8 @@ class SpecTests(unittest.TestCase):
             caps = json.loads(path.read_text())
             caps = caps.get('designs', caps)
             for rid in ('P04f', 'P04g', 'P04h'):
-                if rid in caps and path.parent.name in ('fusion', 'freecad', 'inventor', 'solidworks', 'solidedge'):
-                    # P04f-h now use TimelineObject.isSuppressed in Fusion and the feature's Suppressed property in FreeCAD 1.x, PartFeature.Suppressed in Inventor and IFeature.SetSuppression2 in SolidWorks and Round.Suppress in Solid Edge.
+                if rid in caps and path.parent.name in ('fusion', 'freecad', 'inventor', 'solidworks', 'solidedge', 'nx'):
+                    # P04f-h now use TimelineObject.isSuppressed in Fusion and the feature's Suppressed property in FreeCAD 1.x, PartFeature.Suppressed in Inventor and IFeature.SetSuppression2 in SolidWorks, Round.Suppress in Solid Edge and Feature.Suppress in NX.
                     self.assertTrue(caps[rid]['scripted'], rid)
                 elif rid in caps:
                     self.assertFalse(caps[rid]['scripted'], (path.parent.name, rid))
