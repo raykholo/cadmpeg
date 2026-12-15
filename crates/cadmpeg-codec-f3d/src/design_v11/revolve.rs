@@ -78,10 +78,15 @@ fn span(stored: &DesignRevolveConstruction, source: &mut Source<'_>) -> Span<Ang
         ),
         (DesignRevolveTravel::ToTargets(targets), _) => match targets.side_two {
             None => (Limit::AtOrigin, target(targets.side_one.value, source)),
-            // The records state no side for either target.
-            Some(_) => {
-                source.unread.push(TARGET);
-                (Limit::Unread, Limit::Unread)
+            Some(second) => {
+                source.assume(
+                    F3dLossCode::FeatureRevolveTargetSidesAssumed,
+                    "the stored side-two target starts the span and the side-one target ends it",
+                );
+                (
+                    target(second.value, source),
+                    target(targets.side_one.value, source),
+                )
             }
         },
     };

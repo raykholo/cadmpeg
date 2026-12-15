@@ -423,6 +423,7 @@ pub(crate) enum F3dLossCode {
     FeaturePatternFeatureSeedSubstituted,
     /// A Revolve plane target is read from the `WorkPlane` scope at the record after its selection identity.
     FeatureRevolvePlaneWorkPlaneAssumed,
+    FeatureRevolveTargetSidesAssumed,
     FeatureMirrorPlaneWorkPlaneAssumed,
     /// A circular pattern assumes equal spacing because its spacing control is unread.
     FeatureCircularPatternControlsAssumed,
@@ -1653,6 +1654,7 @@ impl F3dLossCode {
                 "feature.pattern-feature-seed-substituted"
             }
             Self::FeatureMirrorPlaneWorkPlaneAssumed => "feature.mirror-plane-work-plane-assumed",
+            Self::FeatureRevolveTargetSidesAssumed => "feature.revolve-target-sides-assumed",
             Self::FeatureRevolvePlaneWorkPlaneAssumed => "feature.revolve-plane-work-plane-assumed",
             Self::FeatureCircularPatternControlsAssumed => {
                 "feature.circular-pattern-controls-assumed"
@@ -2580,6 +2582,7 @@ impl F3dLossCode {
             | Self::FeatureTimelineOwnerUnpaired
             | Self::FeaturePatternFeatureSeedSubstituted
             | Self::FeatureMirrorPlaneWorkPlaneAssumed
+            | Self::FeatureRevolveTargetSidesAssumed
             | Self::FeatureRevolvePlaneWorkPlaneAssumed
             | Self::FeatureCircularPatternControlsAssumed
             | Self::FeaturePatternPayloadSeedUnconfirmed
@@ -3191,6 +3194,7 @@ impl F3dLossCode {
             | Self::FeatureTimelineOwnerUnpaired
             | Self::FeaturePatternFeatureSeedSubstituted
             | Self::FeatureMirrorPlaneWorkPlaneAssumed
+            | Self::FeatureRevolveTargetSidesAssumed
             | Self::FeatureRevolvePlaneWorkPlaneAssumed
             | Self::FeatureCircularPatternControlsAssumed
             | Self::FeaturePatternPayloadSeedUnconfirmed
@@ -3968,6 +3972,7 @@ mod tests {
                 "feature.timeline-owner-unpaired",
                 "feature.pattern-feature-seed-substituted",
                 "feature.revolve-plane-work-plane-assumed",
+                "feature.revolve-target-sides-assumed",
                 "feature.mirror-plane-work-plane-assumed",
                 "feature.circular-pattern-controls-assumed",
                 "feature.pattern-payload-seed-unconfirmed",

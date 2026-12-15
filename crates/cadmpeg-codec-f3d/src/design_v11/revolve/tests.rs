@@ -182,15 +182,52 @@ fn a_work_plane_target_is_a_plane() {
     assert_eq!(picks(reference(&at.inputs[0]))[0].target, datum(&plane));
 }
 
-/// The records state no side for either of two targets.
 #[test]
-fn two_targets_are_unread_limits() {
-    let stated = stated(&to_targets(true));
-    assert!(!stated.marked && stated.lost(TARGET));
-    assert_eq!(
-        revolve(&stated).span,
-        Some(between(Limit::Unread, Limit::Unread))
-    );
+fn two_targets_keep_the_stored_side_order() {
+    let stated = Document::new([revolution(&to_targets(true))])
+        .groups(groups())
+        .groups([
+            group(2, 120, &[121], DesignOperandRole::ROLE_0X5),
+            group(3, 130, &[131], DesignOperandRole::ROLE_0X5),
+        ])
+        .stated();
+    assert!(stated.complete());
+    assert!(stated.noted(F3dLossCode::FeatureRevolveTargetSidesAssumed));
+    let Some(Span::Between { start, end }) = &revolve(&stated).span else {
+        panic!("expected two limits")
+    };
+    let Limit::ToGeometry { target: start, .. } = &**start else {
+        panic!("expected a starting target")
+    };
+    let Limit::ToGeometry { target: end, .. } = &**end else {
+        panic!("expected an ending target")
+    };
+    assert_eq!(names(start), [131]);
+    assert_eq!(names(end), [121]);
+}
+
+#[test]
+fn an_unread_second_target_keeps_the_first_target() {
+    let stated = Document::new([revolution(&to_targets(true))])
+        .groups(groups())
+        .groups([group(2, 120, &[121], DesignOperandRole::ROLE_0X5)])
+        .stated();
+    assert!(stated.lost(TARGET));
+    assert!(stated.noted(F3dLossCode::FeatureRevolveTargetSidesAssumed));
+    let Some(Span::Between { start, end }) = &revolve(&stated).span else {
+        panic!("expected two limits")
+    };
+    let Limit::ToGeometry { target, .. } = &**start else {
+        panic!("expected an unread geometry selection")
+    };
+    assert!(matches!(
+        target.picks,
+        cadmpeg_ir::design::selection::Picks::Unread
+    ));
+    let Limit::ToGeometry { target, .. } = &**end else {
+        panic!("expected an ending target")
+    };
+    assert_eq!(names(target), [121]);
 }
 
 /// The side of the profile directs the axis of a revolution that does not make
