@@ -390,6 +390,8 @@ class InventorContractTests(unittest.TestCase):
                 # Inventor 2016-2021: a two-direction rectangular pattern is two one-direction patterns (the second takes the first as a parent)
                 expected = [name for op in design['ops'] if feature_method(op) is not None
                             for name in [feature_method(op).replace('PatternFeatures.AddByDefinition', 'PatternFeatures.Add')] * (2 if op['type'] == 'pattern_rect' and op.get('dir2') else 1)]
+            if any(op['type'] == 'loft' and 'rail' in op for op in design['ops']):
+                expected.insert(expected.index('LoftFeatures.Add'), 'Sketches3D.Add')
             self.assertEqual(actual, expected)
             if any(op['type']=='sketch' and op.get('dims',True) and not (major < 22 and position in design.get('open_path_sketches', [])) for position, op in enumerate(design['ops'])):
                 self.assertTrue(any(n.startswith('DimensionConstraints.Add') for n in names))
@@ -693,7 +695,7 @@ class InventorContractTests(unittest.TestCase):
         self.assertEqual(len(module.DESIGNS), 276)  # A27a/b add nested placements and the Pin helper. Includes the feature isolation cases.
         # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
         # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 263)  # A27a/b are scripted. Unsupported property kinds retain explicit API gap reasons; P04f, P04g and P04h now retain suppressed fillets.
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 270)  # A27a/b are scripted. Unsupported property kinds retain explicit API gap reasons; P04f, P04g and P04h now retain suppressed fillets.
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])
@@ -946,6 +948,27 @@ class InventorContractTests(unittest.TestCase):
                 app, row = self.execute(module, design, major=older)
                 self.assertEqual(row['status'], 'not_scripted')
                 self.assertIn('2022+', row['error'])
+
+    def test_inventor_2016_isolation_members(self):
+        for did in ('P25c', 'P26c', 'P29b', 'P31c', 'P32c', 'S17a', 'S17b'):
+            with self.subTest(recipe=did):
+                module, design = self.real_design(did)
+                self.assertTrue(design['scripted'])
+                app, row = self.execute(module, design, major=20)
+                self.assertEqual(row['status'], 'ok', row)
+                if did == 'P25c':
+                    self.assertIn(('PartFeature.Suppressed', True), app.calls)
+                if did == 'P26c':
+                    call = next(c for c in app.calls if c[0] == 'RevolveFeatures.AddByAngle')
+                    self.assertEqual(call[3:5], ('180 deg', 20995))
+                if did in ('S17a', 'S17b'):
+                    self.assertIn(('Definition.ExtentDirection', 20993), app.calls)
+                if did == 'P31c':
+                    definition = next(c[1] for c in app.calls if c[0] == 'SweepFeatures.Add')
+                    self.assertEqual(definition.TwistAngle, '90 deg')
+                if did == 'P32c':
+                    definition = next(c[1] for c in app.calls if c[0] == 'LoftFeatures.Add')
+                    self.assertEqual(definition.LoftRails.Count, 1)
 
     def test_p33_two_face_splits(self):
         module, design = self.real_design("P33a")
