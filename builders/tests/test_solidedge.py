@@ -25,6 +25,7 @@ SCRIPTED_COMMON=('S08a S08b S09a S09b S11a S11b S12a S14a S15a S15b X01a X01b X0
 COMPANION_DRAFTS='D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a'.split()    # the drawing companions Solid Edge makes: opened as drafts, files named from their part
 DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ['D04a','D06a']+COMPANION_DRAFTS]
 DRAFTS_NOT_YET=[]
+DISPLAY_NOT_SCRIPTED = ['D21' + letter for letter in 'abcde']
 HOST=(ROOT/'builders/gen/solidedge_host.vb').read_text(encoding='utf-8')     # build folder, preflight-free host, sweep, zip, Desktop
 MAIN=(ROOT/'builders/gen/solidedge_main.vb').read_text(encoding='utf-8')     # the program Solid Edge starts (Tools > Macros > Run Macro)
 
@@ -108,7 +109,7 @@ class SolidEdgeTests(unittest.TestCase):
             # Booklet v1.80 adds A11 to A26; the spec gets them with the builder.
             expected=[e for e in expected if not (e[0][0]=='A' and int(e[0][1:])>=11)]
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
-        self.assertEqual(len(self.designs),97+44+115+1+6+2+3+2+10+5+3)  # A27a/b add two designs.  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
+        self.assertEqual(len(self.designs),97+44+115+1+6+2+3+2+10+5+3+5)  # A27a/b add two designs.  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
         self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+["P34a","P34b","P34c","P35a","P35b","P35c","P37a"]+SCRIPTED_COMMON)
         for original in core.iter_recipes(self.spec):  # A27b builds before A27a in dependency order.
             d = self.by_id[original['id']]
@@ -202,6 +203,19 @@ class SolidEdgeTests(unittest.TestCase):
         for path in ('builders/docs/solidedge.md', 'builders/dist/solidedge/README.md'):
             matches = re.findall(r'(\d+) of (\d+) designs', (ROOT/path).read_text())
             self.assertEqual(matches, [(str(scripted), str(total))], path)
+
+    def test_view_edge_display_refuses_unmeasured_setters(self):
+        from builders.gen import solidedge_draft
+        for letter in 'abcde':
+            d = self.by_id['D21' + letter]
+            self.assertFalse(d['scripted'])
+            self.assertFalse(d['plan'])
+            self.assertIn('Unmeasured', d['why_not'])
+            self.assertIn('save/reopen', d['why_not'])
+        # Presence matters: False is a requested display state, not an absent option.
+        for key in ('hidden_lines', 'tangent_edges', 'hidden_edge'):
+            sheet = dict(model='F04a', views=[dict(type='base', **{key: False})])
+            self.assertIn('Unmeasured', solidedge_draft.supported(sheet))
 
     def test_suppressed_rounds_are_scripted_and_stay_in_the_tree(self):
         for suffix, base in zip('fgh', 'abc'):
@@ -324,6 +338,7 @@ class SolidEdgeTests(unittest.TestCase):
             'P36b': 'Unmeasured hole route',
             'P36c': 'Unmeasured hole route',
         }
+        checked.update({rid: 'Unmeasured' for rid in DISPLAY_NOT_SCRIPTED})
         self.assertEqual({d['id'] for d in self.designs if not d['scripted']}, set(checked))
         for rid, member in checked.items():
             with self.subTest(recipe=rid):
@@ -1237,9 +1252,9 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn('Math.Abs(got - want) > If(angle, 0.05, 0.01)', source)
 
     def test_drawings_not_yet_confirmed_say_why_and_build_nothing(self):
-        for rid in DRAFTS_NOT_YET:
+        for rid in DRAFTS_NOT_YET + DISPLAY_NOT_SCRIPTED:
             d=self.by_id[rid];self.assertFalse(d['scripted']);self.assertIn('Solid Edge',d['why_not'] + 'Solid Edge');self.assertTrue(len(d['why_not'])>40,rid)
-        self.assertEqual({d['id'] for d in self.designs if d['id'][0]=='D' and not d['scripted']},set(DRAFTS_NOT_YET))
+        self.assertEqual({d['id'] for d in self.designs if d['id'][0]=='D' and not d['scripted']},set(DRAFTS_NOT_YET + DISPLAY_NOT_SCRIPTED))
 
     def test_a_drawing_that_reads_back_wrong_is_failed_and_its_files_removed(self):
         app=Application();app.readback_override['draft']=lambda m:dict(m,dimensions=[19.0,10.0])

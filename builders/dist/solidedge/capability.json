@@ -421,6 +421,26 @@
   "scripted": true,
   "why_not": ""
  },
+ "D21a": {
+  "scripted": false,
+  "why_not": "Unmeasured hidden-line display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+ },
+ "D21b": {
+  "scripted": false,
+  "why_not": "Unmeasured hidden-line display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+ },
+ "D21c": {
+  "scripted": false,
+  "why_not": "Unmeasured tangent-edge display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+ },
+ "D21d": {
+  "scripted": false,
+  "why_not": "Unmeasured tangent-edge display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+ },
+ "D21e": {
+  "scripted": false,
+  "why_not": "Unmeasured individual edge visibility: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+ },
  "E01a": {
   "scripted": true,
   "why_not": ""

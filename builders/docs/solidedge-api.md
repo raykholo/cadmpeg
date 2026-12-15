@@ -273,3 +273,7 @@ no reflected reverse-direction property; the requested reversal is recorded
 separately from the measured definition vector and poses. Cards explicitly
 identify this unverified read-back boundary. Unsupported angle/flip combinations
 raise an unmeasured-route error. These fixtures are CC0.
+
+### View edge display (D21)
+
+D21a–e request hidden lines shown/off, tangent edges on/off, and one hidden edge on a part view. All five are not scripted: the supplied signature inventory contains no DrawingView display property setters, and the display probe stopped at an unmapped AddPartView argument before testing them. The existing part-view route is available, but does not establish a display setter. No speculative COM calls or unchanged views are emitted. Enabling a variant requires a grounded setter and comparison of its value after save and reopen.

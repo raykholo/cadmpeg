@@ -165,3 +165,5 @@ The along-curve and suppressed-occurrence variants remain unscripted: curve
 inputs returned DISP_E_TYPEMISMATCH and no successful suppression route was
 measured. Their cards retain the measured failure reason. These recipes are
 CC0 and marked Solid Edge only in the shared part table of the booklet.
+
+D21a–e cover hidden lines shown/off, tangent edges on/off and one hidden edge. These five variants are not scripted because no display setters or persisted readbacks have been measured. The builder covers 275 designs, of which 263 are scripted.

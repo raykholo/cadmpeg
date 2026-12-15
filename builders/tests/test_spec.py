@@ -86,7 +86,8 @@ def booklet_rows(app):
             include = ((app == 'fusion' and 'Fusion' in programs and rid not in ('D04', 'D06')) or
                        (app == 'inventor' and 'Inventor' in programs) or
                        (app == 'solidworks' and 'SolidWorks' in programs) or
-                       (app == 'onshape' and 'Onshape' in programs))
+                       (app == 'onshape' and 'Onshape' in programs) or
+                       (app == 'solidedge' and 'Solid Edge' in programs and rid == 'D21'))
         # The SolidWorks spec also carries F04 (from the Fusion rows; Extents To has no SolidWorks route, so its variant d is left out), D06 (the
         # Inventor row) and the drawing companions D10 and D12 of those two parts; the booklet marks them for other programs.
         extra = app == 'solidworks' and (section, rid) in SOLIDWORKS_EXTRA
