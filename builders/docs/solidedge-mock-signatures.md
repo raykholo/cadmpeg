@@ -31,3 +31,5 @@ invalid. Receiver types absent from the inventory also remain unverified.
 
 Reflection does not certify COM array marshalling or geometry. Typed-array
 validation remains separate from this parameter-count check.
+
+The builder these signatures serve: https://fixtures.dutchmancad.xyz/builders/solidedge/FixtureBuilder-SolidEdge.zip
