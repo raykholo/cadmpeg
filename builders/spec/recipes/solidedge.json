@@ -10371,6 +10371,225 @@
       "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
+    },
+    {
+      "id": "A28",
+      "rev": 1,
+      "app": "solidedge",
+      "base": null,
+      "title": "Angular relation between two blocks",
+      "source_text": "Solid Edge only. Two P01a blocks with an angular relation between their +X faces. a: 30 degrees; b: 30 degrees with the second direction reversed; c: 330 degrees. CC0. Save and reopen support is measured; solved angle and flip read-back remain unverified and are checked at runtime. No locked-joint or free-motion claim.",
+      "expect": {
+        "a": {
+          "solids": 2,
+          "volume": 12000
+        },
+        "b": {
+          "solids": 2,
+          "volume": 12000
+        },
+        "c": {
+          "solids": 2,
+          "volume": 12000
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "CC0. Angular relation, not a locked joint. Unmeasured settings fail explicitly.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block1",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "angle",
+                "a": {
+                  "component": "block1",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "b": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "angle": 30,
+                "reverse2": false,
+                "angular_readback": true
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Two P01a blocks with an angular relation between their +X faces. a: 30 degrees; b: 30 degrees with the second direction reversed; c: 330 degrees. CC0. Save and reopen support is measured; solved angle and flip read-back remain unverified and are checked at runtime. No locked-joint or free-motion claim.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block1",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "angle",
+                "a": {
+                  "component": "block1",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "b": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "angle": 30,
+                "reverse2": true,
+                "angular_readback": true
+              }
+            }
+          ],
+          "source_text": "30 degrees, second direction reversed",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block1",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "angle",
+                "a": {
+                  "component": "block1",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "b": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "angle": 330,
+                "reverse2": false,
+                "angular_readback": true
+              }
+            }
+          ],
+          "source_text": "330 degrees",
+          "scripted": true,
+          "why_not": ""
+        }
+      }
     }
   ]
 }

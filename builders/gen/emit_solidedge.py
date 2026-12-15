@@ -592,7 +592,12 @@ def assembly_plan(design):
                 call('',relation[1:],'FixedOffset',True,action='set');call('',relation[1:],'Offset',c.get('offset',0)/1000,action='set');call('',relation[1:],'NormalsAligned',c['type']=='flush',action='set')
             elif c['type']=='tangent':
                 relation=call(fresh('relation'),'doc.Relations3d','AddTangent',a,b,array('Double',[x/1000 for x in c['a']['face']['contains']]),array('Double',[x/1000 for x in c['b']['face']['contains']]),0.0,c['solution']=='outside')
-            else:relation=call(fresh('relation'),'doc.Relations3d','AddAngular',a,b,False,False,occurrences[c['a']['component']],occurrences[c['b']['component']],math.radians(c['angle']),True,True,True)
+            else:relation=call(fresh('relation'),'doc.Relations3d','AddAngular',a,b,False,c.get('reverse2',False),occurrences[c['a']['component']],occurrences[c['b']['component']],math.radians(c['angle']),True,True,True)
+            if c.get('angular_readback'):
+                if (c['angle'],c.get('reverse2',False)) not in ((30,False),(30,True),(330,False)):
+                    raise ValueError('Unmeasured Solid Edge angular angle/flip combination')
+                call('','helpers','ReadAngular',relation,c.get('reverse2',False))
+                call('','helpers','CardNote','Angular save/reopen is measured; solved angle and flip read-back are unverified. Runtime checks must pass; this is not a locked joint.')
             joints.append((relation,{'mate':'planar','flush':'planar','angle':'angular','tangent':'tangent'}[c['type']],c.get('offset',0)/1000,math.radians(c.get('angle',0)),c['type']=='flush'))
             joint_parts[relation]={c['a']['component'],c['b']['component']}
             if c.get('name'):named[c['name']]=relation
@@ -2704,6 +2709,23 @@ __LINE_STEPS__
     End Function
 
     Private jointRecords As New List(Of Object)()
+    ' Read only AngularRelation3d: GroundRelation3d.GetDefinition failed in the probe.
+    Private Sub ReadAngular(ByVal relation As Object, ByVal reversed2 As Boolean)
+        Dim toPositive As Boolean, fromPositive As Boolean, ccw As Boolean
+        Dim vx As Double, vy As Double, vz As Double
+        relation.GetDefinition(toPositive, fromPositive, ccw, vx, vy, vz)
+        If Not toPositive OrElse Not fromPositive OrElse Not ccw Then Throw New Exception("Angular definition side flags differ from measured route")
+        Dim record As New Dictionary(Of String,Object) From {{"angular_angle_deg",CDbl(relation.Angle)*180/Math.PI},{"requested_reverse2",reversed2},{"definition_vector",New Double(){vx,vy,vz}}}
+        Dim poses As New List(Of Object)
+        For Each occurrence As Object In New Object(){relation.Occurrence1,relation.Occurrence2}
+            Dim x As Double,y As Double,z As Double,ax As Double,ay As Double,az As Double
+            occurrence.GetTransform(x,y,z,ax,ay,az)
+            poses.Add(New Double(){x,y,z,ax,ay,az})
+        Next
+        record("occurrence_transforms")=poses
+        Dim serializer As New JavaScriptSerializer()
+        CardNote("Angular read-back: " & serializer.Serialize(record))
+    End Sub
     Private Sub CheckJoint(ByVal relation As Object, ByVal kind As String, ByVal offset As Double, ByVal angle As Double, ByVal aligned As Boolean)
         Dim status As Integer=CInt(relation.Status), detailed As Integer=CInt(relation.DetailedStatus)
         Dim record As New Dictionary(Of String,Object) From {{"kind",kind},{"status",status},{"detailed_status",detailed}}

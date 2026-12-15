@@ -71,6 +71,9 @@ These exclusions concern the required native feature semantics or unspecified ke
 - A26b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
 - A27a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
 - A27b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A28a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A28b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A28c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
 - D01a: drawings: native sheets, projected views and annotations are unavailable.
 - D01b: drawings: native sheets, projected views and annotations are unavailable.
 - D01c: drawings: native sheets, projected views and annotations are unavailable.

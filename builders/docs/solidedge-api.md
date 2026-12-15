@@ -256,3 +256,20 @@ Model.Recompute with no arguments and reads back Depth and Rounds.Count.
 It does not call PartDocument.UpdateAll. Final volume, face and edge counts
 are read by the normal native measurement path. These recipes are specific
 to Solid Edge and introduce no recipes in other applications.
+
+### A28: block angular relations
+
+A28a/b/c exercise `Relations3d.AddAngular` at 30 degrees, 30 degrees
+with `ReverseElement2Direction=True`, and 330 degrees. Both blocks are
+placed and grounded; this family makes no claim about a locked joint or free
+motion. The signature takes two references, two direction booleans, two
+measurement elements, radians, and three positive-side/CCW flags.
+
+The measured probe saved, reopened and resaved each variant, but its generic
+read-back failed on a ground relation. Saving alone does not establish solved
+status. The builder reads only the returned angular relation: solved status,
+angle, `GetDefinition` side flags and both occurrence transforms. The API has
+no reflected reverse-direction property; the requested reversal is recorded
+separately from the measured definition vector and poses. Cards explicitly
+identify this unverified read-back boundary. Unsupported angle/flip combinations
+raise an unmeasured-route error. These fixtures are CC0.

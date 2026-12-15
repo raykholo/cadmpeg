@@ -1584,3 +1584,5 @@ def run(designs, app, output):
             else:
                 archive.write(file, folder.name+'/'+file.name)
     return rows
+
+SIGNATURES['helpers']['ReadAngular']=(2,None,())

@@ -69,6 +69,8 @@ def booklet_rows(app):
     parser.feed((ROOT/'recipes.html').read_text())
     for section, rid, rev, text, twins in parser.rows:
         include = section == app or (section == 'cam' and app == 'fusion')
+        if rid == 'A28' and app != 'solidedge':
+            continue  # This assembly family is explicitly Solid Edge only.
         # An assembly row the booklet marks "... only" belongs to the programs it names (A24 names Solid Edge, Onshape, ...);
         # the marked sheet-metal rows (S08 to S15) are common recipes, built from the Inventor spec.
         marked = marked_programs(text)
