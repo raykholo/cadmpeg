@@ -966,6 +966,9 @@ class Application(Node):
     def __init__(self):
         super().__init__(self, 'Application')
         self.calls, self.opened, self.closed, self.snapshots = [], [], [], []
+        self.visible = True
+        self.unattended = False
+        self.visible_for_representations = False
         self.alerts = True
         self.version = '226.00.01.04'
         self.validation = 0
@@ -1381,8 +1384,19 @@ def run(designs, app, output):
             row_start=time.time()-2
             row = dict(id=d['id'], app='SolidEdge', version=app.version, build='.'.join(app.version.split('.')[2:]), output=folder.name,
                        status='not_scripted', error=d['why_not'], files=[], seconds=0)
+            restore_hidden = False
             doc, trace = None, ['Documents.Add', 1]
             try:
+                representation = any(c[2]=='AssemblyState' and not c[3][-1] for c in d['plan'])
+                if representation and (app.unattended or not app.visible):
+                    if not app.visible_for_representations:
+                        from builders.gen.emit_solidedge import _R_VISIBLE
+                        row['error'] = _R_VISIBLE
+                        skipped = RuntimeError(_R_VISIBLE)
+                        skipped.not_scripted = True
+                        raise skipped
+                    restore_hidden = not app.visible
+                    app.visible = True
                 if d['scripted'] and 'draft' in d:
                     trace[:]=['draft',1]
                     draft_run(d,app,folder,row)
@@ -1421,8 +1435,10 @@ def run(designs, app, output):
                     if app.flange_diagnostic:log.write(d['id']+': '+app.flange_diagnostic+'\n')
                     log.write(error+'\n')
                 app.record('log', d['id'])
-                row.update(status='fail' if row['status']=='fail' or getattr(ex,'expectation_mismatch',False) else 'failed', error=error)
+                row.update(status='fail' if row['status']=='fail' or getattr(ex,'expectation_mismatch',False) else 'not_scripted' if getattr(ex,'not_scripted',False) else 'failed', error=error)
             finally:
+                if restore_hidden:
+                    app.visible = False
                 if doc is not None:
                     try:
                         doc.call('Close', False, None, False)
