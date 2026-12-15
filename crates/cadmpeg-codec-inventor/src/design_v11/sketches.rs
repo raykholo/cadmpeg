@@ -159,6 +159,11 @@ pub(super) fn project(
             }
             let construction = if entity.construction
                 || matches!(entity.curve.planar, Some(PlanarCurve::Line { .. }))
+                || source
+                    .profiles
+                    .iter()
+                    .flatten()
+                    .any(|usage| usage.entity == entity.id)
             {
                 Some(entity.construction)
             } else {

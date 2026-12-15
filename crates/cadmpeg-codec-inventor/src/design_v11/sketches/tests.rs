@@ -925,3 +925,27 @@ fn a_circle_center_record_states_the_center_role_of_its_point() {
         .collect::<Vec<_>>();
     assert!(findings.is_empty(), "{findings:?}");
 }
+
+#[test]
+fn profile_circle_states_that_it_is_not_construction() {
+    let mut ir = fixture();
+    add_entity(
+        &mut ir,
+        "circle",
+        Geometry::Circle {
+            center: Point2::new(0.0, 0.0),
+            radius: Length::new(1.0).expect("length"),
+        },
+        false,
+    );
+    let entity = ir.entities[0].id.clone();
+    project_reads(&mut ir, Vec::new(), |reads| {
+        reads.sketches[0]
+            .profiles
+            .push(vec![crate::sketch::read::CurveUse {
+                entity,
+                reversed: false,
+            }]);
+    });
+    assert_eq!(ir.design.sketch_entities[0].construction, Some(false));
+}
