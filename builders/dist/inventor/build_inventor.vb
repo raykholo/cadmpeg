@@ -103,7 +103,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.12.14.2"
+Private Const BuilderVersion As String = "2026.12.15.1"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
@@ -3508,10 +3508,6 @@ Sub BuildOp(o As Object)
     ElseIf CStr(G(o, "direction", "+")) = "sym" Then
         direction = 20995
     End If
-    If CStr(o("type")) = "hole" AndAlso Not o.ContainsKey("direction") Then
-        ' Inventor 2016-2021 take the hole direction along the sketch normal of the face; newer versions into the material.
-        direction = If(Legacy(), 20993, 20994)
-    End If
     Select Case CStr(o("type"))
         Case "app_specific"
             Dim app_specific_parameters As Object = o("params")
@@ -3821,7 +3817,7 @@ Sub BuildOp(o As Object)
             Dim hole_placement As Object = f.HoleFeatures.CreateSketchPlacementDefinition(Collection(hole_points))
             Dim hole_diameter As Double = CDbl(o("dia"))/10
             Dim hole_subtype As String = CStr(G(o, "hole_type", G(o, "kind", "simple")))
-            ' Inventor 2016 takes the hole direction against the sketch normal on some faces: a hole that removed nothing is
+            ' A hole made away from the material removes nothing (P03a came out as a solid block on 2025 and 2026): it is
             ' deleted and made again the other way round.
             For hole_attempt As Integer = 1 To 2
             Dim hole_before As Double = BodiesVolume()
@@ -3858,8 +3854,11 @@ Sub BuildOp(o As Object)
                         result = f.HoleFeatures.AddCSinkByDistanceExtent(hole_placement, hole_diameter, hole_depth, direction, CDbl(o("cs_dia"))/10, CStr(o("cs_angle")) & " deg", hole_flat, hole_tipAngle)
                 End Select
             End If
-            If Not Legacy() OrElse Math.Abs(BodiesVolume() - hole_before) > 0.000001 Then
+            If Math.Abs(BodiesVolume() - hole_before) > 0.000001 Then
                 Exit For
+            End If
+            If hole_attempt = 2 Then
+                Throw New Exception("the hole removes no material in either direction")
             End If
             Next
         Case "fillet"

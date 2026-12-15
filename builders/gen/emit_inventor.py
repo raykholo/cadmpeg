@@ -20,7 +20,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.14.2'
+BUILDER_VERSION = '2026.12.15.1'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -1922,7 +1922,7 @@ class Builder:
             return self.remember(op, self.assembly(op))
         f = self.cd.Features
         operation = {"new": 20485, "join": 20481, "cut": 20482, "intersect": 20483}.get(op.get("op", "join"), 20481)
-        direction = {"+": 20993, "-": 20994, "sym": 20995}.get(op.get("direction", "-" if kind == "hole" else "+"), 20993)
+        direction = {"+": 20993, "-": 20994, "sym": 20995}.get(op.get("direction", "+"), 20993)
         if kind == "sketch":
             plane = self.select(op["on_face"]) if "on_face" in op else self.plane(op.get("plane", "XY"))
             self.step = 'Add'
@@ -2101,8 +2101,8 @@ class Builder:
             name = "Add" + subtype + ("ByThroughAllExtent" if op.get("through_all") else "ByDistanceExtent")
             before = self.bodies_volume()
             result = getattr(f.HoleFeatures, name)(*args)
-            if int(self.app.SoftwareVersion.Major) < 22 and before is not None and abs(self.bodies_volume() - before) < 1e-6:
-                # Inventor 2016 takes the hole direction against the sketch normal on some faces: redo it the other way round.
+            if before is not None and abs(self.bodies_volume() - before) < 1e-6:
+                # The hole was made away from the material (P03a came out as a solid block on 2025 and 2026): redo it the other way round.
                 # Deleting the hole invalidates the face and the sketch it used (a Sketches.Add on the old face is E_FAIL, measured on
                 # 2016 for P03a): select the face again and sketch on that.
                 result.Delete()
@@ -2113,6 +2113,8 @@ class Builder:
                 args[0] = f.HoleFeatures.CreateSketchPlacementDefinition(self.objects([sketch.SketchPoints.Add(sketch.ModelToSketchSpace(self.p(at)), True) for at in points]))
                 args[index] = 20994 if args[index] == 20993 else 20993
                 result = getattr(f.HoleFeatures, name)(*args)
+                if abs(self.bodies_volume() - before) < 1e-6:
+                    raise ValueError("the hole removes no material in either direction")
         elif kind == "fillet":
             self.step = 'AddSimple'
             result = f.FilletFeatures.AddSimple(self.objects([self.select(e) for e in op["edges"]], "Edge"), op["r"]/10)
@@ -7838,10 +7840,6 @@ Sub BuildOp(o As Object)
     ElseIf CStr(G(o, "direction", "+")) = "sym" Then
         direction = 20995
     End If
-    If CStr(o("type")) = "hole" AndAlso Not o.ContainsKey("direction") Then
-        ' Inventor 2016-2021 take the hole direction along the sketch normal of the face; newer versions into the material.
-        direction = If(Legacy(), 20993, 20994)
-    End If
     Select Case CStr(o("type"))
         Case "app_specific"
             Dim app_specific_parameters As Object = o("params")
@@ -8151,7 +8149,7 @@ Sub BuildOp(o As Object)
             Dim hole_placement As Object = f.HoleFeatures.CreateSketchPlacementDefinition(Collection(hole_points))
             Dim hole_diameter As Double = CDbl(o("dia"))/10
             Dim hole_subtype As String = CStr(G(o, "hole_type", G(o, "kind", "simple")))
-            ' Inventor 2016 takes the hole direction against the sketch normal on some faces: a hole that removed nothing is
+            ' A hole made away from the material removes nothing (P03a came out as a solid block on 2025 and 2026): it is
             ' deleted and made again the other way round.
             For hole_attempt As Integer = 1 To 2
             Dim hole_before As Double = BodiesVolume()
@@ -8188,8 +8186,11 @@ Sub BuildOp(o As Object)
                         result = f.HoleFeatures.AddCSinkByDistanceExtent(hole_placement, hole_diameter, hole_depth, direction, CDbl(o("cs_dia"))/10, CStr(o("cs_angle")) & " deg", hole_flat, hole_tipAngle)
                 End Select
             End If
-            If Not Legacy() OrElse Math.Abs(BodiesVolume() - hole_before) > 0.000001 Then
+            If Math.Abs(BodiesVolume() - hole_before) > 0.000001 Then
                 Exit For
+            End If
+            If hole_attempt = 2 Then
+                Throw New Exception("the hole removes no material in either direction")
             End If
             Next
         Case "fillet"
