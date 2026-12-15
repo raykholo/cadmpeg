@@ -248,6 +248,10 @@ class Shell(Disposable):
 
 class SketchBuilder(Disposable):
     FIELDS = ('PlaneReference', 'PlaneOption')
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        if name == 'PlaneOption':
+            super().__setattr__('PlaneReference', ('plane', (0, 0, 0), (0, 0, 1)))
     def Commit(self):
         assert self.PlaneOption == 1
         return Sketch(self.PlaneReference)
@@ -256,7 +260,16 @@ class SketchBuilder(Disposable):
 class Sketch(Rec):
     # Like NX 2512: geometry and constraints only go into the active sketch (NXException 910013 otherwise).
     active = False
-    def __init__(self, plane): self.plane = plane
+    def __init__(self, plane):
+        self.plane = plane
+    @property
+    def Orientation(self):
+        matrix = Matrix3x3()
+        matrix.Zx, matrix.Zy, matrix.Zz = self.plane[2]
+        return matrix
+    @property
+    def Origin(self):
+        return Point3d(*map(float, self.plane[1]))
     def Activate(self, reorient): assert reorient is False; self.active = True
     def Deactivate(self, reorient, level): assert reorient is False and level == 1 and self.active; self.active = False
     def AddGeometry(self, curve, inference):
@@ -291,6 +304,7 @@ class ComponentAssembly(Rec):
 
 
 class Base(Rec):
+    FIELDS = ('FullPath',)
     def __init__(self, stem): self.stem = stem
     def Close(self, *a): pass
 
@@ -339,11 +353,26 @@ class DisplayModification(Disposable):
                     face.Color = self.NewColor
 
 
+class PartCollection(Rec):
+    FIELDS = ('NewDisplay', 'OpenBase')   # tests replace these to make a step fail
+    def __init__(self, session):
+        self.session, self.loaded = session, []
+    def __iter__(self): return iter(self.loaded)
+    def NewDisplay(self, name, units): return Part(self.session, name)
+    def OpenBase(self, path):
+        if any(p.FullPath == path for p in self.loaded):
+            raise RuntimeError('File already exists')
+        part, status = self.session.open_base(path)
+        part.FullPath = path
+        self.loaded.append(part)
+        return part, status
+
+
 class Session(Rec):
     def __init__(self):
         self.planted, self.closed, self.saved = b'', 0, {}
         self.DisplayManager = ns(NewDisplayModification=DisplayModification)
-        self.Parts = ns(NewDisplay=lambda name, units: Part(self, name), OpenBase=self.open_base)
+        self.Parts = PartCollection(self)
         self.DexManager = ns(CreateStepCreator=lambda: Step())
         self.shown = []
         self.ListingWindow = ns(Open=lambda: None, WriteLine=self.shown.append)
