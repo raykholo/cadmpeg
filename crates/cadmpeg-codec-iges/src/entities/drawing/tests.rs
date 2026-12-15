@@ -392,17 +392,6 @@ fn decode_quarantines_presentation_entities_with_invalid_directory_contracts() {
             "directory_entry:D1",
         ),
         (
-            "view",
-            vec![OwnedTestEntity {
-                entity_type: 410,
-                form: 0,
-                label: "VIEW".into(),
-                status: "00000000",
-                parameters: "410,1,1,0,0,0,0,0,0;".into(),
-            }],
-            "directory_entry:D1",
-        ),
-        (
             "segmented visibility",
             vec![
                 OwnedTestEntity {
@@ -1671,4 +1660,46 @@ fn a_drawing_size_that_is_not_finite_in_millimetres_is_not_stated() {
         messages(&result, IgesLossCode::DrawingValueUnusable),
         ["the drawing-size property is not finite in sheet millimetres"]
     );
+}
+
+#[test]
+fn orthographic_view_recovers_noncanonical_use_without_accepting_invalid_scale() {
+    for status in ["00000000", "00000200"] {
+        for (scale, expected_views) in [("1", 1), ("0", 0), ("-1", 0)] {
+            let input = owned_test_file(&[OwnedTestEntity {
+                entity_type: 410,
+                form: 0,
+                label: "VIEW".into(),
+                status,
+                parameters: format!("410,1,{scale},0,0,0,0,0,0;"),
+            }]);
+            let result = IgesCodec
+                .decode(&mut Cursor::new(input), &DecodeOptions::default())
+                .unwrap();
+            let views = result
+                .ir()
+                .model
+                .drawings
+                .iter()
+                .filter(|drawing| matches!(drawing.definition, DrawingDefinition::View(_)))
+                .count();
+            assert_eq!(views, expected_views);
+            assert_eq!(
+                result.report().losses.iter().any(|loss| {
+                    loss.code == IgesLossCode::DirectoryMetadataNoncanonical.kind()
+                        && loss.message.contains("assumes annotation use")
+                        && loss.provenance.is_some()
+                }),
+                expected_views == 1
+            );
+            assert_eq!(
+                result
+                    .report()
+                    .losses
+                    .iter()
+                    .any(|loss| { loss.code == IgesLossCode::EntityNotProjected.kind() }),
+                expected_views == 0
+            );
+        }
+    }
 }

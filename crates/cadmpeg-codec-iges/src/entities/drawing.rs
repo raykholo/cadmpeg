@@ -402,11 +402,21 @@ pub(super) fn project(
                 && depth.is_some()
                 && depth_values_valid
         };
-        if view_directory_valid(entry, global.global_table())
+        if (entry.form == 0 || view_directory_valid(entry, global.global_table()))
             && view_number_valid
             && scale_valid
             && form_valid
         {
+            if !view_directory_valid(entry, global.global_table()) {
+                super::push_attributed_loss(
+                    &mut losses,
+                    entry,
+                    IgesLossCode::DirectoryMetadataNoncanonical,
+                    format_args!(
+                        "orthographic view assumes annotation use despite its Directory Entity Use Flag"
+                    ),
+                );
+            }
             decoded.insert(entry.sequence);
         } else {
             super::push_entity_finding(
