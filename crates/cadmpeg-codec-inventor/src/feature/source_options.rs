@@ -19,6 +19,24 @@ pub(super) fn record_ids(
     Ok(options)
 }
 
+/// The scale and mirror of a derived component transform.
+pub(super) fn derived_placement(
+    placement: super::derived::Placement,
+) -> Result<NativeOptions, CodecError> {
+    let scale = cadmpeg_ir::scalar::FiniteReal::new(placement.scale)
+        .ok_or_else(|| CodecError::malformed("Inventor derived scale is not finite"))?;
+    let mut options = NativeOptions::new();
+    options.insert(
+        cadmpeg_ir::codec_name!("inventor:derived_scale"),
+        NativeOption::Real(Dimension::Literal(scale)),
+    );
+    options.insert(
+        cadmpeg_ir::codec_name!("inventor:derived_mirror"),
+        NativeOption::Bool(Dimension::Literal(placement.mirror)),
+    );
+    Ok(options)
+}
+
 /// The stored controls of a typed operation, read from its property slots.
 pub(crate) fn controls<'a>(
     operation: &super::operation::Operation,

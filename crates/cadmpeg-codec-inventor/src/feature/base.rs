@@ -711,9 +711,21 @@ pub(crate) fn project(
                 transform.id(),
             ));
         }
-        projection
-            .options
-            .insert(node.id.clone(), super::source_options::record_ids(records)?);
+        let mut options = super::source_options::record_ids(records)?;
+        if let Some((_, transform)) = &derived {
+            match super::derived::Placement::of(transform.matrix.rows()) {
+                Some(placement) => {
+                    options.extend(super::source_options::derived_placement(placement)?);
+                }
+                None => projection.losses.push(
+                    InventorLossCode::FeatureDerivedPlacementNative.note(format!(
+                        "{} derived component transform is not a uniform scale of an orthogonal frame; scale and mirror stay in the native transform.",
+                        node.id
+                    )),
+                ),
+            }
+        }
+        projection.options.insert(node.id.clone(), options);
         projection.results.push(result);
         operations.insert(
             source.id(),

@@ -383,3 +383,38 @@ fn segment_major_16_source_loss_names_variable_component_questions() {
         }
     }
 }
+
+mod placement {
+    use super::super::Placement;
+
+    fn rows(scale: f64, flip: f64) -> [[f64; 4]; 4] {
+        [
+            [scale, 0.0, 0.0, 5.0],
+            [0.0, scale, 0.0, -2.0],
+            [0.0, 0.0, scale * flip, 7.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    }
+
+    #[test]
+    fn states_scale_and_mirror_of_a_similarity() {
+        let placement = Placement::of(rows(2.0, 1.0)).expect("similarity");
+        assert!((placement.scale - 2.0).abs() < 1e-12);
+        assert!(!placement.mirror);
+        assert!(Placement::of(rows(0.5, -1.0)).expect("reflection").mirror);
+    }
+
+    #[test]
+    fn refuses_shear_unequal_scale_and_projective_rows() {
+        let mut unequal = rows(1.0, 1.0);
+        unequal[2][2] = 3.0;
+        assert!(Placement::of(unequal).is_none());
+        let mut sheared = rows(1.0, 1.0);
+        sheared[0][1] = 0.5;
+        assert!(Placement::of(sheared).is_none());
+        let mut projective = rows(1.0, 1.0);
+        projective[3][0] = 0.1;
+        assert!(Placement::of(projective).is_none());
+        assert!(Placement::of(rows(0.0, 1.0)).is_none());
+    }
+}

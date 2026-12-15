@@ -301,6 +301,52 @@ pub(crate) fn operands<'a>(
     matches.next().is_none().then_some((source, transform))
 }
 
+/// Relative bound on the orthogonality and equal length of the transform's axis columns.
+const PLACEMENT_RELATIVE_TOLERANCE: f64 = 1e-9;
+
+/// The scale and mirror of a component transform whose linear part is a
+/// uniform scale of an orthogonal frame and whose projective row is `0 0 0 1`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Placement {
+    pub(crate) scale: f64,
+    pub(crate) mirror: bool,
+}
+
+impl Placement {
+    pub(crate) fn of(rows: [[f64; 4]; 4]) -> Option<Self> {
+        if rows[3] != [0.0, 0.0, 0.0, 1.0] {
+            return None;
+        }
+        let column = |index: usize| [rows[0][index], rows[1][index], rows[2][index]];
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let axes = [column(0), column(1), column(2)];
+        let scale = dot(axes[0], axes[0]).sqrt();
+        if !scale.is_finite() || scale <= 0.0 {
+            return None;
+        }
+        let bound = PLACEMENT_RELATIVE_TOLERANCE * scale * scale;
+        for (index, axis) in axes.iter().enumerate() {
+            if (dot(*axis, *axis) - scale * scale).abs() > bound {
+                return None;
+            }
+            for other in &axes[index + 1..] {
+                if dot(*axis, *other).abs() > bound {
+                    return None;
+                }
+            }
+        }
+        let cross = [
+            axes[0][1] * axes[1][2] - axes[0][2] * axes[1][1],
+            axes[0][2] * axes[1][0] - axes[0][0] * axes[1][2],
+            axes[0][0] * axes[1][1] - axes[0][1] * axes[1][0],
+        ];
+        Some(Self {
+            scale,
+            mirror: dot(cross, axes[2]) < 0.0,
+        })
+    }
+}
+
 pub(crate) fn native_source_loss(
     labels: &[super::PmDcFeatureLabel],
 ) -> Option<cadmpeg_ir::report::loss::LossNote> {

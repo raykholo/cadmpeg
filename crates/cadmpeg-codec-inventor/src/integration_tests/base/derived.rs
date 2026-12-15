@@ -64,6 +64,16 @@ fn derived_identity_and_reflection_retain_exact_native_source_and_stored_result(
         ] {
             assert!(native_options.contains_key(key), "missing {key}");
         }
+        let placement = cadmpeg_core::serde_erase::json::to_value(native_options).expect("options");
+        assert_eq!(placement["inventor:derived_scale"]["value"]["value"], 1.0);
+        assert_eq!(
+            placement["inventor:derived_mirror"]["value"]["value"],
+            mirror
+        );
+        assert!(!report.losses.iter().any(|loss| loss.code
+            == InventorLossCode::FeatureDerivedPlacementNative
+                .note("placement")
+                .code));
         let namespace = ir.native.namespace("inventor").expect("namespace");
         let features: Vec<crate::feature::PmDcFeature> = namespace
             .arena_as("pm_dc_features")
