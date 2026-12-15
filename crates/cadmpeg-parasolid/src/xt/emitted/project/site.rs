@@ -199,6 +199,64 @@ fn orient_edges_along_fitted_curves(
 // resource-cap: MAX_FIT_WORKERS = N
 const MAX_FIT_WORKERS: usize = 8;
 
+/// Recover a plane intersection without changing the chart parameter.
+fn exact_plane_chart(
+    chart: &cadmpeg_ir::geometry::nurbs::NurbsCurve,
+    sides: [&cadmpeg_ir::geometry::SurfaceGeometry; 2],
+    tolerance: f64,
+) -> Option<cadmpeg_ir::geometry::analytic::LineCurve> {
+    use crate::xt::emitted::carrier::LINEAR_RESOLUTION_MM;
+    use cadmpeg_ir::geometry::analytic::LineCurve;
+    use cadmpeg_ir::geometry::nurbs::NurbsPoles3;
+    use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
+
+    let [
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(first)),
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(second)),
+    ] = sides
+    else {
+        return None;
+    };
+    if chart.degree() != 1 || !tolerance.is_finite() || tolerance < 0.0 {
+        return None;
+    }
+    let NurbsPoles3::Polynomial { points } = chart.pole_rows() else {
+        return None;
+    };
+    let normal = first.frame().axis().as_raw();
+    let other = second.frame().axis().as_raw();
+    let cross = normal.cross(other);
+    let square = cross.dot(cross);
+    if !square.is_finite() || square <= f64::EPSILON {
+        return None;
+    }
+    let start = points.first()?.get();
+    let end = points.last()?.get();
+    let mut direction = cross.scale(1.0 / square.sqrt());
+    if direction.dot(end.vector_from(start)) < 0.0 {
+        direction = direction.scale(-1.0);
+    }
+    let first_error = start.vector_from(first.origin().get()).dot(normal);
+    let second_error = start.vector_from(second.origin().get()).dot(other);
+    let correction = other.cross(cross).scale(-first_error / square)
+        + cross.cross(normal).scale(-second_error / square);
+    let projected = start.translated(correction, 1.0);
+    let knots = chart.knots();
+    if knots[0] != knots[1] || knots[knots.len() - 1] != knots[knots.len() - 2] {
+        return None;
+    }
+    let origin = projected.translated(direction, -knots[1]);
+    let line = LineCurve::try_new(origin, direction).ok()?;
+    for (point, parameter) in points.iter().zip(knots.iter().skip(1)) {
+        let expected = origin.translated(direction, *parameter);
+        let distance = expected.distance(point.get());
+        if !distance.is_finite() || distance > tolerance.min(LINEAR_RESOLUTION_MM) {
+            return None;
+        }
+    }
+    Some(line)
+}
+
 /// Refine every degree-one surface-intersection chart onto the exact
 /// intersection of its two supports. A refinement replaces the chart when
 /// its ends and chord error lie within the chart's stored fit tolerance; the
@@ -271,6 +329,26 @@ pub fn refine_intersection_charts(
             ([first_side, second_side], tolerance.get()),
         );
     }
+    let exact: Vec<_> = brep
+        .curves
+        .iter()
+        .enumerate()
+        .filter_map(|(index, curve)| {
+            let CurveGeometry::Procedural {
+                construction,
+                cache: Some(SolvedCurveGeometry::Nurbs(chart)),
+            } = &curve.geometry
+            else {
+                return None;
+            };
+            let ([Side::Surface(first), Side::Surface(second)], tolerance) =
+                targets.get(construction)?
+            else {
+                return None;
+            };
+            Some((index, exact_plane_chart(chart, [first, second], *tolerance)?))
+        })
+        .collect();
     let ends = |nurbs: &cadmpeg_ir::geometry::nurbs::NurbsCurve| {
         let cadmpeg_ir::geometry::nurbs::NurbsPoles3::Polynomial { points } = nurbs.pole_rows()
         else {
@@ -290,7 +368,7 @@ pub fn refine_intersection_charts(
         let Some(&(sides, tolerance)) = targets.get(construction) else {
             continue;
         };
-        if stored.degree() != 1 {
+        if exact.iter().any(|(slot, _)| *slot == index) || stored.degree() != 1 {
             continue;
         }
         charts.push((index, stored, sides, tolerance));
@@ -429,6 +507,16 @@ pub fn refine_intersection_charts(
             let tolerance = solved.chord_error_mm.max(REFINED_CHORD_TOLERANCE_MM);
             tolerances.insert(construction.clone(), tolerance);
             out.push((curve.id.clone(), tolerance));
+        }
+    }
+    for (index, line) in exact {
+        if let CurveGeometry::Procedural {
+            construction,
+            cache,
+        } = &mut brep.curves[index].geometry
+        {
+            *cache = Some(SolvedCurveGeometry::Line(line));
+            tolerances.insert(construction.clone(), 0.0);
         }
     }
     for procedural in &mut brep.procedural_curves {

@@ -363,3 +363,47 @@ fn a_line_pcurve_with_understated_tolerance_is_refined_onto_the_chart() {
         assert!(off <= stated, "{t}: {off}");
     }
 }
+
+#[test]
+fn plane_chart_recovers_line_only_with_its_parameter() {
+    let plane = |normal, axis| {
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+            PlaneSurface::try_new(Point3::new(0.0, 0.0, 0.0), normal, axis).unwrap(),
+        ))
+    };
+    let floor = plane(
+        Vector3::new(0.0, 0.0, 1.0),
+        Vector3::new(1.0, 0.0, 0.0),
+    );
+    let wall = plane(
+        Vector3::new(0.0, 1.0, 0.0),
+        Vector3::new(1.0, 0.0, 0.0),
+    );
+    let chart = |middle| {
+        NurbsCurve::from_lanes(
+            1,
+            vec![2.0, 2.0, 3.0, 4.0, 4.0],
+            vec![
+                Point3::new(5.0, 0.0, 0.0),
+                Point3::new(middle, 0.0, 0.0),
+                Point3::new(7.0, 0.0, 0.0),
+            ],
+            None,
+            false,
+        )
+        .unwrap()
+    };
+    let recover = |chart: &NurbsCurve, sides| {
+        super::super::site::exact_plane_chart(chart, sides, 0.01)
+    };
+    let line = recover(&chart(6.0), [&floor, &wall]).unwrap();
+    assert_eq!(line.origin().get(), Point3::new(3.0, 0.0, 0.0));
+    assert!(recover(&chart(5.5), [&floor, &wall]).is_none());
+    assert!(recover(&chart(6.0), [&floor, &floor]).is_none());
+    let circle = charted_quarter_circle();
+    assert!(recover(
+        &chart(6.0),
+        [&circle.surfaces[0].geometry, &circle.surfaces[1].geometry]
+    )
+    .is_none());
+}
