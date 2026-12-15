@@ -1364,6 +1364,8 @@ def resolve_template(progid,works,override='',files=(),iso_draft='',remembered='
 def run(designs, app, output):
     """Lifecycle oracle for the PS/VB host; plan calls are shared with generation."""
     old = app.alerts
+    version = app.version
+    warning = "" if version.split(".")[0] == "226" else "Solid Edge "+version+" is unmeasured; this builder is measured only on Solid Edge 2026."
     stem='build_solidedge-SolidEdge-'+BUILDER_VERSION;n=1
     while True:
         folder=Path(output)/(stem if n==1 else stem+'-'+str(n))
@@ -1371,6 +1373,8 @@ def run(designs, app, output):
         n+=1
     folder.mkdir(parents=True)
     (folder/'FixtureBuilder.log').write_text('Output folder: '+str(folder.resolve())+'\n')
+    if warning:
+        with (folder/'FixtureBuilder.log').open('a') as log:log.write(warning+'\n')
     app.folder=folder
     rows = []
     accepted={}
@@ -1379,8 +1383,9 @@ def run(designs, app, output):
         for d in designs:
             start = time.monotonic()
             row_start=time.time()-2
-            row = dict(id=d['id'], app='SolidEdge', version=app.version, build='.'.join(app.version.split('.')[2:]), output=folder.name,
+            row = dict(id=d['id'], app='SolidEdge', version=version, build='.'.join(version.split('.')[2:]), output=folder.name,
                        status='not_scripted', error=d['why_not'], files=[], seconds=0)
+            if warning:row.update(notes=[warning],limits=warning)
             doc, trace = None, ['Documents.Add', 1]
             try:
                 if d['scripted'] and 'draft' in d:
@@ -1417,6 +1422,8 @@ def run(designs, app, output):
                     if 'measured' in row:accepted[d['id']]=row['measured']
             except Exception as ex:
                 error = d['id']+': '+trace[0]+': line '+str(trace[1])+': '+re.sub(r'[A-Z]:\\[^\r\n]+', '<path>', str(ex))
+                if getattr(ex,'hresult',0) in (-2147352573,-2147352570):
+                    error=d['id']+': Solid Edge '+version+' does not provide member '+trace[0]+'. This recipe was not built; the builder is measured only on Solid Edge 2026.'
                 with (folder/'FixtureBuilder.log').open('a') as log:
                     if app.flange_diagnostic:log.write(d['id']+': '+app.flange_diagnostic+'\n')
                     log.write(error+'\n')

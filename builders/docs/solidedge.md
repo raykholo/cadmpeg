@@ -98,3 +98,5 @@ The recording mock checks dispatch, typed arguments, acceptance and failure life
 
 P20 is not yet scripted: the ordered multi-model cut body-scope adapter is
 not implemented. We do not replace one scoped cut with independent cut features.
+
+The builder is measured on Solid Edge 2026. Other major versions are marked unmeasured in the log and recipe results. A missing COM member fails only its recipe, with the member and application version in the reason; that recipe contributes no built files.
