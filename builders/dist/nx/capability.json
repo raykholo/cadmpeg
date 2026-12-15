@@ -12,8 +12,8 @@
   "why_not": "Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation."
  },
  "A01d": {
-  "scripted": false,
-  "why_not": "Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A01e": {
   "scripted": false,
@@ -201,7 +201,7 @@
  },
  "A20c": {
   "scripted": false,
-  "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
+  "why_not": "NXOpen.Features.FeatureCollection.CreateMirrorBodyBuilder: plane, body selection and linked part setup signatures are unconfirmed offline."
  },
  "A21a": {
   "scripted": false,
@@ -229,11 +229,11 @@
  },
  "A23b": {
   "scripted": false,
-  "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
+  "why_not": "NXOpen.Features.ExtractFaceBuilder.Associative: linked body creation and extract feature selection are unconfirmed offline."
  },
  "A23c": {
   "scripted": false,
-  "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
+  "why_not": "NXOpen.Features.FeatureCollection.CreateExtrudeBuilder: reopening and updating the source feature in an assembly are not implemented."
  },
  "A25a": {
   "scripted": true,
@@ -253,11 +253,11 @@
  },
  "A26a": {
   "scripted": false,
-  "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
+  "why_not": "NXOpen.Features.FeatureCollection.CreateExtrudeBuilder: reopening and updating the source feature in an assembly are not implemented."
  },
  "A26b": {
   "scripted": false,
-  "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
+  "why_not": "NXOpen.Features.FeatureCollection.CreateExtrudeBuilder: reopening and updating the source feature in an assembly are not implemented."
  },
  "P01a": {
   "scripted": true,
@@ -297,23 +297,23 @@
  },
  "P04d": {
   "scripted": false,
-  "why_not": "Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.EdgeBlendBuilder.AddChainset is confirmed for constant radii only; variable-radius point member signatures are unconfirmed offline."
  },
  "P04e": {
   "scripted": false,
-  "why_not": "Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.EdgeBlendBuilder.AddChainset is confirmed for constant radii only; variable-radius point member signatures are unconfirmed offline."
  },
  "P04f": {
-  "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P04g": {
-  "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P04h": {
-  "scripted": false,
-  "why_not": "suppressing a feature (left in the tree) is not in this builder yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P05a": {
   "scripted": true,
@@ -388,12 +388,12 @@
   "why_not": ""
  },
  "P12a": {
-  "scripted": false,
-  "why_not": "A user parameter that drives a sketch dimension needs sketch dimension builders, not confirmed in public NX Open documentation; the journal makes fixed sketches only."
+  "scripted": true,
+  "why_not": ""
  },
  "P12b": {
-  "scripted": false,
-  "why_not": "A user parameter that drives a sketch dimension needs sketch dimension builders, not confirmed in public NX Open documentation; the journal makes fixed sketches only."
+  "scripted": true,
+  "why_not": ""
  },
  "P13a": {
   "scripted": true,
@@ -445,154 +445,154 @@
  },
  "P17f": {
   "scripted": false,
-  "why_not": "A user parameter that drives a sketch dimension needs sketch dimension builders, not confirmed in public NX Open documentation; the journal makes fixed sketches only."
+  "why_not": "Thread features need NXOpen.Features.ThreadBuilder; its member names are not confirmed in public NX Open documentation."
  },
  "P18a": {
   "scripted": false,
-  "why_not": "Only a new body extruded a distance in the positive sketch normal direction is made."
+  "why_not": "Feature patterns need NXOpen.Features.PatternFeatureBuilder; its member names are not confirmed in public NX Open documentation."
  },
  "S01a": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S01b": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S02a": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S02b": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S02c": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S02d": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S02e": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S02f": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S02g": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S02h": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S02i": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S03a": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S03b": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S03c": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S03d": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S03e": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S03f": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S04a": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S04b": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S04c": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S04d": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S04e": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S04f": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S04g": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S05a": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S06a": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S06b": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S06c": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S06d": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S07a": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S07b": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S07c": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S13a": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S13b": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S13c": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  },
  "S13d": {
   "scripted": false,
-  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
+  "why_not": "NXOpen.Features.SheetMetal via workPart.Features.SheetmetalManager.CreateTabFeatureBuilder: unconfirmed public API contract for profile section, thickness direction and PartSheetmetal preference setters (thickness, bend radius, K-factor, corner relief and gap)."
  }
 }

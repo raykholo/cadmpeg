@@ -1,0 +1,15 @@
+[
+  {
+    "app": "Inventor",
+    "builder_before": "2026.12.15.1",
+    "app_years": [2025, 2026],
+    "uncut_volumes_mm3": {
+      "P03a": 6000.0, "P03b": 6000.0,
+      "P07a": 12000.0, "P07b": 12000.0,
+      "P08a": 14137.16694115407, "P08b": 14137.16694115407,
+      "P25a": 12000.0, "P28a": 14137.16694115407,
+      "X12a": 12000.0, "X12b": 12000.0, "X12c": 12000.0
+    },
+    "sentence": "This builder version could report this recipe as built in Inventor 2025 or 2026 while leaving out its hole."
+  }
+]

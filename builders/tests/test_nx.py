@@ -19,8 +19,7 @@ import nx_api
 
 ROOT = Path(__file__).resolve().parents[2]
 # Explicit coverage pin: a recipe silently dropped by the classifier must fail this test.
-SCRIPTED = ['P01a', 'P01b', 'P02a', 'P02b', 'P03a', 'P03b', 'P04a', 'P04b', 'P04c', 'P05a', 'P05b', 'P06a', 'P06b', 'P10a', 'P10b', 'P11a', 'P11b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a', 'P15b', 'P16a', 'A01a', 'A02a', 'A02b', 'A03a', 'A03b', 'A04a', 'A04b', 'A05a', 'A05b', 'A06a', 'A06b', 'A11a', 'A11b', 'A11c', 'A12a', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A20a', 'A20b', 'A23a', 'A25a']
-
+SCRIPTED = ['P01a', 'P01b', 'P02a', 'P02b', 'P03a', 'P03b', 'P04a', 'P04b', 'P04c', 'P05a', 'P05b', 'P06a', 'P06b', 'P10a', 'P10b', 'P11a', 'P11b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a', 'P15b', 'P16a', 'A01a', 'A02a', 'A02b', 'A03a', 'A03b', 'A04a', 'A04b', 'A05a', 'A05b', 'A06a', 'A06b', 'A11a', 'A11b', 'A11c', 'A12a', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A20a', 'A20b', 'A23a', 'A25a', 'P04f', 'P04g', 'P04h', 'A01d', 'P12a', 'P12b']
 TMP = os.environ.get('TMPDIR')
 
 
@@ -77,6 +76,44 @@ class NXTests(unittest.TestCase):
         cls.desktop.cleanup()
         cls.stop_dir.cleanup()
 
+    def test_sheetmetal_factory_lifecycles(self):
+        scope = load()
+        _, session = nx_api.install()
+        part = nx_api.Part(session, 'sheet')
+        for factory in emit_nx.SHEETMETAL_FACTORIES.values():
+            with self.subTest(factory=factory):
+                result = scope['sheetmetal_builder'](part, factory, lambda b: None)
+                self.assertTrue(result.committed)
+                self.assertTrue(result.destroyed)
+        self.assertFalse(part.Bodies)  # lifecycle mock never fabricates geometry
+
+    def test_sheetmetal_guarded_failures_and_cleanup(self):
+        scope = load()
+        _, session = nx_api.install()
+        part = nx_api.Part(session, 'sheet')
+        def fail(builder):
+            scope['nx_guard']('TabBuilder.configuration', lambda: 1 / 0)
+        with self.assertRaisesRegex(RuntimeError, 'TabBuilder.configuration'):
+            scope['sheetmetal_builder'](part, 'CreateTabFeatureBuilder', fail)
+        builder = part.Features.SheetmetalManager.builders[-1]
+        self.assertTrue(builder.destroyed)
+        self.assertFalse(builder.committed)
+        with self.assertRaisesRegex(RuntimeError, 'SheetmetalManager.Missing'):
+            scope['sheetmetal_builder'](part, 'Missing', lambda b: None)
+        for method in ('Commit', 'Destroy'):
+            with patch.object(nx_api.SheetmetalBuilder, method, side_effect=ValueError('/private/path')):
+                with self.assertRaisesRegex(RuntimeError, method) as caught:
+                    scope['sheetmetal_builder'](part, 'CreateTabFeatureBuilder', lambda b: None)
+                self.assertNotIn('/private', str(caught.exception))
+
+    def test_sheetmetal_declines_name_configuration_blockers(self):
+        for row in self.designs.values():
+            for op in row['ops']:
+                if op['type'] == 'sheetmetal':
+                    why = emit_nx.sheetmetal_reason(op)
+                    self.assertIn('unconfirmed' if op['action'] in emit_nx.SHEETMETAL_FACTORIES else 'no confirmed', why)
+                    self.assertIn('not_scripted', row)
+
     def test_generated_file_is_current(self):
         self.assertEqual((core.BUILDERS/'dist/nx/FixtureBuilderNX.py').read_text(), source())
 
@@ -98,6 +135,20 @@ class NXTests(unittest.TestCase):
         self.assertEqual(sum(r['status'] == 'failed' for r in self.rows), 0)
         capability = json.loads((core.BUILDERS/'dist/nx/capability.json').read_text())
         self.assertEqual(sorted(i for i, c in capability.items() if c['scripted']), sorted(SCRIPTED))
+
+    def test_parameter_dimension_uses_named_expression(self):
+        modules, session = nx_api.install()
+        scope = load()
+        part = session.Parts.NewDisplay('parameter', modules['NXOpen'].Part.Units.Millimeters)
+        state = dict(sketches={})
+        nx = modules['NXOpen']
+        for op in self.designs['P12a']['ops']:
+            scope['apply_op'](part, nx, None, op, state)
+        self.assertEqual(part.Expressions.values, {'plate_w': 20})
+        self.assertEqual(part.dimensions[0].Expression.RightHandSide, 'plate_w')
+        self.assertAlmostEqual(part.Bodies[0].volume, 6000)
+        with self.assertRaisesRegex(RuntimeError, 'Expressions.CreateExpression'):
+            scope['apply_op'](part, nx, None, self.designs['P12a']['ops'][0], state)
 
     def test_row_shape_and_folder_rules(self):
         self.assertEqual(self.second.name, self.out.name + '-2')
@@ -192,6 +243,14 @@ class NXTests(unittest.TestCase):
         self.assertEqual(saved['A01a'][1][1][1], (70, 0, 0))
 
     def test_every_nx_open_member_in_the_journal_is_exercised_by_the_double(self):
+        modules, session = nx_api.install()
+        part = session.Parts.NewDisplay('cut-members', 'mm')
+        scope = load()
+        scope['subtract_builder'](part, modules['NXOpen'], nx_api.Extrude(part))
+        # Exercise guarded lifecycle members here as well: this assertion must
+        # not depend on the alphabetical order of the sheet-metal tests.
+        for factory in emit_nx.SHEETMETAL_FACTORIES.values():
+            scope['sheetmetal_builder'](part, factory, lambda builder: None)
         text = source().split('# NX runtime')[1]
         names = set(re.findall(r'\b(?:part|session|nx|uf|builder|sb|sketch|step|collector|section|measure|options|base|component)'
                                r'(?:\.[A-Za-z0-9_]+)+', text))
@@ -300,16 +359,89 @@ class NXTests(unittest.TestCase):
                 self.assertIn('not_scripted', self.designs[d['id']], d['id'])
 
 
+    def test_blend_failure_names_exact_call(self):
+        modules, session = nx_api.install()
+        with tempfile.TemporaryDirectory(dir=TMP) as folder, patch.dict(sys.modules, modules), patch.object(
+                nx_api.Blend, 'AddChainset', side_effect=RuntimeError('/private/source')):
+            _, rows = load()['run'](session=session, parent=folder)
+        row = next(r for r in rows if r['id'] == 'P04a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('EdgeBlendBuilder.AddChainset', row['error'])
+        self.assertNotIn('/private/source', row['error'])
+
+    def test_link_and_blend_blockers_name_public_api(self):
+        for ident, member in (('P04d', 'EdgeBlendBuilder'), ('P04e', 'EdgeBlendBuilder'),
+                              ('A20c', 'CreateMirrorBodyBuilder'), ('A23b', 'ExtractFaceBuilder.Associative'),
+                              ('A23c', 'CreateExtrudeBuilder')):
+            self.assertEqual(self.by_id[ident]['status'], 'not_scripted')
+            self.assertIn(member, self.by_id[ident]['error'])
+
     def test_unconfirmed_chamfer_fails_explicitly(self):
         row = self.by_id['P05c']
         self.assertEqual(row['status'], 'not_scripted')
         self.assertIn('ChamferOption.AsymmetricOffsets', row['error'])
+
+    def test_suppressed_features_remain_and_restore_geometry(self):
+        for ident in ('P04f', 'P04g', 'P04h'):
+            self.assertEqual(self.by_id[ident]['status'], 'ok')
+            self.assertTrue(close(self.by_id[ident]['volume'], 6000))
+        self.assertIn('Suppress', nx_api.ACCESSED)
+
+    def test_component_visibility_calls_and_failure_label(self):
+        scope = load()
+        component = nx_api.Component('ring')
+        component.Blank()
+        self.assertTrue(component.blanked)
+        component.Unblank()
+        self.assertFalse(component.blanked)
+        self.assertIn('Blank', nx_api.ACCESSED)
+        with self.assertRaisesRegex(RuntimeError, r'NXOpen.DisplayableObject.Blank'):
+            scope['guarded_call']('NXOpen.DisplayableObject.Blank()',
+                                  lambda: (_ for _ in ()).throw(AttributeError('private path')))
 
     def test_component_files_are_owned_by_design(self):
         for ident in ('A11a', 'A11b', 'A11c'):
             paths = list(self.out.glob(ident + '-component-*.prt'))
             self.assertTrue(paths, ident)
         self.assertEqual(len(list(self.out.glob('P01a.prt'))), 1)
+
+class CuttingTests(unittest.TestCase):
+    def test_scripted_subtract_hit_and_miss(self):
+        for kind in ('extrude', 'revolve'):
+            for miss in (False, True):
+                with self.subTest(kind=kind, miss=miss):
+                    scope = load()
+                    base = dict(type='sketch', plane='XY', entities=[dict(type='rect_center', c=[0, 0, 0], w=20, h=20)])
+                    if kind == 'extrude':
+                        sketch = dict(type='sketch', plane='XY', entities=[dict(type='rect_center', c=[30 if miss else 0, 0, 0], w=2, h=2)])
+                        cut = dict(type=kind, op='cut', distance=5, direction='+', extent='distance', name='pocket')
+                        removed = 20
+                    else:
+                        sketch = dict(type='sketch', plane='XZ', entities=[dict(type='rect_2pt', p1=[1, 0, 30 if miss else 1], p2=[2, 0, 35 if miss else 6])])
+                        cut = dict(type=kind, op='cut', axis='Z', angle=360, name='groove')
+                        removed = math.pi * 15
+                    row = dict(id='P-cut', ops=[base, dict(type='extrude', op='new', distance=10, direction='+', extent='distance'), sketch, cut], expect={})
+                    self.assertEqual(emit_nx.reason(row), '')
+                    scope['DESIGNS'] = [row]
+                    modules, session = nx_api.install()
+                    with tempfile.TemporaryDirectory(dir=TMP) as folder, patch.dict(sys.modules, modules):
+                        _, rows = scope['run'](session=session, parent=folder)
+                    result = rows[0]
+                    self.assertEqual(result['status'], 'failed' if miss else 'ok', result)
+                    if miss:
+                        self.assertIn(cut['name'] + ': cut removed no material', result['error'])
+                        self.assertNotIn('P-cut', session.saved)
+                    else:
+                        self.assertAlmostEqual(result['volume'], 4000 - removed)
+
+    def test_measurement_failure_names_call(self):
+        scope = load()
+        _, session = nx_api.install()
+        part = session.Parts.NewDisplay('bad-measure', 'mm')
+        part.MeasureManager.NewMassProperties = lambda *a: (_ for _ in ()).throw(AttributeError('private'))
+        with self.assertRaisesRegex(RuntimeError, 'part.MeasureManager.NewMassProperties failed: AttributeError'):
+            scope['measured_volume'](part)
+
 
 class PrivacyTests(unittest.TestCase):
     def test_default_output_parent_is_the_public_folder_on_windows(self):
