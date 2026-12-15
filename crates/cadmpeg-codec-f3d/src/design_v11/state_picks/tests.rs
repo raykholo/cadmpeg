@@ -1726,3 +1726,37 @@ fn resolves_fillet_alias_propagation_and_structured_unresolved_evidence_with_rou
         .iter()
         .all(|pick| pick.resolved.is_none()));
 }
+
+#[test]
+fn input_state_uses_an_evaluation_after_a_stateless_feature() {
+    use super::{EntityPool, LiveState, PosKey, ScopeStates, TopoIndex};
+
+    let before = FeatureId::mint("f3d:model:feature#synthetic-before").unwrap();
+    let suppressed = FeatureId::mint("f3d:model:feature#synthetic-suppressed").unwrap();
+    let combine = FeatureId::mint("f3d:model:feature#synthetic-combine").unwrap();
+    let mut states = ScopeStates {
+        pool: EntityPool::default(),
+        topo: TopoIndex::default(),
+        owned_features: [before.clone(), suppressed.clone(), combine.clone()].into(),
+        entering: HashMap::from([
+            (suppressed.clone(), PosKey::AfterFeature(before.clone())),
+            (combine.clone(), PosKey::AfterFeature(suppressed.clone())),
+        ]),
+        rollbacks: HashMap::new(),
+        configurations: vec![None],
+        active_configuration: None,
+        stateless: HashMap::from([((suppressed.clone(), 0), true)]),
+        extents: HashMap::new(),
+        current_union: None,
+        evaluations: HashMap::from([(
+            (PosKey::AfterFeature(suppressed.clone()), None),
+            vec![LiveState::default()],
+        )]),
+    };
+    assert_eq!(states.anchored_states(&combine, &Anchor::Input).len(), 1);
+    states.stateless.clear();
+    states
+        .entering
+        .insert(combine.clone(), PosKey::AfterFeature(before));
+    assert!(states.anchored_states(&combine, &Anchor::Input).is_empty());
+}

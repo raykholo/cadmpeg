@@ -1199,8 +1199,16 @@ impl ScopeStates {
                     continue;
                 }
             }
-            if let Some(evals) = self.evaluations.get(&(effective, config.clone())) {
+            if let Some(evals) = self.evaluations.get(&(effective.clone(), config.clone())) {
                 stored.extend(evals.iter());
+            } else {
+                for ((at, configuration), evals) in &self.evaluations {
+                    if configuration == config
+                        && self.effective_position(at.clone(), cidx) == effective
+                    {
+                        stored.extend(evals.iter());
+                    }
+                }
             }
         }
         stored
