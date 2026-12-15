@@ -512,8 +512,7 @@ impl Graph {
 }
 
 /// Framed primary node families without a neutral consumer.
-const UNREAD_PRIMARY_FAMILIES: [u16; 10] =
-    [10, 11, 102, 120, 121, 122, 130, 141, 163, 184];
+const UNREAD_PRIMARY_FAMILIES: [u16; 10] = [10, 11, 102, 120, 121, 122, 130, 141, 163, 184];
 
 /// Counts the framed unread-family nodes of one stream by node type.
 ///
@@ -524,7 +523,8 @@ const UNREAD_PRIMARY_FAMILIES: [u16; 10] =
 fn unread_family_counts(primary: &PrimaryRecords<'_>) -> Result<BTreeMap<u16, u32>, CodecError> {
     let mut counts = BTreeMap::new();
     for node in primary.nodes() {
-        let unread_structure = matches!(node.kind(), 70 | 74 | 101) && !node.has_exact_base_layout();
+        let unread_structure =
+            matches!(node.kind(), 70 | 74 | 101) && !node.has_exact_base_layout();
         if !unread_structure && !UNREAD_PRIMARY_FAMILIES.contains(&node.kind()) {
             continue;
         }
