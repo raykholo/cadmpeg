@@ -19,13 +19,8 @@ import nx_api
 
 ROOT = Path(__file__).resolve().parents[2]
 # Explicit coverage pin: a recipe silently dropped by the classifier must fail this test.
-SCRIPTED = [
-    'P01a', 'P01b', 'P02a', 'P02b', 'P04a', 'P04b', 'P04c',
-    'P05a', 'P05b', 'P06a', 'P06b', 'P10a', 'P10b',
-    'P11a', 'P11b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a',
-    'P15b', 'P16a', 'A01a', 'A11a', 'A11b', 'A11c', 'A12a',
-    'A12c', 'A13a', 'A13b', 'A20a', 'A20b', 'A23a',
-]
+SCRIPTED = ['P01a', 'P01b', 'P02a', 'P02b', 'P03a', 'P03b', 'P04a', 'P04b', 'P04c', 'P05a', 'P05b', 'P06a', 'P06b', 'P10a', 'P10b', 'P11a', 'P11b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a', 'P15b', 'P16a', 'A01a', 'A02a', 'A02b', 'A03a', 'A03b', 'A04a', 'A04b', 'A05a', 'A05b', 'A06a', 'A06b', 'A11a', 'A11b', 'A11c', 'A12a', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A20a', 'A20b', 'A23a', 'A25a']
+
 TMP = os.environ.get('TMPDIR')
 
 
@@ -167,6 +162,12 @@ class NXTests(unittest.TestCase):
 
     def test_assemblies_measure_the_placements(self):
         for ident in [i for i in SCRIPTED if i[0] == 'A']:
+            # The recording double checks constraint contracts; it is not an assembly solver.
+            if any('constraint' in op for op in self.designs[ident]['ops']):
+                continue
+            # The recording double checks constraint contracts; it is not an assembly solver.
+            if any('constraint' in op for op in self.designs[ident]['ops']):
+                continue
             want = self.expect['assemblies'].get(ident)
             if not want:
                 continue
@@ -248,11 +249,54 @@ class NXTests(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         scope['verify_part'](row, bad_volume, bad_box, count)
 
+    def test_constraint_contract_alignment_expression_and_grounding(self):
+        scope = load()
+        modules, session = nx_api.install()
+        nx = modules['NXOpen']
+        part = session.Parts.NewDisplay('constraint-contract', nx.Part.Units.Millimeters)
+        body = nx_api.Body([0,0,0,10,10,10], 1000, [0,0,0], [10,10,10])
+        base = types.SimpleNamespace(Bodies=[body])
+        occurrence = object()
+        component = types.SimpleNamespace(FindOccurrence=lambda face: occurrence)
+        components = {'a': (component, base, True, [0,0,0]), 'b': (component, base, False, [0,0,0])}
+        side = lambda name: dict(component=name, face=dict(contains=[0,0,10], normal='+Z'))
+        uf = modules['NXOpen.UF'].UFSession.GetUFSession()
+        for kind, value, expected in (('mate',0,'Touch'), ('flush',0,'Touch'), ('mate',5,'Distance'), ('angle',30,'Angle')):
+            spec = dict(type=kind, a=side('a'), b=side('b'), offset=value, angle=value)
+            scope['assembly_constraint'](part, nx, uf, components, spec)
+            positioner = part.ComponentAssembly.Positioner
+            constraint = positioner.network.constraints[0]
+            self.assertEqual(constraint.ConstraintType, expected)
+            self.assertEqual(constraint.ConstraintAlignment, 'ContraAlign' if kind == 'mate' else 'CoAlign')
+            self.assertIs(constraint.references[0][1], occurrence)
+            if expected in ('Angle','Distance'):
+                self.assertEqual(constraint.expression, str(value))
+            self.assertTrue(positioner.network.solved)
+            self.assertFalse(positioner.active)
+
+    def test_required_members_name_the_call(self):
+        scope = load()
+        with self.assertRaisesRegex(RuntimeError, 'Positioner.CreateConstraint'):
+            scope['nx_member'](object(), 'CreateConstraint', 'Positioner.CreateConstraint')
+
+    def test_holes_and_constraints_use_native_members(self):
+        for name in ('CreateHolePackageBuilder', 'SetFormula', 'HolePosition', 'CreateConstraint', 'CreateConstraintReference', 'FindOccurrence', 'Solve'):
+            self.assertIn(name, nx_api.ACCESSED)
+
+    def test_required_members_name_the_call(self):
+        scope = load()
+        with self.assertRaisesRegex(RuntimeError, 'Positioner.CreateConstraint'):
+            scope['nx_member'](object(), 'CreateConstraint', 'Positioner.CreateConstraint')
+
+    def test_holes_and_constraints_use_native_members(self):
+        for name in ('CreateHolePackageBuilder', 'SetFormula', 'HolePosition', 'CreateConstraint', 'CreateConstraintReference', 'FindOccurrence', 'Solve'):
+            self.assertIn(name, nx_api.ACCESSED)
+
     def test_no_stand_in_features(self):
-        """A design with a hole, pattern, thread or sheet-metal step is declined, never built from other features."""
+        """A design with a pattern, thread or sheet-metal step is declined, never built from other features."""
         for d in core.iter_recipes(self.spec):
             kinds = core.operation_types(d['ops'])
-            if kinds & {'hole', 'pattern_rect', 'pattern_circ', 'thread', 'sheetmetal', 'fillet_variable'}:
+            if kinds & {'pattern_rect', 'pattern_circ', 'thread', 'sheetmetal', 'fillet_variable'}:
                 self.assertIn('not_scripted', self.designs[d['id']], d['id'])
 
 

@@ -20,44 +20,44 @@
   "why_not": "Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation."
  },
  "A02a": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A02b": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A03a": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A03b": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A04a": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A04b": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A05a": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A05b": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A06a": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A06b": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A07a": {
   "scripted": false,
@@ -124,72 +124,72 @@
   "why_not": ""
  },
  "A14a": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A14b": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A14c": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A15a": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A15b": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A15c": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A16a": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A16b": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A16c": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A17a": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A17b": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A18a": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A18b": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A18c": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A19a": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A19b": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A19c": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Constraint limits, point mates and datum axis/plane constraints are not covered by the NX positioning journal."
  },
  "A20a": {
   "scripted": true,
@@ -236,28 +236,28 @@
   "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
  },
  "A25a": {
-  "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "A25b": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation."
  },
  "A25c": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation."
  },
  "A25d": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
  },
  "A26a": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
  },
  "A26b": {
   "scripted": false,
-  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
+  "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
  },
  "P01a": {
   "scripted": true,
@@ -276,12 +276,12 @@
   "why_not": ""
  },
  "P03a": {
-  "scripted": false,
-  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
+  "scripted": true,
+  "why_not": ""
  },
  "P03b": {
-  "scripted": false,
-  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
+  "scripted": true,
+  "why_not": ""
  },
  "P04a": {
   "scripted": true,
@@ -349,19 +349,19 @@
  },
  "P07a": {
   "scripted": false,
-  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
+  "why_not": "Feature patterns need NXOpen.Features.PatternFeatureBuilder; its member names are not confirmed in public NX Open documentation."
  },
  "P07b": {
   "scripted": false,
-  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
+  "why_not": "Feature patterns need NXOpen.Features.PatternFeatureBuilder; its member names are not confirmed in public NX Open documentation."
  },
  "P08a": {
   "scripted": false,
-  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
+  "why_not": "Feature patterns need NXOpen.Features.PatternFeatureBuilder; its member names are not confirmed in public NX Open documentation."
  },
  "P08b": {
   "scripted": false,
-  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
+  "why_not": "Feature patterns need NXOpen.Features.PatternFeatureBuilder; its member names are not confirmed in public NX Open documentation."
  },
  "P09a": {
   "scripted": false,
@@ -433,7 +433,7 @@
  },
  "P17c": {
   "scripted": false,
-  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
+  "why_not": "Thread features need NXOpen.Features.ThreadBuilder; its member names are not confirmed in public NX Open documentation."
  },
  "P17d": {
   "scripted": false,

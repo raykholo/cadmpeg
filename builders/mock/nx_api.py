@@ -74,6 +74,7 @@ class Disposable(Rec):
 class Expr(Rec):
     FIELDS = ('RightHandSide',)
     def __init__(self): self.RightHandSide = '0'
+    def SetFormula(self, value): self.RightHandSide = value
 
 
 class Limit(Rec):
@@ -101,7 +102,7 @@ class Collector(Rec):
 
 
 class Edge(Rec):
-    def __init__(self, a, b): self.a, self.b = a, b
+    def __init__(self, a, b): self.a, self.b, self.Tag = a, b, self
     def GetVertices(self): return Point3d(*self.a), Point3d(*self.b)
 
 
@@ -132,6 +133,26 @@ class Body(Rec):
             self.edges = []
     def GetEdges(self): return list(self.edges)
     def GetFaces(self): return list(self.faces)
+
+
+class RoundEdge(Rec):
+    def __init__(self, centre, radius, faces):
+        self.Tag = self
+        self.arc = ns(center=centre, radius=radius, x_axis=(1,0,0), y_axis=(0,1,0))
+        self.faces = faces
+    def GetFaces(self): return self.faces
+
+
+def cylinder_faces(body, centre, radius, lo, hi, inward=False):
+    faces = []
+    for z, normal in ((lo,-1),(hi,1)):
+        face = Face(len(FACES))
+        FACES[face.Tag] = (22, [centre[0],centre[1],z], [0,0,normal], body.Tag, 0,0,1)
+        faces.append(face)
+    side = Face(len(FACES))
+    FACES[side.Tag] = (16, [centre[0],centre[1],lo], [0,0,1], body.Tag, radius,0,-1 if inward else 1)
+    body.faces += faces+[side]
+    body.edges += [RoundEdge([centre[0],centre[1],z],radius,[f,side]) for z,f in zip((lo,hi),faces)]
 
 
 FACES = {}
@@ -174,6 +195,8 @@ class Extrude(Disposable):
         top = list(hi); top[axis] += dist
         volume = curve_area(sec.curves) * dist
         self._part.Bodies = [Body(lo + top, volume, *((lo, top) if sec.curves[0][0] == 'line' else (None, None)))]
+        if sec.curves[0][0] == 'arc':
+            cylinder_faces(self._part.Bodies[0], sec.curves[0][1], sec.curves[0][4], lo[2], top[2])
 
 
 class Revolve(Disposable):
@@ -187,6 +210,8 @@ class Revolve(Disposable):
         pts = [(r * math.cos(math.radians(t * angle / 360)), r * math.sin(math.radians(t * angle / 360))) for t in range(361) for r in (r1, r2)]
         box = [min(p[0] for p in pts), min(p[1] for p in pts), lo[2], max(p[0] for p in pts), max(p[1] for p in pts), hi[2]]
         self._part.Bodies = [Body(box, math.pi * (r2 ** 2 - r1 ** 2) * h * angle / 360)]
+        if angle == 360:
+            cylinder_faces(self._part.Bodies[0], [0,0,0], r2, lo[2], hi[2])
 
 
 class Sweep(Disposable):
@@ -295,12 +320,67 @@ class Step(Disposable):
         Path(self.OutputFile).write_text('ISO-10303-21;\nEND-ISO-10303-21;\n')
 
 
+class Hole(Disposable):
+    FIELDS = ('Type', 'HoleDepthLimitOption', 'GeneralHoleForm')
+    def __init__(self, part):
+        self._part = part
+        self.Type = self.HoleDepthLimitOption = self.GeneralHoleForm = None
+        self.HolePosition = Section()
+        for name in ('GeneralSimpleHoleDiameter', 'GeneralSimpleHoleDepth', 'GeneralCounterboreDiameter', 'GeneralCounterboreDepth', 'GeneralCountersinkDiameter', 'GeneralCountersinkAngle'):
+            object.__setattr__(self, name, Expr())
+    def Commit(self):
+        body = self._part.Bodies[0]
+        depth = body.Tag[5]-body.Tag[2] if self.HoleDepthLimitOption == 'ThroughBody' else float(self.GeneralSimpleHoleDepth.RightHandSide)
+        r = float(self.GeneralSimpleHoleDiameter.RightHandSide)/2
+        body.volume -= math.pi*r*r*depth
+        if self.GeneralHoleForm == 'Counterbored':
+            body.volume -= math.pi*(float(self.GeneralCounterboreDiameter.RightHandSide)**2/4-r*r)*float(self.GeneralCounterboreDepth.RightHandSide)
+        point = self.HolePosition.curves[0]
+        # The top/bottom seating faces belong to the existing box.
+        side = Face(len(FACES))
+        FACES[side.Tag] = (16, list(point), [0,0,1], body.Tag, r,0,-1)
+        body.faces.append(side)
+        for z, sign in ((body.Tag[2],-1),(body.Tag[5],1)):
+            planar = [f for f in body.faces if FACES[f.Tag][0] == 22 and FACES[f.Tag][2] == [0,0,sign]]
+            body.edges.append(RoundEdge([point[0],point[1],z],r,planar+[side]))
+        return self
+
+
+class Constraint(Rec):
+    FIELDS = ('ConstraintAlignment', 'ConstraintType')
+    def __init__(self):
+        self.ConstraintAlignment = self.ConstraintType = None
+        self.references = []
+    def CreateConstraintReference(self, component, geometry, a, b, c):
+        assert (a,b,c) == (False,False,False)
+        ref = ns(SetFixHint=lambda value: None)
+        self.references.append((component, geometry, ref))
+        return ref
+    def SetExpression(self, value): self.expression = value
+
+
+class Network(Rec):
+    def __init__(self): self.constraints = []
+    def AddConstraint(self, constraint): self.constraints.append(constraint)
+    def Solve(self): self.solved = True
+
+
+class Positioner(Rec):
+    def BeginAssemblyConstraints(self): self.active = True
+    def EndAssemblyConstraints(self): self.active = False
+    def EstablishNetwork(self): self.network = Network(); return self.network
+    def CreateNetwork(self): return self.EstablishNetwork()
+    def CreateConstraint(self, persistent):
+        assert persistent is True and self.active
+        return Constraint()
+
+
 class ComponentAssembly(Rec):
-    def __init__(self, part): self._part = part
+    def __init__(self, part): self._part = part; self.Positioner = Positioner()
     def AddComponent(self, base, ref_set, name, origin, matrix, layer):
         assert isinstance(base, Base) and ref_set == 'Entire Part' and layer == -1 and isinstance(matrix, Matrix3x3)
         self._part.placements.append((base.stem, tuple(origin), matrix))
-        return ns(Name=name), Disposable()
+        return ns(Name=name, FindOccurrence=lambda geometry: geometry, GetPosition=lambda: (origin, matrix)), Disposable()
 
 
 class Base(Rec):
@@ -317,7 +397,7 @@ class Part(Rec):
         self.Sketches = ns(CreateSketchInPlaceBuilder2=lambda a: SketchBuilder())
         self.Curves = ns(CreateLine=lambda a, b: ('line', tuple(a), tuple(b)), CreateArc=self.arc)
         self.Sections = ns(CreateSection=lambda *a: Section())
-        self.ScRuleFactory = ns(CreateRuleCurveDumb=lambda c: ('curves', list(c)), CreateRuleEdgeDumb=lambda e: ('edges', list(e)),
+        self.ScRuleFactory = ns(CreateRuleCurveDumb=lambda c: ('curves', list(c)), CreateRuleCurveDumbFromPoints=lambda c: ('curves', list(c)), CreateRuleEdgeDumb=lambda e: ('edges', list(e)),
                                 CreateRuleFaceDumb=lambda f: ('faces', list(f)))
         self.ScCollectors = ns(CreateCollector=lambda: Collector())
         self.Directions = ns(CreateDirection=lambda o, v, u: tuple(v))
@@ -326,7 +406,7 @@ class Part(Rec):
         self.Features = ns(CreateExtrudeBuilder=lambda a: Extrude(self), CreateRevolveBuilder=lambda a: Revolve(self),
                            CreateSweepAlongGuideBuilder=lambda a: Sweep(self), CreateThroughCurvesBuilder=lambda a: Loft(self),
                            CreateEdgeBlendBuilder=lambda a: Blend(self), CreateChamferBuilder=lambda a: Chamfer(self),
-                           CreateShellBuilder=lambda a: Shell(self))
+                           CreateShellBuilder=lambda a: Shell(self), CreateHolePackageBuilder=lambda a: Hole(self))
         self.UnitCollection = ns(FindObject=lambda n: n)
         self.MeasureManager = ns(NewMassProperties=self.measure)
         self.ComponentAssembly = ComponentAssembly(self)
@@ -377,7 +457,9 @@ class Session(Rec):
         self.ListingWindow = ns(Open=lambda: None, WriteLine=self.shown.append)
     def open_base(self, path):
         assert Path(path).exists()
-        return Base(Path(path).stem), Disposable()
+        base = Base(Path(path).stem)
+        object.__setattr__(base, 'Bodies', self.saved[base.stem][0])
+        return base, Disposable()
     def GetEnvironmentVariableValue(self, key): return '2412'
 
 
@@ -392,14 +474,15 @@ def install():
     nx.Section = ns(Mode=ns(Create=0))
     nx.StepCreator = ns(ExportAsOption=ns(Ap214=214))
     nx.BasePart = ns(CloseWholeTree=ns(FalseValue=0), CloseModified=ns(CloseModified=0, UseResponses=1))
-    nx.Features = ns(ChamferBuilder=ns(ChamferOption=ns(SymmetricOffsets='sym')))
+    nx.Positioning = ns(Constraint=ns(Alignment=ns(ContraAlign='ContraAlign', CoAlign='CoAlign', InferAlign='InferAlign'), Type=ns(**{k:k for k in ('Touch','Concentric','Distance','Angle','Parallel','Perpendicular','Fix','Tangent')})))
+    nx.Features = ns(HolePackage=ns(Null=None), HolePackageBuilder=ns(Types=ns(GeneralHole='GeneralHole'), HoleDepthLimitOptions=ns(Value='Value', ThroughBody='ThroughBody'), HoleForms=ns(Counterbored='Counterbored', Countersunk='Countersunk')), ChamferBuilder=ns(ChamferOption=ns(SymmetricOffsets='sym')))
     session = Session()
     nx.Session = ns(GetSession=lambda: session)
-    uf.UFSession = ns(GetUFSession=lambda: ns(Modl=ns(AskBoundingBox=lambda tag: tag, AskFaceData=lambda tag: FACES[tag])))
+    uf.UFSession = ns(GetUFSession=lambda: ns(Eval=ns(Initialize2=lambda tag: tag, Free=lambda h: None, IsArc=lambda h: isinstance(h, RoundEdge), AskArc=lambda h: h.arc), Modl=ns(AskBoundingBox=lambda tag: tag, AskFaceData=lambda tag: FACES[tag])))
     nx.UF = uf
     nx.NXMessageBox = ns(DialogType=ns(Information='info', Error='error'))
     nx.UI = ns(GetUI=lambda: ns(NXMessageBox=ns(Show=lambda title, kind, text: session.shown.append(text))))
-    return {'NXOpen': nx, 'NXOpen.UF': uf, 'NXOpen.Features': nx.Features}, session
+    return {'NXOpen': nx, 'NXOpen.UF': uf, 'NXOpen.Features': nx.Features, 'NXOpen.Positioning': nx.Positioning}, session
 
 
 def run_source(source, folder, ident=None):
