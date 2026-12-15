@@ -1475,6 +1475,7 @@ fn shell_and_chamfers(stored: bool) {
             member_slots: vec![Some(slot)],
             slots: vec![slot],
             inferred: false,
+            member_evidence: Vec::new(),
         });
         if index == 0 {
             selected.selected = None;

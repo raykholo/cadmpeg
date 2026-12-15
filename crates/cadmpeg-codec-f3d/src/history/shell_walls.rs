@@ -286,6 +286,7 @@ fn wall_group_selection(
             member_slots: members.iter().map(|_| None).collect(),
             slots,
             inferred: true,
+            member_evidence: Vec::new(),
         },
     )
 }
