@@ -11,6 +11,7 @@ use cadmpeg_ir::index::FastBuildHasher;
 use super::feature::ReadFeature;
 use super::operand::{ReadEdges, Resolvable};
 use super::PropertyRecord;
+use crate::native::element_map::ElementMapRecord;
 use crate::topology_transfer::TopologyOccurrence;
 
 /// Resolves the face, edge, and path selections of `read` into the current
@@ -212,7 +213,9 @@ impl Resolver<'_> {
                 .iter()
                 .find(|property| property.owner == object && property.name == "Shape")?;
             for subelement in link.subelements() {
-                // A mapped name ends with its indexed name after the last `.`.
+                if subelement.contains(';') {
+                    return None;
+                }
                 let indexed = subelement.rsplit('.').next()?;
                 let index = indexed.strip_prefix(indexed_name)?.parse::<usize>().ok()?;
                 ids.push(self.entity(shape, indexed_name, index, entities)?);
@@ -314,6 +317,7 @@ pub(crate) fn collect_pick_witnesses(
     ir: &CadIr,
     properties: &[PropertyRecord],
     occurrences: &[TopologyOccurrence],
+    element_maps: &[ElementMapRecord],
 ) -> FastMap<String, cadmpeg_ir::design::selection::Witness> {
     use cadmpeg_ir::design::selection::Witness;
     if ir.design.features.is_empty() && ir.design.sketches.is_empty() {
@@ -326,7 +330,8 @@ pub(crate) fn collect_pick_witnesses(
         if pick.resolved.is_some() || pick.witness.is_some() {
             return;
         }
-        if let Some((kind, id)) = native_occurrence(pick, &owners, properties, &index) {
+        if let Some((kind, id)) = native_occurrence(pick, &owners, properties, &index, element_maps)
+        {
             needed.entry(id).or_insert(kind);
         }
     });
@@ -354,6 +359,7 @@ pub(crate) fn resolve_state_picks(
     ir: &mut CadIr,
     properties: &[PropertyRecord],
     occurrences: &[TopologyOccurrence],
+    element_maps: &[ElementMapRecord],
     state_ids: &HashMap<cadmpeg_ir::design::ids::FeatureId, HashMap<String, String>>,
     witnesses: &FastMap<String, cadmpeg_ir::design::selection::Witness>,
 ) -> Result<(), cadmpeg_core::CodecError> {
@@ -393,6 +399,7 @@ pub(crate) fn resolve_state_picks(
     let current_entities = current_state_entities(ir);
     let ctx = StatePickContext {
         owners: &owners,
+        element_maps,
         properties,
         occurrences: &index,
         state_ids,
@@ -474,6 +481,7 @@ fn current_state_entities(ir: &CadIr) -> HashSet<String> {
 }
 
 struct StatePickContext<'a> {
+    element_maps: &'a [ElementMapRecord],
     owners: &'a HashMap<cadmpeg_ir::design::ids::FeatureId, String>,
     properties: &'a [PropertyRecord],
     occurrences: &'a FastMap<(&'a str, &'a str, usize), Option<&'a str>>,
@@ -755,8 +763,14 @@ impl StatePickContext<'_> {
                 match &pick.target {
                     PickTarget::Native {
                         within: Some(NativeOwner::Feature(_)),
-                    } => native_occurrence(pick, self.owners, self.properties, self.occurrences)
-                        .is_some_and(|(_, payload_id)| self.current_entities.contains(payload_id)),
+                    } => native_occurrence(
+                        pick,
+                        self.owners,
+                        self.properties,
+                        self.occurrences,
+                        self.element_maps,
+                    )
+                    .is_some_and(|(_, payload_id)| self.current_entities.contains(payload_id)),
                     _ => true,
                 }
             });
@@ -765,9 +779,13 @@ impl StatePickContext<'_> {
             if pick.resolved.is_some() {
                 continue;
             }
-            let Some((kind, payload_id)) =
-                native_occurrence(pick, self.owners, self.properties, self.occurrences)
-            else {
+            let Some((kind, payload_id)) = native_occurrence(
+                pick,
+                self.owners,
+                self.properties,
+                self.occurrences,
+                self.element_maps,
+            ) else {
                 continue;
             };
             let resolved_id = if selection.at == Anchor::Current {
@@ -837,6 +855,7 @@ fn native_occurrence<'a>(
     owners: &HashMap<cadmpeg_ir::design::ids::FeatureId, String>,
     properties: &[PropertyRecord],
     occurrences: &FastMap<(&'a str, &'a str, usize), Option<&'a str>>,
+    element_maps: &[ElementMapRecord],
 ) -> Option<(&'static str, &'a str)> {
     use cadmpeg_ir::design::names::NativeNameValue;
     use cadmpeg_ir::design::selection::{NativeOwner, PickTarget};
@@ -854,6 +873,40 @@ fn native_occurrence<'a>(
     let NativeNameValue::Text(name) = &name.value else {
         return None;
     };
+    if let Some((_, mapped)) = name.as_str().split_once(';')
+        && let Some(map) = element_maps.iter().find(|map| map.property == shape.id)
+    {
+        let mapped = mapped.rsplit_once('.').map_or(mapped, |(base, tail)| {
+            if tail
+                .strip_prefix("Edge")
+                .or_else(|| tail.strip_prefix("Face"))
+                .is_some_and(|index| index.parse::<usize>().is_ok())
+            {
+                base
+            } else {
+                mapped
+            }
+        });
+        let mut matches = occurrences
+            .iter()
+            .filter_map(|((property, kind, index), id)| {
+                if *property != shape.id {
+                    return None;
+                }
+                let kind: &'static str = match *kind {
+                    "Edge" => "Edge",
+                    "Face" => "Face",
+                    _ => return None,
+                };
+                (map.maps.resolve_name(kind, *index).as_deref() == Some(mapped))
+                    .then_some((kind, *id))
+            });
+        let (kind, id) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        return Some((kind, id?));
+    }
     let indexed = name.as_str().rsplit('.').next()?;
     let (kind, number) = if let Some(number) = indexed.strip_prefix("Edge") {
         ("Edge", number)
