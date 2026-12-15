@@ -148,3 +148,5 @@ View representations require a visible window because hidden Configurations.Appl
 left every occurrence visible in Solid Edge 2026.
 
 Both the executable and PowerShell result zips include `FixtureBuilder.log`, with user folders, user names and computer names redacted. Logs pass the privacy sweep and a final check of the exact bytes being archived. A failed final log check stops zip hand-over.
+
+The builder is measured on Solid Edge 2026. Other major versions are marked unmeasured in the log and recipe results. A missing COM member fails only its recipe, with the member and application version in the reason; that recipe contributes no built files.

@@ -552,6 +552,36 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(sorted(box['size']),[10,20,30])
         self.assertEqual(sorted(box['bbox'][1][k]-box['bbox'][0][k] for k in range(3)),[10,20,30])
 
+    def test_older_version_missing_member_continues(self):
+        for hresult in (-2147352573, -2147352570):
+            with self.subTest(hresult=hresult):
+                class OlderApplication(Application):
+                    def record(self, member, *args):
+                        if member == 'Document.ModelingMode' and not getattr(self, 'missing_once', False):
+                            self.missing_once = True
+                            ex = RuntimeError('raw dispatch failure')
+                            ex.hresult = hresult
+                            raise ex
+                        super().record(member, *args)
+                app = OlderApplication()
+                app.version = '225.00.01.04'
+                rows = run([self.by_id['P01a'], self.by_id['P01b']], app, self.tmp.name)
+                self.assertEqual([r['status'] for r in rows], ['failed', 'ok'])
+                self.assertEqual(rows[0]['files'], [])
+                self.assertIn('ModelingMode', rows[0]['error'])
+                self.assertIn(app.version, rows[0]['error'])
+                self.assertNotIn('raw dispatch', rows[0]['error'])
+                for row in rows:
+                    self.assertEqual(row['version'], app.version)
+                    self.assertIn('unmeasured', row['limits'])
+                log = (Path(self.tmp.name)/rows[0]['output']/'FixtureBuilder.log').read_text()
+                self.assertIn('unmeasured', log)
+                self.assertIn('does not provide member ModelingMode', log)
+        source = module_source(self.spec)
+        self.assertEqual(source.count('CStr(app.Version)'), 1)
+        self.assertIn('ex.HResult = &H80020003 OrElse ex.HResult = &H80020006', source)
+        self.assertIn('MissingMemberReason(ex, stepName, version)', source)
+
     def test_complete_batch_native_types_units_and_archive(self):
         app=Application();rows=run(self.designs,app,self.tmp.name)
         self.assertEqual([r['id'] for r in rows],[d['id'] for d in self.designs])

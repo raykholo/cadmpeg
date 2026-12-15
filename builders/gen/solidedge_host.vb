@@ -495,6 +495,10 @@ Public Module SolidEdgeFixtureHost
             rows = CType(serializer.DeserializeObject(System.IO.File.ReadAllText(Path.Combine(run, "results.json"))), Object())
         Catch
         End Try
+        If rows.Length > 0 Then
+            Dim firstRow As Dictionary(Of String, Object) = CType(rows(0), Dictionary(Of String, Object))
+            If firstRow.ContainsKey("limits") Then Lines.Add(CStr(firstRow("limits")))
+        End If
         Dim built As Integer = 0, notScripted As Integer = 0
         For Each item As Object In rows
             Dim status As String = CStr(CType(item, Dictionary(Of String, Object))("status"))

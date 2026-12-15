@@ -4019,6 +4019,16 @@ __LINE_STEPS__
         Next
         Return ""
     End Function
+    Private Function MissingMemberReason(ByVal ex As Exception, ByVal member As String, ByVal version As String) As String
+        While ex.InnerException IsNot Nothing
+            ex = ex.InnerException
+        End While
+        If TypeOf ex Is MissingMemberException OrElse ex.HResult = &H80020003 OrElse ex.HResult = &H80020006 Then
+            Return "Solid Edge " & version & " does not provide member " & member & ". This recipe was not built; the builder is measured only on Solid Edge 2026."
+        End If
+        Return ""
+    End Function
+
     Private Function SafeError(ByVal ex As Exception) As String
         While ex.InnerException IsNot Nothing
             ex = ex.InnerException
@@ -4708,6 +4718,7 @@ __DRAFT_VB__
             Dim parts As String() = version.Split("."c)
             If parts.Length <> 4 Then Throw New Exception("Expected Solid Edge aa.bb.cc.dd version")
             Dim build As String = parts(2) & "." & parts(3)
+            Dim versionWarning As String = If(parts(0) = "226", "", "Solid Edge " & version & " is unmeasured; this builder is measured only on Solid Edge 2026.")
             ' Never reuse, empty or overwrite an existing folder: take the first free build_solidedge-<version>[-n].
             Dim stem As String = "build_solidedge-SolidEdge-" & BuilderVersion & If(PartLabel = "", "", "-part" & PartLabel.Replace("/", "of"))
             Dim attempt As Integer = 1
@@ -4719,6 +4730,7 @@ __DRAFT_VB__
             Directory.CreateDirectory(RunFolder)
             RunFolder = Path.GetFullPath(RunFolder)
             LogMessage("Output folder: " & RunFolder)
+            If versionWarning <> "" Then LogMessage(versionWarning)
             Dim designs As Object() = CType(serializer.DeserializeObject(payload), Object())
             ' The first failure decides the whole run: what every recipe needs is checked once, before recipe 1.
             Preflight(app, designs)
@@ -4740,6 +4752,11 @@ __DRAFT_VB__
                 cardNotes.Clear()
                 readbacks.Clear()
                 Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", System.IO.Path.GetFileName(RunFolder)}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
+                If versionWarning <> "" Then
+                    cardNotes.Add(versionWarning)
+                    row("notes") = cardNotes.ToArray()
+                    row("limits") = versionWarning
+                End If
                 If PartLabel <> "" Then row("part") = PartLabel
                 Dim nativeSuffix As String = CStr(design("suffix"))
                 Dim clock As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
@@ -4841,6 +4858,8 @@ __DRAFT_VB__
                     Dim location As Integer = Erl()
                     If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
                     Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex) & ErrorContext(location)
+                    Dim missing As String = MissingMemberReason(ex, stepName, version)
+                    If missing <> "" Then errorText = id & ": " & missing & ErrorContext(location)
                     File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
                     If CStr(row("status")) <> "fail" Then row("status") = If(ex.Data.Contains("ExpectationMismatch"),"fail",If(ex.Data.Contains("NotScripted"),"not_scripted","failed"))
                     If nativeSuffix=".asm" Then row("joints")=jointRecords.ToArray()
