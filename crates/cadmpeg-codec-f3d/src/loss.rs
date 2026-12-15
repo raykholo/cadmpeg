@@ -508,6 +508,8 @@ pub(crate) enum F3dLossCode {
     FeatureBaseFeatureSuffixRunOrderAssumed,
     /// A compact Fillet flag run or set frame stores nonzero bytes in its padding positions, which are read as padding.
     FeatureFilletPaddingAssumed,
+    FeatureFilletCornerStyleAssumed,
+    FeatureFilletCircularProfileAssumed,
     /// Stored variable Fillet midpoint pairs are read in increasing edge position.
     FeatureFilletMidpointOrderAssumed,
     /// Equal-radius blend edges fill unresolved members in stable-slot order.
@@ -1739,6 +1741,8 @@ impl F3dLossCode {
             Self::FeatureBaseFeatureSuffixRunOrderAssumed => {
                 "feature.base-feature-suffix-run-order-assumed"
             }
+            Self::FeatureFilletCircularProfileAssumed => "feature.fillet-circular-profile-assumed",
+            Self::FeatureFilletCornerStyleAssumed => "feature.fillet-corner-style-assumed",
             Self::FeatureFilletPaddingAssumed => "feature.fillet-padding-assumed",
             Self::FeatureFilletMidpointOrderAssumed => "feature.fillet-midpoint-order-assumed",
             Self::FeatureFilletMemberEdgeOrderAssumed => "feature.fillet-member-edge-order-assumed",
@@ -2613,6 +2617,8 @@ impl F3dLossCode {
             | Self::HoleTaperTappedBoreCylindrical
             | Self::FeatureBaseFeatureNullFlagAssumed
             | Self::FeatureBaseFeatureSuffixRunOrderAssumed
+            | Self::FeatureFilletCircularProfileAssumed
+            | Self::FeatureFilletCornerStyleAssumed
             | Self::FeatureFilletPaddingAssumed
             | Self::FeatureFilletMemberEdgeOrderAssumed
             | Self::FeatureFilletMidpointOrderAssumed
@@ -3239,6 +3245,8 @@ impl F3dLossCode {
             | Self::HoleTaperTappedBoreCylindrical
             | Self::FeatureBaseFeatureNullFlagAssumed
             | Self::FeatureBaseFeatureSuffixRunOrderAssumed
+            | Self::FeatureFilletCircularProfileAssumed
+            | Self::FeatureFilletCornerStyleAssumed
             | Self::FeatureFilletPaddingAssumed
             | Self::FeatureFilletMemberEdgeOrderAssumed
             | Self::FeatureFilletMidpointOrderAssumed
@@ -3988,6 +3996,8 @@ mod tests {
                 "feature.base-feature-null-flag-assumed",
                 "feature.base-feature-suffix-run-order-assumed",
                 "feature.fillet-padding-assumed",
+                "feature.fillet-corner-style-assumed",
+                "feature.fillet-circular-profile-assumed",
                 "feature.fillet-midpoint-order-assumed",
                 "feature.fillet-member-edge-order-assumed",
                 "feature.fillet-set-input-unresolved",

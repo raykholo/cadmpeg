@@ -2222,6 +2222,11 @@ A fixed `Fillet` has no indexed parameter owners and exactly one construction-op
 
 A parameter-owned `Fillet` scope names its fillet sets in a prefix. Offsets are relative to the primary indexed header. The prefix stores nine zero bytes at offsets 11 through 19 and a prologue byte at offset 20. Prologue byte `0` ends the prologue at offset 21; prologue byte `1` is followed by `u32 0` and ends it at offset 25. Then follow `u32 N` with `N >= 1`, `N` fillet-set references, a u32 compatibility word, a flag run, `u32 N`, and `N` edge-group references. The flag run is the current form, a rolling-ball corner byte followed by `00 01` and nine zero bytes, or the compact form `01 01` followed by nine bytes. The rolling-ball corner byte is `1` when corners where fillet edges meet are rolling-ball corners and `0` when they are setback corners. Each reference is `u8 1 + u32 record_index + six zero bytes`, and the references within each list are distinct. The `u32 36` code-unit count of the entity GUID follows the last edge-group reference. The compatibility word is `1` for the singleton asymmetric form below and `0` for the other forms. Fillet set `i` treats edge group `i`. Every edge-group reference is a construction-operand group of the scope and a member of its reference table.
 
+The first flag byte of a compact Fillet set-list prefix is read as the rolling-ball corner flag, as in the current prefix. A true flag states rolling-ball corners; a false flag states setback corners. This reading reports `feature.fillet-corner-style-assumed`. It does not state individual corner distances.
+
+A Fillet radius section with no set record and no stored profile flag is read as circular. This reading reports `feature.fillet-circular-profile-assumed`. A stored continuity flag takes precedence. An unread radius does not state a profile.
+
+
 A fillet set is one indexed record. Its frame ends at the next indexed header and has one of the forms below. Offsets are relative to the set's indexed header. Every byte that the form does not name is zero.
 
 | Form | Frame length | Fields |

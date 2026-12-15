@@ -950,6 +950,8 @@ fn the_only_lane_of_a_fixed_fillet_belongs_to_its_only_group() {
     let (edges, section) = section(set);
     assert_eq!(names(edges), [101]);
     assert_eq!(section.size, Some(radius(5.0)));
+    assert_eq!(section.profile, Some(FilletProfile::Circular));
+    assert!(stated.noted(F3dLossCode::FeatureFilletCircularProfileAssumed));
 }
 
 /// One group of role `BODIES_A` whose one member is `member` and whose trailing
@@ -1120,4 +1122,27 @@ fn a_tangent_chained_fillet_distinguishes_explicit_seeds_from_the_evaluated_chai
             candidates: None,
         }))
     );
+}
+
+#[test]
+fn compact_fillet_corner_style_uses_the_stored_flag_with_an_assumption() {
+    for rolling_ball in [false, true] {
+        let stated = Document::new([fillet_scope(cadmpeg_core::json!({
+            "form": "compact", "rolling_ball_corner": rolling_ball,
+            "sets": [constant_set(200, 100, 20)]
+        }))])
+        .groups([group(0, 100, &[101], EDGES)])
+        .owners([(20, 0.2), (30, 0.9)])
+        .stated();
+        assert_eq!(
+            fillet(&stated).controls.corner_style,
+            Some(if rolling_ball {
+                CornerStyle::RollingBall
+            } else {
+                CornerStyle::Setback
+            })
+        );
+        assert!(stated.noted(F3dLossCode::FeatureFilletCornerStyleAssumed));
+        assert_eq!(section(&fillet(&stated).sets[0]).1.size, Some(radius(2.0)));
+    }
 }

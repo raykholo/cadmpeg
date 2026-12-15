@@ -198,17 +198,19 @@ pub(super) fn fillet(stored: &DesignFilletScope, source: &mut Source<'_>) -> Fea
         }
     };
     lost_groups(source);
-    let corner_style = stored
-        .sets
-        .as_ref()
-        .filter(|list| list.form == DesignFilletSetListForm::Current)
-        .map(|list| {
-            if list.rolling_ball_corner {
-                CornerStyle::RollingBall
-            } else {
-                CornerStyle::Setback
-            }
-        });
+    let corner_style = stored.sets.as_ref().map(|list| {
+        if list.form == DesignFilletSetListForm::Compact {
+            source.assume(
+                F3dLossCode::FeatureFilletCornerStyleAssumed,
+                "the first compact flag byte is read as the rolling-ball corner flag",
+            );
+        }
+        if list.rolling_ball_corner {
+            CornerStyle::RollingBall
+        } else {
+            CornerStyle::Setback
+        }
+    });
     FeatureOperation::Fillet(Box::new(Fillet {
         sets,
         controls: blend_controls(corner_style),
@@ -301,6 +303,25 @@ fn edge_set(
 ) -> FilletSet {
     // The form with the continuity byte is the form whose chain byte is read.
     let curvature = round.stored.and_then(|set| set.curvature_continuity);
+    let profile = curvature
+        .map(|curvature| {
+            if curvature {
+                FilletProfile::CurvatureContinuous { shape: None }
+            } else {
+                FilletProfile::Circular
+            }
+        })
+        .or_else(|| {
+            if round.stored.is_none() && matches!(round.law, Law::Radius(_)) {
+                source.assume(
+                    F3dLossCode::FeatureFilletCircularProfileAssumed,
+                    "a radius section without a stored profile flag is read as circular",
+                );
+                Some(FilletProfile::Circular)
+            } else {
+                None
+            }
+        });
     let chain = curvature.and(round.stored.and_then(|set| set.tangent_chain));
     let edges = edges(round.group, chain, source);
     let size = match &round.law {
@@ -341,13 +362,7 @@ fn edge_set(
         edges,
         section: FilletSection {
             size,
-            profile: curvature.map(|curvature| {
-                if curvature {
-                    FilletProfile::CurvatureContinuous { shape: None }
-                } else {
-                    FilletProfile::Circular
-                }
-            }),
+            profile,
             weight,
         },
         spine: None,
