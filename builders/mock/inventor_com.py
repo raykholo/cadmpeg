@@ -268,7 +268,7 @@ class Definition:
             validate_enum("PartFeatureOperationEnum", value)
         if name == "AffectedBodies" and hasattr(self,"app"):
             self.app.calls.append(("ExtrudeDefinition.AffectedBodies", value.Count))
-        if name in ("Direction","BendRadius","MiterGap","NaturalYDirection","YCount","YSpacing","TaperAngle") and hasattr(self,"app"):
+        if name in ("Direction","ExtentDirection","BendRadius","MiterGap","NaturalYDirection","YCount","YSpacing","TaperAngle") and hasattr(self,"app"):
             self.app.calls.append(("Definition."+name,value))
         object.__setattr__(self,name,value)
     def SetDistanceExtent(self, distance, direction):
@@ -338,7 +338,7 @@ METHODS = {
     "CircularPatternFeatures": {"Add": 6, "CreateDefinition": 6, "AddByDefinition": 1},
     "ShellFeatures": {"CreateShellDefinition": 3, "Add": 1},
     "LoftFeatures": {"CreateLoftDefinition": 2, "Add": 1},
-    "SweepFeatures": {"CreateSweepDefinition": 4, "Add": 1},
+    "SweepFeatures": {"CreatePath": 1, "CreateSweepDefinition": 4, "Add": 1},
     "ThreadFeatures": {"CreateStandardThreadInfo": 5, "Add": 7},
     "MirrorFeatures": {"Add": 4},
     "UserParameters": {"AddByExpression": 3},
@@ -418,6 +418,12 @@ class Methods:
             if name.startswith("Add") and self.name.endswith("Features"):
                 self.app.geometry_dirty = True
             result = Definition(self.app, self.name + "." + name, args)
+            if self.name == "RectangularPatternFeatures" and name.startswith("Add"):
+                result.PatternElements = Collection([Definition(self.app, "PatternElement", ()) for _ in range(3)])
+            if member == "MirrorFeatures.Add":
+                result.MirrorOfBody = all(hasattr(body, "Faces") for body in args[0])
+            if member == "LoftFeatures.CreateLoftDefinition":
+                result.LoftRails = Collection([])
             if self.name == "HoleFeatures" and name.startswith("Add"):
                 # Inventor 2016 on some faces: a hole taken in the blocked direction is made but removes no material.
                 result.cuts = args[2 if "ThroughAll" in name else 3] != self.app.hole_blocked_direction
