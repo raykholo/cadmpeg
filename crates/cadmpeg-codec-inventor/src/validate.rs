@@ -1142,6 +1142,10 @@ fn validate_features_with_raw(
             property.identity.segment_token.as_str(),
             property.identity.record_ordinal,
         )) != Some(&property.identity.type_id.as_str())
+            || !crate::feature::shell::property_kind_matches_class(
+                property.identity.type_id.as_str(),
+                &property.kind,
+            )
             || !crate::feature::thicken::property_kind_matches_class(
                 property.identity.type_id.as_str(),
                 &property.kind,
