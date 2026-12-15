@@ -1,7 +1,10 @@
 """Lexical regression checks independent of the recipe-plan mock."""
 from pathlib import Path
+import contextlib
+import io
+import tempfile
 import unittest
-from builders.tools.vb_scope import check_source
+from builders.tools.vb_scope import check_source, main
 
 
 class VBScopeTests(unittest.TestCase):
@@ -24,7 +27,7 @@ class VBScopeTests(unittest.TestCase):
                 self.assertTrue(any('duplicate or shadowing' in e for e in self.check(body)))
 
     def test_blocks(self):
-        for opening, closing in [('Try', 'End Try'), ('If True Then', 'End If'),
+        for opening, closing in [('Try', 'End Try'), ('If True Then', 'End If'), ('If True', 'End If'),
                                  ('For i As Integer = 0 To 1', 'Next'),
                                  ('For Each i As Object In arg', 'Next'),
                                  ('While True', 'End While'), ('Do', 'Loop Until True'),
@@ -80,3 +83,15 @@ arg.inside = value
     def test_single_line_else(self):
         self.assertEqual([], self.check('If True Then Dim x As Object Else Dim x As Object'))
         self.assertTrue(any('local x used outside' in e for e in self.check('If True Then Dim x As Object Else arg = x')))
+
+    def test_command_line_reports_and_fails(self):
+        bad = 'Sub A()\nTry\nDim q As Integer = 1\nFinally\nEnd Try\nConsole.WriteLine(q)\nEnd Sub'
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'bad.vb'
+            for text, code, shown in ((bad, 1, 'local q used outside'), ('Sub A()\nEnd Sub', 0, '0 problem(s)')):
+                path.write_text(text)
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(main([str(path)]), code)
+                self.assertIn(shown, out.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([]), 2)

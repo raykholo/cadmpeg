@@ -52,3 +52,4 @@ outside their declaring blocks, including Try/Catch/Finally branches. It handles
 continuations, statement separators, comments, strings, line labels and
 single-line If statements. This is a lexical guard for generated code, not a VB
 type checker: unknown names and member accesses require the Windows compiler.
+Run it on any VB file with `python3 builders/tools/vb_scope.py FILE.vb`; it exits 1 when it finds a problem.

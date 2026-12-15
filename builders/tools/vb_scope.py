@@ -173,11 +173,9 @@ def check_source(source):
                 kind = block[1].split()[0]
                 if kind == 'if':
                     then = re.search(r'\bthen\b', text)
-                    if then is None:
-                        errors.append(f'{line}: If without Then')
-                        continue
-                    record(text[:then.start()], line)
-                    tail = text[then.end():].strip()
+                    # VB lets a block If leave out Then.
+                    record(text[:then.start()] if then else text, line)
+                    tail = text[then.end():].strip() if then else ''
                     push('inline' if tail else 'if', line)
                     if not tail:
                         push('branch', line)
@@ -235,3 +233,24 @@ def check_source(source):
         if ancestor is None:
             errors.append(f'{line}: local {name} used outside declaring block')
     return list(dict.fromkeys(errors))
+
+
+def main(paths):
+    """Check each file; print one line per file and return 1 on any diagnostic."""
+    if not paths:
+        print('usage: python3 vb_scope.py FILE.vb [FILE.vb ...]')
+        return 2
+    found = 0
+    for path in paths:
+        with open(path, encoding='utf-8-sig') as handle:
+            errors = check_source(handle.read())
+        found += len(errors)
+        for error in errors:
+            print(f'{path}:{error}')
+        print(f'{path}: {len(errors)} problem(s)')
+    return 1 if found else 0
+
+
+if __name__ == '__main__':
+    import sys
+    sys.exit(main(sys.argv[1:]))
