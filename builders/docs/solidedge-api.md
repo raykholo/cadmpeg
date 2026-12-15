@@ -88,7 +88,7 @@ a call or its read-back does not match.
 | Designs | Route and read-back |
 |---|---|
 | P04f, P04g, P04h | The Round is built as in P04a-c, then `Round.Suppress = True` (Boolean get/set; the same property exists on ExtrudedProtrusion, ExtrudedCutout, RevolvedCutout, Thread and FeatureGroup). `SuppressRound` reads Suppress back True, requires `Rounds.Count` unchanged (suppressed, not deleted) and the volume to rise (the sharp edge is back: 6000 mm3, the recipe's answer). |
-| P17a-f | `HoleDataCollection.Add` makes the HoleData; `ThreadDataByDescription` (set only) takes the designation, then `ThreadDescription` is read back and must hold it (several spellings are tried; a row not found is a mismatch, not a pass). `ThreadDiameterOption` is seNominalDiameter for an outside thread and seInternalMinorDiameter for the hole wall (P17c); hand, offset and depth method/length are set and read back. `Threads.AddEx(HoleData, 1, [cylinder face], [end face], bPhysicalThread, ...)` with the face at the top end of the part; bPhysicalThread is the recipe's Modeled flag. `CheckThread` requires Threads.Count at least 1, not suppressed, a cosmetic thread to leave the face count alone (3 or 7 faces) and a modeled one to add faces and change the volume. The selected table row and its nominal diameter are written to the card. P17f: the length is set to 8 mm as a number; the live `thread_len` expression stays a check by hand. |
+| P17a-f | `HoleDataCollection.Add` makes the HoleData; `ThreadDataByDescription` (set only) takes the designation, then `ThreadDescription` is read back and must hold it (several spellings are tried; a row not found is a mismatch, not a pass). `ThreadDiameterOption` is seNominalDiameter for an outside thread and seInternalMinorDiameter for the hole wall (P17c); hand, offset and depth method/length are set and read back. `Threads.AddEx(HoleData, 1, [cylinder face], [end face], bPhysicalThread, ...)` with the face at the top end of the part; bPhysicalThread is the recipe's Modeled flag. `CheckThread` requires Threads.Count at least 1, not suppressed, a cosmetic thread to leave the face count alone (3 or 7 faces) and a modeled one to add faces and change the volume. The selected table row and its nominal diameter are written to the card. P17f: the length is set and read back as a fixed 8 mm; this builder does not bind `thread_len`. See the signature limits below. |
 | P18a, P20a, P20b | The second New Solid is a separate design body (`Models.AddBody`, then the extrusion). The cut is `ExtrudedCutouts.AddFiniteMultiBody` / `AddThroughAllMultiBody` with a `BodyArray` of the bodies it is aimed at (all bodies for P20a, the second for P20b, the plate for P18a, found from where its sketch lies); `ExtrudedCutout.GetBodyArray` reads the count back. P18a's linear feature pattern (`Patterns.AddByRectangular`, 3 x 1, 10 mm) is created in the model of the plate. The faces of each design body are read back (P18a 9 and 6, P20a 8 and 8, P20b 6 and 8). |
 
 | Not scripted | Missing evidence or retained failure |
@@ -101,3 +101,29 @@ a call or its read-back does not match.
 | F10h | Relations3d.AddAngular and AddRigidSet retain the measured locked-angle solver failures. |
 
 A27 adds nested subassembly placements and its reusable Pin helper.
+
+
+### P17f thread-length expression: signature limits
+
+The measured `se-api-signatures.txt` snapshot supports a numeric depth, but does
+not establish a live expression binding:
+
+- Lines 205–208 expose `HoleData.set_ThreadDepthMethod(FeaturePropertyConstants)`,
+  `get_ThreadDepthMethod()`, `set_ThreadDepth(Double)` and
+  `get_ThreadDepth() As Double`. There is no thread-depth formula setter or
+  depth-variable accessor among the reflected HoleData members.
+- Lines 32–34 expose `Thread.get_HoleData() As Object`, `set_HoleData(Object)`
+  and `GetDimensions(Int32& NumDimensions, Object[]& Dimensions) As Void`.
+  The latter supplies no identity or mapping for a thread-depth dimension;
+  selecting a dimension by array position would be a guess. The Thread members
+  expose no depth formula or depth-variable accessor. `get_SuppressVariable()`
+  at line 30 concerns suppression, not length.
+- The snapshot has no `Variables` or `Variable` member signatures. In particular,
+  it does not establish a variable lookup/formula API or a link from a variable
+  to this thread's depth. This is missing evidence, not proof that Solid Edge
+  cannot support such a binding.
+
+The card therefore states that the builder sets and reads back 8 mm numerically
+and does not bind `thread_len`. The manual check requires creating/binding the
+expression, changing `thread_len` to 6 mm, verifying that thread length follows,
+and restoring 8 mm. A successful numeric read-back alone cannot pass that check.

@@ -7,7 +7,7 @@ Imports System.Collections.Generic
 Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
-    Public Const BuilderVersion As String = "2026.12.13.1"
+    Public Const BuilderVersion As String = "2026.12.14.1"
     Public RunFolder As String
     ' "k/n" when this run is part k of n (the run folder and every results row say so); "" for a whole run.
     Public PartLabel As String = ""
@@ -7314,7 +7314,7 @@ Public Module SolidEdgeFixtureBuilder
 7314: stepName = "helpers.CheckThread"
 7315: CheckThread(doc, model, thread14, threaddata11, "1/4-20 UNC", False, facecount12, volume13)
 7316: stepName = "helpers.CardNote"
-7317: CardNote("thread length 8 mm is set as a number; the live thread_len expression is checked by hand")
+7317: CardNote("thread length 8 mm is set and read back as a number; thread_len is not bound by this builder. The measured signatures expose HoleData.set_ThreadDepth(Double) and get_ThreadDepth() As Double, no thread-depth formula setter or depth-variable accessor. Thread.GetDimensions(Int32&, Object[]&) does not identify the depth dimension; Variables signatures are absent from the snapshot. A live expression binding is unverified: create/bind it and change thread_len to 6 mm, verify the thread length changes, then restore 8 mm; checked by hand")
             Case "P18a"
 7319: stepName = "helpers.BasePlane"
 7320: plane1 = BasePlane(doc, "XY")

@@ -111,6 +111,11 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertAlmostEqual(data[5], 8 / 1000)
         notes = [c[3][0] for c in self.by_id['P17f']['plan'] if c[2] == 'CardNote']
         self.assertTrue(any('thread_len' in note and 'checked by hand' in note for note in notes))
+        note = next(note for note in notes if 'thread_len' in note)
+        for detail in ('not bound by this builder', 'set_ThreadDepth(Double)',
+                       'get_ThreadDepth() As Double', 'Thread.GetDimensions',
+                       'Variables signatures are absent', '6 mm', 'restore 8 mm'):
+            self.assertIn(detail, note)
         # a thread row the table does not hold is a mismatch, not a pass
         bad = json.loads(json.dumps(self.by_id['P17a']))
         for c in bad['plan']:

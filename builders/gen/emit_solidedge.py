@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.13.1'
+BUILDER_VERSION = '2026.12.14.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -1132,7 +1132,7 @@ def plan(design):
             feature=call(fresh('thread'),'model.Threads','AddEx',data,1,array('Face',[face]),array('Face',[end]),bool(spec['modeled']),{'missing':True},{'missing':True})
             call('','helpers','CheckThread','@doc','@model',feature,data,spec['designation'],bool(spec['modeled']),faces_before,volume_before)
             if spec.get('length_expression'):
-                call('','helpers','CardNote','thread length '+str(spec['length'])+' mm is set as a number; the live '+spec['length_expression']+' expression is checked by hand')
+                call('','helpers','CardNote','thread length '+str(spec['length'])+' mm is set and read back as a number; '+spec['length_expression']+' is not bound by this builder. The measured signatures expose HoleData.set_ThreadDepth(Double) and get_ThreadDepth() As Double, no thread-depth formula setter or depth-variable accessor. Thread.GetDimensions(Int32&, Object[]&) does not identify the depth dimension; Variables signatures are absent from the snapshot. A live expression binding is unverified: create/bind it and change '+spec['length_expression']+' to 6 mm, verify the thread length changes, then restore 8 mm; checked by hand')
         elif t=='fillet_variable':
             edge=select(o['edge']);vertices=[]
             for end in ('r_start','r_end'):vertices.append(helper('vertex','VertexAt',edge,*[v/1000 for v in o[end]['at']]))
