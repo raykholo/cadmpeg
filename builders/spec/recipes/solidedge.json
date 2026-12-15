@@ -3188,7 +3188,7 @@
           ],
           "source_text": "change only the bend transition (Bend tab, Bend Transition) to Arc, bend relief left as it comes. If it already shows Arc, choose Straight Line instead and note which. The folded part may look the same as a: that's fine",
           "scripted": false,
-          "why_not": "Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet (the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected"
+          "why_not": "Solid Edge 2026: Flanges.Add and MultiEdgeFlanges.Add expose no bend-transition choice; the BendTransition setter was rejected. Unblock: verify an API that selects and retains the requested transition."
         }
       },
       "id": "S02",
@@ -3333,7 +3333,7 @@
       },
       "scripted": false,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet (the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected"
+      "why_not": "Solid Edge 2026: Flanges.Add and MultiEdgeFlanges.Add expose no bend-transition choice; the BendTransition setter was rejected. Unblock: verify an API that selects and retains the requested transition."
     },
     {
       "base": "S01a",
@@ -3612,7 +3612,7 @@
           ],
           "source_text": "on the Bend tab (not the Corner tab), bend relief shape round, its width as it comes; corner settings untouched",
           "scripted": false,
-          "why_not": "Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
+          "why_not": "Solid Edge 2026: MultiEdgeFlanges.Add with UseGlobalBendReliefWidth and circular corner relief matched S03a in volume, faces, bounds and vertices; differs_from failed. Unblock: verify distinct geometry while retaining default full-width relief."
         }
       },
       "id": "S03",
@@ -3845,7 +3845,7 @@
       },
       "scripted": false,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
+      "why_not": "Solid Edge 2026: MultiEdgeFlanges.Add with UseGlobalBendReliefWidth and circular corner relief matched S03a in volume, faces, bounds and vertices; differs_from failed. Unblock: verify distinct geometry while retaining default full-width relief."
     },
     {
       "base": "S02a",
@@ -8429,7 +8429,7 @@
           ],
           "source_text": "break the link on the pin (it becomes a local copy; the block stays linked)",
           "scripted": false,
-          "why_not": "Solid Edge keeps every part as its own file: there is no link to break"
+          "why_not": "Solid Edge 2026: Occurrences.AddByFilename retained an external file reference; Occurrence.Replace has no documented embedded local copy API. Unblock: verify embedding or breaking the pin link while the block stays linked."
         },
         "c": {
           "base": null,

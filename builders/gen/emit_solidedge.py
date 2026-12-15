@@ -52,24 +52,14 @@ _R_SPLIT = 'This split is mapped only for a reference plane tool (split solid, t
 # Drawings (Draft documents): the part or assembly a drawing shows is a model recipe of another program (Fusion F01a,
 # F04a, F10a) or of the Inventor list (D04a, D06a), or is given inside the drawing recipe (D09). They are built first, beside the drawing.
 
-_R_BEND2FACES = ('The two-island Bends.Add probe failed with E_FAIL; the corrected typed-enum proposal has not been run and still folds a profile rather than joining the requested perpendicular faces. ''We checked the public SDK Bends.Add (one profile), Flanges.AddByMatchFace (match a face or plane) and Flanges.AddFlangeByFace (an edge and its connecting face); none documents joining two separate faces. We have no verified two-face join path: Bends.Add folds one existing sheet, while Tabs.AddTab adds a flat face. Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a moving side and a direction, '
-                 'and folds that one sheet about the line (a 100 x 60 plate with a line at y 30 folded 90 degrees gave bounds y 28.477 to 60, z 0 to 31.523); '
-                 'Tabs has only AddTab (one more flat face), and no member of Bends, Tabs, Flanges, ContourFlanges or Unbends takes two separate faces and joins them with a bend')
-_R_TRANSITION = ('The reflected Flanges.Add signature has 16 arguments, including relief and flange extent but no bend-transition selector; the default-flange probe failed with E_POINTER before any transition could be tested. ''We checked the public SDK Flanges.Add, AddByMatchFace and AddFlangeByFace; matching or referencing a face does not select a bend transition. We have no verified transition-selection path through Flanges.Add or MultiEdgeFlanges.Add. Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and '
-                 'ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet '
-                 '(the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected')
-_R_JOINT_ANGLE = ('We checked the public SDK Relations3d.AddRigidSet (occurrence count and array); a documented signature does not resolve the measured rigid-set failure. We have no verified locked 30-degree joint path through Relations3d.AddAngular, AddAxial with FixedRotate, or a rigid set: measured on Solid Edge 2026 (2026-11-23), '
-                  'Relations3d.AddAngular between the pin and block reference planes reports the angle (30) and solves, but the solver '
-                  'turns the pin to a multiple of 90 degrees (0 or 180, or 90 or -90 for crossed planes, over about 100 flag '
-                  'combinations); between the coordinate-system X axes it stays unsolved (missing geometry); an axial relation with '
-                  'FixedRotate locks the turn at 0 or 90; and a rigid set does not hold the pin to the grounded block. The offset alone '
-                  'builds (planar mate with offset 5), but the turn would stay free, which is not a rigid joint')
-_R_BREAK_LINK = ('We checked the public SDK Occurrence.Replace: it replaces the referenced file, without documenting an embedded local copy. We place linked external parts with Occurrences.AddByFilename (A23a); A23b requests break_link on the pin, producing a local copy while the block stays linked. AddByFilename retains an external file reference; we have no verified embedding or link-breaking call for this operation. Reflected Occurrences.AddByFilename takes only a filename and optional UseSimplifiedPart; AddAsAdjustablePart and Occurrence.MakeAdjustablePart create adjustable parts, and MakeWritable changes write access. None is an embedding operation. Occurrence.IsCopy reads False on the measured placements; there is no IsEmbedded or IsLocal property. Copying the source file would still leave an external reference')
+_R_BEND2FACES = 'Solid Edge 2026: Bends.Add folded one sheet; Tabs.AddTab added a flat face. No measured API joins two separate faces with a bend. Unblock: verify a two-face bend join and saved readback.'
+_R_TRANSITION = 'Solid Edge 2026: Flanges.Add and MultiEdgeFlanges.Add expose no bend-transition choice; the BendTransition setter was rejected. Unblock: verify an API that selects and retains the requested transition.'
+_R_JOINT_ANGLE = 'Solid Edge 2026: Relations3d.AddAngular reported 30 but placed the pin at a multiple of 90 degrees; FixedRotate and rigid sets did not hold 30. Unblock: verify a saved rigid joint that retains the requested turn.'
+_R_BREAK_LINK = 'Solid Edge 2026: Occurrences.AddByFilename retained an external file reference; Occurrence.Replace has no documented embedded local copy API. Unblock: verify embedding or breaking the pin link while the block stays linked.'
 # Limits Solid Edge cannot store through its API (Solid Edge 2026, 2026-11-23): an angular relation with RangedAngle never solves,
 # and there is no cone or in-plane box limit. The pose is still made, so the recipe is built with no limit stored.
-_NOTE_FLEXIBLE = ('flexible subassembly: Solid Edge does not solve its relations for a part moved through the API, so the free moves '
-                  'are checked and the locked ones are not (the rigid copy refuses every move)')
-_NOTE_NO_LIMIT = 'no limit stored: Solid Edge stores no rotation, cone or in-plane limit through its API'
+_NOTE_FLEXIBLE = 'Solid Edge 2026: API moves did not solve flexible subassembly relations; only free moves are checked (the rigid copy refuses all moves). Unblock: verify relation solving and locked-motion readback after an API move.'
+_NOTE_NO_LIMIT = 'Solid Edge 2026: RangedAngle never solved; no measured API stores cone or in-plane limits. The pose is built without a stored limit. Unblock: verify saved limit values and enforced motion bounds.'
 NOT_EXPRESSIBLE = {}
 for _id, _why in [('S10a', _R_BEND2FACES)]:
     NOT_EXPRESSIBLE[_id] = _why
@@ -269,7 +259,7 @@ def reason(design):
             if o['action']=='cut' and a.get('extent')!='through_all':return 'Only a through-all sheet-metal cut is mapped'
             if o['action']=='flange':
                 if len(a['edges'])==2 and a.get('bend_relief')=='round' and a.get('bend_relief_width')=='default' and a.get('corner_relief')=='round' and a.get('corner_relief_size')==4 and a.get('corner_gap')==0.5:
-                    return 'The reflected Flanges.Add relief arguments do not establish the requested distinct twin; the default-flange probe failed with E_POINTER, and the explicit-argument proposal has not been run. We checked the public SDK Flange.BendReliefType, BendReliefWidth and UseGlobalBendReliefWidth, and CloseCorners.Add; none establishes a different result while retaining full-width/default relief. We checked MultiEdgeFlanges.Add, BendReliefType, UseGlobalBendReliefWidth, BendReliefWidth and CloseCorners.Add; an explicit width would change the requested default. Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults'
+                    return 'Solid Edge 2026: MultiEdgeFlanges.Add with UseGlobalBendReliefWidth and circular corner relief matched S03a in volume, faces, bounds and vertices; differs_from failed. Unblock: verify distinct geometry while retaining default full-width relief.'
                 if len(a['edges']) not in (1,2):return 'Only one edge or the specified adjacent X/Y edge pair is implemented'
                 for k in ('height_datum','bend_position'):
                     if a.get(k,'default') not in ('default','alternative_default_record_option'):return 'Unknown sheet-metal flange '+k+' choice'
@@ -1158,7 +1148,7 @@ def plan(design):
             feature=call(fresh('thread'),'model.Threads','AddEx',data,1,array('Face',[face]),array('Face',[end]),bool(spec['modeled']),{'missing':True},{'missing':True})
             call('','helpers','CheckThread','@doc','@model',feature,data,spec['designation'],bool(spec['modeled']),faces_before,volume_before)
             if spec.get('length_expression'):
-                call('','helpers','CardNote','thread length '+str(spec['length'])+' mm is set as a number; the live '+spec['length_expression']+' expression is checked by hand')
+                call('','helpers','CardNote','Solid Edge 2026: thread length '+str(spec['length'])+' mm is numeric; no verified API binds the live '+spec['length_expression']+' expression. Unblock: verify expression binding and readback; check the expression by hand meanwhile.')
         elif t=='fillet_variable':
             edge=select(o['edge']);vertices=[]
             for end in ('r_start','r_end'):vertices.append(helper('vertex','VertexAt',edge,*[v/1000 for v in o[end]['at']]))
@@ -1303,9 +1293,7 @@ def common_designs():
     return result
 
 
-_R_VISIBLE = ('View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves '
-              'every occurrence visible (measured on Solid Edge 2026), so the hidden view cannot be applied and read back; a run with '
-              'Solid Edge visible builds it; hidden/unattended runs skip it unless --visible-for-representations is set')
+_R_VISIBLE = 'Solid Edge 2026: with Application.Visible = False, Configurations.Apply left every occurrence visible. Unblock: use a visible Solid Edge window (unattended: --visible-for-representations), where the hidden view applies and reads back.'
 
 
 def visible_only(spec):
