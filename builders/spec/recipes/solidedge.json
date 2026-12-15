@@ -9487,7 +9487,8 @@
               ],
               "export": {
                 "pdf": true
-              }
+              },
+              "dims": true
             }
           ],
           "source_text": "Solid Edge onlyDimension text position: draw F04a on one A4 landscape sheet in ISO millimeters, with the default title block, one Top view at 1:1 and one linear width dimension reading 20 mm with default text. Save the native drawing and a PDF. How: create the Top view, dimension the block width, and leave text at its default position. This recipe text is dedicated to the public domain under CC0.",
@@ -9521,7 +9522,8 @@
               ],
               "export": {
                 "pdf": true
-              }
+              },
+              "dims": true
             }
           ],
           "source_text": "The same sheet with one linear dimension and text left.",
@@ -9555,7 +9557,8 @@
               ],
               "export": {
                 "pdf": true
-              }
+              },
+              "dims": true
             }
           ],
           "source_text": "The same sheet with one linear dimension and text right.",
@@ -9589,7 +9592,8 @@
               ],
               "export": {
                 "pdf": true
-              }
+              },
+              "dims": true
             }
           ],
           "source_text": "The same sheet with one linear dimension and text above.",
@@ -9622,7 +9626,8 @@
               ],
               "export": {
                 "pdf": true
-              }
+              },
+              "dims": true
             }
           ],
           "source_text": "The same sheet with one radius dimension and text default.",
@@ -9655,7 +9660,8 @@
               ],
               "export": {
                 "pdf": true
-              }
+              },
+              "dims": true
             }
           ],
           "source_text": "The same sheet with one radius dimension and text moved.",

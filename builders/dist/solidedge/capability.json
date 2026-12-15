@@ -409,6 +409,30 @@
   "scripted": true,
   "why_not": ""
  },
+ "D21a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D21b": {
+  "scripted": false,
+  "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+ },
+ "D21c": {
+  "scripted": false,
+  "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+ },
+ "D21d": {
+  "scripted": false,
+  "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+ },
+ "D21e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D21f": {
+  "scripted": false,
+  "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+ },
  "E01a": {
   "scripted": true,
   "why_not": ""

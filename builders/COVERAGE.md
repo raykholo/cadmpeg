@@ -15,7 +15,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Inventor | 276 | 257 | 19 |
 | NX | 149 | 33 | 116 |
 | Onshape | 228 | 205 | 23 |
-| Solid Edge | 270 | 263 | 7 |
+| Solid Edge | 276 | 265 | 11 |
 | SolidWorks | 211 | 189 | 22 |
 | FreeCAD | 356 | 28 | 328 |
 | Creo | 157 | 0 | 157 |
@@ -569,6 +569,12 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | O07a | — | — | — | — | scripted | — | — | — | — | — |
 | O08a | — | — | — | — | scripted | — | — | — | — | — |
 | O09a | — | — | — | — | scripted | — | — | — | — | — |
+| D21a | — | — | — | — | — | scripted | — | — | — | — |
+| D21b | — | — | — | — | — | not yet: Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPo… | — | — | — | — |
+| D21c | — | — | — | — | — | not yet: Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPo… | — | — | — | — |
+| D21d | — | — | — | — | — | not yet: Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPo… | — | — | — | — |
+| D21e | — | — | — | — | — | scripted | — | — | — | — |
+| D21f | — | — | — | — | — | not yet: Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPo… | — | — | — | — |
 | S02j | — | — | — | — | — | — | scripted | — | — | — |
 | W01a | — | — | — | — | — | — | scripted | — | — | — |
 | W01b | — | — | — | — | — | — | scripted | — | — | — |

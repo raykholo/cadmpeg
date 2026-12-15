@@ -177,6 +177,7 @@ class SolidEdgeTests(unittest.TestCase):
             'A23b': 'Occurrences.AddByFilename', 'S09a': 'AddByEdge is absent',
             'S09b': 'AddByEdge is absent', 'S10a': 'Bends.Add',
             'F10h': 'Relations3d.AddAngular',
+            **{rid: 'SetTextOffsets' for rid in DRAFTS_NOT_YET},
         }
         self.assertEqual({d['id'] for d in self.designs if not d['scripted']}, set(checked))
         for rid, member in checked.items():
@@ -906,9 +907,9 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertTrue(any(c[0]=='Holes.AddThroughAll' for c in calls),rid)
 
     def test_drawings_are_scripted_with_their_models_and_read_back(self):
-        app=Application();every=[dict(d,scripted=True,why_not='') for d in self.designs if d['id'] in DRAFTS+['D21a','D21e','D04a','D06a']]
+        app=Application();every=[dict(d,scripted=True,why_not='') for d in self.designs if d['id'] in DRAFTS+['D04a','D06a']]
         rows={r['id']:r for r in run(every,app,self.tmp.name)}
-        for rid in DRAFTS+DRAFTS_NOT_YET:
+        for rid in DRAFTS:
             r=rows[rid];self.assertEqual(r['status'],'ok',r);self.assertTrue(r['files'][0]==rid+'.dft' and r['files'][1]==rid+'.pdf',r['files'])
             self.assertEqual(r['measured']['sheets'],len(self.by_id[rid]['draft']['sheets']))
             self.assertGreater(r['measured']['pdf_bytes'],600)
@@ -919,7 +920,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn('D05a.dxf',rows['D05a']['files']);self.assertIn('D07a.zip',rows['D07a']['files'])
         self.assertTrue(any(f.endswith('.asm') for f in rows['D08b']['files']))
         # every model a drawing shows gets its STEP reference beside the native file (F01a, F04a, F10a and its parts, the D09 parts)
-        for rid in DRAFTS+DRAFTS_NOT_YET:
+        for rid in DRAFTS:
             for f in rows[rid]['files']:
                 if f.endswith(('.par','.asm')):self.assertIn(f.rsplit('.',1)[0]+'.step',rows[rid]['files'],(rid,f))
         self.assertIn(('SaveAs',str(Path(self.tmp.name).glob('*/D09b-D09-part.step').__next__())),app.calls)
