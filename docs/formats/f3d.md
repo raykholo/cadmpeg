@@ -4820,3 +4820,14 @@ definitions occupy separate `Iron.Toolpath`, `Iron.NcCode`,
 `Iron.ToolpathSliceData`, `Iron.ProcessSimResults`, and `Iron.Machine` data.
 
 Manufacture definitions stay in the `native.f3d` CAM arenas. `cam.native-only` records that they have no CADIR model record.
+
+### Stored input edge picks
+
+A Fillet or Chamfer edge seed keeps its native name, witness, and selection
+anchor. When its decoded slot identifies exactly one edge in every stored
+state at that anchor, `Picked.resolved` states that `EntityRef::Edge`. A native
+`PickTarget` can thus carry a resolved edge. The target kind alone does not
+measure unresolved picks. Ambiguous slots and absent stored input states keep
+the native pick without a resolved entity. The decoder does not bind these
+picks to the final model. A remaining `feature.design-operand-native` loss can
+refer to another field of the operation.

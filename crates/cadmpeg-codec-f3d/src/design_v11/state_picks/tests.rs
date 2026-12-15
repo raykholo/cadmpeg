@@ -1351,3 +1351,113 @@ mod extrude_extents {
                 .ends_with("the decoded design holds no input state for the feature.")));
     }
 }
+
+fn check_edge_seed_binding(edge_ids: &[&str], stored: bool, resolves: bool) {
+    let predecessor = feature(
+        "f3d:model:feature#input",
+        None,
+        FeatureOperation::unresolved(OperationFamily::Extrude),
+    );
+    let scope = scope_at(DesignFeatureKind::Fillet, SCOPE);
+    let operation = json::from_value(cadmpeg_core::json!({
+        "kind": "fillet", "value": {
+            "sets": [{"kind": "edges", "edges": {
+                "at": {"kind": "input"}, "picks": {"kind": "named", "value": [{
+                    "target": {"kind": "native", "value": {}},
+                    "native": {"codec": "f3d", "value": {"kind": "integers", "value": [201]}},
+                    "witness": {"point": {"x": 0.0, "y": 0.0, "z": 0.0}, "curves": []}
+                }]}
+            }, "section": {}, "hold": [null, null]}],
+            "controls": {"corners": [], "limits": [], "transitions": []},
+            "native_options": {}, "source_settings": {}
+        }
+    }))
+    .unwrap();
+    let fillet = feature("f3d:model:feature#round", Some(&scope.id), operation);
+    let input_id = predecessor.id.clone();
+    let mut topology = Topology::default();
+    topology
+        .edges
+        .extend(edge_ids.iter().map(|id| bare_edge(id)));
+    let (mut ir, definition) = base_ir(
+        vec![predecessor, fillet],
+        stored.then_some((&input_id, topology)),
+    );
+    let mut records = Records::default();
+    records.design_parameter_scopes.push(scope);
+    let mut selected = group(0, 200, &[201], DesignOperandRole::ROLE_0X9);
+    selected.selected = Some(DesignGroupSelection {
+        entity: DesignGroupEntity::Edge,
+        state_id: 1,
+        slots: vec![20],
+        member_slots: vec![Some(20)],
+        inferred: false,
+    });
+    records.design_construction_operand_groups.push(selected);
+    let before = ir.design.features[1].definition.operation.clone();
+    resolve(
+        &mut ir,
+        &records,
+        &definition,
+        &Inputs {
+            scope_histories: &HashMap::new(),
+            body_tails: &[],
+            bound_move_faces: &BTreeSet::new(),
+        },
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    let FeatureOperation::Fillet(after) = &ir.design.features[1].definition.operation else {
+        panic!()
+    };
+    let FilletSet::Edges { edges, .. } = &after.sets[0] else {
+        panic!()
+    };
+    assert_eq!(edges.at, Anchor::Input);
+    let Picks::Named(picks) = &edges.picks else {
+        panic!()
+    };
+    if resolves {
+        assert_eq!(
+            picks.as_slice()[0].resolved,
+            Some(vec![EntityRef::Edge(EdgeId::mint(edge_ids[0]).unwrap())])
+        );
+        let mut restored = ir.design.features[1].definition.operation.clone();
+        let FeatureOperation::Fillet(fillet) = &mut restored else {
+            panic!()
+        };
+        let FilletSet::Edges { edges, .. } = &mut fillet.sets[0] else {
+            panic!()
+        };
+        let Picks::Named(picks) = &edges.picks else {
+            panic!()
+        };
+        let mut pick = picks.as_slice()[0].clone();
+        pick.resolved = None;
+        edges.picks =
+            Picks::Named(cadmpeg_ir::design::selection::Members::new(vec![pick]).unwrap());
+        assert_eq!(restored, before);
+    } else {
+        assert_eq!(ir.design.features[1].definition.operation, before);
+    }
+}
+
+#[test]
+fn edge_seed_resolves_in_stored_input() {
+    check_edge_seed_binding(&["f3d:brep:entity#20"], true, true);
+}
+
+#[test]
+fn ambiguous_edge_seed_stays_native() {
+    check_edge_seed_binding(
+        &["f3d:brep:entity#20", "f3d:brep/other/brep:entity#20"],
+        true,
+        false,
+    );
+}
+
+#[test]
+fn edge_seed_without_stored_input_stays_native() {
+    check_edge_seed_binding(&["f3d:brep:entity#20"], false, false);
+}
