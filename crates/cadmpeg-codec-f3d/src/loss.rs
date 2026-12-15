@@ -290,6 +290,8 @@ pub(crate) enum F3dLossCode {
     /// where a record of freedom entries binds no joint record of its
     /// stream.
     AssemblyJointMotionAssumedRigid,
+    /// Joint freedoms read from a cylindrical or ball scope without a motion record.
+    AssemblyJointFormMotionAssumed,
     /// Design assembly joints whose freedom code 6 is read as a translation
     /// along the joint's local x axis; the stored value does not settle x
     /// over y.
@@ -1557,6 +1559,7 @@ impl F3dLossCode {
             Self::AssemblyJointActivationAssumed => "assembly.joint-activation-assumed",
             Self::AssemblyJointStateNative => "assembly.joint-state-native",
             Self::AssemblyJointSuppressionConflict => "assembly.joint-suppression-conflict",
+            Self::AssemblyJointFormMotionAssumed => "assembly.joint-form-motion-assumed",
             Self::AssemblyJointMotionAssumedRigid => "assembly.joint-motion-assumed-rigid",
             Self::AssemblyJointSlideAxisAssumed => "assembly.joint-slide-axis-assumed",
             Self::AssemblyJointAngularLimitsNative => "assembly.joint-angular-limits-native",
@@ -2531,6 +2534,7 @@ impl F3dLossCode {
             | Self::AssemblyJointActivationAssumed
             | Self::AssemblyJointStateNative
             | Self::AssemblyJointSuppressionConflict
+            | Self::AssemblyJointFormMotionAssumed
             | Self::AssemblyJointMotionAssumedRigid
             | Self::AssemblyJointSlideAxisAssumed
             | Self::AssemblyOperandPathPairsNative
@@ -3537,6 +3541,7 @@ impl F3dLossCode {
             | Self::AssemblyJointActivationAssumed
             | Self::AssemblyJointStateNative
             | Self::AssemblyJointSuppressionConflict
+            | Self::AssemblyJointFormMotionAssumed
             | Self::AssemblyJointMotionAssumedRigid
             | Self::AssemblyJointSlideAxisAssumed
             | Self::AssemblyOperandPathPairsNative
@@ -3897,6 +3902,7 @@ mod tests {
                 "assembly.joint-state-native",
                 "assembly.joint-suppression-conflict",
                 "assembly.joint-motion-assumed-rigid",
+                "assembly.joint-form-motion-assumed",
                 "assembly.joint-slide-axis-assumed",
                 "assembly.joint-angular-limits-native",
                 "assembly.operand-path-pairs-native",

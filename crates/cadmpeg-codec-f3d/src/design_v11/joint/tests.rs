@@ -1588,3 +1588,59 @@ fn a_group_root_member_names_the_owning_definition() {
     assert_eq!(group.members, [path(&[]), path(&["c"])].into());
     assert_eq!(features[0].component, Some(definition("part-a")));
 }
+
+#[test]
+fn scope_forms_keep_cylindrical_and_ball_freedoms_without_motion_records() {
+    let cylindrical = JointForm::Cylindrical {
+        angle: finite(0.25),
+        offset: [finite(0.0), finite(0.0), finite(4.0)],
+    };
+    assert_eq!(
+        freedom(&cylindrical, None),
+        Freedom::Cylindrical(FrameAxis::Z)
+    );
+    assert_eq!(freedom(&JointForm::Ball, None), Freedom::Ball);
+    assert_eq!(
+        freedom(&cylindrical, Some(&motion(1, &[2], None))),
+        Freedom::Rotation(FrameAxis::Z)
+    );
+}
+
+#[test]
+fn scope_form_motion_fallback_reports_its_assumption() {
+    for (form, expected) in [
+        (JointForm::Ball, JointMotion::Ball),
+        (
+            JointForm::Cylindrical {
+                angle: finite(0.25),
+                offset: [finite(0.0), finite(0.0), finite(4.0)],
+            },
+            JointMotion::Cylindrical { axis: FrameAxis::Z },
+        ),
+    ] {
+        let native = joint(
+            "scope-form",
+            60,
+            form,
+            [
+                connector(
+                    Operand::occurrence(occurrence("a"), "a-origin".to_owned(), Vec::new()),
+                    STORED,
+                ),
+                connector(
+                    Operand::occurrence(occurrence("b"), "b-origin".to_owned(), Vec::new()),
+                    STORED,
+                ),
+            ],
+        );
+        let mut features = [unresolved("scope-form", &native)];
+        let losses = restate(&mut features, &[native], &[]);
+        let JointKind::Motion { motion, .. } = &the_joint(&features[0]).kind else {
+            panic!("a motion")
+        };
+        assert_eq!(motion, &expected);
+        assert!(losses
+            .iter()
+            .any(|loss| loss.code == F3dLossCode::AssemblyJointFormMotionAssumed.kind()));
+    }
+}

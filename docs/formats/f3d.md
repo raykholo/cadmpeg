@@ -2573,6 +2573,8 @@ Each row target selects an operand-path locator of type `2E3AC990-483D-4A55-8662
 
 #### Assembly operands
 
+When no motion record binds a cylindrical or ball scope, the design joint uses the scope form: rotation and translation along local z for cylindrical, and three rotations for ball. The reader reports `assembly.joint-form-motion-assumed`. A bound motion record takes precedence over the scope form.
+
 A 297-byte `MotionLink` scope of type `29098FE8-08FC-4FD8-9D31-42CF164F73EB`
 version 3 stores a marked relation reference at scope offset 43. In the
 166-byte two-revolute form, that reference names the preceding indexed

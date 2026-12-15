@@ -358,6 +358,14 @@ pub(super) fn project(
         if rigid && source.ambiguous {
             assumed.push(format!("{} (assembly joint {})", feature.id, joint.id));
         }
+        if source.motion.is_none()
+            && matches!(joint.form, JointForm::Cylindrical { .. } | JointForm::Ball)
+        {
+            losses.push(F3dLossCode::AssemblyJointFormMotionAssumed.note(format!(
+                "{} uses the scope form for its freedoms because no motion record binds its scope",
+                feature.id
+            )));
+        }
         feature.definition.operation = operation;
     }
     if !unprojected.is_empty() {
@@ -960,13 +968,14 @@ impl Freedom {
 }
 
 /// The freedom of the motion record that binds to a joint's scope, else the
-/// freedom its form states: a joint with no motion record is
-/// rigid.
+/// freedom its form states.
 fn freedom(form: &JointForm, motion: Option<&DesignJointMotion>) -> Freedom {
     match (motion, form) {
         (Some(motion), _) => Freedom::of(motion),
         (None, JointForm::Revolute { .. }) => Freedom::Rotation(FrameAxis::Z),
         (None, JointForm::Slider { .. }) => Freedom::Translation(FrameAxis::Z),
+        (None, JointForm::Cylindrical { .. }) => Freedom::Cylindrical(FrameAxis::Z),
+        (None, JointForm::Ball) => Freedom::Ball,
         (None, _) => Freedom::Rigid,
     }
 }
