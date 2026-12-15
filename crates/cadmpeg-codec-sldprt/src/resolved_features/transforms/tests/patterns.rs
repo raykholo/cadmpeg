@@ -553,15 +553,26 @@ fn pattern_inputs_keep_curve_bindings_and_directions_without_guessed_seeds() {
             name: class.into(),
         });
         typed_lane.names.push(name(offset + 10, 0, dimension));
-        record.parameters.insert(dimension.into(), value.into());
+        record.parameters.insert(
+            cadmpeg_core::text::NonBlankString::new(dimension).unwrap(),
+            value.into(),
+        );
     }
     typed_lane.classes.reverse();
     let first = crate::resolved_features::axes::typed_linear_pattern_dimensions(
-        record, &typed_lane, 100, 700, 0,
+        record,
+        &typed_lane,
+        100,
+        700,
+        0,
     )
     .unwrap();
     let second = crate::resolved_features::axes::typed_linear_pattern_dimensions(
-        record, &typed_lane, 100, 700, 1,
+        record,
+        &typed_lane,
+        100,
+        700,
+        1,
     )
     .unwrap();
     assert_eq!(first.count, ("a", 3));
