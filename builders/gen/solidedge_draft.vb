@@ -401,6 +401,7 @@
         sh.CenterLines.Add(ox + axisX, oy + lowY - 0.002, 0, ox + axisX, oy + highY + 0.002, 0)
     End Sub
     Private Function DMakeDimension(ByVal sh As Object, ByVal views As List(Of Object), ByVal spec As Dictionary(Of String, Object), ByVal model As String) As Dictionary(Of String, Object)
+        If DHas(spec, "text_position") AndAlso CStr(spec("text_position")) <> "default" Then Throw New Exception("Unmeasured dimension text placement: " & CStr(spec("text_position")))
         Dim kind As String = CStr(spec("type"))
         stepName = "dimension " & kind & If(DHas(spec, "across"), " across the hole", If(DHas(spec, "between"), " between points", ""))
         Dim want As Double = If(DHas(spec, "value"), DNum(spec("value")), 0.0)

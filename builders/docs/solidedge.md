@@ -98,3 +98,5 @@ The recording mock checks dispatch, typed arguments, acceptance and failure life
 
 P20 is not yet scripted: the ordered multi-model cut body-scope adapter is
 not implemented. We do not replace one scoped cut with independent cut features.
+
+D21 compares dimension text placement on a single Top view of F04a: linear default/left/right/above (a–d), and radial default/moved (e–f). The defaults use the measured native dimension creation routes. Moved text is not scripted: SetTextOffsets is accepted but reads back as 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested visual placement. Unsupported variants produce no drawing and report the reason on their cards. Recipe text is CC0.

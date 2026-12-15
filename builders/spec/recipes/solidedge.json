@@ -9394,6 +9394,275 @@
           "source_text": "Pin helper part: diameter 6, length 20 along +Z; save as A27b."
         }
       }
+    },
+    {
+      "id": "D21",
+      "rev": 1,
+      "app": "solidedge",
+      "base": null,
+      "title": "Dimension text position",
+      "source_text": "Solid Edge onlyDimension text position: draw F04a on one A4 landscape sheet in ISO millimeters, with the default title block, one Top view at 1:1 and one linear width dimension reading 20 mm with default text. Save the native drawing and a PDF. How: create the Top view, dimension the block width, and leave text at its default position. This recipe text is dedicated to the public domain under CC0.",
+      "expect": {
+        "a": {
+          "sheets": 1,
+          "views": [
+            1
+          ],
+          "dimensions": [
+            20
+          ]
+        },
+        "b": {
+          "sheets": 1,
+          "views": [
+            1
+          ],
+          "dimensions": [
+            20
+          ]
+        },
+        "c": {
+          "sheets": 1,
+          "views": [
+            1
+          ],
+          "dimensions": [
+            20
+          ]
+        },
+        "d": {
+          "sheets": 1,
+          "views": [
+            1
+          ],
+          "dimensions": [
+            20
+          ]
+        },
+        "e": {
+          "sheets": 1,
+          "views": [
+            1
+          ],
+          "dimensions": [
+            2.5
+          ]
+        },
+        "f": {
+          "sheets": 1,
+          "views": [
+            1
+          ],
+          "dimensions": [
+            2.5
+          ]
+        }
+      },
+      "scripted": true,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": "default",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1"
+                }
+              ],
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "text_position": "default",
+                  "axis": "width"
+                }
+              ],
+              "export": {
+                "pdf": true
+              }
+            }
+          ],
+          "source_text": "Solid Edge onlyDimension text position: draw F04a on one A4 landscape sheet in ISO millimeters, with the default title block, one Top view at 1:1 and one linear width dimension reading 20 mm with default text. Save the native drawing and a PDF. How: create the Top view, dimension the block width, and leave text at its default position. This recipe text is dedicated to the public domain under CC0.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": "default",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1"
+                }
+              ],
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "text_position": "left",
+                  "axis": "width"
+                }
+              ],
+              "export": {
+                "pdf": true
+              }
+            }
+          ],
+          "source_text": "The same sheet with one linear dimension and text left.",
+          "scripted": false,
+          "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": "default",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1"
+                }
+              ],
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "text_position": "right",
+                  "axis": "width"
+                }
+              ],
+              "export": {
+                "pdf": true
+              }
+            }
+          ],
+          "source_text": "The same sheet with one linear dimension and text right.",
+          "scripted": false,
+          "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+        },
+        "d": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": "default",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1"
+                }
+              ],
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "text_position": "above",
+                  "axis": "width"
+                }
+              ],
+              "export": {
+                "pdf": true
+              }
+            }
+          ],
+          "source_text": "The same sheet with one linear dimension and text above.",
+          "scripted": false,
+          "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+        },
+        "e": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": "default",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1"
+                }
+              ],
+              "dimensions": [
+                {
+                  "type": "radius",
+                  "value": 2.5,
+                  "text_position": "default"
+                }
+              ],
+              "export": {
+                "pdf": true
+              }
+            }
+          ],
+          "source_text": "The same sheet with one radius dimension and text default.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "f": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": "default",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1"
+                }
+              ],
+              "dimensions": [
+                {
+                  "type": "radius",
+                  "value": 2.5,
+                  "text_position": "moved"
+                }
+              ],
+              "export": {
+                "pdf": true
+              }
+            }
+          ],
+          "source_text": "The same sheet with one radius dimension and text moved.",
+          "scripted": false,
+          "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+        }
+      }
     }
   ]
 }
