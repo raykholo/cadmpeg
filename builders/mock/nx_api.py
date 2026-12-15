@@ -353,7 +353,8 @@ class DisplayModification(Disposable):
                     face.Color = self.NewColor
 
 
-class PartCollection:
+class PartCollection(Rec):
+    FIELDS = ('NewDisplay', 'OpenBase')   # tests replace these to make a step fail
     def __init__(self, session):
         self.session, self.loaded = session, []
     def __iter__(self): return iter(self.loaded)
