@@ -465,3 +465,35 @@ fn one_query_that_unions_a_holed_region_and_its_island_selects_both() {
     );
     review::validate(result);
 }
+
+#[test]
+fn repeated_region_identity_requires_equal_resolved_boundaries() {
+    for same in [false, true] {
+        let bytes = changed(|response| {
+            let [first, second] = overlap_faces(response, 0.004);
+            let second = if same { first.clone() } else { second };
+            let query = selected(response);
+            query["deterministicIds"] = json!(["region", "region"]);
+            replace_query(
+                query,
+                &json!({"queryType":"UNION","subqueries":[first, second]}),
+            );
+        });
+        let result = review::decode(&bytes);
+        if same {
+            assert_region_picks(&result, &[4]);
+        } else {
+            assert!(
+                result
+                    .report()
+                    .losses
+                    .iter()
+                    .any(|loss| loss.code.local_code() == "history.not-supported"
+                        && loss.message.contains("different boundaries")),
+                "{:?}",
+                result.report().losses
+            );
+        }
+        review::validate(result);
+    }
+}

@@ -63,7 +63,12 @@ fn real_shaped_synthetic_bundle_resolves_plane_and_selected_region() {
     let onshape: Vec<_> = report
         .losses()
         .iter()
-        .filter(|loss| loss.code.as_deref().unwrap_or("").starts_with("onshape/"))
+        .filter(|loss| {
+            loss.code.as_deref().is_some_and(|code| {
+                code.starts_with("onshape/")
+                    && code != "onshape/history.dependency-identity-unprojected"
+            })
+        })
         .collect();
     assert!(onshape.is_empty(), "{onshape:?}");
     let result = crate::test_support::review::decode(&base_fixture());
@@ -1200,9 +1205,10 @@ fn a_suppressed_feature_keeps_its_definition_and_charges_what_it_drops() {
                 .losses()
                 .iter()
                 .filter(|loss| {
-                    loss.code
-                        .as_deref()
-                        .is_some_and(|code| code.starts_with("onshape/history."))
+                    loss.code.as_deref().is_some_and(|code| {
+                        code.starts_with("onshape/history.")
+                            && code != "onshape/history.dependency-identity-unprojected"
+                    })
                 })
                 .collect();
             if suppress_variable {

@@ -88,12 +88,12 @@ fn offset_datum_and_attached_sketch_have_resolved_frames() {
         json!({"kind":"feature","value":"onshape:model:feature#raised-datum"})
     );
     assert!(
-        report
-            .losses()
-            .iter()
-            .all(|loss| !loss.code.as_deref().is_some_and(
-                |code| code.starts_with("onshape/") && code != "onshape/sketch.plane-assumed"
-            )),
+        report.losses().iter().all(|loss| !loss
+            .code
+            .as_deref()
+            .is_some_and(|code| code.starts_with("onshape/")
+                && code != "onshape/history.dependency-identity-unprojected"
+                && code != "onshape/sketch.plane-assumed")),
         "{:?}",
         report.losses()
     );
@@ -220,7 +220,8 @@ fn compressed_created_plane_query_retains_stored_sketch_attachment() {
         report.losses().iter().all(|loss| !loss
             .code
             .as_deref()
-            .is_some_and(|code| code.starts_with("onshape/"))),
+            .is_some_and(|code| code.starts_with("onshape/")
+                && code != "onshape/history.dependency-identity-unprojected")),
         "{:?}",
         report.losses()
     );

@@ -689,7 +689,7 @@ fn accounting_distinguishes_disabled_and_unsupported_fillet_controls() {
             rows(fillet).extend([
                 json!({"parameterId":"isVariable","value":active}),
                 json!({"parameterId":"isPartial","value":false}),
-                json!({"parameterId":"allowEdgeOverflow","value":false}),
+                json!({"parameterId":"allowEdgeOverflow","value":true}),
                 json!({"parameterId":"smoothCorners","value":false}),
                 json!({"parameterId":"smoothTransition","value":false}),
                 json!({"parameterId":"futureFlag","value":true}),
