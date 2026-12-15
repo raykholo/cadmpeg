@@ -1,0 +1,115 @@
+# Member-name excerpt of reflected Solid Edge signatures; not an argument contract.
+AngularRelation3d.AddSuppressionVariable() As SuppressVariable
+AngularRelation3d.Delete() As Void
+AngularRelation3d.GetElement1(Boolean& IsTopologyReference) As Object
+AngularRelation3d.GetElement2(Boolean& IsTopologyReference) As Object
+AngularRelation3d.GetSuppressionVariable() As SuppressVariable
+AngularRelation3d.HasSuppressionVariable() As Boolean
+Bends.Add(Object Profile, Double BendAngle, BendFeatureConstants BendPZLSide, BendFeatureConstants MovingSide, BendFeatureConstants BendDirection, Object BendRadius, Object NeutralFactor, Object BendParamType, Object BendReliefType, Object BendReliefWidth, Object BendReliefDepth, Object CornerReliefType, Object ExtendMoldLines, Object BendState) As Bend
+Bends.Item(Object index) As Bend
+Chamfer.Delete() As Void
+Chamfer.Range(Double& x1, Double& y1, Double& Z1, Double& x2, Double& y2, Double& Z2) As Void
+Chamfers.AddEqualSetback(Int32 NumberOfEdgeSets, Object EdgeSetArray, Double SetbackDistance) As Chamfer
+Chamfers.AddSetbackAngle(Object ReferenceFace, Int32 NumberOfEdgeSets, Object EdgeSetArray, Double SetbackDistance, Double Angle) As Chamfer
+Chamfers.AddUnequalSetback(Object ReferenceFace, Int32 NumberOfEdgeSets, Object EdgeSetArray, Double SetbackDistance1, Double SetbackDistance2) As Chamfer
+Chamfers.Item(Object index) As Chamfer
+Configurations.Add(String Name) As Configuration
+Configurations.Apply(Object Index, Object ActivationOverride, Object SimplifyOverride) As Void
+Configurations.Item(Object Index) As Configuration
+Configurations.Save() As Void
+ContourFlanges.Add(Object pProfile, Object varExtentType, Object varProjectionSide, Object varProjectionDistance, Object varBendRadius, Object vtBRType, Object vtBRWidth, Object vtBRLength, Object vtCRType, Object NeutralFactor, Object BnParamType, Object vtMitrePosition, Object vtMitreTypeAtStart, Object vtMitreTypeAtEnd, Object vtMitreSideAtStart, Object vtMitreSideAtEnd, Object vtMitreByDistOrAngleAtStart, Object vtMitreByDistOrAngleAtEnd, Object vtMitreDistOrAngleAtStart, Object vtMitreDistOrAngleAtEnd, Object vtMitreCutType, Object ChainedEdgeSet) As ContourFlange
+ContourFlanges.AddEx(Object pProfile, Object varExtentType, Object varProjectionSide, Object varProjectionDistance, Object varKeyPointOrTangentFace, Object varKeyPointFlags, Object varBendRadius, Object vtBRType, Object vtBRWidth, Object vtBRLength, Object vtCRType, Object NeutralFactor, Object BnParamType, Object vtMitrePosition, Object vtMitreTypeAtStart, Object vtMitreTypeAtEnd, Object vtMitreSideAtStart, Object vtMitreSideAtEnd, Object vtMitreByDistOrAngleAtStart, Object vtMitreByDistOrAngleAtEnd, Object vtMitreDistOrAngleAtStart, Object vtMitreDistOrAngleAtEnd, Object vtMitreCutType, Object vtCloseCornerType, Object vtCloseCornerDiameter, Object vtExtendBendRelief, Object vtMitreBendEdgesLargerThanDefaultBendRadius, Object ChainedEdgeSet) As ContourFlange
+ContourFlanges.Item(Object index) As ContourFlange
+CopyConstructions.Add(String FileName, Object XScale, Object YScale, Object ZScale, Object MirrorPlane, Object FamilyOfPartsMember, Object CoordinateSystem, Object IncludeDesignBody, Object IncludeConstructionSolidBodies, Object IncludeConstructionSurfaceBodies, Object IncludeConstructionCurveBodies, Object NumberOfIncludeBodies, Object IncludeBodies, Object CopyColors) As CopyConstruction
+CopyConstructions.AddEx(String FileName, Object XScale, Object YScale, Object ZScale, Object MirrorPlane, Object FamilyOfPartsMember, Object CoordinateSystem, Object IncludeDesignBody, Object IncludeConstructionSolidBodies, Object IncludeConstructionSurfaceBodies, Object IncludeConstructionCurveBodies, Object NumberOfIncludeBodies, Object IncludeBodies, Object CopyColors, String ConfigName, Object DeleteVoids) As CopyConstruction
+ExtrudedCutout.ApplyDirection1Treatment(TreatmentTypeConstants TreatmentType, DraftSideConstants TreatmentDraftSide, Double TreatmentDraftAngle, TreatmentCrownTypeConstants TreatmentCrownType, TreatmentCrownSideConstants TreatmentCrownSide, TreatmentCrownCurvatureSideConstants TreatmentCrownCurvatureSide, Double TreatmentCrownRadiusOrOffset, Double TreatmentCrownTakeOffAngle) As Void
+ExtrudedCutout.Delete() As Void
+ExtrudedCutout.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+ExtrudedCutout.Range(Double& x1, Double& y1, Double& Z1, Double& x2, Double& y2, Double& Z2) As Void
+ExtrudedCutouts.Add(Int32 NumberOfProfiles, Object[]& ProfileArray, FeaturePropertyConstants ProfileSide, FeaturePropertyConstants ExtentType1, FeaturePropertyConstants ExtentSide1, Double FiniteDepth1, Object KeyPointOrTangentFace1, KeyPointExtentConstants& KeyPointFlags1, Object FromFaceOrRefPlane, OffsetSideConstants FromFaceOffsetSide, Double FromFaceOffsetDistance, TreatmentTypeConstants TreatmentType1, DraftSideConstants TreatmentDraftSide1, Double TreatmentDraftAngle1, TreatmentCrownTypeConstants TreatmentCrownType1, TreatmentCrownSideConstants TreatmentCrownSide1, TreatmentCrownCurvatureSideConstants TreatmentCrownCurvatureSide1, Double TreatmentCrownRadiusOrOffset1, Double TreatmentCrownTakeOffAngle1, FeaturePropertyConstants ExtentType2, FeaturePropertyConstants ExtentSide2, Double FiniteDepth2, Object KeyPointOrTangentFace2, KeyPointExtentConstants& KeyPointFlags2, Object ToFaceOrRefPlane, OffsetSideConstants ToFaceOffsetSide, Double ToFaceOffsetDistance, TreatmentTypeConstants TreatmentType2, DraftSideConstants TreatmentDraftSide2, Double TreatmentDraftAngle2, TreatmentCrownTypeConstants TreatmentCrownType2, TreatmentCrownSideConstants TreatmentCrownSide2, TreatmentCrownCurvatureSideConstants TreatmentCrownCurvatureSide2, Double TreatmentCrownRadiusOrOffset2, Double TreatmentCrownTakeOffAngle2) As ExtrudedCutout
+ExtrudedCutouts.AddFinite(Profile Profile, FeaturePropertyConstants ProfileSide, FeaturePropertyConstants ProfilePlaneSide, Double Depth) As ExtrudedCutout
+ExtrudedCutouts.AddFromTo(Profile Profile, FeaturePropertyConstants ProfileSide, Object FromFaceOrRefPlane, Object ToFaceOrRefPlane) As ExtrudedCutout
+ExtrudedCutouts.AddThroughAll(Profile Profile, FeaturePropertyConstants ProfileSide, FeaturePropertyConstants ProfilePlaneSide) As ExtrudedCutout
+ExtrudedCutouts.Item(Object index) As ExtrudedCutout
+FamilyMember.AddSuppressedFeature(Object Feature) As Void
+Flanges.Add(Object pLocatedEdge, FeaturePropertyConstants FlangeSide, Double FlangeLength, Object ThicknessSide, Object InsideRadius, Object DimSide, Object BRType, Object BRWidth, Object BRLength, Object CRType, Object NeutralFactor, Object BnParamType, Object BendAngle, Object FlangeType, Object OffsetType, Object OffsetValue) As Flange
+Flanges.Item(Object index) As Flange
+Hole.Delete() As Void
+Hole.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+Hole.Range(Double& x1, Double& y1, Double& Z1, Double& x2, Double& y2, Double& Z2) As Void
+HoleData.Delete() As Void
+HoleDataCollection.Add(FeaturePropertyConstants HoleType, Double HoleDiameter, Object CounterboreDiameter, Object CounterboreDepth, Object CountersinkDiameter, Object CountersinkAngle, Object BottomAngle, Object TreatmentType, Object TaperMethod, Object Taper, Object ThreadMinorDiameter, Object ThreadDepthMethod, Object ThreadDepth, Object VBottomDimType, Object TaperDimType, Object CounterboreProfileLocationType, Object TaperLValue, Object TaperRValue, Object ThreadExternalDiameter, Object ThreadDescription, Object IgnoreSavedDefaultValues) As HoleData
+HoleDataCollection.AddEx(FeaturePropertyConstants HoleType, Object Standard, Object SubType, Object Size, Object Fit, Object HoleDiameter, Object CounterboreDiameter, Object CounterboreDepth, Object CountersinkDiameter, Object CountersinkAngle, Object BottomAngle, Object TreatmentType, Object TaperMethod, Object Taper, Object ThreadMinorDiameter, Object ThreadDepthMethod, Object ThreadDepth, Object VBottomDimType, Object TaperDimType, Object CounterboreProfileLocationType, Object TaperLValue, Object TaperRValue, Object ThreadExternalDiameter, Object ThreadDescription, Object IgnoreSavedDefaultValues, Object ThreadDiameterOption, Object ThreadTapDrillDiameter, Object HeadClearance, Object StartChamferOn, Object StartChamferSetback, Object StartChamferAngle, Object NeckChamferOn, Object NeckChamferSetback, Object NeckChamferAngle, Object EndChamferOn, Object EndChamferSetback, Object EndChamferAngle) As HoleData
+HoleDataCollection.Item(Object index) As HoleData
+Holes.AddFinite(Profile Profile, FeaturePropertyConstants ProfilePlaneSide, Double FiniteDepth, HoleData Data) As Hole
+Holes.AddFromTo(Profile Profile, Object FromFaceOrRefPlane, Object ToFaceOrRefPlane, HoleData Data) As Hole
+Holes.AddThroughAll(Profile Profile, FeaturePropertyConstants ProfilePlaneSide, HoleData Data) As Hole
+Holes.Item(Object index) As Hole
+Intersects.Add(Int32 nNumTargets, Object[]& TargetArray, Int32 nNumTools, Object[]& ToolsArray, SETargetDesignBodyOption TargetDesignBodyOption, SETargetConstructionBodyOption TargetConstructionBodyOption) As Intersect
+Model.ComputePhysicalProperties(Double Density, Double Accuracy, Double& Volume, Double& Area, Double& Mass, Double[]& CenterOfGravity, Double[]& CenterOfVolume, Double[]& GlobalMomentsOfInteria, Double[]& PrincipalMomentsOfInteria, Double[]& PrincipalAxes, Double[]& RadiiOfGyration, Double& RelativeAccuracyAchieved, Int32& Status) As Void
+Model.MakeActive() As Void
+Model.Recompute(Object Feature) As Void
+Models.AddBaseTab(Object Profile, FeaturePropertyConstants ExtentSide) As Model
+Models.AddBody(AddBodyTypeConstants igBodyType, String BodyName) As Void
+Models.AddFiniteBaseHelix(RefAxis HelixAxis, FeaturePropertyConstants AxisStart, Int32 NumCrossSections, Object[]& CrossSectionArray, FeaturePropertyConstants ProfileSide, Double Height, Double Pitch, Double NumberOfTurns, FeaturePropertyConstants HelixDir, Object TaperAngle, Object TaperSide, Object EndPitch, Object DeltaPitch, Object TaperStartRadius, Object TaperEndRadius, Object FromFaceOrRefPlane, Object ToFaceOrRefPlane) As Model
+Models.AddFiniteExtrudedProtrusion(Int32 NumberOfProfiles, Object[]& ProfileArray, FeaturePropertyConstants ProfilePlaneSide, Double ExtrusionDistance, Object KeyPointOrTangentFace, Object KeyPointFlags, Object FromSurfOrRefPlane, Object ToSurfOrRefPlane) As Model
+Models.AddFiniteRevolvedProtrusion(Int32 NumberOfProfiles, Object[]& ProfileArray, RefAxis ReferenceAxis, FeaturePropertyConstants ProfilePlaneSide, Double AngleofRevolution, Object KeyPointOrTangentFace, Object KeyPointFlags) As Model
+Models.Item(Object index) As Model
+Occurrence.AddSuppressionVariable() As SuppressVariable
+Occurrence.Delete() As Void
+Occurrence.GetMatrix(Double[]& Matrix) As Void
+Occurrence.GetOrigin(Double& OriginX, Double& OriginY, Double& OriginZ) As Void
+Occurrence.GetRangeBox(Double[]& MinRangePoint, Double[]& MaxRangePoint) As Void
+Occurrence.GetSuppressionVariable() As SuppressVariable
+Occurrence.GetTransform(Double& OriginX, Double& OriginY, Double& OriginZ, Double& AngleX, Double& AngleY, Double& AngleZ) As Void
+Occurrence.HasSuppressionVariable() As Boolean
+Occurrence.Mirror(Object pPlane) As Void
+Occurrence.PutMatrix(Double[]& Matrix, Boolean Replace) As Void
+Occurrence.PutTransform(Double OriginX, Double OriginY, Double OriginZ, Double AngleX, Double AngleY, Double AngleZ) As Void
+Occurrence.Range(Double& x_min, Double& y_min, Double& z_min, Double& x_max, Double& y_max, Double& z_max) As Void
+Pattern.Delete() As Void
+Pattern.Range(Double& x1, Double& y1, Double& Z1, Double& x2, Double& y2, Double& Z2) As Void
+Patterns.Add(Int32 NumberOfFeatures, Object[]& FeatureArray, Profile Profile, PatternTypeConstants PatternType) As Pattern
+Patterns.AddByCircular(Int32 NumberOfFeatures, Object[] FeatureArray, Object ReferencePlane, Int32 RadialCount, Double AngleSpacing, Double[] AxisPoint, PatternOffsetTypeConstants PatternMethod, PatternCurveAnchorSideConstants CurveDirection, Boolean ArcPattern) As Pattern
+Patterns.AddByRectangular(Int32 NumberOfFeatures, Object[] FeatureArray, Object ReferencePlane, Int32 XDirectionCount, Int32 YDirectionCount, Double XDirectionSpacing, Double YDirectionSpacing, Double RectangleAngle, PatternOffsetTypeConstants PatternMethod, Int32 ReferenceIndex) As Pattern
+Patterns.Item(Object index) As Pattern
+Relations3d.AddAngular(Object Element1, Object Element2, Boolean ReverseElement1Direction, Boolean ReverseElement2Direction, Object MeasureElement1, Object MeasureElement2, Double Angle, Boolean MeasureToPositiveSide, Boolean MeasureFromPositiveSide, Boolean MeasureCCW) As AngularRelation3d
+Relations3d.AddAxial(Object Axis1, Object Axis2, Boolean NormalsAligned) As AxialRelation3d
+Relations3d.AddGround(Occurrence Occurrence) As Object
+Relations3d.AddPlanar(Object Plane1, Object Plane2, Boolean NormalsAligned, Double[]& ConstrainingPoint1, Double[]& ConstrainingPoint2) As PlanarRelation3d
+Relations3d.AddPoint(Object PointGeometry, Relation3dGeometryConstants PointKeyPoint, Object ConnectGeometry, Object ConnectKeyPoint) As PointRelation3d
+Relations3d.AddTangent(Object Element1, Object Element2, Double[]& ConstrainingPoint1, Double[]& ConstrainingPoint2, Double Offset, Boolean IsHalfSpacePositive) As TangentRelation3d
+Relations3d.Item(Object Index) As Object
+RevolvedCutout.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+Round.Delete() As Void
+Round.Range(Double& x1, Double& y1, Double& Z1, Double& x2, Double& y2, Double& Z2) As Void
+Rounds.Add(Int32 NumberOfEdgeSets, Object EdgeSetArray, Object RadiusArray, Object RollAcrossTangentEdges, Object RollOrCapAcrossSharpEdges, Object RollAlongBlendEdges, Object ApplyVertexBlends) As Round
+Rounds.AddVariable(Int32 NumberOfEdgeSets, Object[]& EdgeSetArray, Int32 NumberOfVertices, Object[]& VertexArray, Double[]& VertexRadiusArray, Object RollAcrossTangentEdges, Object RollOrCapAcrossSharpEdges, Object RollAlongBlendEdges, Object ApplyVertexBlends) As Round
+Rounds.Item(Object index) As Round
+Slot.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+SlotGroup.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+Splits.Add(Int32 nNumTargets, Object[]& TargetArray, Int32 nNumTools, Object[]& ToolsArray, SETargetDesignBodyOption TargetDesignBodyOption, SETargetConstructionBodyOption TargetConstructionBodyOption) As Split
+Subtracts.Add(Int32 nNumTargets, Object[]& TargetArray, Int32 nNumTools, Object[]& ToolsArray, SESubtractDirection[]& DirectionArray, SETargetDesignBodyOption TargetDesignBodyOption, SETargetConstructionBodyOption TargetConstructionBodyOption) As Subtract
+Subtracts.AddEx(Int32 nNumTargets, Object[]& TargetArray, Int32 nNumTools, Object[]& ToolsArray, SESubtractDirection[]& DirectionArray, SETargetDesignBodyOption TargetDesignBodyOption, SETargetConstructionBodyOption TargetConstructionBodyOption, Boolean vbRecognizeHole, Boolean vbRecognizeThreads, Boolean vbApplyNearestLargerStandardHole, Boolean vbDoNotRecognizeHolesGreaterThan, Double RecognizeMaxHoleDiaLimit) As Subtract
+SweptCutout.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+Thread.Delete() As Void
+Thread.Range(Double& x1, Double& y1, Double& Z1, Double& x2, Double& y2, Double& Z2) As Void
+Threads.Add(Object HoleData, Int32 NumberOfCylinders, Object CylinderArray, Object CylinderEndArray, Object Reserved1, Object Reserved2) As Thread
+Threads.AddEx(Object HoleData, Int32 NumberOfCylinders, Object CylinderArray, Object CylinderEndArray, Boolean bPhysicalThread, Object Reserved1, Object Reserved2) As Thread
+Threads.Item(Object index) As Thread
+Unions.Add(Int32 nNumTargets, Object[]& TargetArray, Int32 nNumTools, Object[]& ToolsArray, SETargetDesignBodyOption TargetDesignBodyOption, SETargetConstructionBodyOption TargetConstructionBodyOption) As Union
+UserDefinedPatterns.Item(Object index) As UserDefinedPattern
+_ICopyConstructionsAuto.Add(String FileName, Object XScale, Object YScale, Object ZScale, Object MirrorPlane, Object FamilyOfPartsMember, Object CoordinateSystem, Object IncludeDesignBody, Object IncludeConstructionSolidBodies, Object IncludeConstructionSurfaceBodies, Object IncludeConstructionCurveBodies, Object NumberOfIncludeBodies, Object IncludeBodies, Object CopyColors) As CopyConstruction
+_ICopyConstructionsAuto.AddEx(String FileName, Object XScale, Object YScale, Object ZScale, Object MirrorPlane, Object FamilyOfPartsMember, Object CoordinateSystem, Object IncludeDesignBody, Object IncludeConstructionSolidBodies, Object IncludeConstructionSurfaceBodies, Object IncludeConstructionCurveBodies, Object NumberOfIncludeBodies, Object IncludeBodies, Object CopyColors, String ConfigName, Object DeleteVoids) As CopyConstruction
+_IExtrudedCutoutAuto.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+_IFamilyMemberAuto.AddSuppressedFeature(Object Feature) As Void
+_IHoleAuto.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+_IIntersectsAuto.Add(Int32 nNumTargets, Object[]& TargetArray, Int32 nNumTools, Object[]& ToolsArray, SETargetDesignBodyOption TargetDesignBodyOption, SETargetConstructionBodyOption TargetConstructionBodyOption) As Intersect
+_IRevolvedCutoutAuto.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+_ISlotAuto.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+_ISlotGroupAuto.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+_ISplitsAuto.Add(Int32 nNumTargets, Object[]& TargetArray, Int32 nNumTools, Object[]& ToolsArray, SETargetDesignBodyOption TargetDesignBodyOption, SETargetConstructionBodyOption TargetConstructionBodyOption) As Split
+_ISubtractsAuto.Add(Int32 nNumTargets, Object[]& TargetArray, Int32 nNumTools, Object[]& ToolsArray, SESubtractDirection[]& DirectionArray, SETargetDesignBodyOption TargetDesignBodyOption, SETargetConstructionBodyOption TargetConstructionBodyOption) As Subtract
+_ISubtractsAuto.AddEx(Int32 nNumTargets, Object[]& TargetArray, Int32 nNumTools, Object[]& ToolsArray, SESubtractDirection[]& DirectionArray, SETargetDesignBodyOption TargetDesignBodyOption, SETargetConstructionBodyOption TargetConstructionBodyOption, Boolean vbRecognizeHole, Boolean vbRecognizeThreads, Boolean vbApplyNearestLargerStandardHole, Boolean vbDoNotRecognizeHolesGreaterThan, Double RecognizeMaxHoleDiaLimit) As Subtract
+_ISweptCutoutAuto.GetBodyArray(Boolean& MultiBodyCut, Int32& NumberOfBodies, Object[]& BodyArray) As Void
+_IUnionsAuto.Add(Int32 nNumTargets, Object[]& TargetArray, Int32 nNumTools, Object[]& ToolsArray, SETargetDesignBodyOption TargetDesignBodyOption, SETargetConstructionBodyOption TargetConstructionBodyOption) As Union
