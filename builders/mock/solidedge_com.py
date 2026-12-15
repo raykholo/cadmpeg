@@ -1462,9 +1462,13 @@ def run(designs, app, output):
     app.folder=folder
     rows = []
     accepted={}
+    interrupted=False
     try:
         app.set('DisplayAlerts', False)
         for d in designs:
+            if interrupted:
+                with (folder/'FixtureBuilder.log').open('a') as log:log.write(d['id']+': not run: Solid Edge connection lost\n')
+                continue
             start = time.monotonic()
             row_start=time.time()-2
             row = dict(id=d['id'], app='SolidEdge', version=version, build='.'.join(version.split('.')[2:]), output=folder.name,
@@ -1518,6 +1522,7 @@ def run(designs, app, output):
                     row.update(status='ok', error='', files=[d['id']+d.get('suffix','.par'), d['id']+'.step'])
                     if 'measured' in row:accepted[d['id']]=row['measured']
             except Exception as ex:
+                interrupted=getattr(ex,'hresult',0) in (-2147023174,-2147023170,-2147417848,-2147418105,-2147418094)
                 error = d['id']+': '+trace[0]+': line '+str(trace[1])+': '+re.sub(r'[A-Z]:\\[^\r\n]+', '<path>', str(ex))
                 if len(trace)>2:error += ' [emitter step '+trace[0]+'; recipe '+trace[2]+']'
                 if getattr(ex,'hresult',0) in (-2147352573,-2147352570):

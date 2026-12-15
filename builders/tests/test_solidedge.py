@@ -1655,6 +1655,33 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn('ErrorContext(location)', source)
         self.assertNotIn('__LINE_STEPS__', source)
 
+    def test_rpc_failure_preserves_partial_part(self):
+        from unittest.mock import patch
+        app=Application()
+        original=Node.call
+        builds=0
+        def call(node,name,*args):
+            nonlocal builds
+            if node.kind=='Models' and name=='AddFiniteExtrudedProtrusion':
+                builds+=1
+                if builds==2:
+                    error=RuntimeError('RPC server unavailable')
+                    error.hresult=-2147023174
+                    raise error
+            return original(node,name,*args)
+        batch=[dict(self.by_id[i],expect={}) for i in ('P01a','P01b','P02a')]
+        with patch.object(Node,'call',call):
+            rows=run(batch,app,self.tmp.name)
+        self.assertEqual([r['status'] for r in rows],['ok','failed'])
+        self.assertIn('RPC server unavailable',rows[1]['error'])
+        self.assertIn('P02a: not run', (app.folder/'FixtureBuilder.log').read_text())
+        with zipfile.ZipFile(str(app.folder)+'.zip') as archive:
+            self.assertEqual(json.loads(archive.read(app.folder.name+'/results.json')),rows)
+            for file in rows[0]['files']:self.assertIn(app.folder.name+'/'+file,archive.namelist())
+        self.assertIn('If ConnectionLost(ex) Then interrupted = ex',module_source(self.spec))
+        self.assertLess(HOST.index('Dim zip As String = WriteZip(run)'),HOST.index('Finished recipes are saved.'))
+        self.assertIn('"Restart Solid Edge and run part "',HOST)
+
     def test_results_log_privacy_cleanup_and_alerts_on_failure(self):
         app=Application();app.fail_member='Models.AddFiniteExtrudedProtrusion';rows=run(self.designs,app,self.tmp.name)
         self.assertEqual([len(s) for s in app.snapshots],list(range(1,len(self.designs)+1)))
@@ -1771,7 +1798,7 @@ class SolidEdgeTests(unittest.TestCase):
         # reaches the console through Hide-PrivatePath. The diagnostics build in their own neutral folder and sweep it.
         launch=HOST[HOST.index('Public Sub Launch('):]
         order=[launch.index(x) for x in ('Dim buildParent As String = If(BuildFolderProblem(chosen) = "", chosen, root)','SolidEdgeFixtureBuilder.Run(buildParent, selected)',
-                                         'PrivacySweep(run)','UpdatePrivacyResults(run)','If crash IsNot Nothing Then Throw','Dim zip As String = WriteZip(run)',
+                                         'PrivacySweep(run)','UpdatePrivacyResults(run)','Dim zip As String = WriteZip(run)',
                                          'System.IO.File.Copy(zip, copy)','If Not Unattended() Then','System.IO.File.Copy(zip, onDesk)')]
         self.assertEqual(order,sorted(order))
         self.assertIn('If Dropped.ContainsKey(full) Then Continue For',HOST[HOST.index('Public Function WriteZip('):])

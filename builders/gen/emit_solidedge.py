@@ -4701,6 +4701,19 @@ __DRAFT_VB__
         Return "The builder stopped: " & SafeError(ex)
     End Function
 
+    Public Function ConnectionLost(ByVal ex As Exception) As Boolean
+        While ex IsNot Nothing
+            If TypeOf ex Is System.Runtime.InteropServices.COMException Then
+                Select Case CType(ex, System.Runtime.InteropServices.COMException).ErrorCode
+                    Case &H800706BA, &H800706BE, &H80010108, &H80010007, &H80010012
+                        Return True
+                End Select
+            End If
+            ex = ex.InnerException
+        End While
+        Return False
+    End Function
+
     Public Sub Run(ByVal output As String, ByVal payload As String)
         Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
         Dim oldAlerts As Boolean = CBool(app.DisplayAlerts)
@@ -4745,7 +4758,12 @@ __DRAFT_VB__
                 End If
             Catch ex As Exception
             End Try
+            Dim interrupted As Exception = Nothing
             For Each design As Object In designs
+                If interrupted IsNot Nothing Then
+                    File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), CStr(design("id")) & ": not run: Solid Edge connection lost" & Environment.NewLine)
+                    Continue For
+                End If
                 Dim id As String = CStr(design("id"))
                 currentRecipe=id
                 recipeOperation="recipe setup"
@@ -4854,6 +4872,7 @@ __DRAFT_VB__
                         If nativeSuffix<>".asm" Then acceptedMeasurements(id)=CType(row("measured"),Dictionary(Of String,Object))
                     End If
                 Catch ex As Exception
+                    If ConnectionLost(ex) Then interrupted = ex
                     LogDispatchFailure(ex, stepName)
                     Dim location As Integer = Erl()
                     If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
@@ -4878,6 +4897,7 @@ __DRAFT_VB__
                             stepName = "Close"
                             doc.Close(False, System.Reflection.Missing.Value, False)
                         Catch ex As Exception
+                            If ConnectionLost(ex) Then interrupted = ex
                             Dim errorText As String = id & ": Close: line " & CStr(Erl()) & ": " & SafeError(ex)
                             File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
                             row("status") = "failed"
@@ -4888,6 +4908,7 @@ __DRAFT_VB__
                         Try
                             Readback(app, id, nativeSuffix, row)
                         Catch ex As Exception
+                            If ConnectionLost(ex) Then interrupted = ex
                             Dim location As Integer = Erl()
                             If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
                             Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex) & ErrorContext(location)
@@ -4982,8 +5003,13 @@ __DRAFT_VB__
                     File.WriteAllText(Path.Combine(RunFolder, "results.json"), serializer.Serialize(rows))
                 End Try
             Next
+            If interrupted IsNot Nothing Then Throw interrupted
         Finally
-            app.DisplayAlerts = oldAlerts
+            Try
+                app.DisplayAlerts = oldAlerts
+            Catch ex As Exception
+                LogMessage("Restore alerts: " & SafeError(ex))
+            End Try
             If filtered Then BusyRetryFilter.Restore(oldFilter)
         End Try
     End Sub
