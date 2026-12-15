@@ -407,7 +407,7 @@ class InventorContractTests(unittest.TestCase):
                 elif kind == 'hole':
                     call = next(c for c in calls if c[0] == feature_method(op))
                     self.assertAlmostEqual(call[2], op['dia']/10)
-                    self.assertEqual(call[3] if op.get('through_all') else call[4], {'+':20993,'-':20994}[op.get('direction','-')])
+                    self.assertEqual(call[3] if op.get('through_all') else call[4], {'+':20993,'-':20994}[op.get('direction','+')])
                     start = 4 if op.get('through_all') else 5
                     if op['hole_type'] == 'counterbore':
                         self.assertEqual(call[start:start+2], (op['cb_dia']/10,op['cb_depth']/10))
@@ -1821,7 +1821,7 @@ class InventorDrawingTests(unittest.TestCase):
 
 
 class InventorHoleRetryTests(unittest.TestCase):
-    """P03a on Inventor 2016: the hole taken the blocked way removes nothing; the retry must start from a fresh face and sketch."""
+    """P03a: the hole taken the blocked way removes nothing, on any version; the retry must start from a fresh face and sketch."""
     @classmethod
     def setUpClass(cls):
         cls.module = generated(json.loads(REAL.read_text()))
@@ -1837,13 +1837,15 @@ class InventorHoleRetryTests(unittest.TestCase):
         return app, rows[0]
 
     def test_the_retry_after_a_hole_that_removed_nothing_selects_the_face_again_and_sketches_anew(self):
-        app, row = self.build('P03a', 20, 20994)   # the default hole direction for a hole is negative (20994): blocked here
-        self.assertEqual(row['status'], 'ok', row['error'])
-        holes = [c for c in app.calls if c[0] == 'HoleFeatures.AddDrilledByThroughAllExtent']
-        self.assertEqual([c[3] for c in holes], [20994, 20993])
-        self.assertEqual(app.holes_cut, 1)
-        self.assertIn(('HoleFeatureDrilledByThroughAllExtent.Delete',), app.calls)
-        self.assertEqual(sum(1 for c in app.calls if c[0] == 'Sketches.Add' and not isinstance(c[1], str)), 2)   # one sketch per attempt
+        for major in (20, 22, 29, 30):
+            with self.subTest(major=major):
+                app, row = self.build('P03a', major, 20993)   # the default direction (20993) is blocked here
+                self.assertEqual(row['status'], 'ok', row['error'])
+                holes = [c for c in app.calls if c[0] == 'HoleFeatures.AddDrilledByThroughAllExtent']
+                self.assertEqual([c[3] for c in holes], [20993, 20994])
+                self.assertEqual(app.holes_cut, 1)
+                self.assertIn(('HoleFeatureDrilledByThroughAllExtent.Delete',), app.calls)
+                self.assertEqual(sum(1 for c in app.calls if c[0] == 'Sketches.Add' and not isinstance(c[1], str)), 2)   # one sketch per attempt
 
     def test_a_polyline_outline_with_a_dimension_on_every_line_is_extruded_again_without_them_on_2016(self):
         design = self.designs['D04a']
@@ -1887,8 +1889,8 @@ class InventorHoleRetryTests(unittest.TestCase):
                     self.assertEqual(second[1].Count, 2)   # the hole and the row
                     self.assertEqual(first[1].Count, 1)
 
-    def test_a_hole_that_cuts_the_first_time_is_made_once_and_newer_inventor_is_not_retried(self):
-        for major, blocked in ((20, 20993), (22, 20994)):
+    def test_a_hole_that_cuts_the_first_time_is_made_once(self):
+        for major, blocked in ((20, 20994), (22, 20994), (30, 20994), (30, None)):
             with self.subTest(major=major, blocked=blocked):
                 app, row = self.build('P03a', major, blocked)
                 self.assertEqual(row['status'], 'ok', row['error'])

@@ -16,7 +16,7 @@ import zlib
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.12.14.2"
+BUILDER_VERSION = "2026.12.15.1"
 RECIPE_SECONDS = 120
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -1762,7 +1762,7 @@ class Builder:
             return self.remember(op, self.assembly(op))
         f = self.cd.Features
         operation = {"new": 20485, "join": 20481, "cut": 20482, "intersect": 20483}.get(op.get("op", "join"), 20481)
-        direction = {"+": 20993, "-": 20994, "sym": 20995}.get(op.get("direction", "-" if kind == "hole" else "+"), 20993)
+        direction = {"+": 20993, "-": 20994, "sym": 20995}.get(op.get("direction", "+"), 20993)
         if kind == "sketch":
             plane = self.select(op["on_face"]) if "on_face" in op else self.plane(op.get("plane", "XY"))
             self.step = 'Add'
@@ -1941,8 +1941,8 @@ class Builder:
             name = "Add" + subtype + ("ByThroughAllExtent" if op.get("through_all") else "ByDistanceExtent")
             before = self.bodies_volume()
             result = getattr(f.HoleFeatures, name)(*args)
-            if int(self.app.SoftwareVersion.Major) < 22 and before is not None and abs(self.bodies_volume() - before) < 1e-6:
-                # Inventor 2016 takes the hole direction against the sketch normal on some faces: redo it the other way round.
+            if before is not None and abs(self.bodies_volume() - before) < 1e-6:
+                # The hole was made away from the material (P03a came out as a solid block on 2025 and 2026): redo it the other way round.
                 # Deleting the hole invalidates the face and the sketch it used (a Sketches.Add on the old face is E_FAIL, measured on
                 # 2016 for P03a): select the face again and sketch on that.
                 result.Delete()
@@ -1953,6 +1953,8 @@ class Builder:
                 args[0] = f.HoleFeatures.CreateSketchPlacementDefinition(self.objects([sketch.SketchPoints.Add(sketch.ModelToSketchSpace(self.p(at)), True) for at in points]))
                 args[index] = 20994 if args[index] == 20993 else 20993
                 result = getattr(f.HoleFeatures, name)(*args)
+                if abs(self.bodies_volume() - before) < 1e-6:
+                    raise ValueError("the hole removes no material in either direction")
         elif kind == "fillet":
             self.step = 'AddSimple'
             result = f.FilletFeatures.AddSimple(self.objects([self.select(e) for e in op["edges"]], "Edge"), op["r"]/10)
