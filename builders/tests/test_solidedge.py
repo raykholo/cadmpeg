@@ -239,7 +239,8 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertAlmostEqual(data[5], 8 / 1000)
         notes = [c[3][0] for c in self.by_id['P17f']['plan'] if c[2] == 'CardNote']
         note = next(note for note in notes if 'thread_len' in note)
-        for detail in ('not bound by this builder', 'set_ThreadDepth(Double)', 'Check by hand', '6 mm', 'restore 8 mm'):
+        for detail in ('not bound by this builder', 'set_ThreadDepth(Double)', 'create/bind it', '6 mm',
+                       'verify the thread length changes', 'restore 8 mm'):
             self.assertIn(detail, note)
         # a thread row the table does not hold is a mismatch, not a pass
         bad = json.loads(json.dumps(self.by_id['P17a']))
@@ -1150,6 +1151,13 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn('If restoreHidden Then doc.Application.Visible = True', source)
         self.assertRegex(source, r'Finally\n\s*(?:\d+: )?\s*If restoreHidden Then doc\.Application\.Visible = False')
         self.assertIn('Case "--visible-for-representations"', MAIN)
+        # VB block scope: the read-back must be stored inside the Try that declares it.
+        block = source[source.index('Dim visibility As New List(Of Boolean)()'):]
+        self.assertLess(block.index('readbacks("occurrence_visible")'), block.index('Finally'))
+
+    def test_a_crash_before_the_run_folder_exists_keeps_its_own_message(self):
+        host = (ROOT / 'builders/gen/solidedge_host.vb').read_text()
+        self.assertIn('crash IsNot Nothing AndAlso (String.IsNullOrEmpty(run) OrElse Not File.Exists(', host)
 
     def test_l_bracket_and_sloped_plate_parts_for_the_drawing_recipes(self):
         for rid in ('D04a','D06a'):
