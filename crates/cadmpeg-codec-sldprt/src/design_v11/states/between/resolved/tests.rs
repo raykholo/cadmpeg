@@ -478,3 +478,19 @@ fn face_operand_requires_one_input_face() {
     let ambiguous = cube(&[("top", 4), ("bottom", 4)]);
     assert!(super::Records::new(&ambiguous).entity(&[&list]).is_none());
 }
+
+#[test]
+fn a_unique_edge_must_also_match_its_stored_end_faces() {
+    let state = cube(&FACES);
+    let records = super::Records::new(&state);
+    let lists = [list(1), list(3), list(2), list(2)];
+    let lists = lists
+        .iter()
+        .map(|list| list.iter().map(|&v| i64::from(v)).collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    assert!(records.entity(&[&lists[0], &lists[1]]).is_some());
+    assert!(records
+        .entity(&[&lists[0], &lists[1], &lists[2], &lists[3]])
+        .is_none());
+    assert!(records.entity(&[&lists[0], &lists[1], &lists[2]]).is_none());
+}

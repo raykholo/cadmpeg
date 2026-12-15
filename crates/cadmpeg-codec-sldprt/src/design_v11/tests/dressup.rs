@@ -3,7 +3,9 @@
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::design::ids::ParameterId;
-use cadmpeg_ir::design::names::{GenerationRole, NameKind, NativeName, NativeNameValue, TopoName};
+use cadmpeg_ir::design::names::{
+    GenerationRole, Generator, NameKind, NativeName, NativeNameValue, TopoName,
+};
 use cadmpeg_ir::design::ops::dressup::{
     Along, ChamferSize, FilletSet, FilletSize, RoundSide, StationAt,
 };
@@ -157,7 +159,19 @@ fn the_hops_of_a_nist_fillet_are_ids_of_faces_of_the_part() {
             .unwrap();
         for pick in fillet_picks(feature) {
             assert!(
-                matches!(&pick.target, PickTarget::Entity(TopoName::Bounded { .. })),
+                matches!(
+                    &pick.target,
+                    PickTarget::Entity(
+                        TopoName::Bounded { .. }
+                            | TopoName::Generated {
+                                kind: NameKind::Edge,
+                                role: Some(GenerationRole::Start | GenerationRole::End),
+                                generator: Some(Generator::SketchEntity(_)),
+                                index: None,
+                                ..
+                            }
+                    )
+                ),
                 "{name}"
             );
             let mut rest = integers(pick.native.as_ref().unwrap()).unwrap();

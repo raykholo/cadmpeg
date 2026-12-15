@@ -8,7 +8,9 @@ use cadmpeg_ir::design::construction::{
     Construction, ConstructionInput, ConstructionKind, InputReference, InputRole, Relation, Subject,
 };
 use cadmpeg_ir::design::ids::SketchId;
-use cadmpeg_ir::design::names::{NativeName, NativeNameValue, TopoName};
+use cadmpeg_ir::design::names::{
+    GenerationRole, Generator, NameKind, NativeName, NativeNameValue, TopoName,
+};
 use cadmpeg_ir::design::selection::{
     Anchor, MemberOrder, Members, NativeOwner, OrderedSelection, PickTarget, Picked, Picks,
     Selection,
@@ -280,11 +282,48 @@ fn bounded_edge(
         .iter()
         .map(|list| name(list))
         .collect::<Option<BTreeSet<_>>>()?;
-    Some(TopoName::Bounded {
+    Some(generated_edge(&faces).unwrap_or(TopoName::Bounded {
         faces,
         ends,
         index: None,
-    })
+    }))
+}
+
+fn generated_edge(faces: &BTreeSet<TopoName>) -> Option<TopoName> {
+    let mut names = faces.iter();
+    let (first, second) = (names.next()?, names.next()?);
+    if names.next().is_some() {
+        return None;
+    }
+    for (side, cap) in [(first, second), (second, first)] {
+        if let (
+            TopoName::Generated {
+                kind: NameKind::Face,
+                feature,
+                role: Some(GenerationRole::Side),
+                generator: Some(generator @ Generator::SketchEntity(_)),
+                index: None,
+            },
+            TopoName::Generated {
+                kind: NameKind::Face,
+                feature: cap_feature,
+                role: Some(role @ (GenerationRole::Start | GenerationRole::End)),
+                ..
+            },
+        ) = (side, cap)
+        {
+            if feature == cap_feature {
+                return Some(TopoName::Generated {
+                    kind: NameKind::Edge,
+                    feature: feature.clone(),
+                    role: Some(role.clone()),
+                    generator: Some(generator.clone()),
+                    index: None,
+                });
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -304,6 +343,51 @@ mod tests {
             generator: None,
             index: None,
         })
+    }
+
+    #[test]
+    fn rim_names_require_one_producer_and_a_sketch_generator() {
+        use cadmpeg_ir::design::ids::SketchEntityId;
+
+        let feature = FeatureId::mint("sldprt:model:feature#1").unwrap();
+        let generator =
+            Generator::SketchEntity(SketchEntityId::mint("sldprt:model:sketch-entity#1").unwrap());
+        let side = TopoName::Generated {
+            kind: NameKind::Face,
+            feature: feature.clone(),
+            role: Some(GenerationRole::Side),
+            generator: Some(generator.clone()),
+            index: None,
+        };
+        for role in [GenerationRole::Start, GenerationRole::End] {
+            let cap = TopoName::Generated {
+                kind: NameKind::Face,
+                feature: feature.clone(),
+                role: Some(role.clone()),
+                generator: None,
+                index: Some(0),
+            };
+            assert_eq!(
+                generated_edge(&[side.clone(), cap.clone()].into()),
+                Some(TopoName::Generated {
+                    kind: NameKind::Edge,
+                    feature: feature.clone(),
+                    role: Some(role),
+                    generator: Some(generator.clone()),
+                    index: None,
+                })
+            );
+            let mut other = cap.clone();
+            if let TopoName::Generated { feature, .. } = &mut other {
+                *feature = FeatureId::mint("sldprt:model:feature#2").unwrap();
+            }
+            assert_eq!(generated_edge(&[side.clone(), other].into()), None);
+            let mut unknown = side.clone();
+            if let TopoName::Generated { generator, .. } = &mut unknown {
+                *generator = None;
+            }
+            assert_eq!(generated_edge(&[unknown, cap].into()), None);
+        }
     }
 
     #[test]

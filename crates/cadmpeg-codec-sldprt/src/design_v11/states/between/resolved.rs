@@ -91,8 +91,11 @@ impl<'a> Records<'a> {
                 .cloned()
                 .map(EntityRef::Face),
             [first, second, ends @ ..] => {
+                if !matches!(ends.len(), 0 | 2) {
+                    return None;
+                }
                 let mut edges = self.between(self.faces(first), self.faces(second));
-                if let (2.., [start, end]) = (edges.len(), ends) {
+                if let [start, end] = ends {
                     let (start, end) = (self.faces(start), self.faces(end));
                     edges.retain(|edge| self.ends_at(edge, start, end));
                 }
