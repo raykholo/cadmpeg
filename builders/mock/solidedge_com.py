@@ -57,7 +57,7 @@ SIGNATURES.update({
  'Rounds': {'Add': (3,'Round',(1,2)), 'AddVariable': (5,'Round',(1,3,4))},
  'Chamfers': {'AddEqualSetback': (3,'Chamfer',(1,)), 'AddUnequalSetback': (5,'Chamfer',(2,)), 'AddSetbackAngle': (5,'Chamfer',(2,))},
  'Thinwalls': {'Add': (3,'Thinwall',(2,))},
- 'Patterns': {'AddByRectangular': (10,'Pattern',(1,)), 'AddByCircular': (9,'Pattern',(1,5))},
+ 'Patterns': {'AddByFill': (12,'Pattern',(1,3)), 'AddByRectangular': (10,'Pattern',(1,)), 'AddByCircular': (9,'Pattern',(1,5))},
  'MirrorCopies': {'Add': (3,'MirrorCopy',(2,))},
  'helpers': {'BasePlane': (2,'Plane',()), 'FaceAt': (7,'Face',()), 'EdgeAt': (5,'Edge',()), 'VertexAt': (4,'Vertex',()), 'ChamferFace': (3,'Face',()), 'OtherFace': (3,'Face',())},
 })
@@ -75,7 +75,7 @@ SIGNATURES['ContourFlanges']={'Add':(22,'ContourFlange',())}
 SIGNATURES['Unbends']={'Add':(2,'Unbend',())}
 SIGNATURES['Rebends']={'Add':(1,'Rebend',())}
 SIGNATURES['MultiEdgeFlanges']={'Add':(26,'Flange',())}
-SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'ExtrudeTwoSided':(4,'Model',()),'NewBody':(2,None,()),'SurfaceBody':(4,'Surface',()),'TrimBody':(3,None,()),'SplitFaceBy':(3,None,()),'CheckHolePattern':(6,None,()),'IntersectBodies':(3,None,()),'SplitBody':(3,None,()),'FromToFace':(6,'ExtrudedProtrusion',()),'TaperExtrusion':(4,None,()),'BodyVolume':(1,'Double',()),'CheckContourBase':(7,None,()),'BendFace':(1,'Face',()),'FlatBendFace':(2,'Face',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,()),'ComponentFile':(2,'String',()),'FusionJoint':(5,None,()),'DriveJoint':(4,None,())})
+SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'ExtrudeTwoSided':(4,'Model',()),'NewBody':(2,None,()),'SurfaceBody':(4,'Surface',()),'TrimBody':(3,None,()),'SplitFaceBy':(3,None,()),'CheckPatternOccurrences':(2,None,()),'CheckHolePattern':(6,None,()),'IntersectBodies':(3,None,()),'SplitBody':(3,None,()),'FromToFace':(6,'ExtrudedProtrusion',()),'TaperExtrusion':(4,None,()),'BodyVolume':(1,'Double',()),'CheckContourBase':(7,None,()),'BendFace':(1,'Face',()),'FlatBendFace':(2,'Face',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,()),'ComponentFile':(2,'String',()),'FusionJoint':(5,None,()),'DriveJoint':(4,None,())})
 # Assemblies A11 and up: the emitted helpers wrap the measured Solid Edge routes (subassembly files, family members,
 # mirror and pattern of occurrences, flexible subassemblies, base-plane and point relations, free-motion and placement checks).
 SIGNATURES['helpers'].update({'SubAssemblyFile':(3,'String',()),'FamilyPartFile':(6,'String',()),'PlaceFamilyMember':(3,'Occurrence',()),
@@ -158,6 +158,7 @@ ENUM_NAMES={
  'FeaturePropertyConstants': {'igFlangeCenterOfEdge','igFlangeStartFromEndEdge','igFlangeEndFromEndEdge','igFlangeFromBothEndsOfEdge','igOutsideDimension','igInsideDimension','igFlangeFullEdge','igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection','igStart','igEnd'},
  'SheetMetalGlobalConstants': {'seSheetMetalGlobalMaterialThickness','seSheetMetalGlobalBendRadius','seSheetMetalGlobalNeutralFactor'},
  'ReferenceElementConstants': {'igReverseNormalSide','igNormalSide','igPivotStart'},
+ 'FillPatternMethodConstants': {'seRectangularFillMethod'},
  'PatternOffsetTypeConstants': {'sePatternFixedOffset'},
  'PatternCurveAnchorSideConstants': {'sePatternCurveLeftSide'},
 }
@@ -179,7 +180,7 @@ ARRAY_TYPES={
  ('Models','AddLoftedProtrusion'):{1:'Profile',2:'Int32',3:'Object'},
  ('Rounds','Add'):{1:'Edge',2:'Double'}, ('Rounds','AddVariable'):{1:'Edge',3:'Vertex',4:'Double'},
  ('Chamfers','AddEqualSetback'):{1:'Edge'}, ('Chamfers','AddUnequalSetback'):{2:'Edge'}, ('Chamfers','AddSetbackAngle'):{2:'Edge'},
- ('Thinwalls','Add'):{2:'Face'}, ('Relations3d','AddPlanar'):{3:'Double',4:'Double'}, ('Patterns','AddByCircular'):{5:'Double'},
+ ('Patterns','AddByFill'):{3:'Profile'}, ('Thinwalls','Add'):{2:'Face'}, ('Relations3d','AddPlanar'):{3:'Double',4:'Double'}, ('Patterns','AddByCircular'):{5:'Double'},
 }
 ARRAY_TYPES[('BSplineCurves2d','AddByPointsWithCloseOption')]={2:'Double'}
 ARRAY_TYPES[('helpers','CheckPlacements')]={1:'Double'}

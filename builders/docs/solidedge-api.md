@@ -80,7 +80,7 @@ The [DimensionType property page](https://support.industrysoftware.automation.si
 
 ## Remaining coverage review (2026-12-11)
 
-The builder retains 263 scripted designs out of 270. The seven that remain are S02i, S03f, S09a, S09b, S10a, A23b and F10h (below).
+The builder retains 266 scripted designs out of 275. The nine that remain are P34d, P34e, S02i, S03f, S09a, S09b, S10a, A23b and F10h (below).
 P04f-h, P17a-f, P18a, P20a and P20b are scripted from signatures read by reflection on Solid Edge 2026; none of
 them has had a full run on an installed Solid Edge yet. Each one fails loudly (never builds something else) when
 a call or its read-back does not match.

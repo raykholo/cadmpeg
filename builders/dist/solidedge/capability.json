@@ -737,6 +737,26 @@
   "scripted": true,
   "why_not": ""
  },
+ "P34a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P34b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P34c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P34d": {
+  "scripted": false,
+  "why_not": "Unmeasured native route: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe also failed, so no successful suppression route is measured."
+ },
+ "P34e": {
+  "scripted": false,
+  "why_not": "Unmeasured native route: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe also failed, so no successful suppression route is measured."
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""

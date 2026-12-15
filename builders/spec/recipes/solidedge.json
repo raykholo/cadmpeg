@@ -440,9 +440,42 @@
           "why_not": "",
           "scripted": true
         },
-        "f": {"from": "a", "edit": [{"index": 2, "suppress": true}], "source_text": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f", "scripted": true, "why_not": ""},
-        "g": {"from": "b", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from b: suppress its fillet, change nothing else. Save As P04g", "scripted": true, "why_not": ""},
-        "h": {"from": "c", "edit": [{"index": 2, "suppress": true}], "source_text": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h", "scripted": true, "why_not": ""}
+        "f": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "suppress": true
+            }
+          ],
+          "source_text": "from a: suppress the fillet (leave it in the tree; do not delete it) and change nothing else; the part is the plain block again. Save As P04f",
+          "scripted": true,
+          "why_not": ""
+        },
+        "g": {
+          "from": "b",
+          "edit": [
+            {
+              "index": 2,
+              "suppress": true
+            }
+          ],
+          "source_text": "the same from b: suppress its fillet, change nothing else. Save As P04g",
+          "scripted": true,
+          "why_not": ""
+        },
+        "h": {
+          "from": "c",
+          "edit": [
+            {
+              "index": 2,
+              "suppress": true
+            }
+          ],
+          "source_text": "the same from c: suppress its two-edge fillet, change nothing else. Save As P04h",
+          "scripted": true,
+          "why_not": ""
+        }
       },
       "id": "P04",
       "rev": 6,
@@ -533,9 +566,51 @@
           ],
           "manual": "By symmetry, the evenly varying fillet has the same volume as P04d (about 5990.7 mm\u00b3), so we compare the volume by hand."
         },
-        "f": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
-        "g": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]},
-        "h": {"volume": 6000, "bbox": [[-10, -15, 0], [10, 15, 10]]}
+        "f": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "g": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "h": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        }
       },
       "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
@@ -2016,7 +2091,7 @@
       "title": "Standard-table inch and metric threads",
       "base": null,
       "scripted": true,
-      "source_text": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment.",
+      "source_text": "New design: on XY, circle \u00d86.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create \u2192 Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125\u03c0 mm\u00b3, bbox (\u22123.175,\u22123.175,0)\u2026(3.175,3.175,20); b is one solid, 3 faces, volume 180\u03c0 mm\u00b3, bbox (\u22123,\u22123,0)\u2026(3,3,20); c is one solid, 7 faces, volume 6000\u221262.5\u03c0 mm\u00b3, bbox (\u221210,\u221215,0)\u2026(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138\u03c0 mm\u00b3, bbox (\u22122.413,\u22122.413,0)\u2026(2.413,2.413,20); f has a\u2019s initial geometry. We check d\u2019s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment.",
       "variants": {
         "a": {
           "ops": [
@@ -2069,7 +2144,7 @@
               }
             }
           ],
-          "source_text": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment."
+          "source_text": "New design: on XY, circle \u00d86.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create \u2192 Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125\u03c0 mm\u00b3, bbox (\u22123.175,\u22123.175,0)\u2026(3.175,3.175,20); b is one solid, 3 faces, volume 180\u03c0 mm\u00b3, bbox (\u22123,\u22123,0)\u2026(3,3,20); c is one solid, 7 faces, volume 6000\u221262.5\u03c0 mm\u00b3, bbox (\u221210,\u221215,0)\u2026(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138\u03c0 mm\u00b3, bbox (\u22122.413,\u22122.413,0)\u2026(2.413,2.413,20); f has a\u2019s initial geometry. We check d\u2019s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment."
         },
         "b": {
           "ops": [
@@ -2122,7 +2197,7 @@
               }
             }
           ],
-          "source_text": "New design: circle Ø6 centered at the origin on XY, Extrude 20 in +Z. Thread the outside face (3,0,10): ISO Metric profile, size 6 mm, M6x1, pitch 1 mm, class 6g, right hand, full length 20, offset 0, Modeled on. Select the standard-table entry; do not sketch a thread profile. Inventor Thread is cosmetic only: skip b there."
+          "source_text": "New design: circle \u00d86 centered at the origin on XY, Extrude 20 in +Z. Thread the outside face (3,0,10): ISO Metric profile, size 6 mm, M6x1, pitch 1 mm, class 6g, right hand, full length 20, offset 0, Modeled on. Select the standard-table entry; do not sketch a thread profile. Inventor Thread is cosmetic only: skip b there."
         },
         "c": {
           "ops": [
@@ -2197,7 +2272,7 @@
               }
             }
           ],
-          "source_text": "New design: rectangle 20 × 30 centered on XY, Extrude 10 in +Z. Simple Hole Ø5 through all at (0,0,10). Thread the inner cylindrical face (2.5,0,5): ISO Metric profile, size 6 mm, M6x1, pitch 1 mm, class 6H, right hand, full length 10, offset 0, Modeled off. Select the hole wall, not the outer faces."
+          "source_text": "New design: rectangle 20 \u00d7 30 centered on XY, Extrude 10 in +Z. Simple Hole \u00d85 through all at (0,0,10). Thread the inner cylindrical face (2.5,0,5): ISO Metric profile, size 6 mm, M6x1, pitch 1 mm, class 6H, right hand, full length 10, offset 0, Modeled off. Select the hole wall, not the outer faces."
         },
         "d": {
           "ops": [
@@ -2250,7 +2325,7 @@
               }
             }
           ],
-          "source_text": "New design: on XY, fully constrained circle Ø4.826 (0.190 inch) centered at (0,0,0), Extrude 20 in +Z. Thread the outside cylindrical face (2.413,0,10): ANSI Unified Screw Threads, numbered size #10, designation #10-32 UNF, pitch 0.79375 mm (32 TPI), class 2A, right hand, full length 20, offset 0, Modeled on. Use the native standard table, not a helix or sweep."
+          "source_text": "New design: on XY, fully constrained circle \u00d84.826 (0.190 inch) centered at (0,0,0), Extrude 20 in +Z. Thread the outside cylindrical face (2.413,0,10): ANSI Unified Screw Threads, numbered size #10, designation #10-32 UNF, pitch 0.79375 mm (32 TPI), class 2A, right hand, full length 20, offset 0, Modeled on. Use the native standard table, not a helix or sweep."
         },
         "e": {
           "ops": [
@@ -2369,7 +2444,7 @@
               }
             }
           ],
-          "source_text": "New design as a (Ø6.35 × 20 rod, 1/4-20 UNC class 2A, right hand, cosmetic). Parameters: thread_len = 8 mm. Create this standalone user parameter first; untick Full Length and enter thread_len as the thread Length expression, Offset 0 from the top edge at z = 20. Change thread_len temporarily to 6 mm and check that the thread length follows, then restore 8 mm before saving."
+          "source_text": "New design as a (\u00d86.35 \u00d7 20 rod, 1/4-20 UNC class 2A, right hand, cosmetic). Parameters: thread_len = 8 mm. Create this standalone user parameter first; untick Full Length and enter thread_len as the thread Length expression, Offset 0 from the top edge at z = 20. Change thread_len temporarily to 6 mm and check that the thread length follows, then restore 8 mm before saving."
         }
       },
       "expect": {
@@ -2607,7 +2682,7 @@
       "rev": 1,
       "app": "solidedge",
       "title": "Multi-body through-all cut with explicit body scope",
-      "source_text": "Inventor, SolidWorks, Fusion, Solid Edge and Onshape onlyTwo separate blocks: on XY sketch a rectangle x −20…−10, y 0…20, extrude 10 upward (+Z). On XY sketch a second rectangle x 10…20, y 0…20, extrude 10 upward as a New Solid (SolidWorks: Merge result off). On a plane offset +10 from XY sketch a rectangle x −15…15, y 15…25. Cut-extrude Through All toward −Z, Feature scope All bodies. Fully dimension every sketch. Keep two solid bodies. Expected: volume 3500 mm³, 16 planar faces, bounding box (−20,0,0) to (20,20,10) mm.",
+      "source_text": "Inventor, SolidWorks, Fusion, Solid Edge and Onshape onlyTwo separate blocks: on XY sketch a rectangle x \u221220\u2026\u221210, y 0\u202620, extrude 10 upward (+Z). On XY sketch a second rectangle x 10\u202620, y 0\u202620, extrude 10 upward as a New Solid (SolidWorks: Merge result off). On a plane offset +10 from XY sketch a rectangle x \u221215\u202615, y 15\u202625. Cut-extrude Through All toward \u2212Z, Feature scope All bodies. Fully dimension every sketch. Keep two solid bodies. Expected: volume 3500 mm\u00b3, 16 planar faces, bounding box (\u221220,0,0) to (20,20,10) mm.",
       "base": null,
       "variants": {
         "a": {
@@ -2703,7 +2778,7 @@
               "body_scope": "all"
             }
           ],
-          "source_text": "Inventor, SolidWorks, Fusion, Solid Edge and Onshape onlyTwo separate blocks: on XY sketch a rectangle x −20…−10, y 0…20, extrude 10 upward (+Z). On XY sketch a second rectangle x 10…20, y 0…20, extrude 10 upward as a New Solid (SolidWorks: Merge result off). On a plane offset +10 from XY sketch a rectangle x −15…15, y 15…25. Cut-extrude Through All toward −Z, Feature scope All bodies. Fully dimension every sketch. Keep two solid bodies. Expected: volume 3500 mm³, 16 planar faces, bounding box (−20,0,0) to (20,20,10) mm."
+          "source_text": "Inventor, SolidWorks, Fusion, Solid Edge and Onshape onlyTwo separate blocks: on XY sketch a rectangle x \u221220\u2026\u221210, y 0\u202620, extrude 10 upward (+Z). On XY sketch a second rectangle x 10\u202620, y 0\u202620, extrude 10 upward as a New Solid (SolidWorks: Merge result off). On a plane offset +10 from XY sketch a rectangle x \u221215\u202615, y 15\u202625. Cut-extrude Through All toward \u2212Z, Feature scope All bodies. Fully dimension every sketch. Keep two solid bodies. Expected: volume 3500 mm\u00b3, 16 planar faces, bounding box (\u221220,0,0) to (20,20,10) mm."
         },
         "b": {
           "from": "a",
@@ -2715,7 +2790,7 @@
               }
             }
           ],
-          "source_text": "b: from a, edit only the cut Feature scope to Selected bodies, turn Auto-select off and select only the second block (positive X). Save as P20b. Expected: two bodies, volume 3750 mm³, 14 planar faces, same bounding box."
+          "source_text": "b: from a, edit only the cut Feature scope to Selected bodies, turn Auto-select off and select only the second block (positive X). Save as P20b. Expected: two bodies, volume 3750 mm\u00b3, 14 planar faces, same bounding box."
         }
       },
       "expect": {
@@ -9251,7 +9326,7 @@
       "app": "solidedge",
       "base": null,
       "title": "Nested subassembly placements",
-      "source_text": "Fusion, SolidWorks, Inventor, Onshape and Solid Edge only. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair translated to (0,25,0), rotated 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm³. Fusion: save the complete nested component design as one .f3z; other programs: save native assembly files. How: build Pin (helper A27b), then Pair, then place Pair twice with typed transforms. Keep the Pair instances rigid.",
+      "source_text": "Fusion, SolidWorks, Inventor, Onshape and Solid Edge only. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair translated to (0,25,0), rotated 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm\u00b3. Fusion: save the complete nested component design as one .f3z; other programs: save native assembly files. How: build Pin (helper A27b), then Pair, then place Pair twice with typed transforms. Keep the Pair instances rigid.",
       "expect": {
         "a": {
           "solids": 4,
@@ -9358,11 +9433,14 @@
                 "grounded": true,
                 "recipe": "Pair",
                 "kind": "sub",
-                "turn": {"axis": "Z", "deg": 90}
+                "turn": {
+                  "axis": "Z",
+                  "deg": 90
+                }
               }
             }
           ],
-          "source_text": "Fusion, SolidWorks, Inventor, Onshape and Solid Edge only. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair translated to (0,25,0), rotated 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm³. Fusion: save the complete nested component design as one .f3z; other programs: save native assembly files. How: build Pin (helper A27b), then Pair, then place Pair twice with typed transforms. Keep the Pair instances rigid."
+          "source_text": "Fusion, SolidWorks, Inventor, Onshape and Solid Edge only. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair translated to (0,25,0), rotated 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm\u00b3. Fusion: save the complete nested component design as one .f3z; other programs: save native assembly files. How: build Pin (helper A27b), then Pair, then place Pair twice with typed transforms. Keep the Pair instances rigid."
         },
         "b": {
           "ops": [
@@ -9394,6 +9472,314 @@
           "source_text": "Pin helper part: diameter 6, length 20 along +Z; save as A27b."
         }
       }
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 60,
+                  "h": 60
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "at": [
+                5,
+                5,
+                5
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 4,
+              "through_all": true,
+              "name": "hole"
+            },
+            {
+              "type": "pattern_rect",
+              "feature": "hole",
+              "dir1": {
+                "axis": "X",
+                "count": 3,
+                "spacing": 10
+              },
+              "dir2": {
+                "axis": "Y",
+                "count": 2,
+                "spacing": 10
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: rectangular.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 60,
+                  "h": 60
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "at": [
+                15,
+                0,
+                5
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    15,
+                    0,
+                    5
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 4,
+              "through_all": true,
+              "name": "hole"
+            },
+            {
+              "type": "pattern_circ",
+              "feature": "hole",
+              "axis": "Z",
+              "count": 6,
+              "angle": 360
+            }
+          ],
+          "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: circular.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 60,
+                  "h": 60
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "at": [
+                -15,
+                -7.5,
+                5
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    -15,
+                    -7.5,
+                    5
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 4,
+              "through_all": true,
+              "name": "hole"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "name": "region",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 40
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "app_specific",
+              "app": "solidedge",
+              "op": "fill_pattern",
+              "params": {
+                "feature": "hole",
+                "region": "region"
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: fill.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "d": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "solidedge",
+              "op": "unmeasured_pattern",
+              "params": {
+                "kind": "along curve"
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: along curve.",
+          "scripted": false,
+          "why_not": "Unmeasured native route: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe also failed, so no successful suppression route is measured."
+        },
+        "e": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "solidedge",
+              "op": "unmeasured_pattern",
+              "params": {
+                "kind": "suppressed occurrence"
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: suppressed occurrence.",
+          "scripted": false,
+          "why_not": "Unmeasured native route: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe also failed, so no successful suppression route is measured."
+        }
+      },
+      "id": "P34",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Hole pattern kinds",
+      "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0.",
+      "expect": {
+        "a": {
+          "volume": 17623.008881569225,
+          "faces": 12,
+          "bodies": 1,
+          "bbox": [
+            [
+              -30,
+              -30,
+              0
+            ],
+            [
+              30,
+              30,
+              5
+            ]
+          ]
+        },
+        "b": {
+          "volume": 17623.008881569225,
+          "faces": 12,
+          "bodies": 1,
+          "bbox": [
+            [
+              -30,
+              -30,
+              0
+            ],
+            [
+              30,
+              30,
+              5
+            ]
+          ]
+        },
+        "c": {
+          "volume": 16994.690350851266,
+          "faces": 22,
+          "bodies": 1,
+          "bbox": [
+            [
+              -30,
+              -30,
+              0
+            ],
+            [
+              30,
+              30,
+              5
+            ]
+          ]
+        },
+        "d": {},
+        "e": {}
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
     }
   ]
 }

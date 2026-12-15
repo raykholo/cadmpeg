@@ -15,7 +15,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Inventor | 276 | 257 | 19 |
 | NX | 149 | 33 | 116 |
 | Onshape | 228 | 205 | 23 |
-| Solid Edge | 270 | 263 | 7 |
+| Solid Edge | 275 | 266 | 9 |
 | SolidWorks | 211 | 189 | 22 |
 | FreeCAD | 356 | 28 | 328 |
 | Creo | 157 | 0 | 157 |
@@ -569,6 +569,11 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | O07a | — | — | — | — | scripted | — | — | — | — | — |
 | O08a | — | — | — | — | scripted | — | — | — | — | — |
 | O09a | — | — | — | — | scripted | — | — | — | — | — |
+| P34a | — | — | — | — | — | scripted | — | — | — | — |
+| P34b | — | — | — | — | — | scripted | — | — | — | — |
+| P34c | — | — | — | — | — | scripted | — | — | — | — |
+| P34d | — | — | — | — | — | not yet: Unmeasured native route: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe also failed,… | — | — | — | — |
+| P34e | — | — | — | — | — | not yet: Unmeasured native route: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe also failed,… | — | — | — | — |
 | S02j | — | — | — | — | — | — | scripted | — | — | — |
 | W01a | — | — | — | — | — | — | scripted | — | — | — |
 | W01b | — | — | — | — | — | — | scripted | — | — | — |

@@ -98,3 +98,14 @@ The recording mock checks dispatch, typed arguments, acceptance and failure life
 
 P20 is not yet scripted: the ordered multi-model cut body-scope adapter is
 not implemented. We do not replace one scoped cut with independent cut features.
+
+P34 covers native hole pattern kinds on a centered 60 × 60 × 5 mm plate.
+Rectangular and circular patterns contain six occurrences (12 faces,
+17623.0088815692 mm³); rectangular fill contains sixteen (22 faces,
+16994.6903508513 mm³). The builder uses typed Hole feature arrays and a
+ typed Profile boundary array for fill, checks NumberOfOccurrences, and
+reads back body volume and faces through the normal part acceptance checks.
+The along-curve and suppressed-occurrence variants remain unscripted: curve
+inputs returned DISP_E_TYPEMISMATCH and no successful suppression route was
+measured. Their cards retain the measured failure reason. These recipes are
+CC0 and appear only in the Solid Edge section of the booklet.
