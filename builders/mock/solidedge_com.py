@@ -1069,6 +1069,7 @@ def compare_expected(measured,expected):
     for k,b in enumerate(expected.get('size') or []):number(f'size[{k}]',measured['size'][k],b,.01)
     for key in ('bodies','faces','edges'):
         if key in expected:number(key,measured[key],expected[key],0)
+    if 'solids' in expected:number('solids',measured['bodies'],expected['solids'],0)
     if 'solidworks_sheet' in expected:
         if 'solidworks_sheet' not in measured:misses.append('sheet settings: measured missing, expected native sheet settings')
         else:

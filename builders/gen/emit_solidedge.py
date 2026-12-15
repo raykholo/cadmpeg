@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.13.1'
+BUILDER_VERSION = '2026.12.14.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -4305,6 +4305,7 @@ Public Module SolidEdgeFixtureBuilder
         For Each key As String In New String() {"bodies", "faces", "edges"}
             If expected.ContainsKey(key) Then CompareNumber(misses, key, measured(key), expected(key), 0)
         Next
+        If expected.ContainsKey("solids") Then CompareNumber(misses, "solids", measured("bodies"), expected("solids"), 0)
         If expected.ContainsKey("solidworks_sheet") Then
             If Not measured.ContainsKey("solidworks_sheet") Then
                 misses.Add("sheet settings: measured missing, expected native sheet settings")
@@ -4711,6 +4712,7 @@ __DRAFT_VB__
                         End If
                         BuildDesign(doc, id)
                         If nativeSuffix=".asm" Then row("measured")=New Dictionary(Of String,Object) From {{"components",CInt(doc.Occurrences.Count)},{"relationships",CInt(doc.Relations3d.Count)},{"joints",jointRecords.ToArray()}}
+                        If design("expect").ContainsKey("manual") Then CardNote("By hand: " & CStr(design("expect")("manual")))
                         If cardNotes.Count>0 Then row("notes")=cardNotes.ToArray()
                         stepName = "measure/expect"
                         If nativeSuffix <> ".asm" Then
@@ -4735,6 +4737,24 @@ __DRAFT_VB__
                         stepName = "SaveAs/STEP"
                         doc.SaveAs(Path.Combine(RunFolder, id & ".step"))
                         If nativeSuffix <> ".asm" Then CompleteStepBodies(app, doc, id, row)
+                        If nativeSuffix=".asm" AndAlso design("expect").Count > 0 Then
+                            stepName = "measure/expect/assembly STEP"
+                            Dim template As String = ImportTemplate("*metric part.par")
+                            If template Is Nothing Then Throw Mismatch("assembly expectations need an installed metric part template for STEP read-back")
+                            Dim imported As Object = Nothing
+                            Try
+                                imported = app.Documents.OpenWithTemplate(Path.Combine(RunFolder, id & ".step"), template, False)
+                                Dim got As Dictionary(Of String,Object) = MeasurePart(imported)
+                                ' Import can join bodies; count solids in the exported file itself.
+                                got("bodies") = StepSolidCount(Path.Combine(RunFolder, id & ".step"))
+                                row("measured")("geometry") = got
+                                Dim misses As List(Of String) = CompareExpected(got, design("expect"))
+                                row("mismatches") = misses
+                                If misses.Count > 0 Then Throw Mismatch(String.Join("; ", misses.ToArray()))
+                            Finally
+                                If imported IsNot Nothing Then imported.Close(False, System.Reflection.Missing.Value, False)
+                            End Try
+                        End If
                         For Each suffix As String In New String() {nativeSuffix, ".step"}
                             Dim saved As New FileInfo(Path.Combine(RunFolder, id & suffix))
                             If Not saved.Exists OrElse saved.Length = 0 Then Throw New Exception("Save did not produce " & id & suffix)
