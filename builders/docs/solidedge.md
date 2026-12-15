@@ -99,7 +99,7 @@ The recording mock checks dispatch, typed arguments, acceptance and failure life
 P20 is not yet scripted: the ordered multi-model cut body-scope adapter is
 not implemented. We do not replace one scoped cut with independent cut features.
 
-P34 covers native hole pattern kinds on a centered 60 × 60 × 5 mm plate.
+P38 covers native hole pattern kinds on a centered 60 × 60 × 5 mm plate.
 Rectangular and circular patterns contain six occurrences (12 faces,
 17623.0088815692 mm³); rectangular fill contains sixteen (22 faces,
 16994.6903508513 mm³). The builder uses typed Hole feature arrays and a
