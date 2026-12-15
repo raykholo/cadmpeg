@@ -109,4 +109,3 @@
 **Known.** Every read circular pattern fills a full turn. Every read mirror has one seed and stores its plane at object offset 329 (§8.2).
 
 **Need.** A circular pattern of three instances 30 degrees apart, and a mirror of two features.
-
