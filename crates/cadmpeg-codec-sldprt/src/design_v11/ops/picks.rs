@@ -275,10 +275,12 @@ fn bounded_edge(
         .into_iter()
         .map(|list| name(list))
         .collect::<Option<BTreeSet<_>>>()?;
+    let complete = matches!(ends.len(), 0 | 2);
     let ends = ends
         .iter()
         .map(|list| name(list))
-        .collect::<Option<BTreeSet<_>>>();
+        .collect::<Option<BTreeSet<_>>>()
+        .filter(|_| complete);
     let Some(ends) = ends else {
         return generated_edge(&faces);
     };
@@ -449,7 +451,7 @@ mod tests {
     #[test]
     fn incomplete_edge_hops_require_native_selection() {
         assert_eq!(bounded_edge(&[vec![1]], name), None);
-        assert!(bounded_edge(&[vec![1], vec![2], vec![3]], name).is_some());
+        assert_eq!(bounded_edge(&[vec![1], vec![2], vec![3]], name), None);
         assert_eq!(bounded_edge(&[vec![1], vec![]], name), None);
     }
 }

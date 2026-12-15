@@ -597,6 +597,11 @@ impl Resolve<'_> {
                     self.picks("face", face)?;
                 }
             }
+            FeatureOperation::SheetMetal(sheet) => {
+                if let SheetMetalKind::Convert(convert) = &mut sheet.kind {
+                    self.picks("kind.value.fixed", &mut convert.fixed)?;
+                }
+            }
             FeatureOperation::Thread(thread) => self.picks("face", &mut thread.face)?,
             FeatureOperation::Thicken(thicken) => self.picks("faces", &mut thicken.faces)?,
             FeatureOperation::Offset(offset) => {
