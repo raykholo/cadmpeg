@@ -101,3 +101,18 @@ a call or its read-back does not match.
 | F10h | Relations3d.AddAngular and AddRigidSet retain the measured locked-angle solver failures. |
 
 A27 adds nested subassembly placements and its reusable Pin helper.
+
+### Feature operand recipes
+
+P34 and P35 request one, two and three edges in a single Round or Chamfer.
+Only the one-edge variant is scripted. The measured typed-array call with
+one edge set changed only one edge even when supplied two or three edges;
+those variants report an explicit unmeasured-route gap on the card.
+P36 requests one, two and three holes in one feature. The measured profile
+route saved the unchanged block, so all three variants report a gap rather
+than claiming a successful hole.
+P37 creates the round before changing ExtrudedProtrusion.Depth, then calls
+Model.Recompute with no arguments and reads back Depth and Rounds.Count.
+It does not call PartDocument.UpdateAll. Final volume, face and edge counts
+are read by the normal native measurement path. These recipes are specific
+to Solid Edge and introduce no recipes in other applications.

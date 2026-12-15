@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.13.1'
+BUILDER_VERSION = '2026.12.15.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -231,7 +231,10 @@ def _thread_reason(design,ops):
     return ''
 
 
+OPERAND_GAPS = {'P34b': 'Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available.', 'P34c': 'Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available.', 'P35b': 'Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available.', 'P35c': 'Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available.', 'P36a': 'Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed.', 'P36b': 'Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed.', 'P36c': 'Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed.'}
+
 def reason(design):
+    if design.get("id") in OPERAND_GAPS:return OPERAND_GAPS[design["id"]]
     # Eligibility comes from the actual operation semantics, not stale lane flags.
     if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
     if _suppressed_reason(ops_of(design)):return _suppressed_reason(ops_of(design))
@@ -1114,6 +1117,8 @@ def plan(design):
                 feature=call(fresh('round'),'model.Rounds','Add',len(edges),array('Edge',edges),array('Double',[g['r']/1000]*len(edges)))
                 # Round.Suppress (measured on Solid Edge 2026: get/set Boolean): the Round stays in the tree, switched off; SuppressRound
                 # reads the state back, the Rounds count and the sharp edge (volume back up).
+                if o.get('upstream_depth'):
+                    call('', 'helpers', 'EditRoundBase', '@model', o['upstream_depth']/1000)
                 if o.get('suppressed_in_tree'):call('','helpers','SuppressRound','@doc','@model',feature)
         elif t=='thread':
             spec=o['spec'];internal=bool(spec.get('internal'))
@@ -1854,6 +1859,14 @@ Public Module SolidEdgeFixtureBuilder
             Throw
         End Try
     End Sub
+    Private Sub EditRoundBase(ByVal model As Object, ByVal depth As Double)
+        Dim base As Object = model.ExtrudedProtrusions.Item(1)
+        base.Depth = depth
+        model.Recompute()
+        If Math.Abs(CDbl(base.Depth) - depth) > 0.00000001 OrElse CInt(model.Rounds.Count) <> 1 Then Throw New Exception("upstream edit lost round or depth")
+        CardNote("Upstream depth read back; one Round retained")
+    End Sub
+
     Private Sub SuppressRound(ByVal doc As Object, ByVal model As Object, ByVal feature As Object)
         Try
         ' Round.Suppress (Boolean get/set, measured by reflection on Solid Edge 2026): the Round stays in the feature tree, switched off.

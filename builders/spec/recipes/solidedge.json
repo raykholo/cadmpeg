@@ -9394,6 +9394,531 @@
           "source_text": "Pin helper part: diameter 6, length 20 along +Z; save as A27b."
         }
       }
+    },
+    {
+      "id": "P34",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Round operand counts",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      20,
+                      0,
+                      10
+                    ],
+                    "dir": "Y"
+                  }
+                }
+              ],
+              "r": 2
+            }
+          ],
+          "source_text": "Centered 40 x 30 block, extruded 10. One round feature with 1 top edges, starting with the Y edge at x=20; round radius 2 or equal chamfer setback 1. Additional edges follow around the top perimeter. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      20,
+                      0,
+                      10
+                    ],
+                    "dir": "Y"
+                  }
+                }
+              ],
+              "r": 2
+            }
+          ],
+          "source_text": "Centered 40 x 30 block, extruded 10. One round feature with 2 top edges, starting with the Y edge at x=20; round radius 2 or equal chamfer setback 1. Additional edges follow around the top perimeter. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+          "scripted": false,
+          "why_not": "Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available."
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      20,
+                      0,
+                      10
+                    ],
+                    "dir": "Y"
+                  }
+                }
+              ],
+              "r": 2
+            }
+          ],
+          "source_text": "Centered 40 x 30 block, extruded 10. One round feature with 3 top edges, starting with the Y edge at x=20; round radius 2 or equal chamfer setback 1. Additional edges follow around the top perimeter. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+          "scripted": false,
+          "why_not": "Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available."
+        }
+      },
+      "source_text": "Centered 40 x 30 block, extruded 10. One round feature with 1 top edges, starting with the Y edge at x=20; round radius 2 or equal chamfer setback 1. Additional edges follow around the top perimeter. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+      "expect": {
+        "a": {
+          "volume": 11974.2477796077,
+          "faces": 7,
+          "manual": "Verify one operand and retain the feature in the history tree."
+        },
+        "b": {
+          "manual": "Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available."
+        },
+        "c": {
+          "manual": "Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available."
+        }
+      },
+      "scripted": true,
+      "why_not": ""
+    },
+    {
+      "id": "P35",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Chamfer operand counts",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "chamfer",
+              "edge": {
+                "edge": {
+                  "through": [
+                    20,
+                    0,
+                    10
+                  ],
+                  "dir": "Y"
+                }
+              },
+              "mode": "distance",
+              "d1": 1,
+              "flip": false
+            }
+          ],
+          "source_text": "Centered 40 x 30 block, extruded 10. One chamfer feature with 1 top edges, starting with the Y edge at x=20; round radius 2 or equal chamfer setback 1. Additional edges follow around the top perimeter. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "chamfer",
+              "edge": {
+                "edge": {
+                  "through": [
+                    20,
+                    0,
+                    10
+                  ],
+                  "dir": "Y"
+                }
+              },
+              "mode": "distance",
+              "d1": 1,
+              "flip": false
+            }
+          ],
+          "source_text": "Centered 40 x 30 block, extruded 10. One chamfer feature with 2 top edges, starting with the Y edge at x=20; round radius 2 or equal chamfer setback 1. Additional edges follow around the top perimeter. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+          "scripted": false,
+          "why_not": "Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available."
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "chamfer",
+              "edge": {
+                "edge": {
+                  "through": [
+                    20,
+                    0,
+                    10
+                  ],
+                  "dir": "Y"
+                }
+              },
+              "mode": "distance",
+              "d1": 1,
+              "flip": false
+            }
+          ],
+          "source_text": "Centered 40 x 30 block, extruded 10. One chamfer feature with 3 top edges, starting with the Y edge at x=20; round radius 2 or equal chamfer setback 1. Additional edges follow around the top perimeter. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+          "scripted": false,
+          "why_not": "Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available."
+        }
+      },
+      "source_text": "Centered 40 x 30 block, extruded 10. One chamfer feature with 1 top edges, starting with the Y edge at x=20; round radius 2 or equal chamfer setback 1. Additional edges follow around the top perimeter. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+      "expect": {
+        "a": {
+          "volume": 11985,
+          "faces": 7,
+          "manual": "Verify one operand and retain the feature in the history tree."
+        },
+        "b": {
+          "manual": "Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available."
+        },
+        "c": {
+          "manual": "Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available."
+        }
+      },
+      "scripted": true,
+      "why_not": ""
+    },
+    {
+      "id": "P36",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Hole operand counts",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Centered 40 x 30 block, extruded 10. One hole feature with 1 holes of diameter 5 through the block, centers (-10,0), (0,0), (10,0) in order. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+          "scripted": false,
+          "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Centered 40 x 30 block, extruded 10. One hole feature with 2 holes of diameter 5 through the block, centers (-10,0), (0,0), (10,0) in order. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+          "scripted": false,
+          "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Centered 40 x 30 block, extruded 10. One hole feature with 3 holes of diameter 5 through the block, centers (-10,0), (0,0), (10,0) in order. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+          "scripted": false,
+          "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+        }
+      },
+      "source_text": "Centered 40 x 30 block, extruded 10. One hole feature with 1 holes of diameter 5 through the block, centers (-10,0), (0,0), (10,0) in order. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+      "expect": {
+        "a": {
+          "manual": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+        },
+        "b": {
+          "manual": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+        },
+        "c": {
+          "manual": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+        }
+      },
+      "scripted": false,
+      "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+    },
+    {
+      "id": "P37",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Edited round operand counts",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      20,
+                      0,
+                      10
+                    ],
+                    "dir": "Y"
+                  }
+                }
+              ],
+              "r": 2,
+              "upstream_depth": 12
+            }
+          ],
+          "source_text": "Round the top Y edge at x=20 of a centered 40 x 30 x 10 block, radius 2. Then edit the base extrusion depth to 12 and recompute; retain the existing round. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "source_text": "Round the top Y edge at x=20 of a centered 40 x 30 x 10 block, radius 2. Then edit the base extrusion depth to 12 and recompute; retain the existing round. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+      "expect": {
+        "a": {
+          "volume": 14374.2477796077,
+          "faces": 7,
+          "manual": "Verify one operand and retain the feature in the history tree."
+        }
+      },
+      "scripted": true,
+      "why_not": ""
     }
   ]
 }

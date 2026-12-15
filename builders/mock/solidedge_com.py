@@ -96,7 +96,7 @@ CHILDREN['Model']={x:x for x in ('Threads','ContourFlanges','Unbends','Rebends',
 # P04f-h (Round.Suppress), P17 (Threads.AddEx and HoleData thread data), P18 / P20 (multi-body cuts that choose their design bodies).
 SIGNATURES['ExtrudedCutouts'].update({'AddThroughAllMultiBody':(6,'ExtrudedCutout',(1,5)),'AddFiniteMultiBody':(7,'ExtrudedCutout',(1,6))})
 SIGNATURES['Threads']={'AddEx':(7,'Thread',(2,3))}
-SIGNATURES['helpers'].update({'BodyOf':(2,'Body',()),'CheckBodyScope':(3,None,()),'FaceCount':(1,None,()),'CheckBodyFaces':(2,None,(1,)),'SuppressRound':(3,None,()),
+SIGNATURES['helpers'].update({'BodyOf':(2,'Body',()),'CheckBodyScope':(3,None,()),'FaceCount':(1,None,()),'CheckBodyFaces':(2,None,(1,)),'SuppressRound':(3,None,()),'EditRoundBase':(2,None,()),
                               'ThreadData':(9,'HoleData',()),'CheckThread':(8,None,())})
 # The standard-table rows the oracle knows (designation -> nominal diameter, mm), like the installed table.
 THREAD_TABLE={'1/4-20 UNC':6.35,'M6x1':6.0,'#10-32 UNF':4.826}
