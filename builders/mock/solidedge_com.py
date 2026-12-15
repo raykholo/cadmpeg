@@ -1025,8 +1025,9 @@ def execute(commands, doc, trace):
                 return (x,z)[index] if profile.values.get('plane')=='XZ' else (y,z)[index] if profile.values.get('plane')=='YZ' else (x,y)[index]
         if isinstance(arg, list):raise TypeError('untyped array descriptor')
         return slots[arg[1:]] if isinstance(arg, str) and arg.startswith('@') else arg
-    for line, (dest, receiver, member, args, action) in enumerate(commands, 1):
-        trace[:] = [receiver+'.'+member, line]
+    for line, command in enumerate(commands, 1):
+        dest, receiver, member, args, action = command
+        trace[:] = [receiver+'.'+member, line, getattr(command, 'operation', 'recipe setup')]
         path = receiver.split('.')
         target = slots[path[0]]
         for name in path[1:]:
@@ -1417,6 +1418,7 @@ def run(designs, app, output):
                     if 'measured' in row:accepted[d['id']]=row['measured']
             except Exception as ex:
                 error = d['id']+': '+trace[0]+': line '+str(trace[1])+': '+re.sub(r'[A-Z]:\\[^\r\n]+', '<path>', str(ex))
+                if len(trace)>2:error += ' [emitter step '+trace[0]+'; recipe '+trace[2]+']'
                 with (folder/'FixtureBuilder.log').open('a') as log:
                     if app.flange_diagnostic:log.write(d['id']+': '+app.flange_diagnostic+'\n')
                     log.write(error+'\n')

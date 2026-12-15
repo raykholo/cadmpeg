@@ -2,6 +2,7 @@
 import datetime
 import json
 import math
+import re
 from pathlib import Path
 try:
     from .core import iter_recipes
@@ -22,7 +23,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.13.1'
+BUILDER_VERSION = '2026.12.14.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -416,8 +417,26 @@ def subassemblies(design):
     return {o['subassembly']:o['ops'] for o in design['ops'] if 'subassembly' in o}
 
 
+class PlanCommand(list):
+    """Keep recipe provenance without changing the dispatch tuple or JSON shape."""
+    pass
+
+
+class CommandPlan(list):
+    operation = 'recipe setup'
+
+    def append(self, command):
+        command = PlanCommand(command)
+        command.operation = self.operation
+        super().append(command)
+
+
+def operation_name(index, op):
+    return 'operation '+str(index+1)+' ('+str(op.get('type', next(iter(op), 'unknown')))+ (': '+str(op['op']) if 'op' in op else '')+')'
+
+
 def assembly_plan(design):
-    commands=[];occurrences={};grounds={};joints=[];suppressed=set();serial=[0]
+    commands=CommandPlan();occurrences={};grounds={};joints=[];suppressed=set();serial=[0]
     top_id=design['id'].split('/')[0];is_sub='/' in design['id']
     subfiles={};turns={};named={};kinds={};extra_components=[0];point_joints=[0];joint_parts={}
     def call(dest,receiver,member,*args,action='call'):
@@ -442,7 +461,8 @@ def assembly_plan(design):
         if name not in subfiles:subfiles[name]=call(fresh('filename'),'helpers','SubAssemblyFile','@doc',top_id+'/'+name,name)
         return subfiles[name]
     fusion_relations=[0];joint_kind={}
-    for o in design['ops']:
+    for op_index,o in enumerate(design['ops']):
+        commands.operation = operation_name(op_index,o)
         c=o.get('component')
         if isinstance(c,dict):
             # Inline component (Fusion F10): its part is built beside the assembly as <recipe>-<component>.par.
@@ -756,7 +776,7 @@ def plan(design):
                 ['','helpers','CheckFeature',['@doc','@model',0.0,'add','parametric plate',True],'call']]
 
     ops=ops_of(design)
-    commands, names, features = [], {}, {}
+    commands, names, features = CommandPlan(), {}, {}
     profile_planes, profile_axes, profile_origins = {}, {}, {}
     sketch_entities={}
     paths3d=set()
@@ -932,6 +952,7 @@ def plan(design):
         if o['type']=='extrude' and isinstance(o.get('profile'),(dict,list)) and design.get('id') not in WHOLE_PROFILE_PICKS:
             picked_sketches.add(pick_sketch_index(ops,index))
     for index,o in enumerate(ops):
+        commands.operation = operation_name(index,o)
         t=o['type']; feature=None
         if t=='sketch' and index in picked_sketches:continue
         if t=='sketch':
@@ -1333,7 +1354,9 @@ def module_source(spec):
     for d in ds+[dict(m,plan=plan(m)) for m in model_designs(ds)]:
         if not d['scripted']:continue
         lines=['            Case '+vb_literal(d['id'])]
-        for dest,receiver,member,args,action in d['plan']:
+        for command in d['plan']:
+            dest,receiver,member,args,action = command
+            lines.append('                recipeOperation = '+vb_literal(getattr(command,'operation','recipe setup')))
             if dest:locals_.add(dest)
             lines.append('                stepName = '+vb_literal(receiver+'.'+member))
             def argument(value):
@@ -1363,15 +1386,26 @@ def module_source(spec):
         cases.extend(lines)
     raw=_VB.replace('__DRAFT_VB__',(Path(__file__).with_name('solidedge_draft.vb')).read_text(encoding='utf-8')).replace('__BUILDER_VERSION__',BUILDER_VERSION).replace('__CASES__','\n'.join(cases)).replace('__LOCALS__',', '.join(sorted(locals_))).replace('__ARRAY_LOCALS__', ', '.join(sorted(array_locals)))
     # Every generated statement and host operation has a source label for Erl().
-    numbered=[];in_cases=False
+    numbered=[];in_cases=False;line_steps=[];mapped_step="builder";method="builder";mapped_operation="recipe setup"
     for number,line in enumerate(raw.splitlines(),1):
         s=line.strip()
+        match=re.match(r'(?:Public |Private )?(?:Shared )?(?:Sub|Function) (\w+)',s)
+        if match:method=match.group(1)
+        if s.startswith('recipeOperation = '):mapped_operation=s.split(' = ',1)[1].strip(chr(34))
+        if s.startswith('stepName = '):mapped_step=s.split(' = ',1)[1].strip(chr(34)).replace(chr(34)*2,chr(34))
         if s.startswith('Select Case id'):in_cases=True
         if s=='End Select':in_cases=False
         if (in_cases and s and not s.startswith(('Select Case','Case ','Throw '))) or s.startswith(('stepName =','doc =','doc.ModelingMode','BlankProperties(','doc.SaveAs(','BuildDesign(','doc.Close(', 'Dim ', 'LoadTypeLibEx(', 'ImportLibrary(', 'GetWindowThreadProcessId(', 'candidate.', 'profile.Convert', 'plane.Get', 'face.Get', 'edge.Get', 'vertex.Get', 'occurrence.Relations3d.', 'result.SetValue(', 'If ', 'Return ', 'Throw New ')):
+            line_steps.append(str(number)+'='+ (mapped_step+'; recipe '+mapped_operation if in_cases else method))
             line=str(number)+': '+line.lstrip()
         numbered.append(line)
-    return '\n'.join(numbered)+'\n'
+    table = ['    Private Function MakeLineSteps() As Dictionary(Of Integer, String)',
+             '        Dim result As New Dictionary(Of Integer, String)()']
+    for start in range(0,len(line_steps),100):
+        table.append('        For Each entry As String In '+vb_literal('|'.join(line_steps[start:start+100]))+'.Split("|"c)')
+        table.extend(['            Dim pair As String() = entry.Split("="c)', '            result.Add(Integer.Parse(pair(0)), pair(1))', '        Next'])
+    table.extend(['        Return result', '    End Function'])
+    return '\n'.join(numbered).replace('__LINE_STEPS__','\n'.join(table))+'\n'
 
 
 def emit(spec):
@@ -1495,6 +1529,15 @@ Public Module SolidEdgeFixtureBuilder
     Public PartLabel As String = ""
     Private currentRecipe As String
     Private currentStep As String
+    Private recipeOperation As String = "recipe setup"
+    Private ReadOnly lineSteps As Dictionary(Of Integer, String) = MakeLineSteps()
+__LINE_STEPS__
+    Private Function ErrorContext(ByVal location As Integer) As String
+        Dim emitterStep As String = "unknown"
+        If Not lineSteps.TryGetValue(location, emitterStep) Then emitterStep = "unknown"
+        If emitterStep.Contains("; recipe ") Then Return " [emitter step " & emitterStep & "]"
+        Return " [emitter step " & emitterStep & "; recipe " & recipeOperation & "]"
+    End Function
     ' Each recipe gets SolidEdgeFixtureHost.RecipeBudgetSeconds, checked between steps: a call that hangs inside Solid Edge
     ' cannot be cut short from here, but the next step stops the recipe, which is logged, skipped and remembered.
     Private budgetClock As System.Diagnostics.Stopwatch = Nothing
@@ -4673,6 +4716,7 @@ __DRAFT_VB__
             For Each design As Object In designs
                 Dim id As String = CStr(design("id"))
                 currentRecipe=id
+                recipeOperation="recipe setup"
                 cardNotes.Clear()
                 Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", System.IO.Path.GetFileName(RunFolder)}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
                 If PartLabel <> "" Then row("part") = PartLabel
@@ -4748,7 +4792,7 @@ __DRAFT_VB__
                     LogDispatchFailure(ex, stepName)
                     Dim location As Integer = Erl()
                     If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
-                    Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex)
+                    Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex) & ErrorContext(location)
                     File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
                     If CStr(row("status")) <> "fail" Then row("status") = If(ex.Data.Contains("ExpectationMismatch"),"fail",If(ex.Data.Contains("NotScripted"),"not_scripted","failed"))
                     If nativeSuffix=".asm" Then row("joints")=jointRecords.ToArray()
@@ -4779,7 +4823,7 @@ __DRAFT_VB__
                         Catch ex As Exception
                             Dim location As Integer = Erl()
                             If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
-                            Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex)
+                            Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex) & ErrorContext(location)
                             File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
                             row("status") = "failed"
                             row("error") = errorText
