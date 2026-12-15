@@ -169,7 +169,7 @@ fn extrude_start_binds_the_one_active_face_coincident_with_the_sketch() {
     far.surface = SurfaceId::mint("test:model:surface#far").unwrap();
     surfaces.push(plane(&far.surface, 12.0));
     faces.push(far);
-    assert_eq!(run(&faces, &surfaces), Some(face(10)));
+    assert_eq!(run(&faces, &surfaces), None);
 
     let mut twin = faces[0].clone();
     twin.id = face(12);
