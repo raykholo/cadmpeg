@@ -163,7 +163,7 @@ def _on_bbox_edge(p, q, bbox):
 def dimension_why(spec, model_name, bbox):
     """'' when a dimension between two model points can be made: a bounding-box edge by length, other points by position; else the reason."""
     if spec.get('text_position', 'default') != 'default':
-        return 'Solid Edge 2026: SetTextOffsets reads back 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested placement. Unblock: verify saved left, right, above and radial text positions.'
+        return 'Solid Edge 2026: SetTextOffsets is accepted but GetTextOffsets reads 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested placement. Unblock: verify saved left, right, above and radial text positions.'
     if 'between' not in spec or model_name == 'D04a':
         return ''
     p, q = spec['between']

@@ -179,7 +179,7 @@ The [DimensionType property page](https://support.industrysoftware.automation.si
 
 ## Remaining coverage review (2026-12-11)
 
-The builder retains 281 scripted designs out of 299. The eighteen limitations are S02i, S03f, S10a, A23b, P36a–c, P38d–e, D21a–e and D22b–d/f. S09a and S09b are scripted with explicit contour-flange arguments and F10h with a typed rigid set; they have not had a full run on an installed Solid Edge yet.
+The builder retains 274 scripted designs out of 299. The twenty-five limitations are P34b–c, P35b–c, A28a–c, S02i, S03f, S10a, A23b, P36a–c, P38d–e, D21a–e and D22b–d/f. S09a and S09b are scripted with explicit contour-flange arguments and F10h with a typed rigid set; they have not had a full run on an installed Solid Edge yet.
 P04f-h, P17a-f, P18a, P20a and P20b are scripted from signatures read by reflection on Solid Edge 2026; none of
 them has had a full run on an installed Solid Edge yet. Each one fails loudly (never builds something else) when
 a call or its read-back does not match.
@@ -259,20 +259,12 @@ to Solid Edge and introduce no recipes in other applications.
 
 ### A28: block angular relations
 
-A28a/b/c exercise `Relations3d.AddAngular` at 30 degrees, 30 degrees
-with `ReverseElement2Direction=True`, and 330 degrees. Both blocks are
-placed and grounded; this family makes no claim about a locked joint or free
-motion. The signature takes two references, two direction booleans, two
-measurement elements, radians, and three positive-side/CCW flags.
-
-The measured probe saved, reopened and resaved each variant, but its generic
-read-back failed on a ground relation. Saving alone does not establish solved
-status. The builder reads only the returned angular relation: solved status,
-angle, `GetDefinition` side flags and both occurrence transforms. The API has
-no reflected reverse-direction property; the requested reversal is recorded
-separately from the measured definition vector and poses. Cards explicitly
-identify this unverified read-back boundary. Unsupported angle/flip combinations
-raise an unmeasured-route error. These fixtures are CC0.
+A28a/b/c request 30 degrees, 30 degrees with the second direction reversed,
+and 330 degrees between local +X faces. Only block1 is grounded at the origin;
+block2 starts parallel at (40,0,0), ungrounded and free to rotate. An angular
+relation alone does not lock the remaining motion. All three are unscripted:
+save/reopen succeeded, but no solved angle was read back live. Enabling them
+requires solved-angle and face-direction checks after reopening.
 
 ### View edge display (D21)
 

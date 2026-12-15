@@ -19,7 +19,7 @@ from builders.gen import core
 from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,array
 from builders.mock.solidedge_com import step_text,step_solid_count,merge_step_solids,measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
-SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P04f P04g P04h P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a P17a P17b P17c P17d P17e P17f P18a P20a P20b S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b A11a A11b A11c A12a A12b A12c A13a A13b A14a A14b A14c A15a A15b A15c A16a A16b A16c A17a A17b A18a A18b A18c A19a A19b A19c A20a A20b A20c A21a A21b A21c A22a A22b A23a A23c A24a A24b A25a A25b A25c A25d A26a A26b A27b A27a A28a A28b A28c').split()  # A27 adds nested placements and the Pin helper.
+SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P04f P04g P04h P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a P17a P17b P17c P17d P17e P17f P18a P20a P20b S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b A11a A11b A11c A12a A12b A12c A13a A13b A14a A14b A14c A15a A15b A15c A16a A16b A16c A17a A17b A18a A18b A18c A19a A19b A19c A20a A20b A20c A21a A21b A21c A22a A22b A23a A23c A24a A24b A25a A25b A25c A25d A26a A26b A27b A27a').split()  # A27 adds nested placements and the Pin helper.
 SCRIPTED_COMMON=('S08a S08b S09a S09b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10f X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d E03e F01a F01b F04a F04b F04c F04d F04e F10a F10b F10c F10d F10e F10f F10g F10h F42a D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D07a D08a D08b D09a D09b D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a D20a D20b D20c').split()
 COMPANION_DRAFTS='D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a'.split()    # the drawing companions Solid Edge makes: opened as drafts, files named from their part
 DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ['D04a','D06a']+COMPANION_DRAFTS]
@@ -95,11 +95,22 @@ class SolidEdgeTests(unittest.TestCase):
         for family, receiver, method in [('P34','model.Rounds','Add'), ('P35','model.Chamfers','AddEqualSetback')]:
             for count, suffix in enumerate('abc', 1):
                 row = self.by_id[family+suffix]
+                if count > 1:
+                    self.assertIn('single-edge', reason(row))
+                    self.assertEqual(plan(row), [])
+                    continue
                 self.assertEqual(reason(row), '')
                 call = next(c for c in plan(row) if c[1] == receiver and c[2] == method)
                 self.assertEqual(call[3][0], 1)
-                self.assertEqual(len(call[3][1]['items']), count)
                 self.execute_design(row)
+                for field in ('volume', 'faces'):
+                    bad = copy.deepcopy(row)
+                    bad['expect'] = {field: 1}
+                    with tempfile.TemporaryDirectory(dir=self.tmp.name) as out:
+                        result = run([bad], Application(), out)[0]
+                        self.assertEqual(result['status'], 'fail')
+                        self.assertIn(field, result['error'])
+                        self.assertEqual(result['files'], [])
         self.assertIn('EditRoundBase', str(plan(self.by_id['P37a'])))
 
     def test_booklet_scope_and_spec_flags_match_actual_eligibility(self):
@@ -110,7 +121,7 @@ class SolidEdgeTests(unittest.TestCase):
             expected=[e for e in expected if not (e[0][0]=='A' and int(e[0][1:])>=11)]
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
         self.assertEqual(len(self.designs),sum(len(r[3]) for r in expected) + 115)  # A27a/b add two designs.  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
-        self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+["P34a","P34b","P34c","P35a","P35b","P35c","P37a","P38a","P38b","P38c"]+['D22a','D22e']+SCRIPTED_COMMON)
+        self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+["P34a","P35a","P37a","P38a","P38b","P38c"]+['D22a','D22e']+SCRIPTED_COMMON)
         for original in core.iter_recipes(self.spec):  # A27b builds before A27a in dependency order.
             d = self.by_id[original['id']]
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
@@ -621,8 +632,8 @@ class SolidEdgeTests(unittest.TestCase):
     def test_complete_batch_native_types_units_and_archive(self):
         app=Application();rows=run(self.designs,app,self.tmp.name)
         self.assertEqual([r['id'] for r in rows],[d['id'] for d in self.designs])
-        self.assertEqual([r['id'] for r in rows if r['status']=='ok'],SCRIPTED+["P34a","P34b","P34c","P35a","P35b","P35c","P37a","P38a","P38b","P38c"]+['D22a','D22e']+SCRIPTED_COMMON)
-        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),len(SCRIPTED+['P34a','P34b','P34c','P35a','P35b','P35c','P37a','P38a','P38b','P38c']+['D22a','D22e']+SCRIPTED_COMMON)-len(DRAFTS)-len(COMPANION_DRAFTS))
+        self.assertEqual([r['id'] for r in rows if r['status']=='ok'],SCRIPTED+["P34a","P35a","P37a","P38a","P38b","P38c"]+['D22a','D22e']+SCRIPTED_COMMON)
+        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),len(SCRIPTED+['P34a','P35a','P37a','P38a','P38b','P38c']+['D22a','D22e']+SCRIPTED_COMMON)-len(DRAFTS)-len(COMPANION_DRAFTS))
         for kind in ('SolidEdge.PartDocument','SolidEdge.SheetMetalDocument','SolidEdge.AssemblyDocument'):
             self.assertIn(('Documents.Add',kind),app.calls)
         self.assertIn(('Lines2d.AddBy2Points',-.01,-.015,.01,-.015),app.calls)
@@ -1467,14 +1478,13 @@ class SolidEdgeTests(unittest.TestCase):
 
     def test_angular_block_variants(self):
         for rid,angle,flip in [('A28a',30,False),('A28b',30,True),('A28c',330,False)]:
-            plan=self.by_id[rid]['plan']
-            angular=next(c for c in plan if c[2]=='AddAngular')
-            self.assertEqual(angular[3][2:4],[False,flip])
-            self.assertAlmostEqual(angular[3][6],math.radians(angle))
-            self.assertTrue(any(c[2]=='ReadAngular' for c in plan))
-            with tempfile.TemporaryDirectory(dir=self.tmp.name) as out:
-                rows=run([self.by_id['P01a'],self.by_id[rid]],Application(),out)
-                self.assertEqual([(r['id'],r['status']) for r in rows],[('P01a','ok'),(rid,'ok')])
+            row = self.by_id[rid]
+            self.assertFalse(row['scripted'])
+            self.assertEqual(row['plan'], [])
+            self.assertTrue(row['ops'][0]['insert']['grounded'])
+            self.assertFalse(row['ops'][1]['insert']['grounded'])
+            self.assertEqual(row['ops'][2]['constraint']['angle'], angle)
+            self.assertEqual(row['ops'][2]['constraint']['reverse2'], flip)
 
     def test_assembly_occurrences_grounds_visibility_and_relations(self):
         app=Application();rows=run(self.designs,app,self.tmp.name)
