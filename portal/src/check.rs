@@ -5,6 +5,8 @@
 
 #[path = "check/solidworks.rs"]
 pub mod solidworks;
+#[path = "check/known_faults.rs"]
+pub mod known_faults;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

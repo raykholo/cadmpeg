@@ -4408,6 +4408,17 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step, content: &Cont
             esc(privacy_note(u.privacy_scan))
         ));
     }
+    if let Some(advice) = check::known_faults::notice(
+        s.app.kind.label(),
+        &s.file_id(),
+        u.note.as_deref(),
+        u.app_version.as_deref(),
+        o,
+    ) {
+        if !o.notes.contains(&advice) {
+            h.push_str(&format!("<p>{}</p>", esc(&advice)));
+        }
+    }
     if !o.notes.is_empty() {
         h.push_str("<ul>");
         for n in &o.notes {
@@ -6006,7 +6017,17 @@ fn record_upload(
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_else(|| "unchecked".into());
-    let outcome_json = serde_json::to_string(outcome).map_err(|e| format!("outcome: {e}"))?;
+    let mut outcome = outcome.clone();
+    if let Some(advice) = check::known_faults::notice(
+        s.app.kind.label(),
+        &s.file_id(),
+        up.note,
+        up.app_version,
+        &outcome,
+    ) {
+        outcome.notes.push(advice);
+    }
+    let outcome_json = serde_json::to_string(&outcome).map_err(|e| format!("outcome: {e}"))?;
     let versions = card_versions(v);
     let id = db::insert_upload(
         &*st.conn()?,
@@ -19505,6 +19526,23 @@ esac
             .map(|(n, b)| (n.as_str(), b.as_slice()))
             .collect();
         zip_of(&refs)
+    }
+
+    #[test]
+    fn inventor_fault_version_falls_back_to_results_rows() {
+        let st = pair_state();
+        let content = st.content();
+        let rows = br#"[{"id":"P03a","status":"ok","app":"Inventor","version":"2025","builder":"2026.12.14.1"}]"#;
+        let run = builder::read_run(
+            &content.booklet,
+            rows,
+            None,
+            Some("inventor-2025"),
+            None,
+            Some("2025"),
+        )
+        .unwrap();
+        assert_eq!(run.builder, "2026.12.14.1");
     }
 
     const FUSION_LOG: &str = "2026-11-22 21:40:02 builder=2026.11.22.7 recipe=setup step=Fixture Builder 2026.11.22.7 Fusion 2706.1.17 build 17 all recipes\n2026-11-22 21:40:09 builder=2026.11.22.7 recipe=M01a step=ok\n";
