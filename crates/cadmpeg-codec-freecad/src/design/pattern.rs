@@ -79,9 +79,8 @@ pub(super) struct ReadLinear {
 /// A run about an axis.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct ReadPolar {
-    pub(super) origin: FinitePoint3,
-    /// After `Reversed`.
-    pub(super) direction: UnitVector3,
+    /// The numeric axis, where its reference is read. After `Reversed`.
+    pub(super) axis: Option<(FinitePoint3, UnitVector3)>,
     pub(super) reference: ReadReference,
     pub(super) reversed: bool,
     pub(super) count: u32,
@@ -372,26 +371,39 @@ fn read_layout(
         ])))));
     }
     if kind.ends_with("PolarPattern") {
-        let (origin, direction) = required!(super::axis_reference(
+        let axis = super::axis_reference(
             ctx,
             properties,
             "Axis",
             objects,
-            properties_by_owner
-        )?);
+            properties_by_owner,
+        )?;
+        if axis.is_none() {
+            required!(super::singular_reference_link(required!(super::property(
+                properties,
+                "Axis"
+            ))));
+        }
         let reversed = required!(super::bool_selector(ctx, properties, "Reversed", false)?);
-        let origin = required!(FinitePoint3::new(origin));
+        let axis = match axis {
+            Some((origin, direction)) => Some((required!(FinitePoint3::new(origin)), direction)),
+            None => None,
+        };
         let spacing = read_spacing(ctx, properties, ("Angle", ""), count, mode, sources.entries)?;
         if spacing.is_none() && count > 1 {
             return Ok(None);
         }
         return Ok(Some(ReadLayout::Single(ReadStage::Polar(ReadPolar {
-            origin,
-            direction: if reversed {
-                direction.reversed()
-            } else {
-                direction
-            },
+            axis: axis.map(|(origin, direction)| {
+                (
+                    origin,
+                    if reversed {
+                        direction.reversed()
+                    } else {
+                        direction
+                    },
+                )
+            }),
             reference: reference(properties, "Axis", links),
             reversed,
             count,

@@ -1304,6 +1304,10 @@ reversal carrier with another runtime type, without exactly one direct scalar va
 invalid Boolean, a non-positive occurrence count, a duplicate or nested value, or an unsupported
 index does not select a neutral pattern; the operation remains native. An inactive second
 direction with `Occurrences2` equal to one ignores its Mode2 and Reversed2 carriers.
+A polar pattern with a singular linked axis retains a circular layout when the axis frame
+cannot be resolved. The typed axis retains the selection; its numeric resolution is absent.
+The count, spacing, originals, and reversal remain stated. `feature.operand-not-transferred`
+reports the unresolved pattern axis. An invalid axis carrier does not select this reading.
 PartDesign `Hole` enumeration carriers use these indices: `ThreadType` `0` None, `1` ISO metric,
 `2` ISO metric fine, `3` UNC, `4` UNF, `5` UNEF, `6` NPT, `7` BSP, `8` BSW, `9` BSF, and `10`
 ISO tyre; `HoleCutType` `0` None, `1` Counterbore, `2` Countersink, and `3` Counterdrill;

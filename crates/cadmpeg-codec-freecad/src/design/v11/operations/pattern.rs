@@ -308,6 +308,9 @@ impl Layout<'_> {
     }
 
     fn polar(&mut self, read: &ReadPolar) -> Option<CircularLayout> {
+        if read.axis.is_none() {
+            self.dropped.push("pattern axis");
+        }
         let angle = |degrees: f64| Angle::new(degrees.to_radians());
         let spacing = self.spacing(read.spacing.as_ref(), read.count, ("Angle", ""), angle)?;
         Some(CircularLayout {
@@ -316,9 +319,9 @@ impl Layout<'_> {
                 after: self.after(read.reversed, ""),
                 solution: None,
                 mode: None,
-                resolved: Some(AxisValue {
-                    origin: read.origin,
-                    direction: read.direction,
+                resolved: read.axis.map(|(origin, direction)| AxisValue {
+                    origin,
+                    direction,
                 }),
                 resolved_in: BTreeMap::new(),
             },

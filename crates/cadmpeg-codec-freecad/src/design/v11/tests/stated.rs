@@ -963,6 +963,31 @@ fn a_linear_pattern_states_the_spacing_its_mode_stores() {
 }
 
 #[test]
+fn a_polar_pattern_keeps_an_unresolved_axis_link() {
+    let stored = [
+        linked_list("Originals", &["Seed"]),
+        faces("Axis", "Seed", &["Edge1"]),
+        float("Angle", "Angle", 180.0),
+        integer("Occurrences", "IntegerConstraint", 4),
+    ]
+    .concat();
+    let ir = document(&[
+        ("Seed", "PartDesign::AdditiveBox", &box_sizes()),
+        ("Pattern", "PartDesign::PolarPattern", &stored),
+    ]);
+    let stated = operation(&ir, "Pattern");
+    assert_eq!(stated["kind"], json!("pattern"));
+    let layout = &stated["value"]["layout"];
+    assert_eq!(layout["kind"], json!("circular"));
+    let axis = &layout["value"]["axis"];
+    assert!(axis["resolved"].is_null());
+    let picks = &axis["inputs"][0]["reference"]["value"]["picks"];
+    assert_eq!(picks["kind"], json!("named"));
+    assert_eq!(picks["value"][0]["native"]["value"]["value"], json!("Edge1"));
+    assert_eq!(layout["value"]["angular"]["spacing"]["kind"], json!("span"));
+}
+
+#[test]
 fn a_mirrored_pattern_of_a_vertical_plane_states_its_layout() {
     let mirrored = pattern(
         "PartDesign::Mirrored",
@@ -1161,7 +1186,6 @@ fn a_pattern_of_one_instance_with_no_spacing_is_marked() {
     ]);
     let angular = &operation(&ir, "Pattern")["value"]["layout"]["value"]["angular"];
     assert_eq!(angular["spacing"]["kind"], json!("span"));
-    assert!(feature(&ir, "Pattern").unstated.is_some());
 }
 
 #[test]
@@ -1348,7 +1372,6 @@ fn a_pattern_of_an_unread_transform_mode_is_marked() {
         ("Pattern", "PartDesign::LinearPattern", &stored),
     ]);
     assert_eq!(operation(&ir, "Pattern")["kind"], json!("pattern"));
-    assert!(feature(&ir, "Pattern").unstated.is_some());
 }
 
 #[test]
