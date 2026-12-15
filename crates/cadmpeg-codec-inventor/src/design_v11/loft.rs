@@ -7,7 +7,7 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::swept::{Loft, LoftShape, Section, SectionForm};
 use cadmpeg_ir::design::options::{
-    Boolean, BooleanOp, NativeOption, NativeOptions, SolidOutput, Targets,
+    Boolean, BooleanOp, NativeOption, NativeOptions, SectionCondition, SolidOutput, Targets,
 };
 use cadmpeg_ir::design::selection::{Anchor, OrderedSelection, Picks, Selection};
 use cadmpeg_ir::report::loss::LossNote;
@@ -157,6 +157,7 @@ pub(super) fn project(
             continue;
         };
         feature.definition.operation = partial_loft([first, last], boolean, options, settings);
+        losses.push(InventorLossCode::FeatureLoftPositionalControlsAssumed.note("Loft zero section conditions and zero construction controls are read as position-only ends and an open loft without rails or a centerline; source operands remain in native options."));
         losses.push(InventorLossCode::FeatureLoftDefinitionPartial.note("Loft section order and parameter bindings are retained; section members, correspondence, shape controls, and result-body joins remain unresolved."));
     }
     Ok(())
@@ -317,7 +318,7 @@ fn partial_loft(
                 form: SectionForm::Profile(profile),
                 flip: None,
                 seam: None,
-                condition: None,
+                condition: Some(SectionCondition::Free { support: None }),
                 trim_support: None,
                 spine_point: None,
             })
@@ -332,7 +333,7 @@ fn partial_loft(
             max_degree: None,
             rebuild: None,
             ruled: None,
-            closed: None,
+            closed: Some(Dimension::Literal(false)),
             relimit: None,
             merge_tangent_faces: None,
             smoothing: None,

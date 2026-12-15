@@ -62,6 +62,13 @@ fn partial_projection_keeps_options_and_other_native_families() {
             .iter()
             .find(|feature| feature.id == node.id)
             .expect("part feature");
+        assert_eq!(
+            losses
+                .iter()
+                .filter(|note| note.code.local_code() == "feature.loft-positional-controls-assumed")
+                .count(),
+            1
+        );
         let options = match &feature.definition.operation {
             FeatureOperation::Loft(value) => &value.native_options,
             _ => panic!("typed partial feature"),
@@ -223,7 +230,10 @@ fn loft_keeps_section_order_and_unknown_construction() {
         panic!("Loft")
     };
     assert_eq!(loft.sections.len(), 2);
-    assert!(loft.sections.iter().all(|section| matches!(&section.form, SectionForm::Profile(selection) if selection.native.is_some() && matches!(selection.picks, Picks::Unread)) && section.condition.is_none()));
+    assert!(loft.sections.iter().all(|section| matches!(&section.form, SectionForm::Profile(selection) if selection.native.is_some() && matches!(selection.picks, Picks::Unread)) && matches!(section.condition, Some(SectionCondition::Free { support: None }))));
+    assert_eq!(loft.shape.closed, Some(Dimension::Literal(false)));
+    assert!(loft.guides.is_empty());
+    assert!(loft.spine.is_none());
     assert!(loft.correspondence.is_none());
     assert!(loft.shape.style.is_none());
     assert!(loft.output.body.is_none());

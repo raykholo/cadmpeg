@@ -328,6 +328,8 @@ pub(crate) enum InventorLossCode {
     FeatureCoilEndsDropped,
     /// A typed loft retains native sections and unresolved construction controls.
     FeatureLoftDefinitionPartial,
+    /// Zero loft controls use the open positional construction reading.
+    FeatureLoftPositionalControlsAssumed,
     /// Parameter records have a unit or expression graph that is not closed.
     ParameterGraphOpen,
     /// Parameter records have an expression whose text passes the local cap.
@@ -653,6 +655,7 @@ impl InventorLossCode {
             Self::FeatureCoilAxisAssumed => "feature.coil-axis-assumed",
             Self::FeatureCoilEndsDropped => "feature.coil-ends-dropped",
             Self::FeatureCoilOperandsNative => "feature.coil-operands-native",
+            Self::FeatureLoftPositionalControlsAssumed => "feature.loft-positional-controls-assumed",
             Self::FeatureLoftDefinitionPartial => "feature.loft-definition-partial",
             Self::ParameterGraphOpen => "parameter.graph-open",
             Self::ParameterExpressionBounded => "parameter.expression-bounded",
@@ -889,6 +892,7 @@ impl InventorLossCode {
             | Self::FeatureCoilAxisAssumed
             | Self::FeatureCoilEndsDropped
             | Self::FeatureCoilOperandsNative
+            | Self::FeatureLoftPositionalControlsAssumed
             | Self::FeatureLoftDefinitionPartial
             | Self::FeatureTaggingNative
             | Self::KernelHistoryBounded
@@ -1122,6 +1126,7 @@ mod tests {
                 "feature.coil-end-spans-assumed",
                 "feature.coil-ends-dropped",
                 "feature.loft-definition-partial",
+                "feature.loft-positional-controls-assumed",
                 "parameter.graph-open",
                 "parameter.expression-bounded",
                 "parameter.expression-native",
