@@ -542,3 +542,86 @@ fn named_constraint_recipe_profiles_constraints_and_body_measures() {
         }
     }
 }
+
+#[test]
+fn typed_constraint_families_keep_dimension_expression_bindings() {
+    use cadmpeg_ir::design::dimension::Dimension;
+    use cadmpeg_ir::design::ops::sketch::SketchRelation;
+
+    let document = r#"<Document SchemaVersion="4" FileVersion="1">
+<Objects Count="1"><Object type="Sketcher::SketchObject" name="Sketch"/></Objects>
+<ObjectData Count="1"><Object name="Sketch"><Properties Count="3">
+<Property name="Geometry" type="Part::PropertyGeometryList"><GeometryList count="3">
+<Geometry type="Part::GeomLineSegment"><LineSegment StartX="0" StartY="0" EndX="10" EndY="0"/></Geometry>
+<Geometry type="Part::GeomLineSegment"><LineSegment StartX="10" StartY="0" EndX="10" EndY="5"/></Geometry>
+<Geometry type="Part::GeomCircle"><Circle CenterX="5" CenterY="5" CenterZ="0" NormalX="0" NormalY="0" NormalZ="1" Radius="2"/></Geometry>
+</GeometryList></Property>
+<Property name="Constraints" type="Sketcher::PropertyConstraintList"><ConstraintList count="8">
+<Constrain Type="1" First="0" FirstPos="2" Second="1" SecondPos="1"/>
+<Constrain Type="5" First="0" FirstPos="2" Second="1" SecondPos="1" Value="0"/>
+<Constrain Type="6" Name="width" First="0" FirstPos="0" Value="10"/>
+<Constrain Type="11" First="2" FirstPos="0" Value="2"/>
+<Constrain Type="9" First="0" FirstPos="0" Value="0"/>
+<Constrain Type="14" First="0" FirstPos="1" Second="1" SecondPos="2" Third="-1" ThirdPos="0"/>
+<Constrain Type="12" First="0" FirstPos="0" Second="1" SecondPos="0"/>
+<Constrain Type="17" First="2" FirstPos="0"/>
+</ConstraintList></Property>
+<Property name="ExpressionEngine" type="App::PropertyExpressionEngine"><ExpressionEngine count="2">
+<Expression path=".Constraints.width" expression="10 mm"/>
+<Expression path="Constraints[3]" expression="Sketch.Constraints.width / 5"/>
+</ExpressionEngine></Property>
+</Properties></Object></ObjectData></Document>"#;
+    let decoded = FcstdCodec
+        .decode(
+            &mut Cursor::new(archive(document)),
+            &DecodeOptions::default(),
+        )
+        .unwrap();
+    assert_valid_document(decoded.ir());
+    let design = &decoded.ir().design;
+    let constraints = &design.sketch_constraints;
+    assert_eq!(constraints.len(), 8);
+    assert!(matches!(
+        constraints[0].relation,
+        SketchRelation::Coincident { .. }
+    ));
+    assert!(matches!(
+        constraints[1].relation,
+        SketchRelation::Tangent { .. }
+    ));
+    assert!(matches!(
+        constraints[5].relation,
+        SketchRelation::Symmetric { .. }
+    ));
+    assert!(matches!(
+        constraints[6].relation,
+        SketchRelation::Equal { .. }
+    ));
+    assert!(matches!(
+        constraints[7].relation,
+        SketchRelation::Fixed { .. }
+    ));
+    let parameter = |index| {
+        design
+            .parameters
+            .iter()
+            .find(|parameter| {
+                parameter.id.as_str() == format!("fcstd:design:parameter#Sketch:constraint:{index}")
+            })
+            .unwrap()
+    };
+    assert_eq!(design.parameters.len(), 3);
+    assert!(matches!(&constraints[2].relation,
+        SketchRelation::Distance { value: Dimension::Parameter(id), .. } if id == &parameter(3).id));
+    assert!(matches!(&constraints[3].relation,
+        SketchRelation::Radial { value: Dimension::Parameter(id), .. } if id == &parameter(4).id));
+    assert!(matches!(&constraints[4].relation,
+        SketchRelation::Angle { value: Dimension::Parameter(id), .. } if id == &parameter(5).id));
+    let definition = cadmpeg_core::serde_erase::json::to_value(&parameter(4).definition).unwrap();
+    assert_eq!(definition["value"]["kind"], "neutral");
+    assert_eq!(definition["value"]["value"]["text"], "$0 / 5");
+    assert_eq!(
+        definition["value"]["value"]["refs"][0]["target"]["value"],
+        parameter(3).id.as_str()
+    );
+}
