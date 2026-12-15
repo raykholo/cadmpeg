@@ -86,11 +86,13 @@ def test_case_kinds(self):
     self.assertIn('dir2',rows['P25']['variants']['b']['ops'][-1])
     self.assertEqual(rows['P30']['variants']['b']['ops'][-1]['params']['method'],'face')
     self.assertEqual(len(rows['P32']['variants']['b']['ops'][-1]['profiles']),3)
-    for rid,letter in [('P21','c'),('P24','d'),('P25','c'),('P26','c'),
-                       ('P29','b'),('P31','c'),('P32','c')]:
+    for rid,letter in [('P21','c'),('P24','d')]:
         variant=rows[rid]['variants'][letter]
         self.assertFalse(variant['scripted'])
         self.assertTrue(variant['why_not'])
+    # Scripted on Inventor 2016 since builder 2026.12.14.1.
+    for rid,letter in [('P25','c'),('P26','c'),('P29','b'),('P31','c'),('P32','c')]:
+        self.assertTrue(rows[rid]['variants'][letter]['scripted'])
 IsolationTests.test_case_kinds=test_case_kinds
 
 def test_ascending_isolation_series(self):
