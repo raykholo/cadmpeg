@@ -1061,3 +1061,61 @@ fn geometry_depth_charges_omitted_joints() {
         .any(|loss| loss.code.to_string() == "decode/depth.not-delivered"
             && loss.message.contains("design")));
 }
+
+#[test]
+fn grounded_joint_suppression_controls_occurrence_grounding() {
+    let marker = r#"<Object name="Ground"><Properties Count="2">"#;
+    assert!(ASSEMBLY.contains(marker));
+    for (flags, expected) in [
+        ("", Some(true)),
+        (
+            r#"<Property name="Suppressed" type="App::PropertyBool"><Bool value="true"/></Property>"#,
+            None,
+        ),
+        (
+            r#"<Property name="Suppressed" type="App::PropertyBool"><Bool value="false"/></Property>"#,
+            Some(true),
+        ),
+        (
+            r#"<Property name="Activated" type="App::PropertyBool"><Bool value="false"/></Property>"#,
+            None,
+        ),
+        (
+            r#"<Property name="Activated" type="App::PropertyBool"><Bool value="true"/></Property><Property name="Suppressed" type="App::PropertyBool"><Bool value="true"/></Property>"#,
+            Some(true),
+        ),
+        (
+            r#"<Property name="Activated" type="App::PropertyBool"><Bool value="false"/></Property><Property name="Suppressed" type="App::PropertyBool"><Bool value="false"/></Property>"#,
+            None,
+        ),
+    ] {
+        let count = 2 + flags.matches("<Property ").count();
+        let document = ASSEMBLY.replace(
+            marker,
+            &format!(r#"<Object name="Ground"><Properties Count="{count}">{flags}"#),
+        );
+        let ir = decode(&archive(&document), DecodeDepth::Design);
+        assert_valid_document(&ir);
+        let bracket = ir
+            .model
+            .occurrences
+            .iter()
+            .find(|occurrence| {
+                occurrence
+                    .native_ref
+                    .as_ref()
+                    .map(cadmpeg_ir::ids::Identity::as_str)
+                    == Some("fcstd:native:object#Bracket")
+                    && !occurrence.id.as_str().ends_with(":container")
+            })
+            .unwrap();
+        assert_eq!(
+            ir.design.scopes[0]
+                .occurrences
+                .get(&bracket.id)
+                .and_then(|state| state.grounded),
+            expected,
+            "{flags}"
+        );
+    }
+}

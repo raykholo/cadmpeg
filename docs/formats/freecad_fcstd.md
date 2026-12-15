@@ -1056,7 +1056,9 @@ property that states no parameter, as a derived value, a flag, a placement, an o
 reference, or a float `Distance`, and where an entry drives a property that the joint does not
 state, such as `Label` or `Visibility`, the joint emits `feature.joint-value-unbound`. A
 `JointGroup` is an unordered `Group` of its joints; the document's `Group` holds each other joint.
-A grounded object is grounded occurrence state. A joint that names no object for a connector, that
+A grounded constraint sets occurrence grounding only while it is active. Its suppression uses
+`Activated` and `Suppressed` with the same precedence as a paired joint. A suppressed grounded
+constraint retains its target, frame, and flags in its native record. A joint that names no object for a connector, that
 stores a blank joint type, that has an object name that is no feature id, or that grounds an
 object with no occurrence in the scope emits `feature.joint-unresolved` and stays in its native
 record.
