@@ -1324,6 +1324,7 @@ impl CodecBackend for FcstdCodec {
                     &ir,
                     &graph.properties,
                     &topology_occurrences,
+                    &element_maps,
                 );
                 let mut state_ids = std::collections::HashMap::new();
                 design::v11::states::state(
@@ -1343,6 +1344,7 @@ impl CodecBackend for FcstdCodec {
                     &mut ir,
                     &graph.properties,
                     &topology_occurrences,
+                    &element_maps,
                     &state_ids,
                     &pick_witnesses,
                 )?;

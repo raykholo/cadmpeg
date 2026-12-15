@@ -1345,7 +1345,9 @@ type, without exactly one direct `Integer`, or with a non-integer or negative va
 a neutral hole. If no profile-selection bit is set, the operation remains native.
 These operation dimensions participate in the same literal/evaluated/expression parameter graph.
 A face or edge selection of a shell, draft, fillet, or chamfer names indexed subelements (`Face6`,
-`Edge5`, or a mapped name ending in one) of each linked object. The index counts that object's
+`Edge5`) or mapped names of each linked object. A mapped selector uses the admitted
+element map of the linked `Shape`; a trailing legacy index does not override that map.
+A mapped name with multiple topology matches remains unresolved. The index counts that object's
 stored `Shape` in its own face or edge order, so a selection whose every subelement names exactly
 one transferred face or edge of the linked object's stored shape resolves to those faces or edges,
 with its native property kept beside them. `Part::Fillet` and `Part::Chamfer` use the object
