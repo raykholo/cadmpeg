@@ -33,7 +33,7 @@ fn assert_unresolved_ellipse_region(
 }
 
 #[test]
-fn ellipse_regions_keep_both_curves_and_report_unresolved() {
+fn ellipse_regions_resolve_whole_outer_and_hole_boundaries() {
     let bytes = changed(|response| {
         response["features"][0]["entities"] = json!([
             {"btType":"BTMSketchCurve-4","entityId":"outer","geometry":{
@@ -54,7 +54,25 @@ fn ellipse_regions_keep_both_curves_and_report_unresolved() {
         replace_query(query, &value);
     });
     let (model, report) = read(&bytes).unwrap();
-    assert_unresolved_ellipse_region(&model, &report);
+    assert_eq!(
+        design_kinds(&model),
+        ["sketch", "extrude"],
+        "{:?}",
+        report.losses()
+    );
+    let operation = crate::test_support::review::design_operation(&model.ir, "raised-plate");
+    let region = &operation["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+    assert_eq!(region["outer"].as_array().unwrap().len(), 1);
+    assert_eq!(region["holes"].as_array().unwrap().len(), 1);
+    for (ring, name) in [
+        (&region["outer"], "/outer"),
+        (&region["holes"][0], "/inner"),
+    ] {
+        let uses = ring.as_array().unwrap();
+        assert_eq!(uses.len(), 1);
+        assert!(uses[0]["entity"].as_str().unwrap().ends_with(name));
+        assert!(uses[0].get("fragment").is_none_or(Value::is_null));
+    }
     let ellipses = model
         .ir
         .design
@@ -71,7 +89,7 @@ fn ellipse_regions_keep_both_curves_and_report_unresolved() {
 }
 
 #[test]
-fn elliptical_arc_regions_keep_the_source_interval_and_closing_chord() {
+fn elliptical_arc_regions_resolve_with_the_source_interval_and_closing_chord() {
     let span = 4.0_f64;
     let bytes = changed(|response| {
         let start = [0.006, 0.0];
@@ -94,7 +112,24 @@ fn elliptical_arc_regions_keep_the_source_interval_and_closing_chord() {
         replace_query(query, &value);
     });
     let (model, report) = read(&bytes).unwrap();
-    assert_unresolved_ellipse_region(&model, &report);
+    assert_eq!(
+        design_kinds(&model),
+        ["sketch", "extrude"],
+        "{:?}",
+        report.losses()
+    );
+    let operation = crate::test_support::review::design_operation(&model.ir, "raised-plate");
+    let region = &operation["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+    let uses = region["outer"].as_array().unwrap();
+    assert_eq!(uses.len(), 2);
+    for name in ["/outer", "/chord"] {
+        let usage = uses
+            .iter()
+            .find(|usage| usage["entity"].as_str().unwrap().ends_with(name))
+            .unwrap();
+        assert!(usage.get("fragment").is_none_or(Value::is_null));
+    }
+    assert!(region["holes"].as_array().unwrap().is_empty());
     assert!(model
         .ir
         .design

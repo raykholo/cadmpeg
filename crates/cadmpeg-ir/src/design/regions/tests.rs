@@ -6,6 +6,7 @@ use crate::design::options::NativeOptions;
 use crate::scalar::{Angle, PositiveLength};
 use crate::units::{FinitePoint2, UnitVector2};
 
+mod ellipses;
 mod faces;
 
 /// The arrangement of `sketch()`.

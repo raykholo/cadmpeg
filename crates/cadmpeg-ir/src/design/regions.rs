@@ -23,6 +23,7 @@ use crate::math::Point2;
 use crate::scalar::PositiveLength;
 use crate::units::FinitePoint2;
 
+mod ellipses;
 mod faces;
 
 pub use faces::{Face, FaceUse, Faces};
@@ -556,6 +557,8 @@ pub struct Arrangement {
     curves: Vec<Curve>,
     /// The non-construction curves that are not read.
     unread: Vec<Unread>,
+    /// Ellipses remain unread for face extraction; stored rings use a separation proof.
+    ellipses: BTreeMap<SketchEntityId, (usize, ellipses::Ellipse)>,
     /// The entity of each curve.
     entities: Vec<SketchEntityId>,
     slots: BTreeMap<SketchEntityId, Slot>,
@@ -627,6 +630,7 @@ impl Arrangement {
         let mut curves = Vec::new();
         let mut named = Vec::new();
         let mut unread = Vec::new();
+        let mut ellipses = BTreeMap::new();
         let mut slots = BTreeMap::new();
         for entity in entities
             .iter()
@@ -644,6 +648,9 @@ impl Arrangement {
                 }
                 Kind::Unread(curve) => {
                     admit(curves.len() + unread.len())?;
+                    if let Some(ellipse) = entity.curve.as_deref().and_then(ellipses::Ellipse::of) {
+                        ellipses.insert(entity.id.clone(), (unread.len(), ellipse));
+                    }
                     unread.push(curve);
                     Slot::Unread
                 }
@@ -655,6 +662,7 @@ impl Arrangement {
             sketch: sketch.clone(),
             curves,
             unread,
+            ellipses,
             entities: named,
             slots,
             cuts,
@@ -804,6 +812,19 @@ impl Arrangement {
     where
         &'a U: Into<TrimmedUse<'a>>,
     {
+        if ring
+            .iter()
+            .map(Into::<TrimmedUse<'a>>::into)
+            .any(|usage| self.ellipses.contains_key(usage.entity))
+        {
+            return self.ellipse_ring(
+                &ring
+                    .iter()
+                    .map(Into::<TrimmedUse<'a>>::into)
+                    .collect::<Vec<_>>(),
+                hole,
+            );
+        }
         if let Some(first) = ring.first().map(Into::<TrimmedUse<'a>>::into) {
             if let Some(Slot::Curve(index)) = self.slots.get(first.entity) {
                 let curve = self.curves[*index];
