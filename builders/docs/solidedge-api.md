@@ -64,7 +64,7 @@ still applies.
 | Builder call | Measured Solid Edge 2026 contract |
 | --- | --- |
 | Base extrusion | Pass imported `Profile[]` for the profile array. |
-| `Rounds.Add` | `Rounds.Add(1, TypedArray("Edge", edges), radii)` groups the selected edges into one edge set; `radii` is a `Double[]`, for example `{0.002}`. The first argument counts edge sets, not individual edges. The one-, two- and three-edge probes saved and reopened successfully. |
+| `Rounds.Add` | `Rounds.Add(n, TypedArray("Edge", edges), TypedArray("Double", radii))`: the first argument is the number of edge sets, one set and one radius per edge, so it equals the number of edges. Measured live as one Round feature on two edges (P04c) and four edges (S07c, X14a). Passing 1 with a longer edge array silently rounds only the first edge. |
 | `Rounds.AddVariable` | Edge and vertex arrays use imported `Edge[]` and `Vertex[]`; vertex radii use `Double[]`. |
 | `Patterns.AddByRectangular` / `AddByCircular` | The reflected feature argument is `Object[]`; circular axis coordinates are `Double[]`. PatternMethod belongs to `PatternOffsetTypeConstants`: use `sePatternFixedOffset`, not a feature-property constant. |
 | `ExtrudedCutouts.AddFiniteMultiBody` / `AddThroughAllMultiBody` | The installed signature requires by-reference `Object[]` profile and target-body arrays. The builder invokes the imported collection interface for these calls. Supply both counts and the selected bodies explicitly. |
