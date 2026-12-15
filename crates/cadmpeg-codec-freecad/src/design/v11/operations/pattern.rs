@@ -319,10 +319,9 @@ impl Layout<'_> {
                 after: self.after(read.reversed, ""),
                 solution: None,
                 mode: None,
-                resolved: read.axis.map(|(origin, direction)| AxisValue {
-                    origin,
-                    direction,
-                }),
+                resolved: read
+                    .axis
+                    .map(|(origin, direction)| AxisValue { origin, direction }),
                 resolved_in: BTreeMap::new(),
             },
             angular: run(spacing),

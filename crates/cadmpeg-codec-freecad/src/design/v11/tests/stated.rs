@@ -983,7 +983,10 @@ fn a_polar_pattern_keeps_an_unresolved_axis_link() {
     assert!(axis["resolved"].is_null());
     let picks = &axis["inputs"][0]["reference"]["value"]["picks"];
     assert_eq!(picks["kind"], json!("named"));
-    assert_eq!(picks["value"][0]["native"]["value"]["value"], json!("Edge1"));
+    assert_eq!(
+        picks["value"][0]["native"]["value"]["value"],
+        json!("Edge1")
+    );
     assert_eq!(layout["value"]["angular"]["spacing"]["kind"], json!("span"));
 }
 

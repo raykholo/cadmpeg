@@ -371,17 +371,10 @@ fn read_layout(
         ])))));
     }
     if kind.ends_with("PolarPattern") {
-        let axis = super::axis_reference(
-            ctx,
-            properties,
-            "Axis",
-            objects,
-            properties_by_owner,
-        )?;
+        let axis = super::axis_reference(ctx, properties, "Axis", objects, properties_by_owner)?;
         if axis.is_none() {
             required!(super::singular_reference_link(required!(super::property(
-                properties,
-                "Axis"
+                properties, "Axis"
             ))));
         }
         let reversed = required!(super::bool_selector(ctx, properties, "Reversed", false)?);
