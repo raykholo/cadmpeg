@@ -821,6 +821,8 @@ Keywords elements follow serialization order. Parent and dependency references o
 
 Feature-tree node roles are invariant across configurations. A configuration snapshot changes a tree node's suppression and graph state without changing its role.
 
+A Hole with one owned surface selection uses that selection as its assumed start face and charges the inferred-operand loss for `definition.operation.value.start`. Multiple owned selections do not select a start face. Position-sketch support resolution remains available when the operation does not supply one resolved face.
+
 Late neutral resolution of active-model hole placement and construction fields propagates to the active configuration snapshot only when the corresponding snapshot fields are empty or unresolved. It does not replace resolved configuration-local fields or inactive configuration state.
 
 A named feature-input object bound to a classless history `Sketch` record with a nonzero source identifier is a profile-feature object. It participates in the same object-order ownership rules as an object whose class is `moProfileFeature_c`.
