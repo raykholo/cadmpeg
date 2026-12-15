@@ -245,3 +245,41 @@ fn a_void_region_without_faces_transfers_no_region_and_a_faceless_solid_region_s
         BTreeSet::from(["sldprt:brep:region#902", "sldprt:brep:region#601"])
     );
 }
+
+#[test]
+fn shell_edge_uses_respect_sheet_body_kind() {
+    use cadmpeg_ir::topology::BodyKind;
+
+    let result = SldprtCodec
+        .decode(
+            &mut Cursor::new(sldprt_with_body(&triangle_body())),
+            &DecodeOptions::default(),
+        )
+        .unwrap();
+    let geometry = &result.ir().geometry;
+    for kind in [BodyKind::Solid, BodyKind::Sheet, BodyKind::General] {
+        for multiplicity in [1, 2, 3] {
+            let mut brep = super::super::Brep {
+                bodies: geometry.bodies.clone(),
+                regions: geometry.regions.clone(),
+                shells: geometry.shells.clone(),
+                faces: geometry.faces.clone(),
+                loops: geometry.loops.clone(),
+                coedges: (0..multiplicity)
+                    .flat_map(|_| geometry.coedges.iter().cloned())
+                    .collect(),
+                ..Default::default()
+            };
+            brep.bodies[0].kind = kind;
+            let losses = super::super::brep_losses(&mut brep);
+            let has_loss = losses
+                .iter()
+                .any(|loss| loss.code.local_code() == "topology.shell-edge-unpaired");
+            assert_eq!(
+                has_loss,
+                multiplicity != 2 && !(kind == BodyKind::Sheet && multiplicity == 1),
+                "{kind:?}, {multiplicity} uses"
+            );
+        }
+    }
+}

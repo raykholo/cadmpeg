@@ -4511,7 +4511,30 @@ pub(crate) fn brep_losses(decoded: &mut Brep) -> Vec<cadmpeg_ir::report::loss::L
             *uses.entry((*shell, &coedge.edge)).or_insert(0usize) += 1;
         }
     }
-    let unpaired = uses.values().filter(|count| **count != 2).count();
+    let sheet_bodies: BTreeSet<_> = decoded
+        .bodies
+        .iter()
+        .filter(|body| body.kind == cadmpeg_ir::topology::BodyKind::Sheet)
+        .map(|body| &body.id)
+        .collect();
+    let sheet_regions: BTreeSet<_> = decoded
+        .regions
+        .iter()
+        .filter(|region| sheet_bodies.contains(&region.body))
+        .map(|region| &region.id)
+        .collect();
+    let sheet_shells: BTreeSet<_> = decoded
+        .shells
+        .iter()
+        .filter(|shell| sheet_regions.contains(&shell.region))
+        .map(|shell| &shell.id)
+        .collect();
+    let unpaired = uses
+        .iter()
+        .filter(|((shell, _), count)| {
+            **count != 2 && !(**count == 1 && sheet_shells.contains(shell))
+        })
+        .count();
     if unpaired != 0 {
         losses.push(SldprtLossCode::TopologyShellEdgeUnpaired.note(format!(
             "{unpaired} shell edge(s) have other than two coedge uses; shell closure is not established."
