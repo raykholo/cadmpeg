@@ -3610,6 +3610,17 @@ on the end face with local identifier 1 lists that face, the side face beside
 the edge, then the two side faces at the edge's ends.
 A side-face name carries its sketch-entity generator when the profile join
 resolves it. Otherwise its index carries the local side-face identifier.
+A side face and a start or end cap of the same producer name a generated
+rim edge. The edge takes the side face's sketch-entity generator or local
+side index and the cap's start or end role. End-face names do not constrain
+this symbolic rim identity. Its native name keeps the whole
+component path. Other face pairs retain their bounding-face identities.
+Stored edge references resolve only in the consuming feature's input state.
+A unique edge between the two side faces remains resolved when stored
+end-face constraints are incomplete or unmet. The decoder reports each unmet
+end face and incompatible end-face pair with
+`feature.edge-end-face-assumed`. End-face constraints select among multiple
+edges; multiple matching edges remain unresolved.
 The entries of one path can name faces of different producers: an edge
 between two side faces of a cut that ends on a side face of the extrusion
 before it lists the cut's two faces, then that side face. Each hop of the

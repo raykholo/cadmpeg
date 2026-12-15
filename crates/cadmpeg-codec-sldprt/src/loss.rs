@@ -298,6 +298,8 @@ pub(crate) enum SldprtLossCode {
     /// component path, a side face with no unique sketch generator, or a face
     /// whose class has no established role.
     FeatureBlendEdgeGeneratorUnstated,
+    /// A unique side-face edge is retained with unmet end-face constraints.
+    FeatureEdgeEndFaceAssumed,
     /// A surface class cell is assigned by elimination after inline identity joins.
     FeatureSurfaceClassCellAssumed,
     /// Every edge vector of a fillet or chamfer lies inside a
@@ -844,6 +846,9 @@ pub(crate) enum SldprtLossCode {
     /// u-axis of their angular frame; offset planes on them can store
     /// another u-axis for it (open item DI-82).
     DesignDatumPlaneAxisAngled,
+    /// Fillet or chamfer edges selected by generated identity that carry no
+    /// source curve or midpoint geometry.
+    DesignBlendEdgeGeometryUnavailable,
 }
 }
 
@@ -969,6 +974,7 @@ impl SldprtLossCode {
             Self::FeatureInputArchiveWalkStopped => "feature.input-archive-walk-stopped",
             Self::FeatureInputClassMapUnreconciled => "feature.input-class-map-unreconciled",
             Self::FeatureSurfaceClassCellAssumed => "feature.surface-class-cell-assumed",
+            Self::FeatureEdgeEndFaceAssumed => "feature.edge-end-face-assumed",
             Self::FeatureBlendEdgeGeneratorUnstated => "feature.blend-edge-generator-unstated",
             Self::FeatureBlendMarkReferencesAssumed => "feature.blend-mark-references-assumed",
             Self::FeatureSweepPathRetained => "feature.sweep-path-retained",
@@ -1197,6 +1203,7 @@ impl SldprtLossCode {
             Self::DesignRevolveSenseAssumed => "design.revolve-sense-assumed",
             Self::DesignDatumPlaneAxisConstructed => "design.datum-plane-axis-constructed",
             Self::DesignDatumPlaneAxisAngled => "design.datum-plane-axis-angled",
+            Self::DesignBlendEdgeGeometryUnavailable => "design.blend-edge-geometry-unavailable",
             Self::DesignSketchDimensionCircle => "design.sketch-dimension-circle",
             Self::DesignSketchLocusUnplaced => "design.sketch-locus-unplaced",
             Self::DesignSketchLocusAmbiguous => "design.sketch-locus-ambiguous",
@@ -1357,6 +1364,7 @@ impl SldprtLossCode {
             | Self::FeatureInputArchiveWalkStopped
             | Self::FeatureInputClassMapUnreconciled
             | Self::FeatureSurfaceClassCellAssumed
+            | Self::FeatureEdgeEndFaceAssumed
             | Self::FeatureBlendEdgeGeneratorUnstated
             | Self::FeatureBlendMarkReferencesAssumed
             | Self::FeatureSweepOptionsRetained
@@ -1507,6 +1515,7 @@ impl SldprtLossCode {
             | Self::DesignRevolveSenseAssumed
             | Self::DesignDatumPlaneAxisConstructed
             | Self::DesignDatumPlaneAxisAngled
+            | Self::DesignBlendEdgeGeometryUnavailable
             | Self::AssemblyFlexiblePlacementsNotTransferred => Severity::Warning,
             Self::AssemblyStructureNotTransferred => Severity::Blocking,
             Self::AssemblyPlacementUnresolved => Severity::Error,
@@ -1679,6 +1688,7 @@ impl SldprtLossCode {
             | Self::DesignRevolveSenseAssumed
             | Self::DesignDatumPlaneAxisConstructed
             | Self::DesignDatumPlaneAxisAngled
+            | Self::DesignBlendEdgeGeometryUnavailable
             | Self::TopologyFaceSenseInvalid => LossTaxonomy::DecodeDiagnostic,
             Self::TopologyBodyHierarchyDerived | Self::TopologyFinLinkUnpairedAssumed => {
                 LossTaxonomy::TopologyGaugeSubstituted
@@ -1834,6 +1844,7 @@ impl SldprtLossCode {
             | Self::FeatureInputArchiveWalkStopped
             | Self::FeatureInputClassMapUnreconciled
             | Self::FeatureSurfaceClassCellAssumed
+            | Self::FeatureEdgeEndFaceAssumed
             | Self::FeatureBlendEdgeGeneratorUnstated
             | Self::FeatureBlendMarkReferencesAssumed
             | Self::FeatureSweepOptionsRetained
@@ -2127,6 +2138,7 @@ mod tests {
                 "feature.scale-name-duplicate",
                 "feature.archive-layout-assumed",
                 "feature.blend-edge-generator-unstated",
+                "feature.edge-end-face-assumed",
                 "feature.surface-class-cell-assumed",
                 "feature.blend-mark-references-assumed",
                 "feature.sweep-path-retained",
@@ -2327,6 +2339,7 @@ mod tests {
                 "design.revolve-sense-assumed",
                 "design.datum-plane-axis-constructed",
                 "design.datum-plane-axis-angled",
+                "design.blend-edge-geometry-unavailable",
             ]
         );
     }
