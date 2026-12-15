@@ -13,6 +13,34 @@ The builder builds native ordered parts, sheet metal, assemblies and drawings, s
 5. Leave Solid Edge alone while it builds. A finished run selects the zip in Explorer and ends with a box that says **Attach this file in the DM:** and the full path of the zip on your Desktop.
 6. Attach that zip in your Discord direct message to Dutchy. With parts, send each part's zip, then run the next part (step 3 again).
 
+**Optional executable arguments.** Start Solid Edge and save and close your own documents first, just as above. To use arguments, open Command Prompt in the folder containing the extracted executable, or add them after its path in a Windows shortcut's Target. These examples are Command Prompt commands. With no arguments, keep using the steps above.
+
+- `--part <k>` builds only numbered part k (starting at 1), with its own folder and zip. Example:
+  ```bat
+  FixtureBuilder-SolidEdge.exe --part 3
+  ```
+- `--part-size <n>` sets the approximate recipes per part (default 20); variant families stay together, so a part may be larger. Keep the same size across runs so the part numbers select the same recipes. Example:
+  ```bat
+  FixtureBuilder-SolidEdge.exe --part-size 10
+  ```
+- `--whole` builds every recipe in one run without asking which part. Choose either a numbered part or a whole run. Example:
+  ```bat
+  FixtureBuilder-SolidEdge.exe --whole
+  ```
+- `--unattended` suppresses questions, template pickers and message boxes, prints the outcome, and leaves the zip in the output location without copying to the Desktop or opening Explorer. Without a part selection it builds every recipe. Solid Edge must already be running. Example:
+  ```bat
+  FixtureBuilder-SolidEdge.exe --unattended
+  ```
+- `--output <folder>` chooses the output parent folder (default `C:\Users\Public\FixtureOut`), not the final run folder. Quote paths containing spaces. For a location that could expose your identity, the builder works in the neutral default folder and copies the finished zip to your chosen folder. Example:
+  ```bat
+  FixtureBuilder-SolidEdge.exe --output "C:\Users\Public\Fixture Output"
+  ```
+
+`--visible-for-representations` is not implemented in this executable; passing it has no effect. For view representations, start Solid Edge with its window visible before running the builder. Example (after starting Solid Edge visibly):
+```bat
+FixtureBuilder-SolidEdge.exe
+```
+
 **Or run the console script** (Windows PowerShell 5.1, .NET Framework 4.x, a running Solid Edge 2026 in the same interactive session):
 
 ```powershell
@@ -21,7 +49,7 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\build_solidedge.p
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\build_solidedge.ps1 -Whole     # every recipe in one run
 ```
 
-Without `-Part` or `-Whole` the script asks once whether to build in parts (Enter = yes, the next part; N = every recipe); a redirected or unattended run builds every recipe. `-PartSize n` changes the part size, `-RetrySkipped` builds the recipes an earlier run skipped for the time budget, and `-PartTemplate`, `-SheetMetalTemplate`, `-AssemblyTemplate` and `-DraftTemplate` name a template file (first in the template chain below). The exe takes the same as `--part k`, `--whole`, `--part-size n`, `--retry-skipped`, `--part-template <file>` and so on.
+Without `-Part` or `-Whole` the script asks once whether to build in parts (Enter = yes, the next part; N = every recipe); a redirected or unattended run builds every recipe. `-PartSize n` changes the part size, `-RetrySkipped` builds the recipes an earlier run skipped for the time budget, and `-PartTemplate`, `-SheetMetalTemplate`, `-AssemblyTemplate` and `-DraftTemplate` name a template file (first in the template chain below). The exe also accepts `--retry-skipped`, `--part-template <file>`, `--sheet-metal-template <file>`, `--assembly-template <file>` and `--draft-template <file>`.
 
 **Parts.** A part is about 20 recipes in the builder's order. A family of variants (P05a to P05f) is never split, because a variant is checked against its base in the same run, so a part can hold a few more. Part k of N builds in its own folder `build_solidedge-SolidEdge-<version>-part<k>of<N>` with its own zip, and every `results.json` row says `"part": "k/N"`. If the computer goes down, the parts already sent are safe: run the builder again and it offers the part after the last finished one.
 
@@ -31,7 +59,7 @@ It prints how many recipes were built and the zip to send, with user folders hid
 
 **Time budget.** Each recipe has 120 seconds (the slowest on our test PC takes 38). The budget is checked between the builder's steps: a recipe over it stops at the next step, is recorded as `failed` with "over the 120 s budget", and its row says `"skipped": "time budget"`. It is remembered (`.skipped-<version>.txt` in the parent folder), so a later run of the same builder version does not try it again (`"skipped": "time budget, earlier run"`); `-RetrySkipped` (`--retry-skipped`) tries it again. A call that hangs inside Solid Edge itself cannot be cut short by the builder; running in parts limits what such a hang costs.
 
-**Hand-over.** The build stays in the neutral folder (below), because Solid Edge writes the save path into its files. Only the finished, checked zip is copied to your Desktop, as Windows resolves it (a redirected or OneDrive Desktop too, never built from your profile path); if the Desktop cannot be written, the zip stays in the build folder and the box says so. Unattended runs (`FIXTURE_UNATTENDED=1`, a redirected console, a scheduled task, or the exe's `--unattended`) never touch the Desktop and never open Explorer.
+**Hand-over.** The build stays in the neutral folder (below), because Solid Edge writes the save path into its files. Only the finished, checked zip is copied to your Desktop, as Windows resolves it (a redirected or OneDrive Desktop too, never built from your profile path); if the Desktop cannot be written, the zip stays in the build folder and the box says so. Unattended runs (`FIXTURE_UNATTENDED=1`, a redirected console, a scheduled task, or the executable’s unattended mode) never touch the Desktop and never open Explorer.
 
 Every run writes to a new folder `build_solidedge-SolidEdge-<builder version>` inside the parent folder you pass as `-OutputFolder`, or inside `C:\Users\Public\FixtureOut` without it (do not create the run folder yourself; the builder picks it); if that name (or its `.zip`) exists it takes the first free `-2`, `-3`, and so on. Nothing existing is deleted, emptied or overwritten. The full chosen path is the first line of `FixtureBuilder.log`, the `output` field of every `results.json` row, and the line `Output folder:` printed at the end next to the zip path. Only documents it creates are closed; Solid Edge stays running, and DisplayAlerts is restored. Run one builder/probe at a time.
 
@@ -87,7 +115,7 @@ Native CAD files (.par, .asm, .psm, .dft…) carry your Windows user and compute
 
 The recording mock checks dispatch, typed arguments, acceptance and failure lifecycle. Its limited analytic geometry is independent of the answer key; other shapes are stand-ins. Mock coverage means implemented dispatch, not real CAD validation. The running real-install report is kept outside the repository by the operator. See [the API audit](solidedge-api.md) for the installed-library facts and [coverage](../COVERAGE.md) for current implementation coverage.
 
-**Unattended runs.** Set `FIXTURE_UNATTENDED=1` (or redirect the output) and the script prints the outcome and the next step but does not copy to the Desktop or open Explorer. The exe takes `--output <folder> --part <k> --unattended` (or `--whole`) and then prints instead of showing boxes, never asks and never opens a file picker. Both attach to the Solid Edge you started and never start, show or hide it.
+**Unattended runs.** Set `FIXTURE_UNATTENDED=1` (or redirect the output) and the script prints the outcome and the next step but does not copy to the Desktop or open Explorer. The executable’s unattended behavior is described with its arguments above. Both attach to the Solid Edge you started and never start, show or hide it.
 
 ## Before a builder goes to a volunteer
 
