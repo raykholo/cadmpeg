@@ -366,3 +366,50 @@ fn a_step_part_budget_refusal_keeps_history_and_clears_the_part_refusal() {
     assert!(result.ir().geometry.bodies.is_empty());
     crate::test_support::review::validate(result);
 }
+
+#[test]
+fn unsupported_feature_forms_keep_their_design_history_rows() {
+    let original = fixture("plate-fillet");
+    let expected = wire(&decode(&original));
+    for kind in [
+        "linearPattern",
+        "mirror",
+        "splitPart",
+        "syntheticUnsupported",
+    ] {
+        let mut id = Value::Null;
+        let bytes = edit(&original, |path, response| {
+            if path.ends_with("features.json") {
+                let feature = response["features"]
+                    .as_array_mut()
+                    .unwrap()
+                    .last_mut()
+                    .unwrap();
+                id = feature["featureId"].clone();
+                feature["featureType"] = Value::String(kind.into());
+                feature["parameters"] = Value::Array(Vec::new());
+            }
+        });
+        let result = decode(&bytes);
+        let actual = wire(&result);
+        assert_eq!(feature_count(&actual), feature_count(&expected), "{kind}");
+        let native = id.as_str().unwrap();
+        let feature_id = crate::reader::id("feature", native);
+        assert!(
+            actual["design"]["features"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|feature| feature["id"] == feature_id),
+            "{kind}"
+        );
+        assert!(
+            result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| { loss.code.to_string().starts_with("onshape/") }),
+            "{kind}"
+        );
+    }
+}
