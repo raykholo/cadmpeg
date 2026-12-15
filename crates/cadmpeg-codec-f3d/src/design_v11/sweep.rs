@@ -125,7 +125,6 @@ pub(super) fn sweep(
     }
     let angle = |(value, record): Lane, source: &Source<'_>| {
         let value = value.get();
-        (value != 0.0).then_some(())?;
         Some(source.owned(Angle::new(value)?, value, Quantity::ANGLE, record))
     };
     let targets = source.unread_targets(construction.operation);

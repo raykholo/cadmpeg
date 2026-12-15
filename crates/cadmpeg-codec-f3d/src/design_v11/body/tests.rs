@@ -1499,7 +1499,13 @@ fn sweep_names_its_section_and_path_and_marks_the_unread_orientation() {
         };
         assert_eq!(names(profile), [101]);
         assert_eq!(names(&joined.path), [103]);
-        assert!(joined.controls.twist.is_some() && joined.controls.scaling.is_none());
+        assert!(joined.controls.twist.is_some());
+        assert_eq!(
+            joined.controls.scaling,
+            Some(cadmpeg_ir::design::ops::swept::ScalingLaw::Taper(
+                Dimension::Literal(cadmpeg_ir::scalar::Angle::new(0.0).unwrap())
+            ))
+        );
         assert_eq!(
             joined.extent.unwrap().along,
             cadmpeg_ir::scalar::Fraction::new(1.0).map(Dimension::Literal)
@@ -1672,17 +1678,57 @@ fn sweep_states_its_stored_section_orientation() {
             }),
             sweep_profile: None,
         });
-        let stated = Document::new([scope])
-            .groups([
-                group(0, 100, &[101], DesignOperandRole::PROFILE),
-                group(1, 102, &[103], DesignOperandRole::ROLE_0X5),
-            ])
-            .stated();
+        let mut document = Document::new([scope]).groups([
+            group(0, 100, &[101], DesignOperandRole::PROFILE),
+            group(1, 102, &[103], DesignOperandRole::ROLE_0X5),
+        ]);
+        document = document.parameter(
+            "TwistAngle",
+            ValueKind::Quantity(Quantity::ANGLE),
+            ParameterValue::Number(crate::test_support::reals([0.0])[0]),
+        );
+        let native = format!("{STREAM}:parameter#twist");
+        document.parameters[0].native_ref = cadmpeg_ir::native::native_record_id(native.clone());
+        document.places.insert(
+            native,
+            OwnerPlace {
+                list: (STREAM.to_owned(), SCOPE),
+                ordinal: 4,
+                owner_index: 34,
+                evaluated: crate::test_support::reals([0.0])[0],
+            },
+        );
+        let stated = document.stated();
         assert_eq!(stated.marked, expected.is_none(), "{stored:?}");
         let FeatureOperation::Sweep(sweep) = stated.operation else {
             panic!("expected a sweep")
         };
         assert_eq!(sweep.controls.orientation, expected, "{stored:?}");
+        assert_eq!(
+            sweep.controls.twist,
+            Some(cadmpeg_ir::design::ops::swept::Twist::Angle(
+                Dimension::Parameter(document.parameters[0].id.clone())
+            ))
+        );
+        assert_eq!(
+            sweep.controls.scaling,
+            Some(cadmpeg_ir::design::ops::swept::ScalingLaw::Taper(
+                Dimension::Literal(cadmpeg_ir::scalar::Angle::new(0.0).unwrap(),)
+            ))
+        );
+        document.parameters[0].value = Some(ParameterValue::Number(
+            crate::test_support::reals([0.25])[0],
+        ));
+        let DesignScopePayloadMut::Sweep(Some(stored)) =
+            document.records.design_parameter_scopes[0].payload_mut()
+        else {
+            panic!("sweep scope")
+        };
+        stored.construction.as_mut().unwrap().values[4] = crate::test_support::reals([0.25])[0];
+        let FeatureOperation::Sweep(edited) = document.stated().operation else {
+            panic!("sweep operation")
+        };
+        assert_eq!(edited.controls.twist, sweep.controls.twist);
     }
 }
 
