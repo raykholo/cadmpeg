@@ -527,9 +527,15 @@ pub(super) fn hole(mut reader: Reader<'_>) -> FeatureOperation {
             let position = position?;
             let faces = context.read.faces(position);
             if !faces.is_empty() {
-                let [face] = faces.as_slice() else {
+                let face = faces.first()?;
+                if faces.iter().any(|other| {
+                    other.hops != face.hops
+                        || other.path != face.path
+                        || other.owner != face.owner
+                        || other.producers != face.producers
+                }) {
                     return None;
-                };
+                }
                 let start = reader.faces(std::iter::once(face))?;
                 reader.inferred("definition.operation.value.start");
                 reader.out.hole_starts.push(reader.feature.id.clone());

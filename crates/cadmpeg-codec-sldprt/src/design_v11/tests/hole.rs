@@ -1137,7 +1137,7 @@ fn an_unknown_hole_end_condition_does_not_use_the_depth_as_its_limit() {
 
 #[test]
 fn a_hole_uses_only_one_face_of_its_position_sketch() {
-    for count in [0, 1, 2] {
+    for (count, repeated) in [(0, false), (1, false), (2, false), (2, true)] {
         let ir = part_with_history(
             br#"<Keywords Name="Part"><Sketch Name="Sketch1" id="7"/><Sketch Name="Sketch2" id="8"><Dimension Name="D1">&lt;MOD-DIAM&gt;5</Dimension></Sketch><Feature Name="Hole1" id="9" DissectableChildren="7,8"/></Keywords>"#,
             &[
@@ -1184,7 +1184,7 @@ fn a_hole_uses_only_one_face_of_its_position_sketch() {
                 components: vec![FeatureInputComponentPathEntry {
                     instance: Some(1),
                     type_signature: [0; 12].into(),
-                    local_id: Some(7 + ordinal),
+                    local_id: Some(if repeated { 7 } else { 7 + ordinal }),
                 }],
             })
             .collect();
@@ -1194,7 +1194,7 @@ fn a_hole_uses_only_one_face_of_its_position_sketch() {
         let FeatureOperation::Hole(hole) = &feature.definition.operation else {
             panic!("hole")
         };
-        assert_eq!(hole.start.is_some(), count == 1);
+        assert_eq!(hole.start.is_some(), count == 1 || repeated);
         if let Some(start) = &hole.start {
             let Picks::Named(picks) = &start.picks else {
                 panic!("start face")
