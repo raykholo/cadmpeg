@@ -205,8 +205,10 @@ fn helix(reader: &mut Reader<'_>) -> CurveDefinition {
     let mut placement = reader
         .profile_record()
         .and_then(|record| reader.sketch(record))
-        .map(super::picks::coincident)
-        .unwrap_or_else(|| reader.unread_construction("the frame of a helix"));
+        .map_or_else(
+            || reader.unread_construction("the frame of a helix"),
+            super::picks::coincident,
+        );
     let hand = fit.as_ref().map(|(fit, _)| {
         reader.inferred("definition.operation.value.definition.value.hand");
         Dimension::Literal(if fit.clockwise {
