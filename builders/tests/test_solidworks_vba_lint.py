@@ -257,5 +257,148 @@ class LibreOfficeGateTests(unittest.TestCase):
             with self.subTest(macro=Path(path).name):
                 self.assertEqual(re.findall(r'(?m)^\s*(?:Private |Public )?Function \w+\([^)]*\)\s+As\s+\w+\(\)', text), [])
 
+
+BUILDERS = MACRO.parents[2]
+
+
+def logical_code(text):
+    """Mask VB strings/comments, join continuations, retain source line numbers."""
+    pending = ''
+    start = 1
+    for number, raw in enumerate(text.splitlines(), 1):
+        if not pending:
+            start = number
+        line = code_only(raw)
+        if re.match(r'^\s*Rem(?:\s|$)', line, re.I):
+            line = ''
+        if re.search(r'\s_\s*$', line):
+            pending += re.sub(r'\s_\s*$', ' ', line)
+            continue
+        yield start, pending + line
+        pending = ''
+    if pending:
+        yield start, pending
+
+
+def inventor_findings(text):
+    """Cheap generated-iLogic syntax checks; deliberately not a VB compiler."""
+    problems, stack = [], []
+    for number, line in logical_code(text):
+        if (re.search(r'(?<![\w.])(?:elif|def|None)\b|\bin\s+params\b', line)
+                or re.search(r'\bif\b.*:\s*$', line)):
+            problems.append((number, 'Python syntax'))
+        # Colons separate VB statements, except within the strings already masked.
+        for statement in line.split(':'):
+            statement = statement.strip()
+            end = re.match(r'^(End\s+(If|Try|Function)|Next)\b', statement, re.I)
+            if end:
+                kind = (end.group(2) or 'For').lower()
+                if not stack or stack[-1][0] != kind:
+                    problems.append((number, 'unmatched ' + end.group(0)))
+                else:
+                    stack.pop()
+                continue
+            kind = None
+            if re.match(r'^If\b.*\bThen\s*$', statement, re.I):
+                kind = 'if'
+            elif re.match(r'^For\b', statement, re.I):
+                kind = 'for'
+            elif re.fullmatch(r'Try', statement, re.I):
+                kind = 'try'
+            elif re.match(r'^(?:(?:Public|Private|Friend|Shared|Overloads|Overrides|Async)\s+)*Function\s+\w+', statement, re.I):
+                kind = 'function'
+            if kind:
+                stack.append((kind, number))
+    problems.extend((number, 'unclosed ' + kind) for kind, number in stack)
+    return problems
+
+
+def grammar_reserved_names():
+    source = (BUILDERS / 'ci' / 'ParseVba.java').read_text(encoding='utf-8')
+    declaration = source.split('static final Set<String> RESERVED =', 1)[1].split(').split(', 1)[0]
+    words = ''.join(re.findall(r'"([^"\n]*)"', declaration)).split()
+    assert 'circle' in words, 'could not read VBA grammar reserved names'
+    return set(words)
+
+
+def declaration_parts(text):
+    """Split declaration lists without splitting array bounds or default calls."""
+    depth, start = 0, 0
+    for i, ch in enumerate(text):
+        if ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+        elif ch == ',' and depth == 0:
+            yield text[start:i]
+            start = i + 1
+    yield text[start:]
+
+
+def reserved_declarations(text, reserved):
+    problems = []
+    for number, line in logical_code(text):
+        for statement in line.split(':'):
+            dim = re.match(r'^\s*Dim\s+(.*)', statement, re.I)
+            proc = re.match(r'^\s*(?:(?:Public|Private|Friend|Static)\s+)*(?:Sub|Function|Property\s+(?:Get|Let|Set))\s+\w+\s*\((.*)\)', statement, re.I)
+            declarations = dim.group(1) if dim else proc.group(1) if proc else None
+            if declarations is None:
+                continue
+            for part in declaration_parts(declarations):
+                name = re.match(r'\s*(?:(?:Optional|ByVal|ByRef|ParamArray|WithEvents)\s+)*(\w+)', part, re.I)
+                if name:
+                    word = name.group(1).lower()
+                    if word in reserved or word.startswith('vb_'):
+                        problems.append((number, word))
+    return problems
+
+
+class GeneratedSyntaxTests(unittest.TestCase):
+    def test_generated_inventor(self):
+        path = BUILDERS / 'dist' / 'inventor' / 'build_inventor.vb'
+        self.assertEqual(inventor_findings(path.read_text(encoding='utf-8')), [])
+
+    def test_python_rules(self):
+        for snippet in ('if "x" in params:', 'elif ready:', 'def build():',
+                        'value = None', 'value = x in params'):
+            with self.subTest(snippet=snippet):
+                self.assertTrue(inventor_findings(snippet))
+        harmless = ('x = "if x: elif def None in params"\n'
+                    "' None\nRem def x():\n"
+                    'x = "escaped ""None"""')
+        self.assertEqual(inventor_findings(harmless), [])
+        self.assertEqual(inventor_findings('x = FileShare.None'), [])
+
+    def test_block_rules(self):
+        for opening, closing in (('If ready Then', 'End If'), ('For i = 0 To 1', 'Next'),
+                                 ('Try', 'End Try'), ('Function F() As Boolean', 'End Function')):
+            with self.subTest(opening=opening):
+                self.assertTrue(inventor_findings(opening))
+                self.assertTrue(inventor_findings(closing))
+                self.assertEqual(inventor_findings(opening + '\n' + closing), [])
+        self.assertTrue(inventor_findings('If ready Then\nTry\nEnd If\nEnd Try'))
+        self.assertEqual(inventor_findings('If ready Then x = 1\nIf ready Then x = 2: x = 3'), [])
+
+    def test_generated_vba_reserved_names(self):
+        reserved = grammar_reserved_names()
+        paths = sorted(MACRO.parent.glob('*.bas'))
+        self.assertTrue(paths)
+        for path in paths:
+            with self.subTest(macro=path.name):
+                self.assertEqual(reserved_declarations(path.read_text(encoding='utf-8'), reserved), [])
+
+    def test_reserved_name_rules(self):
+        reserved = grammar_reserved_names()
+        for word in sorted(reserved | {'vb_private'}):
+            for snippet in (f'Dim safe As Long, {word} As Object',
+                            f'Private Function F(ByVal {word} As Object) As Boolean'):
+                with self.subTest(snippet=snippet):
+                    self.assertTrue(reserved_declarations(snippet, reserved))
+        self.assertEqual(reserved_declarations(
+            'Dim safe(1, 2) As Long, other As Object\n'
+            'Sub F(Optional ByVal safe As String = "circle, if")\n'
+            'obj.circle = "Dim circle As Object" \' Dim circle As Object\n'
+            'Rem Dim circle As Object', reserved), [])
+
 if __name__ == '__main__':
     unittest.main()
