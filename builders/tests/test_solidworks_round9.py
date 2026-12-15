@@ -545,7 +545,7 @@ class InsertOffsetFaceDistanceTests(Round4Base):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for text in ('RecordMitigation "insert-offset-face-distance", True, True', 'GetTwoAdjacentFaces2()', 'ComponentEdgeEndFace(edgeSpecA)',
                      'For tryAlign = swMateAlignANTI_ALIGNED To swMateAlignCLOSEST', 'fallbackSuccesses("insert-offset-face-distance")',
-                     'edgeSpecA = Array("P16a", "edge"', 'edgeSpecB = Array("P03a", "edge"', 'surface.IsPlane()', 'circle = curve.CircleParams'):
+                     'edgeSpecA = Array("P16a", "edge"', 'edgeSpecB = Array("P03a", "edge"', 'surface.IsPlane()', 'circleData = curve.CircleParams'):
             self.assertIn(text, macro)
         python = self.artifacts['builders/dist/solidworks/build_solidworks.py']
         for text in ("record_mitigation('insert-offset-face-distance'", 'GetTwoAdjacentFaces2()', 'def circular_edge_end_face', 'swMateAlignCLOSEST'):
