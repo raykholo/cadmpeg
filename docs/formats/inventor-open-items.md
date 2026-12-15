@@ -660,7 +660,7 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Need.** Save a solid bend with each remaining control changed separately. Reverse the sketch line and sketch plane separately. Compare the property vector, profile entity link and fixed material region. Vary the radius reference surface independently.
 
-## XX-TBD: Generated edge cap roles
+### DE-51. Generated edge cap roles
 
 **Question.** Which of generated edge roles 2 and 10 identifies the start cap and which identifies the end cap?
 
