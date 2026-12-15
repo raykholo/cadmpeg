@@ -6,7 +6,7 @@
 
 **Known.** Primary partitions use `PARASOLID/STREAM<n>.P_B`. Paired `.D_B` streams contain Parasolid delta transmit data.
 
-**Need.** Establish the site-to-partition reference and the saved delta-state selector.
+**Need.** Establish the site-to-partition reference and the saved delta-state selector. Locate the body-state carrier when a document has no `PARASOLID/STREAM<n>.P_B` stream. Establish its envelope, record boundaries, baseline references, and termination before admitting it as a partition. Distinguish a complete saved state from deltas that require a separate baseline.
 
 ### DR-1011. Governing versions
 
