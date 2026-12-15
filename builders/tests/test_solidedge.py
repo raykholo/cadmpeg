@@ -1797,3 +1797,41 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(sorted(u for u in used if u not in names and u not in dotnet and u not in probed),[])
 
 if __name__=='__main__':unittest.main()
+
+class SolidEdgeApiMemberCoverageTests(unittest.TestCase):
+    """Audit emitted member names, with explicit, reviewable existing gaps.
+
+    This is not VB type inference or an argument/marshalling check. Ambiguous
+    late-bound locals are classified per receiver/member pair in the manifest.
+    A new pair must be reviewed even when its member name is already known.
+    """
+
+    @staticmethod
+    def calls(source):
+        # Blank strings before comments: apostrophes inside VB strings are data.
+        source = re.sub(r'"(?:""|[^"])*"', '""', source)
+        source = '\n'.join(line.split("'", 1)[0] for line in source.splitlines())
+        return {receiver + '.' + member for receiver, member in
+                re.findall(r'\b(\w+)\s*\.\s*(\w+)\s*\(', source)}
+
+    def test_emitted_api_member_inventory(self):
+        folder = Path(__file__).parent
+        inventory = json.loads((folder / 'solidedge-api-calls.json').read_text())
+        source = (ROOT / 'builders/dist/solidedge/FixtureBuilder-SolidEdge.vb').read_text()
+        api = set(inventory['api_calls'])
+        managed = set(inventory['managed_calls'])
+        self.assertFalse(api & managed)
+        self.assertEqual(self.calls(source), api | managed,
+                         'Review new/removed receiver.member calls in the API inventory')
+        mock_members = {member for owner, members in SIGNATURES.items()
+                        if owner != 'helpers' for member in members}
+        reflected = set(re.findall(r'^\w+\.(\w+)\(',
+                        (folder / 'solidedge-api-signatures.txt').read_text(), re.M))
+        for kind, members in [('mock', mock_members), ('reflection', reflected)]:
+            missing = sorted(call for call in api if call.split('.')[1] not in members)
+            self.assertEqual(missing, inventory['known_gaps'][kind],
+                             kind + ' coverage changed; resolve or document each gap')
+
+    def test_member_scanner_ignores_comments_and_strings(self):
+        self.assertEqual(self.calls('doc.SaveAs("don\'t call fake.Nope()") \' x.Nope()\n'
+                                    'doc.Close(False)'), {'doc.SaveAs', 'doc.Close'})
