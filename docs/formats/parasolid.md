@@ -595,6 +595,19 @@ respectively. Every first instance ends after its final declared pointer
 status. The following production follows the enclosing section grammar.
 
 
+LIST, POINTER_LIS_BLOCK, and WORLD carry reference organization and storage
+bookkeeping. The reader frames all nodes in sequence order and indexes each
+node independently of these container links. Thus a WORLD root or LIST link
+is not required to find a body, surface, curve, or point. Mesh receive-order
+reading also follows POINTER_LIS_BLOCK `next_block` and the first `n_entries`
+of `entries`. The remaining scalar fields select list storage, transmit
+state, identity allocation, or index storage; they do not define neutral
+geometry. An exact selected base field list for these three types does not
+charge an untransferred geometry family. A changed field list keeps one
+family loss per type because its additional or changed roles are not proven.
+GEOMETRIC_OWNER and the HELIX forms keep their untransferred-family losses.
+
+
 A primary type-90 `GROUP`, named `FEATURE` in schemas 11004 and 13006,
 contains `node_id:u32`, four pointers, `type:u8`, and a final pointer.
 The pointers are `attributes_features`, `owner`, `next`, `previous`, and

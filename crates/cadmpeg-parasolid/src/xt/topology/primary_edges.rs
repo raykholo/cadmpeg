@@ -511,13 +511,9 @@ impl Graph {
     }
 }
 
-/// Framed primary node families with no typed or auxiliary consumer.
-///
-/// The list follows `docs/formats/parasolid.md` §4.3: LIST, `POINTER_LIS_BLOCK`,
-/// the assembly and world families, and the unread PE, helix, and geometric
-/// owner families.
-const UNREAD_PRIMARY_FAMILIES: [u16; 13] =
-    [10, 11, 70, 74, 101, 102, 120, 121, 122, 130, 141, 163, 184];
+/// Framed primary node families without a neutral consumer.
+const UNREAD_PRIMARY_FAMILIES: [u16; 10] =
+    [10, 11, 102, 120, 121, 122, 130, 141, 163, 184];
 
 /// Counts the framed unread-family nodes of one stream by node type.
 ///
@@ -528,7 +524,8 @@ const UNREAD_PRIMARY_FAMILIES: [u16; 13] =
 fn unread_family_counts(primary: &PrimaryRecords<'_>) -> Result<BTreeMap<u16, u32>, CodecError> {
     let mut counts = BTreeMap::new();
     for node in primary.nodes() {
-        if !UNREAD_PRIMARY_FAMILIES.contains(&node.kind()) {
+        let unread_structure = matches!(node.kind(), 70 | 74 | 101) && !node.has_exact_base_layout();
+        if !unread_structure && !UNREAD_PRIMARY_FAMILIES.contains(&node.kind()) {
             continue;
         }
         let count = counts.entry(node.kind()).or_insert(0_u32);

@@ -293,6 +293,11 @@ impl<'r> Node<'r> {
         has_base_layout(self.version, self.record)
     }
 
+    /// Whether the effective field list equals the selected base list.
+    pub(crate) fn has_exact_base_layout(&self) -> bool {
+        super::matches_base(self.version, self.record)
+    }
+
     /// Whether the node is a BODY whose effective field list is the 33-, 34-,
     /// 35-, or 36-field list, each base field in its base encoding and role.
     #[must_use]

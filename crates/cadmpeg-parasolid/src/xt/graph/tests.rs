@@ -359,3 +359,66 @@ fn a_fixed_scan_stream_reports_no_unread_family() {
         .expect("the unestablished base parses by fixed scan");
     assert!(family_facts(&parsed).is_empty());
 }
+
+#[test]
+fn base_reference_containers_have_no_untransferred_geometry() {
+    use crate::test_support::parasolid::sequence::F;
+    let list = vec![
+        F::I(0),
+        F::B(4),
+        F::L(false),
+        F::P(1),
+        F::P(1),
+        F::P(1),
+        F::I(1),
+        F::I(1),
+        F::I(0),
+        F::P(3),
+        F::P(3),
+    ];
+    let block = vec![F::I(1), F::I(0), F::P(1), F::Pointers(vec![4])];
+    let world = vec![
+        F::P(1),
+        F::P(1),
+        F::P(1),
+        F::P(1),
+        F::P(1),
+        F::P(1),
+        F::P(1),
+        F::L(true),
+        F::P(1),
+        F::P(1),
+        F::I(4),
+        F::I(4),
+        F::I(0),
+        F::P(1),
+        F::P(1),
+    ];
+    let (bytes, _) = crate::test_support::parasolid::sequence::sequence_of(&[
+        (70, 2, list),
+        (74, 3, block),
+        (101, 4, world),
+        (141, 5, vec![F::P(1); 4]),
+    ]);
+    let schema = owned_schema("SCH_999_999_13006");
+    let streams = vec![stream_with(XtKind::Partition, &bytes, &schema)];
+    let parsed = ParsedStreams::parse(&streams, &FixtureLayout).expect("containers parse");
+    assert_eq!(family_facts(&parsed), [(141, 1)]);
+}
+
+#[test]
+fn changed_container_field_list_keeps_one_family_loss() {
+    use crate::test_support::parasolid::sequence::F;
+    let (mut bytes, start) = crate::test_support::parasolid::sequence::sequence_of(&[
+        (70, 2, vec![F::I(0)]),
+        (70, 3, vec![F::I(0)]),
+    ]);
+    let mut program = vec![1];
+    program.extend(std::iter::repeat_n(b'D', 11));
+    program.extend_from_slice(b"A\x07node_id\0\0\0\x01\x01dZ");
+    bytes.splice(start + 2..start + 3, program);
+    let schema = owned_schema("SCH_999_999_13006");
+    let streams = vec![stream_with(XtKind::Partition, &bytes, &schema)];
+    let parsed = ParsedStreams::parse(&streams, &FixtureLayout).expect("changed list parses");
+    assert_eq!(family_facts(&parsed), [(70, 2)]);
+}
