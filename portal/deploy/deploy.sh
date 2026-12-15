@@ -29,7 +29,7 @@ rev=$(git rev-parse --short HEAD)
 
 sync_checkout() {
 	rsync -a --delete --exclude target --exclude data --exclude incoming --exclude TRACKER.md \
-		--exclude /bin --exclude /releases --exclude /current --exclude .git --exclude 'grabcad-*' \
+		--exclude /bin --exclude /releases --exclude /current --exclude .git --exclude 'grabcad-*' --exclude __pycache__ \
 		"$repo/" "$host:/opt/fixture-portal/"
 }
 # Copies the booklet, answer key and PDFs into a release folder. Each file lands in a temporary
@@ -153,6 +153,15 @@ for name in fixture-check fixture-check-recheck solidcraft-cli-update fixture-re
             changed=1
         fi
     done
+done
+# On-demand services (no timer): cadmpeg-update runs `sudo systemctl start cadmpeg-update.service` after a candidate is staged.
+for name in cadmpeg-update; do
+    src="/opt/fixture-portal/portal/deploy/$name.service"
+    dst="/etc/systemd/system/$name.service"
+    if ! cmp -s "$src" "$dst"; then
+        sudo install -m 644 "$src" "$dst"
+        changed=1
+    fi
 done
 if [[ $changed == 1 ]]; then sudo systemctl daemon-reload; fi
 sudo systemctl enable --now fixture-portal-canary.timer

@@ -1112,8 +1112,8 @@
   "why_not": ""
  },
  "F52b": {
-  "scripted": false,
-  "why_not": "No verified Profile member for point containment (Profile.containsPoint) selects the Face region with inner loops"
+  "scripted": true,
+  "why_not": ""
  },
  "F53a": {
   "scripted": true,
@@ -1132,8 +1132,8 @@
   "why_not": ""
  },
  "F54b": {
-  "scripted": false,
-  "why_not": "Unverified BendPositionTypes member for adjacent_to_side_faces on EdgeFlangeInput.bendPositionType"
+  "scripted": true,
+  "why_not": ""
  },
  "F54c": {
   "scripted": true,
@@ -1152,28 +1152,28 @@
   "why_not": ""
  },
  "F56a": {
-  "scripted": false,
-  "why_not": "Sheet-metal unfold is not implemented"
+  "scripted": true,
+  "why_not": ""
  },
  "F56b": {
-  "scripted": false,
-  "why_not": "Sheet-metal unfold is not implemented"
+  "scripted": true,
+  "why_not": ""
  },
  "F56c": {
-  "scripted": false,
-  "why_not": "Sheet-metal unfold is not implemented"
+  "scripted": true,
+  "why_not": ""
  },
  "F57a": {
   "scripted": false,
-  "why_not": "Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a stationary side"
+  "why_not": "FoldFeatureInput.bendLines is verified, but the supplied references omit its collection add signature and angle/direction members"
  },
  "F57b": {
   "scripted": false,
-  "why_not": "Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a stationary side"
+  "why_not": "FoldFeatureInput.bendLines is verified, but the supplied references omit its collection add signature and angle/direction members"
  },
  "F57c": {
   "scripted": false,
-  "why_not": "Sheet-metal bend is not implemented: Features.bendFeatures.createInput is unverified for a sketch-line Bend with a stationary side"
+  "why_not": "FoldFeatureInput.bendLines is verified, but the supplied references omit its collection add signature and angle/direction members"
  },
  "F58a": {
   "scripted": true,
@@ -1192,24 +1192,24 @@
   "why_not": ""
  },
  "F60a": {
-  "scripted": false,
-  "why_not": "Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner"
+  "scripted": true,
+  "why_not": ""
  },
  "F60b": {
-  "scripted": false,
-  "why_not": "Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner"
+  "scripted": true,
+  "why_not": ""
  },
  "F60c": {
-  "scripted": false,
-  "why_not": "Sheet-metal corner is not implemented: FlangeFeature.cornerReliefOverride is unverified for editing a selected corner"
+  "scripted": true,
+  "why_not": ""
  },
  "F60d": {
   "scripted": false,
   "why_not": "Sheet-metal corner_closure is not implemented"
  },
  "F61a": {
-  "scripted": false,
-  "why_not": "Sheet-metal hem gap must be a positive number"
+  "scripted": true,
+  "why_not": ""
  },
  "F61b": {
   "scripted": true,
@@ -1240,12 +1240,12 @@
   "why_not": ""
  },
  "F63d": {
-  "scripted": false,
-  "why_not": "ThinExtrudeWallLocation inside/outside enum is not used in the repository."
+  "scripted": true,
+  "why_not": ""
  },
  "F63e": {
-  "scripted": false,
-  "why_not": "ThinExtrudeWallLocation inside/outside enum is not used in the repository."
+  "scripted": true,
+  "why_not": ""
  },
  "F64a": {
   "scripted": true,
@@ -1260,12 +1260,12 @@
   "why_not": ""
  },
  "F64d": {
-  "scripted": false,
-  "why_not": "ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested inside/outside Y bounds."
+  "scripted": true,
+  "why_not": ""
  },
  "F64e": {
-  "scripted": false,
-  "why_not": "ThinExtrudeWallLocation side selection for the directed open line is not confirmed: cannot guarantee the requested inside/outside Y bounds."
+  "scripted": true,
+  "why_not": ""
  },
  "F65a": {
   "scripted": true,

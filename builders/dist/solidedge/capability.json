@@ -582,16 +582,16 @@
   "why_not": ""
  },
  "P04f": {
-  "scripted": false,
-  "why_not": "Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route"
+  "scripted": true,
+  "why_not": ""
  },
  "P04g": {
-  "scripted": false,
-  "why_not": "Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route"
+  "scripted": true,
+  "why_not": ""
  },
  "P04h": {
-  "scripted": false,
-  "why_not": "Ordered Round feature suppression and suppressed-state read-back have no confirmed Solid Edge API signature in this repo; occurrence Suppress variables and Family of Parts AddSuppressedFeature do not establish a Round suppression route"
+  "scripted": true,
+  "why_not": ""
  },
  "P05a": {
   "scripted": true,
@@ -702,40 +702,40 @@
   "why_not": ""
  },
  "P17a": {
-  "scripted": false,
-  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "P17b": {
-  "scripted": false,
-  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "P17c": {
-  "scripted": false,
-  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "P17d": {
-  "scripted": false,
-  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "P17e": {
-  "scripted": false,
-  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "P17f": {
-  "scripted": false,
-  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "P18a": {
-  "scripted": false,
-  "why_not": "Solid Edge 2026's type libraries list TargetDesignBodyOption for choosing the design body a feature changes, but it has not been run on our Solid Edge test PC yet, so a cut and its feature pattern aimed at an earlier body after a second new body are refused rather than built unchecked"
+  "scripted": true,
+  "why_not": ""
  },
  "P20a": {
-  "scripted": false,
-  "why_not": "Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its design bodies, but neither has been run on our Solid Edge test PC yet, so a scoped cut is refused rather than built unchecked"
+  "scripted": true,
+  "why_not": ""
  },
  "P20b": {
-  "scripted": false,
-  "why_not": "Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its design bodies, but neither has been run on our Solid Edge test PC yet, so a scoped cut is refused rather than built unchecked"
+  "scripted": true,
+  "why_not": ""
  },
  "S01a": {
   "scripted": true,

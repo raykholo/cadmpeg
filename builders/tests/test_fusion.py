@@ -170,6 +170,7 @@ class FusionTests(unittest.TestCase):
         # F44a/b (sheet-metal Face, material side) and F47a-c (one Assemble > Constraint set with 1-3 rows),
         # mapped from the calls verified on a real Fusion (2707.1.23).
         # P33 adds the sketch-tool and plane-tool face split.
+        expected.update('F52b F54b F56a F56b F56c F60a F60b F60c F61a F63d F63e F64d F64e'.split())
         expected.add('P33a')
         expected.update(('F44a', 'F44b', 'F47a', 'F47b', 'F47c'))
         # F46a–c are scripted body attribute designs (appearance, material, name after Hole).
@@ -367,9 +368,7 @@ class FusionTests(unittest.TestCase):
     def test_sheet_metal_f52_to_f62_actions_the_emitter_lacks_are_refused_cleanly(self):
         spec = json.loads(SPEC.read_text())
         by_id = {d['id']: d for d in emitter._recipes(spec)}
-        wanted = {'F56a': 'unfold is not implemented', 'F57a': 'bend is not implemented',
-                  'F60a': 'corner is not implemented', 'F60d': 'corner_closure is not implemented',
-                  'F61a': 'hem gap must be a positive number', 'F52b': 'No verified Profile member'}
+        wanted = {'F57a': 'collection add signature', 'F60d': 'corner_closure is not implemented'}
         _, rows, _, _, _ = self.execute(spec)
         status = {r['id']: r for r in rows}
         for rid, message in wanted.items():
