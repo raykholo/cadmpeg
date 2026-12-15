@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.13.1'
+BUILDER_VERSION = '2026.12.14.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -71,7 +71,7 @@ _R_JOINT_ANGLE = ('We checked the public SDK Relations3d.AddRigidSet (occurrence
                   'combinations); between the coordinate-system X axes it stays unsolved (missing geometry); an axial relation with '
                   'FixedRotate locks the turn at 0 or 90; and a rigid set does not hold the pin to the grounded block. The offset alone '
                   'builds (planar mate with offset 5), but the turn would stay free, which is not a rigid joint')
-_R_BREAK_LINK = ('We checked the public SDK Occurrence.Replace: it replaces the referenced file, without documenting an embedded local copy. We place linked external parts with Occurrences.AddByFilename (A23a); A23b requests break_link on the pin, producing a local copy while the block stays linked. AddByFilename retains an external file reference; we have no verified embedding or link-breaking call for this operation. Copying the source file would still leave an external reference')
+_R_BREAK_LINK = ('We checked the public SDK Occurrence.Replace: it replaces the referenced file, without documenting an embedded local copy. We place linked external parts with Occurrences.AddByFilename (A23a); A23b requests break_link on the pin, producing a local copy while the block stays linked. AddByFilename retains an external file reference; we have no verified embedding or link-breaking call for this operation. Reflected Occurrences.AddByFilename takes only a filename and optional UseSimplifiedPart; AddAsAdjustablePart and Occurrence.MakeAdjustablePart create adjustable parts, and MakeWritable changes write access. None is an embedding operation. Occurrence.IsCopy reads False on the measured placements; there is no IsEmbedded or IsLocal property. Copying the source file would still leave an external reference')
 # Limits Solid Edge cannot store through its API (Solid Edge 2026, 2026-11-23): an angular relation with RangedAngle never solves,
 # and there is no cone or in-plane box limit. The pose is still made, so the recipe is built with no limit stored.
 _NOTE_FLEXIBLE = ('flexible subassembly: Solid Edge does not solve its relations for a part moved through the API, so the free moves '
@@ -291,7 +291,7 @@ def reason(design):
                 return 'Joint '+str(q.get('type'))+' about '+str(q.get('axis'))+' is not mapped (rigid, revolute and slider about Z are)'
             if q['a']!={'component':'pin','at':[0,0,0]} or q['b']!={'component':'block','at':[0,0,10]}:
                 return 'Joints are mapped for the pin bottom center on the block top-face center only'
-            if q.get('angle'):return _R_JOINT_ANGLE
+            if q.get('angle') and q['type']!='rigid':return _R_JOINT_ANGLE
             continue
         if t == 'app_specific' and o['op']=='drive_joint':
             continue
@@ -454,8 +454,12 @@ def assembly_plan(design):
             continue
         if o.get('type')=='app_specific' and o['op']=='joint':
             q=o['params'];joint_kind['last']=q['type']
-            call('','helpers','FusionJoint','@doc',occurrences[q['b']['component']],occurrences[q['a']['component']],q['type'],q.get('offset_z',0)/1000)
-            fusion_relations[0]+={'rigid':3,'revolute':2,'slider':2}[q['type']]
+            if q.get('angle'):
+                call('','helpers','LockedAngleJoint','@doc',occurrences[q['b']['component']],occurrences[q['a']['component']],q.get('offset_z',0)/1000,q['angle'])
+                fusion_relations[0]+=1
+            else:
+                call('','helpers','FusionJoint','@doc',occurrences[q['b']['component']],occurrences[q['a']['component']],q['type'],q.get('offset_z',0)/1000)
+                fusion_relations[0]+={'rigid':3,'revolute':2,'slider':2}[q['type']]
             continue
         if o.get('type')=='app_specific' and o['op']=='drive_joint':
             q=o['params']
@@ -2712,9 +2716,21 @@ Public Module SolidEdgeFixtureBuilder
         occurrence.GetTransform(x, y, z, ax, ay, az)
         Return New Double() {x, y, z, ax, ay, az}
     End Function
-    Private Sub FusionJoint(ByVal doc As Object, ByVal block As Object, ByVal pin As Object, ByVal kind As String, ByVal offset As Double)
+    Private Sub LockedAngleJoint(ByVal doc As Object, ByVal block As Object, ByVal pin As Object, ByVal offset As Double, ByVal angleDeg As Double)
+        CardNote("Rigid set at requested angle; pose and all six locked coordinates are read back")
+        FusionJoint(doc, block, pin, "rigid", offset, angleDeg)
+    End Sub
+    Private Sub FusionJoint(ByVal doc As Object, ByVal block As Object, ByVal pin As Object, ByVal kind As String, ByVal offset As Double, Optional ByVal angleDeg As Double = 0)
         stepName = "joint " & kind
         Dim z0 As Double = 0.01 + offset
+        If angleDeg <> 0 Then
+            pin.PutTransform(0, 0, z0, 0, 0, angleDeg * Math.PI / 180)
+            ' Reflected AddRigidSet(Int32, Object[]&); use the occurrence interface SAFEARRAY.
+            Dim rigid As Object = doc.Relations3d.AddRigidSet(2, TypedArray("Occurrence", New Object() {block, pin}))
+            Dim status As Integer = CInt(rigid.Status), detailed As Integer = CInt(rigid.DetailedStatus)
+            jointRecords.Add(New Dictionary(Of String, Object) From {{"kind", "rigid"}, {"status", status}, {"detailed_status", detailed}})
+            If status <> CInt(ApiConstant("Relation3dStatusConstants", "igRelation3dStatusSolved")) OrElse detailed <> CInt(ApiConstant("Relation3dDetailedStatusConstants", "igRelation3dDetailedStatusSolved")) Then Throw New Exception("Rigid set did not solve")
+        Else
         ' Start the pin away from the joint so the solver has to pull it in (a slider keeps its height, so it starts at the joint height).
         pin.PutTransform(0.03, 0.02, If(kind = "slider", z0, 0.05), 0, 0, 0)
         Dim top As Object = doc.CreateReference(block, OccurrenceFaceZ(block, 0.01, 0))
@@ -2730,14 +2746,18 @@ Public Module SolidEdgeFixtureBuilder
             Next
         End If
         If kind <> "slider" Then CheckJoint(JointPlanar(doc, bottom, top, False, offset, New Double() {0, 0, 0}, New Double() {0, 0, 0.01}), "planar", offset, 0, False)
+        End If
         Dim pose As Double() = PoseOf(pin)
         Dim misses As New List(Of String)()
         CompareNumber(misses, "joint pin x mm", pose(0) * 1000, 0, LengthTolerance)
         CompareNumber(misses, "joint pin y mm", pose(1) * 1000, 0, LengthTolerance)
         CompareNumber(misses, "joint pin z mm", pose(2) * 1000, z0 * 1000, LengthTolerance)
+        CompareNumber(misses, "joint turn z degrees", pose(5) * 180 / Math.PI, angleDeg, 0.01)
+        CompareNumber(misses, "joint tilt x", pose(3), 0, 0.000001)
+        CompareNumber(misses, "joint tilt y", pose(4), 0, 0.000001)
         ' name, coordinate index, delta, free for this joint
         Dim tests As Object()() = {New Object() {"z +7 mm", 2, 0.007, kind = "slider"}, New Object() {"x +3 mm", 0, 0.003, False}, New Object() {"y +3 mm", 1, 0.003, False},
-                                   New Object() {"turn about z +40", 5, 40 * Math.PI / 180, kind = "revolute"}, New Object() {"tilt about x +10", 3, 10 * Math.PI / 180, False}}
+                                   New Object() {"turn about z +40", 5, 40 * Math.PI / 180, kind = "revolute"}, New Object() {"tilt about x +10", 3, 10 * Math.PI / 180, False}, New Object() {"tilt about y +10", 4, 10 * Math.PI / 180, False}}
         Dim freedom As New List(Of String)()
         For Each t As Object() In tests
             Dim k As Integer = CInt(t(1)), target As Double() = CType(pose.Clone(), Double())

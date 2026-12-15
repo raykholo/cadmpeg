@@ -15,7 +15,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Inventor | 276 | 257 | 19 |
 | NX | 149 | 33 | 116 |
 | Onshape | 228 | 205 | 23 |
-| Solid Edge | 270 | 263 | 7 |
+| Solid Edge | 270 | 264 | 6 |
 | SolidWorks | 211 | 189 | 22 |
 | FreeCAD | 356 | 28 | 328 |
 | Creo | 157 | 0 | 157 |
@@ -211,7 +211,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F10e | — | scripted | — | — | — | scripted | scripted | — | — | — |
 | F10f | — | scripted | — | — | — | scripted | — | — | — | — |
 | F10g | — | scripted | — | — | — | scripted | — | — | — | — |
-| F10h | — | scripted | — | — | — | not yet: We checked the public SDK Relations3d.AddRigidSet (occurrence count and array); a documented signature does not resol… | — | — | — | — |
+| F10h | — | scripted | — | — | — | scripted | — | — | — | — |
 | F11a | — | scripted | — | — | — | — | — | — | — | — |
 | F11b | — | scripted | — | — | — | — | — | — | — | — |
 | F12a | — | scripted | — | — | — | — | — | — | — | — |
