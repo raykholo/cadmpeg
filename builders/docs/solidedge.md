@@ -1,5 +1,7 @@
 # Solid Edge Fixture Builder
 
+The builder scripts 263 of 270 designs; the remaining 7 have explicit reasons in the capability table.
+
 Download: [FixtureBuilder-SolidEdge.zip](https://fixtures.dutchmancad.xyz/builders/solidedge/FixtureBuilder-SolidEdge.zip) (FixtureBuilder-SolidEdge.exe and RUN-ME-FIRST.txt; runs inside Solid Edge, no PowerShell or terminal needed), or the console script [build_solidedge.ps1](https://fixtures.dutchmancad.xyz/builders/solidedge/build_solidedge.ps1). Both are the same builder: the exe is compiled from `FixtureBuilder-SolidEdge.vb`, which is the script's VB module plus a program entry.
 
 The builder builds native ordered parts, sheet metal, assemblies and drawings, saves native/STEP pairs, and writes `results.json` after every recipe. The source is `builders/gen/emit_solidedge.py` (with `solidedge_host.vb`, the host around the recipes, and `solidedge_main.vb`, the program entry); regenerate with `python3 builders/gen/generate.py`. Do not edit the distribution files. The exe is built on Windows with `builders/solidedge/compile_exe.ps1` (the .NET Framework VB compiler every Windows has, warnings as errors); it stamps the source's SHA-256 into the exe's version. `builders/solidedge/pack_exe.py` puts the exe and RUN-ME-FIRST.txt into `FixtureBuilder-SolidEdge.zip` (the portal serves zips, not exes), and a test checks that the exe in that zip was built from the current source.

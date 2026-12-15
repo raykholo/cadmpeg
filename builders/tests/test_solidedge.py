@@ -119,6 +119,47 @@ class SolidEdgeTests(unittest.TestCase):
                         self.assertTrue(compare_expected(bad, {key: expected[key]}),
                                         f"{d['id']} {key}{path} silently ignored")
 
+    def test_published_coverage_matches_spec_and_generator(self):
+        from collections import Counter
+        from builders.gen.emit_solidedge import COMMON_RECIPES
+
+        # Derive shared ids from their source specs, independently of designs().
+        expected = [d['id'] for d in core.iter_recipes(self.spec)]
+        for source in set(COMMON_RECIPES.values()):
+            expected.extend(d['id'] for d in core.iter_recipes(core.load_spec(source))
+                            if COMMON_RECIPES.get(d['recipe_id']) == source)
+        self.assertTrue(all(count == 1 for count in Counter(expected).values()))
+        self.assertCountEqual([d['id'] for d in self.designs], expected)
+
+        def unique_object(pairs):
+            self.assertEqual(len(pairs), len(dict(pairs)), 'duplicate JSON key')
+            return dict(pairs)
+
+        capability = json.loads((ROOT/'builders/dist/solidedge/capability.json').read_text(),
+                                object_pairs_hook=unique_object)
+        self.assertCountEqual(capability, expected)
+        for d in self.designs:
+            self.assertEqual(capability[d['id']]['scripted'], d['scripted'], d['id'])
+        total = len(expected)
+        scripted = sum(d['scripted'] for d in self.designs)
+        counts = dict(designs=total, scripted=scripted, not_yet=total-scripted)
+        self.assertEqual(json.loads((ROOT/'builders/dist/coverage.json').read_text())['solidedge'], counts)
+
+        lines = (ROOT/'builders/COVERAGE.md').read_text().splitlines()
+        summaries = [line for line in lines if line.startswith('| Solid Edge |')]
+        self.assertEqual(summaries, [f'| Solid Edge | {total} | {scripted} | {total-scripted} |'])
+        header = next(line for line in lines if line.startswith('| Recipe |'))
+        column = [cell.strip() for cell in header.split('|')[1:-1]].index('Solid Edge')
+        rows = [line.split('|')[1:-1] for line in lines if re.match(r'^\| [PSAXEFD]\d+[a-z] \|', line)]
+        self.assertTrue(all(count == 1 for count in Counter(row[0].strip() for row in rows).values()))
+        published = {row[0].strip(): row[column].strip() for row in rows if row[column].strip() != '—'}
+        self.assertCountEqual(published, expected)
+        for d in self.designs:
+            self.assertEqual(published[d['id']] == 'scripted', d['scripted'], d['id'])
+        for path in ('builders/docs/solidedge.md', 'builders/dist/solidedge/README.md'):
+            matches = re.findall(r'(\d+) of (\d+) designs', (ROOT/path).read_text())
+            self.assertEqual(matches, [(str(scripted), str(total))], path)
+
     def test_suppressed_rounds_are_scripted_and_stay_in_the_tree(self):
         for suffix, base in zip('fgh', 'abc'):
             rid = 'P04' + suffix
