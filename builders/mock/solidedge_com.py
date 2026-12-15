@@ -1041,6 +1041,7 @@ class Application(Node):
         self.joint_status=1
         self.joint_detailed_status=1
         self.joint_references=True
+        self.machine_name=''
         self.user_profile='';self.user_name=''   # the Windows user folder and name; set by tests that run inside it
         self.step_writes_one_body=False   # Solid Edge 2026 on the test machine: the STEP of a split part holds only one of its bodies
 
@@ -1353,6 +1354,24 @@ def private_pattern(profile):
     return re.compile('(?:'+'|'.join(parts)+')',re.I)
 
 
+def redact_run_log(text, app):
+    text = re.sub(private_pattern(app.user_profile).pattern + r'[^\r\n"<>|]*', '%USERPROFILE%', text, flags=re.I)
+    for name in (app.user_name, app.machine_name):
+        if name:
+            text = re.sub(re.escape(name), '<private>', text, flags=re.I)
+    return text
+
+
+def checked_run_log(file, app):
+    text = redact_run_log(file.read_text(), app)
+    file.write_text(text)
+    data = file.read_bytes()
+    if private_pattern(app.user_profile).search(data.decode()) or any(
+            name and name.lower() in data.decode().lower() for name in (app.user_name, app.machine_name)):
+        raise RuntimeError('A log failed the final privacy check')
+    return data
+
+
 def user_path_in(file,profile,user=''):
     """The VB UserPathIn: the pattern in the file read as Latin-1 or UTF-16 (both alignments), and UTF-8 for a non-ASCII profile."""
     if not profile:return ''
@@ -1545,5 +1564,8 @@ def run(designs, app, output):
         app.set('DisplayAlerts', old)
     with zipfile.ZipFile(str(folder)+'.zip', 'w') as archive:
         for file in sorted(folder.iterdir()):
-            archive.write(file, folder.name+'/'+file.name)
+            if file.suffix == '.log':
+                archive.writestr(folder.name+'/'+file.name, checked_run_log(file, app))
+            else:
+                archive.write(file, folder.name+'/'+file.name)
     return rows

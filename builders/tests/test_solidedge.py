@@ -1643,6 +1643,39 @@ class SolidEdgeTests(unittest.TestCase):
                 if member=='Property.Value':self.assertFalse(any(c[0]=='Document.SaveAs' for c in bad.calls))
                 self.assertFalse(list(Path(output).rglob('*.par')));self.assertFalse(list(Path(output).rglob('*.step')))
 
+    def test_result_zip_redacts_run_log_and_fails_closed(self):
+        from unittest.mock import patch
+        import builders.mock.solidedge_com as mock
+        app=Application();app.user_profile=r'C:\Users\privateperson'
+        app.user_name='privateperson';app.machine_name='privatecomputer'
+        original=app.record
+        def record(*args):
+            original(*args)
+            if args[0]=='results':
+                log=next(Path(self.tmp.name).rglob('FixtureBuilder.log'))
+                with log.open('a') as stream:
+                    stream.write(r'export failed C:\Users\privateperson\Documents\part.par'+'\nprivateperson on privatecomputer\n')
+        app.record=record
+        run(self.designs[:1],app,self.tmp.name)
+        archive=next(Path(self.tmp.name).glob('*.zip'))
+        with zipfile.ZipFile(archive) as z:
+            name=next(n for n in z.namelist() if n.endswith('/FixtureBuilder.log'))
+            text=z.read(name).decode()
+            self.assertIn('export failed %USERPROFILE%',text)
+            self.assertIn('<private> on <private>',text)
+            self.assertNotIn('privateperson',text);self.assertNotIn('privatecomputer',text)
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+            with patch.object(mock,'redact_run_log',side_effect=lambda text,app: text):
+                bad=Application();bad.user_name='Output folder'
+                with self.assertRaisesRegex(RuntimeError,'final privacy check'):
+                    run(self.designs[:1],bad,output)
+            with zipfile.ZipFile(next(Path(output).glob('*.zip'))) as z:
+                self.assertFalse(any(n.endswith('/FixtureBuilder.log') for n in z.namelist()))
+        for route in ('build_solidedge.ps1','FixtureBuilder-SolidEdge.vb'):
+            source=emit(self.spec)['builders/dist/solidedge/'+route]
+            self.assertIn('Check the exact bytes archived',source)
+            self.assertIn('If hit <> "" Then Throw New Exception("A log failed',source)
+
     def test_privacy_precedes_each_save(self):
         app=Application();run(self.designs[:1],app,self.tmp.name);last=0
         for index,c in enumerate(app.calls):

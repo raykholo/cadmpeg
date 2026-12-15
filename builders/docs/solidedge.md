@@ -146,3 +146,5 @@ Body, suppressed-round and thread diagnostics retain their measured counts,
 volumes, nominal diameters and API errors; they do not mark a recipe unsupported.
 View representations require a visible window because hidden Configurations.Apply
 left every occurrence visible in Solid Edge 2026.
+
+Both the executable and PowerShell result zips include `FixtureBuilder.log`, with user folders, user names and computer names redacted. Logs pass the privacy sweep and a final check of the exact bytes being archived. A failed final log check stops zip hand-over.
