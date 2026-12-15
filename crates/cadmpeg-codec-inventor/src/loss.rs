@@ -153,6 +153,8 @@ pub(crate) enum InventorLossCode {
     FeatureExtrusionTargetFaceNative,
     /// Rectangular patterns retain construction operands outside the fixed-spacing feature form.
     FeatureRectangularPatternOperandsNative,
+    /// Circular pattern construction operands remain native.
+    FeatureCircularPatternOperandsNative,
     /// A rectangular pattern with the Adjust or Optimized option is read as translated copies of its seeds.
     FeatureRectangularPatternComputationAssumed,
     /// Thread annotations retain class, handedness, termination, and unresolved sizing operands natively.
@@ -494,6 +496,7 @@ impl InventorLossCode {
             Self::SketchMidpointCurveNative => "sketch.midpoint-curve-native",
             Self::FeatureProfileBodyUndecoded => "feature.profile-body-undecoded",
             Self::FeatureLabelNameReplaced => "feature.label-name-replaced",
+            Self::FeatureCircularPatternOperandsNative => "feature.circular-pattern-operands-native",
             Self::FeatureRectangularPatternOperandsNative => {
                 "feature.rectangular-pattern-operands-native"
             }
@@ -779,6 +782,7 @@ impl InventorLossCode {
             | Self::FeatureSurfaceExtrusionPolarityAssumed
             | Self::FeatureSurfaceExtrusionSolidBoundAssumed
             | Self::FeatureExtrusionTargetFaceNative
+            | Self::FeatureCircularPatternOperandsNative
             | Self::FeatureRectangularPatternOperandsNative
             | Self::FeatureRectangularPatternComputationAssumed
             | Self::FeatureThreadDefinitionPartial

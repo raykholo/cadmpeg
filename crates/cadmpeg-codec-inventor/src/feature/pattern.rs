@@ -589,7 +589,10 @@ fn direction(
         .get(&(token, reference.record_ordinal()?))
         .and_then(Option::as_ref)
     {
-        if record.entity_flags != 0
+        if record.identity.type_id.as_str() != "40df52ced011d0d20008ccbc0663dc09"
+            || operands.raw.get(&(token.to_owned(), reference.record_ordinal()?))
+            != Some(&hex_type(record.identity.type_id.as_str()))
+            || record.entity_flags != 0
             || record.parameter.get() != 0.0
             || record.extension.is_some_and(|value| value != 0)
         {
@@ -1099,6 +1102,23 @@ pub(crate) fn computation_assumed_loss(
             source.id()
         )),
     )
+}
+
+
+/// Losses for circular patterns whose construction operands remain native.
+pub(crate) fn circular_native_losses(
+    nodes: super::node::Nodes<'_>,
+) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    nodes
+        .native()
+        .filter(|(_, family)| *family == "CircularPattern")
+        .map(|(node, _)| {
+            crate::loss::InventorLossCode::FeatureCircularPatternOperandsNative.note(format!(
+                "Circular pattern {} stays native: axis, angular spacing, count, suppression and seed joins are unresolved.",
+                node.record
+            ))
+        })
+        .collect()
 }
 
 #[cfg(test)]
