@@ -1039,8 +1039,8 @@ pub(crate) fn native_losses(
     let mut losses = empty_item_losses(inventory, nodes);
     losses.extend(empty_set_losses(inventory, operations));
     let cap_count = operations
-        .iter()
-        .flat_map(|(_, operation)| operation.edges())
+        .values()
+        .flat_map(|operation| operation.edges())
         .filter_map(|read| match read {
             EdgeRead::Generated { edges, .. } => Some(edges),
             _ => None,

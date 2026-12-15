@@ -187,7 +187,7 @@ fn input_faces_keep_their_selectors_and_the_items_that_did_not_join() {
 fn generated_blend_picks_carry_structured_names_without_reading_native_text() {
     use cadmpeg_ir::design::names::{GenerationRole, Generator, NameKind, TopoName};
 
-    let feature = FeatureId::mint("test:feature#extrusion").expect("feature");
+    let feature = FeatureId::mint("test:design:feature#extrusion").expect("feature");
     for entity in ["line", "arc"] {
         for role in [
             GenerationRole::Side,
@@ -199,7 +199,7 @@ fn generated_blend_picks_carry_structured_names_without_reading_native_text() {
                 feature: feature.clone(),
                 role: Some(role),
                 generator: Some(Generator::SketchEntity(
-                    SketchEntityId::mint(format!("test:entity#{entity}")).expect("entity"),
+                    SketchEntityId::mint(format!("test:design:entity#{entity}")).expect("entity"),
                 )),
                 index: None,
             };
