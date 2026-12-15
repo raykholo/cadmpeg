@@ -380,12 +380,10 @@ fn transfer_owned_views(lists: &[&[u32]]) -> (CadIr, Vec<LossNote>) {
     for view_id in [4, 5, 6] {
         let mut body = vec![0; 623];
         body[34..38].copy_from_slice(&8_u32.to_le_bytes());
-        if table.is_some() {
-            body[link::TABLE..link::TABLE + 4].copy_from_slice(&5_u32.to_le_bytes());
-        }
         for at in [50, 82, 114] {
             body[at..at + 8].copy_from_slice(&1.0_f64.to_le_bytes());
         }
+        body[365..373].copy_from_slice(&0.5_f64.to_le_bytes());
         for (at, value) in [(122, 0.2_f64), (130, 0.15), (146, 0.5)] {
             body[at..at + 8].copy_from_slice(&value.to_le_bytes());
         }
@@ -436,6 +434,7 @@ fn sheet_lists_place_one_and_two_views() {
         }
     }
     assert_eq!(loss_count(&losses, "drawing.view-owner-unread"), 0);
+    assert_eq!(loss_count(&losses, "drawing.view-rotation-unread"), 3);
 }
 
 #[test]
@@ -613,15 +612,15 @@ fn transfer_attached_dimension_table(
     let mut objects = vec![sheet, drawing_group(&[1])];
     for &view in views {
         let mut body = vec![0; 623];
-        body[34..38].copy_from_slice(&8_u32.to_le_bytes());
+        body[34..38].copy_from_slice(&28_u32.to_le_bytes());
         if table.is_some() {
             body[link::TABLE..link::TABLE + 4].copy_from_slice(&5_u32.to_le_bytes());
         }
-        for at in [50, 82, 114] {
+        for at in [70, 102, 134] {
             body[at..at + 8].copy_from_slice(&1.0_f64.to_le_bytes());
         }
         let list = member_list(view_members::FORM_VALUE, &[(10, 5)]);
-        let start = 50 + view_members::FORM;
+        let start = 70 + view_members::FORM;
         body[start..start + list.len()].copy_from_slice(&list);
         objects.push(Object {
             id: view,
@@ -1198,6 +1197,21 @@ fn non_linear_dimensions_keep_view_and_model_edge_targets() {
 }
 
 #[test]
+fn truncated_secondary_count_keeps_readable_prefix() {
+    let mut body = vec![0; ct::LEN + 4 + cl::LEN + 2];
+    body[ct::LEN..ct::LEN + 4].copy_from_slice(&2u32.to_le_bytes());
+    let at = ct::LEN + 4;
+    body[at] = 0x67;
+    body[at + cl::DX..at + cl::DX + 8].copy_from_slice(&1.0f64.to_le_bytes());
+    body[at + cl::PARAMETER_END..at + cl::PARAMETER_END + 8]
+        .copy_from_slice(&0.012f64.to_le_bytes());
+    let mut losses = Vec::new();
+    let entries = table_curves(&body, &mut losses);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(charged(&losses, Loss::DrawingCurveUnread), 1);
+}
+
+#[test]
 fn secondary_list_accepts_short_conic_records() {
     for kind in [0x73, 0x74] {
         let size = if kind == 0x73 { cc::LEN } else { ca::LEN };
@@ -1577,7 +1591,9 @@ fn document_projection_is_transferred_to_working_sheets() {
     ))
     .unwrap();
     let mut ir = CadIr::empty();
-    transfer(&cluster, &types, &BTreeMap::new(), &mut ir, &mut Vec::new());
+    let mut losses = Vec::new();
+    transfer(&cluster, &types, &BTreeMap::new(), &mut ir, &mut losses);
+    assert_eq!(charged(&losses, Loss::DrawingViewProjectionAssumed), 1);
     let projection = ir
         .model
         .drawings

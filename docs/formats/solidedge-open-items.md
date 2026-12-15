@@ -186,9 +186,12 @@ unresolved. The document preference names first or third angle. A typed
 relation binds a model occurrence to a view through class-qualified
 references at body offsets 16 and 20. The occurrence names its document
 site at body offset 16. View-specific projection overrides and the model
-occurrence placement remain unresolved.
+occurrence placement remain unresolved. Sheet placement rotation is unresolved;
+the decoder leaves it unstated and charges `drawing.view-rotation-unread`.
+Body offset 365 is an unverified angle candidate for the unshifted form.
 
-**Need.** Save views with separate changes to rotation angle, principal
+**Need.** Compare body offset 365 under isolated rotation edits before assigning
+a field type or unit. Save views with separate changes to rotation angle, principal
 view, projection angle and model occurrence placement. Compare the drawing
 view, document preference, view table and relation fields to identify each
 selector and the scope of the projection preference.

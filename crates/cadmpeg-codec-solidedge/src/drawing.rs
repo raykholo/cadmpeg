@@ -325,6 +325,12 @@ fn transfer(
     if !found {
         losses.push(Loss::DrawingSheetReferenceUnresolved.note("working sheet group is absent"));
     }
+    if projection.is_some() && !set.sheets.is_empty() {
+        losses.push(
+            Loss::DrawingViewProjectionAssumed
+                .note("document projection-angle preference applies to the working sheet"),
+        );
+    }
     let curves = views(cluster, types, &owners, models, projection, ir, losses);
     dimensions(cluster, types, &owners, &curves, ir, losses);
     ir.model
@@ -464,14 +470,16 @@ fn views(
     tables.sort_by_key(|o| o.id);
     let paired = ordered_views.len() == tables.len();
     for (ordinal, object) in ordered_views.into_iter().enumerate() {
-        losses.push(if projection.is_some() {
-            Loss::DrawingViewProjectionAssumed
-                .note("document projection-angle preference applies to the working sheet")
-        } else {
-            Loss::DrawingViewProjectionUnread
-                .note("document projection-angle preference is absent, invalid or conflicting")
-        });
+        if projection.is_none() {
+            losses
+                .push(Loss::DrawingViewProjectionUnread.note(
+                    "document projection-angle preference is absent, invalid or conflicting",
+                ));
+        }
         let body = &object.bytes[crate::layout::object_frame::LEN..];
+        losses.push(
+            Loss::DrawingViewRotationUnread.note("sheet placement rotation field is unresolved"),
+        );
         let mut view = DrawingView::default();
         if let Some((product, _)) = models.get(&object.id) {
             view.shows.push(InstanceTarget::new(PmiTarget::Product {
@@ -1229,39 +1237,30 @@ fn table_curves(body: &[u8], losses: &mut Vec<LossNote>) -> Vec<DrawingCurve> {
     }
     if let Some(n) = View::u32_le_at(body, at) {
         at += 4;
-        if bounded_len(
-            u64::from(n),
-            cc::LEN + 2,
-            body.get(at..).map_or(0, <[u8]>::len),
-        )
-        .is_some()
-        {
-            for _ in 0..n {
-                let Some((size, mut entries)) = read_curve_record(&body[at..], losses) else {
-                    losses.push(
-                        Loss::DrawingCurveUnread
-                            .note("secondary curve sequence stops at unread record"),
-                    );
-                    break;
-                };
-                let Some(_selectors) = body.get(at + size..at + size + 2) else {
-                    losses.push(
-                        Loss::DrawingCurveUnread.note("secondary curve selectors are truncated"),
-                    );
-                    break;
-                };
-                for entry in &mut entries {
-                    entry.source = None;
-                    entry.visibility = Some(if body.get(at + cl::FLAG) == Some(&2) {
-                        cadmpeg_ir::drawings::CurveVisibility::Hidden
-                    } else {
-                        cadmpeg_ir::drawings::CurveVisibility::Visible
-                    });
-                }
-                curves.extend(entries);
-                losses.push(Loss::DrawingCurveAssumed.note("secondary curve list selects silhouettes; selector 4 assumes undrawn whole curves; trailing selector semantics are unresolved"));
-                at += size + 2;
+        for _ in 0..n {
+            let Some((size, mut entries)) = read_curve_record(&body[at..], losses) else {
+                losses.push(
+                    Loss::DrawingCurveUnread
+                        .note("secondary curve sequence stops at unread record"),
+                );
+                break;
+            };
+            let Some(_selectors) = body.get(at + size..at + size + 2) else {
+                losses
+                    .push(Loss::DrawingCurveUnread.note("secondary curve selectors are truncated"));
+                break;
+            };
+            for entry in &mut entries {
+                entry.source = None;
+                entry.visibility = Some(if body.get(at + cl::FLAG) == Some(&2) {
+                    cadmpeg_ir::drawings::CurveVisibility::Hidden
+                } else {
+                    cadmpeg_ir::drawings::CurveVisibility::Visible
+                });
             }
+            curves.extend(entries);
+            losses.push(Loss::DrawingCurveAssumed.note("secondary curve list selects silhouettes; selector 4 assumes undrawn whole curves; trailing selector semantics are unresolved"));
+            at += size + 2;
         }
     }
     curves
