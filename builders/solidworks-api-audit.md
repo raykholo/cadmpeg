@@ -1473,3 +1473,43 @@ file without an external reference, and the face and volume counts of the answer
 ## W06: sketch visibility
 
 Both routes select the named earlier sketch and call IModelDoc2.BlankSketch() with no arguments or return value, then clear selection. The recording mock requires one sketch and marks it hidden. We do not read visibility back through an unconfirmed API. Not yet checked on a real SolidWorks.
+
+
+## P17a–P17f thread adapter prerequisites (2026-12-14)
+
+We retain these recipes as unscripted until we can establish the SolidWorks
+selection and standard-table contracts. The repository has no existing
+`IThreadFeatureData` or `InsertCosmeticThread` adapter or signature record.
+The other applications establish recipe intent, but their calls do not establish
+SolidWorks signatures or selection marks.
+
+| Recipe | Requested native feature | Standard and designation |
+| --- | --- | --- |
+| P17a | Cosmetic Thread | ANSI Unified Screw Threads, 1/4-20 UNC, 2A |
+| P17b | Thread, modeled | ISO Metric profile, M6x1, 6g |
+| P17c | Cosmetic Thread, internal | ISO Metric profile, M6x1, 6H |
+| P17d | Thread, modeled | ANSI Unified Screw Threads, #10-32 UNF, 2A |
+| P17e | Cosmetic Thread | ANSI Unified Screw Threads, #10-32 UNF, 2A |
+| P17f | Cosmetic Thread, partial length | ANSI Unified Screw Threads, 1/4-20 UNC, 2A |
+
+Before implementing these adapters we need the following public API contracts:
+
+* For `IFeatureManager.CreateDefinition` / `CreateFeature`: the Thread feature
+  identifier, `IThreadFeatureData` initialization and required properties,
+  selection types and marks, end condition, handedness, and profile/size lookup.
+* For `IFeatureManager.InsertCosmeticThread`: the exact signature, return type,
+  selection types and marks, standard-table support, and full-length versus
+  partial-length behavior. A designation in callout text alone does not
+  establish that the requested standard-table entry was selected.
+* For both routes: the installed SolidWorks table names corresponding to the
+  recipe's ANSI and ISO profile names, including the numbered inch size. An
+  unavailable entry must report the exact table and size attempted.
+* For P17f: a standalone `thread_len` parameter that drives the native feature's
+  length, including a read-back after changing 8 mm to 6 mm and restoring 8 mm.
+  Passing the initial numeric length alone does not fulfill this recipe.
+
+The implementation must gate these recipes at revision 30, guard every new
+API call and property access, and record the confirmed signatures in the mock.
+Mock acceptance cannot establish an otherwise unconfirmed vendor contract.
+No thread API signature, enum value, selection mark, or table alias is asserted
+by this audit entry.
