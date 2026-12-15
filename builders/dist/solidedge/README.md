@@ -51,7 +51,7 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\build_solidedge.p
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\build_solidedge.ps1 -Whole     # every recipe in one run
 ```
 
-Without `-Part` or `-Whole` the script asks once whether to build in parts (Enter = yes, the next part; N = every recipe); a redirected or unattended run builds every recipe. `-PartSize n` changes the part size, `-RetrySkipped` builds the recipes an earlier run skipped for the time budget, and `-PartTemplate`, `-SheetMetalTemplate`, `-AssemblyTemplate` and `-DraftTemplate` name a template file (first in the template chain below). The exe also accepts `--retry-skipped`, `--part-template <file>`, `--sheet-metal-template <file>`, `--assembly-template <file>` and `--draft-template <file>`.
+Without `-Part` or `-Whole` the script asks once whether to build in parts (Enter = yes, the next part; N = every recipe); a redirected or unattended run builds every recipe. `-PartSize n` changes the part size, `-RetrySkipped` builds the recipes an earlier run skipped for the time budget, and `-PartTemplate`, `-SheetMetalTemplate`, `-AssemblyTemplate` and `-DraftTemplate` name a template file (first in the template chain below). `-Unattended` suppresses prompts and Desktop hand-over even in an interactive console (the exe uses `--unattended`). The exe also accepts `--retry-skipped`, `--part-template <file>`, `--sheet-metal-template <file>`, `--assembly-template <file>` and `--draft-template <file>`.
 
 **Parts.** A part is about 20 recipes in the builder's order. A family of variants (P05a to P05f) is never split, because a variant is checked against its base in the same run, so a part can hold a few more. Part k of N builds in its own folder `build_solidedge-SolidEdge-<version>-part<k>of<N>` with its own zip, and every `results.json` row says `"part": "k/N"`. If the computer goes down, the parts already sent are safe: run the builder again and it offers the part after the last finished one.
 
@@ -130,3 +130,23 @@ P20 is not yet scripted: the ordered multi-model cut body-scope adapter is
 not implemented. We do not replace one scoped cut with independent cut features.
 
 Builder errors in `results.json` retain their VB line label and include the emitter step and recipe operation. Generated statements use a line-to-step table; errors inside shared helpers show the helper containing the line and the active recipe operation. Operation numbers are one-based in the emitted recipe plan.
+
+Unscripted reasons identify the Solid Edge 2026 measurement (or the missing API)
+and the verification needed to enable the design. S02i needs a retained bend
+transition; S03f needs geometry distinct from S03a with default full-width relief;
+S09a/b need an edge-attached contour flange; S10a needs a bend joining separate
+faces; A23b needs an embedded pin with the block still linked; F10h needs a saved,
+locked 30-degree turn. The capability table carries the concise reasons.
+
+Card notes distinguish limitations from measured results. Flexible subassemblies
+need verified relation solving after API moves; rotation, cone and in-plane limits
+need saved values and enforced motion bounds; thread expressions need verified
+live binding and readback. External-file notes describe the actual placement.
+Body, suppressed-round and thread diagnostics retain their measured counts,
+volumes, nominal diameters and API errors; they do not mark a recipe unsupported.
+View representations require a visible window because hidden Configurations.Apply
+left every occurrence visible in Solid Edge 2026.
+
+Both the executable and PowerShell result zips include `FixtureBuilder.log`, with user folders, user names and computer names redacted. Logs pass the privacy sweep and a final check of the exact bytes being archived. A failed final log check stops zip hand-over.
+
+The builder is measured on Solid Edge 2026. Other major versions are marked unmeasured in the log and recipe results. A missing COM member fails only its recipe, with the member and application version in the reason; that recipe contributes no built files.
