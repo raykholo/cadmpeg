@@ -61,6 +61,13 @@ SIGNATURES.update({
  'MirrorCopies': {'Add': (3,'MirrorCopy',(2,))},
  'helpers': {'BasePlane': (2,'Plane',()), 'FaceAt': (7,'Face',()), 'EdgeAt': (5,'Edge',()), 'VertexAt': (4,'Vertex',()), 'ChamferFace': (3,'Face',()), 'OtherFace': (3,'Face',())},
 })
+# Measured pattern overloads, including routes not currently emitted.
+SIGNATURES['Patterns'].update({
+    'AddByCurve':(25,'Pattern',(1,4,12)), 'AddByCurveEx':(25,'Pattern',(1,4,12)),
+    'AddByCurveSync':(13,'Pattern',(1,3)), 'AddByCurveSyncEx':(14,'Pattern',(1,3)),
+    'AddByFill':(12,'Pattern',(1,3)), 'AddByFillEx':(15,'Pattern',(1,3)),
+    'AddByRectangularEx':(11,'Pattern',(1,)), 'AddByCircularEx':(10,'Pattern',(1,5)),
+})
 SIGNATURES['Models'].update({'Item':(1,'Model',()),'AddBaseTab':(2,'Model',())})
 SIGNATURES['helpers'].update({'Path3D':(2,'Path3D',()),'Sweep3D':(3,'Model',()),'SpiralCoil':(9,'Model',())})
 SIGNATURES['Document'].update({'SetGlobalParameter':(2,None,()),'CreateReference':(2,'Reference',())})
@@ -68,6 +75,7 @@ SIGNATURES['Occurrences']={'AddByFilename':(1,'Occurrence',())}
 SIGNATURES['Occurrence']={'PutTransform':(6,None,())}
 SIGNATURES['Relations3d']={'AddGround':(1,'Ground',()),'AddPlanar':(5,'PlanarRelation',(3,4)),'AddAngular':(10,'AngularRelation',())}
 SIGNATURES['Relations3d'].update({'AddAxial':(3,'AxialRelation',()),'AddTangent':(6,'TangentRelation',(2,3))})
+SIGNATURES['Relations3d'].update({'AddRigidSet':(2,'RigidSetRelation',(1,)), 'AddPlanarCam':(2,'CamFollowerRelation',(1,)), 'AddBarrelCam':(2,'CamFollowerRelation',(1,)), 'AddPath':(2,'PathRelation',(1,))})
 SIGNATURES['Ground']={'Delete':(0,None,())}
 SIGNATURES['Flanges']={'Add':(16,'Flange',())}
 SIGNATURES['Models'].update({'AddBaseContourFlange':(18,'Model',())})
@@ -108,6 +116,14 @@ def _mismatch(text):
 
 def _face_count(doc):
     return sum(m.values.get('face_count',len(m.values.get('faces',[])) or 3) for m in doc.values.get('models',[]))
+
+
+class DispatchTypeMismatch(TypeError):
+    """COM dispatch rejected an array before invoking the member."""
+    hresult = -2147352571  # 0x80020005
+
+    def __init__(self, member):
+        super().__init__(member + ": DISP_E_TYPEMISMATCH (0x80020005): typed array required")
 
 
 class TypedArray(tuple):
@@ -171,6 +187,11 @@ def constant(group,name):
 
 # Array type/count contracts are separate from generator descriptors.
 ARRAY_TYPES={
+ ('Relations3d','AddRigidSet'):{1:'Occurrence'},
+ ('Relations3d','AddPlanarCam'):{1:'Face'}, ('Relations3d','AddBarrelCam'):{1:'Edge'}, ('Relations3d','AddPath'):{1:'Edge'},
+ ('Threads','AddEx'):{2:'Face',3:'Face'},
+ ('ExtrudedCutouts','AddThroughAllMultiBody'):{1:'Profile',5:'Body'},
+ ('ExtrudedCutouts','AddFiniteMultiBody'):{1:'Profile',6:'Body'},
  ('Relations3d','AddTangent'):{2:'Double',3:'Double'},
  ('helpers','AssemblyState'):{1:'Occurrence'},
  ('helpers','ValidateLoftSections'):{0:'Profile',1:'Object'}, ('helpers','Path3D'):{1:'Double'},
@@ -185,6 +206,13 @@ ARRAY_TYPES[('BSplineCurves2d','AddByPointsWithCloseOption')]={2:'Double'}
 ARRAY_TYPES[('helpers','CheckPlacements')]={1:'Double'}
 ARRAY_TYPES[('helpers','CheckBodyFaces')]={1:'Int32'}
 ARRAY_TYPES[('helpers','CheckProbes')]={1:'Double'}
+for member in ('AddByCurve','AddByCurveEx'):
+    ARRAY_TYPES[('Patterns',member)]={4:'Edge',12:'Edge'}
+for member in ('AddByCurveSync','AddByCurveSyncEx'):
+    ARRAY_TYPES[('Patterns',member)]={3:'Edge'}
+for member in ('AddByFill','AddByFillEx'):
+    ARRAY_TYPES[('Patterns',member)]={3:'Profile'}
+ARRAY_TYPES[('Patterns','AddByCircularEx')]={5:'Double'}
 FEATURE_TYPES={'MultiEdgeFlange','ContourFlange','Unbend','Rebend','CloseCorner','Hem','Flange','Tab','Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
 def validate_call(kind,name,args):
     key=(kind,name)
@@ -199,13 +227,13 @@ def validate_call(kind,name,args):
                 if arg.element not in ('Profile','Object') or any(not isinstance(v,Node) or v.kind!='Profile' for v in arg):raise TypeError('Profile array shape')
             elif want=='Int32':
                 if arg.element not in ('Int32','Object','FeaturePropertyConstants') or any(not isinstance(v,int) for v in arg):raise TypeError('cross section enum array shape')
-        elif arg.element!=want:raise TypeError(name+': expected '+want+' array')
+        elif arg.element!=want:raise DispatchTypeMismatch(kind+'.'+name)
     for index in SIGNATURES[kind][name][2]:
         if args[index] is None or isinstance(args[index],DoubleMatrix):continue
         element=args[index].element
         if (kind in ('Patterns','MirrorCopies')) and index in (1 if kind=='Patterns' else 2,):
             mixed=kind=='MirrorCopies' and element=='Object' and len({v.kind for v in args[index] if isinstance(v,Node)})>1 and all(isinstance(v,Node) and v.kind in FEATURE_TYPES for v in args[index])
-            if element not in FEATURE_TYPES and not mixed:raise TypeError('feature interface array required')
+            if element not in FEATURE_TYPES and not mixed:raise DispatchTypeMismatch(kind+'.'+name)
     if key==('Patterns','AddByCircular'):
         if len(args[5])!=3:raise TypeError('AxisPoint requires three world coordinates')
         if args[3]<2 or args[4]==0:raise TypeError('invalid circular spacing/count')
@@ -388,7 +416,7 @@ class Node:
         for i in arrays:
             if self.kind=='Models' and name in ('AddSweptProtrusion','AddLoftedProtrusion') and i==(6 if name=='AddSweptProtrusion' else 3) and (args[i] is None or isinstance(args[i],DoubleMatrix)):continue
             if not isinstance(args[i], TypedArray):
-                raise TypeError(name+': argument must be an array')
+                raise DispatchTypeMismatch(self.kind+'.'+name)
         validate_call(self.kind, name, args)
         self.app.record(self.kind+'.'+name, *args)
         if self.kind == 'helpers' and name == 'ValidateLoftSections':
@@ -466,8 +494,7 @@ class Node:
             if count!=len(cylinders) or count!=len(ends):raise TypeError('cylinder count differs from its arrays')
             if cylinders.element!='Face' or ends.element!='Face' or not isinstance(physical,bool):raise TypeError('Threads.AddEx argument types')
             if getattr(self.app,'refuse_thread_face_arrays',False):
-                self.app.record('CardNote','Threads.AddEx Face arrays refused; trying Object arrays')
-                if getattr(self.app,'refuse_thread_object_arrays',False):raise _mismatch('Threads.AddEx Face arrays: E_INVALIDARG; Object arrays: E_INVALIDARG')
+                raise _mismatch('Threads.AddEx Face arrays: E_INVALIDARG')
             feature=self.created_feature(name,self.parent,'Thread',-1e-9 if physical else 0)
             feature.values.update(physical=physical,description=data.values['description'])
             self.parent.values['threads']=self.parent.values.get('threads',0)+1

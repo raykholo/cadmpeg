@@ -156,18 +156,17 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn('ApiType("_IExtrudedCutoutAuto").GetMethod("GetBodyArray")', source)
         self.assertIn('ApiType("HoleData").InvokeMember("ThreadDescription", System.Reflection.BindingFlags.SetProperty', source)
         self.assertIn('TypedArray("Face", New Object()', source)
-        self.assertIn('TypedArray("Object", New Object() {cylinders.GetValue(0)})', source)
+        self.assertNotIn('TypedArray("Object", New Object() {cylinders.GetValue(0)})', source)
         for rid in ('P17a', 'P18a', 'P20a', 'P20b'):
             app = Application()
             app.zero_thread_nominal = True
-            app.refuse_thread_face_arrays = True
             app.body_array_unavailable = True
             doc = Node(app, 'Document');doc.set('ModelingMode', 2)
             execute(plan(self.by_id[rid]), doc, ['', 0])
             self.assertTrue(any(c[0] == 'CardNote' for c in app.calls))
         app = Application();app.refuse_thread_face_arrays = True;app.refuse_thread_object_arrays = True
         doc = Node(app, 'Document');doc.set('ModelingMode', 2)
-        with self.assertRaisesRegex(RuntimeError, 'Object arrays: E_INVALIDARG'):
+        with self.assertRaisesRegex(RuntimeError, 'Face arrays: E_INVALIDARG'):
             execute(plan(self.by_id['P17a']), doc, ['', 0])
 
     def test_remaining_gaps_keep_semantics_and_checked_call_evidence(self):
@@ -1334,6 +1333,26 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(row['status'],'failed')
         log=next(Path(self.tmp.name).glob('*/FixtureBuilder.log')).read_text()
         self.assertIn('endpoints(m)',log);self.assertIn('side=2',log)
+
+    def test_measured_collection_arrays_reject_object_safearrays(self):
+        from builders.mock.solidedge_com import ARRAY_TYPES, DispatchTypeMismatch
+        members = {key: types for key, types in ARRAY_TYPES.items()
+                   if key[0] in ('Rounds', 'Chamfers', 'Threads', 'Relations3d', 'ExtrudedCutouts')}
+        members.update({('Patterns', name): {**ARRAY_TYPES.get(('Patterns', name), {}), 1: 'Hole'} for name in SIGNATURES['Patterns']})
+        for (kind, member), types in members.items():
+            for index in types:
+                for value in ([], (), TypedArray('Object', []), TypedArray('Object', [Node(Application(), types[index])])):
+                    args = [None] * SIGNATURES[kind][member][0]
+                    for i, element in types.items():
+                        args[i] = TypedArray(element, [])
+                    args[index] = value
+                    app = Application()
+                    with self.subTest(member=kind+'.'+member, index=index, value=value):
+                        with self.assertRaises(DispatchTypeMismatch) as caught:
+                            Node(app, kind).call(member, *args)
+                        self.assertEqual(caught.exception.hresult, -2147352571)
+                        self.assertIn('DISP_E_TYPEMISMATCH', str(caught.exception))
+                        self.assertEqual(app.calls, [])
 
     def test_every_array_call_rejects_untyped_and_wrong_interface(self):
         app=self.execute_design(self.by_id['P04c'])
