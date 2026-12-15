@@ -490,6 +490,12 @@ pub(crate) enum F3dLossCode {
     /// faces of its role-0x4 body as candidates is read with that operand as
     /// no extent face.
     HoleThroughAllBodyFaceAssumed,
+    /// A Hole with extent control 1 and a saved depth is read as Through All
+    /// although its face operands are not only start faces.
+    HoleThroughAllAssumed,
+    /// The extent controls and the parameters of a Hole do not establish how
+    /// the hole ends.
+    HoleTerminationUnresolved,
     /// A Hole whose face selection has no resolved historical face is read
     /// as starting on the one plane face of its input state that holds its
     /// positions and faces against its drilling direction.
@@ -1728,6 +1734,8 @@ impl F3dLossCode {
             Self::HoleParametersIndependentAssumed => "feature.hole-parameters-independent-assumed",
             Self::HoleExtentLeadingWordAssumed => "feature.hole-extent-leading-word-assumed",
             Self::HoleThroughAllBodyFaceAssumed => "feature.hole-through-all-body-face-assumed",
+            Self::HoleThroughAllAssumed => "feature.hole-through-all-assumed",
+            Self::HoleTerminationUnresolved => "feature.hole-termination-unresolved",
             Self::HoleStartFaceAssumed => "feature.hole-start-face-assumed",
             Self::HoleThreadMinorDiameterAssumed => "feature.hole-thread-minor-diameter-assumed",
             Self::HoleTappedDiameterStored => "feature.hole-tapped-diameter-stored",
@@ -2603,6 +2611,7 @@ impl F3dLossCode {
             | Self::HoleParametersIndependentAssumed
             | Self::HoleExtentLeadingWordAssumed
             | Self::HoleThroughAllBodyFaceAssumed
+            | Self::HoleThroughAllAssumed
             | Self::HoleStartFaceAssumed
             | Self::HoleTappedDiameterStored
             | Self::HoleThreadMinorDiameterAssumed
@@ -2882,6 +2891,7 @@ impl F3dLossCode {
             | Self::FeatureSplitToolExtensionUnresolved
             | Self::FeatureSplitBodyFaceToolGroupAssumed
             | Self::FeatureSplitToolFaceUnresolved
+            | Self::HoleTerminationUnresolved
             | Self::FeatureSplitSketchNormalAssumed
             | Self::FeatureSurfaceExtendDistanceNonpositive
             | Self::FeatureSurfaceBoundaryFlagRecordAssumed
@@ -3228,6 +3238,7 @@ impl F3dLossCode {
             | Self::HoleParametersIndependentAssumed
             | Self::HoleExtentLeadingWordAssumed
             | Self::HoleThroughAllBodyFaceAssumed
+            | Self::HoleThroughAllAssumed
             | Self::HoleStartFaceAssumed
             | Self::HoleTappedDiameterStored
             | Self::HoleThreadMinorDiameterAssumed
@@ -3497,6 +3508,7 @@ impl F3dLossCode {
             | Self::FeatureSplitToolExtensionUnresolved
             | Self::FeatureSplitBodyFaceToolGroupAssumed
             | Self::FeatureSplitToolFaceUnresolved
+            | Self::HoleTerminationUnresolved
             | Self::FeatureSplitSketchNormalAssumed
             | Self::FeatureSurfaceExtendDistanceNonpositive
             | Self::FeatureSurfaceBoundaryFlagRecordAssumed
@@ -3975,6 +3987,8 @@ mod tests {
                 "feature.hole-parameters-independent-assumed",
                 "feature.hole-extent-leading-word-assumed",
                 "feature.hole-through-all-body-face-assumed",
+                "feature.hole-through-all-assumed",
+                "feature.hole-termination-unresolved",
                 "feature.hole-start-face-assumed",
                 "feature.hole-tapped-diameter-stored",
                 "feature.hole-thread-minor-diameter-assumed",

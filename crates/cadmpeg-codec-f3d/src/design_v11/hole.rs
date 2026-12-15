@@ -430,7 +430,8 @@ fn bore(stored: &DesignHoleScope, diameter: Option<ParameterId>, source: &mut So
 /// sole group of role 0x5 where it has no depth of its own. A hole with
 /// extent control 1 and only start-face operands is Through All, whether it
 /// keeps its depth in the saved-depth property or as a `HoleDepth` that does
-/// not bound it. Any other extent stays unread.
+/// not bound it. A saved-depth Hole with further face operands is read as
+/// Through All with a loss. Any other extent stays unread with a loss.
 fn extent(stored: &DesignHoleScope, source: &mut Source<'_>) -> Option<Limit<Length>> {
     let Some(extent) = &stored.extent else {
         source.unstated("the extent");
@@ -450,7 +451,18 @@ fn extent(stored: &DesignHoleScope, source: &mut Source<'_>) -> Option<Limit<Len
         }
         (Some(0) | None, Some(depth)) => Limit::Amount(Dimension::Parameter(depth)),
         (Some(1), depth) if saved != depth.is_some() && through_all(source) => Limit::ThroughAll,
+        (Some(1), None) if saved => {
+            source.assume(
+                F3dLossCode::HoleThroughAllAssumed,
+                "its face operands are not only start faces, and it is read as Through All because extent control 1 is a non-distance extent and Extents To stores control 0 (DR-467)",
+            );
+            Limit::ThroughAll
+        }
         _ => {
+            source.assume(
+                F3dLossCode::HoleTerminationUnresolved,
+                "its extent control, saved depth, HoleDepth and face operands do not establish its termination (DR-470)",
+            );
             source.unread.push("the extent");
             Limit::Unread
         }
