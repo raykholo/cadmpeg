@@ -535,7 +535,14 @@ fn configuration_numeric_override_inherits_parameter_dimension() {
         ]),
     );
 
-    align_configuration_parameter_kinds(&mut read);
+    let loss = align_configuration_parameter_kinds(&mut read)
+        .expect("an incompatible configuration sample must be reported");
+    assert_eq!(
+        loss.code,
+        crate::loss::SldprtLossCode::DesignConfigurationParameterUnread.kind()
+    );
+    assert!(loss.message.contains(count_id.as_str()));
+    assert!(loss.message.contains(configuration.as_str()));
 
     assert_eq!(
         read.values[&configuration][&parameter_id],
@@ -547,7 +554,7 @@ fn configuration_numeric_override_inherits_parameter_dimension() {
         count_id.clone(),
         ParameterValue::Length(Length::new(7.0).unwrap()),
     );
-    align_configuration_parameter_kinds(&mut read);
+    assert!(align_configuration_parameter_kinds(&mut read).is_none());
     assert_eq!(
         read.values[&configuration][&count_id],
         ParameterValue::Integer(7)
@@ -557,7 +564,7 @@ fn configuration_numeric_override_inherits_parameter_dimension() {
         count_id.clone(),
         ParameterValue::Real(cadmpeg_ir::scalar::FiniteReal::new(7.0).unwrap()),
     );
-    align_configuration_parameter_kinds(&mut read);
+    let _ = align_configuration_parameter_kinds(&mut read);
     assert_eq!(
         read.values[&configuration][&count_id],
         ParameterValue::Integer(7)
@@ -567,7 +574,7 @@ fn configuration_numeric_override_inherits_parameter_dimension() {
         count_id.clone(),
         ParameterValue::Real(cadmpeg_ir::scalar::FiniteReal::new(7.5).unwrap()),
     );
-    align_configuration_parameter_kinds(&mut read);
+    let _ = align_configuration_parameter_kinds(&mut read);
     assert!(!read.values[&configuration].contains_key(&count_id));
     for (real, expected) in [
         (
@@ -587,7 +594,7 @@ fn configuration_numeric_override_inherits_parameter_dimension() {
             count_id.clone(),
             ParameterValue::Real(cadmpeg_ir::scalar::FiniteReal::new(real).unwrap()),
         );
-        align_configuration_parameter_kinds(&mut read);
+        let _ = align_configuration_parameter_kinds(&mut read);
         assert_eq!(
             read.values[&configuration].get(&count_id),
             expected.map(ParameterValue::Integer).as_ref()
@@ -639,7 +646,7 @@ fn integer_parameter_refuses_real_override_outside_i64_or_fractional() {
             count_id.clone(),
             ParameterValue::Real(FiniteReal::new(real).unwrap()),
         );
-        align_configuration_parameter_kinds(&mut read);
+        let _ = align_configuration_parameter_kinds(&mut read);
         assert_eq!(
             read.values[&configuration].get(&count_id),
             expected.map(ParameterValue::Integer).as_ref(),

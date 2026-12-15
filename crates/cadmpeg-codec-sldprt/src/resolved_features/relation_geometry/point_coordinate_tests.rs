@@ -356,7 +356,7 @@ fn a_configuration_write_with_a_subnormal_marker_goes_on_and_reports_the_point()
         sketch_entities: entities,
         ..Default::default()
     };
-    align_configuration_parameter_kinds(&mut read);
+    let _ = align_configuration_parameter_kinds(&mut read);
     let (_, decode_points) = project_configuration_sketch_states_with_cache(
         &ctx,
         &mut decoded,

@@ -727,7 +727,7 @@ pub(crate) enum SldprtLossCode {
     /// A body's last modifying feature (`LAST_BODY_MODIFYING_FEATURE_ID`),
     /// which no name of the body's faces states, is not stated.
     DesignBodyModifierUnstated,
-    /// A configuration parameter sample lacks a stated expression or identity.
+    /// A configuration parameter sample lacks a stated expression, identity, or compatible kind.
     DesignConfigurationParameterUnread,
     /// Features under a feature-tree node outside the timeline (the
     /// annotations node, a lights folder) state no design feature.

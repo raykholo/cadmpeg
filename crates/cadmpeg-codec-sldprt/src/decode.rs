@@ -2960,7 +2960,9 @@ fn build_ir(
             &mut read,
             &refined_lengths,
         );
-        crate::history::configuration::align_configuration_parameter_kinds(&mut read);
+        pmi_losses.extend(
+            crate::history::configuration::align_configuration_parameter_kinds(&mut read),
+        );
         complete_resolved_configuration_parameter_snapshots(&mut read);
     }
     let mut plane_bindings =

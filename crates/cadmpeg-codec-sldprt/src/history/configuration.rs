@@ -879,8 +879,10 @@ pub(crate) fn convert_refined_configuration_values(
 }
 
 /// Give configuration-local numeric overrides the kind established by their
-/// neutral parameter definition and discard incompatible native candidates.
-pub(crate) fn align_configuration_parameter_kinds(read: &mut DesignRead) {
+/// neutral parameter definition and report candidates retained only natively.
+pub(crate) fn align_configuration_parameter_kinds(
+    read: &mut DesignRead,
+) -> Option<cadmpeg_ir::report::loss::LossNote> {
     let mut parameter_kinds = HashMap::new();
     for parameter in &read.parameters {
         if let Some(value) = &parameter.value {
@@ -941,14 +943,31 @@ pub(crate) fn align_configuration_parameter_kinds(read: &mut DesignRead) {
             *value = aligned;
         }
     }
-    for values in read.values.values_mut() {
+    let mut unread = crate::loss::NamedCount::default();
+    for (configuration, values) in &mut read.values {
         values.retain(|parameter, value| {
             let Some(canonical) = parameter_kinds.get(parameter) else {
                 return true;
             };
-            std::mem::discriminant(&**canonical) == std::mem::discriminant(value)
+            let compatible =
+                std::mem::discriminant(&**canonical) == std::mem::discriminant(value);
+            if !compatible {
+                unread.push(&format!(
+                    "{} in {}",
+                    parameter.as_str(),
+                    configuration.as_str()
+                ));
+            }
+            compatible
         });
     }
+    (!unread.is_empty()).then(|| {
+        crate::loss::SldprtLossCode::DesignConfigurationParameterUnread.note(format!(
+            "{} configuration parameter samples remain native: their stored kinds cannot \
+             be aligned with the parameter definitions: {unread}",
+            unread.count()
+        ))
+    })
 }
 
 /// The first configuration and whether another follows, for one slot key.
