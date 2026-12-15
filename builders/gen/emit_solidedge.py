@@ -23,7 +23,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.15.1'
+BUILDER_VERSION = '2026.12.15.2'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -214,7 +214,7 @@ def _thread_reason(design,ops):
     return ''
 
 
-OPERAND_GAPS = {key: 'Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed.' for key in ('P36a', 'P36b', 'P36c')}
+OPERAND_GAPS = {key: 'Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature.' for key in ('P36a', 'P36b', 'P36c')}
 
 def reason(design):
     if design.get("id") in OPERAND_GAPS:return OPERAND_GAPS[design["id"]]
@@ -1169,7 +1169,7 @@ def plan(design):
             feature=call(fresh('thread'),'model.Threads','AddEx',data,1,array('Face',[face]),array('Face',[end]),bool(spec['modeled']),{'missing':True},{'missing':True})
             call('','helpers','CheckThread','@doc','@model',feature,data,spec['designation'],bool(spec['modeled']),faces_before,volume_before)
             if spec.get('length_expression'):
-                call('','helpers','CardNote','Solid Edge 2026: thread length '+str(spec['length'])+' mm is set and read back as a number; HoleData.set_ThreadDepth(Double) takes no formula, so '+spec['length_expression']+' is not bound by this builder. Check by hand: change it to 6 mm, then restore 8 mm. Unblock: verify a thread-depth formula binding.')
+                call('','helpers','CardNote','Solid Edge 2026: thread length '+str(spec['length'])+' mm is set and read back as a number; HoleData.set_ThreadDepth(Double) takes no formula, so '+spec['length_expression']+' is not bound by this builder. Unblock: verify a thread-depth formula binding.')
         elif t=='fillet_variable':
             edge=select(o['edge']);vertices=[]
             for end in ('r_start','r_end'):vertices.append(helper('vertex','VertexAt',edge,*[v/1000 for v in o[end]['at']]))

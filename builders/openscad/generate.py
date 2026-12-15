@@ -91,6 +91,7 @@ def exclusion(rid,twin,text):
         'F43':'three levels of linked external designs, each placed with its own rotation and offset, are native component links; OpenSCAD keeps only the resulting solid.',
         'F46':'the body attributes left by the last of three geometry features are native body state; OpenSCAD keeps only the resulting solid.',
         'F50':'whether a sketch has its own timeline entry is native feature history; OpenSCAD keeps only the resulting solid.',
+        'P38':'native feature patterns and suppressed occurrences require a saved feature tree; OpenSCAD keeps only the resulting solid.',
         'P34':'native Round feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.',
         'P35':'native Chamfer feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.',
         'P36':'native Hole feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.',

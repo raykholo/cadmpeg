@@ -9914,7 +9914,7 @@
           ],
           "source_text": "Centered 40 x 30 block, extruded 10. One hole feature with 1 holes of diameter 5 through the block, centers (-10,0), (0,0), (10,0) in order. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
           "scripted": false,
-          "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+          "why_not": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
         },
         "b": {
           "ops": [
@@ -9946,7 +9946,7 @@
           ],
           "source_text": "Centered 40 x 30 block, extruded 10. One hole feature with 2 holes of diameter 5 through the block, centers (-10,0), (0,0), (10,0) in order. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
           "scripted": false,
-          "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+          "why_not": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
         },
         "c": {
           "ops": [
@@ -9978,23 +9978,23 @@
           ],
           "source_text": "Centered 40 x 30 block, extruded 10. One hole feature with 3 holes of diameter 5 through the block, centers (-10,0), (0,0), (10,0) in order. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
           "scripted": false,
-          "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+          "why_not": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
         }
       },
       "source_text": "Centered 40 x 30 block, extruded 10. One hole feature with 1 holes of diameter 5 through the block, centers (-10,0), (0,0), (10,0) in order. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
       "expect": {
         "a": {
-          "manual": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+          "manual": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
         },
         "b": {
-          "manual": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+          "manual": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
         },
         "c": {
-          "manual": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+          "manual": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
         }
       },
       "scripted": false,
-      "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+      "why_not": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
     },
     {
       "id": "P37",
@@ -10290,7 +10290,7 @@
           ],
           "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: along curve.",
           "scripted": false,
-          "why_not": "Unmeasured native route: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe also failed, so no successful suppression route is measured."
+          "why_not": "Solid Edge 2026: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe failed, so no successful suppression route is measured. Unblock: verify saved curve-pattern and suppression readbacks."
         },
         "e": {
           "ops": [
@@ -10305,7 +10305,7 @@
           ],
           "source_text": "Solid Edge only. Hole pattern kinds on a centered 60 by 60 plate, thickness 5. Use a diameter 4 through hole and native feature patterns. Rectangular: seed (5,5), 3 by 2, pitch 10. Circular: seed (15,0), six about Z over 360 degrees. Fill: seed (-15,-7.5), rectangular region (-20,-20) to (20,20), pitch 10 in both directions. Read back occurrence count, volume and faces. CC0. Variant: suppressed occurrence.",
           "scripted": false,
-          "why_not": "Unmeasured native route: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe also failed, so no successful suppression route is measured."
+          "why_not": "Solid Edge 2026: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe failed, so no successful suppression route is measured. Unblock: verify saved curve-pattern and suppression readbacks."
         }
       },
       "id": "P38",
@@ -10654,7 +10654,7 @@
           ],
           "source_text": "Solid Edge only. View edge display: one A4 landscape drawing of F04a with a Top part view at 1:1 and hidden lines shown. Each variant must preserve its display setting after save and reopen. Unmeasured display setters are not scripted; no display API is guessed. CC0: these recipe instructions are dedicated to the public domain.",
           "scripted": false,
-          "why_not": "Unmeasured hidden-line display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+          "why_not": "Solid Edge 2026: Unmeasured hidden-line display; the display probe failed before creating its part view. Unblock: verify a display setter and its value after save and reopen."
         },
         "b": {
           "ops": [
@@ -10676,7 +10676,7 @@
           ],
           "source_text": "b: hidden lines off",
           "scripted": false,
-          "why_not": "Unmeasured hidden-line display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+          "why_not": "Solid Edge 2026: Unmeasured hidden-line display; the display probe failed before creating its part view. Unblock: verify a display setter and its value after save and reopen."
         },
         "c": {
           "ops": [
@@ -10698,7 +10698,7 @@
           ],
           "source_text": "c: tangent edges on",
           "scripted": false,
-          "why_not": "Unmeasured tangent-edge display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+          "why_not": "Solid Edge 2026: Unmeasured tangent-edge display; the display probe failed before creating its part view. Unblock: verify a display setter and its value after save and reopen."
         },
         "d": {
           "ops": [
@@ -10720,7 +10720,7 @@
           ],
           "source_text": "d: tangent edges off",
           "scripted": false,
-          "why_not": "Unmeasured tangent-edge display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+          "why_not": "Solid Edge 2026: Unmeasured tangent-edge display; the display probe failed before creating its part view. Unblock: verify a display setter and its value after save and reopen."
         },
         "e": {
           "ops": [
@@ -10742,7 +10742,7 @@
           ],
           "source_text": "e: one edge hidden",
           "scripted": false,
-          "why_not": "Unmeasured individual edge visibility: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+          "why_not": "Solid Edge 2026: Unmeasured individual edge visibility; the display probe failed before creating its part view. Unblock: verify a display setter and its value after save and reopen."
         }
       }
     },
@@ -10879,7 +10879,7 @@
           ],
           "source_text": "The same sheet with one linear dimension and text left.",
           "scripted": false,
-          "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+          "why_not": "Solid Edge 2026: SetTextOffsets reads back 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested placement. Unblock: verify saved left, right, above and radial text positions."
         },
         "c": {
           "ops": [
@@ -10914,7 +10914,7 @@
           ],
           "source_text": "The same sheet with one linear dimension and text right.",
           "scripted": false,
-          "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+          "why_not": "Solid Edge 2026: SetTextOffsets reads back 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested placement. Unblock: verify saved left, right, above and radial text positions."
         },
         "d": {
           "ops": [
@@ -10949,7 +10949,7 @@
           ],
           "source_text": "The same sheet with one linear dimension and text above.",
           "scripted": false,
-          "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+          "why_not": "Solid Edge 2026: SetTextOffsets reads back 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested placement. Unblock: verify saved left, right, above and radial text positions."
         },
         "e": {
           "ops": [
@@ -11017,7 +11017,7 @@
           ],
           "source_text": "The same sheet with one radius dimension and text moved.",
           "scripted": false,
-          "why_not": "Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures."
+          "why_not": "Solid Edge 2026: SetTextOffsets reads back 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested placement. Unblock: verify saved left, right, above and radial text positions."
         }
       }
     }

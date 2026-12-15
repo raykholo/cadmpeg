@@ -179,7 +179,7 @@ The [DimensionType property page](https://support.industrysoftware.automation.si
 
 ## Remaining coverage review (2026-12-11)
 
-The builder retains 266 scripted designs out of 270. The four that remain are S02i, S03f, S10a and A23b (below). S09a and S09b are scripted with explicit contour-flange arguments and F10h with a typed rigid set; they have not had a full run on an installed Solid Edge yet.
+The builder retains 281 scripted designs out of 299. The eighteen limitations are S02i, S03f, S10a, A23b, P36a–c, P38d–e, D21a–e and D22b–d/f. S09a and S09b are scripted with explicit contour-flange arguments and F10h with a typed rigid set; they have not had a full run on an installed Solid Edge yet.
 P04f-h, P17a-f, P18a, P20a and P20b are scripted from signatures read by reflection on Solid Edge 2026; none of
 them has had a full run on an installed Solid Edge yet. Each one fails loudly (never builds something else) when
 a call or its read-back does not match.

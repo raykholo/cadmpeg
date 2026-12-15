@@ -163,7 +163,7 @@ def _on_bbox_edge(p, q, bbox):
 def dimension_why(spec, model_name, bbox):
     """'' when a dimension between two model points can be made: a bounding-box edge by length, other points by position; else the reason."""
     if spec.get('text_position', 'default') != 'default':
-        return 'Text placement is unproven in Solid Edge: SetTextOffsets is accepted but GetTextOffsets reads 0,0 afterwards. BreakPosition and TrackDistance have reflected setters, but their left, right, above and radial text-placement semantics have not been measured; TextPosition is absent from the supplied signatures.'
+        return 'Solid Edge 2026: SetTextOffsets reads back 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested placement. Unblock: verify saved left, right, above and radial text positions.'
     if 'between' not in spec or model_name == 'D04a':
         return ''
     p, q = spec['between']
@@ -182,8 +182,8 @@ def supported(sheet, models=()):
     for v in sheet['views']:
         for key, label in (('hidden_lines', 'hidden-line display'), ('tangent_edges', 'tangent-edge display'), ('hidden_edge', 'individual edge visibility')):
             if key in v:
-                return ('Unmeasured ' + label + ': no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. '
-                        'The display probe failed before creating its part view; this builder refuses to guess a display API.')
+                return ('Solid Edge 2026: Unmeasured ' + label + '; the display probe failed before creating its part view. '
+                        'Unblock: verify a display setter and its value after save and reopen.')
         if v['type'] not in ('base', 'projected', 'section', 'detail', 'iso'):
             return 'drawing view type ' + str(v['type']) + ' is not made by this builder'
     bbox = next((m.get('bbox') for m in models if m['name'] == sheet['model']), None)
