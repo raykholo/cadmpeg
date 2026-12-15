@@ -1386,6 +1386,26 @@ class SolidEdgeTests(unittest.TestCase):
                 bad=args.copy();bad[index]=TypedArray('Plane',[Node(all_app,'Plane')])
                 with self.subTest(api=c[0],wrong=index),self.assertRaises(TypeError):target.call(member,*bad)
 
+    def test_error_context_maps_labels_to_steps_and_recipe_operations(self):
+        app = Application()
+        app.fail_member = 'ThreadData'
+        rows = run([self.by_id['P17a']], app, self.tmp.name)
+        self.assertEqual(rows[0]['status'], 'failed')
+        operation = next(c.operation for c in self.by_id['P17a']['plan'] if c[2] == 'ThreadData')
+        self.assertIn('thread', operation)
+        self.assertIn('[emitter step helpers.ThreadData; recipe '+operation+']', rows[0]['error'])
+        source = module_source(self.spec)
+        entries = {}
+        for packed in re.findall(r'For Each entry As String In "([^"\n]+)".Split', source):
+            entries.update(item.split('=', 1) for item in packed.split('|'))
+        for label, statement in re.findall(r'^(\d+): (.*)$', source, re.M):
+            self.assertIn(label, entries)
+            if ' = ThreadData(' in statement:
+                self.assertIn('helpers.ThreadData; recipe ', entries[label])
+                self.assertIn('thread', entries[label])
+        self.assertIn('ErrorContext(location)', source)
+        self.assertNotIn('__LINE_STEPS__', source)
+
     def test_results_log_privacy_cleanup_and_alerts_on_failure(self):
         app=Application();app.fail_member='Models.AddFiniteExtrudedProtrusion';rows=run(self.designs,app,self.tmp.name)
         self.assertEqual([len(s) for s in app.snapshots],list(range(1,len(self.designs)+1)))

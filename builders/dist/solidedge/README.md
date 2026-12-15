@@ -98,3 +98,5 @@ The recording mock checks dispatch, typed arguments, acceptance and failure life
 
 P20 is not yet scripted: the ordered multi-model cut body-scope adapter is
 not implemented. We do not replace one scoped cut with independent cut features.
+
+Builder errors in `results.json` retain their VB line label and include the emitter step and recipe operation. Generated statements use a line-to-step table; errors inside shared helpers show the helper containing the line and the active recipe operation. Operation numbers are one-based in the emitted recipe plan.
