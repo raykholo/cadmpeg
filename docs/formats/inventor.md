@@ -244,7 +244,7 @@ The record ends after the last version word. `state_0` and `state_1` are the two
 
 An `AmGraphics` record with type identifier `a26371cad011b2d30008bfbb21eddc09` or `07d0d0b9d4112d5f6000f8830e73fcb0` stores an assembly placement. Its common payload prefix contains u32 header value, u16 header identifier, u32 owner reference, u32 attribute reference, u8 state, and a compact 4-by-4 transform. The transform can start with optional u32 `0x00000203`, followed by a u16 set mask and a u16 zero mask. The 16 matrix elements use row-major bit positions. A clear zero-mask bit stores an f64 when the set-mask bit is clear and represents `1` when the set-mask bit is set. A set zero-mask bit represents `0` when the set-mask bit is clear and `-1` when the set-mask bit is set. Stored f64 values are finite.
 
-The active placement branch continues with u8 branch, u8 graphics state, u32 occurrence identifier, counted UTF-16LE label `"GRx"`, u16 invariant 1, u32 graphics index, u32 object reference, and the occurrence identifier again. Both occurrence-identifier fields are equal. The remaining branch-specific suffix is retained. A placement joins an occurrence through the exact occurrence identifier.
+The active placement branch continues with u8 branch, u8 graphics state, u32 occurrence identifier, counted UTF-16LE label `"GRx"`, u16 invariant 1, u32 graphics index, u32 object reference, and the occurrence identifier again. Both occurrence-identifier fields are equal. The remaining branch-specific suffix is retained. A placement joins an occurrence through the exact occurrence identifier. When no unique placement joins, the decoded occurrence identity and external prototype transfer without a neutral transform. The reader reports `assembly.placement-not-transferred`; the stored placement records remain native.
 
 Before segment major version 16, a placement record adds three version words and a graphics offset. The u32 version word 6 follows the header identifier. The u32 version word 19 follows the u8 state and precedes the transform. After the u16 invariant 1, the active branch stores the u32 version word 18 and a u32 graphics offset before the graphics index. The graphics offset equals the payload offset of the graphics offset field.
 
@@ -2117,8 +2117,9 @@ The decoder gives up a part or a record (CADIR §3.3) in these cases:
 | `ufrx-stream` | The `UFRxDoc` stream declares a schema other than 9 and 11 through 15 whose bytes the grammar of §8 does not read, holds a form of §8 that the decoder does not read, or holds a count above the decoder's bound for that count (§8). | `record.undecoded` |
 | `UFRxDoc` record | A model state, external reference, embedded reference, or occurrence does not admit. The record is given up by its id. | `record.undecoded` |
 | Occurrence | The placement transform of an occurrence is not affine after unit conversion (§9). | `record.unreadable` |
-| Occurrence | The external reference, `AmDc` occurrence, or `AmGraphics` placement of an occurrence is missing or ambiguous (§9). | `record.undecoded` |
-| Occurrence | The database reference or the `AmGraphics` placement of a schema-26 component instance is missing or ambiguous (§9). | `record.undecoded` |
+| Occurrence | The external reference or `AmDc` occurrence is missing or ambiguous (§9). | `record.undecoded` |
+| Occurrence placement | The `AmGraphics` placement is missing or ambiguous; the occurrence transfers without a transform (§9). | `assembly.placement-not-transferred` |
+| Occurrence | The database reference of a schema-26 component instance is missing or ambiguous (§9). | `record.undecoded` |
 | `rse-record` | A typed drawing record does not parse (§15). | `record.undecoded` |
 | `meta-section` | Metadata section 7, 8, or 10 of an RSe segment has extra bytes after its entry count times the entry width of the surface-body reference form (§13.4, §15). | `record.undecoded` |
 | `meta-section` | Metadata section 7, 8, or 10 of an RSe segment is shorter than its entry count times the entry width of the surface-body reference form (§13.4, §15). | `record.unreadable` |

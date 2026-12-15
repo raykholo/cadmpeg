@@ -375,8 +375,8 @@ pub(crate) fn project_occurrences(
             None if suppressed => None,
             Some(None) | None => {
                 count_unresolved(&mut unresolved_placements, UnresolvedCause::Placement)?;
-                unbuilt_placements.push((occurrence_id, DropCause::Placement));
-                continue;
+                unbuilt_placements.push((source.occurrence_id, DropCause::Placement));
+                None
             }
         };
 
@@ -522,12 +522,12 @@ pub(crate) fn project_component_instances(
                     unbuilt_placements.push((source.occurrence_id, DropCause::InvalidTransform));
                     continue;
                 };
-                transform
+                Some(transform)
             }
             Some(None) | None => {
                 count_unresolved(&mut unresolved_placements, UnresolvedCause::Placement)?;
                 unbuilt_placements.push((source.occurrence_id, DropCause::Placement));
-                continue;
+                None
             }
         };
         ctx.charge_entities(1, "project Inventor occurrence")?;
@@ -569,7 +569,7 @@ pub(crate) fn project_component_instances(
                 grounded.insert(id.clone());
             }
         }
-        let mut occurrence = Occurrence::new(id, prototype, Some(transform));
+        let mut occurrence = Occurrence::new(id, prototype, transform);
         occurrence.native_ref = native_record_id(source.id.clone());
         occurrences.push(occurrence);
     }
@@ -2041,6 +2041,25 @@ mod tests {
     }
 
     #[test]
+    fn ambiguous_placement_keeps_occurrence_without_transform() {
+        let projection = project_under_service(
+            &[ufrx_occurrence(4, 7, 0)],
+            &[external_reference(4, "part.ipt", [0, 0])],
+            &[assembly_occurrence(7)],
+            &[assembly_placement(7), assembly_placement(7)],
+        );
+
+        assert_eq!(projection.occurrences.len(), 1);
+        assert!(projection.occurrences[0].transform.is_none());
+        assert_eq!(projection.definitions.len(), 1);
+        assert!(projection.unbuilt_placements.is_empty());
+        assert_eq!(
+            projection.unresolved_placements,
+            BTreeMap::from([(super::UnresolvedCause::Placement, NonZeroUsize::MIN)])
+        );
+    }
+
+    #[test]
     fn reports_active_occurrence_without_placement() {
         let projection = project_under_service(
             &[ufrx_occurrence(4, 7, 0)],
@@ -2049,7 +2068,9 @@ mod tests {
             &[],
         );
 
-        assert!(projection.occurrences.is_empty());
+        assert_eq!(projection.occurrences.len(), 1);
+        assert!(projection.occurrences[0].transform.is_none());
+        assert!(projection.unbuilt_placements.is_empty());
         assert_eq!(
             projection.unresolved_placements,
             BTreeMap::from([(super::UnresolvedCause::Placement, NonZeroUsize::MIN)])
@@ -2681,7 +2702,9 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(projection.occurrences.is_empty());
+        assert_eq!(projection.occurrences.len(), 1);
+        assert!(projection.occurrences[0].transform.is_none());
+        assert!(projection.unbuilt_placements.is_empty());
         assert_eq!(
             projection.unresolved_placements,
             BTreeMap::from([(super::UnresolvedCause::Placement, NonZeroUsize::MIN)])
@@ -3287,7 +3310,8 @@ mod tests {
             &[],
         )
         .expect("projection fits service policy");
-        assert_eq!(projection.occurrences.len(), 3);
+        assert_eq!(projection.occurrences.len(), 4);
+        assert!(projection.occurrences[3].transform.is_none());
         assert_eq!(projection.definitions.len(), 2);
         let second = &projection.occurrences[1];
         let rows = second.transform.expect("a placed occurrence").rows();
@@ -3319,7 +3343,7 @@ mod tests {
                 .map(NonZeroUsize::get),
             Some(1)
         );
-        assert_eq!(projection.unbuilt_placements.len(), 3);
+        assert_eq!(projection.unbuilt_placements.len(), 2);
         assert!(projection.grounded.is_empty());
     }
 }
