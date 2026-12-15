@@ -51,20 +51,12 @@ _R_SPLIT = 'This split is mapped only for a reference plane tool (split solid, t
 # Drawings (Draft documents): the part or assembly a drawing shows is a model recipe of another program (Fusion F01a,
 # F04a, F10a) or of the Inventor list (D04a, D06a), or is given inside the drawing recipe (D09). They are built first, beside the drawing.
 
-_R_BEND2FACES = ('We checked the public SDK Bends.Add (one profile), Flanges.AddByMatchFace (match a face or plane) and Flanges.AddFlangeByFace (an edge and its connecting face); none documents joining two separate faces. We have no verified two-face join path: Bends.Add folds one existing sheet, while Tabs.AddTab adds a flat face. Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a moving side and a direction, '
+_R_BEND2FACES = ('The two-island Bends.Add probe failed with E_FAIL; the corrected typed-enum proposal has not been run and still folds a profile rather than joining the requested perpendicular faces. ''We checked the public SDK Bends.Add (one profile), Flanges.AddByMatchFace (match a face or plane) and Flanges.AddFlangeByFace (an edge and its connecting face); none documents joining two separate faces. We have no verified two-face join path: Bends.Add folds one existing sheet, while Tabs.AddTab adds a flat face. Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a moving side and a direction, '
                  'and folds that one sheet about the line (a 100 x 60 plate with a line at y 30 folded 90 degrees gave bounds y 28.477 to 60, z 0 to 31.523); '
                  'Tabs has only AddTab (one more flat face), and no member of Bends, Tabs, Flanges, ContourFlanges or Unbends takes two separate faces and joins them with a bend')
-_R_TRANSITION = ('We checked the public SDK Flanges.Add, AddByMatchFace and AddFlangeByFace; matching or referencing a face does not select a bend transition. We have no verified transition-selection path through Flanges.Add or MultiEdgeFlanges.Add. Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and '
+_R_TRANSITION = ('The reflected Flanges.Add signature has 16 arguments, including relief and flange extent but no bend-transition selector; the default-flange probe failed with E_POINTER before any transition could be tested. ''We checked the public SDK Flanges.Add, AddByMatchFace and AddFlangeByFace; matching or referencing a face does not select a bend transition. We have no verified transition-selection path through Flanges.Add or MultiEdgeFlanges.Add. Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and '
                  'ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet '
                  '(the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected')
-_R_CONTOUR_EDGE = ('We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.AddBaseContourFlange creates a base rather than attaching to the existing edge. We checked the installed member-name inventory: AddByEdge is absent (the inventory does not establish collection ownership or signatures). Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (Solid Edge 2026, 2026-11-23, hidden application, 8 probe runs). '
-                    'ContourFlanges.Add has no edge argument (the edge comes from the profile start and the optional chained edge set); Add, AddEx and Add3 (with the key-point arguments) '
-                    'return E_FAIL with the chained edge set missing, as a typed Edge[] or as the single edge, and RPC_E_SERVERFAULT with an Object[]; tried with extent to end of edge (14) and finite (13), '
-                    'both projection sides, bend relief square/none and corner relief none/closed from FlangeFeatureConstants, explicit neutral factor, close-corner and mitre arguments, and the open '
-                    'up-20-then-10 profile on the end plane at x = 0, on a parallel plane, on a plane normal to the edge, starting at z = 0 or 2, with the wall on either side of the edge and the lip toward +Y or -Y, '
-                    'with and without the profile check; AddSync and AddSyncEx are the synchronous-mode calls (E_POINTER or the same fault in ordered mode). '
-                    'The same profile builds as a base contour flange (Models.AddBaseContourFlange, used for S08), so the failure is the edge-attached call; two stacked flanges would give the C shape '
-                    'but not a contour flange, so the recipe is not built that way')
 _R_JOINT_ANGLE = ('We checked the public SDK Relations3d.AddRigidSet (occurrence count and array); a documented signature does not resolve the measured rigid-set failure. We have no verified locked 30-degree joint path through Relations3d.AddAngular, AddAxial with FixedRotate, or a rigid set: measured on Solid Edge 2026 (2026-11-23), '
                   'Relations3d.AddAngular between the pin and block reference planes reports the angle (30) and solves, but the solver '
                   'turns the pin to a multiple of 90 degrees (0 or 180, or 90 or -90 for crossed planes, over about 100 flag '
@@ -269,7 +261,6 @@ def reason(design):
             a=o['app']
             if o['action']=='contour_flange':
                 if 'edge' in a:
-                    return _R_CONTOUR_EDGE
                     if a.get('extent')!='edge':return 'Contour flange extent '+str(a.get('extent'))+' is not mapped (only the whole edge)'
                 elif a.get('axis')!='Y' or a.get('thickness_side','default')!='default':return 'Contour flange width axis or thickness side is not mapped'
             if o['action']=='unfold' and a.get('bend')!='flange_bend':return 'Only the unfold of the flange bend is mapped'
@@ -277,7 +268,7 @@ def reason(design):
             if o['action']=='cut' and a.get('extent')!='through_all':return 'Only a through-all sheet-metal cut is mapped'
             if o['action']=='flange':
                 if len(a['edges'])==2 and a.get('bend_relief')=='round' and a.get('bend_relief_width')=='default' and a.get('corner_relief')=='round' and a.get('corner_relief_size')==4 and a.get('corner_gap')==0.5:
-                    return 'We checked the public SDK Flange.BendReliefType, BendReliefWidth and UseGlobalBendReliefWidth, and CloseCorners.Add; none establishes a different result while retaining full-width/default relief. We checked MultiEdgeFlanges.Add, BendReliefType, UseGlobalBendReliefWidth, BendReliefWidth and CloseCorners.Add; an explicit width would change the requested default. Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults'
+                    return 'The reflected Flanges.Add relief arguments do not establish the requested distinct twin; the default-flange probe failed with E_POINTER, and the explicit-argument proposal has not been run. We checked the public SDK Flange.BendReliefType, BendReliefWidth and UseGlobalBendReliefWidth, and CloseCorners.Add; none establishes a different result while retaining full-width/default relief. We checked MultiEdgeFlanges.Add, BendReliefType, UseGlobalBendReliefWidth, BendReliefWidth and CloseCorners.Add; an explicit width would change the requested default. Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults'
                 if len(a['edges']) not in (1,2):return 'Only one edge or the specified adjacent X/Y edge pair is implemented'
                 for k in ('height_datum','bend_position'):
                     if a.get(k,'default') not in ('default','alternative_default_record_option'):return 'Unknown sheet-metal flange '+k+' choice'
@@ -963,6 +954,16 @@ def plan(design):
                 call('model','doc.Models','AddBaseContourFlange',cp,enum('igLeft'),enum('igFinite'),enum('igLeft'),a['width']/1000,a['bend_radius']/1000,a['k_factor'],*([missing]*11))
                 call('model','doc.Models','Item',1)
                 call('','helpers','CheckContourBase','@doc','@model',legs[0],legs[1],a['width']/1000,a['thickness']/1000,a['bend_radius']/1000)
+            elif o['action']=='contour_flange':
+                # Reflected ContourFlanges.AddEx: 28 arguments; positions 0..10 are required.
+                # Both variants are ordered; their lip lengths differ, not their modeling mode.
+                cp=names[a.get('profile','last')];edge=select(a['edge']);missing={'missing':True}
+                feature=call(fresh('contour'),'model.ContourFlanges','AddEx',cp,
+                             enum('igToEndOfEdge'),enum('igRight'),0.1,edge,0,
+                             sheet_settings['bend_radius']/1000,enum('igRectangularBendRelief'),
+                             .003,.004,enum('igBendOnlyCornerRelief'),sheet_settings['k_factor'],
+                             enum('igNFType'),*([missing]*14),array('Edge',[edge]))
+                call('','helpers','CardNote','Edge-attached contour flange; inspect the wall and lip by hand. A rejected call fails this recipe.')
             elif o['action']=='unfold':
                 call(fresh('unbend'),'model.Unbends','Add',select(a['stationary_face']),helper('bend','BendFace','@model'))
             elif o['action']=='refold':
@@ -1305,7 +1306,7 @@ def designs(spec):
 
 # Calls made through the installed interface by reflection (optional arguments left out are passed as Missing; enum
 # arguments are converted to the declared enum type): receiver, member -> the interface that declares the member.
-TYPED_CALLS = {('doc.Models','AddBaseContourFlange'):'Models',('model.ContourFlanges','Add'):'ContourFlanges',
+TYPED_CALLS = {('doc.Models','AddBaseContourFlange'):'Models',('model.ContourFlanges','Add'):'ContourFlanges',('model.ContourFlanges','AddEx'):'ContourFlanges',
                ('model.Unbends','Add'):'Unbends',('model.Rebends','Add'):'Rebends'}
 
 

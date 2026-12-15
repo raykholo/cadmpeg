@@ -80,7 +80,7 @@ The [DimensionType property page](https://support.industrysoftware.automation.si
 
 ## Remaining coverage review (2026-12-11)
 
-The builder retains 263 scripted designs out of 270. The seven that remain are S02i, S03f, S09a, S09b, S10a, A23b and F10h (below).
+The builder retains 265 scripted designs out of 270. The five that remain are S02i, S03f, S10a, A23b and F10h (below). S09a and S09b are scripted with explicit contour-flange arguments; they have not had a full run on an installed Solid Edge yet.
 P04f-h, P17a-f, P18a, P20a and P20b are scripted from signatures read by reflection on Solid Edge 2026; none of
 them has had a full run on an installed Solid Edge yet. Each one fails loudly (never builds something else) when
 a call or its read-back does not match.
@@ -95,7 +95,6 @@ a call or its read-back does not match.
 |---|---|
 | S02i | MultiEdgeFlanges.Add has no verified bend-transition argument. |
 | S03f | UseGlobalBendReliefWidth with default round relief retains the measured identical geometry, failing differs_from. |
-| S09a, S09b | ContourFlanges.Add/AddEx/AddSync retain the measured failures; AddByEdge is absent from the installed inventory. |
 | S10a | Bends.Add folds one sheet; no verified call joins the requested two faces. |
 | A23b | Occurrence.Replace retains an external reference; no verified embedded-copy operation. |
 | F10h | Relations3d.AddAngular and AddRigidSet retain the measured locked-angle solver failures. |
