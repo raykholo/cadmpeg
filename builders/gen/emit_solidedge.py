@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.13.1'
+BUILDER_VERSION = '2026.12.14.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -1076,9 +1076,9 @@ def plan(design):
                 # array last). The cut lives in the first chosen body's model; CheckBodyScope reads the chosen bodies back from the feature.
                 targets=cut_targets(ops,index)
                 slot=call(fresh('bodymodel'),'doc.Models','Item',targets[0])[1:];model_slots.add(slot)
-                chosen=array('Object',[helper('bodyof','BodyOf','@doc',k) for k in targets])
-                if extent=='through_all':feature=call(fresh('feature'),slot+'.ExtrudedCutouts','AddThroughAllMultiBody',1,array('Object',[p]),1,side,len(targets),chosen)
-                else:feature=call(fresh('feature'),slot+'.ExtrudedCutouts','AddFiniteMultiBody',1,array('Object',[p]),1,side,o['distance']/1000,len(targets),chosen)
+                chosen=array('Body',[helper('bodyof','BodyOf','@doc',k) for k in targets])
+                if extent=='through_all':feature=call(fresh('feature'),slot+'.ExtrudedCutouts','AddThroughAllMultiBody',1,array('Profile',[p]),1,side,len(targets),chosen)
+                else:feature=call(fresh('feature'),slot+'.ExtrudedCutouts','AddFiniteMultiBody',1,array('Profile',[p]),1,side,o['distance']/1000,len(targets),chosen)
                 call('','helpers','CheckBodyScope','@doc',feature,len(targets))
                 owner[o.get('name','last')]=slot
             elif extent=='distance':feature=call(fresh('feature'),collection,'AddFinite',p,1,side,o['distance']/1000)
@@ -1919,12 +1919,7 @@ Public Module SolidEdgeFixtureBuilder
         Try
             Return threads.AddEx(data, count, cylinders, ends, physical, reserved1, reserved2)
         Catch faceFailure As Exception
-            CardNote("Threads.AddEx Face arrays refused: " & faceFailure.Message & "; trying Object arrays")
-            Try
-                Return threads.AddEx(data, count, TypedArray("Object", New Object() {cylinders.GetValue(0)}), TypedArray("Object", New Object() {ends.GetValue(0)}), physical, reserved1, reserved2)
-            Catch objectFailure As Exception
-                Throw Mismatch("Threads.AddEx Face arrays: " & faceFailure.Message & "; Object arrays: " & objectFailure.Message)
-            End Try
+            Throw Mismatch("Threads.AddEx Face arrays: " & faceFailure.Message)
         End Try
     End Function
     Private Sub CheckThread(ByVal doc As Object, ByVal model As Object, ByVal feature As Object, ByVal data As Object, ByVal designation As String, ByVal physical As Boolean, ByVal facesBefore As Integer, ByVal volumeBefore As Double)
