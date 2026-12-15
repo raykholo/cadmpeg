@@ -66,6 +66,7 @@ use crate::records::topology::construction::{
     DesignUnresolvedMember, DesignUnresolvedMemberReason,
 };
 
+mod origin_axes;
 mod tail_slots;
 
 /// What the picks of a scope read beside its records.
@@ -326,6 +327,7 @@ struct OperandSlots<'a> {
     faces: HashMap<OperandKey<'a>, Option<(Vec<i64>, bool)>>,
     edges: HashMap<OperandKey<'a>, Option<(Vec<i64>, bool)>>,
     vertices: HashMap<OperandKey<'a>, Option<(Vec<i64>, bool)>>,
+    origin_axes: HashMap<OperandKey<'a>, Option<usize>>,
     group_selected: HashMap<OperandKey<'a>, GroupSelected>,
     member_aliases: HashSet<OperandKey<'a>>,
     member_unresolved: HashMap<OperandKey<'a>, DesignUnresolvedMember>,
@@ -565,11 +567,33 @@ impl<'a> OperandSlots<'a> {
             })
             .collect();
 
+        let origin_axes = unique(records.design_entity_selection_operands.iter().filter_map(
+            |operand| {
+                use crate::design::decode::meta::{
+                    classify_origin_entity, OriginClassification, OriginEntity,
+                };
+                if operand.secondary().is_some() || operand.sketch_point().is_some() {
+                    return None;
+                }
+                let stream = native_stream(&operand.id)?;
+                let OriginClassification::Origin(OriginEntity::Axis(ordinal)) =
+                    classify_origin_entity(&records.design_types, stream, operand.primary_identity)
+                else {
+                    return None;
+                };
+                Some((
+                    (stream, operand.scope_record_index, operand.record_index()),
+                    ordinal,
+                ))
+            },
+        ));
+
         Self {
             bodies,
             faces,
             edges,
             vertices,
+            origin_axes,
             group_selected,
             member_aliases,
             member_unresolved,
@@ -2656,6 +2680,9 @@ impl FeatureWalker<'_> {
                 self.native_options(&mut extrude.native_options);
             }
             FeatureOperation::Revolve(revolve) => {
+                if let Some(axis) = &mut revolve.axis {
+                    self.origin_axis(axis);
+                }
                 self.profile("profile", &mut revolve.profile, ExpectedKind::Face);
                 if let Some(axis) = &mut revolve.axis {
                     self.construction("axis", axis, ExpectedKind::Any);
