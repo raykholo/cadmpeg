@@ -135,7 +135,6 @@ fn virtual_hidden_and_inactive_states_are_reported() {
     assert_eq!(virtual_part.visible, Some(false));
     let mut expected = vec![
         SldprtLossCode::AssemblyConfigurationsNotTransferred,
-        SldprtLossCode::AssemblyDocumentLinkNative,
         SldprtLossCode::AssemblyComponentsExternal,
         SldprtLossCode::AssemblyVirtualComponentsNotTransferred,
     ]
@@ -267,11 +266,11 @@ fn a_deep_sub_assembly_chain_is_refused_by_the_nesting_limit() {
 }
 
 #[test]
-fn an_assembly_document_type_without_instances_is_a_local_definition() {
+fn an_assembly_document_type_without_instances_is_an_external_definition() {
     let models = r#"<swModel id="5" swFileRef="6"/>"#;
     let projection =
         project(&ctx(), &tree_with(&reference("4", "5", IDENTITY), models)).expect("project");
-    assert!(is_local(prototype(
+    assert!(!is_local(prototype(
         &projection,
         "sldprt:assembly:occurrence#4"
     )));

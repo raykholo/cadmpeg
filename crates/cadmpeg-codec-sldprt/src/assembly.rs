@@ -1119,8 +1119,6 @@ struct GivenUpInstance {
 /// Counts and names for the occurrence-level losses.
 #[derive(Default)]
 struct Tally {
-    /// Sub-assembly definitions whose document link the native records keep.
-    linked: Vec<String>,
     /// Sub-assembly definitions without a readable document path.
     unlinked: Vec<String>,
     external: usize,
@@ -1136,15 +1134,6 @@ struct Tally {
 
 impl Tally {
     fn report(self, native: &mut NativeAssembly) {
-        if !self.linked.is_empty() {
-            native.push_loss(SldprtLossCode::AssemblyDocumentLinkNative.note(format!(
-                "{} sub-assembly definition(s) keep their document path and configuration only \
-                 in native.sldprt/assembly_links; neutral storage holds each as an embedded \
-                 definition: {}.",
-                self.linked.len(),
-                named(&self.linked)
-            )));
-        }
         if !self.unlinked.is_empty() {
             native.push_loss(SldprtLossCode::AssemblyDocumentLinkUnread.note(format!(
                 "{} sub-assembly definition(s) name no readable document path; their document \
@@ -1302,7 +1291,6 @@ impl<'a> Walk<'_, 'a> {
             let configuration = self.models.get(model).and_then(|data| data.configuration);
             let document = cadmpeg_ir::products::ExternalDocument::path(path)
                 .with_object(configuration.unwrap_or_default());
-            self.tally.linked.push(definition.to_string());
             self.native.push_link(native::AssemblyLink {
                 id: format!("sldprt:assembly:link#{model}"),
                 definition,

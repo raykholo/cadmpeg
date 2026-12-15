@@ -103,9 +103,6 @@ fn the_component_tree_records_native_structure_and_projects_it() {
     let expected_losses = [
         "The component trees of 1 other configuration(s) are not transferred: \
          `Default-_flexible1`.",
-        "1 sub-assembly definition(s) keep their document path and configuration only in \
-         native.sldprt/assembly_links; neutral storage holds each as an embedded definition: \
-         `sldprt:assembly:model#5`.",
         "2 component occurrence(s) reference 1 external document(s). The referenced documents \
          are not opened.",
         "1 occurrence(s) of virtual components have an unresolved prototype: `Box-1`.",
@@ -126,7 +123,6 @@ fn the_component_tree_records_native_structure_and_projects_it() {
             .collect::<Vec<_>>(),
         [
             SldprtLossCode::AssemblyConfigurationsNotTransferred.kind(),
-            SldprtLossCode::AssemblyDocumentLinkNative.kind(),
             SldprtLossCode::AssemblyComponentsExternal.kind(),
             SldprtLossCode::AssemblyVirtualComponentsNotTransferred.kind(),
         ]

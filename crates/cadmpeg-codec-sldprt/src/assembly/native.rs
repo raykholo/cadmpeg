@@ -45,8 +45,7 @@ pub(super) struct NativeAssembly {
     root_instances: Vec<super::mirror::RootInstance>,
 }
 
-/// The document and configuration of a sub-assembly definition, which
-/// neutral `Embedded` storage cannot name.
+/// The document and configuration of a linked sub-assembly definition.
 #[derive(Debug, serde::Serialize)]
 pub(super) struct AssemblyLink {
     pub(super) id: String,
@@ -154,6 +153,14 @@ impl NativeAssembly {
             .into_iter()
             .map(NativeDefinition::into_product_definition)
             .collect();
+        for link in &self.links {
+            if let Some(definition) = definitions
+                .iter_mut()
+                .find(|definition| definition.id == link.definition)
+            {
+                definition.storage = Storage::External(link.document.clone());
+            }
+        }
         let mut externals = BTreeMap::<(String, Option<String>), ProductDefinitionId>::new();
         let mut occurrences = Vec::new();
         for placement in self.placements {

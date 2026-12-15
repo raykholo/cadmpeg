@@ -6,7 +6,7 @@ use super::{
 };
 use crate::assembly::project;
 use crate::loss::SldprtLossCode;
-use cadmpeg_ir::products::ExternalDocument;
+use cadmpeg_ir::products::{ExternalDocument, Storage};
 
 #[test]
 fn subassembly_link_keeps_path_configuration_and_children() {
@@ -19,7 +19,8 @@ fn subassembly_link_keeps_path_configuration_and_children() {
     );
     let subassembly = definition(&projection, link.definition.as_str());
     assert_eq!(subassembly.occurrences.len(), 1);
-    assert!(projection
+    assert_eq!(subassembly.storage, Storage::External(link.document.clone()));
+    assert!(!projection
         .losses()
         .iter()
         .any(|loss| loss.code == SldprtLossCode::AssemblyDocumentLinkNative.kind()));
@@ -36,6 +37,10 @@ fn subassembly_link_without_configuration_keeps_path() {
     assert_eq!(
         projection.links[0].document,
         ExternalDocument::path(r"C:\work\Sub.SLDASM")
+    );
+    assert_eq!(
+        definition(&projection, "sldprt:assembly:model#5").storage,
+        Storage::External(ExternalDocument::path(r"C:\work\Sub.SLDASM"))
     );
 }
 
@@ -90,7 +95,7 @@ fn subassembly_without_a_file_entry_reports_its_document_identity_unread() {
 }
 
 #[test]
-fn two_instances_of_one_subassembly_share_one_link_and_one_loss() {
+fn two_instances_of_one_subassembly_share_one_external_definition() {
     let models = format!(
         r#"<swModel id="5" swConfigurationName="Long" swFileRef="6">{}</swModel>"#,
         reference("7", "8", IDENTITY)
@@ -105,11 +110,7 @@ fn two_instances_of_one_subassembly_share_one_link_and_one_loss() {
     assert_eq!(projection.links[0].id, "sldprt:assembly:link#5");
     assert_eq!(
         losses_of(&projection, SldprtLossCode::AssemblyDocumentLinkNative),
-        [
-            "1 sub-assembly definition(s) keep their document path and configuration only in \
-          native.sldprt/assembly_links; neutral storage holds each as an embedded definition: \
-          `sldprt:assembly:model#5`."
-        ]
+        Vec::<&str>::new()
     );
 }
 
@@ -151,6 +152,10 @@ fn a_virtual_subassembly_records_no_document_link() {
     for flag in ["YES", "NO"] {
         let projection = project(&ctx(), &virtual_subassembly_tree(flag)).unwrap();
         assert!(projection.links.is_empty(), "{flag}");
+        assert_eq!(
+            definition(&projection, "sldprt:assembly:model#5").storage,
+            Storage::Embedded
+        );
         assert!(
             losses_of(&projection, SldprtLossCode::AssemblyDocumentLinkNative).is_empty(),
             "{flag}"
@@ -198,7 +203,7 @@ fn a_mirrored_subassembly_keeps_its_link_and_its_child_occurrences() {
     );
     assert_eq!(
         losses_of(&projection, SldprtLossCode::AssemblyDocumentLinkNative).len(),
-        1
+        0
     );
 }
 
