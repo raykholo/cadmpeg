@@ -83,7 +83,7 @@ def booklet_rows(app):
             include = rid[0] in 'PSAXE' and named
         if section == 'drawings':
             programs = marked_programs(text)
-            include = ((app == 'fusion' and 'Fusion' in programs and rid not in ('D04', 'D06')) or
+            include = (app == 'solidedge' and rid == 'D22') or ((app == 'fusion' and 'Fusion' in programs and rid not in ('D04', 'D06')) or
                        (app == 'inventor' and 'Inventor' in programs) or
                        (app == 'solidworks' and 'SolidWorks' in programs) or
                        (app == 'onshape' and 'Onshape' in programs) or

@@ -24,7 +24,8 @@ SCRIPTED += ['P38a','P38b','P38c']
 SCRIPTED_COMMON=('S08a S08b S09a S09b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10f X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d E03e F01a F01b F04a F04b F04c F04d F04e F10a F10b F10c F10d F10e F10f F10g F10h F42a D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D07a D08a D08b D09a D09b D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a D20a D20b D20c').split()
 COMPANION_DRAFTS='D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a'.split()    # the drawing companions Solid Edge makes: opened as drafts, files named from their part
 DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ['D04a','D06a']+COMPANION_DRAFTS]
-DRAFTS_NOT_YET=[]
+DRAFTS += ['D22a','D22e']
+DRAFTS_NOT_YET=['D22b','D22c','D22d','D22f']
 DISPLAY_NOT_SCRIPTED = ['D21' + letter for letter in 'abcde']
 HOST=(ROOT/'builders/gen/solidedge_host.vb').read_text(encoding='utf-8')     # build folder, preflight-free host, sweep, zip, Desktop
 MAIN=(ROOT/'builders/gen/solidedge_main.vb').read_text(encoding='utf-8')     # the program Solid Edge starts (Tools > Macros > Run Macro)
@@ -109,8 +110,8 @@ class SolidEdgeTests(unittest.TestCase):
             # Booklet v1.80 adds A11 to A26; the spec gets them with the builder.
             expected=[e for e in expected if not (e[0][0]=='A' and int(e[0][1:])>=11)]
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
-        self.assertEqual(len(self.designs),97+44+115+1+6+2+3+2+10+5+3+5)  # A27a/b add two designs.  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
-        self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+["P34a","P34b","P34c","P35a","P35b","P35c","P37a"]+SCRIPTED_COMMON)
+        self.assertEqual(len(self.designs),97+44+115+1+6+2+3+2+10+5+3+5+6)  # A27a/b add two designs.  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
+        self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+["P34a","P34b","P34c","P35a","P35b","P35c","P37a"]+['D22a','D22e']+SCRIPTED_COMMON)
         for original in core.iter_recipes(self.spec):  # A27b builds before A27a in dependency order.
             d = self.by_id[original['id']]
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
@@ -620,8 +621,8 @@ class SolidEdgeTests(unittest.TestCase):
     def test_complete_batch_native_types_units_and_archive(self):
         app=Application();rows=run(self.designs,app,self.tmp.name)
         self.assertEqual([r['id'] for r in rows],[d['id'] for d in self.designs])
-        self.assertEqual([r['id'] for r in rows if r['status']=='ok'],SCRIPTED+["P34a","P34b","P34c","P35a","P35b","P35c","P37a"]+SCRIPTED_COMMON)
-        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),len(SCRIPTED+['P34a','P34b','P34c','P35a','P35b','P35c','P37a']+SCRIPTED_COMMON)-len(DRAFTS)-len(COMPANION_DRAFTS))
+        self.assertEqual([r['id'] for r in rows if r['status']=='ok'],SCRIPTED+["P34a","P34b","P34c","P35a","P35b","P35c","P37a"]+['D22a','D22e']+SCRIPTED_COMMON)
+        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),len(SCRIPTED+['P34a','P34b','P34c','P35a','P35b','P35c','P37a']+['D22a','D22e']+SCRIPTED_COMMON)-len(DRAFTS)-len(COMPANION_DRAFTS))
         for kind in ('SolidEdge.PartDocument','SolidEdge.SheetMetalDocument','SolidEdge.AssemblyDocument'):
             self.assertIn(('Documents.Add',kind),app.calls)
         self.assertIn(('Lines2d.AddBy2Points',-.01,-.015,.01,-.015),app.calls)
@@ -1205,9 +1206,9 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertTrue(any(c[0]=='Holes.AddThroughAll' for c in calls),rid)
 
     def test_drawings_are_scripted_with_their_models_and_read_back(self):
-        app=Application();every=[dict(d,scripted=True,why_not='') for d in self.designs if d['id'] in DRAFTS+DRAFTS_NOT_YET+['D04a','D06a']]
+        app=Application();every=[dict(d,scripted=True,why_not='') for d in self.designs if d['id'] in DRAFTS+['D04a','D06a']]
         rows={r['id']:r for r in run(every,app,self.tmp.name)}
-        for rid in DRAFTS+DRAFTS_NOT_YET:
+        for rid in DRAFTS:
             r=rows[rid];self.assertEqual(r['status'],'ok',r);self.assertTrue(r['files'][0]==rid+'.dft' and r['files'][1]==rid+'.pdf',r['files'])
             self.assertEqual(r['measured']['sheets'],len(self.by_id[rid]['draft']['sheets']))
             self.assertGreater(r['measured']['pdf_bytes'],600)
@@ -1218,7 +1219,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn('D05a.dxf',rows['D05a']['files']);self.assertIn('D07a.zip',rows['D07a']['files'])
         self.assertTrue(any(f.endswith('.asm') for f in rows['D08b']['files']))
         # every model a drawing shows gets its STEP reference beside the native file (F01a, F04a, F10a and its parts, the D09 parts)
-        for rid in DRAFTS+DRAFTS_NOT_YET:
+        for rid in DRAFTS:
             for f in rows[rid]['files']:
                 if f.endswith(('.par','.asm')):self.assertIn(f.rsplit('.',1)[0]+'.step',rows[rid]['files'],(rid,f))
         self.assertIn(('SaveAs',str(Path(self.tmp.name).glob('*/D09b-D09-part.step').__next__())),app.calls)
@@ -1250,6 +1251,19 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn('DDimValue(sh.Dimensions.Item(k))', source)
         self.assertIn('recordIndex += expectDims', source)
         self.assertIn('Math.Abs(got - want) > If(angle, 0.05, 0.01)', source)
+
+    def test_dimension_text_position_controls_and_unproven_moves(self):
+        for rid, value in [('D22a', 20), ('D22e', 2.5)]:
+            d = self.by_id[rid]
+            self.assertTrue(d['scripted'], d['why_not'])
+            row = run([dict(d, expect={})], Application(), self.tmp.name)[0]
+            self.assertEqual(row['status'], 'ok', row)
+            self.assertEqual(row['measured']['dimensions'], [value])
+        for rid in ['D22b', 'D22c', 'D22d', 'D22f']:
+            d = self.by_id[rid]
+            self.assertFalse(d['scripted'])
+            self.assertIn('GetTextOffsets reads 0,0', d['why_not'])
+            self.assertEqual(d['plan'], [])
 
     def test_drawings_not_yet_confirmed_say_why_and_build_nothing(self):
         for rid in DRAFTS_NOT_YET + DISPLAY_NOT_SCRIPTED:

@@ -1529,6 +1529,7 @@
     "dimension": {
       "type": "object",
       "properties": {
+        "text_position": {"enum": ["default", "left", "right", "above", "moved"]},
         "type": {
           "enum": [
             "linear",
