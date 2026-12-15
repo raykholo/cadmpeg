@@ -44,6 +44,105 @@ Measured on the installed 2026 CE (11-23), beyond the flange facts above: the pr
 
 The flat spiral coil (X10f), measured on our test PC on 2026-11-24 with 13 probe runs: `Constructions.HelicalCurves.AddSpiralCurve` (the collection is on `Constructions`, not on the part) builds the curve only when its axis is an edge of a design body or the base coordinate system's axis (`CoordinateSystems.Item(1).Axis(2)` for Y); a profile's axis of revolution, a 2D or 3D sketch line and an edge of a construction surface all leave it failed (`igFeatureFailed`, no edges). The base plane must contain the axis (XY or YZ for Y); the plane square to the axis fails. The start is a space point (`igSpacePoint`, no vertex) at the circle center, with the start and end diameters 2r and 2(r + pitch x turns). About the coordinate-system Y axis, `RightHanded` False winds it right-handed about +Y (from +X toward -Z first; the builder checks a quarter-turn point inside the wire). The curve sits at the far end of the coordinate-system axis (y 30), but sweeping the sketch circle along its one edge puts the solid through the circle: y -1..1, size 59.507 x 2 x 57.017 (the answer key's spiral is 59.512 x 2 x 57.023), 3 faces, 1575.62 mm3. That is 0.22% under a sweep square to the path (pi x 503.09 = 1580.5; Solid Edge reads its own curve as 503.075 mm) because the circle stays in its sketch plane, 4.55 degrees off square at the start, as the helix recipes X10a-e (789.57). Late-bound `HelicalCurve.Edges` raises a type mismatch; the imported signature works.
 
+## Measured Solid Edge 2026 call contracts
+
+The following findings were measured on Solid Edge 2026. Evidence citations name the
+reflection inventory or individual probe records; they distinguish installed metadata,
+accepted calls and geometry/read-back results. Probe source alone does not establish a
+successful runtime result. Lengths in these calls are in meters and angles in radians.
+
+### Arrays and feature creation
+
+Measured on Solid Edge 2026: an untyped VB `Object()` containing COM objects is not a
+substitute for an array of the imported interface type. Such calls can raise
+`DISP_E_TYPEMISMATCH` (0x80020005) or `E_INVALIDARG` (0x80070057). Use the builder's
+`TypedArray` helper to construct the required element type. An `Object[]` explicitly
+required by a reflected signature remains an object array; do not replace every array
+with one universal interface type. The existing mixed-feature mirror exception above
+still applies.
+
+| Builder call | Measured Solid Edge 2026 contract |
+| --- | --- |
+| Base extrusion | Pass imported `Profile[]` for the profile array. |
+| `Rounds.Add` | `Rounds.Add(1, TypedArray("Edge", edges), radii)` groups the selected edges into one edge set; `radii` is a `Double[]`, for example `{0.002}`. The first argument counts edge sets, not individual edges. The one-, two- and three-edge probes saved and reopened successfully. |
+| `Rounds.AddVariable` | Edge and vertex arrays use imported `Edge[]` and `Vertex[]`; vertex radii use `Double[]`. |
+| `Patterns.AddByRectangular` / `AddByCircular` | The reflected feature argument is `Object[]`; circular axis coordinates are `Double[]`. PatternMethod belongs to `PatternOffsetTypeConstants`: use `sePatternFixedOffset`, not a feature-property constant. |
+| `ExtrudedCutouts.AddFiniteMultiBody` / `AddThroughAllMultiBody` | The installed signature requires by-reference `Object[]` profile and target-body arrays. The builder invokes the imported collection interface for these calls. Supply both counts and the selected bodies explicitly. |
+| `Threads.AddEx` | Cylinder and end-face selections are arrays, even for one cylinder; the builder supplies object arrays and the physical-thread Boolean. Accepted thread-table setters alone do not prove thread creation. |
+
+Sources, measured on Solid Edge 2026: `se-api-signatures.txt` entries for `Rounds`,
+`Patterns`, `ExtrudedCutouts` and `Threads`; `dr1271a_tail.vb` with
+`seb-dr1271a.txt` (round SAVED/REOPEN records); `dr1271b_tail.vb` (pattern enum
+selection); `dr1273_tail.vb` and `seb-dr1273.txt` (array and thread trials).
+
+The relevant installed signatures measured on Solid Edge 2026 are shown below.
+`&` denotes a by-reference parameter. For `Rounds.Add`, the four trailing Object
+arguments are optional; the successful probe uses the first three arguments.
+
+```text
+Rounds.Add(NumberOfEdgeSets:Int32, EdgeSetArray:Object, RadiusArray:Object, RollAcrossTangentEdges:Object?, RollOrCapAcrossSharpEdges:Object?, RollAlongBlendEdges:Object?, ApplyVertexBlends:Object?) -> Round
+Rounds.AddVariable(NumberOfEdgeSets:Int32, EdgeSetArray:Object[]&, NumberOfVertices:Int32, VertexArray:Object[]&, VertexRadiusArray:Double[]&, RollAcrossTangentEdges:Object?, RollOrCapAcrossSharpEdges:Object?, RollAlongBlendEdges:Object?, ApplyVertexBlends:Object?) -> Round
+Patterns.AddByRectangular(NumberOfFeatures:Int32, FeatureArray:Object[], ReferencePlane:Object, XDirectionCount:Int32, YDirectionCount:Int32, XDirectionSpacing:Double, YDirectionSpacing:Double, RectangleAngle:Double, PatternMethod:PatternOffsetTypeConstants, ReferenceIndex:Int32) -> Pattern
+Patterns.AddByCircular(NumberOfFeatures:Int32, FeatureArray:Object[], ReferencePlane:Object, RadialCount:Int32, AngleSpacing:Double, AxisPoint:Double[], PatternMethod:PatternOffsetTypeConstants, CurveDirection:PatternCurveAnchorSideConstants, ArcPattern:Boolean) -> Pattern
+ExtrudedCutouts.AddFiniteMultiBody(NumberOfProfiles:Int32, ProfileArray:Object[]&, ProfileSide:FeaturePropertyConstants, ProfilePlaneSide:FeaturePropertyConstants, Depth:Double, NumberOfBodies:Int32, BodyArray:Object[]&) -> ExtrudedCutout
+ExtrudedCutouts.AddThroughAllMultiBody(NumberOfProfiles:Int32, ProfileArray:Object[]&, ProfileSide:FeaturePropertyConstants, ProfilePlaneSide:FeaturePropertyConstants, NumberOfBodies:Int32, BodyArray:Object[]&) -> ExtrudedCutout
+ExtrudedCutout.GetBodyArray(MultiBodyCut:Boolean&, NumberOfBodies:Int32&, BodyArray:Object[]&) -> Void
+ExtrudedCutout.SetBodyArray(MultiBodyCut:Boolean, NumberOfBodies:Int32, BodyArray:Object[]&) -> Void
+Hole.GetBodyArray(MultiBodyCut:Boolean&, NumberOfBodies:Int32&, BodyArray:Object[]&) -> Void
+Hole.SetBodyArray(MultiBodyCut:Boolean, NumberOfBodies:Int32, BodyArray:Object[]&) -> Void
+Round.Suppress -> Boolean (get/set)
+Threads.AddEx(HoleData:Object, NumberOfCylinders:Int32, CylinderArray:Object, CylinderEndArray:Object, bPhysicalThread:Boolean, Reserved1:Object, Reserved2:Object) -> Thread
+HoleDataCollection.Add(HoleType:FeaturePropertyConstants, HoleDiameter:Double, CounterboreDiameter:Object?, CounterboreDepth:Object?, CountersinkDiameter:Object?, CountersinkAngle:Object?, BottomAngle:Object?, TreatmentType:Object?, TaperMethod:Object?, Taper:Object?, ThreadMinorDiameter:Object?, ThreadDepthMethod:Object?, ThreadDepth:Object?, VBottomDimType:Object?, TaperDimType:Object?, CounterboreProfileLocationType:Object?, TaperLValue:Object?, TaperRValue:Object?, ThreadExternalDiameter:Object?, ThreadDescription:Object?, IgnoreSavedDefaultValues:Object?) -> HoleData
+HoleData.ThreadDataByDescription -> String (set only)
+```
+
+`GetBodyArray` reads the multibody flag, target count and target array;
+`SetBodyArray` supplies those values. Their presence is measured metadata
+(`se-api-signatures.txt`), not proof that every late-bound invocation marshals correctly.
+The multibody trial in `seb-dr1273.txt` stopped at “expected two separate Models; got 1”,
+so it does not establish a successful multibody creation or getter result.
+The builder attempts the getter through dispatch and then reflection, and checks
+per-body faces and volumes if neither invocation works. `Round.Suppress` is a native
+Boolean property, not deletion: the builder requires True on read-back, an unchanged
+Rounds count and restored sharp-edge volume. Its installed get/set signature was
+measured on Solid Edge 2026; the recipe acceptance requirements remain distinct from
+that metadata evidence.
+
+### Hole and thread constants
+
+These `FeaturePropertyConstants` values were measured on Solid Edge 2026
+(`seb-dr1272c.txt`, ENUM record). Hole type and thread treatment are separate choices;
+do not assume they form one contiguous range.
+
+| Constant | Value |
+| --- | --- |
+| `igRegularHole` | 33 |
+| `igCounterboreHole` | 34 |
+| `igCountersinkHole` | 35 |
+| `igCounterdrillHole` | 36 |
+| `igTappedHole` | 37 |
+| `igTaperedHole` | 38 |
+| `igRegularThread` | 164 |
+| `igStraightPipeThread` | 165 |
+| `igTaperedPipeThread` | 166 |
+
+Measured on Solid Edge 2026: `HoleData.ThreadDataByDescription` has a set-only
+String signature. The description setter works through reflection on the imported
+`HoleData` interface; late-bound description/data setter trials report
+`DISP_E_MEMBERNOTFOUND`. Read `ThreadDescription` and `ThreadNominalDiameter`
+after selecting a table row. Reflection success does not establish a usable thread:
+subsequent cosmetic and physical `Threads.AddEx` trials can still raise `E_INVALIDARG`.
+Sources: `se-api-signatures.txt` and `seb-dr1273.txt` thread trials.
+
+### Dimension offsets and absent members
+
+| Member | Measured Solid Edge 2026 result and source |
+| --- | --- |
+| `Dimension.SetTextOffsets(Double, Double)` / `GetTextOffsets(Double&, Double&)` | Both signatures exist. After `SetTextOffsets(-0.025, 0)`, the probed dimension still reads `0,0`. An accepted setter is not evidence of retained text displacement; this is the observed case, not a claim that all dimensions ignore offsets. Source: `seb-dr1272b.txt`, MOVE/POSITION and GetTextOffsets records. |
+| `PartDocument.UpdateAll` | Absent; the edit probe raises MissingMemberException. Do not infer this member from assembly update operations. Source: `seb-dr1271a.txt`. |
+| `ExtrudedProtrusion.SetDistance` | Absent; the probe raises MissingMemberException. `ExtrudedProtrusion.Depth = 0.012` is accepted and reads back successfully; this alone does not prove downstream round geometry updated. Source: `seb-dr1273.txt`. |
+| `Occurrence.IsEmbedded` / `Occurrence.IsLocal` | Both absent; occurrence probes raise MissingMemberException. Neither can verify an embedded or local component, and external-file replacement does not establish embedding. Source: `seb-dr1272d.txt`. |
+
 ## Assemblies A11 and up (booklet v1.80)
 
 Measured on the installed 2026 CE on our test PC (2026-11-23/24, own hidden instance; probe logs seb-a9feas2..8, seb-b1..b3, builder trials seb-a11r1..r5). The builder checks every result against the booklet's answer key (expect.json `assemblies`): each leaf part's world placement (t, and R where scored) and the free motion of each moving part.
