@@ -359,6 +359,9 @@ pub(super) struct PcurveSupport<'a> {
     pub(super) surface_id: &'a SurfaceId,
     pub(super) geometry: &'a SurfaceGeometry,
     pub(super) factor: f64,
+    /// The support is a torus whose neutral parameters are the source
+    /// parameters `(u, v)` mapped to `(u + pi, -v)`.
+    pub(super) turned: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -427,6 +430,12 @@ fn pcurve_parameter_map(
             SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(_)) => {
                 Some((1.0 / support.factor, 0.0, 1.0 / support.factor, 0.0))
             }
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(_)) if support.turned => Some((
+                1.0 / support.factor,
+                std::f64::consts::PI,
+                -1.0 / support.factor,
+                0.0,
+            )),
             SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(_)) => {
                 Some((1.0 / support.factor, 0.0, 1.0 / support.factor, 0.0))
             }
@@ -2263,6 +2272,7 @@ const TRIMMED_PARALLEL_THRESHOLD: usize = 32;
 const TRIMMED_CHUNK: usize = 16;
 
 struct TrimmingReadContext<'a, 'idx, 'entry> {
+    sequences: &'idx super::geometry::SourceSequences,
     ir: &'a CadIr,
     entries: &'idx BTreeMap<u32, &'entry DirectoryEntry>,
     records: &'idx BTreeMap<u32, &'entry ParameterRecord>,
@@ -2728,6 +2738,7 @@ fn stage_trimmed_entry<'entry>(
                                 surface_id: &surface_id,
                                 geometry: &support_geometry,
                                 factor,
+                                turned: shared_ctx.sequences.torus_is_turned(&surface_id),
                             },
                             Some(carrier_agreement_tolerance),
                             ctx,
@@ -2816,6 +2827,7 @@ fn stage_trimmed_entry<'entry>(
                                     surface_id: &surface_id,
                                     geometry: &support_geometry,
                                     factor,
+                                    turned: shared_ctx.sequences.torus_is_turned(&surface_id),
                                 },
                                 support_parameter_intervals,
                                 (entries, records),
@@ -3922,7 +3934,9 @@ pub(super) fn project(
         .filter(|entry| matches!(entry.entity_type, 143 | 144) && entry.form == 0)
         .collect();
     {
+        let source_sequences = sequences.clone();
         let read_ctx = TrimmingReadContext {
+            sequences: &source_sequences,
             ir,
             entries: &entries,
             records: &records,

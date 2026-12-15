@@ -95,6 +95,7 @@ struct SurfaceSupport<'a> {
     id: &'a SurfaceId,
     geometry: &'a cadmpeg_ir::geometry::SurfaceGeometry,
     factor: f64,
+    turned: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -417,6 +418,7 @@ fn resolve_pcurve(
             surface_id: support.id,
             geometry: support.geometry,
             factor: support.factor,
+            turned: support.turned,
         },
         Some(tolerance),
         ctx,
@@ -610,6 +612,7 @@ fn resolve_pcurve_uses<'a>(
 }
 
 struct BrepSharedContext<'a, 'entry> {
+    sequences: &'a super::geometry::SourceSequences,
     ir: &'a CadIr,
     surface_positions: &'a BTreeMap<String, usize>,
     curve_positions: &'a BTreeMap<String, usize>,
@@ -774,6 +777,7 @@ fn stage_brep_body<'a, 'entry>(
                                 id: &surface_id,
                                 geometry: &support_geometry,
                                 factor: shared.factor,
+                                turned: shared.sequences.torus_is_turned(&surface_id),
                             },
                             PcurveEndpointCheck {
                                 start: expected,
@@ -894,6 +898,7 @@ fn stage_brep_body<'a, 'entry>(
                             id: &surface_id,
                             geometry: &support_geometry,
                             factor: shared.factor,
+                            turned: shared.sequences.torus_is_turned(&surface_id),
                         },
                         PcurveEndpointCheck {
                             start: expected_start,
@@ -2061,6 +2066,7 @@ pub(super) fn project(
         let base_edges_by_curve = EdgesByCurve::from_edges(&ir.geometry.edges);
         let pcurve_cache = std::sync::OnceLock::new();
         let shared = BrepSharedContext {
+            sequences,
             ir,
             surface_positions: &surface_positions,
             curve_positions: &curve_positions,
@@ -2131,6 +2137,7 @@ pub(super) fn project(
             composite: None,
         };
         let shared = BrepSharedContext {
+            sequences,
             ir,
             surface_positions: &surface_positions,
             curve_positions: &curve_positions,

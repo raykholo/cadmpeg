@@ -130,6 +130,8 @@ cadmpeg_ir::loss_codes! {
     NoteNotStated => "annotation.note-not-stated",
     /// An unusable Type 118 developability assertion did not change its rails.
     RuledDevelopabilityRecovered => "geometry.ruled-developability-recovered",
+    /// Type 198 radii were read with the same self-intersecting surface equation.
+    TorusRadiiRecovered => "geometry.torus-radii-recovered",
     /// A Type 118 developability flag was not transferred to neutral geometry.
     RuledDevelopabilityNotTransferred => "geometry.ruled-developability-not-transferred",
     /// Type 112 or Type 114 header semantics were not transferred to neutral geometry.
@@ -289,6 +291,7 @@ impl IgesLossCode {
             | Self::NoteTextAssumed
             | Self::NoteNotStated
             | Self::RuledDevelopabilityRecovered
+            | Self::TorusRadiiRecovered
             | Self::RuledDevelopabilityNotTransferred
             | Self::SplineHeaderNotTransferred
             | Self::CompositeCarrierDegraded
@@ -402,6 +405,7 @@ impl IgesLossCode {
             | Self::WriterPcurveOmitted => LossTaxonomy::GeometryNotTransferred,
             Self::SplineClaimRecovered
             | Self::RuledDevelopabilityRecovered
+            | Self::TorusRadiiRecovered
             | Self::GlobalSemanticContextSubstituted
             | Self::GlobalSemanticContextInvalid
             | Self::GlobalNumericSyntaxRecovered
@@ -538,6 +542,7 @@ mod tests {
                 "annotation.note-text-assumed",
                 "annotation.note-not-stated",
                 "geometry.ruled-developability-recovered",
+                "geometry.torus-radii-recovered",
                 "geometry.ruled-developability-not-transferred",
                 "geometry.spline-header-not-transferred",
                 "curve.composite-carrier-degraded",
