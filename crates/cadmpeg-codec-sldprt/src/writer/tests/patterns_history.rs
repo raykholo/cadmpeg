@@ -404,6 +404,7 @@ fn decode_reads_generic_pattern_type() {
 
 #[test]
 fn decode_reads_typed_sweep() {
+    use cadmpeg_ir::design::dimension::Dimension;
     let mut source = sldprt_with_body(&triangle_body());
     source.extend(make_block(
         0x42,
@@ -412,7 +413,7 @@ fn decode_reads_typed_sweep() {
             <Sketch Name="ProfileA" Type="Sketch" id="21"/>
             <Sketch Name="Path" Type="Sketch" id="22"/>
             <Sketch Name="ProfileB" Type="Sketch" id="23"/>
-            <Sweep Name="Pipe" Type="Sweep" id="24" Profile="21" Path="22" Operation="NewBody"><Dimension Name="Scale">1.5</Dimension><Dimension Name="Twist">90deg</Dimension></Sweep>
+            <Sweep Name="Pipe" Type="Sweep" id="24" Profile="21" Path="22" GuideCurve="23" Orientation="Fixed" Operation="NewBody"><Dimension Name="Scale">1.5</Dimension><Dimension Name="Twist">90deg</Dimension></Sweep>
         </Keywords>"#,
     ));
     let decoded = SldprtCodec
@@ -420,16 +421,74 @@ fn decode_reads_typed_sweep() {
         .unwrap();
     let decoded = cadmpeg_test_support::EditableDecodeResult::from(decoded);
     let ir = decoded.ir();
+    let cadmpeg_ir::design::feature::FeatureOperation::Sweep(sweep) =
+        &feature(ir, "Pipe").definition.operation
+    else {
+        panic!("expected sweep")
+    };
     assert!(matches!(
-        feature(ir, "Pipe").definition.operation,
-        cadmpeg_ir::design::feature::FeatureOperation::Sweep(_)
+        sweep.controls.orientation,
+        Some(cadmpeg_ir::design::ops::swept::SweepOrientation::Fixed)
     ));
+    assert!(matches!(&sweep.controls.twist,
+        Some(cadmpeg_ir::design::ops::swept::Twist::Angle(Dimension::Parameter(id)))
+            if id == &parameter(ir, "Twist").id));
+    assert_eq!(sweep.guides.len(), 1);
+    assert_ne!(sweep.guides[0].path, sweep.path);
     assert_native(
         ir,
         "Pipe",
-        &[("Profile", "21"), ("Path", "22"), ("Operation", "NewBody")],
+        &[
+            ("Profile", "21"),
+            ("Path", "22"),
+            ("GuideCurve", "23"),
+            ("Orientation", "Fixed"),
+            ("Operation", "NewBody"),
+        ],
         &[("Scale", "1.5"), ("Twist", "90deg")],
     );
+}
+
+#[test]
+fn sweep_controls_keep_unknown_tokens_and_reject_unitless_twist() {
+    use cadmpeg_ir::design::ops::swept::SweepOrientation;
+    for (token, follows) in [("FollowPath", true), ("UnmappedOrientation", false)] {
+        let mut source = sldprt_with_body(&triangle_body());
+        let history = format!(
+            r#"<Keywords><Sweep Name="Pipe" Type="Sweep" id="24" GuideCurve="99" Orientation="{token}"><Dimension Name="Twist">7</Dimension></Sweep></Keywords>"#
+        );
+        source.extend(make_block(
+            0x42,
+            "swXmlContents/KeyWords",
+            history.as_bytes(),
+        ));
+        let decoded = SldprtCodec
+            .decode(&mut Cursor::new(source), &DecodeOptions::default())
+            .unwrap();
+        let decoded = cadmpeg_test_support::EditableDecodeResult::from(decoded);
+        let cadmpeg_ir::design::feature::FeatureOperation::Sweep(sweep) =
+            &feature(decoded.ir(), "Pipe").definition.operation
+        else {
+            panic!("expected sweep")
+        };
+        if follows {
+            assert!(matches!(
+                sweep.controls.orientation,
+                Some(SweepOrientation::FollowPath)
+            ));
+        } else {
+            assert!(matches!(&sweep.controls.orientation,
+                Some(SweepOrientation::Native(value)) if value.as_str() == token));
+        }
+        assert!(sweep.controls.twist.is_none());
+        assert_eq!(sweep.guides.len(), 1);
+        assert_native(
+            decoded.ir(),
+            "Pipe",
+            &[("GuideCurve", "99"), ("Orientation", token)],
+            &[("Twist", "7")],
+        );
+    }
 }
 
 #[test]
