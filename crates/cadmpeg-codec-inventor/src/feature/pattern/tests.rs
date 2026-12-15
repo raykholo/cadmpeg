@@ -1775,3 +1775,61 @@ fn pattern_seeds_require_their_exact_record_family() {
 mod body_seeds;
 mod line_chains;
 mod omissions;
+
+#[test]
+fn circular_patterns_report_native_construction_operands() {
+    let node = Node {
+        id: history_feature_id(&pattern(19, false).identity).expect("feature id"),
+        record: "synthetic-circular".to_owned(),
+        ordinal: 0,
+        name: None,
+        suppressed: Some(false),
+        placed: true,
+        below_end: false,
+        flat_pattern: false,
+        kind: super::super::node::NodeKind::Feature("CircularPattern".to_owned()),
+    };
+    let nodes = [node];
+    let operations = super::super::operation::Operations::new();
+    let losses = circular_native_losses(Nodes {
+        nodes: &nodes,
+        operations: &operations,
+    });
+    assert_eq!(losses.len(), 1);
+    assert_eq!(
+        losses[0].code.local_code(),
+        "feature.design-operation-native"
+    );
+    assert!(circular_native_losses(Nodes::EMPTY).is_empty());
+}
+
+#[test]
+fn direct_pattern_direction_requires_its_typed_raw_record() {
+    let source = pattern(19, false);
+    let direction_type = "40df52ced011d0d20008ccbc0663dc09";
+    let record = Located::new(
+        crate::sketch::PmDcDirectionPayload {
+            save_version_major: 19,
+            header: test_header(),
+            entity_flags: 0,
+            parameter: cadmpeg_ir::scalar::FiniteReal::new(0.0).expect("finite"),
+            extension: None,
+            direction: [1.0, 0.0, 0.0]
+                .map(|value| cadmpeg_ir::scalar::FiniteReal::new(value).expect("finite")),
+        },
+        RecordTypeId::from_bytes(hex_type(direction_type).expect("type")),
+        segment(),
+        87,
+    );
+    let directions = [record];
+    let index = test_projection_index(&[], &[], &[], &[], &[], &directions, &[], &[]);
+    let mut operands = Operands::default();
+    let key = ("generated".to_owned(), 87);
+    for type_id in [None, Some(LINE_DIRECTION_TYPE), hex_type(direction_type)] {
+        operands.raw.insert(key.clone(), type_id);
+        assert_eq!(
+            direction(&source, 16, &index, &operands).is_some(),
+            type_id == hex_type(direction_type)
+        );
+    }
+}

@@ -1460,6 +1460,7 @@ fn decode_container<'a>(
         losses.extend(unresolved.mirror_losses);
         losses.extend(crate::feature::work_plane::native_losses(read.nodes));
         if delivered >= DecodeDepth::Design {
+            losses.extend(crate::feature::pattern::circular_native_losses(read));
             losses.extend(crate::feature::pattern::native_losses(
                 feature_inventory.pattern_features.iter(),
                 read,
