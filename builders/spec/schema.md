@@ -252,4 +252,4 @@ is reported as not_scripted with the exact API exception and manual instructions
 
 F66b selects `to_vertex` by `body` index and exact `point` in mm; F66c selects `to_body` by index. Both use a native To Object extent. F68b/c use `move_body` with `rotation` (`angle` in degrees, nonzero XYZ `axis`, `origin` in mm); F68c then records a separate translation move.
 
-Solid Edge D21 dimensions use `text_position`: `default`, `left`, `right`, `above`, or `moved`. Only `default` is scripted; other placements are refused with the measured API limitation.
+Solid Edge D22 dimensions use `text_position`: `default`, `left`, `right`, `above`, or `moved`. Only `default` is scripted; other placements are refused with the measured API limitation.
