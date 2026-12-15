@@ -57,7 +57,7 @@ fn fusion_arithmetic_binds_only_unambiguous_same_stream_names_before_ordering() 
     parameters[1].record = "f3d:Other/BulkStream.dat:design-parameter#other".into();
     parameters[0].expression = "\"d9\" + 1e-2 mm".into();
     bind_names(&mut parameters, &HashMap::new());
-    assert_eq!(parameters[2].dependencies, [parameters[0].id.clone()]);
+    assert!(parameters[2].dependencies.is_empty());
     assert!(parameters[0].dependencies.is_empty());
 }
 
@@ -271,4 +271,36 @@ fn a_parameter_of_the_thread_of_a_hole_records_the_hole() {
     assert_eq!(holes(&undecoded("Design2")), [hole_feature, None, None]);
     let unlisted = [extrude, thread(40, 10), hole, thread(50, 20)];
     assert_eq!(holes(&unlisted), [None, None, None]);
+}
+
+#[test]
+fn model_dependencies_require_a_known_preceding_owner() {
+    let records = [
+        parameter(1, "Width", "2", None),
+        parameter(2, "Half", "Width / 2", None),
+    ];
+    let mut parameters = read(
+        &Inputs {
+            parameters: &records,
+            ..Inputs::default()
+        },
+        &mut vec![],
+    )
+    .unwrap();
+    let producer = FeatureId::mint("f3d:model:feature#producer").unwrap();
+    let consumer = FeatureId::mint("f3d:model:feature#consumer").unwrap();
+    parameters[0].owner = Owner::Feature(producer.clone());
+    parameters[1].owner = Owner::Feature(consumer.clone());
+    for (producer_position, expected) in [(0, true), (1, false), (2, false)] {
+        let order = HashMap::from([(producer.clone(), producer_position), (consumer.clone(), 1)]);
+        bind_names(&mut parameters, &order);
+        assert_eq!(!parameters[1].dependencies.is_empty(), expected);
+        assert_eq!(parameters[1].expression, "Width / 2");
+        assert_eq!(parameters[1].quantity().unwrap().1.get(), 2.0);
+    }
+    bind_names(&mut parameters, &HashMap::new());
+    assert!(parameters[1].dependencies.is_empty());
+    parameters[1].owner = Owner::Document;
+    bind_names(&mut parameters, &HashMap::from([(producer, 0)]));
+    assert!(parameters[1].dependencies.is_empty());
 }

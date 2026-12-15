@@ -346,8 +346,7 @@ fn hole_threads(scopes: &[DesignParameterScope]) -> HashMap<(&str, u32), u32> {
 
 /// Bind the names in each expression. A name is that of a parameter of the
 /// same owner, else of the document, else of the one earlier feature that has
-/// a parameter of that name. A unique model name also binds without an
-/// earlier owner, but never across streams or past a shadowing ambiguity.
+/// a parameter of that name. Model names require a preceding timeline owner.
 fn bind_names(parameters: &mut [Parameter], feature_order: &HashMap<FeatureId, u64>) {
     let mut document = HashMap::<(&str, &str), Option<usize>>::new();
     let mut local = HashMap::<(&str, &FeatureId, &str), Option<usize>>::new();
@@ -408,13 +407,13 @@ fn bind_names(parameters: &mut [Parameter], feature_order: &HashMap<FeatureId, u
                     .unwrap_or_else(|| {
                         let candidates = owned.get(&(stream, name))?;
                         let first = *candidates.first()?;
-                        if let Some(&second) = candidates.get(1) {
-                            let consumer = feature_order.get(owner?)?;
-                            if order(first)? >= consumer
-                                || order(second).is_some_and(|at| at < consumer)
-                            {
-                                return None;
-                            }
+                        let consumer = feature_order.get(owner?)?;
+                        if order(first)? >= consumer
+                            || candidates.get(1).is_some_and(|&second| {
+                                order(second).is_some_and(|at| at < consumer)
+                            })
+                        {
+                            return None;
                         }
                         Some(first)
                     });
