@@ -69,7 +69,7 @@ Public Module SolidEdgeFixtureBuilder
             Dim pair As String() = entry.Split("="c)
             result.Add(Integer.Parse(pair(0)), pair(1))
         Next
-        For Each entry As String In "1921=CheckFreeInSub|1927=CheckFreeInSub|1932=CheckDistinctOccurrences|1934=CheckDistinctOccurrences|1935=CheckDistinctOccurrences|1937=CheckDistinctOccurrences|1943=CheckDistinctOccurrences|1946=CollectLeaves|1951=CollectLeaves|1957=CollectLeaves|1960=CollectLeaves|1961=CollectLeaves|1974=CollectLeaves|1979=CheckPlacements|1980=CheckPlacements|1981=CheckPlacements|1985=CheckPlacements|1986=CheckPlacements|1987=CheckPlacements|1990=CheckPlacements|1993=CheckPlacements|1997=CheckPlacements|1998=CheckPlacements|2000=CheckPlacements|2001=CheckPlacements|2003=CheckPlacements|2005=CheckPlacements|2010=CheckPlacements|2016=CheckPlacements|2018=CheckPlacements|2025=CheckPlacements|2026=CheckPlacements|2029=SuppressOccurrence|2031=SuppressOccurrence|2034=AssemblyState|2036=AssemblyState|2039=AssemblyState|2048=AssemblyState|2053=AssemblyState|2054=AssemblyState|2058=AssemblyState|2060=AssemblyState|2072=AssemblyState|2075=AssemblyState|2078=AssemblyState|2085=MultiFlange|2086=MultiFlange|2087=MultiFlange|2090=MultiFlange|2091=MultiFlange|2092=MultiFlange|2093=MultiFlange|2095=MultiFlange|2096=MultiFlange|2097=MultiFlange|2098=MultiFlange|2099=MultiFlange|2100=MultiFlange|2101=MultiFlange|2104=MultiFlange|2105=MultiFlange|2112=MultiFlange|2113=MultiFlange|2114=MultiFlange|2115=MultiFlange|2117=MultiFlange|2118=MultiFlange|2119=MultiFlange|2120=MultiFlange|2125=MakeHem|2126=MakeHem|2127=MakeHem|2128=MakeHem|2140=MakeHem|2142=MakeHem|2143=MakeHem|2144=MakeHem|2145=MakeHem|2146=MakeHem|2147=MakeHem|2148=MakeHem|2149=MakeHem|2150=MakeHem|2154=UpperFlangeBounds|2156=UpperFlangeBounds|2158=UpperFlangeBounds|2160=UpperFlangeBounds|2162=UpperFlangeBounds|2163=UpperFlangeBounds|2169=PartialFlange|2170=PartialFlange|2171=PartialFlange|2172=PartialFlange|2173=PartialFlange|2176=PartialFlange|2186=PartialFlange|2190=MakeFlatPattern|2191=MakeFlatPattern|2192=MakeFlatPattern|2193=MakeFlatPattern".Split("|"c)
+        For Each entry As String In "1921=CheckFreeInSub|1927=CheckFreeInSub|1932=CheckDistinctOccurrences|1934=CheckDistinctOccurrences|1935=CheckDistinctOccurrences|1937=CheckDistinctOccurrences|1943=CheckDistinctOccurrences|1946=CollectLeaves|1951=CollectLeaves|1957=CollectLeaves|1960=CollectLeaves|1961=CollectLeaves|1974=CollectLeaves|1979=CheckPlacements|1980=CheckPlacements|1981=CheckPlacements|1985=CheckPlacements|1986=CheckPlacements|1987=CheckPlacements|1990=CheckPlacements|1993=CheckPlacements|1997=CheckPlacements|1998=CheckPlacements|2000=CheckPlacements|2001=CheckPlacements|2003=CheckPlacements|2005=CheckPlacements|2010=CheckPlacements|2016=CheckPlacements|2018=CheckPlacements|2025=CheckPlacements|2026=CheckPlacements|2029=SuppressOccurrence|2031=SuppressOccurrence|2034=AssemblyState|2036=AssemblyState|2039=AssemblyState|2048=AssemblyState|2053=AssemblyState|2054=AssemblyState|2058=AssemblyState|2060=AssemblyState|2072=AssemblyState|2075=AssemblyState|2079=AssemblyState|2085=MultiFlange|2086=MultiFlange|2087=MultiFlange|2090=MultiFlange|2091=MultiFlange|2092=MultiFlange|2093=MultiFlange|2095=MultiFlange|2096=MultiFlange|2097=MultiFlange|2098=MultiFlange|2099=MultiFlange|2100=MultiFlange|2101=MultiFlange|2104=MultiFlange|2105=MultiFlange|2112=MultiFlange|2113=MultiFlange|2114=MultiFlange|2115=MultiFlange|2117=MultiFlange|2118=MultiFlange|2119=MultiFlange|2120=MultiFlange|2125=MakeHem|2126=MakeHem|2127=MakeHem|2128=MakeHem|2140=MakeHem|2142=MakeHem|2143=MakeHem|2144=MakeHem|2145=MakeHem|2146=MakeHem|2147=MakeHem|2148=MakeHem|2149=MakeHem|2150=MakeHem|2154=UpperFlangeBounds|2156=UpperFlangeBounds|2158=UpperFlangeBounds|2160=UpperFlangeBounds|2162=UpperFlangeBounds|2163=UpperFlangeBounds|2169=PartialFlange|2170=PartialFlange|2171=PartialFlange|2172=PartialFlange|2173=PartialFlange|2176=PartialFlange|2186=PartialFlange|2190=MakeFlatPattern|2191=MakeFlatPattern|2192=MakeFlatPattern|2193=MakeFlatPattern".Split("|"c)
             Dim pair As String() = entry.Split("="c)
             result.Add(Integer.Parse(pair(0)), pair(1))
         Next
@@ -2988,10 +2988,10 @@ Public Module SolidEdgeFixtureBuilder
                 visibility.Add(CBool(occurrence.Visible))
 2075: If CBool(occurrence.Visible)<>(active="Default") Then Throw New Exception("View representation visibility did not persist")
             Next
-            Finally
-2078: If restoreHidden Then doc.Application.Visible = False
-            End Try
             readbacks("occurrence_visible")=visibility.ToArray()
+            Finally
+2079: If restoreHidden Then doc.Application.Visible = False
+            End Try
         End If
     End Sub
 
@@ -9543,7 +9543,7 @@ Public Module SolidEdgeFixtureBuilder
 8629: CheckThread(doc, model, thread14, threaddata11, "1/4-20 UNC", False, facecount12, volume13)
 8630: recipeOperation = "operation 4 (thread)"
 8631: stepName = "helpers.CardNote"
-8632: CardNote("Solid Edge 2026: thread length 8 mm is set and read back as a number; HoleData.set_ThreadDepth(Double) takes no formula, so thread_len is not bound by this builder. Check by hand: change it to 6 mm, then restore 8 mm. Unblock: verify a thread-depth formula binding.")
+8632: CardNote("Solid Edge 2026: thread length 8 mm is set as a number; HoleData.set_ThreadDepth(Double) takes no formula, so thread_len is not bound by this builder. By hand: create/bind it, set it to 6 mm, verify the thread length changes, then restore 8 mm. Unblock: a measured thread-depth formula binding.")
             Case "P18a"
 8634: recipeOperation = "operation 1 (sketch)"
 8635: stepName = "helpers.BasePlane"
@@ -26813,7 +26813,7 @@ Public Module SolidEdgeFixtureHost
             PrivacySweep(run)
             UpdatePrivacyResults(run)
         End If
-        If crash IsNot Nothing AndAlso Not File.Exists(Path.Combine(run, "results.json")) Then Throw New Exception(HidePrivatePath(SolidEdgeFixtureBuilder.PersonMessage(crash), False), crash)
+        If crash IsNot Nothing AndAlso (String.IsNullOrEmpty(run) OrElse Not File.Exists(Path.Combine(run, "results.json"))) Then Throw New Exception(HidePrivatePath(SolidEdgeFixtureBuilder.PersonMessage(crash), False), crash)
         Dim zip As String = WriteZip(run)
         If Not String.Equals(buildParent, chosen, StringComparison.OrdinalIgnoreCase) Then
             Directory.CreateDirectory(chosen)
