@@ -20,7 +20,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.14.2'
+BUILDER_VERSION = '2026.12.15.1'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -1136,6 +1136,8 @@ class Builder:
             if params.get("extent") == "edge":
                 width, direction = self.edge_width(params["edge"])
             definition.SetDistanceExtent(width/10, direction)
+            if "thickness_side" in params:
+                definition.ExtentDirection = 20993
             if params.get("extent") != "edge":
                 self.step = 'Add'
                 return features.ContourFlangeFeatures.Add(definition)
@@ -1914,7 +1916,10 @@ class Builder:
                 value = self.cd.Parameters.UserParameters.AddByExpression(params["name"], str(params["value"])+" "+params.get("units", "mm"), params.get("units", "mm"))
             else:
                 self.step = 'Add'
-                value = self.cd.Features.MirrorFeatures.Add(self.objects([self.ref(ref) for ref in params["features"]]), self.plane(params["plane"]), False, 47361)
+                parents = list(items(self.cd.SurfaceBodies)) if "bodies" in params else [self.ref(ref) for ref in params["features"]]
+                value = self.cd.Features.MirrorFeatures.Add(self.objects(parents), self.plane(params["plane"]), False, 47361)
+                if "bodies" in params and not value.MirrorOfBody:
+                    raise RuntimeError("MirrorFeature.MirrorOfBody is False")
             return self.remember(op, value)
         if kind == "sheetmetal":
             return self.remember(op, self.sheetmetal(op))
@@ -1922,7 +1927,7 @@ class Builder:
             return self.remember(op, self.assembly(op))
         f = self.cd.Features
         operation = {"new": 20485, "join": 20481, "cut": 20482, "intersect": 20483}.get(op.get("op", "join"), 20481)
-        direction = {"+": 20993, "-": 20994, "sym": 20995}.get(op.get("direction", "-" if kind == "hole" else "+"), 20993)
+        direction = {"+": 20993, "-": 20994, "sym": 20995}.get(op.get("direction", "+"), 20993)
         if kind == "sketch":
             plane = self.select(op["on_face"]) if "on_face" in op else self.plane(op.get("plane", "XY"))
             self.step = 'Add'
@@ -2077,8 +2082,12 @@ class Builder:
                 result = extrude_once()
         elif kind == "revolve":
             profile = self.get_profile(op.get("profile", "last"))
+            if op.get("direction") == "two_sides":
+                if op["angle"] != op["angle2"]:
+                    raise NotScripted("Inventor 2016 API has no two-direction angle setter (RevolveFeature.ExtentTwo is read-only)")
+                direction = 20995
             self.step = 'AddByAngle'
-            result = f.RevolveFeatures.AddByAngle(profile, self.axis(op.get("axis", "Z")), str(op.get("angle", 360)) + " deg", direction, operation)
+            result = f.RevolveFeatures.AddByAngle(profile, self.axis(op.get("axis", "Z")), str(op.get("angle", 360) * (2 if op.get("direction") == "two_sides" else 1)) + " deg", direction, operation)
         elif kind == "hole":
             face = self.select(op.get("face", op.get("on_face")))
             self.step = 'Add'
@@ -2101,8 +2110,8 @@ class Builder:
             name = "Add" + subtype + ("ByThroughAllExtent" if op.get("through_all") else "ByDistanceExtent")
             before = self.bodies_volume()
             result = getattr(f.HoleFeatures, name)(*args)
-            if int(self.app.SoftwareVersion.Major) < 22 and before is not None and abs(self.bodies_volume() - before) < 1e-6:
-                # Inventor 2016 takes the hole direction against the sketch normal on some faces: redo it the other way round.
+            if before is not None and abs(self.bodies_volume() - before) < 1e-6:
+                # The hole was made away from the material (P03a came out as a solid block on 2025 and 2026): redo it the other way round.
                 # Deleting the hole invalidates the face and the sketch it used (a Sketches.Add on the old face is E_FAIL, measured on
                 # 2016 for P03a): select the face again and sketch on that.
                 result.Delete()
@@ -2113,6 +2122,8 @@ class Builder:
                 args[0] = f.HoleFeatures.CreateSketchPlacementDefinition(self.objects([sketch.SketchPoints.Add(sketch.ModelToSketchSpace(self.p(at)), True) for at in points]))
                 args[index] = 20994 if args[index] == 20993 else 20993
                 result = getattr(f.HoleFeatures, name)(*args)
+                if abs(self.bodies_volume() - before) < 1e-6:
+                    raise ValueError("the hole removes no material in either direction")
         elif kind == "fillet":
             self.step = 'AddSimple'
             result = f.FilletFeatures.AddSimple(self.objects([self.select(e) for e in op["edges"]], "Edge"), op["r"]/10)
@@ -2176,6 +2187,8 @@ class Builder:
                     definition.YSpacing = d2["spacing"]/10
                 self.step = 'AddByDefinition'
                 result = f.RectangularPatternFeatures.AddByDefinition(definition)
+            for index in op.get("suppressed_occurrences", []):
+                result.PatternElements.Item(index).Suppressed = True
         elif kind == "pattern_circ":
             args = (self.objects([self.ref(op.get("feature"))]), self.axis(op["axis"]), True, op["count"], str(op.get("angle", 360)) + " deg", True)
             if int(self.app.SoftwareVersion.Major) < 22:
@@ -2191,10 +2204,15 @@ class Builder:
         elif kind == "loft":
             definition = f.LoftFeatures.CreateLoftDefinition(self.objects([self.get_profile(r) for r in op["profiles"]]), operation)
             self.step = 'Add'
+            if "rail" in op:
+                rail = self.cd.Sketches3D.Add().SketchLines3D.AddByTwoPoints(self.p(op["rail"][0]), self.p(op["rail"][1]))
+                definition.LoftRails.Add(rail)
             result = f.LoftFeatures.Add(definition)
         elif kind == "sweep":
-            definition = f.SweepFeatures.CreateSweepDefinition(104449, self.get_profile(op["profile"]), f.CreateSpecifiedPath(self.sketch_curves(self.ref(op["path"]))), operation)
+            definition = f.SweepFeatures.CreateSweepDefinition(104449, self.get_profile(op["profile"]), f.SweepFeatures.CreatePath(self.sketch_curves(self.ref(op["path"])).Item(1)) if "twist" in op else f.CreateSpecifiedPath(self.sketch_curves(self.ref(op["path"]))), operation)
             self.step = 'Add'
+            if "twist" in op:
+                definition.TwistAngle = str(op["twist"]) + " deg"
             result = f.SweepFeatures.Add(definition)
         elif kind == "thread":
             spec = op["spec"]
@@ -6472,7 +6490,7 @@ Sub TouchProjected(point As Object)
     Next
 End Sub
 
-Function ContourOnEdge(path As Object, selector As Object) As Object
+Function ContourOnEdge(path As Object, selector As Object, setSide As Boolean) As Object
     ' A contour flange attached to an existing edge: the edge goes into CreateContourFlangeDefinition as its second argument
     ' (without it the flange is a base flange and Add is refused), the width extent is the whole edge or its measured length.
     Dim edge As Object = SelectGeometry(selector)
@@ -6492,6 +6510,9 @@ Function ContourOnEdge(path As Object, selector As Object) As Object
                 Dim direction As Integer = 20993
                 Dim width As Double = EdgeWidth(selector, direction)
                 definition.SetDistanceExtent(width/10, direction)
+            End If
+            If setSide Then
+                definition.ExtentDirection = 20993
             End If
             Try
                 Return cd.Features.ContourFlangeFeatures.Add(definition)
@@ -7038,13 +7059,16 @@ Function BuildSheetMetal(o As Object) As Object
         If action = "contour_flange" Then
             Dim contourPath As Object = cd.Features.CreateSpecifiedPath(SketchCurves(sk))
             If CStr(G(parameters, "extent", "distance")) = "edge" Then
-                Return ContourOnEdge(contourPath, parameters("edge"))
+                Return ContourOnEdge(contourPath, parameters("edge"), parameters.ContainsKey("thickness_side"))
             End If
             Dim contourDefinition As Object = cd.Features.ContourFlangeFeatures.CreateContourFlangeDefinition(contourPath)
             If Legacy() AndAlso parameters.ContainsKey("bend_radius") Then
                 contourDefinition.BendRadius = CDbl(parameters("bend_radius"))/10
             End If
             contourDefinition.SetDistanceExtent(CDbl(parameters("width"))/10, 20993)
+            If parameters.ContainsKey("thickness_side") Then
+                contourDefinition.ExtentDirection = 20993
+            End If
             Return cd.Features.ContourFlangeFeatures.Add(contourDefinition)
         End If
         Dim definition As Object = cd.Features.FaceFeatures.CreateFaceFeatureDefinition(Profile(G(parameters, "profile", "last")))
@@ -7838,10 +7862,6 @@ Sub BuildOp(o As Object)
     ElseIf CStr(G(o, "direction", "+")) = "sym" Then
         direction = 20995
     End If
-    If CStr(o("type")) = "hole" AndAlso Not o.ContainsKey("direction") Then
-        ' Inventor 2016-2021 take the hole direction along the sketch normal of the face; newer versions into the material.
-        direction = If(Legacy(), 20993, 20994)
-    End If
     Select Case CStr(o("type"))
         Case "app_specific"
             Dim app_specific_parameters As Object = o("params")
@@ -7968,10 +7988,19 @@ Sub BuildOp(o As Object)
                     result = cd.Parameters.UserParameters.AddByExpression(app_specific_parameters("name"), CStr(app_specific_parameters("value")) & " " & CStr(G(app_specific_parameters, "units", "mm")), G(app_specific_parameters, "units", "mm"))
                 Case "mirror"
                     Dim app_specific_features As New List(Of Object)()
-                    For Each app_specific_value As Object In app_specific_parameters("features")
-                        app_specific_features.Add(Reference(app_specific_value))
-                    Next
-                    result = cd.Features.MirrorFeatures.Add(Collection(app_specific_features), Plane(app_specific_parameters("plane")), False, 47361)
+                    If app_specific_parameters.ContainsKey("bodies") Then
+                        For bodyIndex As Integer = 1 To cd.SurfaceBodies.Count
+                            app_specific_features.Add(cd.SurfaceBodies.Item(bodyIndex))
+                        Next
+                    Else
+                        For Each app_specific_value As Object In app_specific_parameters("features")
+                            app_specific_features.Add(Reference(app_specific_value))
+                        Next
+                    End If
+                    result = InteropCall("MirrorFeatures", f.MirrorFeatures, "Add", New Object() {Collection(app_specific_features), Plane(app_specific_parameters("plane")), False, 47361}, False, Function() f.MirrorFeatures.Add(Collection(app_specific_features), Plane(app_specific_parameters("plane")), False, 47361))
+                    If app_specific_parameters.ContainsKey("bodies") AndAlso Not CBool(result.MirrorOfBody) Then
+                        Throw New Exception("MirrorFeature.MirrorOfBody is False")
+                    End If
             End Select
         Case "sheetmetal"
             result = BuildSheetMetal(o)
@@ -8139,7 +8168,13 @@ Sub BuildOp(o As Object)
             End Try
             Next
         Case "revolve"
-            result = f.RevolveFeatures.AddByAngle(Profile(G(o, "profile", "last")), Axis(CStr(G(o, "axis", "Z"))), CStr(G(o, "angle", 360)) & " deg", direction, operation)
+            Dim revolveAngle As Double = CDbl(G(o, "angle", 360))
+            If CStr(G(o, "direction", "+")) = "two_sides" Then
+                If revolveAngle <> CDbl(o("angle2")) Then Throw New NotSupportedException("Inventor 2016 API has no two-direction angle setter (RevolveFeature.ExtentTwo is read-only)")
+                direction = 20995
+                revolveAngle *= 2
+            End If
+            result = InteropCall("RevolveFeatures", f.RevolveFeatures, "AddByAngle", New Object() {Profile(G(o, "profile", "last")), Axis(CStr(G(o, "axis", "Z"))), CStr(revolveAngle) & " deg", direction, operation}, False, Function() f.RevolveFeatures.AddByAngle(Profile(G(o, "profile", "last")), Axis(CStr(G(o, "axis", "Z"))), CStr(revolveAngle) & " deg", direction, operation))
         Case "hole"
             Dim hole_face As Object = SelectGeometry(G(o, "face", G(o, "on_face", Nothing)))
             Dim hole_holeSketch As Object = cd.Sketches.Add(hole_face)
@@ -8151,7 +8186,7 @@ Sub BuildOp(o As Object)
             Dim hole_placement As Object = f.HoleFeatures.CreateSketchPlacementDefinition(Collection(hole_points))
             Dim hole_diameter As Double = CDbl(o("dia"))/10
             Dim hole_subtype As String = CStr(G(o, "hole_type", G(o, "kind", "simple")))
-            ' Inventor 2016 takes the hole direction against the sketch normal on some faces: a hole that removed nothing is
+            ' A hole made away from the material removes nothing (P03a came out as a solid block on 2025 and 2026): it is
             ' deleted and made again the other way round.
             For hole_attempt As Integer = 1 To 2
             Dim hole_before As Double = BodiesVolume()
@@ -8188,8 +8223,11 @@ Sub BuildOp(o As Object)
                         result = f.HoleFeatures.AddCSinkByDistanceExtent(hole_placement, hole_diameter, hole_depth, direction, CDbl(o("cs_dia"))/10, CStr(o("cs_angle")) & " deg", hole_flat, hole_tipAngle)
                 End Select
             End If
-            If Not Legacy() OrElse Math.Abs(BodiesVolume() - hole_before) > 0.000001 Then
+            If Math.Abs(BodiesVolume() - hole_before) > 0.000001 Then
                 Exit For
+            End If
+            If hole_attempt = 2 Then
+                Throw New Exception("the hole removes no material in either direction")
             End If
             Next
         Case "fillet"
@@ -8257,6 +8295,11 @@ Sub BuildOp(o As Object)
                 End If
                 result = f.RectangularPatternFeatures.AddByDefinition(pattern_rect_definition)
             End If
+            If o.ContainsKey("suppressed_occurrences") Then
+                For Each elementIndex As Object In o("suppressed_occurrences")
+                    result.PatternElements.Item(CInt(elementIndex)).Suppressed = True
+                Next
+            End If
         Case "pattern_circ"
             If Legacy() Then
                 result = LegacyCircPattern(Collection(New Object() {Reference(G(o, "feature", "last"))}), o)
@@ -8284,10 +8327,18 @@ Sub BuildOp(o As Object)
             For Each loft_value As Object In o("profiles")
                 loft_profiles.Add(Profile(loft_value))
             Next
-            Dim loft_definition As Object = f.LoftFeatures.CreateLoftDefinition(Collection(loft_profiles), operation)
+            Dim loft_definition As Object = InteropCall("LoftFeatures", f.LoftFeatures, "CreateLoftDefinition", New Object() {Collection(loft_profiles), operation}, False, Function() f.LoftFeatures.CreateLoftDefinition(Collection(loft_profiles), operation))
+            If o.ContainsKey("rail") Then
+                Dim railSketch As Object = cd.Sketches3D.Add()
+                Dim rail As Object = railSketch.SketchLines3D.AddByTwoPoints(P3(o("rail")(0)), P3(o("rail")(1)))
+                loft_definition.LoftRails.Add(rail)
+            End If
             result = f.LoftFeatures.Add(loft_definition)
         Case "sweep"
-            Dim sweep_definition As Object = f.SweepFeatures.CreateSweepDefinition(104449, Profile(o("profile")), f.CreateSpecifiedPath(SketchCurves(Reference(o("path")))), operation)
+            Dim sweep_definition As Object = InteropCall("SweepFeatures", f.SweepFeatures, "CreateSweepDefinition", New Object() {104449, Profile(o("profile")), f.CreateSpecifiedPath(SketchCurves(Reference(o("path")))), operation}, False, Function() f.SweepFeatures.CreateSweepDefinition(104449, Profile(o("profile")), f.CreateSpecifiedPath(SketchCurves(Reference(o("path")))), operation))
+            If o.ContainsKey("twist") Then
+                sweep_definition.TwistAngle = CStr(o("twist")) & " deg"
+            End If
             result = f.SweepFeatures.Add(sweep_definition)
         Case "thread"
             Dim thread_spec As Object = o("spec")

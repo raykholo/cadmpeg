@@ -3078,7 +3078,7 @@
           ],
           "source_text": "Fillet a 20 by 30 by 10 centered block with a radius-1 spherical corner replacing the unit cube at (10,15,10).",
           "scripted": false,
-          "why_not": "FilletFeatures.CreateFilletDefinition corner treatment is not implemented by this builder."
+          "why_not": "Inventor 2016 FilletDefinition has no method to add a setback vertex; FilletSetbackVertex.UseSetbacks and MinimalSetback do not express the requested spherical corner."
         }
       },
       "expect": {
@@ -3998,8 +3998,7 @@
             }
           ],
           "source_text": "Pattern a diameter-4 through hole at (5,5) in a 60 by 40 by 5 plate with three X positions spaced 10 using one X direction with occurrence 2 suppressed.",
-          "scripted": false,
-          "why_not": "RectangularPatternFeature.PatternElements suppression is not implemented by this builder."
+          "scripted": true
         }
       },
       "expect": {
@@ -4174,8 +4173,7 @@
             }
           ],
           "source_text": "Revolve the XZ rectangle x=20..30 and z=0..40 about Z through two sides of 90 degrees.",
-          "scripted": false,
-          "why_not": "RevolveDefinition.SetTwoSideAngleExtent is not implemented by this builder."
+          "scripted": true
         }
       },
       "expect": {
@@ -4808,8 +4806,7 @@
             }
           ],
           "source_text": "Mirror the entire body across XZ for a centered 20 by 30 by 10 block with a 5 by 5 by 5 boss extending from y=15.",
-          "scripted": false,
-          "why_not": "MirrorFeatures.CreateDefinition body selection is not implemented by this builder."
+          "scripted": true
         }
       },
       "expect": {
@@ -5287,8 +5284,7 @@
             }
           ],
           "source_text": "Sweep a radius-1 circle normal to X at the origin along the straight length-10 X path with 90 degrees of twist.",
-          "scripted": false,
-          "why_not": "SweepDefinition twist control is not implemented by this builder."
+          "scripted": true
         }
       },
       "expect": {
@@ -5552,8 +5548,7 @@
             }
           ],
           "source_text": "Loft identical centered 10 by 10 squares using two sections at z=0 and z=10 with a straight rail through (5,0).",
-          "scripted": false,
-          "why_not": "LoftDefinition rail assignment is not implemented by this builder."
+          "scripted": true
         }
       },
       "expect": {
@@ -11245,8 +11240,7 @@
             }
           ],
           "source_text": "Contour-flange a straight length-20 XZ profile to width 10 and thickness 1 toward positive Z.",
-          "scripted": false,
-          "why_not": "ContourFlangeDefinition thickness-side control is not used by this builder; the requested +Z material side cannot be guaranteed."
+          "scripted": true
         },
         "b": {
           "ops": [
@@ -11303,8 +11297,7 @@
             }
           ],
           "source_text": "Contour-flange an XZ right-angle profile with legs 20 and 10 to width 10, thickness 1 and inside bend radius 1, with material outside the corner.",
-          "scripted": false,
-          "why_not": "ContourFlangeDefinition thickness-side control is not used by this builder; the requested +Z material side cannot be guaranteed."
+          "scripted": true
         }
       },
       "expect": {
@@ -14451,7 +14444,7 @@
       "app": "inventor",
       "base": null,
       "title": "Nested subassembly placements",
-      "source_text": "Fusion, SolidWorks, Inventor, Onshape and Solid Edge only. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair translated to (0,25,0), rotated 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm³. Fusion: save the complete nested component design as one .f3z; other programs: save native assembly files. How: build Pin (helper A27b), then Pair, then place Pair twice with typed transforms. Keep the Pair instances rigid.",
+      "source_text": "Fusion, SolidWorks, Inventor, Onshape and Solid Edge only. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair translated to (0,25,0), rotated 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm\u00b3. Fusion: save the complete nested component design as one .f3z; other programs: save native assembly files. How: build Pin (helper A27b), then Pair, then place Pair twice with typed transforms. Keep the Pair instances rigid.",
       "expect": {
         "a": {
           "solids": 4,
@@ -14567,7 +14560,7 @@
               }
             }
           ],
-          "source_text": "Fusion, SolidWorks, Inventor, Onshape and Solid Edge only. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair translated to (0,25,0), rotated 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm³. Fusion: save the complete nested component design as one .f3z; other programs: save native assembly files. How: build Pin (helper A27b), then Pair, then place Pair twice with typed transforms. Keep the Pair instances rigid."
+          "source_text": "Fusion, SolidWorks, Inventor, Onshape and Solid Edge only. Nested subassembly placements. Pin is a diameter 6 mm cylinder, length 20 mm along +Z from its origin. Pair contains Pin at (0,0,0) and (15,0,0). Top contains Pair at the origin and another Pair translated to (0,25,0), rotated 90 degrees about +Z around its own origin. World pin base centres: (0,0,0), (15,0,0), (0,25,0), (0,40,0). Total volume: 720 pi mm\u00b3. Fusion: save the complete nested component design as one .f3z; other programs: save native assembly files. How: build Pin (helper A27b), then Pair, then place Pair twice with typed transforms. Keep the Pair instances rigid."
         },
         "b": {
           "ops": [

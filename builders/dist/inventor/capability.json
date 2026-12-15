@@ -607,7 +607,7 @@
  },
  "P21c": {
   "scripted": false,
-  "why_not": "FilletFeatures.CreateFilletDefinition corner treatment is not implemented by this builder."
+  "why_not": "Inventor 2016 FilletDefinition has no method to add a setback vertex; FilletSetbackVertex.UseSetbacks and MinimalSetback do not express the requested spherical corner."
  },
  "P22a": {
   "scripted": true,
@@ -658,8 +658,8 @@
   "why_not": ""
  },
  "P25c": {
-  "scripted": false,
-  "why_not": "RectangularPatternFeature.PatternElements suppression is not implemented by this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "P26a": {
   "scripted": true,
@@ -670,8 +670,8 @@
   "why_not": ""
  },
  "P26c": {
-  "scripted": false,
-  "why_not": "RevolveDefinition.SetTwoSideAngleExtent is not implemented by this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "P27a": {
   "scripted": true,
@@ -698,8 +698,8 @@
   "why_not": ""
  },
  "P29b": {
-  "scripted": false,
-  "why_not": "MirrorFeatures.CreateDefinition body selection is not implemented by this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "P30a": {
   "scripted": true,
@@ -722,8 +722,8 @@
   "why_not": ""
  },
  "P31c": {
-  "scripted": false,
-  "why_not": "SweepDefinition twist control is not implemented by this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "P32a": {
   "scripted": true,
@@ -734,8 +734,8 @@
   "why_not": ""
  },
  "P32c": {
-  "scripted": false,
-  "why_not": "LoftDefinition rail assignment is not implemented by this builder."
+  "scripted": true,
+  "why_not": ""
  },
  "P33a": {
   "scripted": true,
@@ -944,12 +944,12 @@
   "why_not": ""
  },
  "S17a": {
-  "scripted": false,
-  "why_not": "ContourFlangeDefinition thickness-side control is not used by this builder; the requested +Z material side cannot be guaranteed."
+  "scripted": true,
+  "why_not": ""
  },
  "S17b": {
-  "scripted": false,
-  "why_not": "ContourFlangeDefinition thickness-side control is not used by this builder; the requested +Z material side cannot be guaranteed."
+  "scripted": true,
+  "why_not": ""
  },
  "X01a": {
   "scripted": true,
