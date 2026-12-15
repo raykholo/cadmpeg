@@ -2117,7 +2117,9 @@ fn constraint_loci(
         .iter()
         .filter_map(|operand| operand_locus(&operand.target, entities))
         .collect::<Vec<_>>();
-    let complete = loci.len() == operands.len();
+    let complete = operands
+        .iter()
+        .all(|operand| !matches!(operand.target, OperandTarget::Unresolved(_)));
     if matches!(code, Some(7 | 8)) && operands.len() == 1 && loci.len() == 1 {
         if let Some(root) = entities
             .iter()
@@ -2134,14 +2136,23 @@ fn constraint_loci(
 fn relates(stored: &StoredConstraint, entities: &[ReadEntity]) -> bool {
     let (loci, complete) = constraint_loci(stored.code, &stored.operands, entities);
     let valued = stored.parameter.is_some();
+    let count = stored.operands.len();
     complete
         && match stored.code {
             Some(0) => true,
-            Some(1 | 4 | 5 | 10 | 12 | 13) => loci.len() >= 2,
-            Some(2 | 3 | 17 | 20) => !loci.is_empty(),
-            Some(6 | 9 | 11 | 18 | 19) => !loci.is_empty() && valued,
-            Some(7 | 8) => loci.len() >= 2 && valued,
-            Some(14) => mirrors(&loci, entities),
+            Some(1 | 4 | 12 | 13) => count == 2,
+            Some(5 | 10) => matches!(count, 2 | 3),
+            Some(2 | 3) => matches!(count, 1 | 2),
+            Some(17) => count == 1,
+            Some(20) => count != 0,
+            Some(6 | 9) => matches!(count, 1 | 2) && valued,
+            Some(11 | 18 | 19) => count == 1 && valued,
+            Some(7 | 8) => matches!(count, 1 | 2) && valued,
+            Some(14) => {
+                count == 3
+                    && (matches!(stored.operands[2].target, OperandTarget::Frame(_))
+                        || mirrors(&loci, entities))
+            }
             Some(15) => stored.alignment.is_some(),
             Some(16) => loci.len() >= 3 && valued,
             Some(21) => stored.has_text,

@@ -598,6 +598,9 @@ locus from the sketch root point. The persisted endpoint-one selector of an isol
 to the point entity, not to a nonexistent curve endpoint. Negative indices resolve through the
 ordered external-reference entities. Invalid indices, unresolved operands, and future family codes
 remain explicit native relations rather than being guessed.
+CADIR decision: horizontal and vertical sketch axes and the sketch origin are resolved
+constraint operands. A relation that uses them does not incur a native-constraint loss
+solely because the operand is a frame entity rather than a stored geometry locus.
 CADIR decision: a missing or malformed `Type` is retained as a native constraint with kind
 `missing_type` or `malformed_type`; a numeric code outside the known family range is retained as
 `unknown_future_constraint`. None of these cases is projected as `Disabled`.

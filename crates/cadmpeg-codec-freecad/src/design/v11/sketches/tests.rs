@@ -1701,3 +1701,85 @@ fn a_missing_support_object_keeps_its_stored_name() {
         matches!(&selection.picks, Picks::Named(picks) if matches!(&picks.as_slice()[0].native.as_ref().unwrap().value, NativeNameValue::Text(name) if name.as_str() == "Missing.Face1"))
     );
 }
+
+#[test]
+fn symmetric_equal_and_block_constraints_keep_typed_operands() {
+    let document = BODY_SKETCH
+        .replace(r#"<ConstraintList count="7">"#, r#"<ConstraintList count="10">"#)
+        .replace(
+            "</ConstraintList>",
+            r#"<Constrain Type="14" First="0" FirstPos="1" Second="1" SecondPos="2" Third="-1" ThirdPos="0"/>
+<Constrain Type="12" First="0" FirstPos="0" Second="1" SecondPos="0"/>
+<Constrain Type="17" First="2" FirstPos="0"/></ConstraintList>"#,
+        );
+    let ir = decode(&document);
+    let stated = relations(&ir);
+    assert_eq!(
+        *stated[7],
+        SketchRelation::Symmetric {
+            a: point("1:start"),
+            b: point("2:end"),
+            about: Operand::Frame(PrincipalEntity::XAxis),
+        }
+    );
+    assert_eq!(
+        *stated[8],
+        SketchRelation::Equal {
+            members: vec![
+                Operand::Entity(entity_id("1")),
+                Operand::Entity(entity_id("2"))
+            ],
+        }
+    );
+    assert_eq!(
+        *stated[9],
+        SketchRelation::Fixed {
+            of: Operand::Entity(entity_id("3"))
+        }
+    );
+    assert!(!charges(
+        &document,
+        crate::loss::FreecadLossCode::SketchNativeConstraint,
+        "symmetric"
+    ));
+}
+
+#[test]
+fn an_angle_to_a_frame_axis_is_not_reported_as_native() {
+    let document = BODY_SKETCH.replace(
+        r#"Type="9" First="0" FirstPos="1" Second="1" SecondPos="2""#,
+        r#"Type="9" First="0" FirstPos="0" Second="-2" SecondPos="0""#,
+    );
+    let ir = decode(&document);
+    assert!(matches!(relations(&ir)[3], SketchRelation::Angle { .. }));
+    assert!(!charges(
+        &document,
+        crate::loss::FreecadLossCode::SketchNativeConstraint,
+        "angle"
+    ));
+}
+
+#[test]
+fn a_radius_expression_binds_the_dimension_and_its_upstream_parameter() {
+    let document = BODY_SKETCH
+        .replace(r#"<Properties Count="7">"#, r#"<Properties Count="8">"#)
+        .replace(
+            r#"<Property name="Constraints""#,
+            r#"<Property name="ExpressionEngine" type="App::PropertyExpressionEngine"><ExpressionEngine count="1">
+<Expression path="Constraints[2]" expression="2 * Sketch.Constraints.width"/>
+</ExpressionEngine></Property><Property name="Constraints""#,
+        );
+    let ir = decode(&document);
+    assert!(
+        matches!(relations(&ir)[2], SketchRelation::Radial { value: Dimension::Parameter(id), .. } if id == &parameter(&ir, 3).id)
+    );
+    let definition = serde_json::to_string(&parameter(&ir, 3).definition).unwrap();
+    assert!(
+        definition.contains(parameter(&ir, 1).id.as_str()),
+        "{definition}"
+    );
+    assert_ne!(
+        parameter(&ir, 3).definition,
+        parameter(&decode(BODY_SKETCH), 3).definition
+    );
+}
