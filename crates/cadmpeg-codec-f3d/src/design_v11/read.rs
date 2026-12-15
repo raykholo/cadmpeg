@@ -977,15 +977,7 @@ impl<'a> Read<'a> {
                     })
                     .collect::<Vec<_>>();
                 let [tail] = tails.as_slice() else {
-                    let mut pick = self.pick(scope, member.value);
-                    if scope.kind() == DesignFeatureKind::Shell
-                        && group.role() == DesignOperandRole::ROLE_0X10
-                    {
-                        pick.resolved = self
-                            .input_face(scope, member.value)
-                            .map(|face| vec![cadmpeg_ir::design::refs::EntityRef::Face(face)]);
-                    }
-                    return vec![pick];
+                    return vec![self.pick(scope, member.value)];
                 };
                 tail.nodes
                     .iter()
@@ -1006,24 +998,6 @@ impl<'a> Read<'a> {
                     .collect::<Vec<_>>()
             })
             .collect()
-    }
-
-    fn input_face(
-        &self,
-        scope: &'a DesignParameterScope,
-        record: u32,
-    ) -> Option<cadmpeg_ir::ids::FaceId> {
-        let operand = self.face(scope, record)?;
-        if operand.recipe_kind != crate::records::recipes::ConstructionRecipeKind::BoundedFace {
-            return None;
-        }
-        let [slot] = operand.resolved_face_slots.as_slice() else {
-            return None;
-        };
-        let previous = scope.previous_history_state_id()?;
-        Self::input(scope, previous, DesignGroupEntity::Face, *slot)?;
-        self.state_anchor(scope, previous)?;
-        self.model_face(scope, *slot)
     }
 
     /// The picks of the faces that the history binding selects for the Move
@@ -1156,7 +1130,7 @@ impl<'a> Read<'a> {
             Picks::Named(seeds) => seeds,
             _ => return None,
         };
-        let together = Members::new(self.together(scope, group))
+        let together = Members::new(Self::together(scope, group))
             .ok()
             .filter(|together| !together.as_slice().is_empty());
         let picks = match together {
@@ -1182,7 +1156,6 @@ impl<'a> Read<'a> {
     /// The entities that the members of `group` select together, where they are
     /// more than the entities that its members select each.
     fn together(
-        &self,
         scope: &'a DesignParameterScope,
         group: &DesignConstructionOperandGroup,
     ) -> Vec<Picked> {
@@ -1199,19 +1172,6 @@ impl<'a> Read<'a> {
             .map(|slot| {
                 let held = Self::input(scope, selected.state_id, selected.entity, *slot)?;
                 Some(Picked {
-                    resolved: (selected.entity == DesignGroupEntity::Face
-                        && scope.kind() == DesignFeatureKind::Shell
-                        && group.role() == DesignOperandRole::ROLE_0X10
-                        && scope.previous_history_state_id() == Some(selected.state_id)
-                        && self.face_state_anchor(scope, group).is_some()
-                        && group.members().iter().all(|member| {
-                            self.face(scope, member.value).is_some_and(|operand| {
-                                operand.recipe_kind == crate::records::recipes::ConstructionRecipeKind::BoundedFace
-                            })
-                        }))
-                    .then(|| self.model_face(scope, *slot))
-                    .flatten()
-                    .map(|face| vec![cadmpeg_ir::design::refs::EntityRef::Face(face)]),
                     witness: Some(held.witness.clone()),
                     ..selections::picked(PickTarget::Native { within: None })
                 })
@@ -2152,33 +2112,22 @@ mod tests {
             assert_eq!(pick.witness, Some(Witness::default()));
             assert!(pick.native.is_some());
         }
-        read.assumed_faces.take();
         let shell = &document.records.design_parameter_scopes[3];
         let removed = group(1, 120, &[121], DesignOperandRole::ROLE_0X10);
-        for (faces, expected) in [(vec![a.clone()], Some(a.clone())), (Vec::new(), None)] {
-            read.model_faces.insert(shell.id.clone(), faces);
-            let selection: cadmpeg_ir::design::selection::SetSelection =
-                read.group_selection(shell, &removed).unwrap();
-            if expected.is_some() {
-                assert_eq!(
-                    selection.at,
-                    Anchor::Pinned(Position::After(Member::Feature(plate_feature.clone())))
-                );
-            }
-            let Picks::Named(picks) = selection.picks else {
-                panic!("expected removed-face picks")
-            };
-            let picks = picks.as_slice();
-            assert_eq!(picks.len(), 1);
-            assert_eq!(
-                picks[0].resolved,
-                expected.map(|face| vec![cadmpeg_ir::design::refs::EntityRef::Face(face)])
-            );
-            assert!(picks[0].native.is_some());
-            let mut losses = Vec::new();
-            read.report_face_assumptions(&mut losses);
-            assert_eq!(losses.len(), usize::from(picks[0].resolved.is_some()));
-        }
+        let selection: cadmpeg_ir::design::selection::SetSelection =
+            read.group_selection(shell, &removed).unwrap();
+        assert_eq!(
+            selection.at,
+            Anchor::Pinned(Position::After(Member::Feature(plate_feature)))
+        );
+        let Picks::Named(picks) = selection.picks else {
+            panic!("expected removed-face picks")
+        };
+        assert_eq!(picks.as_slice().len(), 1);
+        let pick = &picks.as_slice()[0];
+        assert!(pick.resolved.is_none());
+        assert_eq!(pick.witness, Some(Witness::default()));
+        assert!(pick.native.is_some());
     }
 
     #[test]

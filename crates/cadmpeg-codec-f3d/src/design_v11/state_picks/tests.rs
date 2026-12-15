@@ -1354,6 +1354,11 @@ mod extrude_extents {
 
 #[test]
 fn shell_and_following_chamfers_bind_their_entering_box_entities() {
+    shell_and_chamfers(true);
+    shell_and_chamfers(false);
+}
+
+fn shell_and_chamfers(stored: bool) {
     let selection = |record| {
         cadmpeg_core::json!({
             "at": {"kind": "input"},
@@ -1383,9 +1388,17 @@ fn shell_and_following_chamfers_bind_their_entering_box_entities() {
         scope_at(DesignFeatureKind::Chamfer, SCOPE + 1),
         scope_at(DesignFeatureKind::Chamfer, SCOPE + 2),
     ];
-    let shell = feature("f3d:model:feature#shell", Some(&shell_scope.id), json::from_value(cadmpeg_core::json!({
+    let mut shell = feature("f3d:model:feature#shell", Some(&shell_scope.id), json::from_value(cadmpeg_core::json!({
         "kind": "shell", "value": {"removed": selection(201), "faces": [], "native_options": {}, "source_settings": {}}
     })).unwrap());
+    if let FeatureOperation::Shell(operation) = &mut shell.definition.operation {
+        operation.removed.at = Anchor::Pinned(Position::After(Member::Feature(extrude.id.clone())));
+        if let Picks::Named(members) = &mut operation.removed.picks {
+            let mut picks = members.as_slice().to_vec();
+            picks[0].witness = Some(cadmpeg_ir::design::selection::Witness::default());
+            *members = cadmpeg_ir::design::selection::Members::new(picks).unwrap();
+        }
+    }
     let chamfers = chamfer_scopes
         .iter()
         .enumerate()
@@ -1425,11 +1438,17 @@ fn shell_and_following_chamfers_bind_their_entering_box_entities() {
         evaluation.of = Evaluated::State(Position::After(Member::Feature(after)));
         ir.design.evaluations.push(evaluation);
     }
+    if !stored {
+        ir.design.evaluations.clear();
+    }
     let mut records = Records {
         design_parameter_scopes: vec![shell_scope],
         ..Records::default()
     };
     records.design_parameter_scopes.extend(chamfer_scopes);
+    let mut bounded = face_operand(201, 0, vec![2]);
+    bounded.recipe_kind = ConstructionRecipeKind::BoundedFace;
+    records.design_face_operands.push(bounded);
     for (index, (record, slot, entity)) in [
         (201, 2, DesignGroupEntity::Face),
         (301, 20, DesignGroupEntity::Edge),
@@ -1456,6 +1475,9 @@ fn shell_and_following_chamfers_bind_their_entering_box_entities() {
             slots: vec![slot],
             inferred: false,
         });
+        if index == 0 {
+            selected.selected = None;
+        }
         records.design_construction_operand_groups.push(selected);
     }
     let mut losses = Vec::new();
@@ -1480,7 +1502,7 @@ fn shell_and_following_chamfers_bind_their_entering_box_entities() {
     };
     assert_eq!(
         removed.as_slice()[0].resolved.as_deref(),
-        Some(&[EntityRef::Face(FaceId::mint("f3d:brep:entity#2").unwrap())][..])
+        stored.then_some(&[EntityRef::Face(FaceId::mint("f3d:brep:entity#2").unwrap())][..])
     );
     for (index, feature) in ir.design.features[2..].iter().enumerate() {
         let FeatureOperation::Chamfer(chamfer) = &feature.definition.operation else {
@@ -1491,12 +1513,23 @@ fn shell_and_following_chamfers_bind_their_entering_box_entities() {
         };
         assert_eq!(
             edges.as_slice()[0].resolved.as_deref(),
-            Some(
+            stored.then_some(
                 &[EntityRef::Edge(
                     EdgeId::mint(format!("f3d:brep:entity#{}", 20 + index)).unwrap()
                 )][..]
             )
         );
     }
-    assert!(losses.is_empty());
+    if stored {
+        assert!(losses.is_empty());
+    }
+    assert!(removed.as_slice()[0].native.is_some());
+    assert_eq!(
+        removed.as_slice()[0].witness,
+        Some(cadmpeg_ir::design::selection::Witness::default())
+    );
+    assert_eq!(
+        shell.removed.at,
+        Anchor::Pinned(Position::After(Member::Feature(extrude_id)))
+    );
 }

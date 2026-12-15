@@ -332,6 +332,11 @@ fn inferred_box_top_selection_names_the_input_state() {
     assert_eq!(selected.slots, [2]);
     assert_eq!(selected.member_slots, [None]);
     assert!(selected.inferred);
+    assert_eq!(
+        selected.entity,
+        crate::records::topology::construction::DesignGroupEntity::Face
+    );
+    assert!(selected.member_slots.iter().all(Option::is_none));
     assert!(super::wall_group_selection(
         &[7],
         2.0,
