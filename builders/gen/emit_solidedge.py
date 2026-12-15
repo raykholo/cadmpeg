@@ -215,6 +215,8 @@ def _thread_reason(design,ops):
 
 
 OPERAND_GAPS = {key: 'Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature.' for key in ('P36a', 'P36b', 'P36c')}
+# The shape is buildable, but no solved angle has been read back live, so a wrong angle could pass unseen.
+OPERAND_GAPS.update({key: 'Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen.' for key in ('A28a', 'A28b', 'A28c')})
 
 def reason(design):
     if design.get("id") in OPERAND_GAPS:return OPERAND_GAPS[design["id"]]
