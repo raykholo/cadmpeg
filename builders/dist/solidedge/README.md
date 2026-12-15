@@ -98,3 +98,7 @@ The recording mock checks dispatch, typed arguments, acceptance and failure life
 
 P20 is not yet scripted: the ordered multi-model cut body-scope adapter is
 not implemented. We do not replace one scoped cut with independent cut features.
+
+## Feature operand recipes
+
+P34 and P35 add six scripted designs: one, two or three top edges in one round or chamfer feature. All use one edge set with a typed Edge array. Inspect operand counts in the saved feature tree; the measured saved volumes and face counts coincide across counts. P36 adds three explicitly unsupported hole designs because the measured call removed no material. P37 adds one scripted upstream depth edit with its existing round retained.

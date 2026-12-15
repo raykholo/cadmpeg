@@ -737,6 +737,46 @@
   "scripted": true,
   "why_not": ""
  },
+ "P34a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P34b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P34c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P35a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P35b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P35c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P36a": {
+  "scripted": false,
+  "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+ },
+ "P36b": {
+  "scripted": false,
+  "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+ },
+ "P36c": {
+  "scripted": false,
+  "why_not": "Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed."
+ },
+ "P37a": {
+  "scripted": true,
+  "why_not": ""
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""

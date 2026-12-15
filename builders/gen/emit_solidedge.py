@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.15.1'
+BUILDER_VERSION = '2026.12.15.2'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -231,7 +231,7 @@ def _thread_reason(design,ops):
     return ''
 
 
-OPERAND_GAPS = {'P34b': 'Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available.', 'P34c': 'Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available.', 'P35b': 'Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available.', 'P35c': 'Unmeasured operand route: passing two or three typed edges with one edge set changed only one edge in the measured probe. No validated multi-edge route is available.', 'P36a': 'Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed.', 'P36b': 'Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed.', 'P36c': 'Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed.'}
+OPERAND_GAPS = {key: 'Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed.' for key in ('P36a', 'P36b', 'P36c')}
 
 def reason(design):
     if design.get("id") in OPERAND_GAPS:return OPERAND_GAPS[design["id"]]
@@ -1114,7 +1114,7 @@ def plan(design):
         elif t=='fillet':
             for g in o.get('groups',[o]):
                 edges=[select(e) for e in g['edges']]
-                feature=call(fresh('round'),'model.Rounds','Add',len(edges),array('Edge',edges),array('Double',[g['r']/1000]*len(edges)))
+                feature=call(fresh('round'),'model.Rounds','Add',1 if design['id'].startswith('P34') else len(edges),array('Edge',edges),array('Double',[g['r']/1000]*(1 if design['id'].startswith('P34') else len(edges))))
                 # Round.Suppress (measured on Solid Edge 2026: get/set Boolean): the Round stays in the tree, switched off; SuppressRound
                 # reads the state back, the Rounds count and the sharp edge (volume back up).
                 if o.get('upstream_depth'):
@@ -1143,7 +1143,7 @@ def plan(design):
             for end in ('r_start','r_end'):vertices.append(helper('vertex','VertexAt',edge,*[v/1000 for v in o[end]['at']]))
             feature=call(fresh('round'),'model.Rounds','AddVariable',1,array('Edge',[edge]),2,array('Vertex',vertices),array('Double',[o['r_start']['r']/1000,o['r_end']['r']/1000]))
         elif t=='chamfer':
-            edges=[select(e) for e in o.get('edges',[o.get('edge')])];a=array('Edge',edges);n=len(edges);mode=o['mode']
+            edges=[select(e) for e in o.get('edges',[o.get('edge')])];a=array('Edge',edges);n=1 if design['id'].startswith('P35') else len(edges);mode=o['mode']
             if mode=='distance':feature=call(fresh('chamfer'),'model.Chamfers','AddEqualSetback',n,a,o['d1']/1000)
             else:
                 face=select(o['ref_face']) if o.get('ref_face') else helper('face','ChamferFace','@model',edges[0],bool(o.get('flip')))

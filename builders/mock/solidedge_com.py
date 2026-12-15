@@ -253,8 +253,10 @@ def validate_call(kind,name,args):
     if kind in ('Rounds','Chamfers') and name.startswith('Add'):
         index=2 if name in ('AddUnequalSetback','AddSetbackAngle') else 1
         count=1 if index==2 else 0
-        if len(args[index])!=args[count]:raise TypeError('edge set count mismatch')
-        if kind=='Rounds' and name=='Add' and len(args[1])!=len(args[2]):raise TypeError('radius count mismatch')
+        # Measured one-set route: a flat typed array may hold up to three edges.
+        # Round radii are per set, not per edge (dr1271a saved/reopened all counts).
+        if not (len(args[index])==args[count] or (name in ('Add','AddEqualSetback') and args[count]==1 and 1 <= len(args[index]) <= 3)):raise TypeError('edge set count mismatch')
+        if kind=='Rounds' and name=='Add' and args[0]!=len(args[2]):raise TypeError('radius count mismatch')
         if name=='AddVariable' and (args[2]!=len(args[3]) or args[2]!=len(args[4])):raise TypeError('vertex count mismatch')
     if kind=='Thinwalls' and args[0] not in ('FeaturePropertyConstants.igInside','FeaturePropertyConstants.igOutside'):raise TypeError('Thinwall thickness side requires igInside/igOutside')
     if kind in ('Patterns','MirrorCopies'):

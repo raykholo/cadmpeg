@@ -355,6 +355,16 @@ These exclusions concern the required native feature semantics or unspecified ke
 - P32b: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
 - P32c: history-only: an Inventor-only isolation recipe distinguishes one native feature setting; OpenSCAD keeps only the resulting solid.
 - P33a: history-only: native split-face topology and sketch/plane tools cannot be represented by an OpenSCAD solid.
+- P34a: history-only: native Round feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P34b: history-only: native Round feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P34c: history-only: native Round feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P35a: history-only: native Chamfer feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P35b: history-only: native Chamfer feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P35c: history-only: native Chamfer feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P36a: history-only: native Hole feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P36b: history-only: native Hole feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P36c: history-only: native Hole feature operand counts require a saved feature tree; OpenSCAD keeps only the resulting solid.
+- P37a: history-only: editing an upstream extrusion while retaining its Round requires native feature history; OpenSCAD keeps only the resulting solid.
 - S01a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S01b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S02a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.

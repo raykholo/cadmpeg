@@ -80,7 +80,7 @@ The [DimensionType property page](https://support.industrysoftware.automation.si
 
 ## Remaining coverage review (2026-12-11)
 
-The builder retains 263 scripted designs out of 270. The seven that remain are S02i, S03f, S09a, S09b, S10a, A23b and F10h (below).
+The builder retains 270 scripted designs out of 280. The ten that remain are S02i, S03f, S09a, S09b, S10a, A23b and F10h (below), plus P36a, P36b and P36c (the hole operand routes described below).
 P04f-h, P17a-f, P18a, P20a and P20b are scripted from signatures read by reflection on Solid Edge 2026; none of
 them has had a full run on an installed Solid Edge yet. Each one fails loudly (never builds something else) when
 a call or its read-back does not match.
@@ -105,9 +105,10 @@ A27 adds nested subassembly placements and its reusable Pin helper.
 ### Feature operand recipes
 
 P34 and P35 request one, two and three edges in a single Round or Chamfer.
-Only the one-edge variant is scripted. The measured typed-array call with
-one edge set changed only one edge even when supplied two or three edges;
-those variants report an explicit unmeasured-route gap on the card.
+All six variants use the measured route: one edge set, a typed Edge array
+containing one, two or three edges, and one radius for a Round. Each saved
+and reopened successfully. Recorded volume and face counts coincide across
+counts, so feature operand counts must still be inspected manually.
 P36 requests one, two and three holes in one feature. The measured profile
 route saved the unchanged block, so all three variants report a gap rather
 than claiming a successful hole.

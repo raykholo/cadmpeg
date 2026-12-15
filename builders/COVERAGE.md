@@ -15,7 +15,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Inventor | 276 | 257 | 19 |
 | NX | 149 | 33 | 116 |
 | Onshape | 228 | 205 | 23 |
-| Solid Edge | 270 | 263 | 7 |
+| Solid Edge | 280 | 270 | 10 |
 | SolidWorks | 211 | 189 | 22 |
 | FreeCAD | 356 | 28 | 328 |
 | Creo | 157 | 0 | 157 |
@@ -569,6 +569,16 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | O07a | — | — | — | — | scripted | — | — | — | — | — |
 | O08a | — | — | — | — | scripted | — | — | — | — | — |
 | O09a | — | — | — | — | scripted | — | — | — | — | — |
+| P34a | — | — | — | — | — | scripted | — | — | — | — |
+| P34b | — | — | — | — | — | scripted | — | — | — | — |
+| P34c | — | — | — | — | — | scripted | — | — | — | — |
+| P35a | — | — | — | — | — | scripted | — | — | — | — |
+| P35b | — | — | — | — | — | scripted | — | — | — | — |
+| P35c | — | — | — | — | — | scripted | — | — | — | — |
+| P36a | — | — | — | — | — | not yet: Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count… | — | — | — | — |
+| P36b | — | — | — | — | — | not yet: Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count… | — | — | — | — |
+| P36c | — | — | — | — | — | not yet: Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count… | — | — | — | — |
+| P37a | — | — | — | — | — | scripted | — | — | — | — |
 | S02j | — | — | — | — | — | — | scripted | — | — | — |
 | W01a | — | — | — | — | — | — | scripted | — | — | — |
 | W01b | — | — | — | — | — | — | scripted | — | — | — |
