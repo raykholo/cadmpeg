@@ -221,7 +221,7 @@ class SolidEdgeFinish(unittest.TestCase):
         self.assertNotRegex(host + ps[ps.index('[SolidEdgeFixtureHost]::Launch('):], r'(?i)\.Visible|CreateObject\("SolidEdge|Start-Process -FilePath .SolidEdge')
         # a redirected console (a scheduled operator run on a shared PC) counts as unattended before anything is copied or shown
         gate = ps.index('[SolidEdgeFixtureHost]::ShowZip()')
-        unattended = ps.index("if ([Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { $env:FIXTURE_UNATTENDED = '1' }")
+        unattended = ps.index("if ($Unattended -or [Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { $env:FIXTURE_UNATTENDED = '1' }")
         self.assertLess(unattended, ps.index('[SolidEdgeFixtureHost]::Launch('))
         self.assertLess(ps.index('Write-Output (Hide-PrivatePath ([SolidEdgeFixtureHost]::HandedOver))'), gate)
 

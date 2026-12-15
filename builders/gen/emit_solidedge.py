@@ -1450,7 +1450,7 @@ _PS = r'''# Requires Windows PowerShell 5.1 (64 bit), .NET Framework 4.x, runnin
 # -Part k builds part k of N (about 20 recipes each, a family of variants never split); -Whole builds every recipe; with
 # neither, a person is asked (the next part is remembered) and an unattended run builds every recipe.
 param([string]$OutputFolder = '', [int]$Part = -1, [switch]$Whole, [int]$PartSize = 20, [switch]$RetrySkipped, [switch]$VisibleForRepresentations,
-      [string]$PartTemplate = '', [string]$SheetMetalTemplate = '', [string]$AssemblyTemplate = '', [string]$DraftTemplate = '')
+      [string]$PartTemplate = '', [string]$SheetMetalTemplate = '', [string]$AssemblyTemplate = '', [string]$DraftTemplate = '', [switch]$Unattended)
 $ErrorActionPreference = 'Stop'
 function Hide-PrivatePath([string]$text) {
     if ('SolidEdgeFixtureHost' -as [type]) { return [SolidEdgeFixtureHost]::HidePrivatePath($text, $false) }
@@ -1474,7 +1474,7 @@ __VB__
 __DESIGNS__
 '@
     # A redirected or scheduled run is unattended: no question, no Desktop copy, no Explorer window (the operator's runs on a shared PC).
-    if ([Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { $env:FIXTURE_UNATTENDED = '1' }
+    if ($Unattended -or [Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { $env:FIXTURE_UNATTENDED = '1' }
     if ($PartSize -gt 0) { [SolidEdgeFixtureHost]::PartSize = $PartSize }
     [SolidEdgeFixtureBuilder]::RetrySkipped = [bool]$RetrySkipped
     [SolidEdgeFixtureBuilder]::VisibleForRepresentations = [bool]$VisibleForRepresentations
