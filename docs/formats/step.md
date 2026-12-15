@@ -1219,6 +1219,13 @@ rejects none of the root's shells.
 ### Units, uncertainty, and representation context
 
 Length values convert to millimetres. Plane-angle values convert to radians.
+The decode report notes list source length units by instance identifier. An SI
+unit states its name and prefix (`none` for an omitted prefix). A
+conversion-based unit states its name, factor, and reference unit identifier;
+the reference unit has a separate note. If no length unit is declared,
+`geometry.document-length-unit-assumed` states the millimetre assumption for
+unscoped coordinates. An unresolved declaration retains
+`geometry.document-length-unit-unresolved`.
 `PLANE_ANGLE_MEASURE_WITH_UNIT` requires a `PLANE_ANGLE_UNIT`, and all
 dimensional exponents of `PLANE_ANGLE_UNIT` are zero. An `SI_UNIT` has an
 optional `prefix`; the prefix is the ratio to its `name`, and omitted prefix

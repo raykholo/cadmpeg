@@ -614,9 +614,19 @@ pub(super) fn decode(
     let scale = match length_scale(exchange, ctx)? {
         Some(scale) => scale,
         None => {
-            losses.push(StepLossCode::DocumentLengthUnitUnresolved.note(
+            if exchange
+                .records()
+                .values()
+                .any(|record| record.partial("LENGTH_UNIT").is_some())
+            {
+                losses.push(StepLossCode::DocumentLengthUnitUnresolved.note(
                     "the document length unit did not resolve; coordinates are unscaled and reported as millimetres",
                 ));
+            } else {
+                losses.push(StepLossCode::DocumentLengthUnitAssumed.note(
+                    "no length unit is declared; assumes millimetres for unscoped coordinates",
+                ));
+            }
             PositiveReal::ONE
         }
     };

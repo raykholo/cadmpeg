@@ -40,6 +40,7 @@ pub(crate) mod geometry;
 mod groups;
 mod header;
 mod index;
+mod length_units;
 mod ownership;
 mod plant_dimensions;
 pub(crate) mod pmi;
@@ -147,6 +148,7 @@ impl<'ctx, 'arena> StepDecodeSession<'ctx, 'arena> {
                 false,
             )
         });
+        body.notes.extend(length_units::notes(exchange));
         body.coverage
             .record(crate::coverage::DATA_SECTIONS, exchange.data().len());
         body.coverage

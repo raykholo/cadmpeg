@@ -91,6 +91,8 @@ pub(crate) enum StepLossCode {
     UncertaintyLengthUnresolved,
     /// The document length unit did not resolve.
     DocumentLengthUnitUnresolved,
+    /// No length unit is declared; coordinates are assumed to be millimetres.
+    DocumentLengthUnitAssumed,
     /// The document plane-angle unit did not resolve.
     DocumentAngleUnitUnresolved,
     /// A LINE parameter scale did not resolve.
@@ -526,6 +528,7 @@ impl StepLossCode {
             Self::ConflictingRepresentationUnits => "geometry.conflicting-representation-units",
             Self::UncertaintyLengthAmbiguous => "geometry.uncertainty-length-ambiguous",
             Self::UncertaintyLengthUnresolved => "geometry.uncertainty-length-unresolved",
+            Self::DocumentLengthUnitAssumed => "geometry.document-length-unit-assumed",
             Self::DocumentLengthUnitUnresolved => "geometry.document-length-unit-unresolved",
             Self::DocumentAngleUnitUnresolved => "geometry.document-angle-unit-unresolved",
             Self::LineParameterScaleUnresolved => "geometry.line-parameter-scale-unresolved",
@@ -860,6 +863,7 @@ impl StepLossCode {
             | Self::UncertaintyLengthAmbiguous
             | Self::UncertaintyLengthUnresolved
             | Self::DocumentLengthUnitUnresolved
+            | Self::DocumentLengthUnitAssumed
             | Self::DocumentAngleUnitUnresolved
             | Self::LineParameterScaleUnresolved
             | Self::PmiLengthUnitUnresolved
