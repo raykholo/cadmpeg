@@ -659,3 +659,11 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 **Known.** The ten-slot solid Bend Part vector has a boundary patch in slot 0, radius in slot 1, angle in slot 2 or arc length in slot 3, side in slot 5, body selection in slot 8, and dimensions in slot 9. Slots 4 and 6 are false; slot 7 is true. Side false selects positive and true selects negative. The boundary patch contains a profile selection of type `3b2477a4d1118f96000826bd0663dc09`. The body selection contains a surface-body wrapper. The size-mode selector is the null pattern of slots 2 and 3.
 
 **Need.** Save a solid bend with each remaining control changed separately. Reverse the sketch line and sketch plane separately. Compare the property vector, profile entity link and fixed material region. Vary the radius reference surface independently.
+
+### XX-TBD. Hole placement constraints and start face
+
+**Question.** Which references distinguish linear, concentric, and on-point hole placement, identify its start face, and bind a hole to its thread definition?
+
+**Known.** Section 13 defines the hole parameter slots, sketch-point selection, and transform-based placement. A slot-21 placement repeats the slot-8 transform and stores point and value references. Its resolved position is the transform translation. The sketch-point branch selects points in the participant sketch and applies that sketch's transform. The placement record does not yet give a neutral constraint or start-face selection. The standalone Thread feature has a separate definition and face selection.
+
+**Need.** Save holes with sketch-point, linear, concentric, and on-point placement separately. Change each placement reference and distance separately. Change only the start face. Add a thread, then change its designation, hand, and depth separately. Compare the hole properties, placement references, and thread definitions to establish each join.

@@ -4395,7 +4395,10 @@ fn project_shell(
         return None;
     }
     let thickness =
-        cadmpeg_ir::scalar::PositiveLength::try_from(length_parameter(source, 3, index)?).ok()?;
+        cadmpeg_ir::scalar::PositiveLength::try_from(
+                length_parameter(source, 3, index)?,
+            )
+            .ok()?;
     let direction = enum16(source, 0, PmDcFeatureEnumFamily::ShellDirection, index);
     let mut overrides = Vec::new();
     for reference in
@@ -4466,32 +4469,32 @@ fn project_hole(
     let hole_form = enum16(source, 0, PmDcFeatureEnumFamily::Hole, index)?;
     let reversed = boolean(source, 17, index)?;
     let diameter = length_parameter(source, 1, index)?;
-    let depth = length_parameter(source, 2, index)?;
-    let head_diameter = length_parameter(source, 3, index)?;
-    let head_depth = length_parameter(source, 4, index)?;
-    let head_angle = angle_parameter(source, 5, index)?;
-    let point_angle = angle_parameter(source, 6, index)?;
+    let positive_length = |slot| {
+        cadmpeg_ir::scalar::PositiveLength::try_from(length_parameter(source, slot, index)?).ok()
+    };
+    let point_angle = || angle_parameter(source, 6, index);
     let head = match hole_form {
-        0 if point_angle.get() == 0.0 => HoleHead::Simple,
+        0 if point_angle()?.get() == 0.0 => HoleHead::Simple,
         0 => HoleHead::SimpleDrilled {
-            tip: cadmpeg_ir::scalar::InteriorAngle::try_from(point_angle).ok()?,
+            tip: cadmpeg_ir::scalar::InteriorAngle::try_from(point_angle()?).ok()?,
         },
         1 => HoleHead::Countersink {
-            diameter: cadmpeg_ir::scalar::PositiveLength::try_from(head_diameter).ok()?,
-            angle: cadmpeg_ir::scalar::InteriorAngle::try_from(head_angle).ok()?,
+            diameter: positive_length(3)?,
+            angle: cadmpeg_ir::scalar::InteriorAngle::try_from(angle_parameter(source, 5, index)?)
+                .ok()?,
         },
-        2 | 3 if point_angle.get() == 0.0 => HoleHead::Counterbore {
-            diameter: cadmpeg_ir::scalar::PositiveLength::try_from(head_diameter).ok()?,
-            depth: cadmpeg_ir::scalar::PositiveLength::try_from(head_depth).ok()?,
+        2 | 3 if point_angle()?.get() == 0.0 => HoleHead::Counterbore {
+            diameter: positive_length(3)?,
+            depth: positive_length(4)?,
         },
         2 | 3 => HoleHead::CounterboreDrilled {
-            diameter: cadmpeg_ir::scalar::PositiveLength::try_from(head_diameter).ok()?,
-            depth: cadmpeg_ir::scalar::PositiveLength::try_from(head_depth).ok()?,
-            tip: cadmpeg_ir::scalar::InteriorAngle::try_from(point_angle).ok()?,
+            diameter: positive_length(3)?,
+            depth: positive_length(4)?,
+            tip: cadmpeg_ir::scalar::InteriorAngle::try_from(point_angle()?).ok()?,
         },
         _ => return None,
     };
-    let end = hole::termination(source, index, depth)?;
+    let end = hole::termination(source, index)?;
     let transform_reference = source.properties.references().get(8)?;
     let transform = index
         .transforms

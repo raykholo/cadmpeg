@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 
 use cadmpeg_ir::math::Point3;
-use cadmpeg_ir::scalar::Length;
 use cadmpeg_ir::units::FinitePoint3;
 
 use super::operation::operands::HoleEnd;
@@ -18,14 +17,11 @@ use crate::sketch::{PmDcSketchEntityKind, PmDcTransform};
 pub(super) const CENTERS_TYPE: [u8; 16] = [
     0xb1, 0x22, 0x65, 0x93, 0xd2, 0x11, 0x53, 0x59, 0xa0, 0x00, 0x21, 0x80, 0x36, 0x03, 0xc8, 0xc9,
 ];
-pub(super) fn termination(
-    source: &PmDcFeature,
-    index: &ProjectionIndex<'_>,
-    depth: Length,
-) -> Option<HoleEnd> {
+pub(super) fn termination(source: &PmDcFeature, index: &ProjectionIndex<'_>) -> Option<HoleEnd> {
     match super::enum16(source, 9, PmDcFeatureEnumFamily::Extent, index)? {
         EXTENT_DISTANCE => Some(HoleEnd::Blind(
-            cadmpeg_ir::scalar::PositiveLength::try_from(depth).ok()?,
+            cadmpeg_ir::scalar::PositiveLength::try_from(super::length_parameter(source, 2, index)?)
+                .ok()?,
         )),
         // Hole extent 4 shares the extrusion code but keeps the through-next
         // meaning: no stored hole settles a first-face end.

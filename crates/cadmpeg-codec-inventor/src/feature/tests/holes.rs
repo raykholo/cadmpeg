@@ -892,3 +892,19 @@ fn projects_generated_hole() {
         crate::feature::operation::operands::HoleEnd::ThroughAll
     ));
 }
+
+#[test]
+fn hole_projection_reads_only_parameters_used_by_its_form_and_extent() {
+    for (form, unused) in [
+        (0, vec![2, 3, 4, 5]),
+        (1, vec![2, 4, 6]),
+        (2, vec![2, 5]),
+    ] {
+        let fixture = HoleFixture::new(form, 11, 5);
+        let overrides: Vec<_> = unused.into_iter().map(|slot| (slot, 0)).collect();
+        assert!(fixture.project(&overrides).is_some());
+        assert!(fixture.project(&[(1, 0)]).is_none());
+    }
+    let fixture = HoleFixture::new(0, 11, 1);
+    assert!(fixture.project(&[(2, 0)]).is_none());
+}
