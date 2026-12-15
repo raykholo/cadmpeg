@@ -433,7 +433,8 @@ class DisplayModification(Disposable):
                     face.Color = self.NewColor
 
 
-class PartCollection:
+class PartCollection(Rec):
+    FIELDS = ('NewDisplay', 'OpenBase')   # tests replace these to make a step fail
     def __init__(self, session):
         self.session, self.loaded = session, []
     def __iter__(self): return iter(self.loaded)
@@ -458,7 +459,8 @@ class Session(Rec):
     def open_base(self, path):
         assert Path(path).exists()
         base = Base(Path(path).stem)
-        object.__setattr__(base, 'Bodies', self.saved[base.stem][0])
+        if base.stem in self.saved:   # a file a test put there itself has no recorded bodies
+            object.__setattr__(base, 'Bodies', self.saved[base.stem][0])
         return base, Disposable()
     def GetEnvironmentVariableValue(self, key): return '2412'
 

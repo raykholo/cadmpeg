@@ -2354,7 +2354,7 @@ async fn check_claim(State(st): St, Path(id): Path<i64>, headers: HeaderMap) -> 
 }
 /// The cadmpeg commit the checker runs, from the note installed beside it
 /// (`cadmpeg.VERSION`: "cadmpeg 0.6.7 at 65129d8f12e7 (…)"); `--version` alone names no commit.
-fn cadmpeg_build_rev(tool: &std::path::Path) -> Option<String> {
+pub(crate) fn cadmpeg_build_rev(tool: &std::path::Path) -> Option<String> {
     let note = std::fs::read_to_string(format!("{}.VERSION", tool.display())).ok()?;
     build_rev(&note)
 }
@@ -2362,7 +2362,8 @@ fn build_rev(note: &str) -> Option<String> {
     let mut words = note.split_whitespace();
     while let Some(w) = words.next() {
         if w == "at" {
-            let rev = words.next()?;
+            // "at <rev>;" (the updater's note puts "; sha256 ..." right after it): the commit ends at the punctuation.
+            let rev = words.next()?.trim_end_matches([';', ',', '.']);
             return ((7..=40).contains(&rev.len()) && rev.bytes().all(|b| b.is_ascii_hexdigit()))
                 .then(|| rev.to_ascii_lowercase());
         }
@@ -2863,6 +2864,11 @@ mod bundle_tests {
             Some("65129d8f12e7")
         );
         assert_eq!(super::build_rev("cadmpeg 0.6.7 release"), None);
+        assert_eq!(
+            super::build_rev("cadmpeg 0.7.7 at bb7402d9c85c34e5fa448b8bafd4bb7caf7f6e20; sha256 55ef")
+                .as_deref(),
+            Some("bb7402d9c85c34e5fa448b8bafd4bb7caf7f6e20")
+        );
         assert_eq!(super::build_rev("cadmpeg 0.6.7 at main"), None);
     }
 
