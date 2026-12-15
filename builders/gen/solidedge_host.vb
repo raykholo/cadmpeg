@@ -320,7 +320,19 @@ Public Module SolidEdgeFixtureHost
             Array.Sort(files, StringComparer.OrdinalIgnoreCase)
             For Each full As String In files
                 If Dropped.ContainsKey(full) Then Continue For
+                If String.Equals(Path.GetExtension(full), ".log", StringComparison.OrdinalIgnoreCase) Then
+                    ' Check the exact bytes archived, including run/progress and STEP translation logs.
+                    ' The sweep redacts first; a read/scan failure here aborts hand-over.
+                    Dim bytes As Byte() = System.IO.File.ReadAllBytes(full)
+                    Dim hit As String = SolidEdgeFixtureBuilder.PrivateInBytes(bytes, BytesNamePattern())
+                    If hit <> "" Then Throw New Exception("A log failed the final privacy check; no result zip can be shared.")
+                    Dim entry As System.IO.Compression.ZipArchiveEntry = archive.CreateEntry(top & "/" & Relative(run, full).Replace("\", "/"), System.IO.Compression.CompressionLevel.Optimal)
+                    Using output As Stream = entry.Open()
+                        output.Write(bytes, 0, bytes.Length)
+                    End Using
+                Else
                 System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(archive, full, top & "/" & Relative(run, full).Replace("\", "/"), System.IO.Compression.CompressionLevel.Optimal)
+                End If
             Next
         End Using
         Return zip
