@@ -2095,3 +2095,30 @@ fn solidworks_sheet_overrides_do_not_use_stale_or_untyped_dimensions_v11() {
     );
     assert_eq!(r.sheet.thickness, Some(3.0));
 }
+
+#[test]
+fn recheck_budget_stops_at_deadline_and_preserves_remaining_work() {
+    let start = Instant::now();
+    let budget = RecheckBudget {
+        start,
+        limit: Duration::from_secs(7 * 3600),
+    };
+    assert!(!budget.expired(start));
+    assert!(!budget.expired(start + budget.limit - Duration::from_nanos(1)));
+    assert!(budget.expired(start + budget.limit));
+    assert!(budget.expired(start + budget.limit + Duration::from_secs(240)));
+
+    // Each item finishes before the next budget check; the suffix stays stale for tomorrow.
+    let ids = [10, 20, 30];
+    let mut completed = Vec::new();
+    let mut now = start;
+    for id in ids {
+        if budget.expired(now) {
+            break;
+        }
+        completed.push(id);
+        now += budget.limit;
+    }
+    assert_eq!(completed, [10]);
+    assert_eq!(&ids[completed.len()..], &[20, 30]);
+}
