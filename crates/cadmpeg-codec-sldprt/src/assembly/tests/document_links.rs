@@ -6,7 +6,7 @@ use super::{
 };
 use crate::assembly::project;
 use crate::loss::SldprtLossCode;
-use cadmpeg_ir::products::ExternalDocument;
+use cadmpeg_ir::products::{ExternalDocument, Storage};
 
 #[test]
 fn subassembly_link_keeps_path_configuration_and_children() {
@@ -19,6 +19,7 @@ fn subassembly_link_keeps_path_configuration_and_children() {
     );
     let subassembly = definition(&projection, link.definition.as_str());
     assert_eq!(subassembly.occurrences.len(), 1);
+    assert_eq!(subassembly.storage, Storage::Embedded);
     assert!(projection
         .losses()
         .iter()

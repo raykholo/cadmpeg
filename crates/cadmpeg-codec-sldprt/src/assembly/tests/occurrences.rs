@@ -267,15 +267,19 @@ fn a_deep_sub_assembly_chain_is_refused_by_the_nesting_limit() {
 }
 
 #[test]
-fn an_assembly_document_type_without_instances_is_a_local_definition() {
+fn an_assembly_document_type_without_instances_is_an_external_definition() {
     let models = r#"<swModel id="5" swFileRef="6"/>"#;
     let projection =
         project(&ctx(), &tree_with(&reference("4", "5", IDENTITY), models)).expect("project");
-    assert!(is_local(prototype(
+    assert!(!is_local(prototype(
         &projection,
         "sldprt:assembly:occurrence#4"
     )));
+    let definition = prototype(&projection, "sldprt:assembly:occurrence#4");
+    assert!(definition.occurrences.is_empty());
+    assert!(definition.bodies.is_empty());
 }
+
 
 #[test]
 fn a_model_without_a_document_type_that_places_instances_is_a_sub_assembly() {

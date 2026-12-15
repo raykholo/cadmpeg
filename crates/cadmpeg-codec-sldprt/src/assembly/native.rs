@@ -45,8 +45,7 @@ pub(super) struct NativeAssembly {
     root_instances: Vec<super::mirror::RootInstance>,
 }
 
-/// The document and configuration of a sub-assembly definition, which
-/// neutral `Embedded` storage cannot name.
+/// The document and configuration of a linked sub-assembly definition.
 #[derive(Debug, serde::Serialize)]
 pub(super) struct AssemblyLink {
     pub(super) id: String,
@@ -206,6 +205,16 @@ impl NativeAssembly {
             occurrence.suppressed = placement.suppressed;
             occurrences.push(occurrence);
         }
+        for link in &self.links {
+            if let Some(definition) = definitions
+                .iter_mut()
+                .find(|definition| definition.id == link.definition)
+            {
+                if definition.occurrences.is_empty() && definition.bodies.is_empty() {
+                    definition.storage = Storage::External(link.document.clone());
+                }
+            }
+        }
         AssemblyProjection {
             links: self.links,
             definitions,
@@ -219,6 +228,16 @@ impl NativeAssembly {
             root_instances: self.root_instances,
             mirrors: Vec::new(),
         }
+    }
+
+    pub(super) fn has_members(&self, definition: &ProductDefinitionId) -> bool {
+        self.placements
+            .iter()
+            .any(|placement| &placement.owner == definition)
+            || self
+                .definitions
+                .iter()
+                .any(|item| &item.id == definition && item.bodies_site.is_some())
     }
 
     #[cfg(test)]
