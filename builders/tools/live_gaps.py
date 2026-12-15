@@ -92,8 +92,13 @@ def main(argv=None):
     else:
         print('No ok row in any input: ' + (', '.join(result['missing_ok']) or 'none'))
         print('Ok definition checks:')
+        states = {}
         for row in result['ok_definitions']:
-            print(f"  input {row['input']}: {row['id']} {row['definition']}")
+            states.setdefault((row['input'], row['definition']), []).append(row['id'])
+        for (number, state), ids in sorted(states.items()):
+            # Only a changed definition needs a name; --json lists every row.
+            names = ': ' + ', '.join(ids) if state == 'changed' else ''
+            print(f'  input {number}: {len(ids)} {state}{names}')
         print('Manual-only checks: ' + (', '.join(result['manual_only']) or 'none'))
         print('Cover missing ok recipes with --part-size 1:')
         for row in result['parts']:
