@@ -5,8 +5,8 @@
 //! A feature whose slots do not resolve, or hold a value the specification
 //! does not state, stays unresolved and adds `feature.dressup-unread`. The
 //! edges a round or a chamfer selects are stored as topology proxies (§7.5);
-//! they are stated as unread selections and add one
-//! `feature.selection-unread` note for the document. The stations of a
+//! Edge proxies retain their native proxy identity and geometry witness.
+//! Other selections remain unread and add `feature.selection-unread`. The stations of a
 //! variable-radius round read from the proxies of its vertices. Stored lengths are
 //! metres and stored angles are radians; the design states millimetres.
 
@@ -17,6 +17,7 @@ use cadmpeg_ir::design::construction::{kinds, Construction, FrameValue};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
+use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
 use cadmpeg_ir::design::ops::dressup::{
     Along, BlendControls, Bore, CenterSource, Chamfer, ChamferSet, ChamferSize, Cone, Fillet,
     FilletSection, FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, StationAt,
@@ -25,12 +26,20 @@ use cadmpeg_ir::design::ops::dressup::{
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::SketchPlane;
 use cadmpeg_ir::design::options::Targets;
-use cadmpeg_ir::design::selection::{Anchor, MemberOrder, Picks, Selection};
+use cadmpeg_ir::design::selection::{
+    Anchor, MemberOrder, Members, PickDomain, PickTarget, Picked, Picks, Selection, Witness,
+};
 use cadmpeg_ir::document::CadIr;
-use cadmpeg_ir::math::Vector3;
+use cadmpeg_ir::geometry::{
+    analytic::{CircleCurve, LineCurve},
+    InlineCurve,
+};
+use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::{Fraction, InteriorAngle, Length, NonNegativeLength, PositiveLength};
-use cadmpeg_ir::units::UnitVector3;
+use cadmpeg_ir::scalar::{
+    FiniteReal, Fraction, InteriorAngle, Length, NonNegativeLength, PositiveLength,
+};
+use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::construction;
 use crate::extents::{
@@ -39,7 +48,7 @@ use crate::extents::{
     SIDE_AFTER_NAME_HOLE, SIDE_AGAINST, SIDE_ALONG,
 };
 use crate::features::{feature_id, function_span, Kind, Listed};
-use crate::layout::{hole_2d, hole_prop_data};
+use crate::layout::{hole_2d, hole_prop_data, proxy_arc, proxy_line};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{profile_members, sketch_id, HOLE_2D_CLASS, PROFILE_AFTER_NAME_SHORT};
@@ -104,7 +113,7 @@ const CHAMFER_TWO_DISTANCES: f64 = 43.0;
 struct Read {
     operation: FeatureOperation,
     /// The operation states an unread selection.
-    selection_unread: bool,
+    selection_reasons: Vec<String>,
     /// The feature is tapped and its thread is not stated.
     thread_unread: bool,
 }
@@ -115,6 +124,145 @@ fn unread<O: MemberOrder>() -> Selection<O> {
         picks: Picks::Unread,
         native: None,
     }
+}
+
+fn edge_selection<O: MemberOrder>(proxy: &Object<'_>) -> Result<Selection<O>, String> {
+    let at = geometry_at(proxy)?;
+    let class_start = at
+        .checked_sub(16)
+        .ok_or_else(|| "the geometry class is truncated".to_owned())?;
+    let class = proxy.bytes.get(class_start..class_start + 6);
+    if class == Some(&[0x92, 0xda, 0x66, 0x66, 0x16, 0x3a])
+        || class == Some(&[0x16, 0x66, 0x43, 0x6b, 0x16, 0x3a])
+    {
+        return circular_selection(
+            proxy,
+            at,
+            class == Some(&[0x16, 0x66, 0x43, 0x6b, 0x16, 0x3a]),
+        );
+    }
+    if class != Some(&[0x74, 0x0c, 0x54, 0x25, 0x15, 0x3a]) {
+        return Err("the topology proxy geometry class is not an edge".to_owned());
+    }
+    let (start, direction, length) = line_edge(proxy)?;
+    if length <= 0.0
+        || UnitVector3::new(Vector3::new(direction[0], direction[1], direction[2])).is_none()
+    {
+        return Err("the edge length or unit direction is invalid".to_owned());
+    }
+    let point = |p: [f64; 3]| {
+        FinitePoint3::new(Point3::new(
+            p[0] * MM_PER_M,
+            p[1] * MM_PER_M,
+            p[2] * MM_PER_M,
+        ))
+        .ok_or_else(|| "the edge endpoint is not finite in millimetres".to_owned())
+    };
+    let start_point = point(start)?;
+    let finish = point(std::array::from_fn(|i| start[i] + direction[i] * length))?;
+    let curve = LineCurve::try_new(
+        Point3::new(
+            start[0] * MM_PER_M,
+            start[1] * MM_PER_M,
+            start[2] * MM_PER_M,
+        ),
+        Vector3::new(direction[0], direction[1], direction[2]),
+    )
+    .map_err(str::to_owned)?;
+    let pick = Picked {
+        target: PickTarget::Native { within: None },
+        context: None,
+        native: Some(NativeName {
+            codec: cadmpeg_ir::codec_id!("solidedge"),
+            value: NativeNameValue::Integers(vec![i64::from(proxy.id)]),
+        }),
+        domain: None,
+        witness: Some(Witness {
+            endpoints: Some([start_point, finish]),
+            curves: vec![InlineCurve::Line(curve)],
+            ..Witness::default()
+        }),
+        resolved: None,
+        resolution: None,
+    };
+    Ok(Selection {
+        at: Anchor::Input,
+        picks: Picks::Named(Members::new(vec![pick]).map_err(str::to_owned)?),
+        native: None,
+    })
+}
+
+fn circular_selection<O: MemberOrder>(
+    proxy: &Object<'_>,
+    at: usize,
+    arc: bool,
+) -> Result<Selection<O>, String> {
+    if proxy.bytes.get(at) != Some(&if arc { 16 } else { 15 }) {
+        return Err("the circular edge tag does not match its class".to_owned());
+    }
+    let vector = |offset| -> Result<[f64; 3], String> {
+        Ok([
+            finite_at(proxy.bytes, at + offset, "circle")?,
+            finite_at(proxy.bytes, at + offset + 8, "circle")?,
+            finite_at(proxy.bytes, at + offset + 16, "circle")?,
+        ])
+    };
+    let center = vector(proxy_arc::CENTER)?;
+    let axis = vector(proxy_arc::AXIS)?;
+    let reference = vector(proxy_arc::REFERENCE)?;
+    if finite_at(proxy.bytes, at + proxy_arc::SCALE, "circle scale")? != 1.0
+        || finite_at(proxy.bytes, at + proxy_arc::START, "circle start")? != 0.0
+    {
+        return Err("the circular edge has an unsupported parameter gauge".to_owned());
+    }
+    let radius = reference.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let curve = CircleCurve::try_new(
+        Point3::new(
+            center[0] * MM_PER_M,
+            center[1] * MM_PER_M,
+            center[2] * MM_PER_M,
+        ),
+        Vector3::new(axis[0], axis[1], axis[2]),
+        Vector3::new(
+            reference[0] / radius,
+            reference[1] / radius,
+            reference[2] / radius,
+        ),
+        radius * MM_PER_M,
+    )
+    .map_err(str::to_owned)?;
+    let end = if arc {
+        finite_at(proxy.bytes, at + proxy_arc::END, "arc end")?
+    } else {
+        std::f64::consts::TAU
+    };
+    if end == 0.0 {
+        return Err("the circular edge has an empty parameter interval".to_owned());
+    }
+    let end = FiniteReal::new(end).ok_or_else(|| "the arc end is not finite".to_owned())?;
+    let start = FiniteReal::new(0.0).ok_or_else(|| "the arc start is not finite".to_owned())?;
+    Ok(Selection {
+        at: Anchor::Input,
+        picks: Picks::Named(
+            Members::new(vec![Picked {
+                target: PickTarget::Native { within: None },
+                context: None,
+                native: Some(NativeName {
+                    codec: cadmpeg_ir::codec_id!("solidedge"),
+                    value: NativeNameValue::Integers(vec![i64::from(proxy.id)]),
+                }),
+                domain: Some(PickDomain::EdgeInterval { start, end }),
+                witness: Some(Witness {
+                    curves: vec![InlineCurve::Circle(curve)],
+                    ..Witness::default()
+                }),
+                resolved: None,
+                resolution: None,
+            }])
+            .map_err(str::to_owned)?,
+        ),
+        native: None,
+    })
 }
 
 fn controls() -> BlendControls {
@@ -216,10 +364,17 @@ fn line_edge(proxy: &Object<'_>) -> Result<([f64; 3], [f64; 3], f64), String> {
     let mut start = [0.0; 3];
     let mut direction = [0.0; 3];
     for i in 0..3 {
-        start[i] = finite_at(proxy.bytes, at + 1 + 8 * i, "edge start")?;
-        direction[i] = finite_at(proxy.bytes, at + 25 + 8 * i, "edge direction")?;
+        start[i] = finite_at(proxy.bytes, at + proxy_line::START + 8 * i, "edge start")?;
+        direction[i] = finite_at(
+            proxy.bytes,
+            at + proxy_line::DIRECTION + 8 * i,
+            "edge direction",
+        )?;
     }
-    let length = finite_at(proxy.bytes, at + 57, "edge length")?;
+    if finite_at(proxy.bytes, at + proxy_line::ZERO, "edge start parameter")? != 0.0 {
+        return Err("the straight edge has a nonzero start parameter".to_owned());
+    }
+    let length = finite_at(proxy.bytes, at + proxy_line::LENGTH, "edge length")?;
     Ok((start, direction, length))
 }
 
@@ -546,7 +701,7 @@ fn hole(
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
         })),
-        selection_unread: false,
+        selection_reasons: Vec::new(),
         thread_unread,
     })
 }
@@ -574,6 +729,7 @@ fn round(
         return Err("it names no edge set".to_owned());
     }
     let mut sets = Vec::new();
+    let mut selection_reasons = Vec::new();
     for k in 0..count {
         let kind_at = stride(
             ROUND_KIND_AFTER_NAME,
@@ -601,8 +757,21 @@ fn round(
         } else {
             return Err(format!("the kind {kind} of set {k} is not 1"));
         };
+        let edges = proxy_at(
+            cluster,
+            types,
+            object,
+            end,
+            stride(ROUND_PROXY_AFTER_NAME, k, ROUND_STRIDE)?,
+            "edge",
+        )
+        .and_then(|proxy| edge_selection(&proxy))
+        .unwrap_or_else(|reason| {
+            selection_reasons.push(reason);
+            unread()
+        });
         sets.push(FilletSet::Edges {
-            edges: unread(),
+            edges,
             section: FilletSection {
                 size: Some(size),
                 profile: None,
@@ -619,7 +788,7 @@ fn round(
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
         })),
-        selection_unread: true,
+        selection_reasons,
         thread_unread: false,
     })
 }
@@ -669,10 +838,27 @@ fn chamfer(
     if reference.is_some() && slot(object, end, CHAMFER_REFERENCE_AFTER_NAME).is_err() {
         return Err("the block has no reference slot".to_owned());
     }
+    let mut selection_reasons = Vec::new();
+    let edges = proxy_at(
+        cluster,
+        types,
+        object,
+        end,
+        CHAMFER_EDGES_AFTER_NAME,
+        "edge",
+    )
+    .and_then(|proxy| edge_selection(&proxy))
+    .unwrap_or_else(|reason| {
+        selection_reasons.push(reason);
+        unread()
+    });
+    if reference.is_some() {
+        selection_reasons.push("the chamfer reference face is not read".to_owned());
+    }
     Ok(Read {
         operation: FeatureOperation::Chamfer(Box::new(Chamfer {
             sets: vec![ChamferSet {
-                edges: unread(),
+                edges,
                 size: Some(size),
                 reference,
                 flip: None,
@@ -682,7 +868,7 @@ fn chamfer(
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
         })),
-        selection_unread: true,
+        selection_reasons,
         thread_unread: false,
     })
 }
@@ -700,6 +886,7 @@ pub(crate) fn project(
     losses: &mut Vec<LossNote>,
 ) {
     let mut selections = 0_usize;
+    let mut causes = BTreeMap::<String, usize>::new();
     let mut threads = 0_usize;
     for entry in listed {
         let Kind::Function(Some(function)) = &entry.kind else {
@@ -732,7 +919,10 @@ pub(crate) fn project(
             Ok(read) => {
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = read.operation;
-                    selections += usize::from(read.selection_unread);
+                    selections += usize::from(!read.selection_reasons.is_empty());
+                    for reason in read.selection_reasons {
+                        *causes.entry(reason).or_default() += 1;
+                    }
                     threads += usize::from(read.thread_unread);
                 }
             }
@@ -744,9 +934,13 @@ pub(crate) fn project(
         }
     }
     if selections > 0 {
+        let details = causes
+            .into_iter()
+            .map(|(cause, count)| format!("{count}: {cause}"))
+            .collect::<Vec<_>>()
+            .join("; ");
         losses.push(SolidEdgeLossCode::FeatureSelectionUnread.note(format!(
-            "{selections} feature(s) select edges that are not read; each states an unread \
-             selection"
+            "{selections} feature(s) retain unread selections: {details}"
         )));
     }
     if threads > 0 {

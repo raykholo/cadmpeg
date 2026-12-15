@@ -648,3 +648,128 @@ fn unknown_chamfer_type_stays_unresolved() {
     assert!(unresolved(&result, OperationFamily::Chamfer));
     assert!(codes(&result).contains(&"feature.dressup-unread".to_owned()));
 }
+
+#[test]
+fn straight_round_edge_retains_proxy_and_millimetre_witness() {
+    let result = variable_round(
+        [[-0.02, -0.015, 0.02], [0.02, -0.015, 0.02]],
+        [0.002, 0.004],
+        0.04,
+    );
+    let FilletSet::Edges { edges, .. } = &fillet(&result).sets[0] else {
+        panic!("expected edges")
+    };
+    let Picks::Named(members) = &edges.picks else {
+        panic!("expected named picks")
+    };
+    let picks = members.as_slice();
+    assert_eq!(picks.len(), 1);
+    assert!(matches!(picks[0].target, PickTarget::Native { .. }));
+    assert!(picks[0].native.is_some());
+    assert!(picks[0].resolved.is_none());
+    let endpoints = picks[0].witness.as_ref().unwrap().endpoints.unwrap();
+    assert_eq!(
+        endpoints[0],
+        cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(-20.0, -15.0, 20.0))
+            .unwrap()
+    );
+    assert_eq!(
+        endpoints[1],
+        cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(20.0, -15.0, 20.0))
+            .unwrap()
+    );
+    assert!(!codes(&result).contains(&"feature.selection-unread".to_owned()));
+}
+
+#[test]
+fn straight_chamfer_edge_reads_and_invalid_geometry_stays_unread() {
+    for length in [0.04, -0.04, f64::NAN] {
+        let result = decode(dressup_document(
+            CHAMFER,
+            None,
+            &[
+                (68, Dress::Value(Slot::Double(41.0))),
+                (
+                    128,
+                    Dress::Edge {
+                        start: [0.0; 3],
+                        direction: [1.0, 0.0, 0.0],
+                        length,
+                    },
+                ),
+                (156, Dress::Value(Slot::Dim(0.002))),
+            ],
+        ));
+        let FeatureOperation::Chamfer(op) = operation(&result) else {
+            panic!("expected chamfer")
+        };
+        assert_eq!(
+            matches!(op.sets[0].edges.picks, Picks::Named(_)),
+            length > 0.0
+        );
+        assert_eq!(
+            codes(&result).contains(&"feature.selection-unread".to_owned()),
+            length.is_nan() || length <= 0.0
+        );
+    }
+}
+
+#[test]
+fn circular_proxy_preserves_native_identity_and_arc_interval() {
+    for arc in [false, true] {
+        let mut bytes = vec![0_u8; 8];
+        bytes.extend_from_slice(if arc {
+            &[0x16, 0x66, 0x43, 0x6b, 0x16, 0x3a]
+        } else {
+            &[0x92, 0xda, 0x66, 0x66, 0x16, 0x3a]
+        });
+        bytes.extend_from_slice(&super::GEOMETRY_TAIL);
+        bytes.push(if arc { 16 } else { 15 });
+        for value in [0.0_f64, 0.0, 0.0, 0.0, 0.0, 1.0, 0.005, 0.0, 0.0, 1.0, 0.0] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        if arc {
+            bytes.extend_from_slice(&FRAC_PI_2.to_le_bytes());
+        }
+        let proxy = crate::psm::Object {
+            id: 42,
+            form: 0,
+            flags: 0,
+            bytes: &bytes,
+        };
+        let selection: cadmpeg_ir::design::selection::SetSelection =
+            super::edge_selection(&proxy).unwrap();
+        let Picks::Named(picks) = selection.picks else {
+            panic!("expected named pick")
+        };
+        let pick = &picks.as_slice()[0];
+        let Some(cadmpeg_ir::design::selection::PickDomain::EdgeInterval { start, end }) =
+            &pick.domain
+        else {
+            panic!("expected interval")
+        };
+        assert_eq!(start.get(), 0.0);
+        assert_eq!(
+            end.get(),
+            if arc {
+                FRAC_PI_2
+            } else {
+                std::f64::consts::TAU
+            }
+        );
+        let cadmpeg_ir::geometry::InlineCurve::Circle(circle) =
+            &pick.witness.as_ref().unwrap().curves[0]
+        else {
+            panic!("expected circle")
+        };
+        assert!(near(circle.radius().get(), 5.0));
+        bytes.truncate(bytes.len() - 1);
+        let proxy = crate::psm::Object {
+            id: 42,
+            form: 0,
+            flags: 0,
+            bytes: &bytes,
+        };
+        assert!(super::edge_selection::<cadmpeg_ir::design::selection::Unordered>(&proxy).is_err());
+    }
+}

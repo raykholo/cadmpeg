@@ -1105,6 +1105,7 @@ pub(crate) fn dressup_document(
                 length,
             } => {
                 let mut bytes = proxy_geometry_prefix();
+                bytes[10..16].copy_from_slice(&[0x74, 0x0c, 0x54, 0x25, 0x15, 0x3a]);
                 bytes.push(3);
                 for value in start.iter().chain(direction.iter()) {
                     bytes.extend_from_slice(&value.to_le_bytes());

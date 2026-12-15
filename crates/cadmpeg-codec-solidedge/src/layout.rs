@@ -373,3 +373,35 @@ pub(crate) mod parts_lite_body_name {
     /// Offset of `count` (`u32`, little-endian). Spec §10.2.
     pub(crate) const COUNT: usize = 76;
 }
+
+/// Byte offsets for the `proxy_line` record.
+///
+/// Spec §7.5. Record length 65 B.
+pub(crate) mod proxy_line {
+    /// Offset of `start` (`f64[3]`, little-endian). Spec §7.5.
+    pub(crate) const START: usize = 1;
+    /// Offset of `direction` (`f64[3]`, little-endian). Spec §7.5.
+    pub(crate) const DIRECTION: usize = 25;
+    /// Offset of `zero` (`f64`, little-endian). Spec §7.5.
+    pub(crate) const ZERO: usize = 49;
+    /// Offset of `length` (`f64`, little-endian). Spec §7.5.
+    pub(crate) const LENGTH: usize = 57;
+}
+
+/// Byte offsets for the `proxy_arc` record.
+///
+/// Spec §7.5. Record length 97 B.
+pub(crate) mod proxy_arc {
+    /// Offset of `center` (`f64[3]`, little-endian). Spec §7.5.
+    pub(crate) const CENTER: usize = 1;
+    /// Offset of `axis` (`f64[3]`, little-endian). Spec §7.5.
+    pub(crate) const AXIS: usize = 25;
+    /// Offset of `reference` (`f64[3]`, little-endian). Spec §7.5.
+    pub(crate) const REFERENCE: usize = 49;
+    /// Offset of `scale` (`f64`, little-endian). Spec §7.5.
+    pub(crate) const SCALE: usize = 73;
+    /// Offset of `start` (`f64`, little-endian). Spec §7.5.
+    pub(crate) const START: usize = 81;
+    /// Offset of `end` (`f64`, little-endian). Spec §7.5.
+    pub(crate) const END: usize = 89;
+}

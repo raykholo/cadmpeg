@@ -486,6 +486,38 @@ Unstated regions:
 
 - `0..76` (76 B): §10.2 states no field between the end of the feature name and the body name count.
 
+## `proxy_line`
+
+Spec §7.5 · layout: byte offsets · size: 65 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dressup.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `tag` | `u8` | little | spec | The geometry record starts at the byte after it. |
+| 1 | 24 | `start` | `f64[3]` | little | spec | The geometry record starts at the byte after it. |
+| 25 | 24 | `direction` | `f64[3]` | little | spec | The geometry record starts at the byte after it. |
+| 49 | 8 | `zero` | `f64` | little | spec | The geometry record starts at the byte after it. |
+| 57 | 8 | `length` | `f64` | little | spec | The geometry record starts at the byte after it. |
+
+## `proxy_arc`
+
+Spec §7.5 · layout: byte offsets · size: 97 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dressup.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `tag` | `u8` | little | spec | The geometry record starts at the byte after it. |
+| 1 | 24 | `center` | `f64[3]` | little | spec | The geometry record starts at the byte after it. |
+| 25 | 24 | `axis` | `f64[3]` | little | spec | The geometry record starts at the byte after it. |
+| 49 | 24 | `reference` | `f64[3]` | little | spec | The geometry record starts at the byte after it. |
+| 73 | 8 | `scale` | `f64` | little | spec | The geometry record starts at the byte after it. |
+| 81 | 8 | `start` | `f64` | little | spec | The geometry record starts at the byte after it. |
+| 89 | 8 | `end` | `f64` | little | spec | The geometry record starts at the byte after it. |
+
 ## Not tabulated
 
 | Area | Spec | Reason |

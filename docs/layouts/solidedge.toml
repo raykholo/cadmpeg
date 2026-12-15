@@ -1132,3 +1132,103 @@ offset = 76
 type = "u32"
 source = "spec"
 anchor = "| 76 | `u32` body name count `k` |"
+
+[[record]]
+name = "proxy_line"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dressup.rs"
+section = "7.5"
+anchor = "The geometry record starts at the byte after it."
+size = 65
+
+[[record.field]]
+name = "tag"
+offset = 0
+type = "u8"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."
+
+[[record.field]]
+name = "start"
+offset = 1
+type = "f64[3]"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."
+
+[[record.field]]
+name = "direction"
+offset = 25
+type = "f64[3]"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."
+
+[[record.field]]
+name = "zero"
+offset = 49
+type = "f64"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."
+
+[[record.field]]
+name = "length"
+offset = 57
+type = "f64"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."
+
+[[record]]
+name = "proxy_arc"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dressup.rs"
+section = "7.5"
+anchor = "The geometry record starts at the byte after it."
+size = 97
+
+[[record.field]]
+name = "tag"
+offset = 0
+type = "u8"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."
+
+[[record.field]]
+name = "center"
+offset = 1
+type = "f64[3]"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."
+
+[[record.field]]
+name = "axis"
+offset = 25
+type = "f64[3]"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."
+
+[[record.field]]
+name = "reference"
+offset = 49
+type = "f64[3]"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."
+
+[[record.field]]
+name = "scale"
+offset = 73
+type = "f64"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."
+
+[[record.field]]
+name = "start"
+offset = 81
+type = "f64"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."
+
+[[record.field]]
+name = "end"
+offset = 89
+type = "f64"
+source = "spec"
+anchor = "The geometry record starts at the byte after it."

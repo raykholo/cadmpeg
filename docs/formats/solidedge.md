@@ -570,6 +570,13 @@ The arc starts at `t` = `0` and ends at the end angle.
 The end point of a straight edge is the start point plus the length times the
 direction. The unit normal of a planar face points out of the material.
 
+The decoder states straight, circular and arc edge proxies as native named
+picks anchored at the feature input. The native name is the proxy object
+identifier. The witness retains the geometry in millimetres; an arc also
+retains its parameter interval. This does not assign a portable feature name
+or a final-state B-rep edge. Unrecognized or invalid proxy geometry stays
+unread with `feature.selection-unread`. Chamfer reference faces remain unread.
+
 ### 7.6 Thin walls
 
 A `CLSID_JMPart` feature with function `JMThinwallAssocFunctionNew` stores a
