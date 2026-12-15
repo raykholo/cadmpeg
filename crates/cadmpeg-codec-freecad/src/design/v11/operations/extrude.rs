@@ -65,10 +65,11 @@ pub(super) fn state(
                     start: Box::new(Limit::ThroughAll),
                     end: Box::new(Limit::ThroughAll),
                 }),
-                _ => {
-                    dropped.push("mirrored termination");
-                    None
-                }
+                limit => Some(Span::Symmetric {
+                    amount: None,
+                    measure: None,
+                    limit: Some(Box::new(limit)),
+                }),
             },
             side.draft,
             None,

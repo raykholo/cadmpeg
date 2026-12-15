@@ -1413,3 +1413,67 @@ fn compound_keeps_ordered_distinct_links_as_tools() {
         matches!(picks.as_slice(), [a, b] if matches!(&a.target, PickTarget::FeatureResult(id) if id.as_str().ends_with("#B")) && matches!(&b.target, PickTarget::FeatureResult(id) if id.as_str().ends_with("#A")))
     );
 }
+
+#[test]
+fn symmetric_pad_and_pocket_keep_nonblind_limits() {
+    use cadmpeg_ir::design::ops::shared::{Limit, Span};
+    use cadmpeg_ir::design::selection::Picks;
+
+    for class in ["Pad", "Pocket"] {
+        for termination in [1, 2, 3] {
+            let document = format!(
+                r#"<Document SchemaVersion="4" FileVersion="1">
+<Objects Count="3"><Object type="Sketcher::SketchObject" name="Sketch"/><Object type="Part::Box" name="Target"/><Object type="PartDesign::{class}" name="Sweep"/></Objects>
+<ObjectData Count="3"><Object name="Sketch"><Properties Count="0"/></Object>
+<Object name="Target"><Properties Count="3">
+<Property name="Length" type="App::PropertyLength"><Float value="1"/></Property>
+<Property name="Width" type="App::PropertyLength"><Float value="1"/></Property>
+<Property name="Height" type="App::PropertyLength"><Float value="1"/></Property>
+</Properties></Object>
+<Object name="Sweep"><Properties Count="6">
+<Property name="Profile" type="App::PropertyLink"><Link value="Sketch"/></Property>
+<Property name="SideType" type="App::PropertyEnumeration"><Integer value="2"/></Property>
+<Property name="Type" type="App::PropertyEnumeration"><Integer value="{termination}"/></Property>
+<Property name="UpToFace" type="App::PropertyLinkSub"><LinkSub value="Target" count="1"><Sub value="Face1"/></LinkSub></Property>
+<Property name="UseCustomVector" type="App::PropertyBool"><Bool value="true"/></Property>
+<Property name="Direction" type="App::PropertyVector"><PropertyVector valueX="0" valueY="0" valueZ="1"/></Property>
+</Properties></Object></ObjectData></Document>"#
+            );
+            let ir = decode(&archive(&document), DecodeDepth::Design);
+            let feature = ir
+                .design
+                .features
+                .iter()
+                .find(|feature| feature.id.as_str() == "fcstd:design:feature#Sweep")
+                .unwrap();
+            let FeatureOperation::Extrude(extrude) = &feature.definition.operation else {
+                panic!("{:?}", feature.definition.operation);
+            };
+            if class == "Pocket" && termination == 1 {
+                assert!(
+                    matches!(&extrude.span, Some(Span::Between { start, end }) if matches!(start.as_ref(), Limit::ThroughAll) && matches!(end.as_ref(), Limit::ThroughAll))
+                );
+                continue;
+            }
+            let Some(Span::Symmetric {
+                amount: None,
+                limit: Some(limit),
+                ..
+            }) = &extrude.span
+            else {
+                panic!("{:?}", extrude.span);
+            };
+            match termination {
+                1 => assert!(matches!(limit.as_ref(), Limit::Last)),
+                2 => assert!(matches!(limit.as_ref(), Limit::Next)),
+                3 => {
+                    let Limit::ToGeometry { target, .. } = limit.as_ref() else {
+                        panic!("{limit:?}")
+                    };
+                    assert!(matches!(&target.picks, Picks::Named(_)));
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+}

@@ -1038,3 +1038,73 @@ fn part_extrusion_revolve_and_mirror_resolve_current_state_reference_picks() {
         Some([EntityRef::Face(_)])
     ));
 }
+
+#[test]
+fn symmetric_uptoface_resolves_in_the_input_state() {
+    use cadmpeg_ir::design::ops::shared::{Limit, Span};
+
+    let brep = std::str::from_utf8(MINIMAL_SOLID_BREP)
+        .unwrap()
+        .replace("Sh 1001000 +3 0 *", "Sh 1001000 +3 0 -3 0 *");
+    for kind in ["Pad", "Pocket"] {
+        let xml = format!(
+            r#"<Document SchemaVersion="4" FileVersion="1">
+<Objects Count="4"><Object type="PartDesign::Body" name="Body"/><Object type="PartDesign::Pad" name="Base"/><Object type="Sketcher::SketchObject" name="Sketch"/><Object type="PartDesign::{kind}" name="Sweep"/></Objects>
+<ObjectData Count="4">
+<Object name="Body"><Properties Count="3">
+<Property name="Group" type="App::PropertyLinkList"><LinkList count="3"><Link value="Sketch"/><Link value="Base"/><Link value="Sweep"/></LinkList></Property>
+<Property name="Tip" type="App::PropertyLink"><Link value="Sweep"/></Property>
+<Property name="Shape" type="Part::PropertyPartShape"><Part file="Body.Shape.brp"/></Property>
+</Properties></Object>
+<Object name="Base"><Properties Count="2"><Property name="BaseFeature" type="App::PropertyLink"><Link value=""/></Property><Property name="Shape" type="Part::PropertyPartShape"><Part file="Base.Shape.brp"/></Property></Properties></Object>
+<Object name="Sketch"><Properties Count="0"/></Object>
+<Object name="Sweep"><Properties Count="8">
+<Property name="BaseFeature" type="App::PropertyLink"><Link value="Base"/></Property>
+<Property name="Profile" type="App::PropertyLink"><Link value="Sketch"/></Property>
+<Property name="SideType" type="App::PropertyEnumeration"><Integer value="2"/></Property>
+<Property name="Type" type="App::PropertyEnumeration"><Integer value="3"/></Property>
+<Property name="UpToFace" type="App::PropertyLinkSub"><LinkSub value="Base" count="1"><Sub value="Face1"/></LinkSub></Property>
+<Property name="UseCustomVector" type="App::PropertyBool"><Bool value="true"/></Property>
+<Property name="Direction" type="App::PropertyVector"><PropertyVector valueX="0" valueY="0" valueZ="1"/></Property>
+<Property name="Shape" type="Part::PropertyPartShape"><Part file="Sweep.Shape.brp"/></Property>
+</Properties></Object></ObjectData></Document>"#
+        );
+        let bytes = archive_entries(&[
+            ("Document.xml", xml.as_bytes()),
+            ("Base.Shape.brp", brep.as_bytes()),
+            ("Sweep.Shape.brp", brep.as_bytes()),
+            ("Body.Shape.brp", brep.as_bytes()),
+        ]);
+        let result = FcstdCodec
+            .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+            .unwrap();
+        let ir = result.ir();
+        let feature = ir
+            .design
+            .features
+            .iter()
+            .find(|feature| crate::test_support::of_object(feature, "Sweep"))
+            .unwrap();
+        let FeatureOperation::Extrude(extrude) = &feature.definition.operation else {
+            panic!("extrude")
+        };
+        let Some(Span::Symmetric {
+            limit: Some(limit), ..
+        }) = &extrude.span
+        else {
+            panic!("symmetric span")
+        };
+        let Limit::ToGeometry { target, .. } = limit.as_ref() else {
+            panic!("face limit")
+        };
+        assert_eq!(target.at, Anchor::Input);
+        let Picks::Named(picks) = &target.picks else {
+            panic!("named face")
+        };
+        assert!(matches!(
+            picks.as_slice()[0].resolved.as_deref(),
+            Some([EntityRef::Face(_)])
+        ));
+        assert_valid_document(ir);
+    }
+}

@@ -578,12 +578,22 @@ impl StatePickContext<'_> {
                 if let Some(ExtrudeDirection::Along { direction, .. }) = &mut extrude.direction {
                     self.resolve_inputs(&mut direction.inputs, entering)?;
                 }
-                if let Some(Span::Between { start, end }) = &mut extrude.span {
-                    for limit in [start.as_mut(), end.as_mut()] {
-                        if let Limit::ToGeometry { target, .. } = limit {
+                match &mut extrude.span {
+                    Some(Span::Between { start, end }) => {
+                        for limit in [start.as_mut(), end.as_mut()] {
+                            if let Limit::ToGeometry { target, .. } = limit {
+                                self.resolve_selection(target, entering)?;
+                            }
+                        }
+                    }
+                    Some(Span::Symmetric {
+                        limit: Some(limit), ..
+                    }) => {
+                        if let Limit::ToGeometry { target, .. } = limit.as_mut() {
                             self.resolve_selection(target, entering)?;
                         }
                     }
+                    _ => {}
                 }
             }
             FeatureOperation::Revolve(revolve) => {
