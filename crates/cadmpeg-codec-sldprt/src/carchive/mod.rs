@@ -62,6 +62,7 @@ pub(crate) struct Walk {
     pub(crate) cabinet_tails: Vec<reader::CabinetTail>,
     /// The scale factors of the `moScale_c` objects read.
     pub(crate) scale_tails: Vec<reader::ScaleTail>,
+    pub(crate) composite_curves: Vec<(String, reader::V)>,
     /// `(vertex_count, face_count)` of walked `moMacroFeature_c` mesh parts.
     pub(crate) macro_meshes: Vec<(u32, u32)>,
     pub(crate) layout_assumptions: Vec<String>,
@@ -280,6 +281,7 @@ fn read<'b>(
         native_body_lists: r.native_body_lists,
         cabinet_tails: r.cabinet_tails,
         scale_tails: r.scale_tails,
+        composite_curves: r.composite_curves,
         macro_meshes: r.macro_meshes,
         layout_assumptions: r.layout_assumptions,
         #[cfg(test)]

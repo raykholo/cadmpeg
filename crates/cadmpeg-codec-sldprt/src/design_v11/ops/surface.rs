@@ -156,7 +156,22 @@ pub(super) fn curve(mut reader: Reader<'_>) -> FeatureOperation {
     };
     FeatureOperation::Curve(Box::new(CurveFeature {
         definition,
-        native_options: NativeOptions::new(),
+        native_options: reader
+            .record
+            .properties
+            .iter()
+            .filter(|(key, _)| key.as_str().starts_with("CompositeCurve"))
+            .filter_map(|(key, value)| {
+                let key = cadmpeg_ir::design::names::CodecName::new(
+                    &cadmpeg_ir::codec_id!("sldprt"),
+                    key.as_str(),
+                )?;
+                let value = cadmpeg_core::text::NonBlankString::new(value.clone())?;
+                Some((key, cadmpeg_ir::design::options::NativeOption::Text(
+                    cadmpeg_ir::design::dimension::Dimension::Literal(value),
+                )))
+            })
+            .collect(),
         source_settings: NativeOptions::new(),
     }))
 }
