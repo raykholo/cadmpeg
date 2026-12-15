@@ -382,3 +382,24 @@ application shows with the stored records.
 
 **Conflict.** `parasolid.md` §5.1 and §5.3 state an owner for these records
 that the `.sldprt` reading does not use.
+
+## XX-TBD: Helix form carrier parameter map
+
+**Question.** Which parameter map connects `HELIX_CU_FORM` and
+`HELIX_SU_FORM` to their spline carriers?
+
+**Known.** `CURVE_DATA.analytic_form` references a curve form.
+`SURFACE_DATA.analytic_form` references a surface form. `B_CURVE` and
+`B_SURFACE` have separate `data` and `nurbs` references. The curve helix
+form stores `axis_pt`, `axis_dir`, `hand`, `turns`, `pitch`, `gap`, and
+`tol`. The surface helix form stores `axis_pt`, `axis_dir`, `point`,
+`hand`, `turns`, `pitch`, and `tol`. The curve form has no radial start
+vector. A NURBS reference establishes carrier identity; it does not
+establish agreement with the helix construction.
+
+**Need.** Save a cylindrical helix with a spline carrier. Change the start
+angle, handedness, and pitch in separate saves. Compare the form fields,
+carrier references, knot interval, evaluated endpoints, and endpoint
+derivatives. Repeat for a conical helix and a helical surface. Establish
+the radial frame, pitch units, hand codes, and parameter map before
+attaching a helix construction to the carrier.
