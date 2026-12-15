@@ -4395,10 +4395,7 @@ fn project_shell(
         return None;
     }
     let thickness =
-        cadmpeg_ir::scalar::PositiveLength::try_from(
-                length_parameter(source, 3, index)?,
-            )
-            .ok()?;
+        cadmpeg_ir::scalar::PositiveLength::try_from(length_parameter(source, 3, index)?).ok()?;
     let direction = enum16(source, 0, PmDcFeatureEnumFamily::ShellDirection, index);
     let mut overrides = Vec::new();
     for reference in
