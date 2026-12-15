@@ -116,7 +116,7 @@ fn valid_input_selections(
 ) -> bool {
     use crate::design::decode::operands::work_constructions as constructions;
     use crate::design::decode::placement_construction::work_planes::{
-        ANGLE_REF_TYPE, TANGENT_REF_TYPE,
+        ANGLE_REF_TYPE, OFFSET_REF_TYPE, TANGENT_REF_TYPE,
     };
     use records::feature::scope::DesignWorkPlaneInput;
     use records::recipes::ConstructionRecipeKind;
@@ -169,7 +169,7 @@ fn valid_input_selections(
                             .and_then(header)
                             .is_none_or(|next| offset.checked_add(8) == Some(next.byte_offset))
                 }
-                (TANGENT_REF_TYPE, DesignWorkPlaneInput::Recipe(input)) => {
+                (TANGENT_REF_TYPE | OFFSET_REF_TYPE, DesignWorkPlaneInput::Recipe(input)) => {
                     let envelope =
                         |index: u32| (0..=3).any(|delta| record.checked_add(delta) == Some(index));
                     let mut named = ctx

@@ -7,7 +7,7 @@ use super::entity_selections::{
 use super::recipe_operands::parse_vertex_recipe;
 use crate::container::ContainerScan;
 use crate::design::decode::placement_construction::work_planes::{
-    has_operand, solved_frame, unique_placement, ANGLE_REF_TYPE, TANGENT_REF_TYPE,
+    has_operand, solved_frame, unique_placement, ANGLE_REF_TYPE, OFFSET_REF_TYPE, TANGENT_REF_TYPE,
     THREE_POINT_REF_TYPE,
 };
 use crate::design::decode::record::{recover, DesignRecord};
@@ -261,7 +261,9 @@ pub(crate) fn bind_work_plane_input_selections(
                 scope, placements,
             )
             .map(|placement| placement.fields.ref_type.value)
-            .filter(|ref_type| [ANGLE_REF_TYPE, TANGENT_REF_TYPE].contains(ref_type))
+            .filter(|ref_type| {
+                [ANGLE_REF_TYPE, OFFSET_REF_TYPE, TANGENT_REF_TYPE].contains(ref_type)
+            })
         else {
             continue;
         };
@@ -285,9 +287,17 @@ pub(crate) fn bind_work_plane_input_selections(
         let selections = member_headers
             .iter()
             .filter_map(|header| {
-                if ref_type == ANGLE_REF_TYPE {
-                    return work_plane_input_selection(bytes, &registrations, header)
-                        .map(crate::records::feature::scope::DesignWorkPlaneInput::Entity);
+                if ref_type != TANGENT_REF_TYPE {
+                    if let Some(selection) =
+                        work_plane_input_selection(bytes, &registrations, header)
+                    {
+                        return Some(
+                            crate::records::feature::scope::DesignWorkPlaneInput::Entity(selection),
+                        );
+                    }
+                    if ref_type == ANGLE_REF_TYPE {
+                        return None;
+                    }
                 }
                 let limit = member_headers
                     .iter()

@@ -285,9 +285,9 @@ fn work_plane_validator_admits_input_selections_only_on_an_angle_or_offset_place
 }
 
 #[test]
-fn work_plane_validator_admits_recipe_inputs_only_on_a_tangent_placement() {
+fn work_plane_validator_admits_recipe_inputs_on_tangent_and_offset_placements() {
     use crate::design::decode::placement_construction::work_planes::{
-        bind, ANGLE_REF_TYPE, TANGENT_REF_TYPE,
+        bind, ANGLE_REF_TYPE, OFFSET_REF_TYPE, TANGENT_REF_TYPE,
     };
     use crate::records::decal::DesignRecordHeader;
     use crate::records::entity_header::{BaseTypeGuid, SegmentType, SegmentTypeData};
@@ -356,7 +356,7 @@ fn work_plane_validator_admits_recipe_inputs_only_on_a_tangent_placement() {
     let vertex = ConstructionRecipeKind::Vertex;
     crate::test_support::with_decode_context(|service_ctx| {
         let ir = cadmpeg_ir::examples::unit_cube().unwrap();
-        for ref_type in [TANGENT_REF_TYPE, ANGLE_REF_TYPE] {
+        for ref_type in [TANGENT_REF_TYPE, OFFSET_REF_TYPE, ANGLE_REF_TYPE] {
             let mut placement = placements().remove(0);
             placement.fields.ref_type.value = ref_type;
             let mut scope = scope_referencing(&[
@@ -439,10 +439,10 @@ fn work_plane_validator_admits_recipe_inputs_only_on_a_tangent_placement() {
             let read = vec![input(FIRST, 150, face), input(SECOND, 250, vertex)];
             assert_eq!(
                 valid(&typed, &with(read.clone())),
-                ref_type == TANGENT_REF_TYPE,
+                ref_type != ANGLE_REF_TYPE,
                 "refType {ref_type}"
             );
-            if ref_type != TANGENT_REF_TYPE {
+            if ref_type == ANGLE_REF_TYPE {
                 continue;
             }
             let owner_first = crate::native::F3dNative {

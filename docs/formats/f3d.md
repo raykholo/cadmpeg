@@ -4832,3 +4832,11 @@ definitions occupy separate `Iron.Toolpath`, `Iron.NcCode`,
 `Iron.ToolpathSliceData`, `Iron.ProcessSimResults`, and `Iron.Machine` data.
 
 Manufacture definitions stay in the `native.f3d` CAM arenas. `cam.native-only` records that they have no CADIR model record.
+
+An offset `WorkPlane` with one decoded face recipe among its input selections
+retains that recipe as the parent of its `AlongDistance` parameter. The reader
+uses the feature's input state to read the recipe selection. It does not derive
+the parent from the final model. The loss
+`f3d/work-plane.offset-recipe-parent-assumed` states the assumption that the sole
+face recipe is the parent and positive distance follows its normal. With no
+sole face recipe, the solved-frame parent inference remains applicable.

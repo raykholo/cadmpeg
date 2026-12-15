@@ -1007,6 +1007,13 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
             &design.design_placement_constructions,
         ),
     );
+    crate::design::decode::operands::work_constructions::bind_offset_plane_parent_selections(
+        scan,
+        &mut design.design_parameter_scopes,
+        &design.design_record_headers,
+        &prereqs.design_types,
+        &design.design_placement_constructions,
+    )?;
     crate::design::decode::operands::work_constructions::bind_work_plane_input_selections(
         scan,
         &mut design.design_parameter_scopes,
@@ -1014,13 +1021,6 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
         &prereqs.design_types,
         &design.design_placement_constructions,
         &prereqs.construction_recipes,
-    )?;
-    crate::design::decode::operands::work_constructions::bind_offset_plane_parent_selections(
-        scan,
-        &mut design.design_parameter_scopes,
-        &design.design_record_headers,
-        &prereqs.design_types,
-        &design.design_placement_constructions,
     )?;
     losses.extend(
         crate::design::decode::placement_construction::work_planes::class_pair_inferred_axis_losses(

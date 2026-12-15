@@ -123,6 +123,7 @@ pub(crate) enum F3dLossCode {
     WorkPlaneOffsetParentUnread,
     /// An offset plane's parent is derived with the solved plane's orientation.
     WorkPlaneOffsetParentInferred,
+    WorkPlaneOffsetRecipeParentAssumed,
     /// A work plane states the roles of its inputs from its placement rule
     /// without resolving the inputs.
     WorkPlaneInputRolesUnchecked,
@@ -1466,6 +1467,7 @@ impl F3dLossCode {
             Self::WorkPlaneThreePointUnchecked => "work-plane.three-point-unchecked",
             Self::WorkPlaneOffsetParentUnread => "work-plane.offset-parent-unread",
             Self::WorkPlaneOffsetParentInferred => "work-plane.offset-parent-inferred",
+            Self::WorkPlaneOffsetRecipeParentAssumed => "work-plane.offset-recipe-parent-assumed",
             Self::WorkPlaneInputRolesUnchecked => "work-plane.input-roles-unchecked",
             Self::CylinderPlacementUnbound => "feature.cylinder-placement-unbound",
             Self::CylinderLocalFrameAssumed => "feature.cylinder-local-frame-assumed",
@@ -2455,6 +2457,7 @@ impl F3dLossCode {
             | Self::WorkPlaneThreePointUnchecked
             | Self::WorkPlaneOffsetParentUnread
             | Self::WorkPlaneOffsetParentInferred
+            | Self::WorkPlaneOffsetRecipeParentAssumed
             | Self::WorkPlaneInputRolesUnchecked
             | Self::CylinderPlacementUnbound
             | Self::CylinderLocalFrameAssumed
@@ -3225,6 +3228,7 @@ impl F3dLossCode {
             | Self::WorkPlaneThreePointUnchecked
             | Self::WorkPlaneOffsetParentUnread
             | Self::WorkPlaneOffsetParentInferred
+            | Self::WorkPlaneOffsetRecipeParentAssumed
             | Self::WorkPlaneInputRolesUnchecked
             | Self::CylinderPlacementUnbound
             | Self::CylinderLocalFrameAssumed
@@ -3821,6 +3825,7 @@ mod tests {
                 "work-plane.three-point-unchecked",
                 "work-plane.offset-parent-unread",
                 "work-plane.offset-parent-inferred",
+                "work-plane.offset-recipe-parent-assumed",
                 "work-plane.input-roles-unchecked",
                 "feature.cylinder-placement-unbound",
                 "feature.cylinder-local-frame-assumed",

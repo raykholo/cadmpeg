@@ -150,6 +150,17 @@ fn offset_parent_witness(
     })
 }
 
+fn offset_recipe_parent(scope: &DesignParameterScope) -> Option<u32> {
+    use crate::records::feature::scope::DesignWorkPlaneInput;
+    use crate::records::recipes::ConstructionRecipeKind;
+    let [DesignWorkPlaneInput::Recipe(recipe)] =
+        scope.work_plane_frame()?.input_selections.as_deref()?
+    else {
+        return None;
+    };
+    (recipe.recipe_kind == ConstructionRecipeKind::Face).then_some(recipe.record_index)
+}
+
 fn offset_parent(source: &mut Source<'_>, distance: &ScalarDimension) -> Option<OrderedSelection> {
     use cadmpeg_ir::design::selection::PickTarget;
     let ScalarDimension::Length(Dimension::Parameter(id)) = distance else {
@@ -976,6 +987,16 @@ pub(super) fn plane(source: &mut Source<'_>) -> Option<FeatureOperation> {
                             let parent = source.selection(vec![pick], "the parent plane");
                             Ok((
                                 None,
+                                vec![ConstructionInput {
+                                    value: Some(distance),
+                                    ..body::input(parent, Some((Subject::Whole, Relation::Offset)))
+                                }],
+                            ))
+                        } else if let Some(record) = offset_recipe_parent(scope) {
+                            let parent = source.records([record], "the parent plane");
+                            Ok((
+                                Some((F3dLossCode::WorkPlaneOffsetRecipeParentAssumed,
+                                    "the sole decoded face recipe is taken as the offset parent; a positive AlongDistance follows the selected face normal".to_owned())),
                                 vec![ConstructionInput {
                                     value: Some(distance),
                                     ..body::input(parent, Some((Subject::Whole, Relation::Offset)))

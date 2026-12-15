@@ -425,3 +425,82 @@ fn an_offset_work_plane_names_the_origin_plane_that_its_frame_lies_along() {
         }
     }
 }
+
+#[test]
+fn an_offset_face_recipe_keeps_its_parent_when_the_distance_parameter_changes() {
+    use crate::design::decode::placement_construction::work_planes::bind;
+    use crate::design_v11::parameters::OwnerPlace;
+    use crate::records::feature::scope::{DesignWorkPlaneInput, DesignWorkPlaneRecipeInput};
+    use crate::records::recipes::ConstructionRecipeKind;
+    use cadmpeg_ir::design::parameter::ParameterValue;
+    use cadmpeg_ir::scalar::FiniteReal;
+
+    let mut placement = crate::test_support::work_plane::placements().remove(0);
+    placement.fields.ref_type.value = 2;
+    let owner = u32::try_from(placement.fields.values.members[0].local_target().unwrap()).unwrap();
+    let mut scopes = vec![crate::test_support::work_plane::scope(&placement)];
+    assert!(bind(&mut scopes, std::slice::from_ref(&placement)).is_empty());
+    scopes[0].work_plane_frame_mut().unwrap().input_selections =
+        Some(vec![DesignWorkPlaneInput::Recipe(
+            DesignWorkPlaneRecipeInput {
+                record_index: 900,
+                recipe_id: "f3d:Design/BulkStream.dat:recipe#901".into(),
+                recipe_kind: ConstructionRecipeKind::Face,
+            },
+        )]);
+    let list = (
+        crate::ids::native_stream(&scopes[0].id).unwrap().to_owned(),
+        scopes[0].record_index,
+    );
+    placement.fields.extra_offset = None;
+    let mut document = Document::new(scopes).parameter(
+        "AlongDistance",
+        ValueKind::Quantity(Quantity::LENGTH),
+        ParameterValue::Number(FiniteReal::new(5.0).unwrap()),
+    );
+    document
+        .records
+        .design_placement_constructions
+        .push(placement);
+    let native = format!("f3d:Design/BulkStream.dat:design-parameter#{owner}");
+    document.parameters[0].native_ref = cadmpeg_ir::native::native_record_id(native.clone());
+    document.places.insert(
+        native.clone(),
+        OwnerPlace {
+            list,
+            ordinal: 0,
+            owner_index: owner,
+            evaluated: FiniteReal::new(5.0).unwrap(),
+        },
+    );
+    let mut references = Vec::new();
+    for distance in [5.0, 12.0] {
+        document.parameters[0].value =
+            Some(ParameterValue::Number(FiniteReal::new(distance).unwrap()));
+        document.places.get_mut(&native).unwrap().evaluated = FiniteReal::new(distance).unwrap();
+        let stated = document.stated();
+        let FeatureOperation::Datum(datum) = stated.operation else {
+            panic!("a datum")
+        };
+        let DatumElement::Plane(plane) = datum.element else {
+            panic!("a plane")
+        };
+        let [input] = plane.inputs.as_slice() else {
+            panic!("one parent")
+        };
+        assert_eq!(
+            input.value,
+            Some(ScalarDimension::Length(Dimension::Parameter(
+                document.parameters[0].id.clone()
+            )))
+        );
+        assert_eq!(input.role.as_ref().unwrap().relation, Relation::Offset);
+        assert!(stated
+            .losses
+            .iter()
+            .any(|loss| loss.code == F3dLossCode::WorkPlaneOffsetRecipeParentAssumed.kind()));
+        references.push(input.reference.clone());
+    }
+    assert_eq!(references[0], references[1]);
+    assert!(references[0].is_some());
+}
