@@ -101,3 +101,20 @@ a call or its read-back does not match.
 | F10h | Relations3d.AddAngular and AddRigidSet retain the measured locked-angle solver failures. |
 
 A27 adds nested subassembly placements and its reusable Pin helper.
+
+### A28: block angular relations
+
+A28a/b/c exercise `Relations3d.AddAngular` at 30 degrees, 30 degrees
+with `ReverseElement2Direction=True`, and 330 degrees. Both blocks are
+placed and grounded; this family makes no claim about a locked joint or free
+motion. The signature takes two references, two direction booleans, two
+measurement elements, radians, and three positive-side/CCW flags.
+
+The measured probe saved, reopened and resaved each variant, but its generic
+read-back failed on a ground relation. Saving alone does not establish solved
+status. The builder reads only the returned angular relation: solved status,
+angle, `GetDefinition` side flags and both occurrence transforms. The API has
+no reflected reverse-direction property; the requested reversal is recorded
+separately from the measured definition vector and poses. Cards explicitly
+identify this unverified read-back boundary. Unsupported angle/flip combinations
+raise an unmeasured-route error. These fixtures are CC0.

@@ -15,7 +15,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Inventor | 276 | 257 | 19 |
 | NX | 149 | 33 | 116 |
 | Onshape | 228 | 205 | 23 |
-| Solid Edge | 270 | 263 | 7 |
+| Solid Edge | 273 | 266 | 7 |
 | SolidWorks | 211 | 189 | 22 |
 | FreeCAD | 356 | 28 | 328 |
 | Creo | 157 | 0 | 157 |
@@ -569,6 +569,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | O07a | — | — | — | — | scripted | — | — | — | — | — |
 | O08a | — | — | — | — | scripted | — | — | — | — | — |
 | O09a | — | — | — | — | scripted | — | — | — | — | — |
+| A28a | — | — | — | — | — | scripted | — | — | — | — |
+| A28b | — | — | — | — | — | scripted | — | — | — | — |
+| A28c | — | — | — | — | — | scripted | — | — | — | — |
 | S02j | — | — | — | — | — | — | scripted | — | — | — |
 | W01a | — | — | — | — | — | — | scripted | — | — | — |
 | W01b | — | — | — | — | — | — | scripted | — | — | — |

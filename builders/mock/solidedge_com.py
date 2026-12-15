@@ -1466,3 +1466,5 @@ def run(designs, app, output):
         for file in sorted(folder.iterdir()):
             archive.write(file, folder.name+'/'+file.name)
     return rows
+
+SIGNATURES['helpers']['ReadAngular']=(2,None,())
