@@ -102,6 +102,8 @@ impl Reader<'_> {
     fn swept(&mut self, joins: bool) -> SolidOutput {
         let class = self.record.input_class.as_deref().unwrap_or_default();
         let sheet = class.contains("RefSurface")
+            || class == "moNetBlend_c"
+            || matches_alnum_ascii(&self.record.kind, b"boundarysurface")
             || matches_alnum_ascii(&self.record.kind, b"surfacesweep")
             || matches_alnum_ascii(&self.record.kind, b"surfaceloft");
         let op = if class.contains("Cut") {
@@ -303,6 +305,8 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
         && reader.body
         && !class.contains("Cut")
         && !class.contains("RefSurface")
+            || class == "moNetBlend_c"
+            || matches_alnum_ascii(&self.record.kind, b"boundarysurface")
     {
         let feature = reader.feature.id.clone();
         reader.out.sweep_merges.push(feature);
@@ -333,6 +337,7 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
 /// What the loft readers state besides the lofts.
 #[derive(Default)]
 pub(super) struct LoftLosses {
+    options: Vec<FeatureId>,
     /// The lofts that keep sections unread, and which and why.
     sections: Vec<(FeatureId, String)>,
     /// The lofts of three or more sections, with their count.
@@ -355,7 +360,12 @@ impl LoftLosses {
             SldprtLossCode::FeatureLoftGuidesUnresolved
                 .note(format!("{feature} keeps no guide curves: {reason}."))
         });
-        sections.chain(order).chain(guides).collect()
+        let options = self.options.iter().map(|feature| {
+            SldprtLossCode::FeatureLoftOptionsRetained.note(format!(
+                "{feature} keeps its start and end constraints, closed flag and thin-wall settings in native records."
+            ))
+        });
+        sections.chain(order).chain(guides).chain(options).collect()
     }
 }
 
@@ -432,6 +442,7 @@ fn stored_loft(reader: &mut Reader<'_>) -> Option<(Vec<Section>, Vec<Guide>)> {
 }
 
 pub(super) fn loft(mut reader: Reader<'_>) -> FeatureOperation {
+    reader.out.lofts.options.push(reader.feature.id.clone());
     let (sections, guides) = stored_loft(&mut reader).unwrap_or_else(|| {
         let unread = section(reader.unread_picks("the sections of a loft"));
         (vec![unread.clone(), unread], Vec::new())

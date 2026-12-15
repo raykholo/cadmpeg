@@ -1376,6 +1376,25 @@ fn a_loft_picks_the_sketches_its_lanes_name_and_counts_its_guides() {
 }
 
 #[test]
+fn a_loft_reports_its_native_endpoint_and_wall_settings() {
+    loft_of(
+        |sketch, _| LoftOperands {
+            sections: Ok(vec![Ok(sketch.to_owned()); 2]),
+            guides: Ok(0),
+        },
+        |loft, feature, typed| {
+            assert_eq!(sketch_sections(loft), 2);
+            assert!(loft.start.is_none());
+            assert!(loft.end.is_none());
+            assert!(loft.shape.closed.is_none());
+            let note = noted(&typed.operations, SldprtLossCode::FeatureLoftOptionsRetained)
+                .expect("native loft settings are reported");
+            assert!(note.message.contains(feature.id.as_str()));
+        },
+    );
+}
+
+#[test]
 fn a_loft_of_three_sections_states_their_assumed_order() {
     loft_of(
         |sketch, _| LoftOperands {
