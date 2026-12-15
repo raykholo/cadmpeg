@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Sweeps, lofts and ribs.
 
+use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ids::SketchId;
 use cadmpeg_ir::design::ops::swept::{
     Guide, Loft, LoftShape, Rib, Section, SectionForm, SectionShape, SpineLimits, Sweep,
-    SweepControls, SweepSection,
+    SweepControls, SweepGuide, SweepOrientation, SweepSection, Twist,
 };
 use cadmpeg_ir::design::options::{
     BodyForm, Boolean, BooleanOp, NativeOptions, ProfileRef, SolidOutput, Targets, Thickness,
@@ -16,12 +17,12 @@ use cadmpeg_ir::design::selection::{
     Anchor, MemberOrder, NativeOwner, OrderedSelection, PickTarget, Selection,
 };
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::PositiveLength;
+use cadmpeg_ir::scalar::{Angle, PositiveLength};
 
 use super::super::profile_check::{Difference, Unchecked};
 use super::super::swept::profile;
 use super::picks::{named, text};
-use super::sizes::LENGTH;
+use super::sizes::{ANGLE, LENGTH};
 use super::{Out, Reader};
 use crate::history::classify::matches_alnum_ascii;
 use crate::loss::SldprtLossCode;
@@ -291,7 +292,43 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
             Some(reader.selection(picks))
         })
         .unwrap_or_else(|| reader.unread_picks("the path of a sweep"));
-    reader.unread("the orientation and the twist of a sweep");
+    let orientation = reader
+        .record
+        .properties
+        .get("Orientation")
+        .and_then(|value| {
+            Some(match value.as_str() {
+                "FollowPath" => SweepOrientation::FollowPath,
+                "Fixed" => SweepOrientation::Fixed,
+                _ => SweepOrientation::Native(NonBlankString::new(value.clone())?),
+            })
+        });
+    let twist = reader
+        .named_size("Twist", &ANGLE, Angle::new)
+        .map(Twist::Angle);
+    if orientation.is_none() {
+        reader.unread("the orientation of a sweep");
+    }
+    if twist.is_none() {
+        reader.unread("the twist of a sweep");
+    }
+    let guides = reader
+        .record
+        .properties
+        .get("GuideCurve")
+        .map(|value| {
+            let path = context
+                .read
+                .property_record(reader.record, "GuideCurve")
+                .and_then(|record| reader.chain(&record.id))
+                .or_else(|| {
+                    let picks = named(std::iter::once(text(value, None)))?;
+                    Some(reader.selection(picks))
+                })
+                .unwrap_or_else(|| reader.unread_picks("the guide curve of a sweep"));
+            vec![SweepGuide { path, extent: None }]
+        })
+        .unwrap_or_default();
     if reader.record.input_class.is_some() {
         reader.out.sweep_options.push(reader.feature.id.clone());
     }
@@ -312,11 +349,11 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
         section,
         path,
         controls: SweepControls {
-            orientation: None,
-            twist: None,
+            orientation,
+            twist,
             scaling: None,
         },
-        guides: Vec::new(),
+        guides,
         extent: None,
         placement: None,
         limits: SpineLimits {
