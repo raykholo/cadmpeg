@@ -4619,3 +4619,9 @@ In the leading-flag form, a placement set when the occurrence is created is its 
 **Conflict.** None.
 
 **Note.** The decoder reads no flag byte of a timeline group.
+
+### DR-1281 — Bounded-face Loft sections without historical face tags
+
+- **Question** — Which stored relation links a bounded-face Loft section to its input-state face when its Design references have no matching historical persistent-subentity tag?
+- **Known** — A class-307 bounded-face operand can store four recipe nodes and five references. Each reference has a token, token integer, and Design reference. The historical candidate face lanes can all be empty. Historical tags can contain the token and token integer without the stored Design reference. A counted operand can store four nodes and 109 references with empty candidate face lanes. The usual historical join matches the token, token integer, and Design reference, then takes the tag's entity reference as the face identity.
+- **Need** — Save a Loft between two existing planar faces. Change one section face, save again, and compare the section operand, persistent-subentity tags, body-history tail, and input-state surface carriers. Repeat with two input faces on the same surface to distinguish face identity from a surface witness.
