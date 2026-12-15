@@ -108,4 +108,4 @@ reads back body volume and faces through the normal part acceptance checks.
 The along-curve and suppressed-occurrence variants remain unscripted: curve
 inputs returned DISP_E_TYPEMISMATCH and no successful suppression route was
 measured. Their cards retain the measured failure reason. These recipes are
-CC0 and appear only in the Solid Edge section of the booklet.
+CC0 and marked Solid Edge only in the shared part table of the booklet.

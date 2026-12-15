@@ -73,6 +73,8 @@ def booklet_rows(app):
         # the marked sheet-metal rows (S08 to S15) are common recipes, built from the Inventor spec.
         marked = marked_programs(text)
         named = not marked or (rid[0] in 'AP' and PROGRAM_NAMES.get(app) in marked)
+        if section == app and marked:
+            include = PROGRAM_NAMES.get(app, app.title()) in marked
         if app in ('solidworks', 'solidedge', 'onshape', 'alibre', 'nx') and section == 'inventor':
             include = rid[0] in 'PSA' and named
         if app == 'onshape' and section == 'inventor':

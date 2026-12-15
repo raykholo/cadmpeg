@@ -11732,9 +11732,6 @@
  },
  "revisions": {
   "F43": [{"rev": 2, "booklet": "1.85", "kind": "remake", "what": "Add a third linked insertion level.", "files": {
-  "P34a": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34b": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34c": {"volume": 16994.690350851266, "faces": 22, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
 "F43a": {"redo": "Rebuild with F43-sub between F43-mid and P01a and the three placements in r2."}}}],
   "F50": [{"rev": 2, "booklet": "1.85", "kind": "added", "what": "We add F50b: a sketch created with history off, then extruded after enabling history. F50a is unchanged."}],
   "P17": [
@@ -11748,9 +11745,6 @@
   "W01": [{"rev": 2, "booklet": "1.74", "kind": "wording", "what": "a: the helix start is where the circle is at angle 0 in your program's own Top plane coordinates, not always (10, 0, 0); SolidWorks 2026 starts it at (0, 0, 10), because its Top plane is XZ. The intended file is unchanged."}],
   "F30": [{"rev": 2, "booklet": "1.71", "kind": "wording", "what": "a: the second Move/Copy of Owner B says the pivot is still turned 180 degrees, so enter X -110, Y -130, Z 170; Inspect -> Measure then reads Owner B's corner at (100, 130, 170) and Owner A's at (10, 0, 0). The intended file is unchanged."}],
   "F17": [{"rev": 2, "booklet": "1.69", "kind": "wording", "what": "e: the thread on the hole uses Class 6H (an internal class); 6g is external and Fusion does not offer it on a hole.", "files": {
-  "P34a": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34b": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34c": {"volume": 16994.690350851266, "faces": 22, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
 "F17e": {"redo": "Only if your F17e used another class than 6H: set the hole thread to Class 6H."}}}],
   "F39": [
    {
@@ -11853,9 +11847,6 @@
     "kind": "remake",
     "what": "Every twin starts from a, not from the twin before it.",
     "files": {
-  "P34a": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34b": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34c": {"volume": 16994.690350851266, "faces": 22, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
 
      "P04c": {
       "also": [
@@ -11954,9 +11945,6 @@
     "kind": "remake",
     "what": "Every twin starts from a, not from the twin before it. d: change only Height Extents to Measurement, keep 20 and 90°.",
     "files": {
-  "P34a": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34b": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34c": {"volume": 16994.690350851266, "faces": 22, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
 
      "S02c": {
       "redo": "Start from S02a: open it and change only the angle to 60°."
@@ -12007,9 +11995,6 @@
     "kind": "remake",
     "what": "Every twin starts from a, not from the twin before it.",
     "files": {
-  "P34a": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34b": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34c": {"volume": 16994.690350851266, "faces": 22, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
 
      "S03d": {
       "redo": "Start from S03a: change only the relief size, to 5."
@@ -12057,9 +12042,6 @@
     "kind": "remake",
     "what": "Every twin starts from a, not from the twin before it.",
     "files": {
-  "P34a": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34b": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34c": {"volume": 16994.690350851266, "faces": 22, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
 
      "A01d": {
       "redo": "Start from A01a: change only P02a's visibility (off)."
@@ -12127,9 +12109,6 @@
     "kind": "remake",
     "what": "Every twin starts from a, not from the twin before it.",
     "files": {
-  "P34a": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34b": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34c": {"volume": 16994.690350851266, "faces": 22, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
 
      "F08c": {
       "also": [
@@ -12166,9 +12145,6 @@
     "kind": "remake",
     "what": "F09 sits on F08c, which now starts from F08a.",
     "files": {
-  "P34a": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34b": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34c": {"volume": 16994.690350851266, "faces": 22, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
 
      "F09a": {
       "also": [
@@ -12199,9 +12175,6 @@
     "kind": "remake",
     "what": "Every twin starts from a, not from the twin before it.",
     "files": {
-  "P34a": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34b": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34c": {"volume": 16994.690350851266, "faces": 22, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
 
      "F10d": {
       "redo": "Start from F10a: unground the block and change nothing else."
@@ -12231,9 +12204,6 @@
     "kind": "remake",
     "what": "The wire is 2 mm thick (Section Size 2); before, the section was left to Fusion's default.",
     "files": {
-  "P34a": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34b": {"volume": 17623.008881569225, "faces": 12, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
-  "P34c": {"volume": 16994.690350851266, "faces": 22, "bodies": 1, "bbox": [[-30, -30, 0], [30, 30, 5]]},
 
      "F13a": {
       "unchecked_before": true,

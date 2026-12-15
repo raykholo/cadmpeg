@@ -1,4 +1,5 @@
 ## v1.93 — 2026-12-10
+- Add Solid Edge-only P34: rectangular, circular and fill hole patterns, plus manual along-curve and suppressed-occurrence variants.
 - Add A27 r1, nested subassembly placements, for Fusion, SolidWorks, Inventor, Onshape and Solid Edge, with a shared Pin helper and analytic world positions and volume.
 
 ## v1.92 — 2026-12-10
