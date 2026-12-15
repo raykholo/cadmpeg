@@ -1,0 +1,5 @@
+[
+  {"id":"same","status":"ok","measured":{"volume":10.000001,"faces":6,"bbox":[[0,0,0],[1.0000001,1,1]]}},
+  {"id":"changed","status":"failed","measured":{"volume":101,"faces":7,"bbox":[[0,0,0],[2,1,1]]},"readback":{"native":{"volume":102}}},
+  {"id":"new","status":"ok"}
+]
