@@ -19,7 +19,7 @@ from builders.gen import core
 from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,array
 from builders.mock.solidedge_com import step_text,step_solid_count,merge_step_solids,measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
-SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b A11a A11b A11c A12a A12b A12c A13a A13b A14a A14b A14c A15a A15b A15c A16a A16b A16c A17a A17b A18a A18b A18c A19a A19b A19c A20a A20b A20c A21a A21b A21c A22a A22b A23a A23c A24a A24b A25a A25b A25c A25d A26a A26b A27b A27a').split()  # A27 adds nested placements and the Pin helper.
+SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P04f P04g P04h P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a P17a P17b P17c P17d P17e P17f P18a P20a P20b S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b A11a A11b A11c A12a A12b A12c A13a A13b A14a A14b A14c A15a A15b A15c A16a A16b A16c A17a A17b A18a A18b A18c A19a A19b A19c A20a A20b A20c A21a A21b A21c A22a A22b A23a A23c A24a A24b A25a A25b A25c A25d A26a A26b A27b A27a').split()  # A27 adds nested placements and the Pin helper.
 SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10f X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d E03e F01a F01b F04a F04b F04c F04d F04e F10a F10b F10c F10d F10e F10f F10g F42a D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D07a D08a D08b D09a D09b D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a D20a D20b D20c').split()
 COMPANION_DRAFTS='D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a'.split()    # the drawing companions Solid Edge makes: opened as drafts, files named from their part
 DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ['D04a','D06a']+COMPANION_DRAFTS]
@@ -40,7 +40,7 @@ class SolidEdgeTests(unittest.TestCase):
 
     def execute_design(self,d):
         app=Application();doc=Node(app,'Document');doc.set('ModelingMode',2)
-        execute(plan(d),doc,['',0]);return app
+        execute(plan(d),doc,['',0]);app.last_doc=doc;return app
 
     def synthetic(self,ops):
         return dict(id='test',scripted=True,why_not='',ops=ops)
@@ -52,7 +52,6 @@ class SolidEdgeTests(unittest.TestCase):
             # Booklet v1.80 adds A11 to A26; the spec gets them with the builder.
             expected=[e for e in expected if not (e[0][0]=='A' and int(e[0][1:])>=11)]
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
-        # P17a-f add six not-scripted thread designs.
         self.assertEqual(len(self.designs),97+44+115+1+6+2+3+2)  # A27a/b add two designs.  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
         self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+SCRIPTED_COMMON)
         for original in core.iter_recipes(self.spec):  # A27b builds before A27a in dependency order.
@@ -60,7 +59,7 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
             if not d['scripted']:self.assertTrue(d['why_not']);self.assertFalse(d['plan'])
 
-    def test_suppressed_rounds_refuse_without_losing_tree_semantics(self):
+    def test_suppressed_rounds_are_scripted_and_stay_in_the_tree(self):
         for suffix, base in zip('fgh', 'abc'):
             rid = 'P04' + suffix
             with self.subTest(recipe=rid):
@@ -69,12 +68,107 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertTrue(ops[-1].pop('suppressed_in_tree'))
                 self.assertEqual(ops, original)
                 row = self.by_id[rid]
-                self.assertFalse(row['scripted'])
-                self.assertFalse(row['plan'])
-                self.assertIn('suppressed-state read-back', row['why_not'])
-                # Eligibility must refuse even if a caller removes the spec's refusal flag.
-                candidate = dict(row, scripted=True, why_not='')
-                self.assertIn('no confirmed Solid Edge API signature', reason(candidate))
+                self.assertTrue(row['scripted'], row['why_not'])
+                steps = [c[1:3] for c in row['plan']]
+                # the Round is added, then suppressed once, after it and never deleted
+                self.assertEqual([m for r, m in steps if m in ('Add', 'SuppressRound') and r in ('model.Rounds', 'helpers')], ['Add', 'SuppressRound'])
+                self.assertNotIn('Delete', [m for _, m in steps])
+                app = self.execute_design(row)
+                suppressed = [c for c in app.calls if c[0] == 'Suppress']
+                self.assertEqual(len(suppressed), 1)
+                self.assertTrue(suppressed[0][2])
+                measured = measure_part(app.last_doc)
+                self.assertAlmostEqual(measured['volume'], 6000, delta=1)   # the sharp edge is back
+        # a suppressed operation of another kind is still refused
+        candidate = self.synthetic(core.resolve_variant(self.spec, 'P05', 'a'))
+        candidate['ops'][-1]['suppressed_in_tree'] = True
+        self.assertIn('not in this builder', reason(candidate))
+
+    def test_threads_are_scripted_with_table_designation_and_readback(self):
+        want = {'P17a': ('1/4-20 UNC', False, False), 'P17b': ('M6x1', True, False), 'P17c': ('M6x1', False, True),
+                'P17d': ('#10-32 UNF', True, False), 'P17e': ('#10-32 UNF', False, False), 'P17f': ('1/4-20 UNC', False, False)}
+        for rid, (designation, modeled, internal) in want.items():
+            with self.subTest(recipe=rid):
+                row = self.by_id[rid]
+                self.assertTrue(row['scripted'], row['why_not'])
+                calls = [(c[1], c[2]) for c in row['plan']]
+                self.assertIn(('helpers', 'ThreadData'), calls)
+                add = next(c for c in row['plan'] if c[2] == 'AddEx')
+                self.assertEqual(add[1], 'model.Threads')
+                self.assertEqual(add[3][4], modeled)        # bPhysicalThread
+                self.assertEqual(add[3][1], 1)
+                data = next(c for c in row['plan'] if c[2] == 'ThreadData')
+                self.assertEqual(data[3][1], designation)
+                self.assertEqual(data[3][5], internal)
+                self.assertEqual(calls.index(('helpers', 'ThreadData')) < calls.index(('model.Threads', 'AddEx')) < calls.index(('helpers', 'CheckThread')), True)
+                app = self.execute_design(row)
+                added = [c for c in app.calls if c[0] == 'Threads.AddEx']
+                self.assertEqual([c[5] for c in added], [modeled])
+                self.assertIn(('CheckThread', designation, modeled), app.calls)
+        # P17f retains its numeric depth until a native thread formula binding is verified.
+        app = self.execute_design(self.by_id['P17f'])
+        data = next(c for c in app.calls if c[0] == 'ThreadData')
+        self.assertAlmostEqual(data[5], 8 / 1000)
+        notes = [c[3][0] for c in self.by_id['P17f']['plan'] if c[2] == 'CardNote']
+        self.assertTrue(any('thread_len' in note and 'checked by hand' in note for note in notes))
+        # a thread row the table does not hold is a mismatch, not a pass
+        bad = json.loads(json.dumps(self.by_id['P17a']))
+        for c in bad['plan']:
+            if c[2] == 'ThreadData':c[3][1] = '1/4-99 UNC'
+        app = Application();doc = Node(app, 'Document');doc.set('ModelingMode', 2)
+        with self.assertRaises(RuntimeError):
+            execute(bad['plan'], doc, ['', 0])
+
+    def test_multibody_cuts_choose_their_design_bodies(self):
+        expected = {'P20a': ('AddThroughAllMultiBody', 2), 'P20b': ('AddThroughAllMultiBody', 1), 'P18a': ('AddFiniteMultiBody', 1)}
+        for rid, (member, bodies) in expected.items():
+            with self.subTest(recipe=rid):
+                row = self.by_id[rid]
+                self.assertTrue(row['scripted'], row['why_not'])
+                cut = next(c for c in row['plan'] if c[2] == member)
+                self.assertEqual(cut[3][-2], bodies)                  # NumberOfBodies
+                self.assertEqual(len(cut[3][-1]['items']), bodies)    # BodyArray
+                self.assertEqual(sum(1 for c in row['plan'] if c[2] == 'NewBody'), 1)   # the second solid is a separate design body
+                app = self.execute_design(row)
+                self.assertIn(('CheckBodyScope', bodies), app.calls)
+                self.assertEqual(len(app.last_doc.values['models']), 2)
+        # P20b names the second body, P18a is aimed at the plate (body 1) by where its sketch lies
+        self.assertEqual([c[3][1] for c in self.by_id['P20b']['plan'] if c[2] == 'BodyOf'], [2])
+        self.assertEqual([c[3][1] for c in self.by_id['P18a']['plan'] if c[2] == 'BodyOf'], [1])
+        # the seed cut's feature pattern lives in the model of the body that was cut, not in the last body's model
+        pattern = next(c for c in self.by_id['P18a']['plan'] if c[2] == 'AddByRectangular')
+        cut_slot = next(c for c in self.by_id['P18a']['plan'] if c[2] == 'AddFiniteMultiBody')[1].split('.')[0]
+        self.assertEqual(pattern[1], cut_slot + '.Patterns')
+        self.assertEqual(pattern[3][3:5], [3, 1])
+        faces = {tuple(c[3][1]['items']) for c in [next(c for c in self.by_id[r]['plan'] if c[2] == 'CheckBodyFaces') for r in ('P18a', 'P20a', 'P20b')]}
+        self.assertEqual(faces, {(9, 6), (8, 8), (6, 8)})
+        # a cut that lies over no body, or an unmapped extent, is refused rather than built
+        stray = self.synthetic(core.resolve_variant(self.spec, 'P18', 'a'))
+        stray['ops'][4]['entities'][0]['c'] = [200, 200, 5]
+        self.assertIn('lies over no body', reason(stray))
+        wrong = self.synthetic(core.resolve_variant(self.spec, 'P20', 'b'))
+        wrong['ops'][-1]['body_scope'] = 'third'
+        self.assertIn('names no body', reason(wrong))
+
+    def test_measured_2026_interop_fallbacks(self):
+        source = module_source(self.spec)
+        self.assertIn('feature.GetBodyArray(chosen, count, bodies)', source)
+        self.assertIn('ApiType("_IExtrudedCutoutAuto").GetMethod("GetBodyArray")', source)
+        self.assertIn('ApiType("HoleData").InvokeMember("ThreadDescription", System.Reflection.BindingFlags.SetProperty', source)
+        self.assertIn('TypedArray("Face", New Object()', source)
+        self.assertIn('TypedArray("Object", New Object() {cylinders.GetValue(0)})', source)
+        for rid in ('P17a', 'P18a', 'P20a', 'P20b'):
+            app = Application()
+            app.zero_thread_nominal = True
+            app.refuse_thread_face_arrays = True
+            app.body_array_unavailable = True
+            doc = Node(app, 'Document');doc.set('ModelingMode', 2)
+            execute(plan(self.by_id[rid]), doc, ['', 0])
+            self.assertTrue(any(c[0] == 'CardNote' for c in app.calls))
+        app = Application();app.refuse_thread_face_arrays = True;app.refuse_thread_object_arrays = True
+        doc = Node(app, 'Document');doc.set('ModelingMode', 2)
+        with self.assertRaisesRegex(RuntimeError, 'Object arrays: E_INVALIDARG'):
+            execute(plan(self.by_id['P17a']), doc, ['', 0])
 
     def test_remaining_gaps_keep_semantics_and_checked_call_evidence(self):
         checked = {
@@ -82,12 +176,7 @@ class SolidEdgeTests(unittest.TestCase):
             'A23b': 'Occurrences.AddByFilename', 'S09a': 'AddByEdge is absent',
             'S09b': 'AddByEdge is absent', 'S10a': 'Bends.Add',
             'F10h': 'Relations3d.AddAngular',
-            'P18a': 'TargetDesignBodyOption',
-            'P20a': 'AddThroughAllMultiBody', 'P20b': 'AddThroughAllMultiBody',
         }
-        checked.update({f'P17{letter}': 'standard-table designation lookup' for letter in 'abcdef'})
-        # Booklet 1.90: the fillet suppressed, left in the tree; no suppress route in this builder yet (it would build the fillet).
-        checked.update({f'P04{letter}': 'Ordered Round feature suppression' for letter in 'fgh'})
         self.assertEqual({d['id'] for d in self.designs if not d['scripted']}, set(checked))
         for rid, member in checked.items():
             with self.subTest(recipe=rid):
@@ -1143,7 +1232,7 @@ class SolidEdgeTests(unittest.TestCase):
         count=0
         for d in self.designs:
             for i,(dest,receiver,member,args,action) in enumerate(d['plan']):
-                if member.startswith('Add') and (receiver=='doc.Models' or receiver.startswith('model.')):
+                if member.startswith('Add') and (receiver=='doc.Models' or receiver.startswith('model.')) and not receiver.endswith('.Threads'):
                     count+=1
                     self.assertEqual(d['plan'][i-1][2],'BodyVolume',d['id'])
                     self.assertEqual(d['plan'][i+1][2],'CheckFeature',d['id'])

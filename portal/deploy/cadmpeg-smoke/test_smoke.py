@@ -140,7 +140,7 @@ else: print('{}')
         result = self.update(new)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         note = (self.bin / "cadmpeg.VERSION").read_text()
-        self.assertTrue(note.startswith("cadmpeg 1.2.4 at bb7402d9c85c34e5fa448b8bafd4bb7caf7f6e20; sha256 "), note)
+        self.assertTrue(note.startswith("cadmpeg 1.2.4 at bb7402d9c85c34e5fa448b8bafd4bb7caf7f6e20 (from CANDIDATE.rev); sha256 "), note)
 
     def test_bad_rev_sidecar_is_refused(self):
         self.seed()

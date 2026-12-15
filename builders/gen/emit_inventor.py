@@ -20,7 +20,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.14.1'
+BUILDER_VERSION = '2026.12.15.1'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -4442,6 +4442,8 @@ def run_recipes_inner(app, output, designs, only, shared, state):
     final = merge_results(prior, results) if shared else results
     tag_part(final, part)
     (root / "results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
+    with log_path.open("a", encoding="utf-8") as log:
+        log.write("Fixture Builder output folder: " + str(root) + "\n")
     state["rows"] = final
     state["stuck"] = sweep_output(root, final)
     (root / "results.json").write_text(scrub_text(json.dumps(final, indent=2)), encoding="utf-8")
@@ -4450,13 +4452,15 @@ def run_recipes_inner(app, output, designs, only, shared, state):
     zip_path = root / (folder_name + ".zip")
     with zipfile.ZipFile(zip_path, "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
         # Files named by the rows, in their sub folders too (an iPart's member files live under its factory's name).
-        names = {"results.json"} | {name for row in final for name in row["files"]}
+        names = {"results.json", "run.log"} | {name for row in final for name in row["files"]}
         for name in sorted(names):
             path = root / name
             if path.is_file() and path != zip_path:
-                archive.write(path, folder_name + "/" + name)
-    with log_path.open("a", encoding="utf-8") as log:
-        log.write("Fixture Builder output folder: " + str(root) + "\n")
+                if name == "run.log":
+                    archive.writestr(folder_name + "/" + name,
+                                     scrub_text(path.read_text(encoding="utf-8").replace(str(root), folder_name)))
+                else:
+                    archive.write(path, folder_name + "/" + name)
     check_zip(zip_path)   # every CRC, with the standard reader, before anyone is told to send it
     shown = zip_path
     if not shared and os.environ.get("FIXTURE_UNATTENDED", "").strip() != "1":
@@ -4883,6 +4887,8 @@ Sub RunRecipes(major As Integer, output As String)
     End If
     System.IO.File.WriteAllText(System.IO.Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
+    archiveFiles.Add("run.log")
+    System.IO.File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
     Dim stuckFiles As Integer = SweepOutput(root, archiveFiles, finalRows)
     ' the sweep may have failed rows: results.json says so (and is looked at once more)
     System.IO.File.WriteAllText(System.IO.Path.Combine(root, "results.json"), ScrubText(serializer.Serialize(finalRows)), New System.Text.UTF8Encoding(False))
@@ -4897,12 +4903,17 @@ Sub RunRecipes(major As Integer, output As String)
             For Each fileName As String In archiveFiles
                 Dim zipEntry As ZipArchiveEntry = archive.CreateEntry(folderName & "/" & fileName, CompressionLevel.Optimal)
                 Using source As New FileStream(System.IO.Path.Combine(root, fileName), FileMode.Open, FileAccess.Read, FileShare.Read), target As Stream = zipEntry.Open()
-                    source.CopyTo(target)
+                    If fileName = "run.log" Then
+                        Using writer As New StreamWriter(target, New System.Text.UTF8Encoding(False))
+                            writer.Write(ScrubText(System.IO.File.ReadAllText(logPath).Replace(root, folderName)))
+                        End Using
+                    Else
+                        source.CopyTo(target)
+                    End If
                 End Using
             Next
         End Using
     End Using
-    System.IO.File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
     Dim okCount As Integer = 0, failCount As Integer = 0, skipCount As Integer = 0
     For Each finalRow As Object In finalRows
         Select Case CStr(finalRow("status"))
