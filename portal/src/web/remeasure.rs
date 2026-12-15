@@ -81,16 +81,51 @@ pub async fn remeasure(
                 u.id,
                 rand::random::<u128>()
             ));
+            let sw = s.app.kind == Kind::SolidWorks && !s.is_assembly();
             let decoded = tokio::task::spawn_blocking(move || {
-                let result = check::decode(&tools, &stored, &ext, &work);
+                let result = if sw {
+                    check::solidworks::decode(&tools, &stored, &work)
+                        .map(|(r, log)| (r.measured().unwrap_or(Measured {
+                            volume: 0.0, bbox: [[0.0; 3]; 2], bodies: 0, faces: 0,
+                        }), log, Some(r)))
+                } else {
+                    check::decode(&tools, &stored, &ext, &work).map(|(m, log)| (m, log, None))
+                };
                 let _ = std::fs::remove_dir_all(&work);
                 result
             })
             .await;
             let result = (|| -> Result<Option<String>, AppError> {
-                let (m, log) = decoded
-                    .map_err(|e| format!("check task: {e}"))?
-                    .map_err(|e| format!("measurement failed: {e}"))?;
+                let decoded = decoded.map_err(|e| format!("check task: {e}"))?;
+                // Both commands use the same reconciliation, including failed native dumps.
+                if sw && !hand_checked(&u.outcome) {
+                    let candidate = solidworks_outcome(&content, &s, made_rev(&content, &s, &u),
+                        decoded.map(|(_, log, r)| (r.unwrap_or_default(), log)));
+                    let old = serde_json::from_str::<Outcome>(&u.outcome).ok();
+                    let Some(o) = check::solidworks::refresh(old.as_ref(), candidate,
+                        &s.file_id(), content.expect.get(&s.file_id()),
+                        made_rev(&content, &s, &u), &content.revisions) else {
+                        measured += 1;
+                        return Ok(None);
+                    };
+                    measured += 1;
+                    let mut json: serde_json::Value = serde_json::from_str(&u.outcome).map_err(|e| format!("stored outcome: {e}"))?;
+                    let next = serde_json::to_value(&o).map_err(|e| e.to_string())?;
+                    for key in ["verdict", "summary", "notes", "measured", "solidworks", "internal"] {
+                        json[key] = next[key].clone();
+                    }
+                    let name = next["verdict"].as_str().unwrap_or("unchecked");
+                    let line = format!("{} {} (upload {}): {} -> {}", v.handle, u.step, u.id, u.verdict, name);
+                    if !dry_run {
+                        let c = st.conn()?;
+                        let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+                        db::set_outcome(&tx, u.id, name, &json.to_string())?;
+                        db::log_event(&tx, v.id, "remeasure", &line)?;
+                        tx.commit().map_err(|e| e.to_string())?;
+                    }
+                    return Ok(Some(line));
+                }
+                let (m, log, readings) = decoded.map_err(|e| format!("measurement failed: {e}"))?;
                 measured += 1;
                 // Keep unknown fields, especially the hand-review attribution and timestamp.
                 let mut json: serde_json::Value =
@@ -118,10 +153,13 @@ pub async fn remeasure(
                             "Got it. We check assemblies by hand for now.".into(),
                             vec![],
                         )
+                    } else if let Some(r) = &readings {
+                        check::solidworks::judge(&s.file_id(), r,
+                            content.expect.get(&s.file_id()), made, &content.revisions)
                     } else {
                         judge_upload_with_measurements(&c, &content, &v, &s, &m, made, &fresh)?
                     };
-                    json["solidworks"] = serde_json::Value::Null;
+                    json["solidworks"] = serde_json::to_value(&readings).map_err(|e| e.to_string())?;
                     json["verdict"] = serde_json::to_value(verdict).map_err(|e| e.to_string())?;
                     json["summary"] = summary.into();
                     json["notes"] = serde_json::to_value(notes).map_err(|e| e.to_string())?;
