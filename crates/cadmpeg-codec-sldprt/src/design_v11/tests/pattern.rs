@@ -375,6 +375,36 @@ fn the_typed_dimension_objects_name_the_run_of_a_linear_pattern() {
 }
 
 #[test]
+fn typed_dimensions_keep_both_linear_runs() {
+    let stored = Stored {
+        operands: PatternOperands {
+            run: Some(TypedRun {
+                count: ("a", 3),
+                spacing: ("b", PositiveLength::new(10.0).unwrap()),
+            }),
+            second_run: Some(TypedRun {
+                count: ("c", 4),
+                spacing: ("d", PositiveLength::new(20.0).unwrap()),
+            }),
+            ..PatternOperands::default()
+        },
+        ..Stored::default()
+    };
+    pattern(
+        "moLPattern_c",
+        &[("a", "3"), ("b", "10"), ("c", "4"), ("d", "20")],
+        stored,
+        |pattern, _, parameter| {
+            let [Some(first), Some(second)] = runs(pattern) else {
+                panic!("the layout has two runs");
+            };
+            assert_eq!(first.run.spacing, pitch(parameter, "a", "b"));
+            assert_eq!(second.run.spacing, pitch(parameter, "c", "d"));
+        },
+    );
+}
+
+#[test]
 fn the_seed_list_keeps_an_entry_that_names_no_earlier_feature() {
     let stored = Stored {
         seeds: vec![Some("Sketch1"), None],

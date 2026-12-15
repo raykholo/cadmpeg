@@ -358,14 +358,20 @@ pub(super) fn typed_linear_pattern_dimensions<'a>(
     lane: &FeatureInputLane,
     object_start: usize,
     object_end: usize,
+    index: usize,
 ) -> Option<TypedRun<'a>> {
     let parameter = |class_name: &str| {
-        let mut classes = lane.classes.iter().filter(|class| {
+        let classes = lane.classes.iter().filter(|class| {
             class.name == class_name
                 && (u64_from_index(object_start)..u64_from_index(object_end))
                     .contains(&class.offset)
         });
-        let class = classes.next().filter(|_| classes.next().is_none())?;
+        let mut classes = classes.collect::<Vec<_>>();
+        if !matches!(classes.len(), 1 | 2) {
+            return None;
+        }
+        classes.sort_unstable_by_key(|class| class.offset);
+        let class = classes.get(index)?;
         let class_offset = usize::try_from(class.offset).ok()?;
         let name_end = class_offset.checked_add(128)?.min(object_end);
         let mut names = lane.names.iter().filter(|name| {

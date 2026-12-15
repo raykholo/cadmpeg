@@ -209,9 +209,18 @@ impl Reader<'_> {
         };
         let second = parameters.contains_key("D2")
             || parameters.contains_key("D4")
-            || operands.directions.len() == 2;
+            || operands.directions.len() == 2
+            || operands.second_run.is_some();
         let first = self.linear_run(operands, 0, count, pitch);
-        let second = second.then(|| self.linear_run(operands, 1, "D2", "D4"));
+        let second = second.then(|| {
+            let (count, pitch) = match operands.second_run {
+                Some(typed) if !parameters.contains_key("D2") || !parameters.contains_key("D4") => {
+                    (typed.count.0, typed.spacing.0)
+                }
+                _ => ("D2", "D4"),
+            };
+            self.linear_run(operands, 1, count, pitch)
+        });
         PatternLayout::Linear(LinearLayout {
             first,
             second,
