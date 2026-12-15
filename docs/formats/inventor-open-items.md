@@ -659,3 +659,11 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 **Known.** The ten-slot solid Bend Part vector has a boundary patch in slot 0, radius in slot 1, angle in slot 2 or arc length in slot 3, side in slot 5, body selection in slot 8, and dimensions in slot 9. Slots 4 and 6 are false; slot 7 is true. Side false selects positive and true selects negative. The boundary patch contains a profile selection of type `3b2477a4d1118f96000826bd0663dc09`. The body selection contains a surface-body wrapper. The size-mode selector is the null pattern of slots 2 and 3.
 
 **Need.** Save a solid bend with each remaining control changed separately. Reverse the sketch line and sketch plane separately. Compare the property vector, profile entity link and fixed material region. Vary the radius reference surface independently.
+
+### XX-TBD. Work-feature construction inputs
+
+**Question.** Which records distinguish offset, angle, through-edge, normal-to, mid-plane, and intersection constructions for browser work planes, work axes, and work points?
+
+**Known.** Section 13 defines the work-plane origin and in-plane axes, the work-axis origin and span, and the work-point coordinates. These records retain entity flags and version-dependent u32 values. Work axes retain a reference list; work points retain two reference lists. Section 13.1 identifies nested work planes through feature-label participants. Those participants establish history order. The construction discriminator, operand roles, scalar parameter joins, and orientation controls for these constructions have no defined grammar.
+
+**Need.** Save separate browser work features for each construction. Change only one defining input between saves. Compare the feature label, its participants, the work-feature control words and reference lists, and the referenced parameter and selection records. Establish the construction discriminator, ordered operand roles, units, orientation controls, and joins to earlier history features. Suppress each support feature and change each scalar parameter separately to establish dependency behavior.
