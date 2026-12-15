@@ -16799,7 +16799,7 @@ End Function
 
 Private Function ProbeMateEntity(ByVal componentName As String, ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     ' Round 9 probe candidates for the distance part of an insert mate: the edge itself (candidates edge-*), or the planar face bounded by
-    ' the circular edge whose normal is along the circleData's axis (candidates face-*), mapped into the assembly.
+    ' the circular edge whose normal is along the circle's axis (candidates face-*), mapped into the assembly.
     Dim assemblyDoc As Object, component As Object, edge As Object, faces As Variant, face As Object, circleData As Variant, normal As Variant
     Dim i As Long, dotValue As Double, circleLength As Double, normalLength As Double, message As String
     If Left$(probeCandidate, 4) <> "face" Then
@@ -16828,7 +16828,7 @@ Private Function ProbeMateEntity(ByVal componentName As String, ByVal kind As St
             End If
         End If
     Next i
-    If ProbeMateEntity Is Nothing Then Err.Raise 5, , "No planar face with a normal along the circleData axis is bounded by the edge at " & NumberList(Array(x, y, z)) & " m of " & componentName
+    If ProbeMateEntity Is Nothing Then Err.Raise 5, , "No planar face with a normal along the circle axis is bounded by the edge at " & NumberList(Array(x, y, z)) & " m of " & componentName
     Exit Function
 Failed:
     message = "(line " & CStr(Erl) & "): " & Err.Description
@@ -16914,14 +16914,14 @@ End Function
 Private Function EdgeEndFace(ByVal edge As Object) As Object
     ' The planar face a circular edge bounds: of IEdge.GetTwoAdjacentFaces2, the planar one whose normal is parallel to the
     ' circle's axis (ICurve.CircleParams: centre xyz, axis xyz, radius).
-    Dim curve As Object, circle As Variant, faces As Variant, face As Variant, surface As Object, normal As Variant
+    Dim curve As Object, circleData As Variant, faces As Variant, face As Variant, surface As Object, normal As Variant
     Dim notes As String, index As Long, along As Double, normalLength As Double, axisLength As Double
     Set curve = edge.GetCurve()
     Require curve, "The edge has no curve"
     If Not curve.IsCircle() Then Err.Raise 5, , "The edge is not circular, so it bounds no end face"
-    circle = curve.CircleParams
-    If Not IsArray(circle) Then Err.Raise 5, , "The circular edge has no CircleParams"
-    axisLength = Sqr(circle(3) * circle(3) + circle(4) * circle(4) + circle(5) * circle(5))
+    circleData = curve.CircleParams
+    If Not IsArray(circleData) Then Err.Raise 5, , "The circular edge has no CircleParams"
+    axisLength = Sqr(circleData(3) * circleData(3) + circleData(4) * circleData(4) + circleData(5) * circleData(5))
     faces = edge.GetTwoAdjacentFaces2()
     If IsArray(faces) Then
         For Each face In faces
@@ -16939,12 +16939,12 @@ Private Function EdgeEndFace(ByVal edge As Object) As Object
                 Else
                     normal = face.Normal
                     normalLength = Sqr(normal(0) * normal(0) + normal(1) * normal(1) + normal(2) * normal(2))
-                    along = Abs(normal(0) * circle(3) + normal(1) * circle(4) + normal(2) * circle(5)) / (normalLength * axisLength)
+                    along = Abs(normal(0) * circleData(3) + normal(1) * circleData(4) + normal(2) * circleData(5)) / (normalLength * axisLength)
                     If along >= 1# - 0.000001 Then
                         Set EdgeEndFace = face
                         Exit Function
                     End If
-                    notes = notes & "; face " & CStr(index) & ": planar, normal " & NumberList(Array(normal(0), normal(1), normal(2))) & " not parallel to the circle axis " & NumberList(Array(circle(3), circle(4), circle(5)))
+                    notes = notes & "; face " & CStr(index) & ": planar, normal " & NumberList(Array(normal(0), normal(1), normal(2))) & " not parallel to the circle axis " & NumberList(Array(circleData(3), circleData(4), circleData(5)))
                 End If
             End If
         Next face

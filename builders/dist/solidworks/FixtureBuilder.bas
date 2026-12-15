@@ -8862,7 +8862,7 @@ End Function
 
 Private Function ProbeMateEntity(ByVal componentName As String, ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     ' Round 9 probe candidates for the distance part of an insert mate: the edge itself (candidates edge-*), or the planar face bounded by
-    ' the circular edge whose normal is along the circleData's axis (candidates face-*), mapped into the assembly.
+    ' the circular edge whose normal is along the circle's axis (candidates face-*), mapped into the assembly.
     Dim assemblyDoc As Object, component As Object, edge As Object, faces As Variant, face As Object, circleData As Variant, normal As Variant
     Dim i As Long, dotValue As Double, circleLength As Double, normalLength As Double, message As String
 8868     If Left$(probeCandidate, 4) <> "face" Then
@@ -8903,7 +8903,7 @@ Private Function ProbeMateEntity(ByVal componentName As String, ByVal kind As St
             End If
         End If
     Next i
-8906     If ProbeMateEntity Is Nothing Then Err.Raise 5, , "No planar face with a normal along the circleData axis is bounded by the edge at " & NumberList(Array(x, y, z)) & " m of " & componentName
+8906     If ProbeMateEntity Is Nothing Then Err.Raise 5, , "No planar face with a normal along the circle axis is bounded by the edge at " & NumberList(Array(x, y, z)) & " m of " & componentName
 8907     Exit Function
 Failed:
 8909     message = "(line " & CStr(Erl) & "): " & Err.Description
@@ -9001,7 +9001,7 @@ End Function
 Private Function EdgeEndFace(ByVal edge As Object) As Object
     ' The planar face a circular edge bounds: of IEdge.GetTwoAdjacentFaces2, the planar one whose normal is parallel to the
     ' circle's axis (ICurve.CircleParams: centre xyz, axis xyz, radius).
-    Dim curve As Object, circle As Variant, faces As Variant, face As Variant, surface As Object, normal As Variant
+    Dim curve As Object, circleData As Variant, faces As Variant, face As Variant, surface As Object, normal As Variant
     Dim notes As String, index As Long, along As Double, normalLength As Double, axisLength As Double
     stepLabel = currentIdentity & ": EdgeEndFace GetCurve"
     BudgetCheck
@@ -9012,9 +9012,9 @@ Private Function EdgeEndFace(ByVal edge As Object) As Object
 9012     If Not curve.IsCircle() Then Err.Raise 5, , "The edge is not circular, so it bounds no end face"
     stepLabel = currentIdentity & ": EdgeEndFace CircleParams"
     BudgetCheck
-9015     circle = curve.CircleParams
-9016     If Not IsArray(circle) Then Err.Raise 5, , "The circular edge has no CircleParams"
-9017     axisLength = Sqr(circle(3) * circle(3) + circle(4) * circle(4) + circle(5) * circle(5))
+9015     circleData = curve.CircleParams
+9016     If Not IsArray(circleData) Then Err.Raise 5, , "The circular edge has no CircleParams"
+9017     axisLength = Sqr(circleData(3) * circleData(3) + circleData(4) * circleData(4) + circleData(5) * circleData(5))
     stepLabel = currentIdentity & ": EdgeEndFace GetTwoAdjacentFaces2"
     BudgetCheck
 9020     faces = edge.GetTwoAdjacentFaces2()
@@ -9038,12 +9038,12 @@ Private Function EdgeEndFace(ByVal edge As Object) As Object
     BudgetCheck
 9039                     normal = face.Normal
 9040                     normalLength = Sqr(normal(0) * normal(0) + normal(1) * normal(1) + normal(2) * normal(2))
-9041                     along = Abs(normal(0) * circle(3) + normal(1) * circle(4) + normal(2) * circle(5)) / (normalLength * axisLength)
+9041                     along = Abs(normal(0) * circleData(3) + normal(1) * circleData(4) + normal(2) * circleData(5)) / (normalLength * axisLength)
 9042                     If along >= 1# - 0.000001 Then
 9043                         Set EdgeEndFace = face
 9044                         Exit Function
                     End If
-9046                     notes = notes & "; face " & CStr(index) & ": planar, normal " & NumberList(Array(normal(0), normal(1), normal(2))) & " not parallel to the circle axis " & NumberList(Array(circle(3), circle(4), circle(5)))
+9046                     notes = notes & "; face " & CStr(index) & ": planar, normal " & NumberList(Array(normal(0), normal(1), normal(2))) & " not parallel to the circle axis " & NumberList(Array(circleData(3), circleData(4), circleData(5)))
                 End If
             End If
         Next face
