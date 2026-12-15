@@ -29,6 +29,7 @@ use cadmpeg_container::compound::CompoundSnapshot;
 use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
+use cadmpeg_ir::design::scope::{DesignScope, OccurrenceDesign};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::{OccurrenceId, ProductDefinitionId};
 use cadmpeg_ir::products::{ExternalDocument, Occurrence, ProductDefinition, Storage};
@@ -356,8 +357,17 @@ pub(crate) fn project<'a>(
     ) else {
         return Ok(());
     };
-    let map = snapshot.open(ctx, map)?;
-    let types = snapshot.open(ctx, types)?;
+    let (map, types) = match (snapshot.open(ctx, map), snapshot.open(ctx, types)) {
+        (Ok(map), Ok(types)) => (map, types),
+        (Err(error @ CodecError::ResourceLimit(_)), _)
+        | (_, Err(error @ CodecError::ResourceLimit(_))) => return Err(error),
+        (Err(error), _) | (_, Err(error)) => {
+            losses.push(SolidEdgeLossCode::AssemblyStorageUnread.note(format!(
+                "the PSM space map or type table could not be read: {error}; occurrences are not transferred"
+            )));
+            return Ok(());
+        }
+    };
     let (Some(map), Some(types)) = (
         SpaceMap::parse(map.window()),
         TypeTable::parse(types.window()),
@@ -382,6 +392,7 @@ pub(crate) fn project<'a>(
     let mut placed = BTreeSet::new();
     let mut new_definitions = Vec::new();
     let mut occurrences = Vec::new();
+    let mut occurrence_designs = BTreeMap::new();
     let mut placements = relations::Placements::new();
     for id in listing.ids {
         if !placed.insert(id) {
@@ -399,6 +410,21 @@ pub(crate) fn project<'a>(
                 continue;
             }
         };
+        if stored.grounded.is_none() {
+            losses.push(SolidEdgeLossCode::AssemblyGroundingUnread.note(format!(
+                "occurrence object {id:#x} has an unknown grounding state; grounding is not transferred"
+            )));
+        }
+        occurrence_designs.insert(
+            occurrence_id(id),
+            OccurrenceDesign {
+                grounded: stored.grounded,
+                configuration: None,
+                arrangements: Vec::new(),
+                flexible: None,
+                parameters: BTreeMap::new(),
+            },
+        );
         ctx.charge_entities(1, "project Solid Edge occurrence")?;
         let prototype = match definitions.get(&stored.site) {
             Some(prototype) => prototype.clone(),
@@ -480,6 +506,25 @@ pub(crate) fn project<'a>(
         owner
             .occurrences
             .extend(occurrences.iter().map(|occurrence| occurrence.id.clone()));
+    }
+    if let Some(scope) = ir
+        .design
+        .scopes
+        .iter_mut()
+        .find(|scope| scope.definition == *root)
+    {
+        scope.occurrences.extend(occurrence_designs);
+    } else {
+        ir.design.scopes.push(DesignScope {
+            definition: root.clone(),
+            occurrences: occurrence_designs,
+            roots: Vec::new(),
+            active_configuration: None,
+            active_arrangements: BTreeSet::new(),
+            current: Vec::new(),
+            unproduced: BTreeSet::new(),
+            unstated: None,
+        });
     }
     ir.model.product_definitions.extend(new_definitions);
     ir.model.occurrences.extend(occurrences);
