@@ -42,3 +42,13 @@ even when differences exist; unreadable or invalid input exits 2.
 
 Run the focused synthetic-fixture tests with
 `python3 -m unittest builders.tests.test_rounddiff`.
+
+### Solid Edge VB local scopes
+
+`builders/tools/vb_scope.py` checks the generated `FixtureBuilder-SolidEdge.vb`
+without Windows or COM. `builders.tests.test_vb_scope` checks block balance,
+case-insensitive duplicate/shadowing declarations, and references to locals
+outside their declaring blocks, including Try/Catch/Finally branches. It handles
+continuations, statement separators, comments, strings, line labels and
+single-line If statements. This is a lexical guard for generated code, not a VB
+type checker: unknown names and member accesses require the Windows compiler.
