@@ -409,6 +409,8 @@ pub(crate) enum PmDcFeatureEnumFamily {
     PlateSide,
     Motion,
     ShellDirection,
+    ShellControl0,
+    ShellControl10,
     ThickenControl13,
     ThickenControl14,
 }
@@ -1194,7 +1196,8 @@ fn feature_property_parser(type_id: [u8; 16]) -> Option<PropertyParser> {
         _ => sheet_metal::property_parser(type_id)
             .or_else(|| split::property_parser(type_id))
             .or_else(|| motion::parser(type_id))
-            .or_else(|| thicken::property_parser(type_id)),
+            .or_else(|| thicken::property_parser(type_id))
+            .or_else(|| shell::property_parser(type_id)),
     }
 }
 
@@ -4375,9 +4378,14 @@ fn project_shell(
     index: &ProjectionIndex<'_>,
 ) -> Option<Result<FeatureResult, CodecError>> {
     let slots = source.properties.references();
-    if slots.len() != 10 || slots.get(4)?.index() != 0 {
+    if slots.get(4)?.index() != 0 {
         return None;
     }
+    let direction = match slots.len() {
+        10 => enum16(source, 0, PmDcFeatureEnumFamily::ShellDirection, index),
+        shell::CONTROLLED_SLOTS if shell::inward_controls(source, index) => Some(0),
+        _ => return None,
+    };
     let faces = slot_property(source, 1, index)?;
     let PmDcFeaturePropertyKind::References {
         family: PmDcFeatureReferenceFamily::FaceCollection,
@@ -4396,7 +4404,6 @@ fn project_shell(
     }
     let thickness =
         cadmpeg_ir::scalar::PositiveLength::try_from(length_parameter(source, 3, index)?).ok()?;
-    let direction = enum16(source, 0, PmDcFeatureEnumFamily::ShellDirection, index);
     let mut overrides = Vec::new();
     for reference in
         references(source, 2, PmDcFeatureReferenceFamily::SelectionList, index)?.references()
@@ -4840,7 +4847,9 @@ fn enum16(
         | PmDcFeatureEnumFamily::ShellDirection => 2,
         PmDcFeatureEnumFamily::Auxiliary
         | PmDcFeatureEnumFamily::ThickenControl13
-        | PmDcFeatureEnumFamily::ThickenControl14 => return None,
+        | PmDcFeatureEnumFamily::ThickenControl14
+        | PmDcFeatureEnumFamily::ShellControl0
+        | PmDcFeatureEnumFamily::ShellControl10 => return None,
     };
     match property.kind {
         PmDcFeaturePropertyKind::Enumeration {
