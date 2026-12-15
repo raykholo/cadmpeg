@@ -138,3 +138,126 @@ fn insert(attributes: &mut BTreeMap<NonBlankString, String>, key: String, value:
         attributes.insert(key, value);
     }
 }
+
+/// Decode protocol declarations without using them to select the file schema.
+pub(super) fn add_protocol_attributes(
+    exchange: &Exchange,
+    attributes: &mut BTreeMap<NonBlankString, String>,
+) -> super::Claims {
+    use super::RecordExt;
+
+    let mut claims = super::Claims::default();
+    for (id, record) in exchange.entities_any(&["APPLICATION_PROTOCOL_DEFINITION"]) {
+        if record.simple_name() != Some("APPLICATION_PROTOCOL_DEFINITION") {
+            continue;
+        }
+        let mut complete = record.parameters().len() == 4;
+        let mut fields = Vec::new();
+        for (position, field) in ["status", "application_interpreted_model_schema_name"]
+            .into_iter()
+            .enumerate()
+        {
+            let value = match record.parameter(position) {
+                Some(Value::String(bytes)) => exchange.decode_string(bytes).ok(),
+                _ => None,
+            };
+            if let Some(value) = value {
+                fields.push((field, value));
+            } else {
+                complete = false;
+            }
+        }
+        if let Some(Value::Integer(year)) = record.parameter(2) {
+            fields.push(("application_protocol_year", year.to_string()));
+        } else {
+            complete = false;
+        }
+        let application = match record.parameter(3) {
+            Some(Value::Reference(application)) => {
+                fields.push(("application", format!("#{application}")));
+                Some(*application)
+            }
+            _ => None,
+        };
+        let context = application.and_then(|id| exchange.records().get(id));
+        let application_name = context.and_then(|context| {
+            if context.simple_name() != Some("APPLICATION_CONTEXT") {
+                return None;
+            }
+            let [Value::String(bytes)] = context.parameters() else {
+                return None;
+            };
+            exchange.decode_string(bytes).ok()
+        });
+        if let Some(application_name) = application_name {
+            fields.push(("application_context.application", application_name));
+        } else {
+            complete = false;
+        }
+        for (field, value) in fields {
+            insert(
+                attributes,
+                format!("application_protocol_definition.{id}.{field}"),
+                value,
+            );
+        }
+        if complete {
+            claims.insert(id);
+            claims.extend(application);
+        }
+    }
+    claims.append(add_product_category_attributes(exchange, attributes));
+    claims
+}
+
+fn add_product_category_attributes(
+    exchange: &Exchange,
+    attributes: &mut BTreeMap<NonBlankString, String>,
+) -> super::Claims {
+    use super::RecordExt;
+
+    let mut claims = super::Claims::default();
+    for (id, record) in exchange.entities_any(&["PRODUCT_RELATED_PRODUCT_CATEGORY"]) {
+        if record.simple_name() != Some("PRODUCT_RELATED_PRODUCT_CATEGORY") {
+            continue;
+        }
+        let mut complete = record.parameters().len() == 3;
+        for (position, field) in ["name", "description"].into_iter().enumerate() {
+            match record.parameter(position) {
+                Some(Value::String(bytes)) => match exchange.decode_string(bytes) {
+                    Ok(value) => insert(
+                        attributes,
+                        format!("product_related_product_category.{id}.{field}"),
+                        value,
+                    ),
+                    Err(_) => complete = false,
+                },
+                Some(Value::Omitted) if position == 1 => {}
+                _ => complete = false,
+            }
+        }
+        if let Some(Value::List(products)) = record.parameter(2) {
+            complete &= !products.is_empty();
+            for (index, product) in products.iter().enumerate() {
+                if let Value::Reference(product) = product {
+                    insert(
+                        attributes,
+                        format!("product_related_product_category.{id}.products.{index}"),
+                        format!("#{product}"),
+                    );
+                    complete &= exchange.records().get(*product).is_some_and(|record| {
+                        record.simple_name() == Some("PRODUCT")
+                    });
+                } else {
+                    complete = false;
+                }
+            }
+        } else {
+            complete = false;
+        }
+        if complete {
+            claims.insert(id);
+        }
+    }
+    claims
+}
