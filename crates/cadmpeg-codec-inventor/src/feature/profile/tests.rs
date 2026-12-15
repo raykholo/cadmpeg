@@ -1154,3 +1154,69 @@ fn older_profile_edge_names_take_the_naming_type_from_the_carrier() {
         None
     );
 }
+
+fn fallback_rectangle_with_disk() -> (ReadSketch, Vec<ReadEntity>, ProfileBody) {
+    let (sketch, mut entities) = square_with_hole();
+    let mut body = profile_body((0.0, 0.0));
+    let corners = [(0.0, 0.0), (32.0, 0.0), (32.0, 24.0), (0.0, 24.0)];
+    for side in 0..4 {
+        let (start, end) = (corners[side], corners[(side + 1) % 4]);
+        entities[side].curve = ReadCurve::geometric(PlanarCurve::Line {
+            start: point(start.0, start.1),
+            end: point(end.0, end.1),
+        });
+        body.wires[0].edges[side] = edge(1, start, end);
+    }
+    entities[4].curve = ReadCurve::geometric(PlanarCurve::Circle {
+        center: point(16.0, 12.0),
+        radius: PositiveLength::new(2.0).expect("radius"),
+    });
+    body.wires[1].edges = vec![
+        edge(5, (18.0, 12.0), (14.0, 12.0)),
+        edge(5, (14.0, 12.0), (18.0, 12.0)),
+    ];
+    (sketch, entities, body)
+}
+
+#[test]
+fn fallback_rectangle_material_keeps_the_unselected_disk() {
+    let (sketch, mut entities, body) = fallback_rectangle_with_disk();
+    let bodies = [body];
+    let links = [kernel_link(20, 7)];
+    assert!(entities.iter().all(|entity| !entity.construction));
+    assert_eq!(
+        region_list(index(&bodies, &links, &entities).material(
+            "segment",
+            SKETCH_ORDINAL,
+            &sketch,
+            &[20]
+        )),
+        [loop_region(&sketch, 0, &[1]), loop_region(&sketch, 1, &[])]
+    );
+    entities.push(entity(
+        16,
+        PlanarCurve::Line {
+            start: point(32.0, 0.0),
+            end: point(32.0, 24.0),
+        },
+    ));
+    assert!(index(&bodies, &links, &entities)
+        .material("segment", SKETCH_ORDINAL, &sketch, &[20])
+        .is_none());
+}
+
+#[test]
+fn fallback_rectangle_material_excludes_a_selected_hole() {
+    let (sketch, entities, body) = fallback_rectangle_with_disk();
+    let bodies = [body];
+    let links = [kernel_link(20, 7), kernel_link(21, 8)];
+    assert_eq!(
+        region_list(index(&bodies, &links, &entities).material(
+            "segment",
+            SKETCH_ORDINAL,
+            &sketch,
+            &[20, 21]
+        )),
+        [loop_region(&sketch, 0, &[1])]
+    );
+}
