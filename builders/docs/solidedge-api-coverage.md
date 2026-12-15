@@ -31,3 +31,5 @@ member. No additional unsupported Solid Edge member is confirmed by this audit.
 Completing strict coverage requires reflected signatures for the missing types,
 receiver type resolution, and executable mock implementations for the recorded
 mock gaps. Review ambiguous locals in context when updating the inventory.
+
+The builder this page describes: https://fixtures.dutchmancad.xyz/builders/solidedge/FixtureBuilder-SolidEdge.zip

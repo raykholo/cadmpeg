@@ -18,3 +18,5 @@ Dimension creation validates the recipe's requested value. Reopening now checks 
 The existing measured Draft API behavior remains relevant: dimension `Value` is in metres or radians; reference objects and ViewToSheet place annotations on the view; AddAngleBetweenObjects depends on edge order. PDF export selects all sheets explicitly because the installed default exports only the active sheet, and restores the prior setting. After a model edit, PDF export uses the reopened drawing because export from the updating session produced a 16-byte file. No new by-hand exception is needed for the four drawing checks.
 
 The mock exercises every drawing, including companions, with corrupted reopened sheet counts, per-sheet view counts, dimension values where present, and PDF page counts. These checks verify the plan and failure cleanup; the emitted source comparison check guards the reopened dimension path. Native application validation still requires running the builder in Solid Edge.
+
+The builder this page describes: https://fixtures.dutchmancad.xyz/builders/solidedge/FixtureBuilder-SolidEdge.zip
