@@ -530,6 +530,44 @@ fn pattern_inputs_keep_curve_bindings_and_directions_without_guessed_seeds() {
         .directions
         .iter()
         .any(|direction| *direction.as_raw() == Vector3::new(-1.0, 0.0, 0.0)));
+
+    let mut typed_lane = lane.clone();
+    typed_lane.classes.clear();
+    typed_lane.names.clear();
+    let record = &mut linear_history.features[1];
+    for (index, (class, dimension, value)) in [
+        ("moNumberDim_c", "a", "3"),
+        ("ParallelPlaneDistanceDim_c", "b", "10"),
+        ("moNumberDim_c", "c", "4"),
+        ("ParallelPlaneDistanceDim_c", "d", "20"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let offset = 110 + index as u64 * 150;
+        typed_lane.classes.push(FeatureInputClass {
+            id: format!("dimension-{index}"),
+            parent: "lane".into(),
+            ordinal: index as u32,
+            offset,
+            name: class.into(),
+        });
+        typed_lane.names.push(name(offset + 10, 0, dimension));
+        record.parameters.insert(dimension.into(), value.into());
+    }
+    typed_lane.classes.reverse();
+    let first = crate::resolved_features::axes::typed_linear_pattern_dimensions(
+        record, &typed_lane, 100, 700, 0,
+    )
+    .unwrap();
+    let second = crate::resolved_features::axes::typed_linear_pattern_dimensions(
+        record, &typed_lane, 100, 700, 1,
+    )
+    .unwrap();
+    assert_eq!(first.count, ("a", 3));
+    assert_eq!(second.count, ("c", 4));
+    assert_eq!(first.spacing.0, "b");
+    assert_eq!(second.spacing.0, "d");
 }
 
 #[test]

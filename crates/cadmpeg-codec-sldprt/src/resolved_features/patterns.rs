@@ -39,6 +39,7 @@ const MIRROR_PLANE_SENTINEL: [u8; 8] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff
 pub(crate) struct PatternOperands<'a> {
     /// The count and the spacing that its typed dimension objects name.
     pub(crate) run: Option<TypedRun<'a>>,
+    pub(crate) second_run: Option<TypedRun<'a>>,
     /// The directions of its runs, in order.
     pub(crate) directions: Vec<UnitVector3>,
     pub(crate) axes: Vec<AxisValue>,
@@ -128,7 +129,9 @@ pub(crate) fn pattern_operands<'a>(
             } else if class == "moLPattern_c" {
                 let pattern = patterns.entry(record.id.clone()).or_default();
                 if pattern.run.is_none() {
-                    pattern.run = typed_linear_pattern_dimensions(record, lane, start, end);
+                    pattern.run = typed_linear_pattern_dimensions(record, lane, start, end, 0);
+                    pattern.second_run =
+                        typed_linear_pattern_dimensions(record, lane, start, end, 1);
                 }
                 extend(&mut pattern.directions, object.directions());
             } else if class == "moCurvePattern_c" {
