@@ -380,11 +380,12 @@ fn slot_two_values_select_new_body_cut_and_join_and_nothing_else() {
 
 #[test]
 fn orientation_type_follows_the_segment_major_and_value_zero() {
-    // Type 1 at majors 19 and 23, type 2 at majors 25 and 29 through 31; value 0 only.
     for (major, orientation, admitted) in [
         (19, (1, 0), true),
         (23, (1, 0), true),
         (25, (2, 0), true),
+        (26, (2, 0), true),
+        (27, (2, 0), true),
         (29, (2, 0), true),
         (30, (2, 0), true),
         (31, (2, 0), true),
@@ -393,6 +394,10 @@ fn orientation_type_follows_the_segment_major_and_value_zero() {
         (19, (2, 0), false),
         (23, (2, 0), false),
         (25, (1, 0), false),
+        (26, (1, 0), false),
+        (27, (1, 0), false),
+        (26, (2, 1), false),
+        (27, (2, 1), false),
         (31, (1, 0), false),
         (24, (1, 0), false),
         (24, (2, 0), false),
@@ -418,7 +423,7 @@ fn orientation_type_follows_the_segment_major_and_value_zero() {
             "major {major} orientation {orientation:?}"
         );
         if !admitted {
-            let reason = if [19, 23, 25, 29, 30, 31].contains(&major) {
+            let reason = if [19, 23, 25, 26, 27, 29, 30, 31].contains(&major) {
                 NativeReason::Slot(9)
             } else {
                 NativeReason::OrientationMajor(major)

@@ -53,7 +53,7 @@ const fn values_len(version: u8) -> usize {
 pub(crate) fn prefix_len(version: u8) -> Option<usize> {
     match version {
         19 => Some(v19::THICKNESS),
-        20 | 23 | 25 => Some(legacy::THICKNESS),
+        20 | 23 | 25..=27 => Some(legacy::THICKNESS),
         28..=31 => Some(wide::THICKNESS),
         _ => None,
     }

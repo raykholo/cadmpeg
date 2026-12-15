@@ -249,7 +249,7 @@ fn offset_distance<'a>(
     parameter: impl Fn(PmDcReference) -> Option<(&'a crate::design::PmDcParameter, &'a ParameterValue)>,
     dimension: impl Fn(PmDcReference) -> Option<&'a super::revolve::Dimension>,
 ) -> Result<Length, NativeReason> {
-    if !matches!(source.save_version_major, 19 | 25) {
+    if !matches!(source.save_version_major, 19 | 25..=27) {
         return Err(NativeReason::Version);
     }
     let slots = source.properties.references();

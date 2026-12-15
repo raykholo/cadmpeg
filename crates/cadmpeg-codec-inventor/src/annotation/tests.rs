@@ -1749,3 +1749,35 @@ fn unlabelled_leader_record_does_not_create_an_annotation_loss() {
     assert_eq!(outcome.leaders_native, 0);
     assert!(losses(&outcome).is_empty());
 }
+
+#[test]
+fn versions_26_and_27_read_version_25_annotation_owners() {
+    use super::records::Measure;
+    use super::{owner, version_supported};
+
+    let fixture = Fixture::dimension(6, 1, 0.015, -0.015);
+    let payload = diameter_owner([
+        qref(LAYOUT_AT),
+        qref(VALUE_AT),
+        qref(INTENT_AT),
+        qref(STYLE_AT),
+        qref(SECOND_STYLE_AT),
+    ]);
+    let mut segment = fixture.segment();
+    let expected = owner(&segment, View::over_retained(&payload), Measure::Diameter)
+        .expect("version 25 owner");
+    for version in [26, 27] {
+        assert!(version_supported(version));
+        segment.version = version;
+        assert_eq!(
+            owner(&segment, View::over_retained(&payload), Measure::Diameter)
+                .expect("version 25 record form"),
+            expected
+        );
+        for end in 0..payload.len() {
+            assert!(
+                owner(&segment, View::over_retained(&payload[..end]), Measure::Diameter).is_err()
+            );
+        }
+    }
+}

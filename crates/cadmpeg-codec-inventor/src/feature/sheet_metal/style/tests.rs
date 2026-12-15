@@ -30,6 +30,8 @@ fn style_prefix_versions_preserve_operands_qualifiers_and_opaque_fields() {
         (20, 26, 3),
         (23, 26, 3),
         (25, 26, 3),
+        (26, 26, 3),
+        (27, 26, 3),
         (28, 30, 3),
         (29, 30, 3),
         (30, 30, 3),
@@ -71,7 +73,7 @@ fn style_prefix_versions_preserve_operands_qualifiers_and_opaque_fields() {
 
 #[test]
 fn style_prefix_rejects_other_version_grammars() {
-    for version in [15, 21, 22, 24, 26, 27, 32] {
+    for version in [15, 21, 22, 24, 32] {
         assert!(prefix_len(version).is_none());
         assert!(with_view(&fixture(30), |ctx, view| parse(ctx, view, version)).is_err());
     }

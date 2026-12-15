@@ -56,7 +56,7 @@ const EDGE_SELECTOR_TAIL_LEN: usize = 13;
 
 /// Segment major versions whose annotation records follow this grammar.
 pub(crate) const fn version_supported(version: u8) -> bool {
-    matches!(version, 25 | 28)
+    matches!(version, 25..=28)
 }
 
 pub(crate) struct Inputs<'a> {

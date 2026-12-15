@@ -480,7 +480,7 @@ fn offset_requires_a_resolved_segment_version() {
     let mut fixture = Operands::new();
     for version in 0..=u8::MAX {
         fixture.source.edit(|p| p.save_version_major = version);
-        if matches!(version, 19 | 25) {
+        if matches!(version, 19 | 25..=27) {
             assert!(fixture.operation().is_ok());
         } else {
             assert_eq!(fixture.operation(), Err(NativeReason::Version));

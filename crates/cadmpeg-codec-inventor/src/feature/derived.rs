@@ -116,7 +116,7 @@ impl Shape {
         match version {
             19 => Some((0, false, false)),
             23 => Some((1, false, true)),
-            25 => Some((2, false, true)),
+            25..=27 => Some((2, false, true)),
             31 => Some((2, true, true)),
             _ => None,
         }

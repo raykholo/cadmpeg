@@ -114,7 +114,7 @@ fn property_wire_keeps_all_source_references() {
 #[test]
 fn unsupported_component_versions_lengths_and_lists_remain_untyped() {
     let bytes = component();
-    for version in [18, 20, 22, 24, 26, 28, 32] {
+    for version in [18, 20, 22, 24, 28, 32] {
         assert!(super::parser(
             super::COMPONENT_TYPE,
             cadmpeg_core::decode::View::over_retained(&bytes),
@@ -231,7 +231,12 @@ fn component_at(version: u8, suffix: u32) -> Vec<u8> {
 
 #[test]
 fn versions_25_and_31_source_has_two_stamps_and_component_has_suffix() {
-    for (version, source_len, component_len) in [(25_u8, 34_usize, 58_usize), (31, 38, 62)] {
+    for (version, source_len, component_len) in [
+        (25_u8, 34_usize, 58_usize),
+        (26, 34, 58),
+        (27, 34, 58),
+        (31, 38, 62),
+    ] {
         let source = source_at(version, &[-1, 7]);
         assert_eq!(source.len(), source_len);
         let record = parsed(&source, true, version).expect("source");
@@ -249,14 +254,14 @@ fn versions_25_and_31_source_has_two_stamps_and_component_has_suffix() {
 
 #[test]
 fn versions_25_and_31_refuse_wrong_stamp_count_length_suffix_and_version() {
-    for version in [25_u8, 31] {
+    for version in [25_u8, 26, 27, 31] {
         for stamps in [&[][..], &[-1][..], &[-1, 7, 8][..]] {
             let source = source_at(version, stamps);
             assert!(super::parser(super::SOURCE_TYPE, view(&source), version).is_none());
             assert!(parsed(&source, true, version).is_err());
         }
         let source = source_at(version, &[-1, 7]);
-        assert!(super::parser(super::SOURCE_TYPE, view(&source), version ^ 2).is_none());
+        assert!(super::parser(super::SOURCE_TYPE, view(&source), 24).is_none());
         for len in 0..source.len() {
             assert!(parsed(&source[..len], true, version).is_err());
         }
