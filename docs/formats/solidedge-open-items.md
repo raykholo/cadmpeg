@@ -182,3 +182,12 @@
 
 **Note.** The automation interface rejects the cam, path, axial parallel-offset and non-rotary gear operand combinations used for these controls. A coordinate-origin point target saves with missing geometry; plane and axis targets solve. The interface has no separate fixed, parallel, perpendicular or distance creation methods.
 
+||||||| parent of 8a7fcfca72 (solidedge: read side value 6 of through cutouts)
+
+### DR-1281. Side value 6
+
+**Question.** How does the side value `6` differ from the side value `3`?
+
+**Known.** Both values extend a feature to both sides of the profile plane (§6.2). Cutouts of kind `14` and `16` store value `6`.
+
+**Need.** One cutout through all material to both sides, saved with each of the side options that the Solid Edge user interface gives.
