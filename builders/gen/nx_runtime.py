@@ -56,12 +56,66 @@ def read_bounding_box(uf, body):
             [max(p[i] for p in points) for i in range(3)]), True
 
 
-def read_face_data(uf, face):
+def read_face_data(uf, face, body=None):
     data = uf_readback(uf, 'AskFaceData', face.Tag)
-    # Colour and tag alone cannot establish a planar face's position or normal.
-    if data is None:
-        raise RuntimeError('face read-back unavailable: unconfirmed NXOpen.UF.Modl.AskFaceData(face.Tag) and NXOpen.UF.ModlGeneral.AskFaceData(face.Tag)')
-    return data
+    if data is not None:
+        return data
+    diagnostics = 'uf: ' + ', '.join(n for n in dir(uf) if any(w in n for w in ('Eval', 'Modl', 'Face')))
+    diagnostics += '; Eval: ' + ', '.join(n for n in dir(getattr(uf, 'Eval', None)) if any(w in n for w in ('Plane', 'Init', 'Free')))
+    if diagnostics not in UF_DIAGNOSTIC:
+        UF_DIAGNOSTIC.append(diagnostics)
+    tried = 'NXOpen.UF.Eval.Initialize2(face.Tag)'
+    try:
+        evaluator = uf.Eval
+        # Resolve Free before allocating, so an unavailable cleanup cannot leak a handle.
+        free = evaluator.Free
+        ev = evaluator.Initialize2(face.Tag)
+        try:
+            tried = 'NXOpen.UF.Eval.IsPlane(ev)'
+            if evaluator.IsPlane(ev):
+                tried = 'NXOpen.UF.Eval.AskPlane(ev)'
+                plane = evaluator.AskPlane(ev)
+                if isinstance(plane, tuple) and len(plane) == 1:
+                    plane = plane[0]
+                origin, normal = (plane.origin, plane.normal) if hasattr(plane, 'origin') else plane
+                # Same UF tuple as AskFaceData: planar type, point, normal, box,
+                # radii, outward flag. Eval supplies the surface normal.
+                return (22, origin, normal, None, 0, 0, 1)
+        finally:
+            free(ev)
+    except Exception as exc:
+        if not isinstance(exc, AttributeError) and type(exc).__name__ != 'NXException':
+            raise
+        tried += ' unavailable (' + type(exc).__name__ + ')'
+    try:
+        points = [(p.X, p.Y, p.Z) for edge in face.GetEdges() for p in edge.GetVertices()]
+    except AttributeError:
+        raise RuntimeError('face read-back unavailable: ' + tried + '; face.GetEdges()/edge.GetVertices() unavailable')
+    normal = None
+    for b in points[1:]:
+        for c in points[2:]:
+            u = [b[i] - points[0][i] for i in range(3)]
+            v = [c[i] - points[0][i] for i in range(3)]
+            cross = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]]
+            length = math.sqrt(sum(n*n for n in cross))
+            if length > 1e-12:
+                normal = [n/length for n in cross]
+                break
+        if normal is not None:
+            break
+    if normal is None or any(abs(sum((p[i]-points[0][i])*normal[i] for i in range(3))) > 1e-6 for p in points):
+        raise RuntimeError('face read-back unavailable: ' + tried + '; vertices do not establish a plane')
+    if body is not None:
+        box, _ = read_bounding_box(uf, body)
+        for axis in range(3):
+            if abs(abs(normal[axis])-1) > 1e-6:
+                continue
+            for side, value in ((-1, box[axis]), (1, box[axis+3])):
+                if all(abs(p[axis]-value) <= 1e-6 for p in points):
+                    outward = [0, 0, 0]; outward[axis] = side
+                    # Additional field marks exact-vertex inference as approximate.
+                    return (22, points[0], outward, box, 0, 0, 1, True)
+    raise RuntimeError('face orientation unknown: ' + tried + '; vertex plane is not a body bounding-box extreme')
 
 
 def p3(nx, xyz):
@@ -129,11 +183,25 @@ def make_sketch(part, nx, op):
     plane = part.Planes.CreatePlane(p3(nx, origin), v3(nx, UNIT[normal]), nx.SmartObject.UpdateOption.WithinModeling)
     sb = part.Sketches.CreateSketchInPlaceBuilder2(None)
     try:
-        sb.PlaneReference = plane
         sb.PlaneOption = nx.Sketch.PlaneOption.ExistingPlane
+        sb.PlaneReference = plane
         sketch = sb.Commit()
     finally:
         sb.Destroy()
+    try:
+        matrix, actual_origin = sketch.Orientation, sketch.Origin
+        actual_normal = [matrix.Zx, matrix.Zy, matrix.Zz]
+        actual_point = [actual_origin.X, actual_origin.Y, actual_origin.Z]
+    except AttributeError:
+        pass
+    else:
+        requested = UNIT[normal]
+        dot = sum(actual_normal[i]*requested[i] for i in range(3))
+        length = math.sqrt(sum(n*n for n in actual_normal))
+        offset = sum((actual_point[i]-origin[i])*requested[i] for i in range(3))
+        if length == 0 or abs(abs(dot)/length-1) > 1e-6 or abs(offset) > 1e-6:
+            raise RuntimeError('sketch plane mismatch: requested normal %s offset %s; actual normal %s offset %s' %
+                               (requested, origin['XYZ'.index(normal)], actual_normal, actual_point['XYZ'.index(normal)]))
     curves = []
     # NX 2512 (12-09 volunteer run): geometry goes only into the ACTIVE sketch; a sketch fresh from Commit() answers
     # "NXException 910013: Sketch is not initialized" until it is activated. Deactivate updates the model.
@@ -183,7 +251,11 @@ def find_face(uf, body, selector):
     point, sign, axis = selector['contains'], -1 if selector['normal'][0] == '-' else 1, 'XYZ'.index(selector['normal'][1])
     found = []
     for face in body.GetFaces():
-        data = read_face_data(uf, face)
+        data = read_face_data(uf, face, body)
+        if len(data) > 7 and data[7]:
+            APPROXIMATE.add('face-vertex-fallback')
+        if data[0] != 22:
+            continue
         # (type, point on the plane, plane normal, box, radius, radius data, normal flag: 1 same as the plane normal, -1 opposite)
         origin, normal, flag = data[1], data[2], data[6]
         out = [n * flag for n in normal]
@@ -353,6 +425,7 @@ def build_part(session, nx, out, row):
     uf = UF.UFSession.GetUFSession()
     part = session.Parts.NewDisplay(row['id'], nx.Part.Units.Millimeters)
     try:
+        APPROXIMATE.discard('face-vertex-fallback')
         state = dict(sketches={})
         for op in row['ops']:
             budget_step('feature ' + str(op['type']))
@@ -370,7 +443,7 @@ def build_part(session, nx, out, row):
             measure.Dispose()
         readings = [read_bounding_box(uf, body) for body in bodies]
         boxes = [box for box, approximate in readings]
-        if any(approximate for box, approximate in readings):
+        if any(approximate for box, approximate in readings) or 'face-vertex-fallback' in APPROXIMATE:
             APPROXIMATE.add(row['id'])
         bbox = [min(b[i] for b in boxes) for i in range(3)] + [max(b[i] for b in boxes) for i in range(3, 6)]
         verify_part(row, volume, bbox, len(bodies))
@@ -427,9 +500,14 @@ def build_assembly(session, nx, out, row):
                         raise RuntimeError('component missing')
                     needed = dict(needed, id=key)
                     (build_assembly if recipe[0] == 'A' else build_part)(session, nx, out, needed)
-                base, load = session.Parts.OpenBase(str(out / (key + '.prt')))
-                load.Dispose()
-                opened.append(base)
+                target = os.path.normcase(os.path.abspath(str(out / (key + '.prt'))))
+                base = next((loaded for loaded in session.Parts
+                             if os.path.normcase(os.path.abspath(loaded.FullPath)) == target), None)
+                if base is None:
+                    base, load = session.Parts.OpenBase(str(out / (key + '.prt')))
+                    load.Dispose()
+                if base not in opened:
+                    opened.append(base)
                 r = rotation(ins.get('rotate'))
                 matrix = nx.Matrix3x3()
                 # Orientation rows are the component's own X, Y, Z axes written in world coordinates (columns of r).
