@@ -793,7 +793,37 @@ fn restate(
     }
     out.entities.extend(points.minted(&record.id));
     let reserved: HashSet<_> = held.constraints.iter().map(|c| &c.id).collect();
+    let mut constraints = Vec::new();
     for constraint in &held.constraints {
+        let sketches::SketchConstraintDefinition::Offset { pairs, .. } = &constraint.definition
+        else {
+            constraints.push((**constraint).clone());
+            continue;
+        };
+        let split_id = SketchConstraintId::from(
+            Identity::from(constraint.id.clone())
+                .with_key_tail(&IdentityKeyTail::percent_encode("/offset/reversed")),
+        );
+        if !pairs.iter().any(|pair| pair.source_reversed)
+            || !pairs.iter().any(|pair| !pair.source_reversed)
+            || reserved.contains(&split_id)
+        {
+            constraints.push((**constraint).clone());
+            continue;
+        }
+        for reversed in [false, true] {
+            let mut part = (**constraint).clone();
+            if reversed {
+                part.id = split_id.clone();
+            }
+            if let sketches::SketchConstraintDefinition::Offset { pairs, .. } = &mut part.definition
+            {
+                pairs.retain(|pair| pair.source_reversed == reversed);
+            }
+            constraints.push(part);
+        }
+    }
+    for constraint in &constraints {
         if layouts.consumed(&constraint.id) {
             continue;
         }

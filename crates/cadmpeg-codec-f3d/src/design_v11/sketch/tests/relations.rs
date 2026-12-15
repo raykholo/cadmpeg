@@ -104,24 +104,72 @@ fn an_offset_without_a_parameter_states_its_signed_distance() {
 }
 
 #[test]
-fn an_offset_that_reverses_its_sources_unequally_states_its_native_pairs() {
-    let (constraints, losses) = offsets(vec![("mixed", [false, true], Some(false))]);
-    let SketchRelation::Native { kind, operands, .. } = offset_relation(&constraints, "mixed")
-    else {
-        panic!("a native relation: {constraints:#?}");
-    };
-    assert_eq!(kind.as_str(), "f3d:offset");
-    assert_eq!(
-        operands,
-        ["a", "c", "b", "d"]
-            .map(|key| Operand::Entity(eid(key)))
-            .to_vec()
-    );
-    assert!(names(
-        &losses,
-        F3dLossCode::DesignSketchRelationNative,
-        &constraint("mixed")
-    ));
+fn an_offset_that_reverses_its_sources_unequally_binds_both_signed_groups() {
+    for negated in [false, true] {
+        let (constraints, losses) = offsets(vec![("mixed", [false, true], Some(negated))]);
+        let constraints = constraints
+            .into_iter()
+            .filter(|constraint| matches!(constraint.relation, SketchRelation::Offset(_)))
+            .collect::<Vec<_>>();
+        assert_eq!(constraints.len(), 2);
+        for (index, (source, result)) in [("a", "c"), ("b", "d")].into_iter().enumerate() {
+            let distance = if negated == (index == 1) {
+                Dimension::Parameter(bind("width"))
+            } else {
+                Dimension::Negated(bind("width"))
+            };
+            assert_eq!(
+                constraints[index].relation,
+                SketchRelation::Offset(SketchOffset {
+                    pairs: vec![[eid(source), eid(result)]],
+                    distance,
+                })
+            );
+        }
+        assert_ne!(constraints[0].id, constraints[1].id);
+        assert!(!names(
+            &losses,
+            F3dLossCode::DesignSketchRelationNative,
+            &constraint("mixed")
+        ));
+        for constraint in &constraints {
+            for code in [
+                F3dLossCode::DesignSketchRelationNative,
+                F3dLossCode::DesignSketchDimensionUnbound,
+            ] {
+                assert!(!names(&losses, code, constraint.id.as_str()), "{losses:#?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn mixed_offset_without_parameter_keeps_both_literal_distances() {
+    let (constraints, losses) = offsets(vec![("mixed", [true, false], None)]);
+    let constraints = constraints
+        .into_iter()
+        .filter(|constraint| matches!(constraint.relation, SketchRelation::Offset(_)))
+        .collect::<Vec<_>>();
+    assert_eq!(constraints.len(), 2);
+    for (index, (source, result, distance)) in
+        [("b", "d", 2.0), ("a", "c", -2.0)].into_iter().enumerate()
+    {
+        assert_eq!(
+            constraints[index].relation,
+            SketchRelation::Offset(SketchOffset {
+                pairs: vec![[eid(source), eid(result)]],
+                distance: Dimension::Literal(Length::new(distance).unwrap()),
+            })
+        );
+    }
+    for constraint in &constraints {
+        for code in [
+            F3dLossCode::DesignSketchRelationNative,
+            F3dLossCode::DesignSketchDimensionUnbound,
+        ] {
+            assert!(!names(&losses, code, constraint.id.as_str()), "{losses:#?}");
+        }
+    }
 }
 
 #[test]
