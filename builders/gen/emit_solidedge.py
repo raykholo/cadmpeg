@@ -978,7 +978,7 @@ def plan(design):
                              sheet_settings['bend_radius']/1000,enum('igRectangularBendRelief'),
                              .003,.004,enum('igBendOnlyCornerRelief'),sheet_settings['k_factor'],
                              enum('igNFType'),*([missing]*14),array('Edge',[edge]))
-                call('','helpers','CardNote','Edge-attached contour flange; inspect the wall and lip by hand. A rejected call fails this recipe.')
+                call('','helpers','CardNote','Solid Edge 2026: the edge-attached contour flange has no finished live run yet. Unblock: inspect the wall and the lip by hand.')
             elif o['action']=='unfold':
                 call(fresh('unbend'),'model.Unbends','Add',select(a['stationary_face']),helper('bend','BendFace','@model'))
             elif o['action']=='refold':

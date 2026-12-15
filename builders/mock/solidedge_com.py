@@ -1510,7 +1510,7 @@ def run(designs, app, output):
                         if misses:
                             row['status']='fail'
                             raise RuntimeError('; '.join(misses))
-                    if d.get('suffix')=='.asm':row['measured']=dict(doc.values.get('readbacks',{}))
+                    if d.get('suffix')=='.asm':row['measured']=dict(dict(components=len(doc.values.get('occurrences',[])),relationships=len(doc.values.get('relations',[])),joints=[]),**doc.values.get('readbacks',{}))
                     for suffix in (d.get('suffix','.par'), '.step'):
                         trace[:] = ['privacy/'+suffix, 3]
                         blank_properties(doc)

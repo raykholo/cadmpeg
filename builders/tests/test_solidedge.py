@@ -544,7 +544,8 @@ class SolidEdgeTests(unittest.TestCase):
                     self.assertTrue(all(isinstance(v,int) for v in m['views']))
                     self.assertTrue(all(math.isfinite(v) for v in m['dimensions']))
                 else:
-                    self.assertEqual(set(m),{'components','relationships','joints'})
+                    self.assertEqual(set(m)-{'occurrence_visible'},{'components','relationships','joints'})
+                    self.assertEqual('occurrence_visible' in m,row['id'] in ('A09a','A09b'))
                     for key in ('components','relationships'):self.assertIsInstance(m[key],int)
                     self.assertIsInstance(m['joints'],list)
         # Independent known box: detects accidental metre / cubic-metre output.
@@ -1106,8 +1107,11 @@ class SolidEdgeTests(unittest.TestCase):
                        'joint turn z degrees', 'joint tilt x', 'joint tilt y',
                        'tilt about y +10', 'Rigid set did not solve'):
             self.assertIn(needle, src)
-        for needle in ('UseSimplifiedPart', 'IsCopy', 'IsEmbedded', 'MakeWritable'):
-            self.assertIn(needle, self.by_id['A23b']['why_not'])
+        # The card reason is short; the checked members are listed in the API notes.
+        api_notes = (ROOT/'builders/docs/solidedge-api.md').read_text(encoding='utf-8')
+        for needle in ('Occurrence.IsCopy', 'Occurrence.MakeWritable'):
+            self.assertIn(needle, api_notes)
+        self.assertIn('Occurrence.Replace', self.by_id['A23b']['why_not'])
 
     def test_fusion_joints_f10_map_to_measured_relationships_with_a_freedom_check(self):
         # measured on the test machine (2026-11-23): F10a-g build; rigid 3 planars, revolute axial (FixedRotate off) + mate, slider 2 flush planars
@@ -1145,7 +1149,7 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertEqual(rows[-1]['status'], expected, rows[-1])
                 self.assertEqual(app.visible, visible)
                 if expected == 'not_scripted':
-                    self.assertIn('measured on Solid Edge 2026', rows[-1]['error'])
+                    self.assertIn('Solid Edge 2026: with Application.Visible = False', rows[-1]['error'])
                     self.assertEqual(rows[-1]['files'], [])
         source = module_source(self.spec)
         self.assertIn('If restoreHidden Then doc.Application.Visible = True', source)
