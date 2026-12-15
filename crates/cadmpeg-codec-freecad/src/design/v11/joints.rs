@@ -90,6 +90,9 @@ pub(super) fn project(
         let definition = products.definition(record.object()).unwrap_or(root);
         match &record.body {
             JointBody::Grounded { reference, .. } => {
+                if record.parameters().suppressed() == Some(true) {
+                    continue;
+                }
                 let occurrence = reference
                     .as_ref()
                     .filter(|reference| reference.document().is_none())
