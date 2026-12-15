@@ -2739,7 +2739,9 @@ position therefore selects one independent unscoped style over another.
 `PRESENTATION_STYLE_BY_CONTEXT` applies only in its `style_context`.
 `OVER_RIDING_STYLED_ITEM` is the explicit precedence relation: its style takes
 precedence over its `over_ridden_style` when both are included in one
-presentation.
+presentation. In a complex instance, the `STYLED_ITEM` partial supplies
+`styles` and `item`; the `OVER_RIDING_STYLED_ITEM` partial supplies only
+`over_ridden_style`.
 
 CADIR decision: the scalar surface projection ranks the side policy before
 color. Independent effective styled items without an override relation have

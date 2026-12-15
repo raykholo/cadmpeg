@@ -1106,9 +1106,20 @@ fn styled_item_parts(record: &RawRecord) -> Option<StyledItemParts<'_>> {
         .find(|partial| partial.name == "OVER_RIDING_STYLED_ITEM")
     {
         let parameters = partial.parameters.as_slice();
-        let target = parameters.get(parameters.len().checked_sub(2)?)?;
-        let styles = parameters.get(parameters.len().checked_sub(3)?)?;
-        let overridden = parameters.last()?;
+        let inherited = record.partial("STYLED_ITEM");
+        let (styles, target, overridden) = if let Some(inherited) = inherited {
+            let [styles, target] = inherited.parameters.as_slice() else {
+                return None;
+            };
+            let [overridden] = parameters else {
+                return None;
+            };
+            (styles, target, overridden)
+        } else {
+            let target = parameters.get(parameters.len().checked_sub(2)?)?;
+            let styles = parameters.get(parameters.len().checked_sub(3)?)?;
+            (styles, target, parameters.last()?)
+        };
         return Some(StyledItemParts {
             styles,
             target,

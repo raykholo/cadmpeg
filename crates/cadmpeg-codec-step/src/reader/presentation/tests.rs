@@ -1972,3 +1972,82 @@ ENDSEC;END-ISO-10303-21;",
         assert_eq!(color.color.b(), 0.0);
     });
 }
+
+#[test]
+fn complex_override_reads_inherited_style_and_invisibility() {
+    use cadmpeg_ir::appearance::AppearanceTarget;
+    for invisible in ["", "#10=INVISIBILITY((#6));", "#10=INVISIBILITY((#9));"] {
+        let result = decode_inline(&format!(
+            "#1=CARTESIAN_POINT('',(0.,0.,0.));
+#2=CARTESIAN_POINT('',(1.,0.,0.));
+#3=POLYLINE('',(#1,#2));
+#4=COLOUR_RGB('red',1.,0.,0.);
+#5=PRESENTATION_STYLE_ASSIGNMENT((#4));
+#6=STYLED_ITEM('',(#5),#3);
+#7=COLOUR_RGB('blue',0.,0.,1.);
+#8=PRESENTATION_STYLE_ASSIGNMENT((#7));
+#9=(OVER_RIDING_STYLED_ITEM(#6) REPRESENTATION_ITEM('') STYLED_ITEM((#8),#3));
+{invisible}"
+        ));
+        let bindings = &result.ir().model.appearance_bindings;
+        assert_eq!(bindings.len(), 1);
+        assert!(matches!(
+            &bindings[0].target.entity,
+            AppearanceTarget::Curve(curve) if curve.as_str() == "step:data:curve#3"
+        ));
+        assert_eq!(bindings[0].visible, (!invisible.is_empty()).then_some(false));
+        let appearance = result
+            .ir()
+            .model
+            .appearances
+            .iter()
+            .find(|appearance| appearance.id == bindings[0].appearance)
+            .expect("overriding appearance");
+        assert_eq!(appearance.name.as_deref(), Some("blue"));
+    }
+}
+
+#[test]
+fn complex_override_preserves_surface_transparency_and_layer() {
+    let result = decode_inline(
+        "#1=CARTESIAN_POINT('',(0.,0.,0.));
+#2=DIRECTION('',(0.,0.,1.));
+#3=DIRECTION('',(1.,0.,0.));
+#4=AXIS2_PLACEMENT_3D('',#1,#2,#3);
+#5=PLANE('',#4);
+#6=COLOUR_RGB('red',1.,0.,0.);
+#7=SURFACE_STYLE_TRANSPARENT(0.25);
+#8=SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.CONSTANT_SHADING.,#6,(#7));
+#9=SURFACE_SIDE_STYLE('',(#8));
+#10=SURFACE_STYLE_USAGE(.BOTH.,#9);
+#11=PRESENTATION_STYLE_ASSIGNMENT((#10));
+#12=STYLED_ITEM('',(#11),#5);
+#13=SURFACE_STYLE_TRANSPARENT(0.75);
+#14=SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.CONSTANT_SHADING.,#6,(#13));
+#15=SURFACE_SIDE_STYLE('',(#14));
+#16=SURFACE_STYLE_USAGE(.BOTH.,#15);
+#17=PRESENTATION_STYLE_ASSIGNMENT((#16));
+#18=(OVER_RIDING_STYLED_ITEM(#12) REPRESENTATION_ITEM('') STYLED_ITEM((#17),#5));
+#19=PRESENTATION_LAYER_ASSIGNMENT('surface layer','',(#5));
+#20=INVISIBILITY((#12));",
+    );
+    let bindings = &result.ir().model.appearance_bindings;
+    assert_eq!(bindings.len(), 1);
+    assert!(matches!(
+        &bindings[0].target.entity,
+        cadmpeg_ir::appearance::AppearanceTarget::Surface(surface)
+            if surface.as_str() == "step:data:surface#5"
+    ));
+    assert_eq!(bindings[0].visible, Some(false));
+    let color = result
+        .ir()
+        .model
+        .appearances
+        .iter()
+        .find(|appearance| appearance.id == bindings[0].appearance)
+        .and_then(|appearance| appearance.base_color)
+        .expect("overriding rendering color");
+    assert!((color.a() - 0.25).abs() < 0.000_001);
+    assert_eq!(result.ir().model.presentation_layers.len(), 1);
+    assert_eq!(result.ir().model.presentation_layers[0].items.len(), 1);
+}
