@@ -104,7 +104,9 @@ fn seed_of(listed: &[Listed], id: u32) -> Result<u32, String> {
     }) {
         Ok(id)
     } else {
-        Err(format!("the seed {id:#x} is not a preceding readable feature"))
+        Err(format!(
+            "the seed {id:#x} is not a preceding readable feature"
+        ))
     }
 }
 
@@ -466,7 +468,10 @@ pub(crate) fn project(
                 read_pattern(cluster, types, &listed[..index], &group, &part, end),
                 "pattern",
             ),
-            None => (read_mirror(cluster, types, &listed[..index], &group), "mirror"),
+            None => (
+                read_mirror(cluster, types, &listed[..index], &group),
+                "mirror",
+            ),
         };
         match read {
             Ok(read) => {
