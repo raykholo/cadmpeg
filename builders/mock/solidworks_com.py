@@ -3289,6 +3289,12 @@ class Document:
             return None
         # Round 8 field defect (34.4.0, A05b): a distance mate whose DistUpper/DistLower are not 0 came back as
         # swAddMateError_ErrorUknown (0) with no mate.
+        if getattr(self.app, 'edge_distance_error', False) and typ == 5 and len(self.app.selections) == 2 and all(isinstance(e, Edge) for e, _ in self.app.selections):
+            errors.value = 0
+            return None
+        if getattr(self.app, 'face_distance_align1_error', False) and typ == 5 and align == 1 and all(isinstance(e, Face) for e, _ in self.app.selections):
+            errors.value = 0
+            return None
         if self.app.distance_mate_limits_error and typ == 5 and (self.app.distance_mate_limits_error == 'always' or upper or lower):
             errors.value = 0
             return None
@@ -3813,6 +3819,8 @@ class Edge(Feature):
     def GetTwoAdjacentFaces2(self):
         # A circular edge between a cylinder wall and the planar end face whose normal is the circle's axis (round 9, A05b).
         self.app.record('GetTwoAdjacentFaces2')
+        if getattr(self.app, 'adjacent_faces', None) is not None:
+            return self.app.adjacent_faces
         axis = self.GetCurve().CircleParams[3:6]
         wall = Face(self.app, self.point, tuple(self.point[:2]) + (0,), cylinder=((0.0, 0.0, 0.0), tuple(axis), math.hypot(*self.point[:2])))
         end = Face(self.app, self.point, tuple(axis))
@@ -3834,6 +3842,9 @@ class Curve:
                 radial[0]*self.tangent[1] - radial[1]*self.tangent[0])
         size = math.sqrt(sum(v*v for v in axis)) or 1.0
         return (0.0, 0.0, self.point[2], axis[0]/size, axis[1]/size, axis[2]/size, math.hypot(radial[0], radial[1]))
+
+    def IsCircle(self):
+        return True
 
     @CircleParams.setter
     def CircleParams(self, value):

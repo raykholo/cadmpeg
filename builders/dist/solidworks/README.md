@@ -169,6 +169,11 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 
 - **W07a, construction geometry.** On XY (Front Plane), sketch BodySketch: a centered 40 × 30 rectangle at (0, 0); Extruded Boss/Base 10 mm, new body, named Body. On XZ (Top Plane), sketch HandleSketch, unused by any feature. Use a sketch origin at world (60, 0, 0), with sketch x along X and sketch y along -Z: a construction line (-15, 0) to (15, 0), a construction circle at (0, 20), radius 5, a construction quarter arc about (0, 0), radius 10, from (10, 0) to (0, 10) through (7.071067812, 7.071067812), and a normal line (-15, 30) to (15, 30). All dimensions in mm. This places every handle entity clear of the block. How: 1. Sketch the rectangle on Front Plane and extrude it 10 mm; name the sketch BodySketch and the body feature Body. 2. Sketch on Top Plane, name it HandleSketch, and draw the line, circle, arc and normal line at the stated positions. 3. Select each of the first three entities and tick For construction in its PropertyManager. Leave the last line normal. 4. Close the sketch and save as W07a. We have not yet checked this save on a real SolidWorks.
 
+### 2026.12.15.1
+
+We retry a failed circular-edge insert offset between the planar end faces,
+using anti-aligned and then closest alignment. Existing revision requirements remain.
+
 ### 2026.12.10.2
 
 - **Only these designs.** The launcher's settings now ask "Only these designs": type recipe ids separated by spaces or commas (for example W06a W07a) and the builder builds just those, plus the parts any assembly among them places. Leave it empty to build everything. The answer is kept until you clear it, and a run with a list says so in its log and its results.
