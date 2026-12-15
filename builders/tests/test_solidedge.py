@@ -55,6 +55,33 @@ class SolidEdgeTests(unittest.TestCase):
         app=Application();doc=Node(app,'Document');doc.set('ModelingMode',2)
         execute(plan(d),doc,['',0]);app.last_doc=doc;return app
 
+    def test_structured_readbacks_are_live_and_isolated(self):
+        for rid in ('P04f','P04g','P04h'):
+            app=self.execute_design(self.by_id[rid])
+            self.assertIs(app.last_doc.values['readbacks']['round_suppressed'],True)
+        for rid in ('P17a','P17b','P17c','P17d','P17e','P17f'):
+            app=self.execute_design(self.by_id[rid])
+            read=app.last_doc.values['readbacks']['thread']
+            self.assertEqual(read['modeled'],rid in ('P17b','P17d'))
+            self.assertEqual(read['depth'],8 if rid=='P17f' else None)
+            self.assertFalse(read['suppressed'])
+            self.assertFalse(read['left_handed'])
+            self.assertEqual(read['offset'],0)
+        for rid in ('A09a','A09b'):
+            app=Application();doc=Node(app,'Document');occurrence=Node(app,'Occurrence')
+            Node(app,'helpers').call('AssemblyState',doc,TypedArray('Occurrence',[occurrence]),'View1','Default' if rid=='A09a' else 'View1',False)
+            self.assertEqual(doc.values['readbacks']['occurrence_visible'],[occurrence.values['Visible']])
+            self.assertEqual(doc.values['readbacks']['occurrence_visible'],[rid=='A09a'])
+        for rid in ('P18a','P20a','P20b'):
+            app=self.execute_design(self.by_id[rid])
+            self.assertEqual(len(app.last_doc.values['readbacks']['body_faces']),2)
+        app=self.execute_design(self.by_id['P01a'])
+        self.assertNotIn('readbacks',app.last_doc.values)
+        source=module_source(self.spec)
+        for key in ('round_suppressed','body_faces','thread','occurrence_visible'):
+            self.assertIn('readbacks("'+key+'")',source)
+        self.assertIn('readbacks.Clear()',source)
+
     def synthetic(self,ops):
         return dict(id='test',scripted=True,why_not='',ops=ops)
 

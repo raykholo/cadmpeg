@@ -1881,6 +1881,7 @@ __LINE_STEPS__
                 Continue For
             End Try
         Next
+        readbacks("body_faces") = found.ToArray()
         Dim wanted As New List(Of Integer)(expected)
         Dim same As Boolean = (found.Count = wanted.Count)
         For i As Integer = 0 To Math.Min(found.Count, wanted.Count) - 1
@@ -1899,6 +1900,7 @@ __LINE_STEPS__
         Dim rounds As Integer = CInt(model.Rounds.Count)
         If rounds < 1 Then Throw New Exception("suppress: the part has no Round")
         feature.Suppress = True
+        readbacks("round_suppressed") = CBool(feature.Suppress)
         If Not CBool(feature.Suppress) Then Throw Mismatch("Round.Suppress reads back False after it was set True")
         If CInt(model.Rounds.Count) <> rounds Then Throw Mismatch("the suppressed Round left the tree: Rounds.Count " & CStr(rounds) & " before, " & CStr(model.Rounds.Count) & " after")
         Dim after As Double = BodyVolume(doc)
@@ -1965,6 +1967,7 @@ __LINE_STEPS__
         If feature Is Nothing Then Throw New Exception("Threads.AddEx: returned no feature")
         If CInt(model.Threads.Count) < 1 Then Throw Mismatch("Threads.Count is 0 after Threads.AddEx")
         If CBool(feature.Suppress) Then Throw Mismatch("the thread feature is suppressed")
+        readbacks("thread") = New Dictionary(Of String,Object) From {{"description",CStr(data.ThreadDescription)},{"nominal_diameter",CDbl(data.ThreadNominalDiameter)*1000},{"internal",CInt(data.ThreadDiameterOption)=CInt(ApiConstant("ThreadDiameterOptionConstants","seInternalMinorDiameter"))},{"left_handed",CInt(data.IsThreadLeftHanded)<>0},{"offset",CDbl(data.ThreadOffset)*1000},{"depth",If(CInt(data.ThreadDepthMethod)=CInt(ApiConstant("FeaturePropertyConstants","igFull")),Nothing,CObj(CDbl(data.ThreadDepth)*1000))},{"modeled",physical},{"suppressed",CBool(feature.Suppress)}}
         Dim facesAfter As Integer = FaceCount(doc)
         Dim volumeAfter As Double = BodyVolume(doc)
         If physical Then
@@ -2855,6 +2858,7 @@ __LINE_STEPS__
     End Function
     ' ---- Assemblies A11 and up (booklet v1.80). Every route below was measured on Solid Edge 2026 (Solid Edge 2026, 2026-11-23, own
     ' hidden instance, probe logs seb-a9feas2..8); see builders/docs/solidedge-api.md, "Assemblies A11 and up".
+    Private readbacks As New Dictionary(Of String,Object)()
     Private cardNotes As New List(Of String)()
     Private Sub CardNote(ByVal text As String)
         If Not cardNotes.Contains(text) Then cardNotes.Add(text)
@@ -3575,12 +3579,15 @@ __LINE_STEPS__
             doc.Configurations.Apply(active)
             stepName="Configurations.Save"
             doc.Configurations.Save()
+            Dim visibility As New List(Of Boolean)()
             For Each occurrence As Object In occurrences
+                visibility.Add(CBool(occurrence.Visible))
                 If CBool(occurrence.Visible)<>(active="Default") Then Throw New Exception("View representation visibility did not persist")
             Next
             Finally
                 If restoreHidden Then doc.Application.Visible = False
             End Try
+            readbacks("occurrence_visible")=visibility.ToArray()
         End If
     End Sub
 
@@ -4731,6 +4738,7 @@ __DRAFT_VB__
                 currentRecipe=id
                 recipeOperation="recipe setup"
                 cardNotes.Clear()
+                readbacks.Clear()
                 Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", System.IO.Path.GetFileName(RunFolder)}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
                 If PartLabel <> "" Then row("part") = PartLabel
                 Dim nativeSuffix As String = CStr(design("suffix"))
@@ -4769,11 +4777,19 @@ __DRAFT_VB__
                         BuildDesign(doc, id)
                         If nativeSuffix=".asm" Then row("measured")=New Dictionary(Of String,Object) From {{"components",CInt(doc.Occurrences.Count)},{"relationships",CInt(doc.Relations3d.Count)},{"joints",jointRecords.ToArray()}}
                         If design("expect").ContainsKey("manual") Then CardNote("By hand: " & CStr(design("expect")("manual")))
+                        If nativeSuffix=".asm" Then
+                            For Each entry As KeyValuePair(Of String,Object) In readbacks
+                                row("measured")(entry.Key)=entry.Value
+                            Next
+                        End If
                         If cardNotes.Count>0 Then row("notes")=cardNotes.ToArray()
                         stepName = "measure/expect"
                         If nativeSuffix <> ".asm" Then
                             Dim measured As Dictionary(Of String, Object) = MeasurePart(doc)
                             If nativeSuffix=".psm" Then MeasureSheet(doc,measured)
+                            For Each entry As KeyValuePair(Of String,Object) In readbacks
+                                measured(entry.Key)=entry.Value
+                            Next
                             row("measured") = measured
                             Dim misses As List(Of String) = CompareExpected(measured, design("expect"))
                             CompareTwin(id,measured,design("expect"),misses)

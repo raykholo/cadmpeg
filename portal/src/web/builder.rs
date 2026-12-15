@@ -46,6 +46,8 @@ pub(crate) struct ResultRow {
     #[serde(default)]
     pub mitigations: serde_json::Value,
     #[serde(default)]
+    pub measured: serde_json::Value,
+    #[serde(default)]
     pub seconds: Option<f64>,
     #[serde(default)]
     pub builder: Option<String>,
@@ -387,6 +389,16 @@ pub(crate) fn read_run(
                 "results.json row {:?} isn't a builder result (recipe id and ok, failed, not_scripted or skipped_built)",
                 r.id.chars().take(20).collect::<String>()
             ));
+        }
+        if r.status == "ok"
+            && r.app.replace(' ', "").eq_ignore_ascii_case("SolidEdge")
+            && !r.is_drawing()
+        {
+            let misses = crate::check::solidedge_readbacks::compare(&r.id, &r.measured);
+            if !misses.is_empty() {
+                r.status = "failed".into();
+                r.error = format!("readback check: {}", misses.join("; "));
+            }
         }
         if let Some(b) = &r.built_in {
             if base_name(b).as_deref() != Some(b.as_str())

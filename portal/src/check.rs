@@ -6,6 +6,8 @@
 #[path = "check/solidworks.rs"]
 pub mod solidworks;
 
+#[path = "check/solidedge_readbacks.rs"]
+pub mod solidedge_readbacks;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;

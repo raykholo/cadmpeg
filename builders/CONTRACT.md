@@ -115,3 +115,28 @@ Oldest target: Inventor 2016, SolidWorks 2018. Use only API members present then
    every Dim used) – say which in the report.
 4. Golden coverage: builders/COVERAGE.md = recipe x app (scripted / not yet + why), generated; a test fails if it is
    stale.
+
+## Optional Solid Edge measured readbacks
+
+Result rows may add the following keys inside `measured`. These are live native
+readbacks, separate from card notes and from exported STEP geometry. Missing keys
+are accepted for older builders. A present key is checked for its recipe; a
+malformed value or mismatch fails the row. Existing geometry keys are unchanged.
+
+| Key | Value and units | Recipes |
+| --- | --- | --- |
+| `round_suppressed` | Boolean read from Round.Suppress | P04f–h |
+| `body_faces` | Integer face counts, one per design body in Models.Item creation order; unitless | P18a, P20a–b |
+| `thread` | Object described below | P17a–f |
+| `occurrence_visible` | Boolean array for the representation's hide targets, in recipe order (A09: ring only); true means visible | A09a–b |
+
+`thread` contains `description` (native table description string),
+`nominal_diameter` (mm), `internal`, `left_handed`, `modeled`, `suppressed` (Booleans),
+`offset` (mm), and `depth` (mm, or null for full length). All members are required
+when the object is present. Description comparison ignores punctuation and case
+and permits a class suffix. Offset and finite depth use 0.0001 mm tolerance.
+Nominal diameter is recorded as returned by the installed table, including zero;
+a nonzero reading must match the recipe within 0.001 mm. Zero does not establish a correct table profile.
+Modeled is the AddEx mode validated by the existing face/volume change checks.
+The portal checks these builder observations at intake; they do not replace
+independent geometry checks or manual review of the installed thread profile.
