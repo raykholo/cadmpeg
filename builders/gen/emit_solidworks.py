@@ -513,7 +513,7 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.10.2'
+BUILDER_VERSION = '2026.12.15.1'
 LAST_PUBLISHED = '2026.12.10.1'
 
 
@@ -2477,6 +2477,34 @@ def pose_of(values):
     values = [float(v) for v in values]
     check(len(values) >= 13, 'the component transform has no rotation and translation')
     return [v * 1000.0 for v in values[9:12]], [[values[3*j + i] for j in range(3)] for i in range(3)]
+
+
+def circular_edge_end_face(edge):
+    """The planar face a circular edge bounds: of IEdge.GetTwoAdjacentFaces2, the planar one whose normal is parallel to the
+    circle's axis (ICurve.CircleParams: centre xyz, axis xyz, radius). Round 9 (field, 34.4.0, A05b): used by the face
+    distance fallback of an insert's offset. Raises RuntimeError naming the adjacent faces when none qualifies."""
+    curve = check(edge.GetCurve(), 'the edge has no curve')
+    if not curve.IsCircle():
+        raise RuntimeError('the edge is not circular, so it bounds no end face')
+    parameters = tuple(curve.CircleParams)
+    direction = tuple(float(v) for v in parameters[3:6])
+    length = math.sqrt(sum(v*v for v in direction)) or 1.0
+    notes = []
+    for index, face in enumerate(edge.GetTwoAdjacentFaces2() or ()):
+        if face is None:
+            notes.append('face %d: none' % (index + 1))
+            continue
+        surface = face.GetSurface()
+        if surface is None or not surface.IsPlane():
+            notes.append('face %d: not planar' % (index + 1))
+            continue
+        normal = tuple(float(v) for v in face.Normal)
+        along = abs(sum(a*b for a, b in zip(normal, direction))) / (length * (math.sqrt(sum(v*v for v in normal)) or 1.0))
+        if along >= 1 - 1e-6:
+            return face
+        notes.append('face %d: planar, normal %s not parallel to the circle axis %s' % (
+            index + 1, ','.join('%.6g' % v for v in normal), ','.join('%.6g' % v for v in direction)))
+    raise RuntimeError('no planar face with its normal along the circle axis; the edge\'s adjacent faces: ' + ('; '.join(notes) or 'none returned'))
 
 
 def mate_arguments(constraint, concentric=False):
@@ -5344,6 +5372,43 @@ class Builder:
                 self.app.CloseDoc(model.GetTitle())
         return 'saved file read back: ' + '; '.join(report)
 
+    def insert_offset_face_distance(self, assembly, constraint, arguments):
+        """Round 9 (field, 34.4.0, A05b): a distance mate between the two circular edges of an offset insert came back as
+        swAddMateError_ErrorUknown with and without limits, while face-to-face distance mates (A02, A03) build. Once more as
+        a distance mate between the planar end faces the two edges bound, alignment anti-aligned then closest.
+        Returns (feature, errors, text for the error message)."""
+        import pythoncom
+        from win32com.client import VARIANT
+        record_mitigation('insert-offset-face-distance', primary_failed=True, always=True)
+        faces = []
+        for key in ('a', 'b'):
+            query = constraint[key]
+            component = self.components[query['component']]
+            model = check(component.GetModelDoc2(), 'component model is not loaded')
+            if query['component'] in self.config_of:
+                activate_configuration(model, self.config_of[query['component']], 'the part configuration')
+            edge = resolve(model, {k: v for k, v in query.items() if k != 'component'})
+            try:
+                face = circular_edge_end_face(edge)
+            except RuntimeError as problem:
+                raise RuntimeError('SolidWorks AddMate5 error 0 for the edge-to-edge distance mate (also with limits 0), and the face '
+                                   'distance fallback found no end face for the edge of %s: %s' % (query['component'], problem))
+            faces.append(check(component.GetCorrespondingEntity(face), 'component face mapping failed'))
+        tried = []
+        for align in (swMateAlignANTI_ALIGNED, swMateAlignCLOSEST):
+            self.doc.ClearSelection2(True)
+            for i, face in enumerate(faces):
+                select(self.doc, face, i > 0, 1)
+            errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            feature = assembly.AddMate5(*(arguments[:1] + (align,) + arguments[2:]), errors)
+            tried.append('alignment %d: error %s' % (align, errors.value))
+            if errors.value == swAddMateError_NoError:
+                mitigations['insert-offset-face-distance']['fallback_ok'] += 1
+                if self.folder is not None:
+                    log_line(self.folder, 'option', 'insert offset as a face distance mate between the end faces: ' + '; '.join(tried))
+                return feature, errors, ''
+        return feature, errors, '; the distance mate between the end faces of the two edges was tried with ' + ', '.join(tried)
+
     def add_mate(self, constraint):
         import pythoncom
         from win32com.client import VARIANT
@@ -5384,6 +5449,10 @@ class Builder:
                 retried = '; the same call with DistUpper = DistLower = 0 was tried after error 0 for %s' % (', '.join(repr(v) for v in first_arguments),)
                 if errors.value == swAddMateError_NoError:
                     mitigations['distance-mate-no-limits']['fallback_ok'] += 1
+            if (errors.value != swAddMateError_NoError and arguments[0] == swMateDISTANCE and constraint['type'] == 'insert'
+                    and not probe_candidate and 'edge' in constraint['a'] and 'edge' in constraint['b']):
+                feature, errors, note = self.insert_offset_face_distance(assembly, constraint, mate_arguments(constraint, concentric))
+                retried += note
             if arguments[0] == swMateCOINCIDENT and errors.value in (3, 4, 5):
                 # Round 22 (field 2026.11.24.6, SolidWorks 2023, A05a): AddMate5 answered error 5 for an edge Coincident mate with Align 1 (the same call works on
                 # 2026). The other alignments are asked in turn, Closest (2) then Aligned (0), each with both entities selected again; every answer is logged.
@@ -9563,6 +9632,8 @@ Private resultRows As String
 Private swMajor As Long
 Private apiInputs As String
 Private callInputs As String
+Private edgeSpecA As Variant
+Private edgeSpecB As Variant
 Private entityModeSaved As Boolean
 Private oldAddToDB As Boolean
 Private mitigations As Object
@@ -16776,6 +16847,8 @@ End Function
 
 Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal width As Long) As Object
     Dim errors As Long, kept As Long, retried As String, alignOrder As Variant, alignNow As Long, retryNumber As Long, i As Long
+    Dim firstUpper As Double, firstLower As Double, faceA As Object, faceB As Object, tryAlign As Long, tried As String
+    firstUpper = upper: firstLower = lower
     Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
     If errors = swAddMateError_ErrorUknown And kind = swMateDISTANCE Then
         ' Round 8 (field, 34.4.0, A05b): a distance mate with DistUpper = DistLower = the distance came back as
@@ -16790,6 +16863,29 @@ Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal f
         Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
         If errors = swAddMateError_NoError Then fallbackSuccesses("distance-mate-no-limits") = fallbackSuccesses("distance-mate-no-limits") + 1
     End If
+    If errors <> swAddMateError_NoError And kind = swMateDISTANCE And IsArray(edgeSpecA) Then
+        ' Round 9 (field, 34.4.0, A05b): the distance mate between the two circular edges of an offset insert came back as
+        ' swAddMateError_ErrorUknown with and without limits, while face-to-face distance mates (A02, A03) build. Once more as
+        ' a distance mate between the planar end faces the two edges bound: anti-aligned, then closest.
+        RecordMitigation "insert-offset-face-distance", True, True
+        Set faceA = ComponentEdgeEndFace(edgeSpecA)
+        Set faceB = ComponentEdgeEndFace(edgeSpecB)
+        For tryAlign = swMateAlignANTI_ALIGNED To swMateAlignCLOSEST
+            doc.ClearSelection2 True
+            Pick faceA, False, 1
+            Pick faceB, True, 1
+            Set CreateMate = AssemblyDocument(doc).AddMate5(kind, tryAlign, flip, distance, firstUpper, firstLower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
+            tried = tried & IIf(tried = "", "", ", ") & "alignment " & CStr(tryAlign) & ": error " & CStr(errors)
+            If errors = swAddMateError_NoError Then
+                fallbackSuccesses("insert-offset-face-distance") = fallbackSuccesses("insert-offset-face-distance") + 1
+                AppendLog currentFolder, currentIdentity, "option", 0, 0, "insert offset as a face distance mate between the end faces: " & tried
+                Exit For
+            End If
+        Next tryAlign
+        If errors <> swAddMateError_NoError Then retried = retried & "; the distance mate between the end faces of the two edges was tried with " & tried
+    End If
+    edgeSpecA = Empty
+    edgeSpecB = Empty
     If kind = swMateCOINCIDENT And (errors = 3 Or errors = 4 Or errors = 5) Then
         ' Round 22 (field 2026.11.24.6, SolidWorks 2023, A05a): AddMate5 answered error 5 for an edge Coincident mate with Align 1 (the same call works on 2026).
         ' The other alignments are asked in turn, Closest (2) then Aligned (0), each with the same entities selected again; every answer is logged (mate-align-retry).
@@ -16813,6 +16909,70 @@ Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal f
     ' swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown); round 4 failed every mate on 1.
     If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors) & " (arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, IIf(positioning, 1, 0), IIf(lockRotation, 1, 0), width)) & "; " & callInputs & SelectionSummary() & retried & ")"
     Require CreateMate, "Mate API returned no mate"
+End Function
+
+Private Function EdgeEndFace(ByVal edge As Object) As Object
+    ' The planar face a circular edge bounds: of IEdge.GetTwoAdjacentFaces2, the planar one whose normal is parallel to the
+    ' circle's axis (ICurve.CircleParams: centre xyz, axis xyz, radius).
+    Dim curve As Object, circle As Variant, faces As Variant, face As Variant, surface As Object, normal As Variant
+    Dim notes As String, index As Long, along As Double, normalLength As Double, axisLength As Double
+    Set curve = edge.GetCurve()
+    Require curve, "The edge has no curve"
+    If Not curve.IsCircle() Then Err.Raise 5, , "The edge is not circular, so it bounds no end face"
+    circle = curve.CircleParams
+    If Not IsArray(circle) Then Err.Raise 5, , "The circular edge has no CircleParams"
+    axisLength = Sqr(circle(3) * circle(3) + circle(4) * circle(4) + circle(5) * circle(5))
+    faces = edge.GetTwoAdjacentFaces2()
+    If IsArray(faces) Then
+        For Each face In faces
+            index = index + 1
+            If Not IsObject(face) Then
+                notes = notes & "; face " & CStr(index) & ": none"
+            ElseIf face Is Nothing Then
+                notes = notes & "; face " & CStr(index) & ": none"
+            Else
+                Set surface = face.GetSurface()
+                If surface Is Nothing Then
+                    notes = notes & "; face " & CStr(index) & ": no surface"
+                ElseIf Not surface.IsPlane() Then
+                    notes = notes & "; face " & CStr(index) & ": not planar"
+                Else
+                    normal = face.Normal
+                    normalLength = Sqr(normal(0) * normal(0) + normal(1) * normal(1) + normal(2) * normal(2))
+                    along = Abs(normal(0) * circle(3) + normal(1) * circle(4) + normal(2) * circle(5)) / (normalLength * axisLength)
+                    If along >= 1# - 0.000001 Then
+                        Set EdgeEndFace = face
+                        Exit Function
+                    End If
+                    notes = notes & "; face " & CStr(index) & ": planar, normal " & NumberList(Array(normal(0), normal(1), normal(2))) & " not parallel to the circle axis " & NumberList(Array(circle(3), circle(4), circle(5)))
+                End If
+            End If
+        Next face
+    End If
+    If notes = "" Then notes = "; none returned"
+    Err.Raise 5, , "no planar face with its normal along the circle axis; the edge's adjacent faces" & Mid(notes, 2)
+End Function
+
+Private Function ComponentEdgeEndFace(ByVal spec As Variant) As Object
+    ' spec = Array(component, "edge", x, y, z, nx, ny, nz): the edge as ComponentGeom takes it; returns the end face it bounds,
+    ' mapped into the assembly (GetCorrespondingEntity).
+    Dim assemblyDoc As Object, component As Object, edge As Object, face As Object, message As String
+    Set assemblyDoc = doc
+    On Error GoTo Failed
+    Set component = components(CStr(spec(0)))
+    Set doc = component.GetModelDoc2()
+    Require doc, "Component model is not loaded"
+    If configOfLabel.Exists(CStr(spec(0))) Then ActivateConfiguration doc, CStr(configOfLabel(CStr(spec(0)))), "the part configuration"
+    Set edge = Geom(CStr(spec(1)), CDbl(spec(2)), CDbl(spec(3)), CDbl(spec(4)), CDbl(spec(5)), CDbl(spec(6)), CDbl(spec(7)))
+    Set face = EdgeEndFace(edge)
+    Set doc = assemblyDoc
+    Set ComponentEdgeEndFace = component.GetCorrespondingEntity(face)
+    Require ComponentEdgeEndFace, "Component face mapping failed"
+    Exit Function
+Failed:
+    message = "SolidWorks AddMate5 error 0 for the edge-to-edge distance mate (also with limits 0), and the face distance fallback found no end face for the edge of " & CStr(spec(0)) & " (line " & CStr(Erl) & "): " & Err.Description
+    Set doc = assemblyDoc
+    Err.Raise 5, , message
 End Function
 
 Private Function CylinderFace(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
@@ -21172,6 +21332,11 @@ def _vb_raw(ops, helpers):
                     mate_args = [_vb(a) for a in helpers['mate_arguments'](constraint, concentric)]
                     if probed:
                         mate_args[1], mate_args[2] = 'ProbeMateAlign()', 'ProbeMateFlip()'
+                    if probed:
+                        lines.append('    If Len(probeCandidate) = 0 Then')
+                        for key in ('a', 'b'):
+                            lines.append('        edgeSpec' + key.upper() + ' = ' + _vb_geom(constraint[key]).replace('ComponentGeom(', 'Array(', 1))
+                        lines.append('    End If')
                     lines.append('    Set feature = CreateMate(' + ', '.join(mate_args) + ')')
                 if constraint.get('name') in wanted_mates:
                     lines.append('    RememberMate ' + _vb(constraint['name']))

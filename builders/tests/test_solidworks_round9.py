@@ -72,7 +72,7 @@ class ScopeTests(Round9Base):
         import builders.gen.emit_solidworks as emitter
         import datetime
         # derived, not pinned (the one literal pin is in test_solidworks_version.py): the version built is the one after the last published
-        self.assertEqual(emitter.next_version(emitter.LAST_PUBLISHED, datetime.date(2026, 12, 10)), emitter.BUILDER_VERSION)
+        self.assertEqual(emitter.next_version(emitter.LAST_PUBLISHED, datetime.date(2026, 12, 15)), emitter.BUILDER_VERSION)
 
     def test_every_variant_builds_on_2026_and_on_the_2018_floor(self):
         for revision in ('34.4.0', '26.5.0'):
@@ -493,6 +493,64 @@ class SignatureAndVbaTests(Round9Base):
         for text in ('differs from the recipe', 'does not contain the helix start', 'could not be selected at', 'the helix definition is unavailable'):
             self.assertIn(text.lower(), macro.lower())
             self.assertIn(text.lower(), python.lower())
+
+
+class InsertOffsetFaceDistanceTests(Round4Base):
+    """A05b (field, 34.4.0): the offset insert's distance mate between two circular edges came back as error 0 with and without
+    limits. Fallback: a distance mate between the planar end faces the edges bound (A02/A03 face distance mates build)."""
+    IDS = ('P03a', 'P16a', 'A05a', 'A05b')
+
+    def setUp(self):
+        super().setUp()
+        self.scope['probe_candidates'] = lambda design: []
+
+    @staticmethod
+    def distance(app):
+        return [c for c in app.calls if c[0] == 'AddMate5' and c[1] == 5]
+
+    def test_the_end_faces_take_the_offset_when_the_edge_distance_mate_fails(self):
+        rows, app, entries = self.build(self.IDS, '34.4.0', edge_distance_error=True)
+        self.assertEqual(rows['A05a']['status'], 'ok')
+        row = rows['A05b']
+        self.assertEqual(row['status'], 'ok', row)
+        self.assertEqual(row['mitigations']['insert-offset-face-distance'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
+        # Edge call with limits, edge call with limits 0, then the face call: anti-aligned, same offset.
+        self.assertEqual([(c[2], c[4], c[5], c[6]) for c in self.distance(app)], [(1, 0.002, 0.002, 0.002), (1, 0.002, 0.0, 0.0), (1, 0.002, 0.002, 0.002)])
+        self.assertEqual(len([c for c in app.calls if c[0] == 'GetTwoAdjacentFaces2']), 2)
+        self.assertEqual(len([c for c in app.calls if c[0] == 'AddMate5' and c[1] == 1]), 2)  # both concentric mates kept
+
+    def test_closest_is_tried_when_anti_aligned_fails(self):
+        rows, app, entries = self.build(self.IDS, '34.4.0', edge_distance_error=True, face_distance_align1_error=True)
+        self.assertEqual(rows['A05b']['status'], 'ok', rows['A05b'])
+        self.assertEqual([c[2] for c in self.distance(app)][-2:], [1, 2])
+        self.assertEqual(rows['A05b']['mitigations']['insert-offset-face-distance']['fallback_ok'], 1)
+
+    def test_without_the_defect_no_fallback_runs(self):
+        rows, app, entries = self.build(self.IDS, '34.4.0')
+        self.assertEqual(rows['A05b']['status'], 'ok')
+        self.assertNotIn('insert-offset-face-distance', rows['A05b']['mitigations'])
+        self.assertEqual(len(self.distance(app)), 1)
+
+    def test_no_end_face_is_a_clear_failure_naming_the_adjacent_faces(self):
+        def setup(app):
+            app.adjacent_faces = (sw.Face(app, (0, 0, 0), (1, 0, 0), cylinder=((0, 0, 0), (0, 0, 1), 0.0025)), None)
+        rows, app, entries = self.build(self.IDS, '34.4.0', setup=setup, edge_distance_error=True)
+        row = rows['A05b']
+        self.assertEqual(row['status'], 'failed')
+        for text in ('AddMate5 error 0', 'face distance fallback found no end face', 'face 1: not planar', 'face 2: none'):
+            self.assertIn(text, row['error'])
+        self.assertEqual(row['mitigations']['insert-offset-face-distance'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
+
+    def test_the_macro_does_the_same(self):
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        for text in ('RecordMitigation "insert-offset-face-distance", True, True', 'GetTwoAdjacentFaces2()', 'ComponentEdgeEndFace(edgeSpecA)',
+                     'For tryAlign = swMateAlignANTI_ALIGNED To swMateAlignCLOSEST', 'fallbackSuccesses("insert-offset-face-distance")',
+                     'edgeSpecA = Array("P16a", "edge"', 'edgeSpecB = Array("P03a", "edge"', 'surface.IsPlane()', 'circle = curve.CircleParams'):
+            self.assertIn(text, macro)
+        python = self.artifacts['builders/dist/solidworks/build_solidworks.py']
+        for text in ("record_mitigation('insert-offset-face-distance'", 'GetTwoAdjacentFaces2()', 'def circular_edge_end_face', 'swMateAlignCLOSEST'):
+            self.assertIn(text, python)
+
 
 
 if __name__ == '__main__':

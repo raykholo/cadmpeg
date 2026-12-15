@@ -117,7 +117,7 @@ LAST_FINISH = []
 LAST_FOLDER = []
 LAST_SEND = []
 LAST_PART = []
-BUILDER_VERSION = '2026.12.10.2'
+BUILDER_VERSION = '2026.12.15.1'
 PART_SIZE = 20
 BUDGET_SECONDS = 120
 BUDGET_FILE = 'overbudget.txt'
@@ -1841,6 +1841,39 @@ def pose_of(values):
     values = [float(v) for v in values]
     check(len(values) >= 13, 'the component transform has no rotation and translation')
     return ([v * 1000.0 for v in values[9:12]], [[values[3 * j + i] for j in range(3)] for i in range(3)])
+
+def circular_edge_end_face(edge):
+    """The planar face a circular edge bounds: of IEdge.GetTwoAdjacentFaces2, the planar one whose normal is parallel to the
+    circle's axis (ICurve.CircleParams: centre xyz, axis xyz, radius). Round 9 (field, 34.4.0, A05b): used by the face
+    distance fallback of an insert's offset. Raises RuntimeError naming the adjacent faces when none qualifies."""
+    set_step('GetCurve', 'circular_edge_end_face')
+    curve = check(edge.GetCurve(), 'the edge has no curve')
+    set_step('IsCircle', 'circular_edge_end_face')
+    if not curve.IsCircle():
+        raise RuntimeError('the edge is not circular, so it bounds no end face')
+    set_step('CircleParams', 'circular_edge_end_face')
+    parameters = tuple(curve.CircleParams)
+    direction = tuple((float(v) for v in parameters[3:6]))
+    length = math.sqrt(sum((v * v for v in direction))) or 1.0
+    notes = []
+    set_step('GetTwoAdjacentFaces2', 'circular_edge_end_face')
+    for index, face in enumerate(edge.GetTwoAdjacentFaces2() or ()):
+        if face is None:
+            notes.append('face %d: none' % (index + 1))
+            continue
+        set_step('GetSurface', 'circular_edge_end_face')
+        surface = face.GetSurface()
+        set_step('IsPlane', 'circular_edge_end_face')
+        if surface is None or not surface.IsPlane():
+            notes.append('face %d: not planar' % (index + 1))
+            continue
+        set_step('Normal', 'circular_edge_end_face')
+        normal = tuple((float(v) for v in face.Normal))
+        along = abs(sum((a * b for a, b in zip(normal, direction)))) / (length * (math.sqrt(sum((v * v for v in normal))) or 1.0))
+        if along >= 1 - 1e-06:
+            return face
+        notes.append('face %d: planar, normal %s not parallel to the circle axis %s' % (index + 1, ','.join(('%.6g' % v for v in normal)), ','.join(('%.6g' % v for v in direction))))
+    raise RuntimeError("no planar face with its normal along the circle axis; the edge's adjacent faces: " + ('; '.join(notes) or 'none returned'))
 
 def mate_arguments(constraint, concentric=False):
     typ = constraint['type']
@@ -4883,6 +4916,46 @@ class Builder:
                 self.app.CloseDoc(model.GetTitle())
         return 'saved file read back: ' + '; '.join(report)
 
+    def insert_offset_face_distance(self, assembly, constraint, arguments):
+        """Round 9 (field, 34.4.0, A05b): a distance mate between the two circular edges of an offset insert came back as
+        swAddMateError_ErrorUknown with and without limits, while face-to-face distance mates (A02, A03) build. Once more as
+        a distance mate between the planar end faces the two edges bound, alignment anti-aligned then closest.
+        Returns (feature, errors, text for the error message)."""
+        import pythoncom
+        from win32com.client import VARIANT
+        record_mitigation('insert-offset-face-distance', primary_failed=True, always=True)
+        faces = []
+        for key in ('a', 'b'):
+            query = constraint[key]
+            component = self.components[query['component']]
+            set_step('GetModelDoc2', 'insert_offset_face_distance')
+            model = check(component.GetModelDoc2(), 'component model is not loaded')
+            if query['component'] in self.config_of:
+                activate_configuration(model, self.config_of[query['component']], 'the part configuration')
+            edge = resolve(model, {k: v for k, v in query.items() if k != 'component'})
+            try:
+                face = circular_edge_end_face(edge)
+            except RuntimeError as problem:
+                raise RuntimeError('SolidWorks AddMate5 error 0 for the edge-to-edge distance mate (also with limits 0), and the face distance fallback found no end face for the edge of %s: %s' % (query['component'], problem))
+            set_step('GetCorrespondingEntity', 'insert_offset_face_distance')
+            faces.append(check(component.GetCorrespondingEntity(face), 'component face mapping failed'))
+        tried = []
+        for align in (swMateAlignANTI_ALIGNED, swMateAlignCLOSEST):
+            set_step('ClearSelection2', 'insert_offset_face_distance')
+            self.doc.ClearSelection2(True)
+            for i, face in enumerate(faces):
+                select(self.doc, face, i > 0, 1)
+            errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            set_step('AddMate5', 'insert_offset_face_distance')
+            feature = assembly.AddMate5(*arguments[:1] + (align,) + arguments[2:], errors)
+            tried.append('alignment %d: error %s' % (align, errors.value))
+            if errors.value == swAddMateError_NoError:
+                mitigations['insert-offset-face-distance']['fallback_ok'] += 1
+                if self.folder is not None:
+                    log_line(self.folder, 'option', 'insert offset as a face distance mate between the end faces: ' + '; '.join(tried))
+                return (feature, errors, '')
+        return (feature, errors, '; the distance mate between the end faces of the two edges was tried with ' + ', '.join(tried))
+
     def add_mate(self, constraint):
         import pythoncom
         from win32com.client import VARIANT
@@ -4920,6 +4993,9 @@ class Builder:
                 retried = '; the same call with DistUpper = DistLower = 0 was tried after error 0 for %s' % (', '.join((repr(v) for v in first_arguments)),)
                 if errors.value == swAddMateError_NoError:
                     mitigations['distance-mate-no-limits']['fallback_ok'] += 1
+            if errors.value != swAddMateError_NoError and arguments[0] == swMateDISTANCE and (constraint['type'] == 'insert') and (not probe_candidate) and ('edge' in constraint['a']) and ('edge' in constraint['b']):
+                feature, errors, note = self.insert_offset_face_distance(assembly, constraint, mate_arguments(constraint, concentric))
+                retried += note
             if arguments[0] == swMateCOINCIDENT and errors.value in (3, 4, 5):
                 first_alignment, tries = (arguments[1], 0)
                 for align in (swMateAlignCLOSEST, swMateAlignALIGNED):
