@@ -83,7 +83,7 @@ SIGNATURES['ContourFlanges']={'Add':(22,'ContourFlange',()),'AddEx':(28,'Contour
 SIGNATURES['Unbends']={'Add':(2,'Unbend',())}
 SIGNATURES['Rebends']={'Add':(1,'Rebend',())}
 SIGNATURES['MultiEdgeFlanges']={'Add':(26,'Flange',())}
-SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'ExtrudeTwoSided':(4,'Model',()),'NewBody':(2,None,()),'SurfaceBody':(4,'Surface',()),'TrimBody':(3,None,()),'SplitFaceBy':(3,None,()),'CheckHolePattern':(6,None,()),'IntersectBodies':(3,None,()),'SplitBody':(3,None,()),'FromToFace':(6,'ExtrudedProtrusion',()),'TaperExtrusion':(4,None,()),'BodyVolume':(1,'Double',()),'CheckContourBase':(7,None,()),'BendFace':(1,'Face',()),'FlatBendFace':(2,'Face',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,()),'ComponentFile':(2,'String',()),'FusionJoint':(5,None,()),'DriveJoint':(4,None,())})
+SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'ExtrudeTwoSided':(4,'Model',()),'NewBody':(2,None,()),'SurfaceBody':(4,'Surface',()),'TrimBody':(3,None,()),'SplitFaceBy':(3,None,()),'CheckHolePattern':(6,None,()),'IntersectBodies':(3,None,()),'SplitBody':(3,None,()),'FromToFace':(6,'ExtrudedProtrusion',()),'TaperExtrusion':(4,None,()),'BodyVolume':(1,'Double',()),'CheckContourBase':(7,None,()),'BendFace':(1,'Face',()),'FlatBendFace':(2,'Face',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,()),'ComponentFile':(2,'String',()),'LockedAngleJoint':(5,None,()),'FusionJoint':(5,None,()),'DriveJoint':(4,None,())})
 # Assemblies A11 and up: the emitted helpers wrap the measured Solid Edge routes (subassembly files, family members,
 # mirror and pattern of occurrences, flexible subassemblies, base-plane and point relations, free-motion and placement checks).
 SIGNATURES['helpers'].update({'SubAssemblyFile':(3,'String',()),'FamilyPartFile':(6,'String',()),'PlaceFamilyMember':(3,'Occurrence',()),
@@ -750,6 +750,11 @@ class Node:
                 if len(leaves)!=len(values)//14:misses.append(str(len(leaves))+' part placements, expected '+str(len(values)//14))
                 if misses:
                     ex=RuntimeError('; '.join(misses));ex.expectation_mismatch=True;raise ex
+            return None
+        if self.kind == 'helpers' and name == 'LockedAngleJoint':
+            doc,block,pin,offset,angle=args
+            doc.values.setdefault('relations',[]).append('rigid')
+            self.app.record('Joint.measured','rigid',self.app.joint_status,self.app.joint_detailed_status,self.app.joint_references)
             return None
         if self.kind == 'helpers' and name == 'FusionJoint':
             doc,block,pin,kind,offset=args

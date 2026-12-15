@@ -171,7 +171,7 @@ We checked the [public SDK type-library reference](https://support.industrysoftw
 | S02i | [Flanges](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgePart~Flanges_members.html) offers Add, AddByMatchFace and AddFlangeByFace. The latter two select a matching face or an adjacent reference face; they do not document a bend-transition choice. We retain the installed flange and sheet-rule limitation. |
 | S03f | Flange BendReliefType, BendReliefWidth and UseGlobalBendReliefWidth, plus CloseCorners.Add, remain the checked route. Explicit width changes the requested default; the existing full-width/default result fails the required differs_from comparison. We have no documented alternative that establishes the required difference while keeping those defaults. |
 | A23b | [Occurrence](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeAssembly~Occurrence_members.html) documents Replace as replacement of the referenced file. Occurrences.AddByFilename places an external file reference. Neither establishes embedding the pin as a local copy; A23a already covers linked placement. |
-| F10h | [Relations3d.AddRigidSet](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeAssembly~Relations3d~AddRigidSet.html) takes a count and an occurrence array. The existing rigid-set failure remains unresolved; AddAngular and AddAxial/FixedRotate also have measured solver limitations for this pose. We have no verified replacement that preserves both the 30-degree pose and all rigid constraints. |
+| F10h | [Relations3d.AddRigidSet](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeAssembly~Relations3d~AddRigidSet.html) takes a count and an occurrence array. F10h now dispatches this call through reflection with a typed occurrence array, checks solved status and the full 30-degree pose, and challenges all six locked coordinates. Live Solid Edge validation remains required; AddAngular and AddAxial/FixedRotate retain their measured solver limitations for this pose. |
 | S10a | [Bends.Add](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgePart~Bends~Add.html) takes one profile and folds the moving side of a base sheet. [Flanges.AddByMatchFace](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgePart~Flanges~AddByMatchFace.html) constructs a flange matched to a face or plane; AddFlangeByFace chooses an edge and its connecting reference face. These do not document joining the two separate faces requested here. |
 | D07a | We now use [Dimensions.AddDimension](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeFrameworkSupport~Dimensions~AddDimension.html) with the collection's DimInitData, ClearCreationData, SetType(igDimTypeRadial = 2), SetNumberOfParents(1) and [SetParentByIndex](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeFrameworkSupport~DimInitData~SetParentByIndex.html). We check radial type and measured value. The standalone [D07a probe](../solidedge/probes/D07a.vb) requires an open draft sheet containing the recipe's drawing-view circle; a real-install result is still needed. |
 
@@ -179,7 +179,7 @@ The [DimensionType property page](https://support.industrysoftware.automation.si
 
 ## Remaining coverage review (2026-12-11)
 
-The builder retains 265 scripted designs out of 270. The five that remain are S02i, S03f, S10a, A23b and F10h (below). S09a and S09b are scripted with explicit contour-flange arguments; they have not had a full run on an installed Solid Edge yet.
+The builder retains 266 scripted designs out of 270. The four that remain are S02i, S03f, S10a and A23b (below). S09a and S09b are scripted with explicit contour-flange arguments and F10h with a typed rigid set; they have not had a full run on an installed Solid Edge yet.
 P04f-h, P17a-f, P18a, P20a and P20b are scripted from signatures read by reflection on Solid Edge 2026; none of
 them has had a full run on an installed Solid Edge yet. Each one fails loudly (never builds something else) when
 a call or its read-back does not match.
@@ -196,7 +196,6 @@ a call or its read-back does not match.
 | S03f | UseGlobalBendReliefWidth with default round relief retains the measured identical geometry, failing differs_from. |
 | S10a | Bends.Add folds one sheet; no verified call joins the requested two faces. |
 | A23b | Occurrence.Replace retains an external reference; no verified embedded-copy operation. |
-| F10h | Relations3d.AddAngular and AddRigidSet retain the measured locked-angle solver failures. |
 
 A27 adds nested subassembly placements and its reusable Pin helper.
 
