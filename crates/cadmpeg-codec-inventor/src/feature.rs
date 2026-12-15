@@ -409,6 +409,7 @@ pub(crate) enum PmDcFeatureEnumFamily {
     PlateSide,
     Motion,
     ShellDirection,
+    ShellControl10,
     ThickenControl13,
     ThickenControl14,
 }
@@ -1175,9 +1176,7 @@ fn feature_property_parser(type_id: [u8; 16]) -> Option<PropertyParser> {
         OBJECT_COLLECTION_TYPE => Some(parse_object_collection),
         BODY_SET_TYPE => Some(parse_body_set),
         FILLET_EDGE_SETS_TYPE => Some(parse_fillet_edge_sets),
-        [0xe4, 0x69, 0xa1, 0xb3, 0xd1, 0x11, 0x38, 0x29, 0x60, 0x00, 0x8c, 0xb8, 0x01, 0xf3, 0x1b, 0xb0] => {
-            Some(parse_shell_direction)
-        }
+        shell::DIRECTION_TYPE => Some(parse_shell_direction),
         RDX_VARIABLE_TYPE => Some(parse_rdx_variable),
         SURFACE_BODY_TYPE => Some(parse_surface_body),
         PROFILE_SELECTION_TYPE | PLATE_PROFILE_SELECTION_TYPE => Some(parse_profile_selection),
@@ -1194,7 +1193,8 @@ fn feature_property_parser(type_id: [u8; 16]) -> Option<PropertyParser> {
         _ => sheet_metal::property_parser(type_id)
             .or_else(|| split::property_parser(type_id))
             .or_else(|| motion::parser(type_id))
-            .or_else(|| thicken::property_parser(type_id)),
+            .or_else(|| thicken::property_parser(type_id))
+            .or_else(|| shell::property_parser(type_id)),
     }
 }
 
@@ -4396,9 +4396,14 @@ fn project_shell(
     index: &ProjectionIndex<'_>,
 ) -> Option<Result<FeatureResult, CodecError>> {
     let slots = source.properties.references();
-    if slots.len() != 10 || slots.get(4)?.index() != 0 {
+    if slots.get(4)?.index() != 0 {
         return None;
     }
+    let direction = match slots.len() {
+        10 => enum16(source, 0, PmDcFeatureEnumFamily::ShellDirection, index),
+        shell::CONTROLLED_SLOTS if shell::inward_controls(source, index) => Some(0),
+        _ => return None,
+    };
     let faces = slot_property(source, 1, index)?;
     let PmDcFeaturePropertyKind::References {
         family: PmDcFeatureReferenceFamily::FaceCollection,
@@ -4417,7 +4422,6 @@ fn project_shell(
     }
     let thickness =
         cadmpeg_ir::scalar::PositiveLength::try_from(length_parameter(source, 3, index)?).ok()?;
-    let direction = enum16(source, 0, PmDcFeatureEnumFamily::ShellDirection, index);
     let mut overrides = Vec::new();
     for reference in
         references(source, 2, PmDcFeatureReferenceFamily::SelectionList, index)?.references()
@@ -4861,7 +4865,8 @@ fn enum16(
         | PmDcFeatureEnumFamily::ShellDirection => 2,
         PmDcFeatureEnumFamily::Auxiliary
         | PmDcFeatureEnumFamily::ThickenControl13
-        | PmDcFeatureEnumFamily::ThickenControl14 => return None,
+        | PmDcFeatureEnumFamily::ThickenControl14
+        | PmDcFeatureEnumFamily::ShellControl10 => return None,
     };
     match property.kind {
         PmDcFeaturePropertyKind::Enumeration {

@@ -1083,6 +1083,8 @@ Feature-label class identifier `12963cb8d1118a2860008bb801f31bb0` identifies a S
 
 Shell direction uses enumeration type 2. The most likely reading is that value 0 selects inside, value 1 selects outside, and value 2 selects both sides with a wall thickness that is total for both sides, so that each side receives half of this thickness. The decoder applies this reading and reports `feature.shell-direction-assumed`. Slot 2 contains one selection wrapper per unequal-thickness face set. Each wrapper contains a face-collection reference and a length-parameter reference in that order, with the selection grammar used by Thicken. Each override uses the default Shell side. The active selection list defines the overrides. The wall parameter and each override parameter use the expression bindings in section 11.
 
+A Shell with eleven slots stores a null reference in slot 4 and the Shell direction in slot 0 and a construction control in slot 10. The direction has class `e469a1b3d111382960008cb801f31bb0` and type 2. Slot 10 has class `07897674524b33e884a56dbecbf7675c` and type 1. Slots 7 and 8 store the control-13 and control-14 enumerations of the Thicken operation. The wall grows inward from the removed faces when slot 0 has value 0, slot 7 has type/value `(3, 3)`, slot 8 has type/value `(1, 0)`, and slot 10 has value 0.
+
 An empty removed-face collection removes no face. Collection members are non-null and distinct by record index. The removed-face operands use the face-selection join defined above. The result object collection identifies the output bodies.
 
 A result object collection contains one or more distinct surface-body references in the same PmDc segment. This ordered surface-body list is the feature's native result-body identity.
