@@ -2,7 +2,7 @@
 Description=Schedule CAD fixture pair checks
 
 [Timer]
-OnCalendar=weekly
+OnCalendar=daily
 RandomizedDelaySec=1h
 Persistent=true
 
