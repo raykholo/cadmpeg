@@ -7454,6 +7454,11 @@ async fn recheck_solidworks(State(st): St, Path(id): Path<i64>) -> R {
         .map_err(|e| format!("check task: {e}"))?;
         solidworks_outcome(&content, &s, made, decoded)
     };
+    let old = serde_json::from_str::<Outcome>(&u.outcome).ok();
+    let Some(o) = check::solidworks::refresh(old.as_ref(), o, &s.file_id(),
+        content.expect.get(&s.file_id()), made, &content.revisions) else {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    };
     let name = serde_json::to_value(o.verdict)
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
