@@ -1177,6 +1177,7 @@
             Next
             If workSheets.Count <> sheetsData.Length Then problems.Add("sheets: read back " & CStr(workSheets.Count) & ", expected " & CStr(sheetsData.Length))
             Dim dimsTotal As Integer = 0
+            Dim recordIndex As Integer = 0
             For i As Integer = 0 To Math.Min(workSheets.Count, sheetsData.Length) - 1
                 Dim sh As Object = workSheets(i)
                 Dim sd As Dictionary(Of String, Object) = DDict(sheetsData(i))
@@ -1261,17 +1262,19 @@
                         If bc < expectBalloons Then problems.Add("balloons: read back " & CStr(bc) & ", expected " & CStr(expectBalloons))
                     End If
                 End If
-                ' dimension values as stored
-                Dim stored As New List(Of String)()
+                ' Compare the reopened values with the values validated when each dimension was made.
+                ' Keep the measured angle branch (including an accepted supplement) in degrees.
                 For k As Integer = 1 To gotDims
-                    Dim dm As Object = sh.Dimensions.Item(k)
-                    stored.Add(CStr(Math.Round(CDbl(dm.Value) * 1000, 4)))
+                    If k <= expectDims AndAlso recordIndex + k - 1 < dimRecords.Count Then
+                        Dim rec As Dictionary(Of String, Object) = DDict(dimRecords(recordIndex + k - 1))
+                        Dim got As Double = DDimValue(sh.Dimensions.Item(k))
+                        Dim angle As Boolean = CStr(rec("unit")) = "deg"
+                        got *= If(angle, 180.0 / Math.PI, 1000.0)
+                        Dim want As Double = CDbl(rec("got"))
+                        If Double.IsNaN(got) OrElse Double.IsInfinity(got) OrElse Math.Abs(got - want) > If(angle, 0.05, 0.01) Then problems.Add("sheet " & CStr(i + 1) & " dimension " & CStr(k) & " value: read back " & CStr(got) & ", expected saved value " & CStr(want) & " " & CStr(rec("unit")))
+                    End If
                 Next
-                notes.Add("sheet " & CStr(i + 1) & " dimension values as stored (m x 1000; an angle is in radians x 1000): " & String.Join(", ", stored.ToArray()))
-                Dim recorded As Integer = 0
-                For Each rec As Object In dimRecords
-                    recorded += 1
-                Next
+                recordIndex += expectDims
             Next
             Dim tbd As Object = data("title_block")
             If TypeOf tbd Is Dictionary(Of String, Object) Then

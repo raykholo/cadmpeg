@@ -1257,12 +1257,12 @@ def draft_run(d, app, folder, row):
     problems=[]
     if reread['sheets']!=len(data['sheets']):problems.append(f"sheets: read back {reread['sheets']}, expected {len(data['sheets'])}")
     for n,s in enumerate(data['sheets']):
-        if reread['views'][n]!=len(s['views']):problems.append(f"sheet {n+1} views: read back {reread['views'][n]}, expected {len(s['views'])}")
+        if n>=len(reread['views']) or reread['views'][n]!=len(s['views']):problems.append(f"sheet {n+1} views: read back {reread['views'][n] if n<len(reread['views']) else 'missing'}, expected {len(s['views'])}")
     if reread['dimensions']!=draft_dimension_values(d):problems.append(f"dimension values: read back {reread['dimensions']}, expected {draft_dimension_values(d)}")
     for n,off in enumerate(app.readback_override.get('off_sheet',lambda k:[])(len(data['sheets']))):
         problems.append(f"sheet {n+1} {off} lies off the sheet")
     if pages!=len(data['sheets']):problems.append(f"the exported PDF has {pages} page(s) for {len(data['sheets'])} sheet(s)")
-    row['measured']=dict(sheets=len(data['sheets']),views=[len(s['views']) for s in data['sheets']],dimensions=draft_dimension_values(d),pdf_bytes=(folder/(d['id']+'.pdf')).stat().st_size,pdf_pages=pages)
+    row['measured']=dict(reread,pdf_bytes=(folder/(d['id']+'.pdf')).stat().st_size,pdf_pages=pages)
     row['observations']=notes
     if problems:
         row['status']='fail';row['mismatches']=problems

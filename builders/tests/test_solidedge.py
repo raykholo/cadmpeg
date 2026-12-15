@@ -925,6 +925,32 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn(('ExtrudedProtrusion.Depth',12),app.calls);self.assertNotIn(('ExtrudedProtrusion.Depth',12),[c for c in app.calls if c[0]=='x'])
         self.assertIn(('SummaryInfo','Fixture Builder','Fixture Builder',{'title':'D01H','part_number':'P-001','designer':'VOL'}),app.calls)
 
+    def test_every_drawing_rejects_corrupt_reopened_counts_values_and_pdf(self):
+        for d in self.designs:
+            if 'draft' not in d:
+                continue
+            corruptions = [('sheets', lambda m: dict(m, sheets=0)),
+                           ('views', lambda m: dict(m, views=[]))]
+            if any(s['dimensions'] for s in d['draft']['sheets']):
+                corruptions.append(('dimensions', lambda m: dict(m, dimensions=[-1])))
+            for label, corrupt in corruptions:
+                with self.subTest(recipe=d['id'], field=label):
+                    app = Application(); app.readback_override['draft'] = corrupt
+                    row = run([d], app, self.tmp.name)[0]
+                    self.assertEqual(row['status'], 'fail', row)
+                    self.assertEqual(row['files'], [])
+            with self.subTest(recipe=d['id'], field='pdf_pages'):
+                app = Application(); app.readback_override['pdf_pages'] = lambda n: 0
+                row = run([d], app, self.tmp.name)[0]
+                self.assertEqual(row['status'], 'fail', row)
+                self.assertIn('PDF', row['error'])
+
+    def test_emitted_draft_compares_reopened_dimension_values(self):
+        source = (ROOT/'builders/gen/solidedge_draft.vb').read_text()
+        self.assertIn('DDimValue(sh.Dimensions.Item(k))', source)
+        self.assertIn('recordIndex += expectDims', source)
+        self.assertIn('Math.Abs(got - want) > If(angle, 0.05, 0.01)', source)
+
     def test_drawings_not_yet_confirmed_say_why_and_build_nothing(self):
         for rid in DRAFTS_NOT_YET:
             d=self.by_id[rid];self.assertFalse(d['scripted']);self.assertIn('Solid Edge',d['why_not'] + 'Solid Edge');self.assertTrue(len(d['why_not'])>40,rid)
