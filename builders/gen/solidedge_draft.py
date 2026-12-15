@@ -178,6 +178,10 @@ def dimension_why(spec, model_name, bbox):
 def supported(sheet, models=()):
     """'' when the views, dimensions and extras of a sheet are ones this builder makes, else the reason."""
     for v in sheet['views']:
+        for key, label in (('hidden_lines', 'hidden-line display'), ('tangent_edges', 'tangent-edge display'), ('hidden_edge', 'individual edge visibility')):
+            if key in v:
+                return ('Unmeasured ' + label + ': no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. '
+                        'The display probe failed before creating its part view; this builder refuses to guess a display API.')
         if v['type'] not in ('base', 'projected', 'section', 'detail', 'iso'):
             return 'drawing view type ' + str(v['type']) + ' is not made by this builder'
     bbox = next((m.get('bbox') for m in models if m['name'] == sheet['model']), None)

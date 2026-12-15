@@ -80,7 +80,7 @@ The [DimensionType property page](https://support.industrysoftware.automation.si
 
 ## Remaining coverage review (2026-12-11)
 
-The builder retains 263 scripted designs out of 270. The seven that remain are S02i, S03f, S09a, S09b, S10a, A23b and F10h (below).
+The builder retains 263 scripted designs out of 275. The twelve that remain include D21a–e (unmeasured view display setters) and S02i, S03f, S09a, S09b, S10a, A23b and F10h (below).
 P04f-h, P17a-f, P18a, P20a and P20b are scripted from signatures read by reflection on Solid Edge 2026; none of
 them has had a full run on an installed Solid Edge yet. Each one fails loudly (never builds something else) when
 a call or its read-back does not match.
@@ -101,3 +101,7 @@ a call or its read-back does not match.
 | F10h | Relations3d.AddAngular and AddRigidSet retain the measured locked-angle solver failures. |
 
 A27 adds nested subassembly placements and its reusable Pin helper.
+
+### View edge display (D21)
+
+D21a–e request hidden lines shown/off, tangent edges on/off, and one hidden edge on a part view. All five are not scripted: the supplied signature inventory contains no DrawingView display property setters, and the display probe stopped at an unmapped AddPartView argument before testing them. The existing part-view route is available, but does not establish a display setter. No speculative COM calls or unchanged views are emitted. Enabling a variant requires a grounded setter and comparison of its value after save and reopen.

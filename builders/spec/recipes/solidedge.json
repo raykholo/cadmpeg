@@ -9394,6 +9394,156 @@
           "source_text": "Pin helper part: diameter 6, length 20 along +Z; save as A27b."
         }
       }
+    },
+    {
+      "id": "D21",
+      "rev": 1,
+      "app": "solidedge",
+      "base": null,
+      "title": "View edge display",
+      "source_text": "Solid Edge only. View edge display: one A4 landscape drawing of F04a with a Top part view at 1:1 and hidden lines shown. Each variant must preserve its display setting after save and reopen. Unmeasured display setters are not scripted; no display API is guessed. CC0: these recipe instructions are dedicated to the public domain.",
+      "expect": {
+        "a": {
+          "sheets": 1,
+          "views": [
+            1
+          ]
+        },
+        "b": {
+          "sheets": 1,
+          "views": [
+            1
+          ]
+        },
+        "c": {
+          "sheets": 1,
+          "views": [
+            1
+          ]
+        },
+        "d": {
+          "sheets": 1,
+          "views": [
+            1
+          ]
+        },
+        "e": {
+          "sheets": 1,
+          "views": [
+            1
+          ]
+        }
+      },
+      "scripted": false,
+      "why_not": "No grounded display setters or persisted readbacks are available.",
+      "app_notes": "CC0. Display variants require measured setters and save/reopen checks.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1",
+                  "hidden_lines": true
+                }
+              ]
+            }
+          ],
+          "source_text": "Solid Edge only. View edge display: one A4 landscape drawing of F04a with a Top part view at 1:1 and hidden lines shown. Each variant must preserve its display setting after save and reopen. Unmeasured display setters are not scripted; no display API is guessed. CC0: these recipe instructions are dedicated to the public domain.",
+          "scripted": false,
+          "why_not": "Unmeasured hidden-line display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1",
+                  "hidden_lines": false
+                }
+              ]
+            }
+          ],
+          "source_text": "b: hidden lines off",
+          "scripted": false,
+          "why_not": "Unmeasured hidden-line display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1",
+                  "tangent_edges": true
+                }
+              ]
+            }
+          ],
+          "source_text": "c: tangent edges on",
+          "scripted": false,
+          "why_not": "Unmeasured tangent-edge display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+        },
+        "d": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1",
+                  "tangent_edges": false
+                }
+              ]
+            }
+          ],
+          "source_text": "d: tangent edges off",
+          "scripted": false,
+          "why_not": "Unmeasured tangent-edge display: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+        },
+        "e": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Top",
+                  "scale": "1:1",
+                  "hidden_edge": 1
+                }
+              ]
+            }
+          ],
+          "source_text": "e: one edge hidden",
+          "scripted": false,
+          "why_not": "Unmeasured individual edge visibility: no grounded setter or save/reopen readback in the supplied signature inventory or drawing probes. The display probe failed before creating its part view; this builder refuses to guess a display API."
+        }
+      }
     }
   ]
 }

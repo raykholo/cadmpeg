@@ -52,12 +52,25 @@ class SolidEdgeTests(unittest.TestCase):
             # Booklet v1.80 adds A11 to A26; the spec gets them with the builder.
             expected=[e for e in expected if not (e[0][0]=='A' and int(e[0][1:])>=11)]
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
-        self.assertEqual(len(self.designs),97+44+115+1+6+2+3+2)  # A27a/b add two designs.  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
+        self.assertEqual(len(self.designs),97+44+115+1+6+2+3+2+5)  # A27a/b add two designs.  # +1: P18a; +2: P20a, P20b; common 115 with D20a-c; +3: P04f-h (booklet 1.90)
         self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+SCRIPTED_COMMON)
         for original in core.iter_recipes(self.spec):  # A27b builds before A27a in dependency order.
             d = self.by_id[original['id']]
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
             if not d['scripted']:self.assertTrue(d['why_not']);self.assertFalse(d['plan'])
+
+    def test_view_edge_display_refuses_unmeasured_setters(self):
+        from builders.gen import solidedge_draft
+        for letter in 'abcde':
+            d = self.by_id['D21' + letter]
+            self.assertFalse(d['scripted'])
+            self.assertFalse(d['plan'])
+            self.assertIn('Unmeasured', d['why_not'])
+            self.assertIn('save/reopen', d['why_not'])
+        # Presence matters: False is a requested display state, not an absent option.
+        for key in ('hidden_lines', 'tangent_edges', 'hidden_edge'):
+            sheet = dict(model='F04a', views=[dict(type='base', **{key: False})])
+            self.assertIn('Unmeasured', solidedge_draft.supported(sheet))
 
     def test_suppressed_rounds_are_scripted_and_stay_in_the_tree(self):
         for suffix, base in zip('fgh', 'abc'):
