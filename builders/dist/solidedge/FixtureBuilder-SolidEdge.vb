@@ -17574,7 +17574,7 @@ Public Module SolidEdgeFixtureBuilder
 16683: CheckFeature(doc, contour21, volume22, "add", "model.ContourFlanges.AddEx", False)
 16684: recipeOperation = "operation 4 (sheetmetal)"
 16685: stepName = "helpers.CardNote"
-16686: CardNote("Edge-attached contour flange; inspect the wall and lip by hand. A rejected call fails this recipe.")
+16686: CardNote("Solid Edge 2026: the edge-attached contour flange has no finished live run yet. Unblock: inspect the wall and the lip by hand.")
             Case "S09b"
 16688: recipeOperation = "operation 1 (sketch)"
 16689: stepName = "helpers.BasePlane"
@@ -17704,7 +17704,7 @@ Public Module SolidEdgeFixtureBuilder
 16813: CheckFeature(doc, contour21, volume22, "add", "model.ContourFlanges.AddEx", False)
 16814: recipeOperation = "operation 4 (sheetmetal)"
 16815: stepName = "helpers.CardNote"
-16816: CardNote("Edge-attached contour flange; inspect the wall and lip by hand. A rejected call fails this recipe.")
+16816: CardNote("Solid Edge 2026: the edge-attached contour flange has no finished live run yet. Unblock: inspect the wall and the lip by hand.")
             Case "S11a"
 16818: recipeOperation = "operation 1 (sketch)"
 16819: stepName = "helpers.BasePlane"
