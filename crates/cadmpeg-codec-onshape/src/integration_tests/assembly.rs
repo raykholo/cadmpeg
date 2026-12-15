@@ -72,7 +72,7 @@ fn shared_part_instances_keep_transforms_and_fixed_state() {
 fn nested_assembly_uses_parent_relative_placement() {
     const NESTED_TRANSLATION_TOLERANCE: f64 = 1e-12;
     let mut definition = definition();
-    definition["rootAssembly"]["instances"] = json!([{"id":"sub","type":"Assembly","documentId":"document","elementId":"nested","configuration":"default"}]);
+    definition["rootAssembly"]["instances"] = json!([{"id":"sub","name":"sub","type":"Assembly","documentId":"document","elementId":"nested","configuration":"default"}]);
     definition["rootAssembly"]["occurrences"] = json!([
         {"path":["sub"],"transform":[1.,0.,0.,0.01,0.,1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.]},
         {"path":["sub","child"],"transform":[1.,0.,0.,0.03,0.,1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.]}
@@ -695,6 +695,17 @@ fn captured_studio_histories_keep_their_placed_components() {
         occurrence("second").prototype
     );
     assert_ne!(occurrence("first").prototype, occurrence("third").prototype);
+    assert_eq!(occurrence("third").visible, Some(false));
+    for (name, x, y) in [
+        ("first", 10., 20.),
+        ("second", 30., 40.),
+        ("third", 50., 60.),
+    ] {
+        assert_eq!(
+            occurrence(name).transform.unwrap().affine_rows(),
+            [[0., -1., 0., x], [1., 0., 0., y], [0., 0., 1., 0.]]
+        );
+    }
     for (studio, placed) in [("studio", "first"), ("other", "third")] {
         let feature = ir
             .design
@@ -714,6 +725,19 @@ fn captured_studio_histories_keep_their_placed_components() {
             .unwrap();
         assert!(!scope.roots.is_empty());
         assert!(!scope.current.is_empty());
+        let roots: Vec<_> = ir
+            .design
+            .containers
+            .iter()
+            .filter(|container| scope.roots.contains(container.id()))
+            .collect();
+        assert_eq!(roots.len(), scope.roots.len());
+        assert!(roots.iter().any(|container| match container {
+            cadmpeg_ir::design::container::Container::Ordered { members, .. } => members.contains(
+                &cadmpeg_ir::design::refs::Member::Feature(feature.id.clone())
+            ),
+            _ => false,
+        }));
     }
     let validation = cadmpeg_ir::validate::validate_neutral(ir).unwrap();
     assert!(
@@ -755,4 +779,132 @@ fn several_parts_do_not_assign_the_studio_history_to_one_part() {
         .component
         .is_none());
     assert_eq!(model.ir.model.occurrences.len(), 2);
+}
+
+#[test]
+fn rotated_nested_placement_composes_to_captured_world_frame() {
+    const TOLERANCE: f64 = 1e-12;
+    let mut definition = definition();
+    definition["rootAssembly"]["instances"] = json!([{"id":"sub","name":"sub","type":"Assembly","documentId":"document","elementId":"nested","configuration":"default"}]);
+    definition["rootAssembly"]["occurrences"] = json!([
+        {"path":["sub"],"transform":placement(0.01,0.02)},
+        {"path":["sub","child"],"transform":placement(0.01,0.05)}
+    ]);
+    definition["subAssemblies"] = json!([{"documentId":"document","elementId":"nested","configuration":"default","instances":[part("child")]}]);
+    let (model, _) = read(definition);
+    let frame = |name| {
+        model
+            .ir
+            .model
+            .occurrences
+            .iter()
+            .find(|occurrence| occurrence.name.as_deref() == Some(name))
+            .unwrap()
+            .transform
+            .unwrap()
+            .affine_rows()
+    };
+    let parent = frame("sub");
+    let child = frame("child");
+    let expected = [[0., -1., 0., 10.], [1., 0., 0., 50.], [0., 0., 1., 0.]];
+    for row in 0..3 {
+        for column in 0..4 {
+            let world = (0..3)
+                .map(|k| parent[row][k] * child[k][column])
+                .sum::<f64>()
+                + if column == 3 { parent[row][3] } else { 0. };
+            assert!((world - expected[row][column]).abs() < TOLERANCE);
+        }
+    }
+}
+
+#[test]
+fn missing_studio_does_not_bind_another_studios_history() {
+    let mut definition = definition();
+    definition["rootAssembly"]["instances"][1]["elementId"] = json!("missing");
+    let bytes = edited(definition, |members| {
+        members["partstudios/studio/features.json"] = json!({"features":[{
+            "featureId":"operation","name":"owned","featureType":"unknownFeature",
+            "suppressed":false,"parameters":[]
+        }]});
+    });
+    let mut report = Report::default();
+    let model = read_bytes(Path::new("synthetic.onshape-bundle"), &bytes, &mut report).unwrap();
+    let occurrences = &model.ir.model.occurrences;
+    let first = occurrences
+        .iter()
+        .find(|o| o.name.as_deref() == Some("first"))
+        .unwrap();
+    let second = occurrences
+        .iter()
+        .find(|o| o.name.as_deref() == Some("second"))
+        .unwrap();
+    assert_ne!(first.prototype, second.prototype);
+    let feature = model
+        .ir
+        .design
+        .features
+        .iter()
+        .find(|f| f.name.as_deref() == Some("owned"))
+        .unwrap();
+    assert_eq!(feature.component.as_ref(), Some(&first.prototype));
+    assert!(report
+        .losses()
+        .iter()
+        .any(|loss| loss.states("assembly.reference-unresolved", Charge::Any)));
+}
+
+#[test]
+fn missing_transform_keeps_the_other_instances_placement() {
+    let mut definition = definition();
+    definition["rootAssembly"]["occurrences"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("transform");
+    let (model, report) = read(definition);
+    let first = model
+        .ir
+        .model
+        .occurrences
+        .iter()
+        .find(|o| o.name.as_deref() == Some("first"))
+        .unwrap();
+    let second = model
+        .ir
+        .model
+        .occurrences
+        .iter()
+        .find(|o| o.name.as_deref() == Some("second"))
+        .unwrap();
+    assert!(second.transform.is_none());
+    assert_eq!(
+        first.transform.unwrap().affine_rows(),
+        [[0., -1., 0., 10.], [1., 0., 0., 20.], [0., 0., 1., 0.]]
+    );
+    assert!(report
+        .losses()
+        .iter()
+        .any(|loss| loss.states("assembly.record-unsupported", Charge::Any)));
+}
+
+#[test]
+fn recursive_subassembly_is_bounded_and_retains_unrelated_parts() {
+    let mut definition = definition();
+    let sub = json!({"id":"sub","name":"sub","type":"Assembly","documentId":"document","elementId":"nested","configuration":"default"});
+    definition["rootAssembly"]["instances"]
+        .as_array_mut()
+        .unwrap()
+        .push(sub.clone());
+    definition["subAssemblies"] = json!([{"documentId":"document","elementId":"nested","configuration":"default","instances":[sub]}]);
+    let (model, report) = read(definition);
+    assert!(model
+        .ir
+        .model
+        .occurrences
+        .iter()
+        .any(|o| o.name.as_deref() == Some("first") && o.transform.is_some()));
+    assert!(model.ir.model.occurrences.len() <= 66);
+    assert!(report.losses().iter().any(|loss| loss
+        .states("assembly.record-unsupported", Charge::Any)
+        && loss.detail.contains("depth limit")));
 }

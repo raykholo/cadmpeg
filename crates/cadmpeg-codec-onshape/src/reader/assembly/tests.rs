@@ -43,3 +43,39 @@ fn a_fetched_external_studio_keeps_its_member_prefix() {
         "partstudios/0123456789abcdef01234567"
     );
 }
+
+#[test]
+fn merged_evaluations_keep_their_studio_scope_and_feature() {
+    use cadmpeg_ir::design::evaluation::{Evaluation, EvaluationStatus};
+    use cadmpeg_ir::design::refs::Evaluated;
+
+    let evaluation = |studio| Evaluation {
+        id: super::id("evaluation", studio).try_into().unwrap(),
+        scope: super::product_id(studio).unwrap(),
+        configuration: None,
+        of: Evaluated::Tool(super::id("feature", studio).try_into().unwrap()),
+        status: EvaluationStatus::Current,
+        content: None,
+        native_ref: None,
+    };
+    let left = evaluation("left");
+    let right = evaluation("right");
+    let mut target = Design::default();
+    target.evaluations.push(left.clone());
+    let mut source = Design::default();
+    source.evaluations.push(right.clone());
+    merge_design(&mut target, source);
+    assert_eq!(target.evaluations, vec![left, right]);
+    assert_ne!(target.evaluations[0].scope, target.evaluations[1].scope);
+    assert_ne!(target.evaluations[0].of, target.evaluations[1].of);
+}
+
+#[test]
+fn oversized_instance_arrays_are_bounded_before_expansion() {
+    let definition =
+        cadmpeg_core::json!({"instances": vec![serde_json::Value::Null; super::ROWS + 1]});
+    assert!(matches!(
+        super::split_rows(&definition, "instances"),
+        super::Rows::Bounded(_)
+    ));
+}
