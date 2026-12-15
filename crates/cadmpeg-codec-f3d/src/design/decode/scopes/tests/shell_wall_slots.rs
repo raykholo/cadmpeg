@@ -645,3 +645,26 @@ fn shell_wall_slots_accept_typed_local_references() {
         assert!(!actual.outward);
     }
 }
+
+#[test]
+fn counted_prefix_one_assumes_inside_first_slots() {
+    for (inside, outside) in [(Some(INSIDE), None), (None, Some(OUTSIDE))] {
+        let baseline = prefixed(Prefix::Counted(vec![95]), inside, outside)
+            .decode()
+            .unwrap();
+        let mut fixture = prefixed(Prefix::Counted(vec![95]), inside, outside);
+        fixture.corrupt = Some((26, 1));
+        let (operation, losses) = fixture.decode_with_losses();
+        assert_eq!(operation.unwrap(), baseline);
+        let assumptions = losses
+            .iter()
+            .filter(|loss| loss.message.contains("primary-header offset 26"))
+            .collect::<Vec<_>>();
+        assert_eq!(assumptions.len(), 1);
+        assert_eq!(
+            assumptions[0].code,
+            crate::loss::F3dLossCode::FeatureShellPrefixFlagAssumed.kind()
+        );
+        assert!(assumptions[0].message.contains("inside-first"));
+    }
+}
