@@ -19904,6 +19904,36 @@ esac
         assert_eq!(j["failed"], 1);
     }
 
+    #[tokio::test]
+    async fn portal_builder_solidedge_readbacks_fail_incorrect_observations() {
+        let st = pair_state();
+        for (measured, status) in [
+            (serde_json::json!({}), "ok"),
+            (serde_json::json!({"round_suppressed": true}), "ok"),
+            (serde_json::json!({"round_suppressed": false}), "failed"),
+            (serde_json::json!({"round_suppressed": "true"}), "failed"),
+        ] {
+            let rows = serde_json::json!([{
+                "id": "P04f", "app": "SolidEdge", "version": "226.00.01.04",
+                "status": "ok", "measured": measured
+            }]);
+            let run = builder::read_run(
+                &st.content().booklet,
+                rows.to_string().as_bytes(),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            assert_eq!(run.rows[0].status, status);
+            if status == "failed" {
+                assert!(run.rows[0].error.contains("round_suppressed"));
+            }
+        }
+        cleanup_state(&st).await;
+    }
+
     /// The Solid Edge builder's own rows: the application number ("226.00.01.04" is Solid Edge 2026)
     /// as the version, no builder field, and the builder version only in the run folder's name.
     #[tokio::test]

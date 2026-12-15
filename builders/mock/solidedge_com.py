@@ -445,11 +445,13 @@ class Node:
             # The mock's cuts are volume stand-ins, so the faces of a notched or perforated body are read by the real run;
             # the oracle checks that one count is given for each design body.
             if len(expected)!=len(doc.values.get('models',[])):raise _mismatch('faces per design body: '+str(len(doc.values.get('models',[])))+' bodies, '+str(len(expected))+' counts')
+            doc.values.setdefault('readbacks',{})['body_faces']=[m.values.get('face_count',len(m.values.get('faces',[]))) for m in doc.values.get('models',[])]
             return None
         if self.kind=='helpers' and name=='SuppressRound':
             doc,model,feature=args
             if feature.kind!='Round':raise TypeError('SuppressRound takes a Round')
             before=body_volume(doc);feature.values['Suppress']=True
+            doc.values.setdefault('readbacks',{})['round_suppressed']=feature.values['Suppress']
             model.values['volume']-=feature.values['volume_effect']   # the sharp edge comes back
             if body_volume(doc)<=before:raise _mismatch('the suppressed Round did not give the sharp edge back')
             self.app.record('Suppress',feature,True);return None
@@ -479,6 +481,7 @@ class Node:
             after=_face_count(doc)
             if physical and (after<=faces_before or abs(body_volume(doc)-volume_before)<=abs(volume_before)*1e-9):raise _mismatch('modeled thread added no helical faces or changed no volume')
             if not physical and after!=faces_before:raise _mismatch('cosmetic thread changed the face count')
+            doc.values.setdefault('readbacks',{})['thread']=dict(internal=data.values['internal'],description=data.values['description'],nominal_diameter=data.values['nominal']*1000,left_handed=data.values['left'],offset=data.values['offset']*1000,depth=None if data.values['depth']<0 else data.values['depth']*1000,modeled=physical,suppressed=feature.values.get('Suppress',False))
             self.app.record('CheckThread',designation,physical);return None
         if self.kind=='helpers' and name=='CheckHolePattern':
             self.app.record('CheckHolePattern',*args[1:]);return None
@@ -557,6 +560,7 @@ class Node:
             doc,occurrences,state,active,is_model=args
             for occurrence in occurrences:
                 occurrence.values['suppressed' if is_model else 'Visible']=active==state if is_model else active=='Default'
+            if not is_model:doc.values.setdefault('readbacks',{})['occurrence_visible']=[o.values['Visible'] for o in occurrences]
         if self.kind=='helpers' and name=='CheckAssembly':
             doc,components,relations,joints=args
             actual=sum(not o.values.get('suppressed',False) for o in doc.values.get('occurrences',[]))
@@ -1396,6 +1400,7 @@ def run(designs, app, output):
                     if d.get('suffix')!='.asm':
                         trace[:]=['measure/expect',3]
                         measured=measure_part(doc)
+                        measured.update(doc.values.get('readbacks',{}))
                         if d.get('suffix')=='.psm':
                             measured['solidworks_sheet']={key:doc.values[parameter]*scale for key,parameter,scale in [('thickness','seSheetMetalGlobalMaterialThickness',1000),('bend_radius','seSheetMetalGlobalBendRadius',1000),('k_factor','seSheetMetalGlobalNeutralFactor',1)]}
                             if 'flat' in doc.values:measured['flat']=sorted(doc.values['flat'],reverse=True)
@@ -1405,6 +1410,7 @@ def run(designs, app, output):
                         if misses:
                             row['status']='fail'
                             raise RuntimeError('; '.join(misses))
+                    if d.get('suffix')=='.asm':row['measured']=dict(doc.values.get('readbacks',{}))
                     for suffix in (d.get('suffix','.par'), '.step'):
                         trace[:] = ['privacy/'+suffix, 3]
                         blank_properties(doc)
