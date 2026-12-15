@@ -2141,7 +2141,7 @@ Sub TouchProjected(point As Object)
     Next
 End Sub
 
-Function ContourOnEdge(path As Object, selector As Object) As Object
+Function ContourOnEdge(path As Object, selector As Object, setSide As Boolean) As Object
     ' A contour flange attached to an existing edge: the edge goes into CreateContourFlangeDefinition as its second argument
     ' (without it the flange is a base flange and Add is refused), the width extent is the whole edge or its measured length.
     Dim edge As Object = SelectGeometry(selector)
@@ -2161,7 +2161,8 @@ Function ContourOnEdge(path As Object, selector As Object) As Object
                 Dim direction As Integer = 20993
                 Dim width As Double = EdgeWidth(selector, direction)
                 definition.SetDistanceExtent(width/10, direction)
-            if "thickness_side" in params:
+            End If
+            If setSide Then
                 definition.ExtentDirection = 20993
             End If
             Try
@@ -2709,7 +2710,7 @@ Function BuildSheetMetal(o As Object) As Object
         If action = "contour_flange" Then
             Dim contourPath As Object = cd.Features.CreateSpecifiedPath(SketchCurves(sk))
             If CStr(G(parameters, "extent", "distance")) = "edge" Then
-                Return ContourOnEdge(contourPath, parameters("edge"))
+                Return ContourOnEdge(contourPath, parameters("edge"), parameters.ContainsKey("thickness_side"))
             End If
             Dim contourDefinition As Object = cd.Features.ContourFlangeFeatures.CreateContourFlangeDefinition(contourPath)
             If Legacy() AndAlso parameters.ContainsKey("bend_radius") Then
