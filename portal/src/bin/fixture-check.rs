@@ -107,6 +107,17 @@ fn number(name: &str, default: u64) -> Result<u64> {
         Err(_) => Ok(default),
     }
 }
+/// Shared deadline for recipe and pair rechecks; an in-flight check may finish.
+struct RecheckBudget {
+    start: Instant,
+    limit: Duration,
+}
+impl RecheckBudget {
+    fn expired(&self, now: Instant) -> bool {
+        now.duration_since(self.start) >= self.limit
+    }
+}
+
 impl Config {
     fn load() -> Result<Self> {
         let large = env::args().any(|s| s == "--large");
@@ -1931,6 +1942,14 @@ async fn claim(portal: &Portal, id: u64) -> Result<bool> {
 }
 async fn run() -> Result<()> {
     let config = Config::load()?;
+    let recheck_budget = if config.recheck {
+        Some(RecheckBudget {
+            start: Instant::now(),
+            limit: Duration::from_secs(number("FIXTURE_RECHECK_BUDGET_SECS", 7 * 3600)?),
+        })
+    } else {
+        None
+    };
     if config.public {
         return public::run(&config).await;
     }
@@ -2066,7 +2085,18 @@ async fn run() -> Result<()> {
             "fixture-check: {} SolidWorks recipe uploads to recheck",
             ids.len()
         );
-        for id in ids {
+        let total = ids.len();
+        for (index, id) in ids.into_iter().enumerate() {
+            if recheck_budget
+                .as_ref()
+                .is_some_and(|budget| budget.expired(Instant::now()))
+            {
+                eprintln!(
+                    "fixture-check: recheck budget reached; {} SolidWorks recipe uploads left",
+                    total - index
+                );
+                return Ok(());
+            }
             portal
                 .client
                 .post(format!("{}/api/check/recipes/solidworks/{id}", portal.base))
@@ -2108,7 +2138,17 @@ async fn run() -> Result<()> {
         }
         let listed = pairs.pairs.len();
         let mut checked = 0;
-        for pair in pairs.pairs {
+        for (index, pair) in pairs.pairs.into_iter().enumerate() {
+            if recheck_budget
+                .as_ref()
+                .is_some_and(|budget| budget.expired(Instant::now()))
+            {
+                eprintln!(
+                    "fixture-check: recheck budget reached; {} pairs left in {status} list (later statuses deferred)",
+                    listed - index
+                );
+                return Ok(());
+            }
             if count >= config.cap {
                 eprintln!(
                     "{}; cap reached",
