@@ -27,6 +27,7 @@ pub(crate) enum SolidEdgeLossCode {
     SketchUnread,
     SketchRelationsUnread,
     FeatureExtentUnread,
+    FeatureRevolveSenseAssumed,
     PartitionIncomplete,
     PrimaryStateAssumed,
     SurfaceUnsupported,
@@ -108,6 +109,10 @@ impl SolidEdgeLossCode {
             Self::FeatureSuppressionUnread => (
                 "feature.suppression-unread",
                 LossTaxonomy::FeatureHistoryRetained,
+            ),
+            Self::FeatureRevolveSenseAssumed => (
+                "feature.revolve-sense-assumed",
+                LossTaxonomy::CarrierAxisInferred,
             ),
             Self::FeatureExtentUnread => ("feature.extent-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureDressupUnread => ("feature.dressup-unread", LossTaxonomy::RecordNotTyped),

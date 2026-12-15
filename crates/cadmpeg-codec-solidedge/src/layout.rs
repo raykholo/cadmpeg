@@ -373,3 +373,11 @@ pub(crate) mod parts_lite_body_name {
     /// Offset of `count` (`u32`, little-endian). Spec §10.2.
     pub(crate) const COUNT: usize = 76;
 }
+
+/// Byte offsets for the `shifted_extrusion_parameters` record.
+///
+/// Spec §6.1. Record length 208 B.
+pub(crate) mod shifted_extrusion_parameters {
+    /// Offset of `kind` (`u32`, little-endian). Spec §6.1.
+    pub(crate) const KIND: usize = 120;
+}

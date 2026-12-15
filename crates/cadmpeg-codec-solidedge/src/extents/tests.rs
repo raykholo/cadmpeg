@@ -453,3 +453,73 @@ fn a_first_cutout_keeps_its_cut() {
     let result = extrusion(CUTOUT, 13.0, 2.0, Slot::Dim(0.01));
     assert!(is_cut(extrude_of(&result)));
 }
+
+#[test]
+fn full_turn_with_profile_across_axis_has_a_complete_sweep() {
+    let circle = [Member2d::Circle([0.009, 0.0, 0.01])];
+    for side in [1.0, 2.0] {
+        let result = revolution_of(&circle, side, Slot::Dim(TAU), [0.0; 3]);
+        assert!((sweep(revolve_of(&result)).abs() - TAU).abs() <= EPS_VALUE);
+        assert!(codes(&result).contains(&"feature.revolve-sense-assumed".to_owned()));
+        assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+        assert_eq!(design_errors(&result), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn nearly_full_turn_across_axis_stays_unresolved() {
+    let circle = [Member2d::Circle([0.009, 0.0, 0.01])];
+    let result = revolution_of(&circle, 2.0, Slot::Dim(TAU - 1e-10), [0.0; 3]);
+    assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
+}
+
+#[test]
+fn full_turn_on_axis_stays_unresolved() {
+    let result = revolution(2.0, Slot::Dim(TAU), [0.01, 0.0, 0.0]);
+    assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
+    assert!(!codes(&result).contains(&"feature.revolve-sense-assumed".to_owned()));
+}
+
+#[test]
+fn shifted_extrusion_slots_keep_profile_and_depth() {
+    for function in [EXTRUDE, CUTOUT] {
+        let result = decode(crate::test_support::shifted_extent_document(
+            function,
+            &XY,
+            &square(),
+            Slots {
+                kind: Slot::Double(13.0),
+                side: Slot::Double(1.0),
+                third: Slot::Dim(0.01),
+                angle: Slot::Empty,
+            },
+            20,
+        ));
+        let extrude = extrude_of(&result);
+        assert!(reversed(extrude));
+        assert!((mm(one_sided(extrude)) - 10.0).abs() <= EPS_VALUE);
+        assert_eq!(result.ir().design.sketches.len(), 1);
+        assert_eq!(design_errors(&result), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn unrecognized_parameter_block_stays_unresolved() {
+    let result = decode(crate::test_support::shifted_extent_document(
+        EXTRUDE,
+        &XY,
+        &square(),
+        Slots {
+            kind: Slot::Double(13.0),
+            side: Slot::Double(2.0),
+            third: Slot::Dim(0.01),
+            angle: Slot::Empty,
+        },
+        40,
+    ));
+    assert!(matches!(
+        result.ir().design.features[0].definition.operation,
+        FeatureOperation::Unresolved { .. }
+    ));
+    assert!(result.ir().design.sketches.is_empty());
+}

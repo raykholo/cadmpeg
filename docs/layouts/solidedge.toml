@@ -1132,3 +1132,71 @@ offset = 76
 type = "u32"
 source = "spec"
 anchor = "| 76 | `u32` body name count `k` |"
+
+[[record]]
+name = "shifted_extrusion_parameters"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/extents.rs"
+section = "6.1"
+anchor = "The alternate extrusion block stores the profile at 92"
+size = 208
+
+[[record.gap]]
+offset = 0
+size = 92
+note = "Bytes before the profile reference, relative to the end of the function name."
+
+[[record.field]]
+name = "profile"
+offset = 92
+type = "u32"
+source = "spec"
+anchor = "The alternate extrusion block stores the profile at 92"
+
+[[record.gap]]
+offset = 96
+size = 24
+note = "Bytes between object references."
+
+[[record.field]]
+name = "kind"
+offset = 120
+type = "u32"
+source = "spec"
+anchor = "The alternate extrusion block stores the profile at 92"
+
+[[record.gap]]
+offset = 124
+size = 24
+note = "Bytes between object references."
+
+[[record.field]]
+name = "side"
+offset = 148
+type = "u32"
+source = "spec"
+anchor = "The alternate extrusion block stores the profile at 92"
+
+[[record.gap]]
+offset = 152
+size = 24
+note = "Bytes between object references."
+
+[[record.field]]
+name = "profile_side"
+offset = 176
+type = "u32"
+source = "spec"
+anchor = "The alternate extrusion block stores the profile at 92"
+
+[[record.gap]]
+offset = 180
+size = 24
+note = "Bytes between object references."
+
+[[record.field]]
+name = "depth"
+offset = 204
+type = "u32"
+source = "spec"
+anchor = "The alternate extrusion block stores the profile at 92"

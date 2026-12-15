@@ -395,7 +395,8 @@ bytes after the end of its function name (§4.2). A feature with function
 `JMHoleFunction`, `JMFlangeFunction` or `JMFastPatternFunction` stores it 68
 bytes after the end of its function name. The identifier names a
 `CLSID_JProfile` object, or a `CLSID_JPatternProfile` object for a pattern
-profile. At most one feature names a profile.
+profile. The alternate extrusion parameter block places the profile at 92
+bytes after the function name (§6.1). At most one feature names a profile.
 
 ## 6. Feature extents
 
@@ -413,6 +414,12 @@ as `u32` object identifiers after the end of its function name (§4.2):
 | 156 | the profile side |
 | 184 | the depth of an extruded feature, or the axis of a revolved feature |
 | 212 | the sweep angle of a revolved feature |
+
+The alternate extrusion block stores the profile at 92, the extent kind at
+120, the side at 148, the profile side at 176 and the depth at 204 bytes after
+the function name. Select this block only when the standard extent kind does
+not read and the alternate profile and kind references resolve to
+`CLSID_JProfile` and `Double Value Object`.
 
 An identifier `0` names no object. A `Double Value Object` stores its value
 as the `f64` at object offset 8. A `CLSID_JDim` stores its value as §7.1
@@ -456,6 +463,12 @@ The axis of a revolved feature is a `CLSID_JMRefAxis` object. Its byte at
 object offset 12 is `3`. The three `f64` at offset 13 are a point on the
 axis in model space, and the three `f64` at offset 37 are the unit axis
 direction. The sweep angle is a `Double Value Object` or a `CLSID_JDim`.
+For an exact full turn, either rotation direction sweeps the same points.
+A profile that crosses the axis can therefore state a full turn; a partial
+turn still requires a profile on one side to resolve the rotation direction.
+For a crossing profile, the decoder assumes positive rotation for side `2`
+and negative rotation for side `1`, and charges
+`feature.revolve-sense-assumed`. An edit to a partial angle needs a side choice.
 
 ## 7. Holes, rounds and chamfers
 

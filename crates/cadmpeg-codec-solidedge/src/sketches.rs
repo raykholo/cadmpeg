@@ -286,9 +286,14 @@ pub(crate) fn profile_members(
 /// The profile identifier a feature object stores. `None` where the object's
 /// function stores no profile; the inner `None` where the stored block is too
 /// short to hold it.
-fn profile_word(object: &Object<'_>) -> Option<Result<u32, ()>> {
+fn profile_word(
+    object: &Object<'_>,
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+) -> Option<Result<u32, ()>> {
     let (function, end) = function_span(object)?;
     let after = profile_offset(&function)?;
+    let end = crate::extents::parameter_base(cluster, types, object, end, &function);
     Some(
         end.checked_add(after)
             .and_then(|at| View::u32_le_at(object.bytes, at))
@@ -321,7 +326,7 @@ pub(crate) fn project(
         if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
             continue;
         }
-        let Some(stored) = profile_word(&object) else {
+        let Some(stored) = profile_word(&object, cluster, types) else {
             continue;
         };
         let Ok(profile_id) = stored else {

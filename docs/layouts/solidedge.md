@@ -486,6 +486,29 @@ Unstated regions:
 
 - `0..76` (76 B): §10.2 states no field between the end of the feature name and the body name count.
 
+## `shifted_extrusion_parameters`
+
+Spec §6.1 · layout: byte offsets · size: 208 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 92 | 4 | `profile` | `u32` | little | spec | The alternate extrusion block stores the profile at 92 |
+| 120 | 4 | `kind` | `u32` | little | spec | The alternate extrusion block stores the profile at 92 |
+| 148 | 4 | `side` | `u32` | little | spec | The alternate extrusion block stores the profile at 92 |
+| 176 | 4 | `profile_side` | `u32` | little | spec | The alternate extrusion block stores the profile at 92 |
+| 204 | 4 | `depth` | `u32` | little | spec | The alternate extrusion block stores the profile at 92 |
+
+Unstated regions:
+
+- `0..92` (92 B): Bytes before the profile reference, relative to the end of the function name.
+- `96..120` (24 B): Bytes between object references.
+- `124..148` (24 B): Bytes between object references.
+- `152..176` (24 B): Bytes between object references.
+- `180..204` (24 B): Bytes between object references.
+
 ## Not tabulated
 
 | Area | Spec | Reason |

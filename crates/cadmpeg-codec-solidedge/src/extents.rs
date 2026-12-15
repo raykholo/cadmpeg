@@ -31,7 +31,7 @@ use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::construction;
 use crate::features::{feature_id, function_span, Kind, Listed};
-use crate::layout::{double_value, ref_axis};
+use crate::layout::{double_value, ref_axis, shifted_extrusion_parameters};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
@@ -53,6 +53,41 @@ pub(crate) const SIDE_AFTER_NAME_HOLE: usize = 236;
 const DEPTH_AFTER_NAME: usize = 184;
 const AXIS_AFTER_NAME: usize = 184;
 const ANGLE_AFTER_NAME: usize = 212;
+
+/// Select the parameter block by its typed profile and extent references.
+pub(crate) fn parameter_base(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+    function: &str,
+) -> usize {
+    if !matches!(function, "JMProtrusionFunction" | "JMCutoutFunction")
+        || double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind").is_ok()
+    {
+        return end;
+    }
+    let Some(shifted) = end.checked_add(shifted_extrusion_parameters::KIND - KIND_AFTER_NAME)
+    else {
+        return end;
+    };
+    let profile = slot(object, shifted, 72).and_then(|id| named(cluster, types, id, "profile"));
+    if matches!(profile, Ok((_, "CLSID_JProfile")))
+        && double_slot(
+            cluster,
+            types,
+            object,
+            shifted,
+            KIND_AFTER_NAME,
+            "extent kind",
+        )
+        .is_ok()
+    {
+        shifted
+    } else {
+        end
+    }
+}
 
 /// The extent-kind values (§6.2).
 pub(crate) const KIND_FINITE: f64 = 13.0;
@@ -361,8 +396,9 @@ fn axis(
 /// sign is that of `A . (D x (p - c))`. Along an arc that value is
 /// `k0 + k1 cos t + k2 sin t`, so its ends and the two extremes inside its
 /// span bound it. `Err` where the profile has no point off the axis or points
-/// on both sides of it.
-fn towards_normal(axis: &AxisValue, profile: &Profile) -> Result<f64, String> {
+/// on both sides of it for a partial turn. A full turn has the same swept
+/// points in either direction; use positive rotation when both sides occur.
+fn towards_normal(axis: &AxisValue, profile: &Profile, full_turn: bool) -> Result<f64, String> {
     let normal = Vector3::from(profile.frame.z_axis);
     let direction = Vector3::from(axis.direction);
     let centre = axis.origin.get();
@@ -402,6 +438,7 @@ fn towards_normal(axis: &AxisValue, profile: &Profile) -> Result<f64, String> {
     match (positive, negative) {
         (true, false) => Ok(1.0),
         (false, true) => Ok(-1.0),
+        (true, true) if full_turn => Ok(1.0),
         (true, true) => Err("the profile lies on both sides of the axis".to_owned()),
         (false, false) => Err("the profile has no point off the axis".to_owned()),
     }
@@ -413,6 +450,7 @@ fn revolve(
     object: &Object<'_>,
     end: usize,
     profile: &Profile,
+    losses: &mut Vec<LossNote>,
 ) -> Result<FeatureOperation, String> {
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
     if !is(kind, KIND_FINITE) {
@@ -435,9 +473,9 @@ fn revolve(
         }
     } else {
         let sign = if is(side, SIDE_ALONG) {
-            towards_normal(&axis, profile)?
+            towards_normal(&axis, profile, angle == std::f64::consts::TAU)?
         } else if is(side, SIDE_AGAINST) {
-            -towards_normal(&axis, profile)?
+            -towards_normal(&axis, profile, angle == std::f64::consts::TAU)?
         } else {
             return Err(format!("the side value {side} is not 1, 2 or 3"));
         };
@@ -449,6 +487,14 @@ fn revolve(
             ))),
         }
     };
+    if !is(side, SIDE_BOTH) && towards_normal(&axis, profile, false).is_err() {
+        losses.push(SolidEdgeLossCode::FeatureRevolveSenseAssumed.note(format!(
+            "the full-turn profile of feature object {:#x} crosses the axis; positive rotation \
+             is assumed for side 2 and negative rotation for side 1; edits to a partial angle \
+             require a side choice",
+            object.id
+        )));
+    }
     Ok(FeatureOperation::Revolve(Box::new(Revolve {
         profile: profile_selection(&profile.id)?,
         loops: None,
@@ -593,13 +639,14 @@ pub(crate) fn project(
         let Some((_, end)) = function_span(&object) else {
             continue;
         };
+        let end = parameter_base(cluster, types, &object, end, function);
         let id = feature_id(entry.object);
         let Some(profile) = profile_of(ir, &id) else {
             continue;
         };
         let read = match shape {
             Shape::Extrude { cut } => extrude(cluster, types, &object, end, cut, &profile),
-            Shape::Revolve => revolve(cluster, types, &object, end, &profile),
+            Shape::Revolve => revolve(cluster, types, &object, end, &profile, losses),
         };
         match read {
             Ok(mut operation) => {

@@ -985,7 +985,17 @@ pub(crate) fn extent_document(
     members: &[Member2d],
     slots: Slots,
 ) -> Vec<u8> {
-    let mut body = part_body_with_profile(function, 72, EXTENT_SET + 1);
+    shifted_extent_document(function, frame, members, slots, 0)
+}
+
+pub(crate) fn shifted_extent_document(
+    function: &str,
+    frame: &ProfileFrame,
+    members: &[Member2d],
+    slots: Slots,
+    shift: usize,
+) -> Vec<u8> {
+    let mut body = part_body_with_profile(function, 72 + shift, EXTENT_SET + 1);
     let end = body.len() - 72 - 4;
     body.resize(end + 216 + 4, 0);
     let mut extra = profile_group(EXTENT_SET, frame, 1, 200, members);
