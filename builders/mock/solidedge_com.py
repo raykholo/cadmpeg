@@ -104,7 +104,7 @@ CHILDREN['Model']={x:x for x in ('Threads','ContourFlanges','Unbends','Rebends',
 # P04f-h (Round.Suppress), P17 (Threads.AddEx and HoleData thread data), P18 / P20 (multi-body cuts that choose their design bodies).
 SIGNATURES['ExtrudedCutouts'].update({'AddThroughAllMultiBody':(6,'ExtrudedCutout',(1,5)),'AddFiniteMultiBody':(7,'ExtrudedCutout',(1,6))})
 SIGNATURES['Threads']={'AddEx':(7,'Thread',(2,3))}
-SIGNATURES['helpers'].update({'BodyOf':(2,'Body',()),'CheckBodyScope':(3,None,()),'FaceCount':(1,None,()),'CheckBodyFaces':(2,None,(1,)),'SuppressRound':(3,None,()),
+SIGNATURES['helpers'].update({'BodyOf':(2,'Body',()),'CheckBodyScope':(3,None,()),'FaceCount':(1,None,()),'CheckBodyFaces':(2,None,(1,)),'SuppressRound':(3,None,()),'EditRoundBase':(2,None,()),
                               'ThreadData':(9,'HoleData',()),'CheckThread':(8,None,())})
 # The standard-table rows the oracle knows (designation -> nominal diameter, mm), like the installed table.
 THREAD_TABLE={'1/4-20 UNC':6.35,'M6x1':6.0,'#10-32 UNF':4.826}
@@ -294,8 +294,10 @@ def validate_call(kind,name,args):
     if kind in ('Rounds','Chamfers') and name.startswith('Add'):
         index=2 if name in ('AddUnequalSetback','AddSetbackAngle') else 1
         count=1 if index==2 else 0
-        if len(args[index])!=args[count]:raise TypeError('edge set count mismatch')
-        if kind=='Rounds' and name=='Add' and len(args[1])!=len(args[2]):raise TypeError('radius count mismatch')
+        # Measured one-set route: a flat typed array may hold up to three edges.
+        # Round radii are per set, not per edge (dr1271a saved/reopened all counts).
+        if not (len(args[index])==args[count] or (name in ('Add','AddEqualSetback') and args[count]==1 and 1 <= len(args[index]) <= 3)):raise TypeError('edge set count mismatch')
+        if kind=='Rounds' and name=='Add' and args[0]!=len(args[2]):raise TypeError('radius count mismatch')
         if name=='AddVariable' and (args[2]!=len(args[3]) or args[2]!=len(args[4])):raise TypeError('vertex count mismatch')
     if kind=='Thinwalls' and args[0] not in ('FeaturePropertyConstants.igInside','FeaturePropertyConstants.igOutside'):raise TypeError('Thinwall thickness side requires igInside/igOutside')
     if kind in ('Patterns','MirrorCopies'):

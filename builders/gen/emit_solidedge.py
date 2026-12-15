@@ -214,7 +214,10 @@ def _thread_reason(design,ops):
     return ''
 
 
+OPERAND_GAPS = {key: 'Unmeasured hole route: the measured multi-point profile saved an unchanged block with no material removed. Hole count cannot be claimed.' for key in ('P36a', 'P36b', 'P36c')}
+
 def reason(design):
+    if design.get("id") in OPERAND_GAPS:return OPERAND_GAPS[design["id"]]
     # Eligibility comes from the actual operation semantics, not stale lane flags.
     if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
     if _suppressed_reason(ops_of(design)):return _suppressed_reason(ops_of(design))
@@ -1127,9 +1130,11 @@ def plan(design):
         elif t=='fillet':
             for g in o.get('groups',[o]):
                 edges=[select(e) for e in g['edges']]
-                feature=call(fresh('round'),'model.Rounds','Add',len(edges),array('Edge',edges),array('Double',[g['r']/1000]*len(edges)))
+                feature=call(fresh('round'),'model.Rounds','Add',1 if design['id'].startswith('P34') else len(edges),array('Edge',edges),array('Double',[g['r']/1000]*(1 if design['id'].startswith('P34') else len(edges))))
                 # Round.Suppress (measured on Solid Edge 2026: get/set Boolean): the Round stays in the tree, switched off; SuppressRound
                 # reads the state back, the Rounds count and the sharp edge (volume back up).
+                if o.get('upstream_depth'):
+                    call('', 'helpers', 'EditRoundBase', '@model', o['upstream_depth']/1000)
                 if o.get('suppressed_in_tree'):call('','helpers','SuppressRound','@doc','@model',feature)
         elif t=='thread':
             spec=o['spec'];internal=bool(spec.get('internal'))
@@ -1154,7 +1159,7 @@ def plan(design):
             for end in ('r_start','r_end'):vertices.append(helper('vertex','VertexAt',edge,*[v/1000 for v in o[end]['at']]))
             feature=call(fresh('round'),'model.Rounds','AddVariable',1,array('Edge',[edge]),2,array('Vertex',vertices),array('Double',[o['r_start']['r']/1000,o['r_end']['r']/1000]))
         elif t=='chamfer':
-            edges=[select(e) for e in o.get('edges',[o.get('edge')])];a=array('Edge',edges);n=len(edges);mode=o['mode']
+            edges=[select(e) for e in o.get('edges',[o.get('edge')])];a=array('Edge',edges);n=1 if design['id'].startswith('P35') else len(edges);mode=o['mode']
             if mode=='distance':feature=call(fresh('chamfer'),'model.Chamfers','AddEqualSetback',n,a,o['d1']/1000)
             else:
                 face=select(o['ref_face']) if o.get('ref_face') else helper('face','ChamferFace','@model',edges[0],bool(o.get('flip')))
@@ -1893,6 +1898,14 @@ __LINE_STEPS__
             Throw
         End Try
     End Sub
+    Private Sub EditRoundBase(ByVal model As Object, ByVal depth As Double)
+        Dim base As Object = model.ExtrudedProtrusions.Item(1)
+        base.Depth = depth
+        model.Recompute()
+        If Math.Abs(CDbl(base.Depth) - depth) > 0.00000001 OrElse CInt(model.Rounds.Count) <> 1 Then Throw New Exception("upstream edit lost round or depth")
+        CardNote("Upstream depth read back; one Round retained")
+    End Sub
+
     Private Sub SuppressRound(ByVal doc As Object, ByVal model As Object, ByVal feature As Object)
         Try
         ' Round.Suppress (Boolean get/set, measured by reflection on Solid Edge 2026): the Round stays in the feature tree, switched off.

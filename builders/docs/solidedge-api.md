@@ -240,3 +240,19 @@ The card therefore states that the builder sets and reads back 8 mm numerically
 and does not bind `thread_len`. The manual check requires creating/binding the
 expression, changing `thread_len` to 6 mm, verifying that thread length follows,
 and restoring 8 mm. A successful numeric read-back alone cannot pass that check.
+
+### Feature operand recipes
+
+P34 and P35 request one, two and three edges in a single Round or Chamfer.
+All six variants use the measured route: one edge set, a typed Edge array
+containing one, two or three edges, and one radius for a Round. Each saved
+and reopened successfully. Recorded volume and face counts coincide across
+counts, so feature operand counts must still be inspected manually.
+P36 requests one, two and three holes in one feature. The measured profile
+route saved the unchanged block, so all three variants report a gap rather
+than claiming a successful hole.
+P37 creates the round before changing ExtrudedProtrusion.Depth, then calls
+Model.Recompute with no arguments and reads back Depth and Rounds.Count.
+It does not call PartDocument.UpdateAll. Final volume, face and edge counts
+are read by the normal native measurement path. These recipes are specific
+to Solid Edge and introduce no recipes in other applications.
