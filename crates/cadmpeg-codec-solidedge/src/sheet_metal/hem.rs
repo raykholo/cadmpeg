@@ -116,7 +116,11 @@ pub(crate) fn project(
         let mut native_options = NativeOptions::new();
         for (name, after, what) in [
             ("hem_inner_radius", RADIUS_AFTER_NAME, "inner radius"),
-            ("hem_straight_length", STRAIGHT_AFTER_NAME, "straight length"),
+            (
+                "hem_straight_length",
+                STRAIGHT_AFTER_NAME,
+                "straight length",
+            ),
         ] {
             match double_slot(cluster, types, &object, end, after, what) {
                 Ok(metres) => {
