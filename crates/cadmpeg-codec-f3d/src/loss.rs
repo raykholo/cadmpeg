@@ -582,6 +582,9 @@ pub(crate) enum F3dLossCode {
     DesignSketchDerivationSourceNative,
     /// Derived sketch picks use an inferred historical selection.
     DesignSketchDerivationPickAssumed,
+    /// Derived sketch picks anchored at a stored state other than the one
+    /// entering the sketch.
+    DesignSketchDerivationStateAssumed,
     /// Derived sketch entities whose derivation kind has no typed mode.
     DesignSketchDerivationModeNative,
     /// Sketch derivation records that do not decode, or whose results name
@@ -1751,6 +1754,7 @@ impl F3dLossCode {
             Self::DesignSketchEntityNative => "design.sketch-entity-native",
             Self::DesignSketchDerivationSourceNative => "design.sketch-derivation-source-native",
             Self::DesignSketchDerivationPickAssumed => "design.sketch-derivation-pick-assumed",
+            Self::DesignSketchDerivationStateAssumed => "design.sketch-derivation-state-assumed",
             Self::DesignSketchDerivationModeNative => "design.sketch-derivation-mode-native",
             Self::SketchDerivationUndecoded => "sketch.derivation-undecoded",
             Self::DesignScopeBodyUnspanned => "design.scope-body-unspanned",
@@ -2950,6 +2954,7 @@ impl F3dLossCode {
             | Self::DesignSketchEntityNative
             | Self::DesignSketchDerivationSourceNative
             | Self::DesignSketchDerivationPickAssumed
+            | Self::DesignSketchDerivationStateAssumed
             | Self::DesignSketchDerivationModeNative
             | Self::SketchDerivationUndecoded
             | Self::SketchConicConstructionAssumed
@@ -3596,6 +3601,7 @@ impl F3dLossCode {
             | Self::DesignSketchEntityNative
             | Self::DesignSketchDerivationSourceNative
             | Self::DesignSketchDerivationPickAssumed
+            | Self::DesignSketchDerivationStateAssumed
             | Self::DesignSketchDerivationModeNative
             | Self::SketchDerivationUndecoded
             | Self::DesignSketchDimensionUnbound
@@ -3989,6 +3995,7 @@ mod tests {
                 "design.sketch-entity-native",
                 "design.sketch-derivation-source-native",
                 "design.sketch-derivation-pick-assumed",
+                "design.sketch-derivation-state-assumed",
                 "design.sketch-derivation-mode-native",
                 "sketch.derivation-undecoded",
                 "sketch.spatial-construction-assumed",

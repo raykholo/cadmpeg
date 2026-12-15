@@ -1318,6 +1318,18 @@ In a design with three solid bodies, records 193 to 200 are the further design b
 
 **Need.** Allocate the profile group of a written `Extrude` as the groups of a `Revolve` are allocated: the record-timestamp table at `G + 1` and the item-tail companion at `G + 2`. Then state the relation in `f3d.md` §3.1 "**Profile group.**", and compare the records of each written `Extrude` before and after the change. The same comparison of the `Extrude` start record against stored `Extrude` start records would show whether its record-timestamp table and item-tail companion also belong at the next two records.
 
+### DR-1280. Source edge and entering state of a sketch derivation
+
+**Question.** Which records name the edge that a sketch derivation picks, and which records give the model state from which the derivation takes it, where the edge recipe of the source member selects no edge of one history state?
+
+**Known.** `f3d.md` §3.1 "**Sketch derivation record.**" gives the derivation, its source group, and the edge-recipe members. A recipe can give candidate faces only, in the solved model and in every history state. The derivation record holds an evaluation epoch. It holds no history state id. A Sketch scope holds no history state id.
+
+**Need.** Saves that project, include, and intersect one edge, one vertex, one work feature, and one body into a sketch, with a later feature that keeps the edge and a later feature that removes it. Save again after an edit of the upstream feature and after its suppression. Compare the recipe records and the history states.
+
+**Conflict.** None.
+
+**Note.** The decoder keeps the native pick and reports `design.sketch-derivation-source-native`.
+
 ## 2. External references
 
 ### DR-1077. Closing bytes of a legacy typed occurrence placement

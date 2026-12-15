@@ -11,7 +11,7 @@ use cadmpeg_ir::native::NativeNamespace;
 use crate::design::decode::placement_construction::work_planes::foot_origin_placements;
 use crate::design::features::Feature;
 use crate::design::sketches::{Sketches, Sources};
-use crate::history_records::AsmHistory;
+use crate::history_records::{AsmDeltaState, AsmHistory};
 use crate::ids::document_prefix;
 use crate::native::F3dNative;
 use crate::records::bodies::{BodyVisibility, DesignBodyBinding};
@@ -35,7 +35,6 @@ use crate::records::feature::timeline_group::DesignTimelineGroup;
 use crate::records::mesh::DesignMeshFeature;
 use crate::records::parameters::{DesignParameter, DesignParameterCompanion, DesignParameterOwner};
 use crate::records::placement_construction::DesignPlacementConstruction;
-use crate::records::recipes::ConstructionRecipe;
 use crate::records::sheet_metal_settings::DesignSheetMetalSettings;
 use crate::records::sketch_geometry::{
     SketchCurveIdentity, SketchDerivation, SketchPoint, SketchSurface, SketchText,
@@ -67,6 +66,9 @@ macro_rules! declare_records {
             pub(super) design_dimension_null_locus_pairs: DesignDimensionNullLocusPairs,
             pub(super) design_configurations: Vec<DesignConfiguration>,
             pub(super) histories: Vec<AsmHistory>,
+            /// The histories with their delta states, where `histories` holds
+            /// them apart and a sketch derivation reads them.
+            pub(super) derivation_histories: Vec<AsmHistory>,
             /// Whether the document stores an ASM history.
             pub(super) stored_histories: bool,
             /// The native ids of the ASM history states that hold a body.
@@ -78,7 +80,7 @@ macro_rules! declare_records {
             pub(crate) fn reads(arena: &str) -> bool {
                 matches!(arena, $(stringify!($field) |)* "design_parameter_scopes"
                     | "design_dimension_locus_pairs" | "design_dimension_null_locus_pairs"
-                    | "design_configurations" | HISTORIES)
+                    | "design_configurations" | HISTORIES | DELTA_STATES)
             }
 
             /// The records of a merged archive.
@@ -93,8 +95,16 @@ macro_rules! declare_records {
                     .flat_map(AsmHistory::body_states)
                     .map(str::to_owned)
                     .collect();
+                let derivation_histories = if namespace.arenas().iter().any(|(name, records)| {
+                    name.as_str() == "sketch_derivations" && !records.is_empty()
+                }) {
+                    stated_histories(ctx, namespace)?
+                } else {
+                    Vec::new()
+                };
                 Ok(Self {
                     $($field: namespace.arena_as_for_decode(ctx, stringify!($field))?,)*
+                    derivation_histories,
                     design_parameter_scopes: namespace.arena_as_for_decode(ctx, "design_parameter_scopes")?,
                     design_dimension_locus_pairs: namespace
                         .arena_as_for_decode::<DesignDimensionLocusPair>(
@@ -138,6 +148,7 @@ macro_rules! declare_records {
                         .flat_map(AsmHistory::body_states)
                         .map(str::to_owned)
                         .collect(),
+                    derivation_histories: Vec::new(),
                     histories: native.asm_histories,
                 }
             }
@@ -145,8 +156,43 @@ macro_rules! declare_records {
     };
 }
 
+/// The native arena that holds the delta states of the ASM histories.
+const DELTA_STATES: &str = "asm_delta_states";
+
+impl Records {
+    /// The histories with the delta states that their topologies replay.
+    pub(super) fn derivation_histories(&self) -> &[AsmHistory] {
+        if self.derivation_histories.is_empty() {
+            &self.histories
+        } else {
+            &self.derivation_histories
+        }
+    }
+}
+
+/// The histories of `namespace`, each with its delta states.
+fn stated_histories(
+    ctx: &DecodeContext<'_>,
+    namespace: &NativeNamespace,
+) -> Result<Vec<AsmHistory>, CodecError> {
+    let mut histories: Vec<AsmHistory> = namespace.arena_as_for_decode(ctx, HISTORIES)?;
+    let states: Vec<AsmDeltaState> = namespace.arena_as_for_decode(ctx, DELTA_STATES)?;
+    let mut by_history = HashMap::<String, Vec<AsmDeltaState>>::new();
+    for state in states {
+        by_history
+            .entry(state.parent.clone())
+            .or_default()
+            .push(state);
+    }
+    for history in &mut histories {
+        if let Some(states) = by_history.remove(&history.id) {
+            *history.states_mut() = states;
+        }
+    }
+    Ok(histories)
+}
+
 declare_records! {
-    construction_recipes: ConstructionRecipe, |record| &record.id;
     design_feature_timelines: DesignFeatureTimeline, |record| record.id();
     design_new_components: DesignNewComponent, |record| &record.id;
     design_timeline_groups: DesignTimelineGroup, |record| &record.id;

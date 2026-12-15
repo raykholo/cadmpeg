@@ -45,6 +45,7 @@ use crate::design::unique;
 use crate::history::face_resolution::historical_brep_source;
 use crate::ids::native_stream;
 use crate::loss::F3dLossCode;
+use crate::records::feature::scope::DesignParameterScope;
 use crate::records::topology::construction::{DesignConstructionOperandGroup, DesignGroupEntity};
 
 mod tail_slots;
@@ -116,10 +117,7 @@ fn resolve_scope(
         })
         .collect();
     let groups_by_scope = groups_by_scope(records);
-    let mut input_edges = crate::history::edge_operand_history::InputEdges::new(
-        &records.histories,
-        &records.construction_recipes,
-    );
+    let timeline = Timeline::build(ir, records, scope_definition, scope_histories);
 
     let mut refreshed = Vec::new();
     for feature in &mut ir.design.features {
@@ -161,6 +159,8 @@ fn resolve_scope(
         walker.operation(&mut feature.definition.operation);
         if let FeatureOperation::Sketch(sketch) = &feature.definition.operation {
             use cadmpeg_ir::design::ops::sketch::{EntityDefinition, EntityForm};
+            let mut anchored_elsewhere = 0_usize;
+            let mut assumed = 0_usize;
             for entity in ir
                 .design
                 .sketch_entities
@@ -173,27 +173,33 @@ fn resolve_scope(
                 let EntityForm::Derived(derivation) = form.as_mut() else {
                     continue;
                 };
+                if timeline.bind_other_state(&walker, &mut derivation.source)? {
+                    anchored_elsewhere += 1;
+                    continue;
+                }
+                let from_recipe = timeline.names_recipe_edge(&walker, &derivation.source);
                 let mark_start = walker.marks.len();
                 walker.selection("", &mut derivation.source, ExpectedKind::Any);
                 let inferred = walker.marks[mark_start..]
                     .iter()
                     .any(|mark| mark.exactness == Exactness::Inferred);
                 walker.marks.truncate(mark_start);
-                let input_inferred = resolve_sketch_input_edges(
-                    &walker,
-                    &mut derivation.source,
-                    records,
-                    &mut input_edges,
-                )?;
-                if input_inferred {
-                    losses.push(F3dLossCode::DesignSketchDerivationPickAssumed.note(format!(
-                        "sketch entity {} assumes that the one edge selected by its source recipe across historical snapshots and present in every stored input state is its picked edge", entity.id
-                    )));
-                } else if inferred {
-                    losses.push(F3dLossCode::DesignSketchDerivationPickAssumed.note(format!(
-                        "sketch entity {} uses an inferred historical operand slot for its source in the stored input state", entity.id
-                    )));
+                if (inferred || from_recipe)
+                    && matches!(&derivation.source.picks, Picks::Named(members)
+                        if members.as_slice().iter().any(|pick| pick.resolved.is_some()))
+                {
+                    assumed += 1;
                 }
+            }
+            if assumed > 0 {
+                losses.push(F3dLossCode::DesignSketchDerivationPickAssumed.note(format!(
+                    "sketch {sketch}: {assumed} derived entities assume that the edge their source recipe selects in the history states is their picked edge"
+                )));
+            }
+            if anchored_elsewhere > 0 {
+                losses.push(F3dLossCode::DesignSketchDerivationStateAssumed.note(format!(
+                    "sketch {sketch}: {anchored_elsewhere} derived entities have no stored state entering the sketch, so their source picks are anchored at another stored state that holds the edges; the decode assumes that each edge its source recipe selects in the history states is the picked edge and is not changed between the sketch and that state"
+                )));
             }
         }
 
@@ -244,76 +250,240 @@ fn resolve_scope(
     Ok(())
 }
 
-fn resolve_sketch_input_edges(
-    walker: &FeatureWalker<'_>,
-    selection: &mut cadmpeg_ir::design::selection::OrderedSelection,
-    records: &Records,
-    input_edges: &mut crate::history::edge_operand_history::InputEdges<'_>,
-) -> Result<bool, CodecError> {
-    let stored = walker.states.anchored_states(walker.feature, &selection.at);
-    if stored.is_empty() {
-        return Ok(false);
-    }
-    let Picks::Named(members) = &mut selection.picks else {
-        return Ok(false);
-    };
-    let mut picks = members.as_slice().to_vec();
-    let mut changed = false;
-    for pick in &mut picks {
-        if pick.resolved.is_some() || !matches!(pick.target, PickTarget::Native { .. }) {
-            continue;
-        }
-        let Some(NativeNameValue::Integers(values)) = pick.native.as_ref().map(|name| &name.value)
-        else {
-            continue;
-        };
-        let [record] = values.as_slice() else {
-            continue;
-        };
-        let Some(operand) = records.design_edge_operands.iter().find(|operand| {
-            native_stream(&operand.id) == Some(walker.stream)
-                && operand.scope_record_index == walker.scope_record_index
-                && i64::from(operand.record_index()) == *record
-        }) else {
-            continue;
-        };
-        if let Some(entity) = unique_input_edge(
-            walker.states,
-            &stored,
-            walker.prefix,
-            input_edges.candidates(operand)?,
-        ) {
-            pick.resolved = Some(vec![entity]);
-            changed = true;
-        }
-    }
-    if changed {
-        *members = Members::new(picks).map_err(CodecError::malformed)?;
-    }
-    Ok(changed)
+/// The ordered features of a scope, with what their parameter scopes store of
+/// the histories.
+struct Timeline<'a> {
+    records: &'a Records,
+    order: Vec<FeatureId>,
+    scopes: HashMap<FeatureId, &'a DesignParameterScope>,
+    scope_histories: &'a HashMap<String, String>,
 }
 
-fn unique_input_edge(
-    states: &ScopeStates,
-    stored: &[&LiveState],
-    prefix: &str,
-    candidates: &[(String, i64)],
-) -> Option<EntityRef> {
-    let mut matched = BTreeSet::new();
-    for (history, slot) in candidates {
-        let Some(source) = historical_brep_source(history) else {
-            continue;
-        };
-        if let Some(entity) =
-            states.match_slot(stored, prefix, Some(source), EntityKind::Edge, *slot)
-        {
-            matched.insert(entity);
+impl<'a> Timeline<'a> {
+    fn build(
+        ir: &CadIr,
+        records: &'a Records,
+        scope_definition: &ProductDefinitionId,
+        scope_histories: &'a HashMap<String, String>,
+    ) -> Self {
+        let containers: HashMap<&ContainerId, &Container> = ir
+            .design
+            .containers
+            .iter()
+            .map(|container| (container.id(), container))
+            .collect();
+        let mut order = Vec::new();
+        for scope in &ir.design.scopes {
+            if &scope.definition == scope_definition {
+                for root in &scope.roots {
+                    ordered_features(root, &containers, &mut BTreeSet::new(), &mut order);
+                }
+            }
+        }
+        let by_id: HashMap<&str, &DesignParameterScope> = records
+            .design_parameter_scopes
+            .iter()
+            .map(|scope| (scope.id.as_str(), scope))
+            .collect();
+        let scopes = ir
+            .design
+            .features
+            .iter()
+            .filter_map(|feature| {
+                let scope = by_id.get(feature.native_ref.as_ref()?.as_str())?;
+                Some((feature.id.clone(), *scope))
+            })
+            .collect();
+        Self {
+            records,
+            order,
+            scopes,
+            scope_histories,
         }
     }
-    if matched.len() != 1 {
-        return None;
+
+    /// The history and state id of the state entering the feature at `at`:
+    /// the preceding state of the next item that stores one, else the state of
+    /// the last item before it that stores one.
+    fn entering_state(&self, at: usize) -> Option<(&'a str, i64)> {
+        let history =
+            |scope: &DesignParameterScope| self.scope_histories.get(&scope.id).map(String::as_str);
+        let scope_of = |feature: &FeatureId| self.scopes.get(feature).copied();
+        self.order[at + 1..]
+            .iter()
+            .filter_map(scope_of)
+            .find(|scope| {
+                scope.previous_history_state_id().is_some() || scope.history_state_id().is_some()
+            })
+            .and_then(|scope| Some((history(scope)?, scope.previous_history_state_id()?)))
+            .or_else(|| {
+                self.order[..at]
+                    .iter()
+                    .rev()
+                    .filter_map(scope_of)
+                    .find_map(|scope| Some((history(scope)?, scope.history_state_id()?)))
+            })
     }
-    matched.into_iter().next()
+
+    /// Binds the edge picks of a derivation source, whose entering state the
+    /// document does not store, in the nearest stored state before the sketch,
+    /// else in the earliest one after it. The history state entering the sketch
+    /// holds every picked edge, so no later item made one of them.
+    fn bind_other_state(
+        &self,
+        walker: &FeatureWalker<'_>,
+        selection: &mut cadmpeg_ir::design::selection::OrderedSelection,
+    ) -> Result<bool, CodecError> {
+        if !matches!(selection.at, Anchor::Input)
+            || !walker
+                .states
+                .anchored_states(walker.feature, &selection.at)
+                .is_empty()
+        {
+            return Ok(false);
+        }
+        let Picks::Named(members) = &mut selection.picks else {
+            return Ok(false);
+        };
+        let mut picks = members.as_slice().to_vec();
+        let Some(slots) = picks
+            .iter()
+            .map(|pick| self.edge_slot(walker, pick))
+            .collect::<Option<Vec<_>>>()
+            .filter(|slots| !slots.is_empty())
+        else {
+            return Ok(false);
+        };
+        let Some(at) = self
+            .order
+            .iter()
+            .position(|feature| feature == walker.feature)
+        else {
+            return Ok(false);
+        };
+        let Some((history_id, state_id)) = self.entering_state(at) else {
+            return Ok(false);
+        };
+        let Some(source) = historical_brep_source(history_id) else {
+            return Ok(false);
+        };
+        let held = self
+            .records
+            .derivation_histories()
+            .iter()
+            .find(|history| history.id == history_id)
+            .and_then(|history| {
+                let state = history
+                    .states()
+                    .iter()
+                    .find(|state| state.state_id == state_id)?;
+                history.topology(state)
+            })
+            .is_some_and(|topology| slots.iter().all(|slot| topology.edges.contains(slot)));
+        if !held {
+            return Ok(false);
+        }
+        let after =
+            |feature: &FeatureId| Anchor::Pinned(Position::After(Member::Feature(feature.clone())));
+        let anchors = self.order[..at]
+            .iter()
+            .rev()
+            .map(after)
+            .chain(self.order[at + 1..].iter().map(after))
+            .chain([Anchor::Current]);
+        for anchor in anchors {
+            let stored = walker.states.anchored_states(walker.feature, &anchor);
+            if stored.is_empty() {
+                continue;
+            }
+            let Some(entities) = slots
+                .iter()
+                .map(|slot| {
+                    walker.states.match_slot(
+                        &stored,
+                        walker.prefix,
+                        Some(source),
+                        EntityKind::Edge,
+                        *slot,
+                    )
+                })
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            for (pick, entity) in picks.iter_mut().zip(entities) {
+                pick.resolved = Some(vec![entity]);
+            }
+            *members = Members::new(picks).map_err(CodecError::malformed)?;
+            selection.at = anchor;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Whether a pick of `selection` takes its edge from a source recipe.
+    fn names_recipe_edge(
+        &self,
+        walker: &FeatureWalker<'_>,
+        selection: &cadmpeg_ir::design::selection::OrderedSelection,
+    ) -> bool {
+        matches!(&selection.picks, Picks::Named(members)
+            if members.as_slice().iter().any(|pick| self.edge_slot(walker, pick).is_some()))
+    }
+
+    /// The edge slot of the source recipe that an unresolved pick names.
+    fn edge_slot(&self, walker: &FeatureWalker<'_>, pick: &Picked) -> Option<i64> {
+        if pick.resolved.is_some() || !matches!(pick.target, PickTarget::Native { .. }) {
+            return None;
+        }
+        let NativeNameValue::Integers(values) = &pick.native.as_ref()?.value else {
+            return None;
+        };
+        let [record] = values.as_slice() else {
+            return None;
+        };
+        self.records
+            .design_edge_operands
+            .iter()
+            .find(|operand| {
+                native_stream(&operand.id) == Some(walker.stream)
+                    && operand.scope_record_index == walker.scope_record_index
+                    && i64::from(operand.record_index()) == *record
+            })?
+            .resolved_edge_slot
+    }
+}
+
+fn ordered_features<'a>(
+    id: &'a ContainerId,
+    containers: &HashMap<&'a ContainerId, &'a Container>,
+    visited: &mut BTreeSet<&'a ContainerId>,
+    out: &mut Vec<FeatureId>,
+) {
+    if !visited.insert(id) {
+        return;
+    }
+    let members = match containers.get(id) {
+        Some(Container::Ordered { members, .. }) => members,
+        Some(Container::Unordered { members, .. }) => {
+            for member in members {
+                match member {
+                    Member::Feature(feature) => out.push(feature.clone()),
+                    Member::Container(child) => {
+                        ordered_features(child, containers, visited, out);
+                    }
+                }
+            }
+            return;
+        }
+        Some(Container::Unstated { .. }) | None => return,
+    };
+    for member in members {
+        match member {
+            Member::Feature(feature) => out.push(feature.clone()),
+            Member::Container(child) => ordered_features(child, containers, visited, out),
+        }
+    }
 }
 
 fn groups_by_scope(
