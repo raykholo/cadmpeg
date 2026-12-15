@@ -15,7 +15,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Inventor | 276 | 257 | 19 |
 | NX | 149 | 33 | 116 |
 | Onshape | 228 | 205 | 23 |
-| Solid Edge | 270 | 263 | 7 |
+| Solid Edge | 275 | 263 | 12 |
 | SolidWorks | 211 | 189 | 22 |
 | FreeCAD | 356 | 28 | 328 |
 | Creo | 157 | 0 | 157 |
@@ -569,6 +569,11 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | O07a | — | — | — | — | scripted | — | — | — | — | — |
 | O08a | — | — | — | — | scripted | — | — | — | — | — |
 | O09a | — | — | — | — | scripted | — | — | — | — | — |
+| D21a | — | — | — | — | — | not yet: Unmeasured hidden-line display: no grounded setter or save/reopen readback in the supplied signature inventory or dra… | — | — | — | — |
+| D21b | — | — | — | — | — | not yet: Unmeasured hidden-line display: no grounded setter or save/reopen readback in the supplied signature inventory or dra… | — | — | — | — |
+| D21c | — | — | — | — | — | not yet: Unmeasured tangent-edge display: no grounded setter or save/reopen readback in the supplied signature inventory or dr… | — | — | — | — |
+| D21d | — | — | — | — | — | not yet: Unmeasured tangent-edge display: no grounded setter or save/reopen readback in the supplied signature inventory or dr… | — | — | — | — |
+| D21e | — | — | — | — | — | not yet: Unmeasured individual edge visibility: no grounded setter or save/reopen readback in the supplied signature inventory… | — | — | — | — |
 | S02j | — | — | — | — | — | — | scripted | — | — | — |
 | W01a | — | — | — | — | — | — | scripted | — | — | — |
 | W01b | — | — | — | — | — | — | scripted | — | — | — |

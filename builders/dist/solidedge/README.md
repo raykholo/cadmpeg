@@ -98,3 +98,5 @@ The recording mock checks dispatch, typed arguments, acceptance and failure life
 
 P20 is not yet scripted: the ordered multi-model cut body-scope adapter is
 not implemented. We do not replace one scoped cut with independent cut features.
+
+D21a–e cover hidden lines shown/off, tangent edges on/off and one hidden edge. These five variants are not scripted because no display setters or persisted readbacks have been measured. The builder covers 275 designs, of which 263 are scripted.

@@ -36,7 +36,7 @@ cylinders and a quarter torus. N-family analytic curves are sampled at high
 resolution; B-spline poles/knots come only from the public recipe spec. These files
 do not recreate another application's feature tree. Native-only states, assemblies,
 sheet metal, drawings, CAM and true edge fillets are individually accounted for in
-`NOT-EXPRESSIBLE.md`. Its 290 exclusions describe the native requirement or missing
+`NOT-EXPRESSIBLE.md`. Its 455 exclusions describe the native requirement or missing
 kernel definition, not a claim that a similar silhouette cannot be approximated.
 
 Regenerate with `python builders/openscad/exact_values.py` (or `generate.py`). Base

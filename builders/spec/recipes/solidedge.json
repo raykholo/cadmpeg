@@ -9442,6 +9442,7 @@
           "ops": [
             {
               "type": "drawing",
+              "dims": false,
               "model": "F04a",
               "sheet": "A4",
               "orientation": "landscape",
@@ -9463,6 +9464,7 @@
           "ops": [
             {
               "type": "drawing",
+              "dims": false,
               "model": "F04a",
               "sheet": "A4",
               "orientation": "landscape",
@@ -9484,6 +9486,7 @@
           "ops": [
             {
               "type": "drawing",
+              "dims": false,
               "model": "F04a",
               "sheet": "A4",
               "orientation": "landscape",
@@ -9505,6 +9508,7 @@
           "ops": [
             {
               "type": "drawing",
+              "dims": false,
               "model": "F04a",
               "sheet": "A4",
               "orientation": "landscape",
@@ -9526,6 +9530,7 @@
           "ops": [
             {
               "type": "drawing",
+              "dims": false,
               "model": "F04a",
               "sheet": "A4",
               "orientation": "landscape",

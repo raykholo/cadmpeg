@@ -673,6 +673,7 @@ pub fn title(recipe: &str) -> &'static str {
         "D18" => "Drawing companion: open box, 2 mm walls",
         "D19" => "Drawing companion: block and pin assembly",
         "D20" => "One dimension: diameter, radius or angle",
+        "D21" => "View edge display",
         "N01" => "Full ellipse",
         "N02" => "Elliptical segment",
         "N03" => "Open B-spline",
