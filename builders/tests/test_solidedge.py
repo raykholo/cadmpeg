@@ -1132,7 +1132,9 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertEqual(angular[3][2:4],[False,flip])
             self.assertAlmostEqual(angular[3][6],math.radians(angle))
             self.assertTrue(any(c[2]=='ReadAngular' for c in plan))
-            self.execute_design(self.by_id[rid])
+            with tempfile.TemporaryDirectory(dir=self.tmp.name) as out:
+                rows=run([self.by_id['P01a'],self.by_id[rid]],Application(),out)
+                self.assertEqual([(r['id'],r['status']) for r in rows],[('P01a','ok'),(rid,'ok')])
 
     def test_assembly_occurrences_grounds_visibility_and_relations(self):
         app=Application();rows=run(self.designs,app,self.tmp.name)
