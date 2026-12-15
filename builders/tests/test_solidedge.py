@@ -20,7 +20,7 @@ from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,a
 from builders.mock.solidedge_com import step_text,step_solid_count,merge_step_solids,measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
 SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P04f P04g P04h P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a P17a P17b P17c P17d P17e P17f P18a P20a P20b S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b A11a A11b A11c A12a A12b A12c A13a A13b A14a A14b A14c A15a A15b A15c A16a A16b A16c A17a A17b A18a A18b A18c A19a A19b A19c A20a A20b A20c A21a A21b A21c A22a A22b A23a A23c A24a A24b A25a A25b A25c A25d A26a A26b A27b A27a').split()  # A27 adds nested placements and the Pin helper.
-SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10f X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d E03e F01a F01b F04a F04b F04c F04d F04e F10a F10b F10c F10d F10e F10f F10g F42a D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D07a D08a D08b D09a D09b D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a D20a D20b D20c').split()
+SCRIPTED_COMMON=('S08a S08b S09a S09b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10f X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d E03e F01a F01b F04a F04b F04c F04d F04e F10a F10b F10c F10d F10e F10f F10g F42a D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D07a D08a D08b D09a D09b D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a D20a D20b D20c').split()
 COMPANION_DRAFTS='D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a'.split()    # the drawing companions Solid Edge makes: opened as drafts, files named from their part
 DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ['D04a','D06a']+COMPANION_DRAFTS]
 DRAFTS_NOT_YET=[]
@@ -173,8 +173,7 @@ class SolidEdgeTests(unittest.TestCase):
     def test_remaining_gaps_keep_semantics_and_checked_call_evidence(self):
         checked = {
             'S02i': 'MultiEdgeFlanges.Add', 'S03f': 'UseGlobalBendReliefWidth',
-            'A23b': 'Occurrences.AddByFilename', 'S09a': 'AddByEdge is absent',
-            'S09b': 'AddByEdge is absent', 'S10a': 'Bends.Add',
+            'A23b': 'Occurrences.AddByFilename', 'S10a': 'Bends.Add',
             'F10h': 'Relations3d.AddAngular',
         }
         self.assertEqual({d['id'] for d in self.designs if not d['scripted']}, set(checked))
@@ -183,8 +182,6 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertFalse(self.by_id[rid]['plan'])
                 self.assertIn(member, self.by_id[rid]['why_not'])
         alternatives = {
-            'S09a': ('ContourFlanges.Add', 'AddEx', 'AddSync', 'Models.AddBaseContourFlange'),
-            'S09b': ('ContourFlanges.Add', 'AddEx', 'AddSync', 'Models.AddBaseContourFlange'),
             'S02i': ('AddByMatchFace', 'AddFlangeByFace'),
             'S03f': ('BendReliefType', 'BendReliefWidth', 'CloseCorners.Add'),
             'A23b': ('Occurrence.Replace', 'embedded local copy'),
@@ -644,7 +641,7 @@ class SolidEdgeTests(unittest.TestCase):
         # the counts come from results.json rows, one per recipe (the VB host reads the array, no PowerShell pipeline unrolling)
         self.assertIn('For Each item As Object In rows',HOST)
         for rid in ('S11b','S12a','D01g','D03b','D03c','D05a','D09b'):self.assertTrue(self.by_id[rid]['scripted'],rid)
-        for rid in ('S09a','S10a','S03f'):self.assertFalse(self.by_id[rid]['scripted'],rid)
+        for rid in ('S10a','S03f'):self.assertFalse(self.by_id[rid]['scripted'],rid)
 
 
     def test_saved_native_and_step_are_reopened_and_compared(self):
@@ -1139,6 +1136,23 @@ class SolidEdgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=self.tmp.name) as out:
             rows=run([self.by_id['A01a']],Application(),out)
             self.assertEqual(rows[0]['status'],'failed');self.assertIn('dependency',rows[0]['error'])
+
+    def test_edge_contour_signature_and_failure_readback(self):
+        for rid in ('S09a','S09b'):
+            self.assertTrue(self.by_id[rid]['scripted'])
+            plan=self.by_id[rid]['plan']
+            args=next(c[3] for c in plan if c[1]=='model.ContourFlanges' and c[2]=='AddEx')
+            self.assertEqual(len(args),28)
+            self.assertEqual(args[5],0)
+            self.assertEqual(args[27]['array'],'Edge')
+            self.assertTrue(all(x=={'missing':True} for x in args[13:27]))
+            app=self.execute_design(self.by_id[rid])
+            self.assertTrue(any(c[0]=='ContourFlanges.AddEx' for c in app.calls))
+            app=Application();app.feature_status['ContourFlanges.AddEx']=0
+            with tempfile.TemporaryDirectory(dir=self.tmp.name) as out:
+                row=run([self.by_id[rid]],app,out)[0]
+                self.assertEqual(row['status'],'failed')
+                self.assertIn('Status',row['error'])
 
     def test_sheetmetal_native_tab_flange_and_hole_pattern(self):
         for rid in ('S01a','S02a','S02b','S02c','S13b'):

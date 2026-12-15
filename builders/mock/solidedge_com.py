@@ -71,7 +71,7 @@ SIGNATURES['Relations3d'].update({'AddAxial':(3,'AxialRelation',()),'AddTangent'
 SIGNATURES['Ground']={'Delete':(0,None,())}
 SIGNATURES['Flanges']={'Add':(16,'Flange',())}
 SIGNATURES['Models'].update({'AddBaseContourFlange':(18,'Model',())})
-SIGNATURES['ContourFlanges']={'Add':(22,'ContourFlange',())}
+SIGNATURES['ContourFlanges']={'Add':(22,'ContourFlange',()),'AddEx':(28,'ContourFlange',(27,))}
 SIGNATURES['Unbends']={'Add':(2,'Unbend',())}
 SIGNATURES['Rebends']={'Add':(1,'Rebend',())}
 SIGNATURES['MultiEdgeFlanges']={'Add':(26,'Flange',())}
@@ -155,7 +155,7 @@ def try_section_shapes(member,args,invoke,log):
 # Non-measured enum values remain symbolic; the runtime resolves the installed enum.
 ENUM_NAMES={
  'FlangeFeatureConstants': {'seFlangeBendReliefRound','seFlangeBendReliefSquare'},
- 'FeaturePropertyConstants': {'igFlangeCenterOfEdge','igFlangeStartFromEndEdge','igFlangeEndFromEndEdge','igFlangeFromBothEndsOfEdge','igOutsideDimension','igInsideDimension','igFlangeFullEdge','igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection','igStart','igEnd'},
+ 'FeaturePropertyConstants': {'igToEndOfEdge','igRectangularBendRelief','igBendOnlyCornerRelief','igNFType','igFlangeCenterOfEdge','igFlangeStartFromEndEdge','igFlangeEndFromEndEdge','igFlangeFromBothEndsOfEdge','igOutsideDimension','igInsideDimension','igFlangeFullEdge','igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection','igStart','igEnd'},
  'SheetMetalGlobalConstants': {'seSheetMetalGlobalMaterialThickness','seSheetMetalGlobalBendRadius','seSheetMetalGlobalNeutralFactor'},
  'ReferenceElementConstants': {'igReverseNormalSide','igNormalSide','igPivotStart'},
  'PatternOffsetTypeConstants': {'sePatternFixedOffset'},
@@ -787,6 +787,17 @@ class Node:
                 node.values['low']=[v+(planes[0] if k==2 else 0) for k,v in enumerate(node.values['low'])];node.values['high']=[v+(planes[0] if k==2 else 0) for k,v in enumerate(node.values['high'])]
             self.created_feature(name,node,'Tab' if name=='AddBaseTab' else 'ExtrudedProtrusion',volume)
             return node
+        if self.kind=='ContourFlanges' and name=='AddEx':
+            profile,extent,side,distance,edge,flags,radius,relief,width,depth,corner=args[:11]
+            if args[27].element!='Edge' or list(args[27])!=[edge]:raise TypeError('expected typed chained Edge array')
+            if flags!=0 or any(v is None for v in args[:11]):raise TypeError('missing required contour argument')
+            model=self.parent
+            if edge not in model.values['edges']:raise RuntimeError('contour edge is not on base body')
+            # Recording approximation only; native geometry remains a live-CAD check.
+            lines=profile.values['lines'];length=sum(math.hypot(x2-x1,y2-y1) for x1,y1,x2,y2 in lines)
+            feature=self.created_feature(name,model,'ContourFlange',length*.1*model.values['thickness'])
+            model.values['high'][2]=.022
+            return feature
         if self.kind=='Models' and name=='AddBaseContourFlange':
             profile,thickness_side,extent,side,width,radius,neutral=args[:7]
             if profile.values.get('ended')!=12:raise RuntimeError('contour flange needs the open profile checked with End(12)')
