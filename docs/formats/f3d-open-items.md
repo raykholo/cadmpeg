@@ -3258,7 +3258,7 @@ DR-481 tracks a Chamfer group with two bounded-face members and a nonempty trans
 
 **Note.** The decoder projects the scope from its ordered reference table and keeps these lanes in the native scope bytes.
 
-### DR-315. Booleans of the compact, marked, and counted Shell prefixes
+### DR-315. Offset-21 Boolean of the compact, marked, and counted Shell prefixes
 
 **Question.** Which `Shell` options do the Boolean at primary-header offset 21 of the compact, marked, and counted prefixes and the counted-prefix Boolean at offset 26 store?
 
