@@ -1932,3 +1932,50 @@ fn empty_display_stream_reports_unread_state() {
         crate::loss::SolidEdgeLossCode::BodyDisplayUnread
     ));
 }
+
+#[test]
+fn pattern_and_mirror_cannot_use_their_own_result_as_seed() {
+    use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
+    use test_support::{Member2d, MirrorSpec, PatternSpec, ProfileFrame};
+
+    let frame = ProfileFrame {
+        origin: [0.0, 0.0, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        x_axis: [1.0, 0.0, 0.0],
+    };
+    let pattern = test_support::pattern_document(&PatternSpec {
+        frame: &frame,
+        seed: 11,
+        kind: 2,
+        counts: [6, 0],
+        steps: [std::f64::consts::FRAC_PI_3, 0.0],
+        geometry: &[Member2d::Arc([0.0, 0.0, 0.01, 0.0, std::f64::consts::TAU])],
+        guid: true,
+    });
+    let mirror = test_support::mirror_document(&MirrorSpec {
+        count: 1,
+        seed: 11,
+        plane: Some(([0.0, 0.0, 0.0], [1.0, 0.0, 0.0])),
+    });
+    for bytes in [pattern, mirror] {
+        let result = SolidEdgeCodec
+            .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+            .unwrap();
+        let group = result
+            .ir()
+            .design
+            .features
+            .iter()
+            .find(|feature| feature.id == crate::features::feature_id(11))
+            .unwrap();
+        assert_eq!(
+            group.definition.operation,
+            FeatureOperation::unresolved(OperationFamily::Pattern)
+        );
+        assert!(result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.code.local_code() == "feature.pattern-unread"));
+    }
+}

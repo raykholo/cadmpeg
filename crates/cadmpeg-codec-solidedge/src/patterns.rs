@@ -93,15 +93,14 @@ fn word(object: &Object<'_>, at: usize, what: &str) -> Result<u32, String> {
         .ok_or_else(|| format!("the group object is too short for the {what}"))
 }
 
-/// The listed feature `id` names.
+/// The preceding readable feature `id` names.
 fn seed_of(listed: &[Listed], id: u32) -> Result<u32, String> {
-    if listed
-        .iter()
-        .any(|entry| entry.object == id && !matches!(entry.kind, Kind::Folder(_)))
-    {
+    if listed.iter().any(|entry| {
+        entry.object == id && !matches!(entry.kind, Kind::Folder(_) | Kind::Unreadable)
+    }) {
         Ok(id)
     } else {
-        Err(format!("the seed {id:#x} is not a listed feature"))
+        Err(format!("the seed {id:#x} is not a preceding readable feature"))
     }
 }
 
@@ -450,16 +449,20 @@ pub(crate) fn project(
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
 ) {
-    for entry in listed.iter().filter(|entry| entry.kind == Kind::Group) {
+    for (index, entry) in listed
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.kind == Kind::Group)
+    {
         let Some(group) = cluster.object(entry.object) else {
             continue;
         };
         let (read, what) = match fast_pattern_part(cluster, types, &group) {
             Some((part, end)) => (
-                read_pattern(cluster, types, listed, &group, &part, end),
+                read_pattern(cluster, types, &listed[..index], &group, &part, end),
                 "pattern",
             ),
-            None => (read_mirror(cluster, types, listed, &group), "mirror"),
+            None => (read_mirror(cluster, types, &listed[..index], &group), "mirror"),
         };
         match read {
             Ok(read) => {
