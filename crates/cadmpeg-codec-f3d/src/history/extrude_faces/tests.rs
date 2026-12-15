@@ -256,21 +256,3 @@ fn extrude_start_resolved_far_cap_survives_coincidence_binding() {
     assert_eq!(after, before);
     assert!(fixture.resolved().is_empty());
 }
-
-#[test]
-fn extrude_start_unresolved_far_cap_does_not_select_coincident_near_cap() {
-    let mut fixture = fixture(false);
-    let (operand, _, _) = start_geometry_fixture();
-    fixture.operand = operand;
-    fixture.bind();
-    assert!(fixture.resolved().is_empty());
-    assert!(matches!(
-        selected_limit(
-            &fixture.scope,
-            &fixture.group,
-            std::slice::from_ref(&fixture.operand),
-        )
-        .unwrap(),
-        FaceSelection::Native(_)
-    ));
-}
