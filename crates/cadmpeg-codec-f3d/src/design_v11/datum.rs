@@ -161,6 +161,22 @@ fn offset_recipe_parent(scope: &DesignParameterScope) -> Option<u32> {
     (recipe.recipe_kind == ConstructionRecipeKind::Face).then_some(recipe.record_index)
 }
 
+fn retain_recipe_identity(
+    inferred: &mut OrderedSelection,
+    recipe: &mut cadmpeg_ir::design::selection::Picked,
+) {
+    use cadmpeg_ir::design::selection::{Members, Picks};
+    if let Picks::Named(members) = &inferred.picks {
+        let mut picks = members.as_slice().to_vec();
+        if let [pick] = picks.as_mut_slice() {
+            pick.native = recipe.native.take();
+        }
+        if let Ok(members) = Members::new(picks) {
+            inferred.picks = Picks::Named(members);
+        }
+    }
+}
+
 fn offset_parent(source: &mut Source<'_>, distance: &ScalarDimension) -> Option<OrderedSelection> {
     use cadmpeg_ir::design::selection::PickTarget;
     let ScalarDimension::Length(Dimension::Parameter(id)) = distance else {
@@ -992,19 +1008,22 @@ pub(super) fn plane(source: &mut Source<'_>) -> Option<FeatureOperation> {
                                     ..body::input(parent, Some((Subject::Whole, Relation::Offset)))
                                 }],
                             ))
-                        } else if let Some(record) = offset_recipe_parent(scope) {
-                            let parent = source.records([record], "the parent plane");
-                            Ok((
-                                Some((F3dLossCode::WorkPlaneOffsetRecipeParentAssumed,
-                                    "the sole decoded face recipe is taken as the offset parent; a positive AlongDistance follows the selected face normal".to_owned())),
-                                vec![ConstructionInput {
-                                    value: Some(distance),
-                                    ..body::input(parent, Some((Subject::Whole, Relation::Offset)))
-                                }],
-                            ))
                         } else {
-                            let parent = offset_parent(source, &distance);
-                            let note = if parent.is_some() {
+                            let mut parent = offset_parent(source, &distance);
+                            let mut recipe_witness = false;
+                            if let Some(record) = offset_recipe_parent(scope) {
+                                let mut pick = source.read.pick(scope, record);
+                                if pick.witness.is_some() {
+                                    parent = Some(source.selection(vec![pick], "the parent plane"));
+                                    recipe_witness = true;
+                                } else if let Some(inferred) = parent.as_mut() {
+                                    retain_recipe_identity(inferred, &mut pick);
+                                }
+                            }
+                            let note = if recipe_witness {
+                                (F3dLossCode::WorkPlaneOffsetRecipeParentAssumed,
+                                    "the sole decoded face recipe with an input-state witness is taken as the offset parent; a positive AlongDistance follows the selected face normal".to_owned())
+                            } else if parent.is_some() {
                                 (F3dLossCode::WorkPlaneOffsetParentInferred,
                              "the plane states its offset from its parent plane and leaves that parent unread; the parent is taken as the plane parallel to the solved plane at the evaluated AlongDistance against its normal, which assumes the documented offset relation, the parent origin plus the distance along the parent normal: for a planar-face parent a positive offset points along the face's outward normal, and for a sketch-profile parent along the normal of the profile's sketch plane, which DR-1004 keeps open".to_owned())
                             } else {

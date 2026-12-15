@@ -4630,6 +4630,12 @@ The origin, u direction, and v direction are the constructed plane, and its norm
 
 **WorkPlane placement.** The placement of type `7B6C3C2D-4096-4E6D-B225-699E8C2D9355`, version `14`, uses the version-14 member grammar of "Sketch placement" in §3.1 with these values: `LinearOffsetOnPeriodicFace = 0`, `alignUpDirection = (0, 0, 0)`, `arcLengthForPeriodicFace = 0`, `axisFlipped = 0`, `bUseUDirection = 1`, a null `definerCreator`, `extraOffset` naming the `ExtraOffset` owner, null references for the four class members `globalParamU` through `globalReorientParam1`, the three axis-state bytes `0`, identity marker `0` and the matrix, `oldRotation = 0`, `pickpoint = (0, 0)`, no edge reference, null `rOrigin`, no plane reference, null `rXAxis` and `rZAxis`, `refType = 2`, `resizeType = 0`, and a `values` list that names the `AlongDistance` owner ([`workplane_item_placement`](../layouts/f3d.md#workplane_item_placement)). The matrix columns 0, 1, and 2 are the u direction, the v direction, and the normal of the plane entity, and column 3 is its origin. The base level of `sketch_item_placement_base` follows the `values` list, with the `WorkPlane` scope in place of the `Sketch` scope. The placement tracking flag that the base level references stores the indexed header, ten zero bytes, and the flag bytes `01 01 00` ([`workplane_item_placement_tracking_flag`](../layouts/f3d.md#workplane_item_placement_tracking_flag)). The placement's record-timestamp table has the prefix `01 01`, entries that name the `AlongDistance` owner, the placement path, and the `ExtraOffset` owner, and an owner entry that names the placement.
 
+An offset `WorkPlane` first uses a proved origin-plane parent. A sole face
+recipe with an input-state witness supplies the parent next. Otherwise the
+reader retains the solved-frame parent inference and its loss, with the recipe
+native identity on the inferred pick. Stored-state selection resolution can
+resolve that identity. The reader does not bind it to the final model.
+
 **WorkPlane placement path.** The placement path, the placement transform, its target, and the two tracked entity identities use the layouts of "Records of a Sketch item", with two exceptions in the path. After the component GUID, the path stores u32 `2`, u32 `0`, u32 `1`, the placement transform reference, u32 `0`, u32 `0x21`, u32 `0`, and six zero bytes ([`workplane_item_placement_path_words`](../layouts/f3d.md#workplane_item_placement_path_words)). The first exception is the u32 `0` after the u32 `2`. The second exception is the u32 `0` after the u32 `0x21`, where a Sketch path stores u32 `4`. Both tracked entity identities store the Design entity ID of the parent plane. The three triples of the placement transform are the parent plane's origin, u direction, and v direction. The path's record-timestamp table has the prefix `01 01`, one entry that names the path, and an owner entry that names the path.
 
 **Offset parameters.** Both owners are the 104-byte scalar owner form with the `WorkPlane` scope in place of the `Sketch` scope. The `AlongDistance` owner has local ordinal `0`, and its evaluated value is the offset `d` in centimetres. Its parameter has source kind `AlongDistance`, stores the offset as its expression, and is named `d<n>`. The `ExtraOffset` owner has local ordinal `1` and evaluated value `0`. Its parameter has source kind `ExtraOffset`, stores a zero length as its expression, such as `0.00 mm`, and is named `d<n>`. Both parameters use the discriminated header form with family discriminator `6` and the owned form, and follow the expression with ten zero bytes. The `n` of each name is the parameter's `source_ordinal`. The `ExtraOffset` parameter's `source_ordinal` is one more than the `AlongDistance` parameter's. Each owner's `owned_ordinal` is the `source_ordinal` of its parameter. Each owner's companion is the 58-byte parameter companion.
@@ -4832,11 +4838,3 @@ definitions occupy separate `Iron.Toolpath`, `Iron.NcCode`,
 `Iron.ToolpathSliceData`, `Iron.ProcessSimResults`, and `Iron.Machine` data.
 
 Manufacture definitions stay in the `native.f3d` CAM arenas. `cam.native-only` records that they have no CADIR model record.
-
-An offset `WorkPlane` with one decoded face recipe among its input selections
-retains that recipe as the parent of its `AlongDistance` parameter. The reader
-uses the feature's input state to read the recipe selection. It does not derive
-the parent from the final model. The loss
-`f3d/work-plane.offset-recipe-parent-assumed` states the assumption that the sole
-face recipe is the parent and positive distance follows its normal. With no
-sole face recipe, the solved-frame parent inference remains applicable.

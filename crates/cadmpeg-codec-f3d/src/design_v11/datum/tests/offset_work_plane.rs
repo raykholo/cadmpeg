@@ -498,9 +498,23 @@ fn an_offset_face_recipe_keeps_its_parent_when_the_distance_parameter_changes() 
         assert!(stated
             .losses
             .iter()
-            .any(|loss| loss.code == F3dLossCode::WorkPlaneOffsetRecipeParentAssumed.kind()));
+            .any(|loss| loss.code == F3dLossCode::WorkPlaneOffsetParentInferred.kind()));
+        let Some(InputReference::Picks(selection)) = &input.reference else {
+            panic!("a selection")
+        };
+        let Picks::Named(picks) = &selection.picks else {
+            panic!("one inferred pick")
+        };
+        let [pick] = picks.as_slice() else {
+            panic!("one parent")
+        };
+        assert!(pick.witness.as_ref().unwrap().surface.is_some());
+        assert_eq!(
+            pick.native.as_ref().map(|name| &name.value),
+            Some(&NativeNameValue::Integers(vec![900]))
+        );
         references.push(input.reference.clone());
     }
-    assert_eq!(references[0], references[1]);
+    assert_ne!(references[0], references[1]);
     assert!(references[0].is_some());
 }
