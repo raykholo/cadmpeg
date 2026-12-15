@@ -100,3 +100,19 @@ a call or its read-back does not match.
 | F10h | Relations3d.AddAngular and AddRigidSet retain the measured locked-angle solver failures. |
 
 A27 adds nested subassembly placements and its reusable Pin helper.
+
+### Recipe expectation coverage
+
+`test_every_scripted_expectation_has_a_readback` audits all scripted designs,
+including shared recipes. Every numeric leaf must reject a changed measurement;
+unknown expectation keys fail the audit. `manual` contains by-hand instructions
+shown in card notes, while `hints` describes diagnostic alternatives rather than
+acceptance targets. `differs_from` uses the separate twin geometry comparison.
+
+The audit exposed ignored `solids` keys in P20a, P20b, A27b, and A27a, and ignored
+`volume`, `bbox`, and `size` keys in A27a. Part solid counts now compare against
+measured design bodies. Assembly geometry is measured by importing the saved
+STEP with an installed metric part template; solid counts come from the STEP
+itself because import can join bodies. A missing import template fails the check
+explicitly. The imported document is closed after measurement, including on a
+mismatch. These assembly checks still need validation on Solid Edge.

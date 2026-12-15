@@ -72,6 +72,53 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
             if not d['scripted']:self.assertTrue(d['why_not']);self.assertFalse(d['plan'])
 
+    def test_every_scripted_expectation_has_a_readback(self):
+        source = module_source(self.spec)
+        compare = source.split('Private Function CompareExpected(', 1)[1].split('End Function', 1)[0]
+        measure = source.split('Private Function MeasurePart(', 1)[1].split('End Function', 1)[0]
+        numeric = {'volume', 'bbox', 'size', 'bodies', 'faces', 'edges', 'solids', 'solidworks_sheet', 'flat'}
+        annotations = {'manual', 'hints'}  # instructions and diagnostic alternatives, not target geometry
+        for d in self.by_id.values():
+            if not d['scripted']:
+                continue
+            expected = d.get('expect', {})
+            with self.subTest(recipe=d['id']):
+                self.assertFalse(set(expected) - numeric - annotations - {'differs_from'},
+                                 'expect key has no read-back contract')
+                if 'manual' in expected:
+                    self.assertIn('CardNote("By hand: " & CStr(design("expect")("manual")))', source)
+                if 'differs_from' in expected:
+                    self.assertIn('CompareTwin(id,measured,design("expect"),misses)', source)
+                for key in set(expected) & numeric:
+                    if d['suffix'] == '.asm':
+                        self.assertIn('CompareExpected(got, design("expect"))', source)
+                        self.assertIn('got("bodies") = StepSolidCount(Path.Combine', source)
+                        self.assertIn('imported = app.Documents.OpenWithTemplate', source)
+                    self.assertIn('"' + key + '"', compare)
+                    if key not in {'flat', 'solidworks_sheet', 'solids'}:
+                        self.assertIn('"' + key + '"', measure)
+                    # Each non-null numeric leaf must reject a changed measurement.
+                    measured = copy.deepcopy(expected)
+                    measured['bodies'] = expected.get('solids', expected.get('bodies', 1))
+                    def leaves(value, path=()):
+                        if isinstance(value, dict):
+                            for k, v in value.items():
+                                yield from leaves(v, path + (k,))
+                        elif isinstance(value, list):
+                            for k, v in enumerate(value):
+                                yield from leaves(v, path + (k,))
+                        elif value is not None:
+                            yield path, value
+                    for path, value in leaves(expected[key]):
+                        bad = copy.deepcopy(measured)
+                        target = bad
+                        route = (('bodies' if key == 'solids' else key),) + path
+                        for component in route[:-1]:
+                            target = target[component]
+                        target[route[-1]] = value + max(abs(value), 1) * 2
+                        self.assertTrue(compare_expected(bad, {key: expected[key]}),
+                                        f"{d['id']} {key}{path} silently ignored")
+
     def test_suppressed_rounds_are_scripted_and_stay_in_the_tree(self):
         for suffix, base in zip('fgh', 'abc'):
             rid = 'P04' + suffix
