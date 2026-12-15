@@ -68,6 +68,27 @@ archive folder is named <App>-<version>-<build>/ e.g. Inventor-2027-Build-123/.
   FixtureBuilder.log goes in the zip too (Fusion): lines "<time> builder=<builder version> recipe=<id> step=...", no path or
   name, and results.json rows carry "builder": the portal reads the builder version from either, else it records "unknown".
   then one zip <App>-<version>-<build>.zip of those files, written inside the same new folder.
+Solid Edge result rows (including unsupported designs):
+- Required keys: `id`, `status`, `error`, `files`, `app`, `version`, `build`, `seconds`,
+  `output`, `started_utc`. `app` is `SolidEdge`; `output` is the folder name described
+  above as output_folder, not a path. `seconds` is nonnegative elapsed seconds;
+  `started_utc` is an ISO 8601 UTC timestamp.
+- Status is `ok`, `failed`, `not_scripted`, or (Solid Edge only) `fail` for an
+  answer-key mismatch. Both failure statuses mean rejection. `ok` has an empty
+  error; other statuses have a nonempty error. For an unsupported design, error
+  contains its design `why_not` reason; there is no separate required `why_not`
+  result key. Failure and unsupported rows have empty files; filenames never contain paths.
+- `measured` is optional when execution stops before measurement. Solid geometry
+  uses `volume` in mm^3, `bbox` as two XYZ vectors in mm, `size` as three extents
+  in mm, integer `bodies`, `faces`, `edges`, and a string `vertex_fingerprint`.
+  Optional `flat` dimensions are mm. Optional `solidworks_sheet` (the shared
+  expectation key, also used by Solid Edge) contains `thickness` and `bend_radius`
+  in mm and dimensionless `k_factor`.
+- Drawing measurements use integer `sheets`, per-sheet integer `views`, `dimensions`
+  in mm (angles in degrees), integer `pdf_bytes` and `pdf_pages`. Assembly
+  measurements, when present, use integer `components`, `relationships`, and a
+  `joints` list. Additional diagnostic keys are allowed.
+
 Run in parts, budget, hand-off (Python builders: Fusion, NX, FreeCAD; shared block builders/gen/handoff_runtime.py):
   a run may be split into parts of about 20 recipes that need building (part number from part.txt beside the script, FIXTURE_PART,
   or the RUN_PART line); each part has its own folder and zip, named with -part-k-of-N, and every results.json row of a part
