@@ -182,8 +182,6 @@
 
 **Note.** The automation interface rejects the cam, path, axial parallel-offset and non-rotary gear operand combinations used for these controls. A coordinate-origin point target saves with missing geometry; plane and axis targets solve. The interface has no separate fixed, parallel, perpendicular or distance creation methods.
 
-||||||| parent of 8a7fcfca72 (solidedge: read side value 6 of through cutouts)
-
 ### DR-1281. Side value 6
 
 **Question.** How does the side value `6` differ from the side value `3`?
