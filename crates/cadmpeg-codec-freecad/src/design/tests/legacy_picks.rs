@@ -65,13 +65,38 @@ fn first_resolved(operation: &FeatureOperation) -> Option<&[EntityRef]> {
             assert_eq!(picks.as_slice().len(), 1);
             picks.as_slice()[0].resolved.as_deref()
         }
+        FeatureOperation::Shell(shell) => {
+            let Picks::Named(picks) = &shell.removed.picks else {
+                panic!("named faces")
+            };
+            picks.as_slice()[0].resolved.as_deref()
+        }
+        FeatureOperation::Draft(draft) => {
+            let Picks::Named(picks) = &draft.sets[0].faces.as_ref().unwrap().picks else {
+                panic!("named faces")
+            };
+            picks.as_slice()[0].resolved.as_deref()
+        }
         other => panic!("{other:?}"),
     }
 }
 
 #[test]
 fn body_member_picks_resolve_in_pad_state_across_versions() {
-    for (kind, parameter) in [("Fillet", "Radius"), ("Chamfer", "Size")] {
+    check_body_member_picks(false);
+}
+
+#[test]
+fn mapped_body_member_picks_use_map_instead_of_stale_index() {
+    check_body_member_picks(true);
+}
+
+fn check_body_member_picks(mapped: bool) {
+    let mut families = vec![("Fillet", "Radius"), ("Chamfer", "Size")];
+    if mapped {
+        families.extend([("Thickness", "Value"), ("Draft", "Angle")]);
+    }
+    for (kind, parameter) in families {
         let document = format!(
             r#"<Document SchemaVersion="4" FileVersion="1">
 <Objects Count="3">
@@ -99,6 +124,28 @@ fn body_member_picks_resolve_in_pad_state_across_versions() {
         );
         for version_attr in ["", r#"ProgramVersion="1.0.2" "#, r#"ProgramVersion="1.1" "#] {
             let xml = document.replace("<Document ", &format!("<Document {version_attr}"));
+            let xml = if mapped {
+                xml.replace("<Part file=\"Pad.Shape.brp\"/>",
+                    "<Part file=\"Pad.Shape.brp\" ElementMap=\"1.0\"/><ElementMap count=\"1\"><Element key=\"StableEdge\" value=\"Edge2\"/></ElementMap>")
+                    .replace("<Sub value=\"Edge2\"/>", "<Sub value=\";StableEdge.Edge1\"/>")
+            } else {
+                xml
+            };
+            let faces = matches!(kind, "Thickness" | "Draft");
+            let xml = if faces {
+                xml.replace("Edge2", "Face1")
+                    .replace("Edge1", "Face2")
+                    .replace("StableEdge", "StableFace")
+            } else {
+                xml
+            };
+            let xml = if kind == "Draft" {
+                xml.replace("<Object name=\"Fillet\"><Properties Count=\"4\">",
+                    "<Object name=\"Fillet\"><Properties Count=\"5\"><Property name=\"NeutralPlane\" type=\"App::PropertyLinkSub\"><LinkSub value=\"Pad\" count=\"1\"><Sub value=\"Face1\"/></LinkSub></Property>")
+                    .replace("name=\"Angle\" type=\"App::PropertyLength\"", "name=\"Angle\" type=\"App::PropertyAngle\"")
+            } else {
+                xml
+            };
             let bytes = archive_entries(&[
                 ("Document.xml", xml.as_bytes()),
                 ("Pad.Shape.brp", MINIMAL_SOLID_BREP),
@@ -122,10 +169,34 @@ fn body_member_picks_resolve_in_pad_state_across_versions() {
                 })
                 .unwrap();
             let resolved = first_resolved(&feature.definition.operation).unwrap();
+            if mapped {
+                let indexed_xml = xml
+                    .replace(";StableEdge.Edge1", "Edge2")
+                    .replace(";StableFace.Face2", "Face1");
+                let indexed_bytes = archive_entries(&[
+                    ("Document.xml", indexed_xml.as_bytes()),
+                    ("Pad.Shape.brp", MINIMAL_SOLID_BREP),
+                    ("Fillet.Shape.brp", MINIMAL_SOLID_BREP),
+                    ("Body.Shape.brp", MINIMAL_SOLID_BREP),
+                ]);
+                let indexed = FcstdCodec
+                    .decode(&mut Cursor::new(indexed_bytes), &DecodeOptions::default())
+                    .unwrap();
+                let indexed_feature = indexed
+                    .ir()
+                    .design
+                    .features
+                    .iter()
+                    .find(|candidate| candidate.id == feature.id)
+                    .unwrap();
+                assert_eq!(
+                    Some(resolved),
+                    first_resolved(&indexed_feature.definition.operation)
+                );
+            }
+
             assert_eq!(resolved.len(), 1);
-            let EntityRef::Edge(edge) = &resolved[0] else {
-                panic!("edge");
-            };
+            let entity = &resolved[0];
             let pad = ir
                 .design
                 .features
@@ -157,8 +228,17 @@ fn body_member_picks_resolve_in_pad_state_across_versions() {
                     &cadmpeg_core::decode::ResourceLimits::default(),
                 )
                 .unwrap();
-            assert!(state.records().edges.iter().any(|item| &item.id == edge));
-            assert!(!ir.geometry.edges.iter().any(|item| &item.id == edge));
+            match entity {
+                EntityRef::Edge(edge) => {
+                    assert!(state.records().edges.iter().any(|item| &item.id == edge));
+                    assert!(!ir.geometry.edges.iter().any(|item| &item.id == edge));
+                }
+                EntityRef::Face(face) => {
+                    assert!(state.records().faces.iter().any(|item| &item.id == face));
+                    assert!(!ir.geometry.faces.iter().any(|item| &item.id == face));
+                }
+                other => panic!("{other:?}"),
+            }
             let current = &ir.design.scopes[0].current;
             assert_eq!(current.len(), 1);
             assert_eq!(current[0].bodies.len(), 1);
