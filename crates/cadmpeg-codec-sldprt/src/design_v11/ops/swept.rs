@@ -6,7 +6,7 @@ use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ids::SketchId;
 use cadmpeg_ir::design::ops::swept::{
-    Guide, Loft, LoftShape, Rib, Section, SectionForm, SectionShape, SpineLimits, Sweep,
+    Guide, Loft, LoftShape, Rib, RibGrowth, Section, SectionForm, SectionShape, SpineLimits, Sweep,
     SweepControls, SweepSection,
 };
 use cadmpeg_ir::design::options::{
@@ -465,7 +465,26 @@ pub(super) fn rib(mut reader: Reader<'_>) -> FeatureOperation {
     let profile = reader
         .profile_sketch()
         .map(|sketch| Reader::picked(PickTarget::Sketch(sketch)));
-    reader.unread("the side, the direction and the extent of a rib");
+    let growth = reader
+        .record
+        .properties
+        .get("Direction")
+        .and_then(|value| crate::history::literals::parse_vector3(value))
+        .filter(|direction| crate::history::literals::valid_direction(*direction))
+        .and_then(cadmpeg_ir::units::UnitVector3::normalized)
+        .map(|direction| RibGrowth::Along(super::datum::resolved(direction)));
+    if growth.is_none() {
+        reader.unread("the direction of a rib");
+    }
+    let value = reader.size(&LENGTH, PositiveLength::new, "the thickness of a rib");
+    let thickness = match reader.record.properties.get("BothSides").map(String::as_str) {
+        Some("true") => value.map(Thickness::Symmetric),
+        _ => {
+            reader.unread("the side of a rib");
+            Some(Thickness::OneSide { value, side: None })
+        }
+    };
+    reader.unread("the extent of a rib");
     let boolean = match source_boolean(reader.record) {
         Some(SourceBoolean::NewBody) => Some(Boolean::NewBody),
         Some(SourceBoolean::Apply(op)) => Some(Boolean::Apply {
@@ -483,11 +502,8 @@ pub(super) fn rib(mut reader: Reader<'_>) -> FeatureOperation {
     };
     FeatureOperation::Rib(Box::new(Rib {
         profile: profile.unwrap_or_else(|| reader.unread_picks("the sketch of a rib")),
-        thickness: Some(Thickness::OneSide {
-            value: reader.size(&LENGTH, PositiveLength::new, "the thickness of a rib"),
-            side: None,
-        }),
-        growth: None,
+        thickness,
+        growth,
         flipped: None,
         extent: None,
         draft: None,

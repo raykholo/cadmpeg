@@ -1173,6 +1173,8 @@ A `moCombineBodies_c` object is a body-Boolean feature independently of whether 
 
 An `moBaseBody_c` feature is stored body geometry. Its display name and Keywords `Type` value do not identify the construction. The feature's resolved output-body scope identifies the stored geometry that enters the subsequent history.
 
+A Keywords `Rib` element's `Direction` is its growth vector. A finite nonzero vector supplies the normalized growth direction. `BothSides="true"` splits the thickness equally about the profile. `BothSides="false"` states one-sided thickness but does not identify the wall side. Missing or invalid operands remain unresolved independently of the profile and thickness.
+
 A Keywords `Draft` element is a face-draft operation. `Direction` is the pull direction, the `Angle` dimension is the draft angle, and `Outward` is the outward flag of a neutral-plane draft. An absent or non-angular `Angle` dimension leaves the angle unresolved. An absent or non-Boolean `Outward` value leaves the outward operand of a neutral-plane draft unresolved. The `Faces` and `NeutralPlane` selections, the pull direction, and the retained angle and outward values remain independently meaningful.
 
 A Draft feature-input interval uses the lane-scoped `moPlaneRef_w` token for its neutral plane and drafted faces. Each plane-reference prefix has this fixed layout before its variable component path:

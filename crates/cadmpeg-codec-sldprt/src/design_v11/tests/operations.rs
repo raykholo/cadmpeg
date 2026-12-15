@@ -1138,6 +1138,32 @@ fn a_rib_takes_the_one_sketch_it_owns() {
 }
 
 #[test]
+fn a_rib_states_explicit_growth_and_symmetric_thickness() {
+    let ir = part_with_history(
+        br#"<Keywords><Rib Name="Web" id="9" Direction="0,2,0" BothSides="true"><Dimension Name="Thickness">2mm</Dimension></Rib></Keywords>"#,
+        &[("moRib_c", "Web", 9)],
+    );
+    let native = crate::test_support::native::load_under(
+        ir.native.namespace("sldprt").unwrap(),
+        cadmpeg_core::decode::ResourceLimits::default(),
+        ir.tolerances.linear,
+    )
+    .unwrap();
+    let (timeline, _, _) = typed_timeline(&ir, &native);
+    let Operation::Rib(rib) = &timeline_feature(&timeline, "Web").definition.operation else {
+        panic!("expected rib")
+    };
+    assert!(matches!(rib.thickness, Some(Thickness::Symmetric(_))));
+    let Some(cadmpeg_ir::design::ops::swept::RibGrowth::Along(direction)) = &rib.growth else {
+        panic!("expected growth direction")
+    };
+    assert_eq!(
+        direction.resolved,
+        cadmpeg_ir::units::UnitVector3::normalized(cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0))
+    );
+}
+
+#[test]
 fn a_sweep_with_no_stored_path_leaves_its_section_and_path_unread() {
     bare("moSweep_c", &[], |operation, _| {
         let Operation::Sweep(sweep) = operation else {
