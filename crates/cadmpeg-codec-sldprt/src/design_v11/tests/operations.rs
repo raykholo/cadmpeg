@@ -1634,3 +1634,46 @@ fn a_revolve_after_a_body_extrude_keeps_its_combine_unread() {
     assert_eq!(revolve.output.boolean, None);
     assert!(unread(feature, &typed).contains("how the result combines with the bodies"));
 }
+
+#[test]
+fn a_helix_binds_named_pitch_height_and_start_dimensions() {
+    bare(
+        "moHelix_c",
+        &[
+            ("Pitch", "2mm"),
+            ("Height", "20mm"),
+            ("StartAngle", "30deg"),
+            ("Radius", "4mm"),
+            ("TaperAngle", "5deg"),
+        ],
+        |operation, id| {
+            let Operation::Curve(curve) = operation else {
+                panic!("curve")
+            };
+            let CurveDefinition::Helix(helix) = &curve.definition else {
+                panic!("helix")
+            };
+            assert_eq!(
+                helix.shape,
+                HelixShape::Helix {
+                    law: Some(HelixLaw::PitchHeight {
+                        pitch: Some(Dimension::Parameter(id("Pitch"))),
+                        height: Some(Dimension::Parameter(id("Height"))),
+                    }),
+                    taper: Some(cadmpeg_ir::design::ops::swept::HelixTaper::Angle(
+                        Dimension::Parameter(id("TaperAngle"))
+                    )),
+                }
+            );
+            assert_eq!(
+                helix.start,
+                Some(HelixStart::Radius {
+                    radius: Some(cadmpeg_ir::design::ops::shared::RadialDimension::Radius(
+                        Dimension::Parameter(id("Radius"))
+                    )),
+                    angle: Some(Dimension::Parameter(id("StartAngle"))),
+                })
+            );
+        },
+    );
+}
