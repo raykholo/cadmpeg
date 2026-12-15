@@ -785,6 +785,8 @@ pub(crate) enum SldprtLossCode {
     DesignExtrudeProfileUnresolved,
     /// Operands that a feature picks by a native name alone.
     DesignOperandNative,
+    /// Stored composite curve source pointers do not resolve.
+    DesignCompositeSourcesUnread,
     /// Hole starts read from the sole surface selection of the placement sketch.
     DesignHoleStartAssumed,
     /// Typed extrudes whose sketch holds no profile curve, so their `Sketch`
@@ -1193,6 +1195,7 @@ impl SldprtLossCode {
             Self::DesignExtrudeTerminationUnread => "design.extrude-termination-unread",
             Self::DesignOperandUnread => "design.operand-unread",
             Self::DesignExtrudeProfileUnresolved => "design.extrude-profile-unresolved",
+            Self::DesignCompositeSourcesUnread => "design.composite-sources-unread",
             Self::DesignOperandNative => "design.operand-native",
             Self::DesignHoleStartAssumed => "design.hole-start-assumed",
             Self::DesignExtrudeSketchEmpty => "design.extrude-sketch-empty",
@@ -1496,6 +1499,7 @@ impl SldprtLossCode {
             | Self::DesignExtrudeTerminationUnread
             | Self::DesignOperandUnread
             | Self::DesignExtrudeProfileUnresolved
+            | Self::DesignCompositeSourcesUnread
             | Self::DesignOperandNative
             | Self::DesignHoleStartAssumed
             | Self::DesignFeatureUnresolved
@@ -1671,6 +1675,7 @@ impl SldprtLossCode {
             | Self::DesignExtrudeTerminationUnread
             | Self::DesignOperandUnread
             | Self::DesignExtrudeProfileUnresolved
+            | Self::DesignCompositeSourcesUnread
             | Self::DesignOperandNative
             | Self::DesignHoleStartAssumed
             | Self::DesignExtrudeSketchEmpty

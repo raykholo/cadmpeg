@@ -471,7 +471,7 @@ pub(crate) fn classify_xml_element(tag: &str) -> Option<FeatureClass> {
         "CoordinateSystem" | "ReferenceCoordinateSystem" => FeatureClass::CoordinateSystem,
         "EquationDrivenCurve" | "EquationCurve" => FeatureClass::EquationCurve,
         "ProjectedCurve" | "ProjectionCurve" => FeatureClass::ProjectedCurve,
-        "CompositeCurve" => FeatureClass::CompositeCurve,
+        "CompositeCurve" | "CompCurve" => FeatureClass::CompositeCurve,
         "Helix" | "HelixSpiral" | "Helix/Spiral" => FeatureClass::Helix,
         "Wrap" => FeatureClass::Wrap,
         "Extrusion" | "Cut" => FeatureClass::Extrude,

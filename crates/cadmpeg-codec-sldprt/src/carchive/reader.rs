@@ -38,6 +38,8 @@ pub(crate) struct StopSite {
     pub(crate) tag: u16,
 }
 
+pub(crate) type CompositeSources = Vec<(Option<String>, Vec<Vec<u32>>)>;
+
 pub(crate) type Res<T> = Result<T, Stop>;
 
 /// A `Stop::Bad` with `message`.
@@ -496,6 +498,7 @@ pub(crate) struct Reader<'b> {
     pub(crate) native_body_lists: Vec<V>,
     pub(crate) cabinet_tails: Vec<CabinetTail>,
     pub(crate) scale_tails: Vec<ScaleTail>,
+    pub(crate) composite_curves: Vec<(String, CompositeSources)>,
     /// `(vertex_count, face_count)` of walked `moMacroFeature_c` mesh parts.
     pub(crate) macro_meshes: Vec<(u32, u32)>,
     pub(crate) layout_assumptions: Vec<String>,
@@ -623,6 +626,7 @@ pub(crate) struct Snapshot {
     native_body_lists: Vec<V>,
     cabinet_tails: usize,
     scale_tails: usize,
+    composite_curves: usize,
     macro_meshes: usize,
     layout_assumptions: usize,
     profile_inputs: Vec<(String, String)>,
@@ -673,6 +677,7 @@ impl<'b> Reader<'b> {
             native_body_lists: Vec::new(),
             cabinet_tails: Vec::new(),
             scale_tails: Vec::new(),
+            composite_curves: Vec::new(),
             macro_meshes: Vec::new(),
             layout_assumptions: Vec::new(),
             sheet_allowances: Vec::new(),
@@ -736,6 +741,7 @@ impl<'b> Reader<'b> {
             native_body_lists: self.native_body_lists.clone(),
             cabinet_tails: self.cabinet_tails.len(),
             scale_tails: self.scale_tails.len(),
+            composite_curves: self.composite_curves.len(),
             macro_meshes: self.macro_meshes.len(),
             layout_assumptions: self.layout_assumptions.len(),
             profile_inputs: self.profile_inputs.clone(),
@@ -780,6 +786,7 @@ impl<'b> Reader<'b> {
         self.base_bodies.truncate(snapshot.base_bodies);
         self.cabinet_tails.truncate(snapshot.cabinet_tails);
         self.scale_tails.truncate(snapshot.scale_tails);
+        self.composite_curves.truncate(snapshot.composite_curves);
         self.macro_meshes.truncate(snapshot.macro_meshes);
         self.layout_assumptions
             .truncate(snapshot.layout_assumptions);
@@ -1534,6 +1541,67 @@ impl<'b> Reader<'b> {
                     }
                 }
             }
+        }
+    }
+
+    pub(crate) fn composite_source(&self, value: &V) -> (Option<String>, Vec<Vec<u32>>) {
+        match value {
+            V::Ptr(ptr) => match ptr.as_ref() {
+                Ptr::Ref { index, .. } => {
+                    let at = self.positions.get(index);
+                    let name = at.and_then(|at| self.names.get(at)).cloned();
+                    let hops = at
+                        .and_then(|at| self.id_reps.get(at))
+                        .and_then(|hop| {
+                            crate::resolved_features::hops::face_id_list(
+                                &hop.class, hop.fid, hop.ts, &hop.own,
+                            )
+                        })
+                        .map(|hop| vec![hop])
+                        .unwrap_or_default();
+                    (name, hops)
+                }
+                Ptr::Obj { class, value } => {
+                    if let V::Ptr(fr) = value.get("fr") {
+                        if let (Some((fid, ts)), V::Bytes(own)) =
+                            (self.fr_ids_of(fr), value.get("own"))
+                        {
+                            if let Some(hop) =
+                                crate::resolved_features::hops::face_id_list(class, fid, ts, own)
+                            {
+                                return (None, vec![hop]);
+                            }
+                        }
+                    }
+                    let name = value.get("name").as_str().map(str::to_owned);
+                    if name.is_some() {
+                        return (name, Vec::new());
+                    }
+                    self.composite_source(value)
+                }
+                Ptr::Null => (None, Vec::new()),
+            },
+            V::Map(fields) => {
+                for value in fields.values() {
+                    let source = self.composite_source(value);
+                    if source.0.is_some() || !source.1.is_empty() {
+                        return source;
+                    }
+                }
+                (None, Vec::new())
+            }
+            V::List(values) => {
+                let mut hops = Vec::new();
+                for value in values {
+                    let source = self.composite_source(value);
+                    if source.0.is_some() {
+                        return source;
+                    }
+                    hops.extend(source.1);
+                }
+                (None, hops)
+            }
+            _ => (None, Vec::new()),
         }
     }
 

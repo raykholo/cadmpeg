@@ -154,9 +154,98 @@ pub(super) fn curve(mut reader: Reader<'_>) -> FeatureOperation {
             })
         }
     };
+    let mut native_options = NativeOptions::new();
+    if let Some(sources) = reader
+        .record
+        .properties
+        .get("CompositeCurveSources")
+        .and_then(|text| {
+            serde_json::from_str::<crate::carchive::reader::CompositeSources>(text).ok()
+        })
+    {
+        let mut unresolved = 0;
+        let mut resolved = 0;
+        let picks = sources
+            .iter()
+            .enumerate()
+            .map(|(index, (name, hops))| {
+                let record = name
+                    .as_deref()
+                    .and_then(|name| reader.context.read.record_of_name(name))
+                    .or_else(|| {
+                        hops.first()
+                            .and_then(|hop| hop.get(1))
+                            .and_then(|id| reader.context.read.record_of_source(*id))
+                    });
+                let edge = super::picks::bounded_edge(hops, |list| reader.name(list)).map(|name| {
+                    super::super::sketch::pick(cadmpeg_ir::design::selection::PickTarget::Entity(
+                        name,
+                    ))
+                });
+                let picked = edge.or_else(|| {
+                    record.and_then(|record| {
+                        if let Some(sketch) = reader.sketch_of(&record.id) {
+                            return Some(super::super::sketch::pick(
+                                cadmpeg_ir::design::selection::PickTarget::Sketch(sketch),
+                            ));
+                        }
+                        if !matches!(
+                            classify(record),
+                            Some(
+                                FeatureClass::Helix
+                                    | FeatureClass::ProjectedCurve
+                                    | FeatureClass::CompositeCurve
+                                    | FeatureClass::EquationCurve
+                            )
+                        ) {
+                            return None;
+                        }
+                        let feature = reader.context.features.get(&record.id)?;
+                        if !reader.context.precedes(feature, &reader.feature.id) {
+                            return None;
+                        }
+                        super::picks::text(
+                            &record.name,
+                            Some(cadmpeg_ir::design::selection::NativeOwner::Feature(
+                                feature.clone(),
+                            )),
+                        )
+                    })
+                });
+                if let Some(picked) = picked {
+                    resolved += 1;
+                    picked
+                } else {
+                    unresolved += 1;
+                    super::picks::text(&format!("composite-source:{index}"), None)
+                        .expect("source slot")
+                }
+            })
+            .collect::<Vec<_>>();
+        if unresolved != 0 || picks.is_empty() {
+            reader
+                .out
+                .composite_unread
+                .push((reader.feature.id.clone(), unresolved));
+        }
+        if resolved != 0 {
+            if let Some(members) = cadmpeg_ir::design::selection::Members::new(picks) {
+                let selection =
+                    reader.selection(cadmpeg_ir::design::selection::Picks::Named(members));
+                native_options.insert(
+                    cadmpeg_ir::design::names::CodecName::new(
+                        &cadmpeg_ir::codec_id!("sldprt"),
+                        "composite-curve-sources",
+                    )
+                    .expect("literal option"),
+                    cadmpeg_ir::design::options::NativeOption::OrderedSelection(selection),
+                );
+            }
+        }
+    }
     FeatureOperation::Curve(Box::new(CurveFeature {
         definition,
-        native_options: NativeOptions::new(),
+        native_options,
         source_settings: NativeOptions::new(),
     }))
 }

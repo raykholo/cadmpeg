@@ -193,7 +193,7 @@ impl Reader<'_> {
     }
 
     /// The name of the face of `list`, where an earlier feature made it.
-    fn name(&self, list: &[u32]) -> Option<TopoName> {
+    pub(super) fn name(&self, list: &[u32]) -> Option<TopoName> {
         let context = self.context;
         context
             .names
@@ -262,7 +262,7 @@ pub(super) fn named<O: MemberOrder>(
     Some(Picks::Named(Members::new(distinct).ok()?))
 }
 
-fn bounded_edge(
+pub(super) fn bounded_edge(
     hops: &[Vec<u32>],
     mut name: impl FnMut(&[u32]) -> Option<TopoName>,
 ) -> Option<TopoName> {

@@ -241,3 +241,20 @@ fn pattern_mirror_plane_pointers_resolve_inline_and_back_ref_planes() {
     reader.restore(snapshot);
     assert_eq!(reader.pattern_seeds[0].mirror_plane, None);
 }
+
+#[test]
+fn composite_sources_keep_order_and_unresolved_pointer() {
+    let ctx = service_decode_context();
+    let mut reader = Reader::new(&ctx, &[], 0, HashMap::new(), 0, None);
+    reader.positions.insert(7, 20);
+    reader.names.insert(20, "Sketch".into());
+    let sources = [7, 9].map(|index| V::from(Ptr::Ref { index, class: None }));
+    let sources = sources
+        .iter()
+        .map(|source| reader.composite_source(source))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        sources,
+        vec![(Some("Sketch".into()), vec![]), (None, vec![])]
+    );
+}

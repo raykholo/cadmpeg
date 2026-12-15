@@ -27,6 +27,7 @@ use crate::records;
 /// What the readers of a part's operations state besides the operations.
 #[derive(Default)]
 pub(super) struct Out {
+    composite_unread: Vec<(FeatureId, usize)>,
     datums: datum::Losses,
     extrudes: extrude::Losses,
     revolves: revolve::Losses,
@@ -108,6 +109,11 @@ impl Out {
             notes.push(SldprtLossCode::DesignExtrudeProfileUnresolved.note(format!(
                 "extrudes without a resolved profile sketch or region selection: {}",
                 listed(profiles.into_iter())
+            )));
+        }
+        for (feature, count) in &self.composite_unread {
+            notes.push(SldprtLossCode::DesignCompositeSourcesUnread.note(format!(
+                "composite curve {feature} has {count} unresolved stored source picks"
             )));
         }
         let mut operands = Vec::<(&str, Vec<&FeatureId>)>::new();

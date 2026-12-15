@@ -6726,13 +6726,31 @@ pub(crate) fn featrefwrapper(reader: &mut Reader<'_>) -> Res<V> {
 /// followed by u32 `5`, u16 `0`, u32 `1` and twelve zero bytes.
 pub(crate) fn compositecurve(reader: &mut Reader<'_>) -> Res<V> {
     let n = feature(reader, "moCompositeCurve_c")?;
-    compositebody(reader)?;
+    let body = compositebody(reader)?;
+    if let Some(name) = n.get("name").as_str() {
+        let sources = body.get("sources").as_list().unwrap_or_default();
+        let sources = if sources.is_empty() {
+            match body.get("references") {
+                V::Ptr(ptr) => ptr.value().and_then(V::as_list).unwrap_or_default(),
+                _ => &[],
+            }
+        } else {
+            sources
+        };
+        let sources = sources
+            .iter()
+            .map(|source| reader.composite_source(source))
+            .collect();
+        reader.composite_curves.push((name.to_owned(), sources));
+    }
     Ok(n)
 }
 
 /// The part of a `moCompositeCurve_c` after its feature block: bytes up to
 /// its compressed body, the body and the fixed trailer.
-pub(crate) fn compositebody(reader: &mut Reader<'_>) -> Res<()> {
+pub(crate) fn compositebody(reader: &mut Reader<'_>) -> Res<V> {
+    let mut sources = Vec::new();
+    let mut references = V::None;
     let hops_at = (reader.p..reader.p + COMPOSITE_CURVE_GAP).find(|&q| {
         reader
             .pu16(q)
@@ -6751,7 +6769,7 @@ pub(crate) fn compositebody(reader: &mut Reader<'_>) -> Res<()> {
             reader.p = at;
             let n = reader.u16()?;
             for _ in 0..n {
-                reader.ptr(None)?;
+                sources.push(V::Ptr(Box::new(reader.ptr(None)?)));
             }
         }
     }
@@ -6761,7 +6779,7 @@ pub(crate) fn compositebody(reader: &mut Reader<'_>) -> Res<()> {
         return Err(bad("composite curve body"));
     };
     reader.skip(gap);
-    sketch::blob(reader)?;
+    let curve = sketch::blob(reader)?;
     if reader.eq(reader.p, &[6, 0, 0, 0, 0, 0])
         && reader
             .pu32(reader.p + 6)
@@ -6770,8 +6788,12 @@ pub(crate) fn compositebody(reader: &mut Reader<'_>) -> Res<()> {
     {
         // u32 `6`, u16 `0`, a u32 and the array of the curve's references.
         reader.skip(10);
-        reader.ptr(Some(&["suObArray"]))?;
-        return Ok(());
+        references = V::Ptr(Box::new(reader.ptr(Some(&["suObArray"]))?));
+        return Ok(V::map([
+            ("sources", V::List(sources)),
+            ("references", references),
+            ("curve", curve),
+        ]));
     }
     if reader.eq(reader.p, &[6, 0, 0, 0, 0, 0])
         && reader
@@ -6782,11 +6804,19 @@ pub(crate) fn compositebody(reader: &mut Reader<'_>) -> Res<()> {
     {
         // u32 `6`, u16 `0`, a u32 and twelve zero bytes in place of the array.
         reader.skip(10 + COMPOSITE_CURVE_EMPTY_ZEROS);
-        return Ok(());
+        return Ok(V::map([
+            ("sources", V::List(sources)),
+            ("references", references),
+            ("curve", curve),
+        ]));
     }
     reader.expect_bytes(&[5, 0, 0, 0, 0, 0, 1, 0, 0, 0], "composite curve 5 0 1")?;
     reader.expect_zeros(12, "composite curve 12 zero")?;
-    Ok(())
+    Ok(V::map([
+        ("sources", V::List(sources)),
+        ("references", references),
+        ("curve", curve),
+    ]))
 }
 
 /// The most edge hops a composite curve lists before its body.
