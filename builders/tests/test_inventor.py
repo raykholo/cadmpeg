@@ -18,6 +18,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest.mock import patch
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -358,7 +359,7 @@ class InventorContractTests(unittest.TestCase):
             self.assertEqual((row['app'],row['version'],row['build']), ('Inventor',str(major + 1996),'Build-171'))
             self.assertIsInstance(row['seconds'], (int,float))
             with zipfile.ZipFile(root/(folder + '.zip')) as archive:
-                expected = {folder + '/results.json'}
+                expected = {folder + '/results.json', folder + '/run.log'}
                 expected.update(folder+'/'+f for f in row['files'])
                 self.assertEqual(set(archive.namelist()), expected)
             if row['status'] == 'not_scripted':
@@ -583,7 +584,7 @@ class InventorContractTests(unittest.TestCase):
             self.assertTrue(any('skipped_built: built in out' in line for line in log))
             with zipfile.ZipFile(next(shared.glob('*.zip'))) as archive:
                 names = {n.split('/', 1)[1] for n in archive.namelist()}
-            self.assertEqual(names, {'results.json'} | {f for r in merged for f in r['files']})
+            self.assertEqual(names, {'results.json', 'run.log'} | {f for r in merged for f in r['files']})
             (shared/merged[0]['files'][0]).unlink()  # a recorded file that is gone is rebuilt
             third = batch([ok_ids[0]])
             self.assertEqual([r['status'] for r in third], ['ok'])
@@ -1353,7 +1354,7 @@ class InventorAssemblyV2Tests(unittest.TestCase):
         self.assertEqual(row['files'], ['A13b.iam', 'A13b.step', 'A13-pair.iam', 'A13-mid.iam'])
         folder = 'Inventor-2018-Build-171'
         with zipfile.ZipFile(root/(folder+'.zip')) as archive:
-            self.assertEqual(set(archive.namelist()), {folder+'/'+n for n in row['files']} | {folder+'/results.json'})
+            self.assertEqual(set(archive.namelist()), {folder+'/'+n for n in row['files']} | {folder+'/results.json', folder+'/run.log'})
         app, row, root = self.run_design('A26a')
         self.assertEqual(row['files'], ['A26a.iam', 'A26a.step', 'A26a-block.ipt', 'A26a-block/A26a-block-02.ipt'])
         self.assertTrue((root/'A26a-block'/'A26a-block-02.ipt').is_file())
@@ -2296,9 +2297,19 @@ class InventorPrivacyTests(unittest.TestCase):
         self.assertIn('%USERPROFILE%', text)
         self.assertIn('%USERNAME%', text)
         # and the real run's zip carries only the redacted copies
-        row, root = self.build()
-        with zipfile.ZipFile(next(root.glob('*.zip'))) as archive:
-            self.assertNotIn('bob', archive.read('Inventor-2018-Build-171/results.json').decode() if False else ' '.join(archive.namelist()))
+        original_stamp = self.module.stamp
+        with patch.object(self.module, 'stamp', return_value=original_stamp() + r' C:\Users\bob\Documents\x.ipt'):
+            row, root = self.build()
+        zip_path = next(root.glob('*.zip'))
+        self.module.check_zip(zip_path)
+        with zipfile.ZipFile(zip_path) as archive:
+            prefix = zip_path.stem + '/'
+            log = archive.read(prefix + 'run.log').decode('utf-8')
+            self.assertNotIn('bob', log.lower())
+            self.assertIn('%USERPROFILE%', log)
+            self.assertNotIn(str(root), log)
+            self.assertIn('Fixture Builder output folder:', log)
+            self.assertIn('results.json', ' '.join(archive.namelist()))
 
 
 if __name__ == '__main__':
