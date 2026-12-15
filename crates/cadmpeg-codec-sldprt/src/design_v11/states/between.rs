@@ -82,6 +82,7 @@ pub(in crate::design_v11) struct Resolved {
     /// The state the picks resolve in.
     at: Evaluated,
     derived: Vec<FieldName>,
+    assumptions: Vec<String>,
 }
 
 pub(in crate::design_v11) struct BlendUnavailable {
@@ -89,6 +90,7 @@ pub(in crate::design_v11) struct BlendUnavailable {
     at: Evaluated,
     pub(in crate::design_v11) reasons: Vec<&'static str>,
 }
+
 
 impl Between {
     /// Keep the resolved picks that read a state of the configuration `active`
@@ -424,6 +426,14 @@ pub(in crate::design_v11) fn states(
             .extend(timeline.project(evaluation, &mut output.between.evaluations[start..]));
     }
     between.settle(scope.active, latest.evaluations);
+    for resolved in &between.resolved {
+        for assumption in &resolved.assumptions {
+            losses.push(
+                SldprtLossCode::FeatureEdgeEndFaceAssumed
+                    .note(format!("{}: {assumption}", resolved.feature)),
+            );
+        }
+    }
     between.records += between
         .evaluations
         .iter()
@@ -918,6 +928,7 @@ impl Reader<'_, '_> {
                     operation,
                     at: at.clone(),
                     derived,
+                    assumptions: resolution.assumptions,
                 });
             }
             if !resolution.blend_unavailable.is_empty() {

@@ -298,6 +298,8 @@ pub(crate) enum SldprtLossCode {
     /// component path, a side face with no unique sketch generator, or a face
     /// whose class has no established role.
     FeatureBlendEdgeGeneratorUnstated,
+    /// A unique side-face edge is retained with unmet end-face constraints.
+    FeatureEdgeEndFaceAssumed,
     /// A surface class cell is assigned by elimination after inline identity joins.
     FeatureSurfaceClassCellAssumed,
     /// Every edge vector of a fillet or chamfer lies inside a
@@ -975,6 +977,7 @@ impl SldprtLossCode {
             Self::FeatureInputArchiveWalkStopped => "feature.input-archive-walk-stopped",
             Self::FeatureInputClassMapUnreconciled => "feature.input-class-map-unreconciled",
             Self::FeatureSurfaceClassCellAssumed => "feature.surface-class-cell-assumed",
+            Self::FeatureEdgeEndFaceAssumed => "feature.edge-end-face-assumed",
             Self::FeatureBlendEdgeGeneratorUnstated => "feature.blend-edge-generator-unstated",
             Self::FeatureBlendMarkReferencesAssumed => "feature.blend-mark-references-assumed",
             Self::FeatureSweepPathRetained => "feature.sweep-path-retained",
@@ -1365,6 +1368,7 @@ impl SldprtLossCode {
             | Self::FeatureInputArchiveWalkStopped
             | Self::FeatureInputClassMapUnreconciled
             | Self::FeatureSurfaceClassCellAssumed
+            | Self::FeatureEdgeEndFaceAssumed
             | Self::FeatureBlendEdgeGeneratorUnstated
             | Self::FeatureBlendMarkReferencesAssumed
             | Self::FeatureSweepOptionsRetained
@@ -1846,6 +1850,7 @@ impl SldprtLossCode {
             | Self::FeatureInputArchiveWalkStopped
             | Self::FeatureInputClassMapUnreconciled
             | Self::FeatureSurfaceClassCellAssumed
+            | Self::FeatureEdgeEndFaceAssumed
             | Self::FeatureBlendEdgeGeneratorUnstated
             | Self::FeatureBlendMarkReferencesAssumed
             | Self::FeatureSweepOptionsRetained
@@ -2139,6 +2144,7 @@ mod tests {
                 "feature.scale-name-duplicate",
                 "feature.archive-layout-assumed",
                 "feature.blend-edge-generator-unstated",
+                "feature.edge-end-face-assumed",
                 "feature.surface-class-cell-assumed",
                 "feature.blend-mark-references-assumed",
                 "feature.sweep-path-retained",

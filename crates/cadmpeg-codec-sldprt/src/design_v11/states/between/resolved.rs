@@ -134,7 +134,10 @@ impl<'a> Records<'a> {
                 .map(EntityRef::Face),
             [first, second, ends @ ..] => {
                 let mut edges = self.between(self.faces(first), self.faces(second));
-                if let (2.., [start, end]) = (edges.len(), ends) {
+                if edges.len() == 1 {
+                    return one(edges.into_iter()).cloned().map(EntityRef::Edge);
+                }
+                if let [start, end] = ends {
                     let (start, end) = (self.faces(start), self.faces(end));
                     edges.retain(|edge| self.ends_at(edge, start, end));
                 }
@@ -311,6 +314,7 @@ pub(super) fn has_source_geometry(witness: &Witness) -> bool {
 
 pub(super) struct Resolution {
     pub(super) resolved: Option<(FeatureOperation, Vec<FieldName>)>,
+    pub(super) assumptions: Vec<String>,
     pub(super) blend_unavailable: Vec<&'static str>,
 }
 
@@ -326,11 +330,13 @@ pub(super) fn resolve_operation(
         records: OnceCell::new(),
         stated: false,
         derived: Vec::new(),
+        assumptions: Vec::new(),
         blend_unavailable: Vec::new(),
     };
     resolve.operation(&mut operation)?;
     Ok(Resolution {
         resolved: resolve.stated.then_some((operation, resolve.derived)),
+        assumptions: resolve.assumptions,
         blend_unavailable: resolve.blend_unavailable,
     })
 }
@@ -351,6 +357,7 @@ struct Resolve<'a> {
     records: OnceCell<Records<'a>>,
     stated: bool,
     derived: Vec<FieldName>,
+    assumptions: Vec<String>,
     blend_unavailable: Vec<&'static str>,
 }
 
@@ -446,6 +453,9 @@ impl Resolve<'_> {
         let mut picks = members.as_slice().to_vec();
         let mut derived = Vec::new();
         for (index, pick) in picks.iter_mut().enumerate() {
+            if pick.resolved.is_some() {
+                continue;
+            }
             let generated = matches!(pick.target, PickTarget::Entity(_));
             let Some((entity, witness)) = self.resolved_entity(pick)? else {
                 if blend && generated {
@@ -453,7 +463,42 @@ impl Resolve<'_> {
                 }
                 continue;
             };
-            if matches!(entity, EntityRef::Edge(_)) {
+            if let EntityRef::Edge(edge) = &entity {
+                if let Some(NativeNameValue::Integers(values)) =
+                    pick.native.as_ref().map(|n| &n.value)
+                {
+                    if let Some(lists) = face_lists(values) {
+                        let records = self.records.get_or_init(|| Records::new(self.state));
+                        for (end, list) in lists.iter().skip(2).enumerate() {
+                            let faces = records.faces(list);
+                            let meets = records.ends.get(edge).is_some_and(|ends| {
+                                [&ends.start, &ends.end].iter().any(|vertex| {
+                                    records.around.get(vertex).is_some_and(|around| {
+                                        faces.iter().any(|face| around.contains(face))
+                                    })
+                                })
+                            });
+                            if !meets {
+                                self.assumptions.push(format!(
+                                    "{at} pick {index}: unique side-face edge retained; end face {end} {list:?} is unmet"
+                                ));
+                            }
+                        }
+                        if !matches!(lists.len(), 2 | 4) {
+                            self.assumptions.push(format!(
+                                "{at} pick {index}: unique side-face edge retained with {} stored end faces",
+                                lists.len().saturating_sub(2)
+                            ));
+                        }
+                        if let [_, _, start, end] = lists.as_slice() {
+                            if !records.ends_at(edge, records.faces(start), records.faces(end)) {
+                                self.assumptions.push(format!(
+                                    "{at} pick {index}: unique side-face edge retained; end-face pair {start:?}, {end:?} is unmet"
+                                ));
+                            }
+                        }
+                    }
+                }
                 let path = format!("definition.operation.value.{at}.picks.value.{index}.resolved");
                 derived.extend(FieldName::try_from(path));
                 if pick.witness.is_none() {
@@ -550,11 +595,6 @@ impl Resolve<'_> {
             FeatureOperation::Emboss(emboss) => {
                 if let Some(face) = &mut emboss.face {
                     self.picks("face", face)?;
-                }
-            }
-            FeatureOperation::SheetMetal(sheet) => {
-                if let SheetMetalKind::Convert(convert) = &mut sheet.kind {
-                    self.picks("kind.value.fixed", &mut convert.fixed)?;
                 }
             }
             FeatureOperation::Thread(thread) => self.picks("face", &mut thread.face)?,

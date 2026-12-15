@@ -417,6 +417,7 @@ fn picks_whose_state_another_configuration_stores_do_not_resolve() {
                 operation: dome(&[2]),
                 at: after(&a),
                 derived: vec![FieldName::from_static("definition")],
+                assumptions: Vec::new(),
             }],
             ..Between::default()
         };
@@ -1094,4 +1095,26 @@ fn arc_bounded_fillet_and_chamfer_picks_bind_side_generator_and_witness() {
             } if id == &arc_id
         )));
     }
+}
+
+#[test]
+fn a_unique_edge_survives_unmet_stored_end_faces() {
+    let state = cube(&FACES);
+    let records = super::Records::new(&state);
+    let lists = [list(1), list(3), list(2), list(2)];
+    let lists = lists
+        .iter()
+        .map(|list| list.iter().map(|&v| i64::from(v)).collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    assert!(records.entity(&[&lists[0], &lists[1]]).is_some());
+    assert!(records
+        .entity(&[&lists[0], &lists[1], &lists[2], &lists[3]])
+        .is_some());
+    assert!(records.entity(&[&lists[0], &lists[1], &lists[2]]).is_some());
+    let assumptions = super::resolve_operation(&dome(&[1, 3, 2, 2]), &state)
+        .unwrap()
+        .assumptions;
+    assert!(assumptions
+        .iter()
+        .any(|note| note.contains("end-face pair")));
 }
