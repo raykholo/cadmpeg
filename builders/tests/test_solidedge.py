@@ -420,6 +420,62 @@ class SolidEdgeTests(unittest.TestCase):
         done=subprocess.run([sys.executable,script,'--check'],capture_output=True,text=True)
         self.assertEqual(done.returncode,0,done.stdout+done.stderr)
 
+    def test_every_results_row_matches_contract(self):
+        # CONTRACT.md: validate serialized rows, including all unsupported designs.
+        rows=run(self.designs,Application(),self.tmp.name)
+        saved=json.loads((Path(self.tmp.name)/rows[0]['output']/'results.json').read_text())
+        self.assertEqual([r['id'] for r in saved],[d['id'] for d in self.designs])
+        required=set('id status error files app version build seconds output started_utc'.split())
+        for row in saved:
+            with self.subTest(recipe=row['id']):
+                self.assertLessEqual(required,set(row))
+                self.assertIn(row['status'],('ok','failed','fail','not_scripted'))
+                self.assertEqual(row['app'],'SolidEdge')
+                for key in ('id','version','build','output','started_utc','error'):
+                    self.assertIsInstance(row[key],str)
+                self.assertRegex(row['started_utc'],r'^\d{4}-\d\d-\d\dT.*Z$')
+                self.assertTrue(math.isfinite(row['seconds']))
+                self.assertGreaterEqual(row['seconds'],0)
+                self.assertEqual(bool(row['error']),row['status']!='ok')
+                self.assertEqual(Path(row['output']).name,row['output'])
+                self.assertIsInstance(row['files'],list)
+                for name in row['files']:
+                    self.assertIsInstance(name,str)
+                    self.assertNotRegex(name,r'[/\\:]')
+                if row['status']!='ok':self.assertEqual(row['files'],[])
+                if row['status']=='not_scripted':
+                    self.assertEqual(row['error'],self.by_id[row['id']]['why_not'])
+                m=row.get('measured')
+                if m is None:continue
+                if 'volume' in m:
+                    self.assertLessEqual(set('volume bbox size bodies faces edges vertex_fingerprint'.split()),set(m))
+                    self.assertIsInstance(m['vertex_fingerprint'],str)
+                    self.assertEqual([len(v) for v in m['bbox']],[3,3])
+                    self.assertEqual(len(m['size']),3)
+                    self.assertTrue(math.isfinite(m['volume']))
+                    for k in range(3):
+                        self.assertAlmostEqual(m['size'][k],m['bbox'][1][k]-m['bbox'][0][k])
+                    for key in ('bodies','faces','edges'):self.assertIsInstance(m[key],int)
+                    if 'solidworks_sheet' in m:
+                        self.assertEqual(set(m['solidworks_sheet']),{'thickness','bend_radius','k_factor'})
+                        self.assertTrue(all(math.isfinite(v) for v in m['solidworks_sheet'].values()))
+                    if 'flat' in m:self.assertTrue(all(math.isfinite(v) for v in m['flat']))
+                elif 'sheets' in m:
+                    self.assertEqual(set(m),{'sheets','views','dimensions','pdf_bytes','pdf_pages'})
+                    for key in ('sheets','pdf_bytes','pdf_pages'):self.assertIsInstance(m[key],int)
+                    self.assertEqual(len(m['views']),m['sheets'])
+                    self.assertTrue(all(isinstance(v,int) for v in m['views']))
+                    self.assertTrue(all(math.isfinite(v) for v in m['dimensions']))
+                else:
+                    self.assertEqual(set(m),{'components','relationships','joints'})
+                    for key in ('components','relationships'):self.assertIsInstance(m[key],int)
+                    self.assertIsInstance(m['joints'],list)
+        # Independent known box: detects accidental metre / cubic-metre output.
+        box=next(r['measured'] for r in saved if r['id']=='P01a')
+        self.assertAlmostEqual(box['volume'],6000)
+        self.assertEqual(sorted(box['size']),[10,20,30])
+        self.assertEqual(sorted(box['bbox'][1][k]-box['bbox'][0][k] for k in range(3)),[10,20,30])
+
     def test_complete_batch_native_types_units_and_archive(self):
         app=Application();rows=run(self.designs,app,self.tmp.name)
         self.assertEqual([r['id'] for r in rows],[d['id'] for d in self.designs])
