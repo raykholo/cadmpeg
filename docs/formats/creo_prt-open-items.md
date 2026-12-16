@@ -715,7 +715,16 @@ ordinate when the selected ordinates differ and all other point identities and
 coordinates are complete and unambiguous. Other function-10 forms remain
 native.
 
-**Need.** We must know each equation to solve the section geometry.
+**Need.** Save a section with unequal horizontal and vertical lengths and an
+oblique line. Keep the entity identities and solved coordinates fixed. Change
+one dimension between horizontal, vertical, aligned, and reference modes, then
+change only its referenced endpoint or center. Compare the complete dimension
+references, direction byte, relation selector, operand vectors, sign, incidence
+activity, and dimension-table order. Repeat with reordered dimension creation.
+Establish which stored field selects the measurement and which field binds the
+dimension row before assigning a replacement parameter to a contradicted
+linear relation. Compare the saved drawing labels with the solved coordinates.
+A scalar match alone does not establish either field's role.
 
 ### SP-05. Type-1 direction selectors
 
