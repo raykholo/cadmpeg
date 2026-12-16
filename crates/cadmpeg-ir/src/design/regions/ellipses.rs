@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::collections::BTreeSet;
+
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -291,26 +293,38 @@ impl Curve {
 }
 
 impl Arrangement {
-    pub(super) fn with_cut_ellipses(&self) -> Projected<Self> {
+    pub(super) fn with_cut_ellipses(&self) -> &Self {
+        self.cut_ellipses
+            .get_or_init(|| Box::new(self.read_ellipses()))
+    }
+
+    /// An ellipse whose stored interval is not an ascending part of one turn
+    /// stays unread.
+    fn read_ellipses(&self) -> Self {
         let mut curves = self.curves.clone();
         let mut entities = self.entities.clone();
         let mut slots = self.slots.clone();
-        for (id, (_, ellipse)) in &self.ellipses {
-            if ellipse.range.is_some_and(|[a, b]| b <= a || b - a >= TAU) {
-                return Err(UNREAD_CURVE);
+        let mut read = BTreeSet::new();
+        for (id, (at, ellipse)) in &self.ellipses {
+            if ellipse
+                .range
+                .is_some_and(|[from, to]| to <= from || to - from >= TAU)
+            {
+                continue;
             }
             slots.insert(id.clone(), Slot::Curve(curves.len()));
             curves.push(Curve::Ellipse(*ellipse));
             entities.push(id.clone());
+            read.insert(*at);
         }
         let unread = self
             .unread
             .iter()
             .enumerate()
-            .filter(|(at, _)| !self.ellipses.values().any(|(i, _)| i == at))
-            .map(|(_, u)| *u)
+            .filter(|(at, _)| !read.contains(at))
+            .map(|(_, unread)| *unread)
             .collect();
-        Ok(Self {
+        Self {
             sketch: self.sketch.clone(),
             cuts: curves.iter().map(|_| OnceCell::new()).collect(),
             curves,
@@ -318,7 +332,8 @@ impl Arrangement {
             slots,
             unread,
             ellipses: BTreeMap::new(),
+            cut_ellipses: OnceCell::new(),
             faces: OnceCell::new(),
-        })
+        }
     }
 }

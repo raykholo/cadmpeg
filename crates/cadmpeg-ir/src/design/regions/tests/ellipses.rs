@@ -138,7 +138,7 @@ fn elliptical_chord_cannot_cross_another_ellipse_or_use_a_partial_interval() {
             ],
             NO_HOLES
         ),
-        Err(UNREAD_CURVE)
+        Err("a trimmed boundary use does not start and end at cut points")
     );
 }
 
@@ -275,19 +275,17 @@ fn ellipse_cuts_within_end_tolerance_refuse_a_narrow_strip() {
     ];
     let left = (12.0 - 10.0 * u.cos()) / 24.0;
     let right = 1.0 - left;
-    assert_eq!(
-        region_of(
-            &entities,
-            &[
-                stored("oval", [t, u], false),
-                stored("upper", [left, right], true),
-                stored("oval", [PI - u, PI - t], false),
-                stored("lower", [1.0 / 6.0, 5.0 / 6.0], false),
-            ],
-            NO_HOLES
-        ),
-        Err(UNREAD_CURVE)
-    );
+    assert!(region_of(
+        &entities,
+        &[
+            stored("oval", [t, u], false),
+            stored("upper", [left, right], true),
+            stored("oval", [PI - u, PI - t], false),
+            stored("lower", [1.0 / 6.0, 5.0 / 6.0], false),
+        ],
+        NO_HOLES
+    )
+    .is_err());
 }
 
 #[test]
@@ -336,4 +334,44 @@ fn line_cuts_stored_arc_across_the_seam() {
     )
     .unwrap();
     assert_ellipse_ends(&result.outer, &[[TAU - t, TAU + t]], 0.0);
+}
+
+#[test]
+fn an_ellipse_with_a_descending_interval_blocks_only_the_curves_it_meets() {
+    let square = |u: f64| {
+        [
+            line("bottom", (u, 0.0), (u + 4.0, 0.0)),
+            line("right", (u + 4.0, 0.0), (u + 4.0, 4.0)),
+            line("top", (u + 4.0, 4.0), (u, 4.0)),
+            line("left", (u, 4.0), (u, 0.0)),
+        ]
+    };
+    let ring = ["bottom", "right", "top", "left"].map(|side| stored(side, [0.0, 1.0], false));
+    for (u, resolves) in [(100.0, true), (0.0, false)] {
+        let mut arc = ellipse("arc", (0.0, 0.0), (9.0, 6.0), 0.0);
+        let EntityDefinition::Free(PlanarCurve::Ellipse { range, .. }) = &mut arc.definition else {
+            panic!("ellipse")
+        };
+        *range = Some([Angle::new(5.0).unwrap(), Angle::new(1.0).unwrap()]);
+        let mut entities = square(u).to_vec();
+        entities.push(arc);
+        let result = region_of(&entities, &ring, NO_HOLES);
+        assert_eq!(result.is_ok(), resolves);
+        if !resolves {
+            assert_eq!(result, Err(UNREAD_CURVE));
+        }
+    }
+}
+
+#[test]
+fn an_unrelated_ellipse_keeps_the_reason_of_a_refused_line_ring() {
+    let refused = |with_ellipse: bool| {
+        let mut entities = square_and_cut();
+        if with_ellipse {
+            entities.push(ellipse("elsewhere", (100.0, 100.0), (9.0, 6.0), 0.7));
+        }
+        region_of(&entities, &[stored("bottom", [0.0, 0.3], false)], NO_HOLES).unwrap_err()
+    };
+    assert_ne!(refused(false), UNREAD_CURVE);
+    assert_eq!(refused(true), refused(false));
 }

@@ -569,6 +569,8 @@ pub struct Arrangement {
     unread: Vec<Unread>,
     /// Ellipses remain unread for face extraction; stored rings use a separation proof.
     ellipses: BTreeMap<SketchEntityId, (usize, ellipses::Ellipse)>,
+    /// This arrangement with its ellipses read as curves that lines cut.
+    cut_ellipses: OnceCell<Box<Arrangement>>,
     /// The entity of each curve.
     entities: Vec<SketchEntityId>,
     slots: BTreeMap<SketchEntityId, Slot>,
@@ -673,6 +675,7 @@ impl Arrangement {
             curves,
             unread,
             ellipses,
+            cut_ellipses: OnceCell::new(),
             entities: named,
             slots,
             cuts,
@@ -844,10 +847,7 @@ impl Arrangement {
                     return Ok(result);
                 }
             }
-            return self
-                .with_cut_ellipses()?
-                .ring(ring, hole)
-                .map_err(|_| UNREAD_CURVE);
+            return self.with_cut_ellipses().ring(ring, hole);
         }
         if let Some(first) = ring.first().map(Into::<TrimmedUse<'a>>::into) {
             if let Some(Slot::Curve(index)) = self.slots.get(first.entity) {
