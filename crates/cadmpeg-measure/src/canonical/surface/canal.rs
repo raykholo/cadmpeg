@@ -481,6 +481,11 @@ impl<'ir> CanalChart<'ir> {
         CurveChart::new(self.spine, self.placement)
     }
 
+    /// Spine parameters where the anchor velocity can jump.
+    pub(crate) fn breaks(&self) -> Measure<Vec<f64>> {
+        Ok(self.spine()?.creases())
+    }
+
     /// The spine's parameter period, including clamped closed non-periodic splines.
     pub(crate) fn period(&self) -> Option<f64> {
         self.spine().ok().and_then(|spine| spine.closed_period())
@@ -1492,6 +1497,108 @@ mod tests {
     use crate::test_support::builders::{service_context, Builder};
     use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
     use cadmpeg_ir::topology::{BodyKind, Sense};
+
+    fn polyline_area(nurbs_support: bool) {
+        use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
+        use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry};
+        let mut builder = Builder::new();
+        let floor = builder.nurbs(
+            (1, vec![0.0, 0.0, 0.5, 1.0, 1.0]),
+            (1, vec![0.0, 0.0, 1.0, 1.0]),
+            &[
+                vec![([0.0, 0.0, 0.0], 1.0), ([0.0, 8.0, 0.0], 1.0)],
+                vec![([2.0, 0.0, 0.0], 1.0), ([2.0, 8.0, 0.0], 1.0)],
+                vec![([4.0, 0.0, 0.0], 1.0), ([4.0, 8.0, 0.0], 1.0)],
+            ],
+        );
+        builder.face(&floor, Sense::Forward, &[], false);
+        let ir = builder.finish(BodyKind::Sheet);
+        let SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(surface)) =
+            &ir.geometry.surfaces[0].geometry
+        else {
+            panic!("NURBS support")
+        };
+        let plane = PlaneChart {
+            origin: Point3::new(0.0, 0.0, 0.0),
+            eu: Vector3::new(1.0, 0.0, 0.0),
+            ev: Vector3::new(0.0, 1.0, 0.0),
+            h: 1.0,
+        };
+        let wall = PlaneChart {
+            origin: Point3::new(0.0, 0.0, 0.0),
+            eu: Vector3::new(0.0, 1.0, 0.0),
+            ev: Vector3::new(0.0, 0.0, 1.0),
+            h: 1.0,
+        };
+        let spine = Curve {
+            id: cadmpeg_ir::ids::CurveId::mint("test:canal:curve#polyline").unwrap(),
+            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
+                NurbsCurve::new(
+                    1,
+                    vec![0.0, 0.0, 1.0, 2.0, 3.0, 3.0],
+                    NurbsPoles3::from_lanes(
+                        vec![
+                            Point3::new(1.0, 0.0, 1.0),
+                            Point3::new(1.2, 1.0, 1.1),
+                            Point3::new(0.9, 3.0, 1.2),
+                            Point3::new(1.0, 6.0, 1.0),
+                        ],
+                        None,
+                    )
+                    .unwrap(),
+                    false,
+                )
+                .unwrap(),
+            )),
+            parameter_range: None,
+            source_object: None,
+        };
+        let canal = CanalChart {
+            blend: 2,
+            spine: &spine,
+            supports: [
+                CanalSupport::Surface(Box::new(if nurbs_support {
+                    SupportChart::Nurbs(NurbsChart::new(surface, Placement::identity()).unwrap())
+                } else {
+                    SupportChart::Plane(plane)
+                })),
+                CanalSupport::Surface(Box::new(SupportChart::Plane(wall))),
+            ],
+            radius: 1.0,
+            placement: Placement::identity(),
+            normal_reversed: false,
+        };
+        assert_eq!(canal.breaks().unwrap(), vec![1.0, 2.0]);
+        let ctx = service_context();
+        let owners = Owners::new(&ir);
+        let pass = PassAllowance::new(1 << 24);
+        let slice = pass.face_slice();
+        let eval = Eval {
+            ctx: &ctx,
+            index: &owners.index,
+            work: &slice,
+        };
+        let chart = Chart::Canal(Arc::new(canal));
+        let mut area = 0.0;
+        for (t, length) in [(0.5, 1.0), (1.5, 2.0), (2.5, 3.0)] {
+            let p = chart.partials(&eval, t, 0.5).unwrap();
+            let density = p.du.cross(p.dv).norm();
+            let expected = std::f64::consts::FRAC_PI_2 * length;
+            assert!((density - expected).abs() < 1.0e-5);
+            area += density;
+        }
+        assert!((area - 3.0 * std::f64::consts::PI).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn polyline_spine_between_planes_has_piecewise_closed_area() {
+        polyline_area(false);
+    }
+
+    #[test]
+    fn polyline_spine_with_degree_one_support_has_piecewise_closed_area() {
+        polyline_area(true);
+    }
 
     #[test]
     fn cached_second_partials_and_point_grid_exact() {

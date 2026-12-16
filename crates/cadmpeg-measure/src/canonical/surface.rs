@@ -854,7 +854,7 @@ impl NurbsChart<'_> {
 
 /// The distinct knots strictly inside `[low, high]` that `knots` repeats at
 /// least `degree` times: a B-spline of that degree is only C0 across them.
-fn crease_knots(knots: &[f64], degree: usize, [low, high]: [f64; 2]) -> Vec<f64> {
+pub(super) fn crease_knots(knots: &[f64], degree: usize, [low, high]: [f64; 2]) -> Vec<f64> {
     knots
         .chunk_by(|a, b| a == b)
         .filter(|run| run.len() >= degree.max(1) && low < run[0] && run[0] < high)
@@ -868,6 +868,21 @@ fn distinct_knots(knots: &[f64]) -> usize {
 }
 
 impl Chart<'_> {
+    /// Parameters where first partials can jump along a chart axis.
+    pub(crate) fn axis_breaks(&self, axis: usize) -> crate::failure::Measure<Vec<f64>> {
+        Ok(match self {
+            Self::Nurbs(nurbs) => {
+                if axis == 0 {
+                    nurbs.u_breaks()
+                } else {
+                    nurbs.v_breaks()
+                }
+            }
+            Self::Canal(canal) if axis == 0 => canal.breaks()?,
+            _ => Vec::new(),
+        })
+    }
+
     /// Whether the inner integrals of a region run along `u`: on a NURBS
     /// chart periodic only in `v`, or with no periodic axis whose `u` knots
     /// bound fewer spans than its `v` knots.

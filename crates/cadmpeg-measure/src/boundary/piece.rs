@@ -769,16 +769,18 @@ impl<'ir> Piece<'ir> {
         if let Some(crossings) = self.knot_crossings[axis].get() {
             return Ok(crossings.clone());
         }
-        let Chart::Nurbs(nurbs) = chart else {
-            return Ok(Vec::new());
+        let (low, high, period) = match chart {
+            Chart::Nurbs(nurbs) => (
+                nurbs.domain[axis][0],
+                nurbs.domain[axis][1],
+                nurbs.periods[axis],
+            ),
+            Chart::Canal(_) if axis == 0 => {
+                (f64::NEG_INFINITY, f64::INFINITY, chart.periods()[axis])
+            }
+            _ => return Ok(Vec::new()),
         };
-        let [low, high] = nurbs.domain[axis];
-        let period = nurbs.periods[axis];
-        let mut knots = if axis == 0 {
-            nurbs.u_breaks()
-        } else {
-            nurbs.v_breaks()
-        };
+        let mut knots = chart.axis_breaks(axis)?;
         knots.retain(|knot| (low < *knot || (period.is_some() && low == *knot)) && *knot < high);
         knots.dedup();
         let crossings = self.crossings(eval, chart, axis, &knots, period)?;

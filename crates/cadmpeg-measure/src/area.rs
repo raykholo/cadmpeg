@@ -442,6 +442,7 @@ fn inner_across(
     }
     let (breaks, width) = match chart {
         Chart::Nurbs(nurbs) => (nurbs.u_breaks(), nurbs.width(1)),
+        Chart::Canal(canal) => (canal.breaks()?, 1.0),
         _ => (Vec::new(), 1.0),
     };
     let mut charge = |units| eval.charge(units);
@@ -598,6 +599,7 @@ fn inner_across_coarse(
     }
     let (breaks, width) = match chart {
         Chart::Nurbs(nurbs) => (nurbs.u_breaks(), nurbs.width(1)),
+        Chart::Canal(canal) => (canal.breaks()?, 1.0),
         _ => (Vec::new(), 1.0),
     };
     let mut charge = |units| eval.charge(units);

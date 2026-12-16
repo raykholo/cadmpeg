@@ -283,6 +283,22 @@ impl<'ir> CurveChart<'ir> {
         }
     }
 
+    /// Interior knots where the first derivative can jump.
+    pub(crate) fn creases(&self) -> Vec<f64> {
+        let Some(Ok((SolvedCurveGeometry::Nurbs(nurbs), _))) =
+            self.curve.geometry.solved().map(leaf)
+        else {
+            return Vec::new();
+        };
+        let Some(domain) = self.domain() else {
+            return Vec::new();
+        };
+        let Ok(degree) = usize::try_from(nurbs.degree()) else {
+            return Vec::new();
+        };
+        super::surface::crease_knots(nurbs.knots(), degree, domain)
+    }
+
     /// Arithmetic scale of a continuous, nonperiodic spline of degree one to three.
     pub(crate) fn cubic_box_magnitude(&self) -> Option<f64> {
         let (SolvedCurveGeometry::Nurbs(nurbs), _) = self

@@ -775,6 +775,7 @@ impl FluxFrame<'_, '_> {
         };
         let (breaks, width) = match self.chart {
             Chart::Nurbs(nurbs) => (nurbs.u_breaks(), nurbs.width(1)),
+            Chart::Canal(canal) => (canal.breaks()?, 1.0),
             _ => (Vec::new(), 1.0),
         };
         let integral = integrate_panels(
@@ -863,6 +864,7 @@ impl FluxFrame<'_, '_> {
         let scale = scales(self.scale, self.reach);
         let (breaks, width) = match self.chart {
             Chart::Nurbs(nurbs) => (nurbs.u_breaks(), nurbs.width(1)),
+            Chart::Canal(canal) => (canal.breaks()?, 1.0),
             _ => (Vec::new(), 1.0),
         };
         let integral = integrate_panels(
