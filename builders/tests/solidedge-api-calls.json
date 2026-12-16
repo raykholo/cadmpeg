@@ -45,6 +45,7 @@
     "DrawingViews.Unalign",
     "EndVertex.GetPointData",
     "ExtrudedCutouts.AddFinite",
+    "ExtrudedCutouts.AddFromTo",
     "ExtrudedCutouts.AddThroughAll",
     "ExtrudedProtrusions.AddFinite",
     "ExtrudedProtrusions.Item",

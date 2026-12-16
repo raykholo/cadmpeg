@@ -23,7 +23,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.15.4'
+BUILDER_VERSION = '2026.12.15.5'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -1120,6 +1120,8 @@ def plan(design):
                 owner[o.get('name','last')]=slot
             elif extent=='distance':feature=call(fresh('feature'),collection,'AddFinite',p,1,side,o['distance']/1000)
             elif extent=='through_all':feature=call(fresh('feature'),collection,'AddThroughAll',p,1,side)
+            # P19 requires the native terminal reference; never use the curved-face finite fallback.
+            elif extent=='to_face' and design['id']=='P19a':feature=call(fresh('feature'),collection,'AddFromTo',p,1,rp,select(o['to_face']))
             elif extent=='to_face':feature=call(fresh('feature'),'helpers','FromToFace','@model','ExtrudedCutouts' if op=='cut' else 'ExtrudedProtrusions',p,rp,select(o['to_face']),side)
             else:raise ValueError('extrusion extent '+extent)
             extruded=True
