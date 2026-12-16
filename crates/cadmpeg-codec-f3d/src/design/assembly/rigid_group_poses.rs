@@ -23,12 +23,7 @@ const POSE_TRANSLATION_MM: f64 = 1.0e-4;
 const POSE_ROTATION: f64 = 1.0e-7;
 const ZERO_GUID: &str = "00000000-0000-0000-0000-000000000000";
 
-/// Derive `Occurrence.transform` for unplaced identity members of active Fusion
-/// rigid groups from the group's agreed frame and each member's stored locator.
-///
-/// Explicit carriers (`current_pose`, `contained_poses`, `owned_poses`,
-/// `operation_pose`, `XrefReference.transform`, `protected`, or an already
-/// non-identity `Occurrence.transform`) take precedence and act as anchors.
+/// Propagate active rigid-group locator frames to direct members.
 pub(crate) fn state_member_poses(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
@@ -94,7 +89,7 @@ pub(crate) fn state_member_poses(
         .map(|(idx, occ)| (&occ.id, idx))
         .collect::<HashMap<_, _>>();
     let identity = Transform::identity();
-    let mut candidates: BTreeMap<usize, Vec<Transform>> = BTreeMap::new();
+    let mut candidates: BTreeMap<usize, Vec<(&str, u32, Transform)>> = BTreeMap::new();
 
     for (scope_id, scope_joints) in by_scope {
         let Some(&first) = primary.get(scope_id) else {
@@ -111,6 +106,15 @@ pub(crate) fn state_member_poses(
                 connectors.push(&member.connectors[1]);
             }
         }
+        let direct_ids = connectors
+            .iter()
+            .filter_map(|c| reach_occurrence(&keys, &ir.model.occurrences, &parents, &c.operand))
+            .collect::<BTreeSet<_>>();
+        let ordinal = scopes
+            .iter()
+            .find(|s| s.id == scope_id)
+            .map(|s| s.feature_ordinal.get())
+            .unwrap_or(0);
         let mut resolved = Vec::with_capacity(connectors.len());
         for connector in connectors {
             if is_owner_root_operand(connector) {
@@ -119,6 +123,7 @@ pub(crate) fn state_member_poses(
                     parent_world: identity,
                     member_world: identity,
                     locator: connector.frame,
+                    contained: identity,
                     anchor_explicit: true,
                     unplaced_identity: false,
                 });
@@ -129,6 +134,23 @@ pub(crate) fn state_member_poses(
             else {
                 continue;
             };
+            let mut ancestor = parents.get(&occ_id);
+            let mut depth = 0;
+            let mut descendant = false;
+            while let Some(id) = ancestor {
+                if direct_ids.contains(id) {
+                    descendant = true;
+                    break;
+                }
+                depth += 1;
+                if depth > parents.len() {
+                    break;
+                }
+                ancestor = parents.get(id);
+            }
+            if descendant {
+                continue;
+            }
             let Some(&idx) = occ_index.get(&occ_id) else {
                 continue;
             };
@@ -145,6 +167,7 @@ pub(crate) fn state_member_poses(
             };
             let occ = &ir.model.occurrences[idx];
             let local = occ.transform.unwrap_or(identity);
+            let contained = contained_local(ir, idx, &parents);
             let member_world = parent_world.compose(local).map_err(|_| {
                 CodecError::malformed("F3D rigid-group occurrence transform overflow")
             })?;
@@ -159,22 +182,74 @@ pub(crate) fn state_member_poses(
                 parent_world,
                 member_world,
                 locator: connector.frame,
+                contained,
                 anchor_explicit: has_explicit,
                 unplaced_identity: !has_explicit,
             });
         }
 
-        let Some(group_frame) = agreed_group_frame(&resolved)? else {
-            continue;
+        let plain = agreed_group_frame(&resolved, false)?;
+        let agreed = match plain {
+            Some(frame) => Some(frame),
+            None => agreed_group_frame(&resolved, true)?,
+        };
+        let use_contained = plain.is_none();
+        let assumed = agreed.is_none();
+        let group_frame = match agreed {
+            Some(frame) => frame,
+            None => {
+                let explicit_count = resolved
+                    .iter()
+                    .filter(|member| member.anchor_explicit)
+                    .count();
+                let anchor_count = if explicit_count == 0 {
+                    resolved
+                        .iter()
+                        .filter(|member| is_identity(member.locator))
+                        .count()
+                } else {
+                    explicit_count
+                };
+                if anchor_count < 2 {
+                    continue;
+                }
+                let Some(reference) = resolved.first() else {
+                    continue;
+                };
+                let reference_id = reach_occurrence(
+                    &keys,
+                    &ir.model.occurrences,
+                    &parents,
+                    &first.connectors[0].operand,
+                );
+                if reference.occ_idx.map(|i| &ir.model.occurrences[i].id) != reference_id.as_ref() {
+                    continue;
+                }
+                losses.push(crate::loss::F3dLossCode::AssemblyRigidGroupFirstMemberAssumed.note(
+                    format!("{scope_id}: disagreeing rigid-group poses assume the first member holds the group")
+                ));
+                reference
+                    .member_world
+                    .compose(reference.contained)
+                    .and_then(|world| world.compose(reference.locator))
+                    .map_err(|_| CodecError::malformed("F3D rigid-group reference overflow"))?
+            }
         };
         for member in resolved {
             let Some(idx) = member.occ_idx else {
                 continue;
             };
-            if !member.unplaced_identity {
+            if !assumed && !member.unplaced_identity {
                 continue;
             }
-            let Ok(inv_locator) = member.locator.try_inverse_affine() else {
+            let locator = if use_contained {
+                member.contained.compose(member.locator).map_err(|_| {
+                    CodecError::malformed("F3D rigid-group contained frame overflow")
+                })?
+            } else {
+                member.locator
+            };
+            let Ok(inv_locator) = locator.try_inverse_affine() else {
                 continue;
             };
             let Ok(inv_parent) = member.parent_world.try_inverse_affine() else {
@@ -186,28 +261,35 @@ pub(crate) fn state_member_poses(
             let local = inv_parent
                 .compose(target_world)
                 .map_err(|_| CodecError::malformed("F3D rigid-group local pose overflow"))?;
-            if !is_identity(local) {
-                candidates.entry(idx).or_default().push(local);
-            }
+            candidates.entry(idx).or_default().push((
+                scope_id
+                    .split(":design-parameter-scope")
+                    .next()
+                    .unwrap_or(scope_id),
+                ordinal,
+                local,
+            ));
         }
     }
 
     let mut updated = 0usize;
     let mut left_identity = 0usize;
     for (idx, proposed) in candidates {
-        let Some(&first) = proposed.first() else {
+        let Some(&(domain, latest, first)) = proposed.iter().max_by_key(|(_, order, _)| order)
+        else {
             continue;
         };
-        if !proposed
-            .iter()
-            .skip(1)
-            .all(|other| frames_agree(first, *other))
-        {
+        if proposed.iter().any(|(other_domain, order, pose)| {
+            (*other_domain != domain || *order == latest || latest == 0)
+                && !frames_agree(first, *pose)
+        }) {
             continue;
         }
         if let Some(occ) = ir.model.occurrences.get_mut(idx) {
-            if is_identity(occ.transform.unwrap_or(identity)) && !is_identity(first) {
-                if crate::xref::is_document_definition(&occ.prototype) {
+            if !frames_agree(occ.transform.unwrap_or(identity), first) {
+                if crate::xref::is_document_definition(&occ.prototype)
+                    && is_identity(occ.transform.unwrap_or(identity))
+                {
                     left_identity += 1;
                 }
                 occ.transform = Some(first);
@@ -219,11 +301,35 @@ pub(crate) fn state_member_poses(
     Ok(updated)
 }
 
+fn contained_local(
+    ir: &CadIr,
+    idx: usize,
+    parents: &BTreeMap<OccurrenceId, OccurrenceId>,
+) -> Transform {
+    let holder = &ir.model.occurrences[idx];
+    if !crate::xref::is_document_definition(&holder.prototype) {
+        return Transform::identity();
+    }
+    let mut children = ir
+        .model
+        .occurrences
+        .iter()
+        .filter(|o| parents.get(&o.id) == Some(&holder.id));
+    let Some(child) = children.next() else {
+        return Transform::identity();
+    };
+    if children.next().is_some() {
+        return Transform::identity();
+    }
+    child.transform.unwrap_or_default()
+}
+
 struct ResolvedMember {
     occ_idx: Option<usize>,
     parent_world: Transform,
     member_world: Transform,
     locator: Transform,
+    contained: Transform,
     anchor_explicit: bool,
     unplaced_identity: bool,
 }
@@ -343,18 +449,29 @@ fn compose_parent_world(
         .map(Some)
 }
 
-fn agreed_group_frame(resolved: &[ResolvedMember]) -> Result<Option<Transform>, CodecError> {
+fn agreed_group_frame(
+    resolved: &[ResolvedMember],
+    contained: bool,
+) -> Result<Option<Transform>, CodecError> {
+    let frame = |member: &ResolvedMember| {
+        let world = if contained {
+            member.member_world.compose(member.contained)?
+        } else {
+            member.member_world
+        };
+        world.compose(member.locator)
+    };
     let mut anchor_frames = resolved
         .iter()
         .filter(|member| member.anchor_explicit)
-        .map(|member| member.member_world.compose(member.locator))
+        .map(frame)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| CodecError::malformed("F3D rigid-group frame overflow"))?;
     if anchor_frames.is_empty() {
         anchor_frames = resolved
             .iter()
             .filter(|member| is_identity(member.locator))
-            .map(|member| member.member_world.compose(member.locator))
+            .map(frame)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| CodecError::malformed("F3D rigid-group frame overflow"))?;
     }

@@ -20,6 +20,14 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 ## 1. Container, header, and design records
 
+### DR-1283. Current member pose of a rigid group with disagreeing anchors
+
+**Question.** Which stored member pose is current when the anchors of a rigid group disagree?
+
+**Known.** An active rigid group stores ordered member connectors. Each locator gives a joint frame in its member. Occurrence poses can disagree with the common frame relation, including poses stored explicitly. Linked-holder locators use the contained occurrence frame. The decoder first checks the stored holder frames, then the contained occurrence frames over the same anchors. If both checks fail, the decoder assumes that the first connector holds the group and charges `assembly.rigid-group-first-member-assumed`.
+
+**Need.** Build a rigid group with three members. Move the first member, then move a different member. Save after each move and after a rebuild. Repeat with a linked member whose contained local pose is not identity. Compare stored current and operation poses with the reopened world poses. Identify the field that selects the current group reference.
+
 ### DR-1197. Control words of a tapered two-sided through-all Extrude
 
 **Question.** Do the two control words `2` or target option `1` change the through-all termination or the independent side taper laws?
