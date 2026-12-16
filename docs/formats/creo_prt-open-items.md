@@ -717,6 +717,17 @@ native.
 
 **Need.** We must know each equation to solve the section geometry.
 
+Save a section with one driven linear dimension between two explicitly
+identified points. Save the same section with a driving dimension. Change only
+the dimension value, then change only its horizontal, vertical, or aligned
+measurement control in separate saves. Retain the dimension ordinal, relation
+identifier, incidence operands, solved point coordinates, and complete native
+record bodies in each save. Compare the dimension-to-relation join and the
+operand roles before assigning the parameter to a neutral distance constraint.
+The comparison must distinguish a different measurement control from an
+incorrect parameter join when the stored value disagrees with the solved
+operand distance.
+
 ### SP-05. Type-1 direction selectors
 
 **Question.** How does the complete `b`, `c`, and `sign` selector tuple choose the rays and their order for a type-1 angular relation?
