@@ -1200,16 +1200,19 @@ fn restate(
             at: &at,
         };
     for constraint in relations {
-        let (relation, binding, unbound) = statement.relation(constraint, &minted);
-        if let SketchRelation::Coincident {
-            a: Operand::Entity(a),
-            b: Operand::Entity(b),
-        } = &relation
-        {
-            if a == b {
-                out.single_point.push(constraint.id.clone());
-                continue;
-            }
+        let (relations, binding, unbound) = statement.relation(constraint, &minted);
+        let single_point = relations.iter().any(|relation| {
+            matches!(
+                relation,
+                SketchRelation::Coincident {
+                    a: Operand::Entity(a),
+                    b: Operand::Entity(b),
+                } if a == b
+            )
+        });
+        if single_point {
+            out.single_point.push(constraint.id.clone());
+            continue;
         }
         if unbound {
             out.unbound.push(constraint.id.clone());
@@ -1226,16 +1229,24 @@ fn restate(
                 minted.push(parameter);
             }
         }
-        constraints.push(SketchConstraint {
-            id: constraint.id.clone(),
-            sketch: record.id.clone(),
-            relation,
-            name: None,
-            active: None,
-            native_options: native_options(constraint.definition.kind()),
-            source_settings: NativeOptions::new(),
-            native_ref: constraint.native_ref.clone().and_then(native_record_id),
-        });
+        for (index, relation) in relations.into_iter().enumerate() {
+            let id = if index == 0 {
+                constraint.id.clone()
+            } else {
+                SketchConstraintId::mint(format!("{}:coincident:{index}", constraint.id))
+                    .expect("a constraint identity with a nonblank suffix")
+            };
+            constraints.push(SketchConstraint {
+                id,
+                sketch: record.id.clone(),
+                relation,
+                name: None,
+                active: None,
+                native_options: native_options(constraint.definition.kind()),
+                source_settings: NativeOptions::new(),
+                native_ref: constraint.native_ref.clone().and_then(native_record_id),
+            });
+        }
     }
     out.bound.extend(bound);
     out.driven.extend(minted.parameters);

@@ -102,7 +102,7 @@ pub(super) struct Relations<'a> {
 }
 
 impl Relations<'_> {
-    /// The relation of `constraint`, the parameter its value binds, and
+    /// The relations of `constraint`, the parameter its value binds, and
     /// whether it is a dimension that binds no parameter of the design. Such
     /// a dimension states the value its parameter record stores, where the
     /// record stores one of the dimension's quantity.
@@ -110,17 +110,20 @@ impl Relations<'_> {
         &self,
         constraint: &SketchConstraint,
         minted: &Minted,
-    ) -> (SketchRelation<Planar>, Option<Binding>, bool) {
+    ) -> (Vec<SketchRelation<Planar>>, Option<Binding>, bool) {
         let kind = constraint.definition.kind();
         if let Some(relation) = self.shared_point(kind).or_else(|| self.geometric(kind)) {
-            return (relation, None, false);
+            return (vec![relation], None, false);
+        }
+        if let Some(relations) = self.coincidences(kind) {
+            return (relations, None, false);
         }
         let records = self.context.records;
         let measured = parameter(kind)
             .and_then(|parameter| Some((parameter, quantity(kind, parameter, records)?)));
         let Some((parameter, quantity)) = measured else {
             let dimension = parameter(kind).is_some() || class_quantity(kind).is_some();
-            return (self.native(kind, None), None, dimension);
+            return (vec![self.native(kind, None)], None, dimension);
         };
         let binding = self.binding(parameter, quantity, constraint.driving, minted);
         let value = match &binding {
@@ -134,7 +137,33 @@ impl Relations<'_> {
             .and_then(|value| self.dimension(kind, value))
             .unwrap_or_else(|| self.native(kind, value.and_then(|value| value.scalar(quantity))));
         let unbound = binding.is_none();
-        (relation, binding, unbound)
+        (vec![relation], binding, unbound)
+    }
+
+    fn coincidences(&self, kind: &Kind) -> Option<Vec<SketchRelation<Planar>>> {
+        let Kind::CoincidentLoci { loci } = kind else {
+            return None;
+        };
+        let operands = loci
+            .iter()
+            .map(|locus| self.operand(locus))
+            .collect::<Option<Vec<_>>>()?;
+        let (first, rest) = operands.split_first()?;
+        let mut others = Vec::new();
+        for operand in rest {
+            if operand != first && !others.contains(operand) {
+                others.push(operand.clone());
+            }
+        }
+        (!others.is_empty()).then(|| {
+            others
+                .into_iter()
+                .map(|operand| SketchRelation::Coincident {
+                    a: first.clone(),
+                    b: operand,
+                })
+                .collect()
+        })
     }
 
     /// The coincidence of three or more loci that name one point entity.
