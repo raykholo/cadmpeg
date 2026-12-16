@@ -19,6 +19,9 @@ pub struct Sheet {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Readings {
+    /// File and reader supplying the stored geometry. Absent on historical rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     pub volume: Option<f64>,
     pub bbox: Option<[[f64; 3]; 2]>,
     pub bodies: usize,
@@ -33,6 +36,57 @@ impl Readings {
             bodies: self.bodies,
             faces: self.faces,
         })
+    }
+}
+
+/// Historical complete native readings predate explicit provenance.
+fn native(r: &Readings) -> bool {
+    r.source.as_deref() == Some("native:cadmpeg")
+        || (r.source.is_none() && r.measured().is_some() && r.faces > 0)
+}
+
+/// Preserve stable geometry, refresh sheet settings, and judge against today's content.
+/// `None` means none of the persisted result fields changed (reader logs do not count).
+pub fn refresh(
+    old: Option<&Outcome>,
+    mut new: Outcome,
+    id: &str,
+    expected: Option<&Expect>,
+    made: u32,
+    history: &crate::changes::History,
+) -> Option<Outcome> {
+    if let Some(old) = old {
+        let keep = old.solidworks.as_ref().is_some_and(|r| native(r) && r.measured().is_some())
+            && !new.solidworks.as_ref().is_some_and(native)
+            || match (&old.measured, &new.measured) {
+                (Some(a), Some(b)) => super::measurements_same(a, b),
+                _ => false,
+            };
+        if keep {
+            if let Some(stored) = &old.solidworks {
+                let mut r = new.solidworks.take().unwrap_or_else(|| stored.clone());
+                r.volume = stored.volume;
+                r.bbox = stored.bbox;
+                r.bodies = stored.bodies;
+                r.faces = stored.faces;
+                r.source = stored.source.clone();
+                new.solidworks = Some(r);
+                new.measured = old.measured.clone();
+            }
+        }
+    }
+    if let Some(r) = &new.solidworks {
+        (new.verdict, new.summary, new.notes) = judge(id, r, expected, made, history);
+        new.measured = r.measured();
+    }
+    let fields = |o: &Outcome| serde_json::json!({
+        "verdict": o.verdict, "summary": o.summary, "notes": o.notes,
+        "measured": o.measured, "solidworks": o.solidworks,
+    });
+    if old.is_some_and(|old| fields(old) == fields(&new)) {
+        None
+    } else {
+        Some(new)
     }
 }
 
@@ -427,6 +481,22 @@ pub fn decode(tools: &Tools, file: &Path, work: &Path) -> Result<(Readings, Stri
         }
         Err(e) => log.push_str(&format!("\nmeasure: {e}")),
     }
+    if readings.measured().is_some() && readings.faces > 0 {
+        readings.source = Some("native:cadmpeg".into());
+    } else {
+        // Keep sheet settings from the native dump, but never mix geometry sources.
+        match super::decode(tools, file, "sldprt", &work.join("step-fallback")) {
+            Ok((m, fallback_log)) => {
+                readings.volume = Some(m.volume);
+                readings.bbox = Some(m.bbox);
+                readings.bodies = m.bodies;
+                readings.faces = m.faces;
+                readings.source = Some("step:solidcraft".into());
+                log.push_str(&format!("\n== STEP fallback\n{fallback_log}"));
+            }
+            Err(e) => log.push_str(&format!("\n== STEP fallback failed\n{e}")),
+        }
+    }
     Ok((readings, shorten_log(log)))
 }
 
@@ -645,6 +715,49 @@ mod tests {
     }
     fn judge_it(r: &Readings, e: Option<&Expect>) -> (Verdict, String, Vec<String>) {
         judge("W01a", r, e, 1, &Default::default())
+    }
+
+    #[test]
+    fn refresh_rejudges_equal_geometry_and_then_writes_nothing() {
+        let outcome = |r: Readings| Outcome {
+            verdict: Verdict::Mismatch,
+            summary: "old".into(), notes: vec![], measured: r.measured(),
+            solidworks: Some(r), internal: "log".into(),
+        };
+        let mut r = full_readings();
+        r.source = Some("native:cadmpeg".into());
+        r.sheet.thickness = Some(1.0);
+        let old = outcome(r.clone());
+        let e = expect(Sheet { thickness: Some(2.0), ..Default::default() });
+        r.sheet.thickness = Some(2.0);
+        r.volume = Some(6000.0023);
+        let candidate = outcome(r.clone());
+        let run = |old: &Outcome, new: Outcome, e: &Expect| {
+            refresh(Some(old), new, "W01a", Some(e), 1, &Default::default())
+        };
+        let updated = run(&old, candidate.clone(), &e).unwrap();
+        assert_eq!(updated.verdict, Verdict::Match);
+        assert_eq!(updated.measured.as_ref().unwrap().volume, 6000.0);
+        assert_eq!(updated.solidworks.as_ref().unwrap().sheet.thickness, Some(2.0));
+        // Recheck followed by remeasure (and back) reaches the same fixed point.
+        assert!(run(&updated, candidate.clone(), &e).is_none());
+        assert!(run(&updated, candidate.clone(), &e).is_none());
+        let changed = expect(Sheet { thickness: Some(3.0), ..Default::default() });
+        let mismatch = run(&updated, candidate.clone(), &changed).unwrap();
+        assert_eq!(mismatch.verdict, Verdict::Mismatch);
+        assert!(run(&mismatch, candidate, &changed).is_none());
+
+        r.source = Some("step:solidcraft".into());
+        r.volume = Some(9000.0);
+        r.faces = 21;
+        let fallback = outcome(r.clone());
+        assert!(run(&updated, fallback, &e).is_none());
+        // A successful dump with missing settings clears old settings, even on fallback.
+        r.sheet = Sheet::default();
+        let missing_setting = run(&updated, outcome(r), &e).unwrap();
+        assert_eq!(missing_setting.solidworks.unwrap().sheet.thickness, None);
+        let failed = Outcome { solidworks: None, measured: None, ..old.clone() };
+        assert!(run(&updated, failed, &e).is_none());
     }
 
     // ---- read_sheet ----
@@ -1902,6 +2015,10 @@ mod tests {
         assert_eq!(r.sheet.thickness, Some(2.0));
         assert_eq!(r.volume, Some(6000.0));
         assert_eq!(r.faces, 6);
+        assert_eq!(r.source.as_deref(), Some("native:cadmpeg"));
+        // The command and worker use this same entry point for the same upload.
+        let (again, _) = decode(&tools(&prog), &input, &d.join("work-again")).unwrap();
+        assert_eq!(serde_json::to_value(&r).unwrap(), serde_json::to_value(&again).unwrap());
         assert!(log.contains("== cadmpeg measure") && log.contains("measure-log"));
         assert!(d.join("work/input.sldprt").exists());
     }
