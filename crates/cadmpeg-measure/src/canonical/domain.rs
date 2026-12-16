@@ -271,6 +271,7 @@ impl<'ir> Carrier<'ir> {
             supports: [first, second],
             radius: radius * body.scale,
             normal_reversed: false,
+            stations: None,
             placement: body,
         })
     }

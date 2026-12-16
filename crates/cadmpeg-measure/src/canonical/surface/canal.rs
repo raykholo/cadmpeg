@@ -129,6 +129,9 @@ pub(crate) struct CanalChart<'ir> {
     /// Whether the carrier's normal, the radial direction `(B − C)/r`, is
     /// opposite `B_t × B_s`.
     pub(crate) normal_reversed: bool,
+    /// The sections that start the others, on a settled canal with
+    /// numerical supports.
+    pub(crate) stations: Option<Stations>,
 }
 
 /// The parameters of a support's foot grid, each with the support point
@@ -167,6 +170,15 @@ pub(crate) struct Frame {
 }
 
 pub(crate) type CanalFrame = Frame;
+
+/// Solved sections at fixed spine parameters; `None` where a section has no
+/// solution.
+pub(crate) type Stations = Arc<[(f64, Option<Frame>)]>;
+
+/// Stations in each interval between two spine breaks.
+const STATIONS_PER_INTERVAL: u32 = 4;
+// resource-cap: MAX_CANAL_STATIONS = 4
+const MAX_CANAL_STATIONS: u32 = 64;
 
 /// The `t`-derivatives of a section's centre, start direction, axis and
 /// angle.
@@ -918,6 +930,113 @@ impl<'ir> CanalChart<'ir> {
         t: f64,
         seeds: [Option<[f64; 2]>; 2],
     ) -> Measure<(Frame, FrameCache)> {
+        let Some(stations) = self
+            .stations
+            .as_ref()
+            .filter(|_| seeds.iter().all(Option::is_none))
+        else {
+            return self.started_frame(eval, t, seeds, None);
+        };
+        let period = self.period();
+        let apart = |station: f64| match period {
+            Some(period) => {
+                let ahead = (t - station).rem_euclid(period);
+                ahead.min(period - ahead)
+            }
+            None => (t - station).abs(),
+        };
+        let station = stations
+            .iter()
+            .min_by(|a, b| apart(a.0).total_cmp(&apart(b.0)));
+        if let Some((_, Some(station))) = station {
+            if let Some((frame, cache)) = unless_skipped(
+                self.started_frame(eval, t, station.seeds, Some(station.centre))
+                    .map(Some),
+            )? {
+                if self.same_branch(eval, station, &frame)? {
+                    return Ok((frame, cache));
+                }
+            }
+        }
+        self.started_frame(eval, t, [None, None], None)
+    }
+
+    /// Sections solved from the contact grid, so that they do not depend on
+    /// the sections a measurement asks for.
+    fn solved_stations(&self, eval: &Eval<'_, '_>) -> Measure<Stations> {
+        let spine = self.spine()?;
+        let [low, high] = spine.domain().unwrap_or([0.0, Self::span(&spine)]);
+        let mut breaks = spine.breaks();
+        breaks.retain(|t| t.is_finite() && *t > low && *t < high);
+        breaks.extend([low, high]);
+        breaks.sort_by(f64::total_cmp);
+        breaks.dedup();
+        let intervals = u32::try_from(breaks.len()).unwrap_or(u32::MAX);
+        let (cuts, count) = if intervals.saturating_mul(STATIONS_PER_INTERVAL) > MAX_CANAL_STATIONS
+        {
+            (vec![low, high], MAX_CANAL_STATIONS)
+        } else {
+            (breaks, STATIONS_PER_INTERVAL)
+        };
+        let mut parameters: Vec<f64> = cuts
+            .windows(2)
+            .flat_map(|pair| {
+                let (low, high) = (pair[0], pair[1]);
+                (0..count).map(move |index| grid_parameter(low, high, index, count))
+            })
+            .collect();
+        parameters.push(high);
+        let mut stations = Vec::new();
+        for t in parameters {
+            let frame = unless_skipped(
+                self.started_frame(eval, t, [None, None], None)
+                    .map(|(frame, _)| Some(frame)),
+            )?;
+            stations.push((t, frame));
+        }
+        Ok(Arc::from(stations))
+    }
+
+    /// Whether the contacts of `frame` follow from those of `station`: a
+    /// contact parameter moves no farther than the centres allow.
+    fn same_branch(&self, eval: &Eval<'_, '_>, station: &Frame, frame: &Frame) -> Measure<bool> {
+        let allowance =
+            4.0 * station.centre.distance(frame.centre) + self.point_resolution(frame.centre);
+        for index in 0..2 {
+            if !self.seeded(index) {
+                continue;
+            }
+            let (Some(from), Some(to)) = (station.seeds[index], frame.seeds[index]) else {
+                return Ok(false);
+            };
+            let distance = match &self.supports[index] {
+                CanalSupport::Surface(chart) => {
+                    let first = (**chart).chart().partials(eval, from[0], from[1])?;
+                    first.du.norm() * (to[0] - from[0]).abs()
+                        + first.dv.norm() * (to[1] - from[1]).abs()
+                }
+                CanalSupport::Edge(curve) => {
+                    let (_, tangent) =
+                        CurveChart::new(curve, self.placement)?.point_and_tangent(eval, from[0])?;
+                    tangent.norm() * (to[0] - from[0]).abs()
+                }
+            };
+            if !distance.is_finite() || distance > allowance {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The section at `t` solved from the contact parameters `seeds` and the
+    /// centre `start`, or from the spine point.
+    fn started_frame(
+        &self,
+        eval: &Eval<'_, '_>,
+        t: f64,
+        seeds: [Option<[f64; 2]>; 2],
+        start: Option<Point3>,
+    ) -> Measure<(Frame, FrameCache)> {
         let spine = self.spine()?;
         let before = eval.work.slice().consumed();
         let (anchor, anchor_rate, fast_units) =
@@ -931,7 +1050,7 @@ impl<'ir> CanalChart<'ir> {
             .ok_or_else(|| no_value("the blend spine has no tangent"))?;
         let r = self.radius;
         let resolution = self.point_resolution(anchor);
-        let mut centre = anchor;
+        let mut centre = start.unwrap_or(anchor);
         let mut seeds = seeds;
         let mut converged = None;
         let mut previous = f64::INFINITY;
@@ -1178,6 +1297,9 @@ impl<'ir> CanalChart<'ir> {
     /// contact directions turn parallel, so a face takes the section inside
     /// its own spine interval.
     pub(crate) fn settled_at(mut self, eval: &Eval<'_, '_>, t: f64) -> Measure<Self> {
+        if self.stations.is_none() && self.numerical_supports() {
+            self.stations = Some(self.solved_stations(eval)?);
+        }
         let frame = self.frame(eval, t, [None, None])?;
         self.normal_reversed = frame.beta > 0.0;
         Ok(self)
@@ -1301,7 +1423,7 @@ impl<'ir> CanalChart<'ir> {
     /// [`Self::column`] computed afresh, never reused.
     #[cfg(test)]
     pub(crate) fn computed_column(&self, eval: &Eval<'_, '_>, t: f64) -> Measure<CanalColumn> {
-        let (centre, cache) = self.frame_with_cache(eval, t, [None, None])?;
+        let (centre, cache) = self.started_frame(eval, t, [None, None], None)?;
         self.column_of(eval, t, centre, Some(&cache))
     }
 
@@ -1761,7 +1883,7 @@ mod tests {
             h: 1.0,
         };
         let spine = Curve {
-            id: cadmpeg_ir::ids::CurveId::mint("test:canal:curve#polyline").unwrap(),
+            id: cadmpeg_ir::ids::CurveId::mint("test:model:curve#polyline").unwrap(),
             geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
                 NurbsCurve::new(
                     1,
@@ -1797,6 +1919,7 @@ mod tests {
             radius: 1.0,
             placement: Placement::identity(),
             normal_reversed: false,
+            stations: None,
         };
         assert_eq!(canal.breaks().unwrap(), vec![1.0, 2.0]);
         let ctx = service_context();
@@ -1808,6 +1931,53 @@ mod tests {
             index: &owners.index,
             work: &slice,
         };
+        let parameters = [0.375, 1.375, 2.375];
+        let evaluate = |reverse: bool| {
+            let pass = PassAllowance::new(1 << 24);
+            let slice = pass.face_slice();
+            let eval = Eval {
+                ctx: &ctx,
+                index: &owners.index,
+                work: &slice,
+            };
+            let canal = canal.clone().settled(&eval).unwrap();
+            let mut results = Vec::new();
+            for index in 0..parameters.len() {
+                let index = if reverse {
+                    parameters.len() - 1 - index
+                } else {
+                    index
+                };
+                let t = parameters[index];
+                let before = pass.used();
+                let frame = canal.cached_frame(&eval, t).unwrap();
+                let units = pass.used() - before;
+                if nurbs_support {
+                    let mut jumped = frame;
+                    let seed = jumped.seeds[0].as_mut().unwrap();
+                    seed[0] += 1.0;
+                    assert!(!canal.same_branch(&eval, &frame, &jumped).unwrap());
+                }
+                let (cold, _) = canal.started_frame(&eval, t, [None, None], None).unwrap();
+                let resolution = canal.point_resolution(cold.centre);
+                assert!(frame.centre.distance(cold.centre) <= resolution);
+                for s in [0.0, 0.5, 1.0] {
+                    assert!(canal.point(&frame, s).distance(canal.point(&cold, s)) <= resolution);
+                }
+                let mut signature = Vec::new();
+                for vector in [frame.axis, frame.start, frame.across] {
+                    signature.extend(components(vector).map(f64::to_bits));
+                }
+                signature.extend(
+                    [frame.centre.x, frame.centre.y, frame.centre.z, frame.beta].map(f64::to_bits),
+                );
+                let seeds = frame.seeds.map(|seed| seed.map(bits));
+                results.push((index, signature, seeds, units));
+            }
+            results.sort_by_key(|entry| entry.0);
+            results
+        };
+        assert_eq!(evaluate(false), evaluate(true));
         let chart = Chart::Canal(Arc::new(canal));
         let mut area = 0.0;
         for (t, length) in [(0.5, 1.0), (1.5, 2.0), (2.5, 3.0)] {
@@ -1916,6 +2086,7 @@ mod tests {
             radius: 2.0,
             placement: Placement::identity(),
             normal_reversed: false,
+            stations: None,
         };
         let _ = (floor_id, wall_id);
 
@@ -2242,6 +2413,7 @@ mod tests {
             radius: 2.0,
             placement: Placement::identity(),
             normal_reversed: false,
+            stations: None,
         };
         assert!((canal.period().expect("closed spine period") - TAU).abs() < 1.0e-12);
         let ctx = service_context();
@@ -2329,6 +2501,7 @@ mod tests {
             radius: 2.0,
             placement: Placement::identity(),
             normal_reversed: false,
+            stations: None,
         };
         let ctx = service_context();
         let owners = Owners::new(&ir);
