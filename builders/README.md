@@ -70,3 +70,14 @@ unscripted entries that occupy batch positions. Each listed part includes all
 its variant IDs. Empty groups are reported without inventing part numbers.
 Invalid or unreadable inputs exit 2 with a filename-free error; valid reports
 exit 0. Focused tests: `builders.tests.test_live_gaps`.
+
+### Solid Edge VB local scopes
+
+`builders/tools/vb_scope.py` checks the generated `FixtureBuilder-SolidEdge.vb`
+without Windows or COM. `builders.tests.test_vb_scope` checks block balance,
+case-insensitive duplicate/shadowing declarations, and references to locals
+outside their declaring blocks, including Try/Catch/Finally branches. It handles
+continuations, statement separators, comments, strings, line labels and
+single-line If statements. This is a lexical guard for generated code, not a VB
+type checker: unknown names and member accesses require the Windows compiler.
+Run it on any VB file with `python3 builders/tools/vb_scope.py FILE.vb`; it exits 1 when it finds a problem.
