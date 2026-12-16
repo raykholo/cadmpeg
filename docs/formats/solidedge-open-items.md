@@ -12,9 +12,9 @@
 
 **Question.** Which outer version fields govern document streams?
 
-**Known.** The root contains `Versions`, `DocVersion2`, and `BuildVersions`. The embedded kernel token selects the Parasolid grammar.
+**Known.** The root contains `Versions`, `DocVersion2`, and `BuildVersions`. Their stream forms have lengths of 12, 4, and 8 bytes, respectively. `Versions` can change while `DocVersion2` and `BuildVersions` remain byte-identical. These changes alone do not identify a document version selector. The embedded kernel token selects the Parasolid grammar.
 
-**Need.** Save a part after a change to the document version setting. Compare the outer version record fields and the document stream forms to establish version admission rules.
+**Need.** Save a part twice without an edit, then save it after a change to the document version setting. Record the selected setting and the application build for each save. Compare the outer version records and the document stream forms across both the unchanged saves and the changed-setting save. Establish which fields select a stream grammar and which record save state before defining version admission rules.
 
 ### DR-1013. Intersection direction without a chart
 
