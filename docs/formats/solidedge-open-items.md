@@ -22,7 +22,9 @@
 
 **Known.** An intersection record references two support surfaces and a chart, and carries a sense byte. A chart carries base-parameter, scale, and point fields.
 
-**Need.** Establish chart-null semantics, the effects of support order and support sense, and the native parameter gauge.
+**Need.** Save the same intersection with a null chart and with a chart that states parameters. Keep the support geometry fixed. Compare records with the two support references exchanged, with each support sense reversed separately, and with the intersection sense reversed. Include a line and a closed conic, with trimmed edges that state endpoint parameters. Compare the endpoint parameters and evaluated endpoints to establish direction, parameter origin, and parameter scale independently.
+
+**Note.** The decoder uses an assumed frame when chart direction is unavailable and reports `curve.intersection-frame-from-supports-assumed`. Its support-order and support-sense handling does not establish the native parameter gauge. A synthetic test of that fallback establishes decoder behavior only.
 
 ### DR-1053. Swept surface with a stated scale
 
