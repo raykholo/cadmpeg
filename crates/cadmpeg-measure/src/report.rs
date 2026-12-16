@@ -601,6 +601,8 @@ accessors!(Witness {
 pub enum WitnessKind {
     /// A tangent edge shared with an established face.
     TangentEdge,
+    /// The sign that every closing assignment of a closed shell shares.
+    ShellClosure,
     /// The sign of a closed shell's volume.
     ShellSign,
     /// Linked faces of one sphere whose total area leaves one reading.

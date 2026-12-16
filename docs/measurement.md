@@ -238,6 +238,10 @@ Witnesses run across each shell containing an unconfirmed face:
 
 - **`owned_pole`:** A resolved degenerate edge at a sphere pole with non-seam analytic edges clearing the pole confirms or conflicts via pole membership.
 - **Tangent edge:** An opposite-sense non-seam edge shared with an established face whose normals agree within `1e-2` rad at vertices and midpoint votes `agree` or `disagree`.
+- **`shell_closure`:** A closed shell with measured vector areas and error bounds can settle the normal signs of its open faces. Open faces include `declared_orientation` faces with no witness or with a tangent-edge witness, including disputes. Other witnesses retain their rank. The closure witness replaces tangent votes in either direction; a settled sign that reverses a declared normal reports a conflict.
+
+  The test sums numeric closure errors and boundary length times model tolerance, with a rounding allowance. It searches both signs of each open vector area. For each coordinate, the sum of the absolute remaining components bounds every remaining signed sum. A branch outside that interval plus the error cannot close. A complete assignment survives only if its residual norm is within the error. The true assignment is one of the survivors, so a face with the same sign in all of them is settled. A face whose sign differs between two survivors, such as one of two opposite equal faces or a face below the error, keeps its state; a work cap keeps the state of every face. The search permits at most 64 open faces and 65,536 nodes per shell and charges the pass allowance for face reads and nodes.
+
 - **Shell sign:** A closed shell with one unconfirmed face confirms the reading producing positive outer volume (or negative void volume) beyond error.
 - **`shared_sphere`:** `k` linked unconfirmed faces of total declared area `A` on a sphere of area `S` confirm `declared` if `A <= S` and conflict if `A >= (k - 1)S` beyond area errors.
 
@@ -393,7 +397,7 @@ Because `measure` is not a verdict, `cadmpeg measure --mesh` exits `0` even when
 Three steps rely on sampling or geometric assumptions:
 
 1. Winding numbers use loop polylines refined to `1e-3` of the UV box diagonal (narrower features can flip winding).
-2. Tangent-edge witnesses treat tangent-continuous edges as smooth continuations (cusps vote incorrectly).
+2. Tangent-edge witnesses treat tangent-continuous edges as smooth continuations (cusps vote incorrectly). A conclusive shell-closure witness replaces this vote.
 3. Non-analytic curve extrema sample derivatives at Gauss-Kronrod nodes and bisect sign changes (pairs of close roots inside one interval can be missed).
 
 To compare geometry before and after a code change (within the same `IR_VERSION`):

@@ -366,3 +366,71 @@ fn a_hemisphere_sheet_has_one_area_under_both_readings() {
         .iter()
         .any(|caveat| caveat.code() == CaveatCode::OrientationUnconfirmed));
 }
+
+#[test]
+fn closure_confirms_a_cusp_dome_disputed_by_a_tangent_edge() {
+    let mut builder = Builder::new();
+    let low = builder.vertex([RADIUS, 0.0, 0.0]);
+    let high = builder.vertex([RADIUS, 0.0, LENGTH]);
+    let bottom = builder.circle([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], RADIUS, &low);
+    let rim = builder.circle(
+        [0.0, 0.0, LENGTH],
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0],
+        RADIUS,
+        &high,
+    );
+    let cylinder = builder.cylinder(Frame::z_up([0.0; 3]), RADIUS);
+    builder.face(
+        &cylinder,
+        Sense::Forward,
+        &[
+            vec![(bottom.clone(), Sense::Forward)],
+            vec![(rim.clone(), Sense::Reversed)],
+        ],
+        false,
+    );
+    let dome = builder.sphere(Frame::z_up([0.0, 0.0, LENGTH]), RADIUS);
+    builder.face(&dome, Sense::Reversed, &[vec![(rim, Sense::Forward)]], true);
+    let disk = builder.plane([0.0; 3], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
+    builder.face(
+        &disk,
+        Sense::Forward,
+        &[vec![(bottom, Sense::Reversed)]],
+        true,
+    );
+    let ir = builder.finish(BodyKind::Solid);
+    let report = measure(&ir, &everything());
+    let domes = sphere_faces(&report);
+    let [dome] = domes.as_slice() else {
+        panic!("one dome")
+    };
+    let witness = dome
+        .orientation()
+        .witness()
+        .as_ref()
+        .expect("closure witness");
+    assert_eq!(*witness.kind(), WitnessKind::ShellClosure);
+    assert!(*witness.agrees());
+    assert_eq!(*dome.orientation().consistent(), Some(true));
+}
+
+#[test]
+fn closure_does_not_apply_to_an_open_shell() {
+    let mut builder = Builder::new();
+    let vertex = builder.vertex([RADIUS, 0.0, 0.0]);
+    let rim = builder.circle([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], RADIUS, &vertex);
+    let sphere = builder.sphere(Frame::z_up([0.0; 3]), RADIUS);
+    builder.face(
+        &sphere,
+        Sense::Forward,
+        &[vec![(rim, Sense::Forward)]],
+        true,
+    );
+    let ir = builder.finish(BodyKind::Solid);
+    let report = measure(&ir, &everything());
+    for dome in sphere_faces(&report) {
+        assert!(dome.orientation().witness().is_none());
+        assert_eq!(*dome.orientation().consistent(), None);
+    }
+}

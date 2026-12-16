@@ -27,6 +27,8 @@
 //!   When exactly one holds beyond the errors, it is every linked face's
 //!   reading.
 
+mod closure_witness;
+
 use crate::{fast_map, FastMap};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -154,6 +156,7 @@ impl<'ir> WitnessInput<'_, 'ir> {
             }
         }
         self.shell_signs(faces);
+        self.closure_readings(faces);
         Ok(())
     }
 
