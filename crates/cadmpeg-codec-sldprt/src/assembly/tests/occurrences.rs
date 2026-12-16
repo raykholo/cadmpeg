@@ -280,7 +280,6 @@ fn an_assembly_document_type_without_instances_is_an_external_definition() {
     assert!(definition.bodies.is_empty());
 }
 
-
 #[test]
 fn a_model_without_a_document_type_that_places_instances_is_a_sub_assembly() {
     let models = format!(
