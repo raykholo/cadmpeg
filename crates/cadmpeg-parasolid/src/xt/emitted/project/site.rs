@@ -2072,6 +2072,18 @@ impl<'a> BlendStaticContext<'a> {
     }
 }
 
+fn section_covers_face(
+    ctx: &DecodeContext<'_>,
+    solves: Option<&ReplaySolves>,
+    solved: &super::super::blend_surface::SolvedBlend,
+    spine: &cadmpeg_ir::geometry::CurveGeometry,
+    boundary: &[Point3],
+    allowed: f64,
+) -> Result<bool, CodecError> {
+    Ok(solved.holds
+        && ReplaySolves::covers(solves, ctx, &solved.cache, spine, boundary, allowed)? != Some(false))
+}
+
 /// Solve the cache of each blend face at `positions` in `faces`, and
 /// push what the solve states about each face, with its position, to
 /// `issues`.
@@ -2357,17 +2369,31 @@ where
                 _ => None,
             };
             let branch = radius * super::super::blend_surface::BLEND_VERTEX_MISS_RADIUS_FRACTION;
+            let mut boundary_points = covered.clone();
+            boundary_points.extend_from_slice(&vertices);
+            let boundary_allowed = branch.min(edge_allowance).min(1.0e-4);
+            let original_holds = solved.as_ref().is_some_and(|solved| solved.holds);
             let (held, off_vertex) = match solved {
-                Some(solved) if solved.holds => (Some(solved.cache), None),
+                Some(solved)
+                    if section_covers_face(
+                        ctx,
+                        solves,
+                        &solved,
+                        spine,
+                        &boundary_points,
+                        boundary_allowed,
+                    )? =>
+                {
+                    (Some(solved.cache), None)
+                }
                 Some(solved) => (None, Some(solved.cache)),
                 None => (None, None),
             };
             let (fitted, cache, spine) = if let Some(cache) = held {
                 (cache.fit_tolerance, cache, spine)
             } else {
-                // A blend the section solve leaves without a cache that holds
-                // takes the rolling-ball fit, which also rolls against a support
-                // blend; the section cache that misses a vertex is the fallback.
+                // Keep the section cache unless rolling on the procedural
+                // supports reduces its boundary miss.
                 // A refined spine chart can end where no ball centre solves, or
                 // miss the face's vertices; the stored chart it replaced, in the
                 // same parameters, is then the second spine the ball rolls along.
@@ -2470,8 +2496,39 @@ where
                         Err(_) => {}
                     }
                 }
-                match rolled.or(off_vertex.map(|cache| (cache, spine))) {
-                    Some((mut cache, cache_spine)) => {
+                let candidate = match (rolled, off_vertex) {
+                    (Some((cache, cache_spine)), Some(previous)) => {
+                        let previous_miss = ReplaySolves::vertex_miss(
+                            solves,
+                            ctx,
+                            &previous,
+                            spine,
+                            &boundary_points,
+                        )?;
+                        let candidate_miss = ReplaySolves::vertex_miss(
+                            solves,
+                            ctx,
+                            &cache,
+                            cache_spine,
+                            &boundary_points,
+                        )?;
+                        if candidate_miss.is_some_and(|miss| {
+                            previous_miss.is_none_or(|previous| miss < previous)
+                        }) {
+                            Some((cache, cache_spine, false))
+                        } else {
+                            Some((previous, spine, original_holds))
+                        }
+                    }
+                    (candidate, previous) => candidate
+                        .map(|(cache, spine)| (cache, spine, false))
+                        .or(previous.map(|cache| (cache, spine, original_holds))),
+                };
+                match candidate {
+                    Some((cache, cache_spine, true)) => {
+                        (cache.fit_tolerance, cache, cache_spine)
+                    }
+                    Some((mut cache, cache_spine, false)) => {
                         match ReplaySolves::vertex_miss(
                             solves,
                             ctx,
@@ -4571,6 +4628,60 @@ mod tests {
     use crate::xt::emitted::replay_solves::StateBaseline;
     use cadmpeg_core::decode::{DecodeArena, DecodeDepth, DecodePolicy, ResourceLimits};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn section_vertices_do_not_admit_a_cache_that_misses_a_contact_rail() {
+        use cadmpeg_ir::geometry::analytic::LineCurve;
+        use cadmpeg_ir::geometry::nurbs::{
+            NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis, WeightedPole3,
+        };
+        use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry};
+        use cadmpeg_ir::math::Vector3;
+        use cadmpeg_ir::scalar::NonZeroReal;
+
+        let arena = DecodeArena::new();
+        let ctx = DecodeContext::new(&arena, &DecodePolicy::default(), DecodeDepth::Design);
+        let spine = CurveGeometry::Solved(SolvedCurveGeometry::Line(
+            LineCurve::try_new(Point3::new(0.0, 2.0, 2.0), Vector3::new(1.0, 0.0, 0.0))
+                .unwrap(),
+        ));
+        let rows = [(0.0, 0.0), (4.0 / 3.0, 1.0), (8.0 / 3.0, 1.0), (4.0, 0.0)]
+            .into_iter()
+            .map(|(x, shift)| {
+                [(2.0, 0.0, 1.0), (0.0, 0.0, 0.5_f64.sqrt()), (0.0, 2.0, 1.0)]
+                    .map(|(y, z, weight)| WeightedPole3 {
+                        point: Point3::new(x, y, z + shift),
+                        weight: NonZeroReal::new(weight).unwrap(),
+                    })
+                    .to_vec()
+            })
+            .collect();
+        let cache = super::super::super::blend_surface::BlendCache {
+            surface: NurbsSurface::new(
+                NurbsSurfaceAxis::new(3, vec![0.0, 0.0, 0.0, 0.0, 4.0, 4.0, 4.0, 4.0], false),
+                NurbsSurfaceAxis::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], false),
+                NurbsPoleGrid::Rational { rows },
+                false,
+            )
+            .unwrap(),
+            fit_tolerance: 1.0e-5,
+        };
+        let vertices = [
+            Point3::new(0.0, 2.0, 0.0),
+            Point3::new(4.0, 2.0, 0.0),
+            Point3::new(0.0, 0.0, 2.0),
+            Point3::new(4.0, 0.0, 2.0),
+        ];
+        let miss = ReplaySolves::vertex_miss(None, &ctx, &cache, &spine, &vertices)
+            .unwrap()
+            .unwrap();
+        assert!(miss < 1.0e-7);
+        let solved = super::super::super::blend_surface::SolvedBlend { cache, holds: true };
+        assert!(section_covers_face(&ctx, None, &solved, &spine, &vertices, 1.0e-5).unwrap());
+        let mut boundary = vertices.to_vec();
+        boundary.push(Point3::new(2.0, 2.0, 0.0));
+        assert!(!section_covers_face(&ctx, None, &solved, &spine, &boundary, 1.0e-5).unwrap());
+    }
 
     #[test]
     fn ordered_fits_at_positive_step_preserves_serial_charge_and_refusal_order_with_interleaved_hits(
