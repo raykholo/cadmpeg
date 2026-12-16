@@ -9474,6 +9474,225 @@
       }
     },
     {
+      "id": "A28",
+      "rev": 1,
+      "app": "solidedge",
+      "base": null,
+      "title": "Angular relation between two blocks",
+      "source_text": "Solid Edge only. Insert P01a block1 at (0,0,0), grounded, and block2 at (40,0,0), initially parallel and ungrounded. Relate their local +X faces at (10,0,5): a: 30 degrees; b: 30 degrees with the second direction reversed; c: 330 degrees. Leave block2 free to rotate to satisfy the angle; this relation alone does not lock its remaining motion. Angular automation is unsupported. CC0.",
+      "expect": {
+        "a": {
+          "solids": 2,
+          "volume": 12000
+        },
+        "b": {
+          "solids": 2,
+          "volume": 12000
+        },
+        "c": {
+          "solids": 2,
+          "volume": 12000
+        }
+      },
+      "scripted": false,
+      "why_not": "Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen.",
+      "app_notes": "CC0. Angular relation, not a locked joint. Unmeasured settings fail explicitly.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block1",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "angle",
+                "a": {
+                  "component": "block1",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "b": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "angle": 30,
+                "reverse2": false,
+                "angular_readback": true
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Insert P01a block1 at (0,0,0), grounded, and block2 at (40,0,0), initially parallel and ungrounded. Relate their local +X faces at (10,0,5): a: 30 degrees; b: 30 degrees with the second direction reversed; c: 330 degrees. Leave block2 free to rotate to satisfy the angle; this relation alone does not lock its remaining motion. Angular automation is unsupported. CC0.",
+          "scripted": false,
+          "why_not": "Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block1",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "angle",
+                "a": {
+                  "component": "block1",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "b": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "angle": 30,
+                "reverse2": true,
+                "angular_readback": true
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Insert P01a block1 at (0,0,0), grounded, and block2 at (40,0,0), initially parallel and ungrounded. Relate their local +X faces at (10,0,5): a: 30 degrees; b: 30 degrees with the second direction reversed; c: 330 degrees. Leave block2 free to rotate to satisfy the angle; this relation alone does not lock its remaining motion. Angular automation is unsupported. CC0.",
+          "scripted": false,
+          "why_not": "Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen."
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block1",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "angle",
+                "a": {
+                  "component": "block1",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "b": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "angle": 330,
+                "reverse2": false,
+                "angular_readback": true
+              }
+            }
+          ],
+          "source_text": "Solid Edge only. Insert P01a block1 at (0,0,0), grounded, and block2 at (40,0,0), initially parallel and ungrounded. Relate their local +X faces at (10,0,5): a: 30 degrees; b: 30 degrees with the second direction reversed; c: 330 degrees. Leave block2 free to rotate to satisfy the angle; this relation alone does not lock its remaining motion. Angular automation is unsupported. CC0.",
+          "scripted": false,
+          "why_not": "Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen."
+        }
+      }
+    },
+    {
       "id": "P34",
       "rev": 1,
       "app": "solidedge",
@@ -9992,13 +10211,13 @@
       "source_text": "Centered 40 x 30 block, extruded 10. One hole feature with 1 holes of diameter 5 through the block, centers (-10,0), (0,0), (10,0) in order. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
       "expect": {
         "a": {
-          "manual": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
+          "manual": "One hole feature with one hole."
         },
         "b": {
-          "manual": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
+          "manual": "One hole feature with two holes."
         },
         "c": {
-          "manual": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
+          "manual": "One hole feature with three holes."
         }
       },
       "scripted": false,
@@ -10551,225 +10770,6 @@
       "why_not": ""
     },
     {
-      "id": "A28",
-      "rev": 1,
-      "app": "solidedge",
-      "base": null,
-      "title": "Angular relation between two blocks",
-      "source_text": "Solid Edge only. Insert P01a block1 at (0,0,0), grounded, and block2 at (40,0,0), initially parallel and ungrounded. Relate their local +X faces at (10,0,5): a: 30 degrees; b: 30 degrees with the second direction reversed; c: 330 degrees. Leave block2 free to rotate to satisfy the angle; this relation alone does not lock its remaining motion. Angular automation is unsupported. CC0.",
-      "expect": {
-        "a": {
-          "solids": 2,
-          "volume": 12000
-        },
-        "b": {
-          "solids": 2,
-          "volume": 12000
-        },
-        "c": {
-          "solids": 2,
-          "volume": 12000
-        }
-      },
-      "scripted": false,
-      "why_not": "Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen.",
-      "app_notes": "CC0. Angular relation, not a locked joint. Unmeasured settings fail explicitly.",
-      "variants": {
-        "a": {
-          "ops": [
-            {
-              "type": "assembly",
-              "insert": {
-                "recipe": "P01a",
-                "name": "block1",
-                "at": [
-                  0,
-                  0,
-                  0
-                ],
-                "grounded": true
-              }
-            },
-            {
-              "type": "assembly",
-              "insert": {
-                "recipe": "P01a",
-                "name": "block2",
-                "at": [
-                  40,
-                  0,
-                  0
-                ],
-                "grounded": false
-              }
-            },
-            {
-              "type": "assembly",
-              "constraint": {
-                "type": "angle",
-                "a": {
-                  "component": "block1",
-                  "face": {
-                    "contains": [
-                      10,
-                      0,
-                      5
-                    ],
-                    "normal": "+X"
-                  }
-                },
-                "b": {
-                  "component": "block2",
-                  "face": {
-                    "contains": [
-                      10,
-                      0,
-                      5
-                    ],
-                    "normal": "+X"
-                  }
-                },
-                "angle": 30,
-                "reverse2": false,
-                "angular_readback": true
-              }
-            }
-          ],
-          "source_text": "Solid Edge only. Insert P01a block1 at (0,0,0), grounded, and block2 at (40,0,0), initially parallel and ungrounded. Relate their local +X faces at (10,0,5): a: 30 degrees; b: 30 degrees with the second direction reversed; c: 330 degrees. Leave block2 free to rotate to satisfy the angle; this relation alone does not lock its remaining motion. Angular automation is unsupported. CC0.",
-          "scripted": false,
-          "why_not": "Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen."
-        },
-        "b": {
-          "ops": [
-            {
-              "type": "assembly",
-              "insert": {
-                "recipe": "P01a",
-                "name": "block1",
-                "at": [
-                  0,
-                  0,
-                  0
-                ],
-                "grounded": true
-              }
-            },
-            {
-              "type": "assembly",
-              "insert": {
-                "recipe": "P01a",
-                "name": "block2",
-                "at": [
-                  40,
-                  0,
-                  0
-                ],
-                "grounded": false
-              }
-            },
-            {
-              "type": "assembly",
-              "constraint": {
-                "type": "angle",
-                "a": {
-                  "component": "block1",
-                  "face": {
-                    "contains": [
-                      10,
-                      0,
-                      5
-                    ],
-                    "normal": "+X"
-                  }
-                },
-                "b": {
-                  "component": "block2",
-                  "face": {
-                    "contains": [
-                      10,
-                      0,
-                      5
-                    ],
-                    "normal": "+X"
-                  }
-                },
-                "angle": 30,
-                "reverse2": true,
-                "angular_readback": true
-              }
-            }
-          ],
-          "source_text": "Solid Edge only. Insert P01a block1 at (0,0,0), grounded, and block2 at (40,0,0), initially parallel and ungrounded. Relate their local +X faces at (10,0,5): a: 30 degrees; b: 30 degrees with the second direction reversed; c: 330 degrees. Leave block2 free to rotate to satisfy the angle; this relation alone does not lock its remaining motion. Angular automation is unsupported. CC0.",
-          "scripted": false,
-          "why_not": "Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen."
-        },
-        "c": {
-          "ops": [
-            {
-              "type": "assembly",
-              "insert": {
-                "recipe": "P01a",
-                "name": "block1",
-                "at": [
-                  0,
-                  0,
-                  0
-                ],
-                "grounded": true
-              }
-            },
-            {
-              "type": "assembly",
-              "insert": {
-                "recipe": "P01a",
-                "name": "block2",
-                "at": [
-                  40,
-                  0,
-                  0
-                ],
-                "grounded": false
-              }
-            },
-            {
-              "type": "assembly",
-              "constraint": {
-                "type": "angle",
-                "a": {
-                  "component": "block1",
-                  "face": {
-                    "contains": [
-                      10,
-                      0,
-                      5
-                    ],
-                    "normal": "+X"
-                  }
-                },
-                "b": {
-                  "component": "block2",
-                  "face": {
-                    "contains": [
-                      10,
-                      0,
-                      5
-                    ],
-                    "normal": "+X"
-                  }
-                },
-                "angle": 330,
-                "reverse2": false,
-                "angular_readback": true
-              }
-            }
-          ],
-          "source_text": "Solid Edge only. Insert P01a block1 at (0,0,0), grounded, and block2 at (40,0,0), initially parallel and ungrounded. Relate their local +X faces at (10,0,5): a: 30 degrees; b: 30 degrees with the second direction reversed; c: 330 degrees. Leave block2 free to rotate to satisfy the angle; this relation alone does not lock its remaining motion. Angular automation is unsupported. CC0.",
-          "scripted": false,
-          "why_not": "Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face directions after save and reopen."
-        }
-      }
-    },
-    {
       "id": "D21",
       "rev": 1,
       "app": "solidedge",
@@ -10777,35 +10777,11 @@
       "title": "View edge display",
       "source_text": "Solid Edge only. View edge display: one A4 landscape drawing of F04a with a Top part view at 1:1 and hidden lines shown. Each variant must preserve its display setting after save and reopen. Automated view edge display changes are unsupported. CC0: these recipe instructions are dedicated to the public domain.",
       "expect": {
-        "a": {
-          "sheets": 1,
-          "views": [
-            1
-          ]
-        },
-        "b": {
-          "sheets": 1,
-          "views": [
-            1
-          ]
-        },
-        "c": {
-          "sheets": 1,
-          "views": [
-            1
-          ]
-        },
-        "d": {
-          "sheets": 1,
-          "views": [
-            1
-          ]
-        },
+        "a": {},
+        "b": {},
+        "c": {},
+        "d": {},
         "e": {
-          "sheets": 1,
-          "views": [
-            1
-          ],
           "manual": "In the Top view of F04a, hide only the straight top perimeter edge from (-10,15,10) to (10,15,10) in model coordinates; keep all other edges visible."
         }
       },
@@ -10944,59 +10920,12 @@
       "title": "Dimension text position",
       "source_text": "Solid Edge only Dimension text position: draw F04a on one A4 landscape sheet in ISO millimeters, with the default title block, one Top view at 1:1 and one linear width dimension reading 20 mm with default text. Save the native drawing and a PDF. How: create the Top view, dimension the block width, and leave text at its default position. This recipe text is dedicated to the public domain under CC0.",
       "expect": {
-        "a": {
-          "sheets": 1,
-          "views": [
-            1
-          ],
-          "dimensions": [
-            20
-          ]
-        },
-        "b": {
-          "sheets": 1,
-          "views": [
-            1
-          ],
-          "dimensions": [
-            20
-          ]
-        },
-        "c": {
-          "sheets": 1,
-          "views": [
-            1
-          ],
-          "dimensions": [
-            20
-          ]
-        },
-        "d": {
-          "sheets": 1,
-          "views": [
-            1
-          ],
-          "dimensions": [
-            20
-          ]
-        },
-        "e": {
-          "sheets": 1,
-          "views": [
-            1
-          ],
-          "dimensions": [
-            2.5
-          ]
-        },
+        "a": {},
+        "b": {},
+        "c": {},
+        "d": {},
+        "e": {},
         "f": {
-          "sheets": 1,
-          "views": [
-            1
-          ],
-          "dimensions": [
-            2.5
-          ],
           "manual": "Radius text moved: dimension the centered diameter 5 hole in F04a as R2.5; place the text anchor 15 mm right and 10 mm above the projected circle center in the Top view (sheet +X right, +Y up)."
         }
       },

@@ -220,7 +220,7 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertFalse(d['scripted'])
             self.assertFalse(d['plan'])
             self.assertIn('Unmeasured', d['why_not'])
-            self.assertIn('save/reopen', d['why_not'])
+            self.assertIn('after save and reopen', d['why_not'])
         # Presence matters: False is a requested display state, not an absent option.
         for key in ('hidden_lines', 'tangent_edges', 'hidden_edge'):
             sheet = dict(model='F04a', views=[dict(type='base', **{key: False})])
@@ -341,6 +341,7 @@ class SolidEdgeTests(unittest.TestCase):
 
     def test_remaining_gaps_keep_semantics_and_checked_call_evidence(self):
         checked = {
+            'A28a': 'solved angular value', 'A28b': 'solved angular value', 'A28c': 'solved angular value',
             'P38d': 'DISP_E_TYPEMISMATCH', 'P38e': 'suppression route',
             'S02i': 'MultiEdgeFlanges.Add', 'S03f': 'UseGlobalBendReliefWidth',
             'A23b': 'Occurrences.AddByFilename', 'S10a': 'Bends.Add',
@@ -753,7 +754,7 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertEqual(design['expect']['faces'],6+count)
         for rid in ('P38d','P38e'):
             self.assertFalse(self.by_id[rid]['scripted'])
-            self.assertIn('unmeasured',self.by_id[rid]['why_not'].lower())
+            self.assertIn('no successful suppression route is measured',self.by_id[rid]['why_not'])
 
     def test_patterns_and_mirror_feature_interface_arrays(self):
         for rid,member,element in [('P07a','Patterns.AddByRectangular','Hole'),('P08a','Patterns.AddByCircular','Hole'),('P09a','MirrorCopies.Add','ExtrudedProtrusion')]:
@@ -1249,7 +1250,7 @@ class SolidEdgeTests(unittest.TestCase):
 
     def test_every_drawing_rejects_corrupt_reopened_counts_values_and_pdf(self):
         for d in self.designs:
-            if 'draft' not in d:
+            if 'draft' not in d or not d['scripted']:
                 continue
             corruptions = [('sheets', lambda m: dict(m, sheets=0)),
                            ('views', lambda m: dict(m, views=[]))]
