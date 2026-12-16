@@ -642,6 +642,12 @@ The arc starts at `t` = `0` and ends at the end angle.
 The end point of a straight edge is the start point plus the length times the
 direction. The unit normal of a planar face points out of the material.
 
+The decoder states a straight edge by its end points and direction, and an arc
+by its circle and its angle interval. An arc record whose two fixed values
+differ from the table, whose end angle is `0`, or whose vectors do not state a
+circle is not read and charges `feature.selection-unread`. A selected circular
+edge also charges `feature.selection-unread`.
+
 A proxy of 559 bytes that selects a straight edge holds the geometry class
 identifier at object offset 104, so that its geometry record starts at offset
 120 and the edge start point, the unit direction and the length are at object

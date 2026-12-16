@@ -1121,6 +1121,23 @@ Unstated regions:
 
 - `0..75` (75 B): Dimension pair, name-prefix selector, 18-byte extension, and unresolved properties. Relative to D.
 
+## `proxy_arc`
+
+Spec §7.6 · layout: byte offsets · size: 97 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `kind` | `u8` | little | spec | `u8` `16` · value `16` |
+| 1 | 24 | `center` | `f64[3]` | little | spec | `f64` center (3) |
+| 25 | 24 | `axis` | `f64[3]` | little | spec | `f64` unit axis (3) |
+| 49 | 24 | `start_vector` | `f64[3]` | little | spec | `f64` start vector (3) |
+| 73 | 8 | `one` | `f64` | little | spec | `f64` `1` · value `1.0` |
+| 81 | 8 | `zero` | `f64` | little | spec | `f64` `0` · value `0.0` |
+| 89 | 8 | `end_angle` | `f64` | little | spec | `f64` end angle |
+
 ## Not tabulated
 
 | Area | Spec | Reason |

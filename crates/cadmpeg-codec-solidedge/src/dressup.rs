@@ -5,7 +5,7 @@
 //! A feature whose slots do not resolve, or hold a value the specification
 //! does not state, stays unresolved and adds `feature.dressup-unread`. The
 //! edges a round or a chamfer selects are stated as picks with their line
-//! where the topology proxy stores a straight edge (§7.6). Every other
+//! where the topology proxy stores a straight or arc edge (§7.6). Every other
 //! selection is a topology proxy that the decoder does not read; it is stated
 //! as an unread selection and adds one `feature.selection-unread` note for
 //! the document. The stations of a variable-radius round read from the
@@ -199,7 +199,7 @@ fn is_proxy(
 }
 
 /// The selection of the edges the proxy a slot names stores, and whether the
-/// proxy stores a straight edge.
+/// proxy stores supported edge geometry.
 fn edges_of<O: MemberOrder>(
     cluster: &Cluster<'_>,
     types: &TypeTable,

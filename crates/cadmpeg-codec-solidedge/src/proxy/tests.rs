@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::unwrap_used)]
 
-use super::{edge_line, vertex_point, EdgeLine};
+use super::{edge_line, edge_selection, vertex_point, EdgeLine};
+use crate::psm::Object;
+use cadmpeg_ir::design::selection::{PickDomain, Picks, SetSelection};
+use cadmpeg_ir::geometry::InlineCurve;
 
 /// Agreement of a computed millimetre value with the hand-computed one.
 const EPS_MM: f64 = 1e-9;
@@ -77,4 +80,90 @@ fn a_direction_that_is_not_a_unit_vector_is_not_an_edge() {
 fn a_zero_length_is_not_an_edge() {
     let bytes = proxy(559, [0.0; 3], [1.0, 0.0, 0.0], 0.0);
     assert_eq!(edge_line(&bytes), None::<EdgeLine>);
+}
+
+/// An arc proxy with the reals of its geometry record in stored order.
+fn arc_proxy(reals: [f64; 12]) -> Vec<u8> {
+    let mut bytes = vec![0x16, 0x66, 0x43, 0x6b, 0x16, 0x3a];
+    bytes.extend([0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02]);
+    bytes.push(16);
+    bytes.extend(reals.iter().flat_map(|value| value.to_le_bytes()));
+    bytes
+}
+
+/// A quarter arc of radius 5 mm about the z axis.
+const QUARTER: [f64; 12] = [
+    0.010,
+    0.020,
+    0.030,
+    0.0,
+    0.0,
+    1.0,
+    0.005,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    std::f64::consts::FRAC_PI_2,
+];
+
+#[test]
+fn an_arc_states_its_circle_in_millimetres_and_its_angle_interval() {
+    let bytes = arc_proxy(QUARTER);
+    let proxy = Object {
+        id: 42,
+        form: 0,
+        flags: 0,
+        bytes: &bytes,
+    };
+    let (selection, stated): (SetSelection, _) = edge_selection(&proxy);
+    assert!(stated);
+    let Picks::Named(picks) = selection.picks else {
+        panic!("expected a named pick")
+    };
+    let [pick] = picks.as_slice() else {
+        panic!("expected one pick")
+    };
+    let Some(PickDomain::EdgeInterval { start, end }) = &pick.domain else {
+        panic!("expected an interval")
+    };
+    assert!(start.get().abs() <= EPS_MM);
+    assert!((end.get() - std::f64::consts::FRAC_PI_2).abs() <= EPS_MM);
+    let [InlineCurve::Circle(circle)] = pick.witness.as_ref().unwrap().curves.as_slice() else {
+        panic!("expected one circle")
+    };
+    assert!((circle.radius().get() - 5.0).abs() <= EPS_MM);
+}
+
+#[test]
+fn an_arc_record_that_does_not_read_stays_unread() {
+    let changed = |index: usize, value: f64| {
+        let mut reals = QUARTER;
+        reals[index] = value;
+        arc_proxy(reals)
+    };
+    let mut other_kind = arc_proxy(QUARTER);
+    other_kind[16] = 15;
+    let mut short = arc_proxy(QUARTER);
+    short.pop();
+    for bytes in [
+        changed(5, 2.0),
+        changed(6, 0.0),
+        changed(9, 2.0),
+        changed(10, 1.0),
+        changed(11, 0.0),
+        changed(11, f64::NAN),
+        other_kind,
+        short,
+    ] {
+        let proxy = Object {
+            id: 42,
+            form: 0,
+            flags: 0,
+            bytes: &bytes,
+        };
+        let (selection, stated): (SetSelection, _) = edge_selection(&proxy);
+        assert!(!stated);
+        assert!(matches!(selection.picks, Picks::Unread));
+    }
 }

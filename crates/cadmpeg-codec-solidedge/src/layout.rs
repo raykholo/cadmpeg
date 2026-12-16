@@ -850,3 +850,27 @@ pub(crate) mod sheet_long_name_prefix {
     /// Offset of `name_count` (`u32`, little-endian). Spec §14.2.
     pub(crate) const NAME_COUNT: usize = 75;
 }
+
+/// Byte offsets for the `proxy_arc` record.
+///
+/// Spec §7.6. Record length 97 B.
+pub(crate) mod proxy_arc {
+    /// Stated value of `kind` (`u8`). Spec §7.6.
+    pub(crate) const KIND_VALUE: u8 = 16;
+    /// Offset of `center` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const CENTER: usize = 1;
+    /// Offset of `axis` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const AXIS: usize = 25;
+    /// Offset of `start_vector` (`f64[3]`, little-endian). Spec §7.6.
+    pub(crate) const START_VECTOR: usize = 49;
+    /// Offset of `one` (`f64`, little-endian). Spec §7.6.
+    pub(crate) const ONE: usize = 73;
+    /// Stated value of `one` (`f64`). Spec §7.6.
+    pub(crate) const ONE_VALUE: f64 = 1.0;
+    /// Offset of `zero` (`f64`, little-endian). Spec §7.6.
+    pub(crate) const ZERO: usize = 81;
+    /// Stated value of `zero` (`f64`). Spec §7.6.
+    pub(crate) const ZERO_VALUE: f64 = 0.0;
+    /// Offset of `end_angle` (`f64`, little-endian). Spec §7.6.
+    pub(crate) const END_ANGLE: usize = 89;
+}

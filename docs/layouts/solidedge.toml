@@ -2616,3 +2616,63 @@ offset = 75
 type = "u32"
 source = "spec"
 anchor = "puts the name count at `D + 75`"
+
+[[record]]
+name = "proxy_arc"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
+section = "7.6"
+anchor = "| `16 66 43 6B 16 3A` | circular arc |"
+size = 97
+
+[[record.field]]
+name = "kind"
+offset = 0
+type = "u8"
+value = 16
+source = "spec"
+anchor = "`u8` `16`"
+
+[[record.field]]
+name = "center"
+offset = 1
+type = "f64[3]"
+source = "spec"
+anchor = "`f64` center (3)"
+
+[[record.field]]
+name = "axis"
+offset = 25
+type = "f64[3]"
+source = "spec"
+anchor = "`f64` unit axis (3)"
+
+[[record.field]]
+name = "start_vector"
+offset = 49
+type = "f64[3]"
+source = "spec"
+anchor = "`f64` start vector (3)"
+
+[[record.field]]
+name = "one"
+offset = 73
+type = "f64"
+value = 1.0
+source = "spec"
+anchor = "`f64` `1`"
+
+[[record.field]]
+name = "zero"
+offset = 81
+type = "f64"
+value = 0.0
+source = "spec"
+anchor = "`f64` `0`"
+
+[[record.field]]
+name = "end_angle"
+offset = 89
+type = "f64"
+source = "spec"
+anchor = "`f64` end angle"

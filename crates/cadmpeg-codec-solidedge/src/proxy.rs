@@ -2,15 +2,18 @@
 //! Topology proxies (`docs/formats/solidedge.md` §7.6): the geometry record of
 //! a `CLSID_JMTopologyProxy` object, read from the byte after its geometry
 //! class identifier. A straight edge is stated as a pick whose witness holds
-//! the edge end points.
+//! the edge end points, and an arc as a pick whose witness holds its circle.
 //!
 //! Stored lengths are metres; the design states millimetres.
 
+use crate::layout::proxy_arc;
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::selection::{
-    Anchor, MemberOrder, Members, PickTarget, Picked, Picks, Selection, Witness,
+    Anchor, MemberOrder, Members, PickDomain, PickTarget, Picked, Picks, Selection, Witness,
 };
+use cadmpeg_ir::geometry::{analytic::CircleCurve, InlineCurve};
 use cadmpeg_ir::math::{Point3, Vector3};
+use cadmpeg_ir::scalar::FiniteReal;
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::extents::MM_PER_M;
@@ -23,6 +26,11 @@ const REAL: usize = 8;
 const GEOMETRY_TAIL: [u8; 10] = [0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02];
 /// The geometry kind byte of a straight edge (§7.6).
 const GEOMETRY_LINE: u8 = 3;
+/// The first six bytes of the geometry class identifier of a circular arc
+/// (§7.6).
+const CLASS_ARC: [u8; 6] = [0x16, 0x66, 0x43, 0x6b, 0x16, 0x3a];
+/// Bytes of a geometry class identifier.
+const IDENTIFIER: usize = 16;
 /// Bytes from the geometry kind byte of a straight edge to its start, its
 /// direction and its length (§7.6).
 const LINE_START: usize = 1;
@@ -107,25 +115,76 @@ fn point(at: Vector3) -> Option<FinitePoint3> {
     FinitePoint3::new(Point3::new(at.x, at.y, at.z))
 }
 
-/// The selection of the edge a proxy object stores: one
-/// native pick whose witness holds the edge end points and direction.
-/// `Picks::Unread` where the object does not store a straight edge.
+/// The arc of the bytes of a topology proxy, in millimetres, with its end
+/// angle. `None` where the proxy holds no arc, a value is not finite, the
+/// vectors do not state a circle, the fixed values differ from §7.6, or the
+/// end angle is zero.
+fn edge_arc(bytes: &[u8]) -> Option<(CircleCurve, FiniteReal)> {
+    let at = geometry_at(bytes)?;
+    let class = bytes.get(at.checked_sub(IDENTIFIER)?..)?;
+    if !class.starts_with(&CLASS_ARC) || bytes.get(at) != Some(&proxy_arc::KIND_VALUE) {
+        return None;
+    }
+    let real = |offset: usize| View::f64_le_at(bytes, at.checked_add(offset)?);
+    let center = vector(bytes, at.checked_add(proxy_arc::CENTER)?)?;
+    let axis = vector(bytes, at.checked_add(proxy_arc::AXIS)?)?;
+    let start = vector(bytes, at.checked_add(proxy_arc::START_VECTOR)?)?;
+    if real(proxy_arc::ONE)? != proxy_arc::ONE_VALUE
+        || real(proxy_arc::ZERO)? != proxy_arc::ZERO_VALUE
+    {
+        return None;
+    }
+    let radius = start.norm();
+    let circle = CircleCurve::try_new(
+        Point3::new(
+            center.x * MM_PER_M,
+            center.y * MM_PER_M,
+            center.z * MM_PER_M,
+        ),
+        axis,
+        Vector3::new(start.x / radius, start.y / radius, start.z / radius),
+        radius * MM_PER_M,
+    )
+    .ok()?;
+    let end = FiniteReal::new(real(proxy_arc::END_ANGLE)?)?;
+    (end.get() != 0.0).then_some((circle, end))
+}
+
+/// The witness and the domain of the edge a proxy stores.
+fn edge_geometry(bytes: &[u8]) -> Option<(Witness, Option<PickDomain>)> {
+    if let Some((circle, end)) = edge_arc(bytes) {
+        let start = FiniteReal::new(proxy_arc::ZERO_VALUE)?;
+        return Some((
+            Witness {
+                curves: vec![InlineCurve::Circle(circle)],
+                ..Witness::default()
+            },
+            Some(PickDomain::EdgeInterval { start, end }),
+        ));
+    }
+    let line = edge_line(bytes)?;
+    Some((
+        Witness {
+            direction: UnitVector3::normalized(line.direction),
+            endpoints: Some([point(line.start)?, point(line.end())?]),
+            ..Witness::default()
+        },
+        None,
+    ))
+}
+
+/// The selection of the edge a proxy object stores: one native pick whose
+/// witness holds the end points and direction of a straight edge, or the
+/// circle of an arc with its angle interval. `Picks::Unread` where the object
+/// stores neither.
 pub(crate) fn edge_selection<O: MemberOrder>(proxy: &Object<'_>) -> (Selection<O>, bool) {
-    let read = edge_line(proxy.bytes).and_then(|line| {
+    let read = edge_geometry(proxy.bytes).and_then(|(witness, domain)| {
         let pick = Picked {
             target: PickTarget::Native { within: None },
             context: None,
             native: None,
-            domain: None,
-            witness: Some(Witness {
-                point: None,
-                direction: UnitVector3::normalized(line.direction),
-                endpoints: Some([point(line.start)?, point(line.end())?]),
-                frame: None,
-                curves: Vec::new(),
-                surface: None,
-                body: None,
-            }),
+            domain,
+            witness: Some(witness),
             resolved: None,
             resolution: None,
         };
