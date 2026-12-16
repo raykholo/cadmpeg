@@ -31,6 +31,7 @@ mod pcurves;
 mod ring_admission;
 mod round_trip;
 mod surface_curves;
+mod topology_losses;
 mod unstated_partitions;
 mod vertex_loop;
 mod wide_pointers;

@@ -4751,15 +4751,54 @@ pub(crate) fn brep_losses(decoded: &mut Brep) -> Vec<cadmpeg_ir::report::loss::L
     let loops: std::collections::BTreeMap<_, _> =
         decoded.loops.iter().map(|lp| (&lp.id, &lp.face)).collect();
     let mut uses = std::collections::BTreeMap::new();
+    let mut self_radial_uses = std::collections::BTreeSet::new();
     for coedge in &decoded.coedges {
         if let Some(shell) = loops
             .get(&coedge.owner_loop)
             .and_then(|face| faces.get(face))
         {
-            *uses.entry((*shell, &coedge.edge)).or_insert(0usize) += 1;
+            let key = (*shell, &coedge.edge);
+            *uses.entry(key).or_insert(0usize) += 1;
+            if coedge.radial_next == coedge.id {
+                self_radial_uses.insert(key);
+            }
         }
     }
-    let unpaired = uses.values().filter(|count| **count != 2).count();
+    let degenerate_curves: std::collections::BTreeSet<_> = decoded
+        .curves
+        .iter()
+        .filter(|curve| {
+            matches!(
+                curve.geometry,
+                cadmpeg_ir::geometry::CurveGeometry::Solved(
+                    cadmpeg_ir::geometry::SolvedCurveGeometry::Degenerate(_)
+                )
+            )
+        })
+        .map(|curve| &curve.id)
+        .collect();
+    let collapsed_edges: std::collections::BTreeSet<_> = decoded
+        .edges
+        .iter()
+        .filter(|edge| {
+            edge.ends
+                .as_ref()
+                .is_some_and(|ends| ends.start == ends.end)
+                && edge
+                    .curve()
+                    .is_some_and(|curve| degenerate_curves.contains(curve))
+        })
+        .map(|edge| &edge.id)
+        .collect();
+    let unpaired = uses
+        .iter()
+        .filter(|(key, count)| {
+            **count != 2
+                && !(**count == 1
+                    && collapsed_edges.contains(key.1)
+                    && self_radial_uses.contains(*key))
+        })
+        .count();
     if unpaired != 0 {
         losses.push(SldprtLossCode::TopologyShellEdgeUnpaired.note(format!(
             "{unpaired} shell edge(s) have other than two coedge uses; shell closure is not established."
