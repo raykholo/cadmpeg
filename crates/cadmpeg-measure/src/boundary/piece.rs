@@ -871,7 +871,7 @@ impl<'ir> Piece<'ir> {
         value: f64,
         [ta, tb]: [f64; 2],
     ) -> Measure<Option<f64>> {
-        let Some((centre, axis)) = canal.section(eval, value)? else {
+        let Some((centre, axis)) = canal.section_plane(eval, value)? else {
             return Ok(None);
         };
         let height =
