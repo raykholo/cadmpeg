@@ -1657,7 +1657,7 @@ fn sweep_path_keeps_its_native_seed_when_the_input_edge_resolves() {
         json::from_value(cadmpeg_core::json!({
             "kind": "sweep",
             "value": {
-                "section": {"kind": "generated", "shape": {"kind": "circle"}},
+                "section": {"kind": "generated", "shape": {"kind": "circle", "value": {}}},
                 "path": {
                     "at": {"kind": "input"},
                     "picks": {"kind": "named", "value": [{
