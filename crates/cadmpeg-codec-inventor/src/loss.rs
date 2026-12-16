@@ -60,6 +60,8 @@ pub(crate) enum InventorLossCode {
     /// Sketch curves carry entity flags whose construction meaning is
     /// unresolved.
     SketchConstructionUnresolved,
+    /// Circular entity construction state uses the assumed flag meaning.
+    SketchCircularConstructionAssumed,
     /// A construction line stores a carrier that its endpoints do not lie on;
     /// the line stays native.
     SketchConstructionCarrierConflict,
@@ -474,6 +476,7 @@ impl InventorLossCode {
             Self::SketchDesignConstraintNative => "sketch.design-constraint-native",
             Self::FeatureRecordMalformed => "feature.record-malformed",
             Self::FeatureLabelUnusable => "feature.label-unusable",
+            Self::SketchCircularConstructionAssumed => "sketch.circular-construction-assumed",
             Self::SketchConstructionUnresolved => "sketch.construction-unresolved",
             Self::SketchConstructionCarrierConflict => "sketch.construction-carrier-conflict",
             Self::SketchDegenerateLineNative => "sketch.degenerate-line-native",
@@ -861,6 +864,7 @@ impl InventorLossCode {
             | Self::FeatureSurfaceLoftOperationAssumed
             | Self::FeatureLoftFinalModelContradicts
             | Self::FeatureProfileBodyUndecoded
+            | Self::SketchCircularConstructionAssumed
             | Self::SketchConstructionUnresolved
             | Self::SketchConstructionCarrierConflict
             | Self::SketchDegenerateLineNative

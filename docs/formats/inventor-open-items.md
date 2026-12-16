@@ -659,3 +659,21 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 **Known.** The ten-slot solid Bend Part vector has a boundary patch in slot 0, radius in slot 1, angle in slot 2 or arc length in slot 3, side in slot 5, body selection in slot 8, and dimensions in slot 9. Slots 4 and 6 are false; slot 7 is true. Side false selects positive and true selects negative. The boundary patch contains a profile selection of type `3b2477a4d1118f96000826bd0663dc09`. The body selection contains a surface-body wrapper. The size-mode selector is the null pattern of slots 2 and 3.
 
 **Need.** Save a solid bend with each remaining control changed separately. Reverse the sketch line and sketch plane separately. Compare the property vector, profile entity link and fixed material region. Vary the radius reference surface independently.
+
+### XX-TBD. Circular construction flag proof
+
+**Question.** Which entity flags distinguish construction circles and arcs from profile curves without an assumption?
+
+**Known.** A planar circular entity stores `entity_flags:u32`, two endpoint references, a center reference, a radius, and a state. Two null endpoint references and state 1 identify a full circle. Two non-null endpoint references and state 0 identify an arc. A profile selection names its used curves through entity-style links or named edges of a stored profile body. Such use supplies profile evidence. The decoder assumes construction for circular entities with `0x80000` and reports `sketch.circular-construction-assumed`.
+
+**Need.** Save matched sketches with construction state changed on a circle and an arc. Compare their entity flags, stored feature profile selections, and feature result edges. Repeat for ellipses and splines. A construction-bit proof requires no selected entity with the bit and at least five independently identified construction entities in three parts.
+
+**Note.** Aggregate evidence counts are below. Circular rows combine circles and arcs because the probe did not distinguish null endpoint references. “Other” means unclassified, not construction. No result-geometry construction classification was obtained. No ellipse was counted. The two counted splines were selected profile curves. All unlisted bits have zero set counts. These counts do not prove construction semantics.
+
+| Curve record | Bit | Selected, set | Selected, clear | Other, set | Other, clear | Parts with other, set |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Circular | 6 | 162 | 416 | 750 | 340 | 9 |
+| Circular | 9 | 0 | 578 | 4 | 1086 | 1 |
+| Circular | 12 | 97 | 481 | 151 | 939 | 5 |
+| Circular | 19 | 0 | 578 | 14 | 1076 | 4 |
+| Spline | 2 | 2 | 0 | 0 | 0 | 0 |

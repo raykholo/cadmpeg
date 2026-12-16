@@ -1541,6 +1541,9 @@ fn decode_container<'a>(
                 unresolved.sketch_construction
             )));
         }
+        losses.extend(crate::sketch::circular_construction_losses(
+            &sketch_inventory.entities,
+        ));
         losses.extend(crate::sketch::carrier_conflict_loss(
             unresolved.sketch_carrier_conflicts,
         ));
