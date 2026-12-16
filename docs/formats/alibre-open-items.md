@@ -36,6 +36,18 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Need.** Parts with one feature of each family, saved in turn, with the new entity families compared against the state list. A sweep saved with each setting changed in turn (a partial path condition, a twist, a guide curve, a corner type, a path of several sketches, and a profile that is not a circle), with the attributes compared against the settings.
 
+#### Save matrix for operation identification
+
+| Family | Saves required | Comparison required |
+| --- | --- | --- |
+| Linear pattern | One seed, then two and three instances; change spacing; suppress the seed | Seed references, count and spacing parameters, direction, and instance faces |
+| Circular pattern | Two and three instances; change angle; reverse the axis | Axis reference, count, angle convention, and instance faces |
+| Mirror | One asymmetric seed; change the mirror plane; suppress the seed | Seed and plane references, body or feature scope, and reflected faces |
+| Shell | One box; remove one face; change thickness; reverse the thickness side | Removed-face signatures, thickness parameter, side field, and inner faces |
+| Thread | One cylindrical face; change pitch, depth, and handedness separately | Cylinder signature, parameter roles, thread representation, and resulting faces |
+| Draft | One wall and one neutral plane; change angle and reverse pull direction | Wall signatures, neutral plane, pull direction, angle sign, and resulting planes |
+| Rib | One open sketch on a box; change thickness and reverse the material side | Sketch and body references, thickness, extension, material side, and resulting faces |
+
 ### ALB-14. Chamfer side and controls
 
 **Question.** What do the chamfer side and control fields select?
