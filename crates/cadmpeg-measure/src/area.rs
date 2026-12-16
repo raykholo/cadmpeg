@@ -353,6 +353,15 @@ fn chart_span_bases(chart: &Chart<'_>, along_u: bool) -> Option<Vec<Option<SpanB
     }
 }
 
+/// Remove inverse square-root rates at either end of a spine panel.
+fn graded_parameter(a: f64, b: f64, x: f64) -> (f64, f64) {
+    let (sine, cosine) = (std::f64::consts::FRAC_PI_2 * x).sin_cos();
+    (
+        a + (b - a) * sine * sine,
+        (b - a) * std::f64::consts::PI * sine * cosine,
+    )
+}
+
 fn eval_gk15_normals(
     eval: &Eval<'_, '_>,
     column: &Column<'_, '_>,
@@ -446,7 +455,19 @@ fn inner_across(
         _ => (Vec::new(), 1.0),
     };
     let mut charge = |units| eval.charge(units);
-    let mut eval_panel = |a: f64, b: f64| eval_gk15_normals(eval, &row, a, b);
+    let mut eval_panel = |a: f64, b: f64| {
+        if matches!(chart, Chart::Canal(canal) if canal.numerical_supports()) {
+            let xs = gauss_kronrod_nodes(0.0, 1.0);
+            let mut values = [[0.0; 1]; NODES];
+            for (value, x) in values.iter_mut().zip(xs) {
+                let (t, jacobian) = graded_parameter(a, b, x);
+                value[0] = row.normal(eval, t)?.norm() * jacobian / (b - a);
+            }
+            Ok(values)
+        } else {
+            eval_gk15_normals(eval, &row, a, b)
+        }
+    };
     let integral = integrate_panels(
         &mut charge,
         &mut eval_panel,
@@ -603,7 +624,19 @@ fn inner_across_coarse(
         _ => (Vec::new(), 1.0),
     };
     let mut charge = |units| eval.charge(units);
-    let mut eval_panel = |a: f64, b: f64| eval_gk7_normals(eval, &row, a, b);
+    let mut eval_panel = |a: f64, b: f64| {
+        if matches!(chart, Chart::Canal(canal) if canal.numerical_supports()) {
+            let xs = nodes_gk7(0.0, 1.0);
+            let mut values = [[0.0; 1]; NODES_GK7];
+            for (value, x) in values.iter_mut().zip(xs) {
+                let (t, jacobian) = graded_parameter(a, b, x);
+                value[0] = row.normal(eval, t)?.norm() * jacobian / (b - a);
+            }
+            Ok(values)
+        } else {
+            eval_gk7_normals(eval, &row, a, b)
+        }
+    };
     let integral = integrate_gk7_panels(
         &mut charge,
         &mut eval_panel,
@@ -907,6 +940,30 @@ mod tests {
     use crate::context::Eval;
     use crate::test_support::builders::service_context;
     use cadmpeg_ir::math::{Point3, Vector3};
+
+    #[test]
+    fn graded_panels_integrate_a_square_root_tip() {
+        let mut charge = |_| Ok(());
+        let mut panel = |a, b| {
+            let mut values = [[0.0]; super::NODES];
+            for (value, x) in values.iter_mut().zip(super::gauss_kronrod_nodes(0.0, 1.0)) {
+                let (t, jacobian) = super::graded_parameter(a, b, x);
+                value[0] = t.sqrt() * jacobian / (b - a);
+            }
+            Ok(values)
+        };
+        let result = super::integrate_panels(
+            &mut charge,
+            &mut panel,
+            0.0,
+            1.0,
+            &[],
+            super::Target::inner([1.0]),
+        )
+        .unwrap();
+        assert!(result.converged);
+        assert!((result.value[0] - 2.0 / 3.0).abs() < 1.0e-12);
+    }
 
     #[test]
     fn elliptic_cylinder_area_uses_the_surface_density() {

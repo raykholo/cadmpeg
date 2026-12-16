@@ -481,6 +481,10 @@ impl<'ir> CanalChart<'ir> {
         CurveChart::new(self.spine, self.placement)
     }
 
+    pub(crate) fn numerical_supports(&self) -> bool {
+        (0..2).any(|index| self.seeded(index))
+    }
+
     /// Spine parameters where the anchor velocity can jump.
     pub(crate) fn breaks(&self) -> Measure<Vec<f64>> {
         Ok(self.spine()?.creases())
@@ -608,6 +612,11 @@ impl<'ir> CanalChart<'ir> {
                         }
                     }
                 }
+                if let Chart::Procedural(sweep) = &chart {
+                    if sweep.linear_v {
+                        return self.sweep_foot(eval, index, &chart, x, seed);
+                    }
+                }
                 let start = match chart.closed_invert(x).or(seed) {
                     Some(start) => start,
                     None => self.grid_start(eval, index, &chart, x)?,
@@ -619,13 +628,109 @@ impl<'ir> CanalChart<'ir> {
                 else {
                     return Err(no_value("a blend support has no foot point"));
                 };
-                Ok(Foot {
+                let foot = Foot {
                     point: reached,
                     seed: uv,
                     second: None,
-                })
+                };
+                if matches!(chart, Chart::Nurbs(_) | Chart::Procedural(_)) {
+                    self.polished(eval, index, x, foot)
+                } else {
+                    Ok(foot)
+                }
             }
         }
+    }
+
+    /// Eliminate the affine sweep coordinate before solving the directrix contact.
+    fn sweep_foot(
+        &self,
+        eval: &Eval<'_, '_>,
+        index: usize,
+        chart: &Chart<'_>,
+        centre: Point3,
+        seed: Option<[f64; 2]>,
+    ) -> Measure<Foot> {
+        let project = |u| -> Measure<Foot> {
+            let first = chart.partials(eval, u, 0.0)?;
+            let square = first.dv.dot(first.dv);
+            if !square.is_finite() || square <= 0.0 {
+                return Err(no_value("a sweep direction vanishes"));
+            }
+            let v = centre.vector_from(first.point).dot(first.dv) / square;
+            Ok(Foot {
+                point: offset(first.point, first.dv.scale(v)),
+                seed: [u, v],
+                second: None,
+            })
+        };
+        let start = match seed {
+            Some(seed) => seed,
+            None => {
+                let Chart::Procedural(sweep) = chart else {
+                    return Err(no_value("a sweep chart is required"));
+                };
+                let [low, high] = sweep.seeds[0];
+                let mut best = None;
+                let mut distance = f64::INFINITY;
+                for node in 0..=CANAL_CURVE_FOOT_GRID {
+                    let foot = project(grid_parameter(low, high, node, CANAL_CURVE_FOOT_GRID))?;
+                    let next = foot.point.distance(centre);
+                    if next < distance {
+                        distance = next;
+                        best = Some(foot.seed);
+                    }
+                }
+                best.ok_or_else(|| no_value("a sweep has no foot point"))?
+            }
+        };
+        let mut foot = project(start[0])?;
+        for _ in 0..MAX_CANAL_FOOT_STEPS {
+            let Some(second) =
+                unless_skipped(chart.second_partials(eval, foot.seed[0], foot.seed[1]))?
+            else {
+                break;
+            };
+            let first = second.first;
+            let reach = first.point.vector_from(centre);
+            let [uu, uv, vv] = second.second;
+            let a = first.du.dot(first.du) + reach.dot(uu);
+            let b = first.du.dot(first.dv) + reach.dot(uv);
+            let c = first.dv.dot(first.dv) + reach.dot(vv);
+            let curvature = a - b * b / c;
+            if !curvature.is_finite() || curvature <= 0.0 {
+                break;
+            }
+            let step = (reach.dot(first.du) - b * reach.dot(first.dv) / c) / curvature;
+            let settled =
+                step.abs() <= INVERSION_PARAMETER_RESOLUTION * foot.seed[0].abs().max(1.0);
+            let next = match unless_skipped(project(foot.seed[0] - step).map(Some))? {
+                Some(next)
+                    if settled || next.point.distance(centre) < foot.point.distance(centre) =>
+                {
+                    next
+                }
+                _ => break,
+            };
+            foot = next;
+            if settled {
+                return self.polished(eval, index, centre, foot);
+            }
+        }
+        let resolution = foot
+            .seed
+            .map(|value| INVERSION_PARAMETER_RESOLUTION * value.abs().max(1.0));
+        let Some((seed, point)) =
+            refine(chart, eval, centre, foot.seed, |uv| uv, resolution, None)?
+        else {
+            return Err(no_value("a sweep has no foot point"));
+        };
+        let foot = Foot {
+            point,
+            seed,
+            second: None,
+        };
+        self.polished(eval, index, centre, foot)
     }
 
     /// The nearest point of the parameter grid of support `index` to

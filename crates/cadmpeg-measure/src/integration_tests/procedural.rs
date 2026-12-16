@@ -1222,3 +1222,97 @@ fn a_round_whose_section_degenerates_on_its_boundary_reports_no_section_range() 
     };
     assert_eq!(range.reason(), UnavailableReason::EvaluationNoValue);
 }
+
+#[test]
+fn swept_contacts_converge_from_chord_spines() {
+    use crate::canonical::placement::Placement;
+    use crate::canonical::surface::canal::{CanalSupport, SupportChart};
+    use crate::canonical::Carrier;
+    use crate::owners::Owners;
+
+    for circular in [false, true] {
+        let mut ir = plane_fillet();
+        let profile = if circular {
+            SolvedCurveGeometry::Circle(
+                CircleCurve::try_new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Vector3::new(0.0, 0.0, 1.0),
+                    Vector3::new(1.0, 0.0, 0.0),
+                    RADIUS,
+                )
+                .unwrap(),
+            )
+        } else {
+            SolvedCurveGeometry::Line(
+                LineCurve::try_new(Point3::new(0.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0))
+                    .unwrap(),
+            )
+        };
+        let directrix = add_curve(&mut ir, "contact-profile", profile);
+        let mut support = ir.geometry.surfaces[0].clone();
+        support.id = SurfaceId::new("swept-contact").unwrap();
+        let support_id = support.id.clone();
+        ir.geometry.surfaces.push(support);
+        make_procedural(
+            &mut ir,
+            &support_id,
+            "contact-sweep",
+            ProceduralSurfaceDefinition::LinearSweep(
+                LinearSweepSurfaceConstruction::try_new(directrix, Vector3::new(0.0, 0.0, 1.0))
+                    .unwrap(),
+            ),
+        );
+        let poles = (0..=4)
+            .map(|i| {
+                let t = f64::from(i) / 4.0;
+                if circular {
+                    let angle = 0.2 + t;
+                    Point3::new(
+                        (RADIUS + BALL) * angle.cos(),
+                        (RADIUS + BALL) * angle.sin(),
+                        BALL,
+                    )
+                } else {
+                    Point3::new(BALL * (1.0 + 0.1 * t), LENGTH * t, BALL)
+                }
+            })
+            .collect();
+        let spine_id = add_curve(
+            &mut ir,
+            "chord-spine",
+            SolvedCurveGeometry::Nurbs(
+                NurbsCurve::new(
+                    1,
+                    vec![0.0, 0.0, 0.25, 0.5, 0.75, 1.0, 1.0],
+                    NurbsPoles3::from_lanes(poles, None).unwrap(),
+                    false,
+                )
+                .unwrap(),
+            ),
+        );
+        ir.finalize();
+        with_canal(&ir, |canal, eval| {
+            let owners = Owners::new(&ir);
+            let support = owners.surface(support_id.as_str()).unwrap();
+            let carrier = Carrier::resolve_in(&owners, support, Placement::identity()).unwrap();
+            let mut canal = canal.clone();
+            canal.supports[1] = CanalSupport::Surface(Box::new(
+                SupportChart::of(carrier.chart().unwrap()).unwrap(),
+            ));
+            canal.spine = ir
+                .geometry
+                .curves
+                .iter()
+                .find(|c| c.id == spine_id)
+                .unwrap();
+            for i in 0..201 {
+                let t = (f64::from(i) + 0.5) / 201.0;
+                let p = canal.partials(eval, t, 0.0).unwrap().point;
+                assert!(p.z.abs() < 1.0e-9);
+                let radius = if circular { p.x.hypot(p.y) } else { p.x };
+                let expected = if circular { RADIUS + BALL } else { BALL };
+                assert!((radius - expected).abs() < 1.0e-9);
+            }
+        });
+    }
+}
