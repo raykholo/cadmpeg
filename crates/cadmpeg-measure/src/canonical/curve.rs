@@ -84,6 +84,9 @@ fn solved_kind(geometry: &SolvedCurveGeometry) -> CurveKind {
     }
 }
 
+/// Turn numbers up to this count in steps of one in binary64.
+const LAST_COUNTED_TURN: f64 = 0.5 / f64::EPSILON;
+
 /// The most periods of a periodic spline whose spans [`CurveChart::span_hulls`] repeats.
 // resource-cap: MAX_HULL_TURNS = 4
 const MAX_HULL_TURNS: f64 = 4.0;
@@ -289,7 +292,8 @@ impl<'ir> CurveChart<'ir> {
 
     /// Each part of a spline's knot spans in `[low, high]` with the box of the
     /// poles that carry the span; a periodic spline repeats its spans. `None`
-    /// when a weight is negative.
+    /// when a weight is negative or a periodic range has too many periods or
+    /// lies too far out to count them.
     pub(crate) fn span_hulls(&self, [low, high]: [f64; 2]) -> Option<Vec<([f64; 2], Aabb)>> {
         use cadmpeg_ir::geometry::nurbs::NurbsPoles3;
         let nurbs = self.nurbs?;
@@ -299,7 +303,7 @@ impl<'ir> CurveChart<'ir> {
             let period = self.period()?;
             let first = ((low - start) / period).floor();
             let turns = ((high - start) / period).floor() - first;
-            if !turns.is_finite() || turns > MAX_HULL_TURNS {
+            if !turns.is_finite() || turns > MAX_HULL_TURNS || first.abs() > LAST_COUNTED_TURN {
                 return None;
             }
             shifts = std::iter::successors(Some(first), |turn| Some(turn + 1.0))

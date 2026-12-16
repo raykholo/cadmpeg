@@ -333,6 +333,24 @@ mod tests {
         spline_box(knots, points, interval, false)
     }
 
+    fn spline(
+        knots: Vec<f64>,
+        points: Vec<cadmpeg_ir::math::Point3>,
+        periodic: bool,
+    ) -> cadmpeg_ir::geometry::Curve {
+        use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
+        use cadmpeg_ir::geometry::{Curve, CurveGeometry, SolvedCurveGeometry};
+        let degree = u32::try_from(knots.len() - points.len() - 1).expect("degree");
+        let nurbs = NurbsCurve::new(degree, knots, NurbsPoles3::Polynomial { points }, periodic)
+            .expect("spline");
+        Curve {
+            id: cadmpeg_ir::ids::CurveId::mint("test:model:curve#cubic").expect("identity"),
+            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)),
+            parameter_range: None,
+            source_object: None,
+        }
+    }
+
     fn spline_box(
         knots: Vec<f64>,
         points: Vec<cadmpeg_ir::math::Point3>,
@@ -342,17 +360,7 @@ mod tests {
         use crate::budget::{PassAllowance, WorkProfile};
         use crate::canonical::{curve::CurveChart, placement::Placement};
         use crate::context::Eval;
-        use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
-        use cadmpeg_ir::geometry::{Curve, CurveGeometry, SolvedCurveGeometry};
-        let degree = u32::try_from(knots.len() - points.len() - 1).expect("degree");
-        let nurbs = NurbsCurve::new(degree, knots, NurbsPoles3::Polynomial { points }, periodic)
-            .expect("spline");
-        let curve = Curve {
-            id: cadmpeg_ir::ids::CurveId::mint("test:model:curve#cubic").expect("identity"),
-            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)),
-            parameter_range: None,
-            source_object: None,
-        };
+        let curve = spline(knots, points, periodic);
         let chart = CurveChart::new(&curve, Placement::identity()).expect("chart");
         let ir = cadmpeg_ir::CadIr::empty();
         let ctx = crate::test_support::builders::service_context();
@@ -415,6 +423,25 @@ mod tests {
         assert!((found.aabb.min[0] - side).abs() < 5.0e-2);
         assert!((found.aabb.max[1] - side).abs() < 5.0e-2);
         assert!((found.aabb.min[1] + side).abs() < 5.0e-2);
+    }
+
+    #[test]
+    fn a_range_too_far_out_to_count_its_turns_has_no_span_hulls() {
+        use crate::canonical::{curve::CurveChart, placement::Placement};
+        let points = (0..12)
+            .map(|i| {
+                let turn = std::f64::consts::TAU * f64::from(i % 8) / 8.0;
+                cadmpeg_ir::math::Point3::new(turn.cos(), turn.sin(), 0.0)
+            })
+            .collect();
+        let curve = spline((0..=16).map(f64::from).collect(), points, true);
+        let chart = CurveChart::new(&curve, Placement::identity()).expect("chart");
+        assert_eq!(
+            chart.span_hulls([8.0, 16.0]).map(|hulls| hulls.len()),
+            Some(8)
+        );
+        let far = 2.0_f64.powi(56);
+        assert!(chart.span_hulls([far, far + 16.0]).is_none());
     }
 
     #[test]
