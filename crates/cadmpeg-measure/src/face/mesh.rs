@@ -120,10 +120,14 @@ impl<'ir> FaceInput<'_, 'ir> {
             ),
             Err(missing) => (missing.quantity(), None),
         };
-        let flux = self.flux_origin.map(|_| match &facts {
+        let flux = self.flux_origin.map(|origin| match &facts {
             Ok(MeshFacts {
                 flux: Some(flux), ..
             }) => Ok(FaceFlux {
+                origin,
+                reach: facts
+                    .as_ref()
+                    .map_or(f64::INFINITY, |facts| facts.aabb.reach_from(origin)),
                 declared: *flux,
                 complement: None,
             }),

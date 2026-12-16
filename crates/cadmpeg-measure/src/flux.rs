@@ -30,8 +30,8 @@ use crate::reason::UnavailableReason;
 use crate::region::Region;
 
 /// Flux components: volume, three first moments, three closure components,
-/// six second moments and three area moments.
-pub(crate) const FLUX: usize = 16;
+/// six second moments, three area moments and three closure moments.
+pub(crate) const FLUX: usize = 19;
 
 /// Integrated values and their error estimates.
 const TRACKED: usize = 2 * FLUX;
@@ -51,6 +51,8 @@ const SECOND_MOMENTS: usize = 7;
 /// The first area moment component; the components before it change sign
 /// with the oriented normal.
 const AREA_MOMENTS: usize = 13;
+/// The first component of `∫ d × n dA`, which is not a target of its own.
+const CLOSURE_MOMENT: usize = 16;
 
 /// One face's flux integrals and their error estimates.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,7 +80,11 @@ impl Flux {
     pub(crate) fn add_oriented(self, other: Self, sigma: f64) -> Self {
         Self {
             value: std::array::from_fn(|k| {
-                let factor = if k < AREA_MOMENTS { sigma } else { 1.0 };
+                let factor = if !(AREA_MOMENTS..CLOSURE_MOMENT).contains(&k) {
+                    sigma
+                } else {
+                    1.0
+                };
                 self.value[k] + factor * other.value[k]
             }),
             error: std::array::from_fn(|k| self.error[k] + other.error[k]),
@@ -95,6 +101,18 @@ impl Flux {
 
     pub(crate) fn closure(&self) -> [f64; 3] {
         std::array::from_fn(|axis| self.value[CLOSURE + axis])
+    }
+
+    /// `∫ d × n dA` with its error estimate; `None` where the passes that
+    /// measured the face do not integrate it.
+    pub(crate) fn closure_moment(&self) -> Option<([f64; 3], f64)> {
+        let error: f64 = self.triple_error(CLOSURE_MOMENT).iter().sum();
+        error.is_finite().then(|| {
+            (
+                std::array::from_fn(|axis| self.value[CLOSURE_MOMENT + axis]),
+                error,
+            )
+        })
     }
 
     pub(crate) fn area_moment(&self) -> [f64; 3] {
@@ -168,6 +186,9 @@ fn density(partials: &Partials, origin: Point3) -> [f64; FLUX] {
         d.x * magnitude,
         d.y * magnitude,
         d.z * magnitude,
+        d.y * normal.z - d.z * normal.y,
+        d.z * normal.x - d.x * normal.z,
+        d.x * normal.y - d.y * normal.x,
     ]
 }
 
@@ -181,12 +202,15 @@ fn scales(scale: f64, reach: f64) -> [f64; TRACKED] {
 
 /// The power of the distance from the reference point in each component's
 /// density, which is otherwise an area density.
-const DISTANCE_POWERS: [i32; FLUX] = [1, 2, 2, 2, 0, 0, 0, 3, 3, 3, 3, 3, 3, 1, 1, 1];
+const DISTANCE_POWERS: [i32; FLUX] = [1, 2, 2, 2, 0, 0, 0, 3, 3, 3, 3, 3, 3, 1, 1, 1, 1, 1, 1];
 
 /// The components a measurement pass targets. The second moments ride
 /// along without a goal of their own.
 pub(crate) const MEASURE_COMPONENTS: [bool; FLUX] = {
     let mut active = [true; FLUX];
+    active[CLOSURE_MOMENT] = false;
+    active[CLOSURE_MOMENT + 1] = false;
+    active[CLOSURE_MOMENT + 2] = false;
     let mut k = SECOND_MOMENTS;
     while k < AREA_MOMENTS {
         active[k] = false;
@@ -230,6 +254,7 @@ pub(crate) fn plane_orientation_flux(
     let normal = plane.eu.cross(plane.ev);
     let height = plane.origin.vector_from(origin).dot(normal);
     let mut flux = Flux::ZERO;
+    flux.error[CLOSURE_MOMENT..].fill(f64::INFINITY);
     flux.value[VOLUME] = height * area / 3.0;
     flux.error[VOLUME] = height.abs() * area_error / 3.0;
     for (axis, component) in [normal.x, normal.y, normal.z].into_iter().enumerate() {
@@ -294,6 +319,9 @@ pub(crate) fn triangle_flux(corners: [Point3; 3], origin: Point3) -> ([f64; FLUX
         magnitude * sum[0] / 6.0,
         magnitude * sum[1] / 6.0,
         magnitude * sum[2] / 6.0,
+        (sum[1] * normal.z - sum[2] * normal.y) / 6.0,
+        (sum[2] * normal.x - sum[0] * normal.z) / 6.0,
+        (sum[0] * normal.y - sum[1] * normal.x) / 6.0,
     ];
     let reach = d.iter().map(Vector3::norm).fold(0.0, f64::max);
     let bound = std::array::from_fn(|k| magnitude * reach.powi(DISTANCE_POWERS[k]));
@@ -375,6 +403,7 @@ fn orientation_from_tracked(
     error: [f64; ORIENTATION_TRACKED],
 ) -> Flux {
     let mut flux = Flux::ZERO;
+    flux.error[CLOSURE_MOMENT..].fill(f64::INFINITY);
     flux.value[VOLUME] = value[0];
     flux.error[VOLUME] = error[0] + value[ORIENTATION_FLUX].abs();
     for axis in 0..3 {
@@ -811,7 +840,7 @@ impl FluxFrame<'_, '_> {
         if self.active == SOLID_COMPONENTS {
             if let Some(exact) = polynomial_inner(&column, eval, [from, to], |p| {
                 let mut values = density(p, self.origin);
-                values[AREA_MOMENTS..].fill(0.0);
+                values[AREA_MOMENTS..CLOSURE_MOMENT].fill(0.0);
                 values
             })? {
                 return Ok(exact);
@@ -851,7 +880,7 @@ impl FluxFrame<'_, '_> {
         if self.active == SOLID_COMPONENTS {
             if let Some(exact) = polynomial_inner(&row, eval, [from, to], |p| {
                 let mut values = density(p, self.origin);
-                values[AREA_MOMENTS..].fill(0.0);
+                values[AREA_MOMENTS..CLOSURE_MOMENT].fill(0.0);
                 values
             })? {
                 return Ok(exact);
@@ -993,6 +1022,7 @@ impl FluxFrame<'_, '_> {
         cut: Option<LoopCut<'_>>,
     ) -> Measure<Flux> {
         let mut flux = Flux::ZERO;
+        flux.error[CLOSURE_MOMENT..].fill(f64::INFINITY);
         let along_u = self.along_u();
         let span_bases = self.span_bases(along_u.is_some());
         let bases = span_bases.as_deref();

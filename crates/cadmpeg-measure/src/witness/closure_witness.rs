@@ -46,9 +46,11 @@ impl<'ir> WitnessInput<'_, 'ir> {
             }
             let mut ids = Vec::new();
             let mut vectors = Vec::new();
-            let mut fixed = [0.0; 3];
-            let mut error = 0.0;
-            let mut magnitude = 0.0;
+            let mut fixed = [0.0; 6];
+            let mut origin = None;
+            let mut moments_available = true;
+            let mut error = [0.0; 2];
+            let mut magnitude = [0.0; 2];
             let mut count = 0.0;
             let mut complete = true;
             for face in self.owners.stated_shell_faces(&shell.id) {
@@ -68,8 +70,36 @@ impl<'ir> WitnessInput<'_, 'ir> {
                     .declared
                     .closure()
                     .map(|v| v * sign(result.row.orientation.declared_normal));
-                error += flux.declared.closure_error() + result.boundary_gap_area;
-                magnitude += vector.iter().map(|v| v.abs()).sum::<f64>();
+                error[0] += flux.declared.closure_error() + result.boundary_gap_area;
+                let common_origin = *origin.get_or_insert(flux.origin);
+                let shift = flux.origin.vector_from(common_origin);
+                let mut combined = [0.0; 6];
+                combined[..3].copy_from_slice(&vector);
+                if let Some((moment, numeric)) = flux.declared.closure_moment() {
+                    let area = flux.declared.closure();
+                    let correction = [
+                        shift.y * area[2] - shift.z * area[1],
+                        shift.z * area[0] - shift.x * area[2],
+                        shift.x * area[1] - shift.y * area[0],
+                    ];
+                    for axis in 0..3 {
+                        combined[axis + 3] = (moment[axis] + correction[axis])
+                            * sign(result.row.orientation.declared_normal);
+                    }
+                    error[1] += 16.0
+                        * f64::EPSILON
+                        * (moment.iter().map(|v| v.abs()).sum::<f64>()
+                            + shift.norm() * area.iter().map(|v| v.abs()).sum::<f64>())
+                        + numeric
+                        + shift.norm() * flux.declared.closure_error()
+                        + result.boundary_gap_area * (flux.reach + shift.norm());
+                } else {
+                    moments_available = false;
+                }
+                let vector = combined;
+                for axis in 0..6 {
+                    magnitude[axis / 3] += vector[axis].abs();
+                }
                 count += 1.0;
                 let open = result.row.measures.region == Some(RegionRule::DeclaredOrientation)
                     && result
@@ -86,7 +116,7 @@ impl<'ir> WitnessInput<'_, 'ir> {
                     ids.push(face.id.as_str());
                     vectors.push(vector);
                 } else if established(result) {
-                    for axis in 0..3 {
+                    for axis in 0..6 {
                         fixed[axis] += vector[axis];
                     }
                 } else {
@@ -95,11 +125,20 @@ impl<'ir> WitnessInput<'_, 'ir> {
                 }
             }
             // Cover rounding in accumulation, suffix intervals and search paths.
-            error += 32.0 * f64::EPSILON * (count + 1.0) * magnitude;
+            for group in 0..2 {
+                error[group] += 32.0 * f64::EPSILON * (count + 1.0) * magnitude[group];
+            }
+            if !moments_available {
+                fixed[3..].fill(0.0);
+                for vector in &mut vectors {
+                    vector[3..].fill(0.0);
+                }
+                error[1] = 0.0;
+            }
             if !complete || ids.is_empty() {
                 continue;
             }
-            let Some(readings) = shared_signs(fixed, &vectors, error, self.pass) else {
+            let Some(readings) = shared_signs_dual(fixed, &vectors, error, self.pass) else {
                 continue;
             };
             for (id, agrees) in ids.into_iter().zip(readings) {
@@ -125,18 +164,47 @@ impl<'ir> WitnessInput<'_, 'ir> {
     }
 }
 
-/// The sign of each vector that every closing assignment shares; `None` for a
-/// vector whose sign differs between two of them. Absent when no assignment
-/// closes or the search does not finish.
+/// Whether each group of three coordinates closes within its own error: the
+/// vector area and, after it, the moment.
+fn closes<const N: usize>(sum: &[f64; N], error: [f64; 2]) -> bool {
+    sum.chunks(3)
+        .enumerate()
+        .all(|(group, v)| v[0].hypot(v[1]).hypot(v[2]) <= error[group])
+}
+
+#[cfg(test)]
 fn shared_signs(
     fixed: [f64; 3],
     vectors: &[[f64; 3]],
     error: f64,
     pass: &PassAllowance,
 ) -> Option<Vec<Option<bool>>> {
+    shared_signs_dual(fixed, vectors, [error; 2], pass)
+}
+
+#[cfg(test)]
+fn four_list(
+    fixed: [f64; 3],
+    vectors: &[[f64; 3]],
+    error: f64,
+    pass: &PassAllowance,
+    limit: usize,
+) -> Option<Vec<Option<bool>>> {
+    four_list_dual(fixed, vectors, [error; 2], pass, limit)
+}
+
+/// The sign of each vector that every closing assignment shares; `None` for a
+/// vector whose sign differs between two of them. Absent when no assignment
+/// closes or the search does not finish.
+fn shared_signs_dual<const N: usize>(
+    fixed: [f64; N],
+    vectors: &[[f64; N]],
+    error: [f64; 2],
+    pass: &PassAllowance,
+) -> Option<Vec<Option<bool>>> {
     if vectors.len() > MAX_CLOSURE_FACES
-        || !error.is_finite()
-        || error < 0.0
+        || error.iter().any(|e| !e.is_finite())
+        || error.iter().any(|e| *e < 0.0)
         || fixed
             .iter()
             .chain(vectors.iter().flatten())
@@ -144,27 +212,39 @@ fn shared_signs(
     {
         return None;
     }
-    let size = |vector: &[f64; 3]| vector[0].hypot(vector[1]).hypot(vector[2]);
     let input_error = error;
+    let size = |vector: &[f64; N]| {
+        vector
+            .iter()
+            .enumerate()
+            .map(|(k, v)| v.abs() / input_error[k / 3].max(f64::MIN_POSITIVE))
+            .fold(0.0, f64::max)
+    };
     let mut error = error;
     let mut order = Vec::new();
     for (index, vector) in vectors.iter().enumerate() {
-        if vector.iter().all(|v| v.abs() <= input_error) {
+        if vector
+            .iter()
+            .enumerate()
+            .all(|(k, v)| v.abs() <= input_error[k / 3])
+        {
             // Removed faces retain both signs; their norm bounds either contribution.
-            error += size(vector);
+            for (group, triple) in vector.chunks(3).enumerate() {
+                error[group] += triple[0].hypot(triple[1]).hypot(triple[2]);
+            }
         } else {
             order.push(index);
         }
     }
-    if !error.is_finite() {
+    if error.iter().any(|e| !e.is_finite()) {
         return None;
     }
     let original_len = vectors.len();
     order.sort_by(|a, b| size(&vectors[*b]).total_cmp(&size(&vectors[*a])));
-    let vectors: Vec<[f64; 3]> = order.iter().map(|index| vectors[*index]).collect();
-    let mut suffix = vec![[0.0; 3]; vectors.len() + 1];
+    let vectors: Vec<[f64; N]> = order.iter().map(|index| vectors[*index]).collect();
+    let mut suffix = vec![[0.0; N]; vectors.len() + 1];
     for i in (0..vectors.len()).rev() {
-        for axis in 0..3 {
+        for axis in 0..N {
             suffix[i][axis] = suffix[i + 1][axis] + vectors[i][axis].abs();
         }
     }
@@ -180,7 +260,7 @@ fn shared_signs(
     let found = if search.visit(fixed, &mut path) {
         search.found?
     } else {
-        four_list(fixed, &vectors, error, pass, MAX_MITM_STEPS)?
+        four_list_dual(fixed, &vectors, error, pass, MAX_MITM_STEPS)?
     };
     let mut signs = vec![None; original_len];
     for (index, sign) in order.into_iter().zip(found) {
@@ -189,17 +269,17 @@ fn shared_signs(
     Some(signs)
 }
 
-struct Search<'a> {
-    vectors: &'a [[f64; 3]],
-    suffix: &'a [[f64; 3]],
-    error: f64,
+struct Search<'a, const N: usize> {
+    vectors: &'a [[f64; N]],
+    suffix: &'a [[f64; N]],
+    error: [f64; 2],
     pass: &'a PassAllowance,
     nodes: usize,
     found: Option<Vec<Option<bool>>>,
 }
 
-impl Search<'_> {
-    fn visit(&mut self, sum: [f64; 3], path: &mut Vec<bool>) -> bool {
+impl<const N: usize> Search<'_, N> {
+    fn visit(&mut self, sum: [f64; N], path: &mut Vec<bool>) -> bool {
         if self.nodes == MAX_CLOSURE_NODES
             || (self.nodes.is_multiple_of(WORK_BATCH) && !self.pass.charge_committed(WORK_BATCH))
         {
@@ -217,12 +297,11 @@ impl Search<'_> {
             return true;
         }
         let i = path.len();
-        if (0..3).any(|axis| sum[axis].abs() > self.suffix[i][axis] + self.error) {
+        if (0..N).any(|axis| sum[axis].abs() > self.suffix[i][axis] + self.error[axis / 3]) {
             return true;
         }
         if i == self.vectors.len() {
-            let norm = sum[0].hypot(sum[1]).hypot(sum[2]);
-            if norm <= self.error {
+            if closes(&sum, self.error) {
                 match &mut self.found {
                     None => self.found = Some(path.iter().copied().map(Some).collect()),
                     Some(found) => {
@@ -345,8 +424,8 @@ impl Work<'_> {
     }
 }
 
-fn quarter(
-    vectors: &[[f64; 3]],
+fn quarter<const N: usize>(
+    vectors: &[[f64; N]],
     start: usize,
     end: usize,
     axis: usize,
@@ -371,10 +450,10 @@ fn quarter(
     list
 }
 
-fn four_list(
-    fixed: [f64; 3],
-    vectors: &[[f64; 3]],
-    error: f64,
+fn four_list_dual<const N: usize>(
+    fixed: [f64; N],
+    vectors: &[[f64; N]],
+    error: [f64; 2],
     pass: &PassAllowance,
     limit: usize,
 ) -> Option<Vec<Option<bool>>> {
@@ -382,14 +461,17 @@ fn four_list(
     if n > 4 * MAX_QUARTER_FACES {
         return None;
     }
-    let spread: [f64; 3] = std::array::from_fn(|axis| vectors.iter().map(|v| v[axis].abs()).sum());
-    let axis = (0..3).max_by(|a, b| spread[*a].total_cmp(&spread[*b]))?;
+    let spread: [f64; N] = std::array::from_fn(|axis| vectors.iter().map(|v| v[axis].abs()).sum());
+    let axis = (0..N).max_by(|a, b| {
+        (spread[*a] / error[*a / 3].max(f64::MIN_POSITIVE))
+            .total_cmp(&(spread[*b] / error[*b / 3].max(f64::MIN_POSITIVE)))
+    })?;
     // Each sweep and acceptance sum has at most 65 additions. Their difference
     // is below 256 epsilon times the absolute input sum (including fixed).
     // Include subnormal rounding separately. This expands retrieval only.
     let rounding =
         256.0 * f64::EPSILON * (spread[axis] + fixed[axis].abs()) + 256.0 * f64::from_bits(1);
-    let width = error + rounding;
+    let width = error[axis / 3] + rounding;
     if !width.is_finite() {
         return None;
     }
@@ -446,7 +528,7 @@ fn four_list(
             let mask = a.mask | b.mask;
             let mut residual = fixed;
             for (index, vector) in vectors.iter().enumerate() {
-                for coordinate in 0..3 {
+                for coordinate in 0..N {
                     residual[coordinate] += if mask & (1_u64 << index) != 0 {
                         vector[coordinate]
                     } else {
@@ -454,9 +536,7 @@ fn four_list(
                     };
                 }
             }
-            if residual.iter().all(|v| v.abs() <= error)
-                && residual[0].hypot(residual[1]).hypot(residual[2]) <= error
-            {
+            if closes(&residual, error) {
                 let signs = (0..n).map(|index| Some(mask & (1_u64 << index) != 0));
                 match &mut found {
                     None => found = Some(signs.collect()),
@@ -483,6 +563,60 @@ fn four_list(
 #[cfg(test)]
 mod tests {
     use super::{four_list, shared_signs, PassAllowance, MAX_MITM_STEPS};
+
+    #[test]
+    fn moments_separate_mirrored_pairs_and_preserve_translation() {
+        let vectors = [
+            [1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            [-1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 0.0, 0.0, 2.0],
+            [0.0, -1.0, 0.0, 0.0, 0.0, 2.0],
+        ];
+        let fixed = [0.0, 0.0, 0.0, 0.0, 0.0, -6.0];
+        let expected = Some(vec![Some(true); 4]);
+        let pass = PassAllowance::new(MAX_MITM_STEPS);
+        assert_eq!(
+            super::shared_signs_dual(fixed, &vectors, [0.0; 2], &pass),
+            expected
+        );
+        assert_eq!(
+            super::four_list_dual(fixed, &vectors, [0.0; 2], &pass, MAX_MITM_STEPS),
+            expected
+        );
+        let areas = vectors.map(|v| [v[0], v[1], v[2]]);
+        assert_eq!(
+            shared_signs([0.0; 3], &areas, 0.0, &pass),
+            Some(vec![None; 4])
+        );
+        // Translation adds t cross vector-area to each moment.
+        let shifted = vectors.map(|mut v| {
+            v[3] += 3.0 * v[2] - 5.0 * v[1];
+            v[4] += 5.0 * v[0] - 2.0 * v[2];
+            v[5] += 2.0 * v[1] - 3.0 * v[0];
+            v
+        });
+        assert_eq!(
+            super::shared_signs_dual(fixed, &shifted, [0.0; 2], &pass),
+            expected
+        );
+    }
+
+    #[test]
+    fn cancelling_areas_and_moments_keep_both_signs() {
+        let vectors = [
+            [1.0, 0.0, 0.0, 0.0, 2.0, 0.0],
+            [-1.0, 0.0, 0.0, 0.0, -2.0, 0.0],
+        ];
+        assert_eq!(
+            super::shared_signs_dual(
+                [0.0; 6],
+                &vectors,
+                [0.0; 2],
+                &PassAllowance::new(MAX_MITM_STEPS)
+            ),
+            Some(vec![None; 2])
+        );
+    }
 
     fn exhaustive(fixed: [f64; 3], vectors: &[[f64; 3]], error: f64) -> Option<Vec<Option<bool>>> {
         let mut found: Option<Vec<Option<bool>>> = None;

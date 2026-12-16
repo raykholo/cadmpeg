@@ -221,6 +221,10 @@ struct FaceReadings {
 /// A face's fluxes under its readings.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FaceFlux {
+    /// The reference point of the fluxes.
+    pub(crate) origin: cadmpeg_ir::math::Point3,
+    /// A bound on the distance of the face from `origin`.
+    pub(crate) reach: f64,
     /// The flux of the region the face's declared orientation states, or
     /// of its region when the rule does not rest on the orientation.
     pub(crate) declared: Flux,
@@ -819,6 +823,8 @@ impl<'ir> FaceInput<'_, 'ir> {
         let flux = match (self.flux_origin, plane_area, &chart, &boundary, &region) {
             (None, ..) => None,
             (Some(origin), Some((plane, area, error)), ..) => Some(Ok(FaceFlux {
+                origin,
+                reach: f64::INFINITY,
                 declared: plane_orientation_flux(plane, origin, area, error),
                 complement: None,
             })),
@@ -1471,6 +1477,8 @@ fn face_flux(
         None
     };
     Ok(FaceFlux {
+        origin: frame.origin,
+        reach: frame.reach,
         declared,
         complement,
     })

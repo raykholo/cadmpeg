@@ -416,6 +416,69 @@ fn closure_confirms_a_cusp_dome_disputed_by_a_tangent_edge() {
 }
 
 #[test]
+fn moments_confirm_two_domes_whose_vector_areas_cancel() {
+    const OFFSET: f64 = RADIUS / 2.0;
+    const BUMP: f64 = RADIUS / 4.0;
+    let mut builder = Builder::new();
+    let up = [0.0, 0.0, 1.0];
+    let x = [1.0, 0.0, 0.0];
+    let low = builder.vertex([RADIUS, 0.0, 0.0]);
+    let high = builder.vertex([RADIUS, 0.0, LENGTH]);
+    let low_bump = builder.vertex([BUMP - OFFSET, 0.0, 0.0]);
+    let high_bump = builder.vertex([BUMP + OFFSET, 0.0, LENGTH]);
+    let bottom = builder.circle([0.0; 3], up, x, RADIUS, &low);
+    let rim = builder.circle([0.0, 0.0, LENGTH], up, x, RADIUS, &high);
+    let low_ring = builder.circle([-OFFSET, 0.0, 0.0], up, x, BUMP, &low_bump);
+    let high_ring = builder.circle([OFFSET, 0.0, LENGTH], up, x, BUMP, &high_bump);
+    let cylinder = builder.cylinder(Frame::z_up([0.0; 3]), RADIUS);
+    builder.face(
+        &cylinder,
+        Sense::Forward,
+        &[
+            vec![(bottom.clone(), Sense::Forward)],
+            vec![(rim.clone(), Sense::Reversed)],
+        ],
+        false,
+    );
+    let top = builder.plane([0.0, 0.0, LENGTH], up, x);
+    builder.face(
+        &top,
+        Sense::Forward,
+        &[
+            vec![(rim, Sense::Forward)],
+            vec![(high_ring.clone(), Sense::Reversed)],
+        ],
+        true,
+    );
+    let base = builder.plane([0.0; 3], [0.0, 0.0, -1.0], x);
+    builder.face(
+        &base,
+        Sense::Forward,
+        &[
+            vec![(bottom, Sense::Reversed)],
+            vec![(low_ring.clone(), Sense::Forward)],
+        ],
+        true,
+    );
+    for (centre, ring, sense) in [
+        ([OFFSET, 0.0, LENGTH], high_ring, Sense::Forward),
+        ([-OFFSET, 0.0, 0.0], low_ring, Sense::Reversed),
+    ] {
+        let sphere = builder.sphere(Frame::z_up(centre), BUMP);
+        builder.face(&sphere, Sense::Forward, &[vec![(ring, sense)]], true);
+    }
+    let ir = builder.finish(BodyKind::Solid);
+    let report = measure(&ir, &everything());
+    let domes = sphere_faces(&report);
+    assert_eq!(domes.len(), 2);
+    for dome in domes {
+        let witness = dome.orientation().witness().as_ref().expect("a witness");
+        assert_eq!(*witness.kind(), WitnessKind::ShellClosure);
+        assert_eq!(*dome.orientation().consistent(), Some(true));
+    }
+}
+
+#[test]
 fn closure_does_not_apply_to_an_open_shell() {
     let mut builder = Builder::new();
     let vertex = builder.vertex([RADIUS, 0.0, 0.0]);
