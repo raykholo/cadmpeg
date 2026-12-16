@@ -901,6 +901,10 @@ pub(crate) fn project(
             });
             continue;
         };
+        if node.kind() == 68 {
+            spun_surface(&nodes, &mut ir, &mut emitted, stream, surface, node, losses)?;
+            continue;
+        }
         if node.kind() == kind::SWEPT_SURF {
             swept_surface(&nodes, &mut ir, &mut emitted, stream, surface, node, losses)?;
             continue;
@@ -1427,6 +1431,111 @@ fn drop_unused_surfaces(
     }
 }
 
+fn spun_surface(
+    nodes: &Nodes<'_>,
+    ir: &mut CadIr,
+    emitted: &mut Emitted,
+    stream: u32,
+    index: u32,
+    node: Node<'_>,
+    losses: &mut Vec<LossNote>,
+) -> Result<(), CodecError> {
+    let read = || {
+        let profile = ptr(node, "profile")?;
+        let base = node.vector("base")?;
+        let axis = node.vector("axis")?;
+        let origin = FinitePoint3::new(Point3::new(
+            base[0] * MM_PER_METRE,
+            base[1] * MM_PER_METRE,
+            base[2] * MM_PER_METRE,
+        ))?;
+        let axis = cadmpeg_ir::units::SumSquaresUnitVector3::new(cadmpeg_ir::math::Vector3::new(
+            axis[0], axis[1], axis[2],
+        ))?;
+        let direction = cadmpeg_ir::units::UnitVector3::new(*axis.as_raw())?;
+        let id = curve_id(stream, profile);
+        let pending = if let Some(curve) = emitted.curve(ir, &id) {
+            if matches!(
+                curve.geometry.solved(),
+                Some(SolvedCurveGeometry::Unknown { .. })
+            ) {
+                return None;
+            }
+            None
+        } else {
+            Some(Curve {
+                id: id.clone(),
+                geometry: geometry::curve(nodes, *nodes.get(&profile)?)?,
+                parameter_range: None,
+                source_object: None,
+            })
+        };
+        Some((id, pending, origin, direction))
+    };
+    let owner = surface_id(stream, index);
+    let Some((profile, pending, origin, direction)) = read() else {
+        losses.push(
+            SolidEdgeLossCode::SurfaceSpunUnsupported
+                .note("SPUN_SURF profile or axis does not read; its carrier is unknown"),
+        );
+        ir.geometry.surfaces.push(Surface {
+            id: owner,
+            geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
+            source_object: None,
+        });
+        return Ok(());
+    };
+    let pushed = pending.is_some();
+    if let Some(curve) = pending {
+        emitted.push_curve(ir, curve);
+    }
+    let construction = cadmpeg_ir::ids::ProceduralSurfaceId::compose(
+        &cadmpeg_ir::identity_namespace!("solidedge", "brep", "surface-construction"),
+        (u64::from(stream) << 32) | u64::from(index),
+    );
+    ir.geometry.surfaces.push(Surface {
+        id: owner.clone(),
+        geometry: SurfaceGeometry::Procedural {
+            construction: construction.clone(),
+            cache: None,
+        },
+        source_object: None,
+    });
+    let definition =
+        cadmpeg_ir::geometry::surface_payloads::AxisRevolutionSurfaceConstruction::from_parts(
+            profile.clone(),
+            origin,
+            direction,
+        );
+    let admitted = cadmpeg_ir::document::procedural::ProceduralAdmission::new(&ir.geometry)
+        .add_surface(
+            &mut ir.geometry,
+            &owner,
+            cadmpeg_ir::geometry::ProceduralSurface::new(
+                construction,
+                ProceduralSurfaceDefinition::AxisRevolution(definition),
+                None,
+            ),
+        )?;
+    if let Err(error) = admitted {
+        ir.geometry.surfaces.pop();
+        if pushed {
+            ir.geometry.curves.pop();
+            emitted.curves.remove(&profile);
+        }
+        losses.push(
+            SolidEdgeLossCode::SurfaceSpunUnsupported
+                .note(format!("SPUN_SURF construction is not admitted: {error}")),
+        );
+        ir.geometry.surfaces.push(Surface {
+            id: owner,
+            geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
+            source_object: None,
+        });
+    }
+    Ok(())
+}
+
 /// A `SWEPT_SURF` as the linear sweep of its section curve along its unit
 /// direction, at unit parameter speed. The section curve joins the model when
 /// no edge has introduced it yet. A finite non-null `scale` uses that same
@@ -1889,6 +1998,54 @@ mod tests {
             [0.0, FRAC_PI_2]
         );
         assert_eq!(periodic_range([-1.0e-17, TAU], 0.0, TAU), [0.0, TAU]);
+    }
+
+    #[test]
+    fn spun_surface_revolves_line_and_arc_and_keeps_unreadable_profile_unknown() {
+        for (arc, profile) in [(false, 9), (true, 9), (false, 1), (false, 99)] {
+            let bytes = crate::test_support::spun_partition(arc, profile);
+            let records = PrimaryRecords::read(&bytes).unwrap().unwrap();
+            let nodes: Nodes<'_> = records.nodes().map(|node| (node.index(), node)).collect();
+            let mut ir = CadIr::empty();
+            let mut emitted = Emitted::default();
+            let mut losses = Vec::new();
+            super::spun_surface(&nodes, &mut ir, &mut emitted, 0, 5, nodes[&5], &mut losses)
+                .unwrap();
+            if profile != 9 {
+                assert!(matches!(
+                    ir.geometry.surfaces[0].geometry.solved(),
+                    Some(cadmpeg_ir::geometry::SolvedSurfaceGeometry::Unknown { .. })
+                ));
+                assert_eq!(losses.len(), 1);
+                assert!(ir.geometry.curves.is_empty());
+                continue;
+            }
+            assert!(losses.is_empty());
+            let arena = DecodeArena::new();
+            let policy = DecodePolicy::default();
+            let (ctx, _) = DecodeContext::from_root_bytes(&bytes, &arena, &policy).unwrap();
+            let index = cadmpeg_ir::index::ModelIndex::build(&ir);
+            for (u, radius, height) in if arc {
+                [(0.0, 6.0, 3.0), (std::f64::consts::FRAC_PI_2, 4.0, 5.0)]
+            } else {
+                [(0.0, 4.0, 3.0), (2.0, 4.0, 5.0)]
+            } {
+                for v in [0.0_f64, std::f64::consts::FRAC_PI_2, std::f64::consts::PI] {
+                    let point = cadmpeg_ir::eval::model_surface_point(
+                        (&ctx).into(),
+                        &index,
+                        &ir.geometry.surfaces[0].geometry,
+                        u,
+                        v,
+                    )
+                    .unwrap()
+                    .get();
+                    let expected =
+                        Point3::new(1.0 + radius * v.cos(), 2.0 + radius * v.sin(), height);
+                    assert!((point - expected).norm() < 1.0e-10);
+                }
+            }
+        }
     }
 
     struct SweptFields {

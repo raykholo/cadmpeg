@@ -1016,6 +1016,14 @@ SP-curve does not sample to a model-space carrier, give up with
 terminator, a face or loop give-up whose defect is a reference to a node that
 does not resolve charges `record.undecoded`: the node can lie past the stop.
 
+A spun surface (type 68) revolves its `profile` curve about the axis through
+`base`, under the shared Parasolid reading ([`parasolid.md`](parasolid.md)
+§6.1). The decoder emits an axis-revolution construction and adds the profile
+curve if no edge has added it. The profile parameter and the revolution angle
+are the construction parameters. Base coordinates convert from metres to
+millimetres. An unreadable profile or axis, or a construction that fails
+admission, keeps an unknown carrier with `surface.spun-unsupported`.
+
 A swept surface (type 67) is the linear extrusion of its `section` curve
 along its unit `sweep` direction. The surface does not store the extent along
 the sweep; the face loops bound it. A null `scale` makes the sweep parameter

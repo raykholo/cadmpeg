@@ -1911,3 +1911,42 @@ pub(crate) fn drawing_group(targets: &[u32]) -> Object {
         body,
     }
 }
+
+pub(crate) fn spun_partition(arc: bool, profile: u16) -> Vec<u8> {
+    let sphere = sphere_partition();
+    let records = cadmpeg_parasolid::records::PrimaryRecords::read(&sphere)
+        .unwrap()
+        .unwrap();
+    let mut bytes = sphere[..records.nodes().next().unwrap().range().start].to_vec();
+    node(&mut bytes, 68, 5);
+    integer(&mut bytes, 0);
+    pointers(&mut bytes, &[1, 2, 1, 1, 1]);
+    bytes.push(b'+');
+    pointer(&mut bytes, profile);
+    vector(&mut bytes, [0.001, 0.002, 0.003]);
+    vector(&mut bytes, [0.0, 0.0, 1.0]);
+    vector(&mut bytes, [-3.14158e13; 3]);
+    vector(&mut bytes, [-3.14158e13; 3]);
+    real(&mut bytes, -3.14158e13);
+    real(&mut bytes, -3.14158e13);
+    vector(&mut bytes, [1.0, 0.0, 0.0]);
+    real(&mut bytes, -3.14158e13);
+    node(&mut bytes, if arc { 31 } else { 30 }, 9);
+    integer(&mut bytes, 0);
+    pointers(&mut bytes, &[1, 2, 1, 1, 1]);
+    bytes.push(b'+');
+    vector(&mut bytes, [0.005, 0.002, 0.003]);
+    vector(
+        &mut bytes,
+        if arc {
+            [0.0, -1.0, 0.0]
+        } else {
+            [0.0, 0.0, 1.0]
+        },
+    );
+    if arc {
+        vector(&mut bytes, [1.0, 0.0, 0.0]);
+        real(&mut bytes, 0.002);
+    }
+    bytes
+}
