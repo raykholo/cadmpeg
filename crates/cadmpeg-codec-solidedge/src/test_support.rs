@@ -1058,6 +1058,8 @@ pub(crate) enum Dress {
     Vertex([f64; 3]),
     /// A `CLSID_JMHolePropData`.
     Props(HoleProps),
+    /// A `u32` stored in the slot itself.
+    Word(u32),
 }
 
 /// The body of a synthetic topology proxy up to its geometry record: leading
@@ -1091,6 +1093,10 @@ pub(crate) fn dressup_document(
     }
     for (index, (after, dress)) in slots.iter().enumerate() {
         let id = SLOT_OBJECT + u32::try_from(index).unwrap();
+        if let Dress::Word(word) = dress {
+            body[end + after..end + after + 4].copy_from_slice(&word.to_le_bytes());
+            continue;
+        }
         let object = match dress {
             Dress::Value(slot) => slot_object(id, *slot),
             Dress::Proxy => Some(Object {
@@ -1144,6 +1150,7 @@ pub(crate) fn dressup_document(
                     body: bytes,
                 })
             }
+            Dress::Word(_) => None,
         };
         if let Some(object) = object {
             body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());

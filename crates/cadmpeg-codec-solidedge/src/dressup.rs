@@ -7,7 +7,8 @@
 //! edges a round or a chamfer selects are stored as topology proxies (§7.5);
 //! they are stated as unread selections and add one
 //! `feature.selection-unread` note for the document. The stations of a
-//! variable-radius round read from the proxies of its vertices. Stored lengths are
+//! variable-radius round read from the proxies of its vertices. A corner setback
+//! that does not read adds `feature.setback-unread`. Stored lengths are
 //! metres and stored angles are radians; the design states millimetres.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,9 +19,9 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::dressup::{
-    Along, BlendControls, Bore, CenterSource, Chamfer, ChamferSet, ChamferSize, Cone, Fillet,
-    FilletSection, FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, StationAt,
-    Stations, ValueStation,
+    Along, BlendControls, Bore, CenterSource, Chamfer, ChamferSet, ChamferSize, Cone, Corner,
+    CornerStyle, Fillet, FilletProfile, FilletSection, FilletSet, FilletSize, Hole, HoleHead,
+    HolePositions, HoleShape, Setbacks, StationAt, Stations, ValueStation,
 };
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::SketchPlane;
@@ -65,6 +66,16 @@ const ROUND_STRIDE: usize = 20;
 /// `n` sets: `ROUND_VERTICES_BASE + ROUND_VERTICES_PER_SET * n` (§7.3).
 const ROUND_VERTICES_BASE: usize = 108;
 const ROUND_VERTICES_PER_SET: usize = 60;
+/// Bytes from the end of a function name to the setback vertex count of a round
+/// with `n` sets: `ROUND_SETBACK_BASE + ROUND_SETBACK_PER_SET * n` (§7.3).
+const ROUND_SETBACK_BASE: usize = 228;
+const ROUND_SETBACK_PER_SET: usize = 60;
+/// Bytes from the setback vertex count to the slots of one setback vertex.
+const SETBACK_VERTEX_AFTER_COUNT: usize = 8;
+const SETBACK_SLOTS_AFTER_COUNT: usize = 32;
+const SETBACK_DISTANCE_AFTER_COUNT: usize = 140;
+/// The number of slots of one setback vertex; the last holds the distance.
+const SETBACK_SLOTS: u32 = 6;
 /// Bytes between the last slot of a section of a variable-radius set and the
 /// first slot of the next section.
 const SECTION_GAP: usize = 12;
@@ -86,6 +97,7 @@ const HOLE_TAPPED: u32 = 3;
 /// The set kinds of a round (§7.3).
 const SET_CONSTANT_RADIUS: f64 = 1.0;
 const SET_VARIABLE_RADIUS: f64 = 2.0;
+const SET_CURVATURE_CONTINUOUS: f64 = 17.0;
 
 /// The last ten bytes of the geometry class identifier of a topology proxy
 /// (§7.5).
@@ -107,6 +119,8 @@ struct Read {
     selection_unread: bool,
     /// The feature is tapped and its thread is not stated.
     thread_unread: bool,
+    /// The feature stores a corner setback that is not stated.
+    setback_unread: bool,
 }
 
 fn unread<O: MemberOrder>() -> Selection<O> {
@@ -548,6 +562,49 @@ fn hole(
         })),
         selection_unread: false,
         thread_unread,
+        setback_unread: false,
+    })
+}
+
+/// The corner of the setback vertex whose slots follow the count `count_at`
+/// bytes after the function name: one distance for every edge at the vertex
+/// (§7.3).
+fn setback_corner(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+    count_at: usize,
+) -> Result<Corner, String> {
+    let after = |bytes: usize| {
+        count_at
+            .checked_add(bytes)
+            .ok_or_else(|| "a slot offset overflows".to_owned())
+    };
+    proxy_at(
+        cluster,
+        types,
+        object,
+        end,
+        after(SETBACK_VERTEX_AFTER_COUNT)?,
+        "setback vertex",
+    )?;
+    if slot(object, end, after(SETBACK_SLOTS_AFTER_COUNT)?)? != SETBACK_SLOTS {
+        return Err("the setback vertex does not hold six slots".to_owned());
+    }
+    let metres = double_slot(
+        cluster,
+        types,
+        object,
+        end,
+        after(SETBACK_DISTANCE_AFTER_COUNT)?,
+        "setback distance",
+    )?;
+    let distance = NonNegativeLength::new(metres * MM_PER_M)
+        .ok_or_else(|| format!("the setback distance {metres} is not a length"))?;
+    Ok(Corner {
+        vertex: unread(),
+        setbacks: Some(Setbacks::Uniform(Dimension::Literal(distance))),
     })
 }
 
@@ -591,7 +648,8 @@ fn round(
             ROUND_STRIDE,
         )?;
         let kind = double_slot(cluster, types, object, end, kind_at, "set kind")?;
-        let size = if is(kind, SET_CONSTANT_RADIUS) {
+        let curvature = is(kind, SET_CURVATURE_CONTINUOUS);
+        let size = if is(kind, SET_CONSTANT_RADIUS) || curvature {
             let radius = dimension_slot(cluster, types, object, end, radius_at, "radius")?
                 .ok_or_else(|| format!("set {k} has no radius"))?;
             FilletSize::Radius(length(radius, "radius")?)
@@ -599,28 +657,60 @@ fn round(
             let vertices_at = stride(ROUND_VERTICES_BASE, count, ROUND_VERTICES_PER_SET)?;
             variable_size(cluster, types, object, end, vertices_at)?
         } else {
-            return Err(format!("the kind {kind} of set {k} is not 1"));
+            return Err(format!("the kind {kind} of set {k} is not 1 or 17"));
         };
         sets.push(FilletSet::Edges {
             edges: unread(),
             section: FilletSection {
                 size: Some(size),
-                profile: None,
+                profile: curvature.then_some(FilletProfile::CurvatureContinuous { shape: None }),
                 weight: None,
             },
             spine: None,
             hold: [None, None],
         });
     }
+    let mut controls = controls();
+    let mut setback_unread = false;
+    let variable = sets.iter().any(|set| {
+        matches!(
+            set,
+            FilletSet::Edges {
+                section: FilletSection {
+                    size: Some(FilletSize::Variable(_)),
+                    ..
+                },
+                ..
+            }
+        )
+    });
+    if !variable {
+        let count_at = stride(ROUND_SETBACK_BASE, count, ROUND_SETBACK_PER_SET)?;
+        let vertices = end
+            .checked_add(count_at)
+            .and_then(|at| View::u32_le_at(object.bytes, at))
+            .unwrap_or(0);
+        if vertices > 0 {
+            controls.corner_style = Some(CornerStyle::Setback);
+            match (
+                vertices,
+                setback_corner(cluster, types, object, end, count_at),
+            ) {
+                (1, Ok(corner)) => controls.corners.push(corner),
+                _ => setback_unread = true,
+            }
+        }
+    }
     Ok(Read {
         operation: FeatureOperation::Fillet(Box::new(Fillet {
             sets,
-            controls: controls(),
+            controls,
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
         })),
         selection_unread: true,
         thread_unread: false,
+        setback_unread,
     })
 }
 
@@ -684,6 +774,7 @@ fn chamfer(
         })),
         selection_unread: true,
         thread_unread: false,
+        setback_unread: false,
     })
 }
 
@@ -701,6 +792,7 @@ pub(crate) fn project(
 ) {
     let mut selections = 0_usize;
     let mut threads = 0_usize;
+    let mut setbacks = 0_usize;
     for entry in listed {
         let Kind::Function(Some(function)) = &entry.kind else {
             continue;
@@ -734,6 +826,7 @@ pub(crate) fn project(
                     feature.definition.operation = read.operation;
                     selections += usize::from(read.selection_unread);
                     threads += usize::from(read.thread_unread);
+                    setbacks += usize::from(read.setback_unread);
                 }
             }
             Err(reason) => losses.push(SolidEdgeLossCode::FeatureDressupUnread.note(format!(
@@ -753,6 +846,12 @@ pub(crate) fn project(
         losses.push(SolidEdgeLossCode::FeatureThreadUnread.note(format!(
             "{threads} tapped hole feature(s) store a thread that is not read; each states its \
              tap drill bore without a thread"
+        )));
+    }
+    if setbacks > 0 {
+        losses.push(SolidEdgeLossCode::FeatureSetbackUnread.note(format!(
+            "{setbacks} round feature(s) store a corner setback that is not read; each states \
+             a setback corner style without its distances"
         )));
     }
 }
