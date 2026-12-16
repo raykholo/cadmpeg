@@ -89,6 +89,9 @@ pub(crate) struct FaceResult<'ir> {
     pub(crate) natural: bool,
     /// The model tolerance of the face's boundary with its measured gaps.
     pub(crate) tau_b: f64,
+    /// The largest measured distance of the boundary from the face's
+    /// surface, from its vertices and between its pieces.
+    pub(crate) boundary_gap: f64,
     /// The non-seam boundary length.
     pub(crate) boundary_length: f64,
     /// The tolerance of the face's surface: the document's linear
@@ -840,6 +843,7 @@ impl<'ir> FaceInput<'_, 'ir> {
             verdict,
             natural,
             tau_b,
+            boundary_gap: max_gap.max(off_surface),
             boundary_length: lengths.boundary,
             surface_tau,
             trims,

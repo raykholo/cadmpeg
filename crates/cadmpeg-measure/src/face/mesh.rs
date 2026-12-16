@@ -223,6 +223,7 @@ impl<'ir> FaceInput<'_, 'ir> {
             verdict: Verdict::Settled,
             natural,
             tau_b: tau.max(surface_tau),
+            boundary_gap: tau.max(surface_tau),
             boundary_length: lengths.boundary,
             surface_tau,
             trims,
