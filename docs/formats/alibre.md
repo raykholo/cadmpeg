@@ -365,4 +365,4 @@ In the survey, these attribute paths have one value throughout the input set:
 | `SIMPLEHOLE` | 0[0], 4, 5, 6 |
 | `THROUGHALLENDCONDITION` | 2 |
 
-The varying paths are `BLINDENDCONDITION` 2, `BLOCKPRIMITIVE` 3, `CHAMFERDDOPERATION` 7, `DESIGNSKETCH` 5 and 7[1], and `EXTRUDESKETCHOPERATION` 1. In `corpus/alibre/T04a.AD_PRT` and `corpus/alibre/T04b.AD_PRT`, the last of these has both 0 and 1. ALB-06 retains the control meanings that the survey does not establish.
+`EXTRUDESKETCHOPERATION` attribute 1 is the boolean selector: 0 adds material and 1 removes material (draft PR #3792). `BLINDENDCONDITION` attribute 2 is the direction control handled by draft PR #3773. The remaining varying paths are `BLOCKPRIMITIVE` 3, `CHAMFERDDOPERATION` 7, and `DESIGNSKETCH` 5 and 7[1]. ALB-06 retains their unresolved meanings. The survey records the decoded history position separately from the stored state index, the geometry kind of each primitive, and the decoded chamfer size form. Chamfer flip remains unresolved.

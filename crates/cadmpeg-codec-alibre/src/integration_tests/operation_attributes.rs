@@ -66,6 +66,12 @@ fn contexts(part: &Part21) -> BTreeMap<u32, BTreeSet<String>> {
         if let Some(value) = state.arg(2) {
             references(value, &mut pending);
         }
+        let position = history.as_ref().and_then(|history| {
+            history
+                .features
+                .iter()
+                .position(|feature| feature.record == state.id)
+        });
         let decoded = history.as_ref().and_then(|history| {
             history
                 .features
@@ -80,11 +86,26 @@ fn contexts(part: &Part21) -> BTreeMap<u32, BTreeSet<String>> {
                 format!("hole;end={}", end_kind(end))
             }
             Some(crate::history::Operation::Revolve { .. }) => "revolve;end=angle".into(),
+            Some(crate::history::Operation::Sketch(sketch)) => format!(
+                "sketch;primitives={};points={}",
+                sketch.primitives.len(),
+                sketch.points.len()
+            ),
+            Some(crate::history::Operation::Chamfer { second, angle, .. }) => format!(
+                "chamfer;mode={};flip=unresolved",
+                if angle.is_some() {
+                    "distance-angle"
+                } else if second.is_some() {
+                    "two-distances"
+                } else {
+                    "equal-distance"
+                }
+            ),
             Some(_) => "decoded".into(),
             None => "unread".into(),
         };
         let context = format!(
-            "position={:?};suppressed=unknown;cut/join=unknown;{semantic}",
+            "history-position={position:?};state-index={:?};{semantic}",
             state.arg(1).and_then(Value::as_int)
         );
         let mut seen = BTreeSet::new();
@@ -93,7 +114,7 @@ fn contexts(part: &Part21) -> BTreeMap<u32, BTreeSet<String>> {
                 continue;
             }
             if let Some(record) = part.get(id) {
-                if ENTITIES.contains(&record.name.as_str()) {
+                if ENTITIES.contains(&record.name.as_str()) || record.name == "BLOCKDEFINITION" {
                     output.entry(id).or_default().insert(context.clone());
                     for value in &record.args {
                         references(value, &mut pending);
@@ -156,10 +177,18 @@ fn scan(
                     } else {
                         path.display().to_string()
                     };
-                    let context = contexts.get(&record.id).map_or_else(
+                    let mut context = contexts.get(&record.id).map_or_else(
                         || "unowned".into(),
                         |c| c.iter().cloned().collect::<Vec<_>>().join(" / "),
                     );
+                    if record.name == "BLOCKPRIMITIVE" {
+                        let kind = record
+                            .arg(1)
+                            .and_then(Value::as_ref)
+                            .and_then(|id| part.get(id))
+                            .map_or("missing", |geometry| geometry.name.as_str());
+                        write!(context, ";geometry={kind}").unwrap();
+                    }
                     let key = if private {
                         format!("{source}\t{}\t{field}\twithheld\twithheld", record.name)
                     } else {
@@ -215,4 +244,24 @@ fn operation_attribute_survey() {
     }
     std::fs::write(output, report).unwrap();
     assert_eq!(failures, 0, "survey coverage must be complete");
+}
+
+#[test]
+fn sketch_attribute_context_reaches_block_primitives() {
+    let arena = DecodeArena::new();
+    let policy = DecodePolicy::default();
+    let ctx = DecodeContext::for_loaded_input(&arena, &policy, 0).unwrap();
+    let part = crate::part21::parse(
+        &ctx,
+        b"HEADER; FILE_SCHEMA(('ALIBRE_SCHEMA')); ENDSEC; DATA;
+        #1=DESIGNSTATE('Sketch',0,#2,.T.,$,$,$,$,$);
+        #2=DESIGNSKETCH('Sketch',$,#3,$,0,1,0,(0,1),(),$);
+        #3=BLOCKDEFINITION($,(#4));
+        #4=BLOCKPRIMITIVE((),#5,$,1,$,.F.);
+        #5=LINE($,$); ENDSEC;",
+    )
+    .unwrap();
+    let contexts = contexts(&part);
+    assert_eq!(contexts.get(&2), contexts.get(&4));
+    assert!(contexts.contains_key(&4));
 }
