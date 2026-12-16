@@ -6,12 +6,7 @@
 //! all of them has that sign. A face whose sign differs between two of them
 //! gets no verdict, and a cap gives none to any face. Large faces are
 //! decided first, because they leave the narrowest intervals. A capped tree
-//! search falls back to a bounded four-list sweep for up to 48 active faces.
-
-use std::{
-    cmp::Ordering,
-    collections::{BinaryHeap, VecDeque},
-};
+//! search falls back to a bounded four-list join for up to 48 active faces.
 
 use super::{
     closure, established, sign, BTreeSet, FaceResult, FastMap, PassAllowance, RegionRule, Verdict,
@@ -334,76 +329,71 @@ impl<const N: usize> Search<'_, N> {
     }
 }
 
-// A quarter list stores only the sweep value and the full assignment mask.
+/// One signed sum: its slice, row and column values, and the faces it adds
+/// with the positive sign.
 #[derive(Clone, Copy)]
 struct PartialSum {
-    value: f64,
+    slice: f64,
+    row: f64,
+    column: f64,
     mask: u64,
 }
 
-#[derive(Clone, Copy)]
-struct HeapSum {
-    sum: PartialSum,
-    row: usize,
-    column: usize,
-}
-
-impl PartialEq for HeapSum {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other) == Ordering::Equal
-    }
-}
-impl Eq for HeapSum {}
-impl PartialOrd for HeapSum {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for HeapSum {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .sum
-            .value
-            .total_cmp(&self.sum.value)
-            .then_with(|| self.row.cmp(&other.row))
-            .then_with(|| self.column.cmp(&other.column))
+impl PartialSum {
+    fn plus(self, other: Self) -> Self {
+        Self {
+            slice: self.slice + other.slice,
+            row: self.row + other.row,
+            column: self.column + other.column,
+            mask: self.mask | other.mask,
+        }
     }
 }
 
-struct HalfStream {
-    left: Vec<PartialSum>,
-    right: Vec<PartialSum>,
-    heap: BinaryHeap<HeapSum>,
+/// The sums of two quarters, read in ascending slices. `starts` and `ends`
+/// hold the range of `second` that each sum of `first` pairs with.
+struct Half {
+    first: Vec<PartialSum>,
+    second: Vec<PartialSum>,
+    starts: Vec<usize>,
+    ends: Vec<usize>,
 }
-impl HalfStream {
-    fn new(left: Vec<PartialSum>, right: Vec<PartialSum>) -> Self {
-        let mut stream = Self {
-            left,
-            right,
-            heap: BinaryHeap::new(),
-        };
-        for row in 0..stream.left.len() {
-            stream.push(row, 0);
-        }
-        stream
-    }
-    fn push(&mut self, row: usize, column: usize) {
-        if let Some(right) = self.right.get(column) {
-            let left = self.left[row];
-            self.heap.push(HeapSum {
-                sum: PartialSum {
-                    value: left.value + right.value,
-                    mask: left.mask | right.mask,
-                },
-                row,
-                column,
-            });
+
+impl Half {
+    fn new(first: Vec<PartialSum>, mut second: Vec<PartialSum>) -> Self {
+        second.sort_unstable_by(|a, b| a.slice.total_cmp(&b.slice).then(a.mask.cmp(&b.mask)));
+        Self {
+            starts: first.iter().map(|_| 0).collect(),
+            ends: first.iter().map(|_| 0).collect(),
+            first,
+            second,
         }
     }
-    fn next(&mut self) -> Option<PartialSum> {
-        let item = self.heap.pop()?;
-        self.push(item.row, item.column + 1);
-        Some(item.sum)
+
+    /// The sums with a slice value in `low..high`. Neither bound decreases
+    /// from one call to the next.
+    fn between(&mut self, low: f64, high: f64, work: &mut Work<'_>) -> Option<Vec<PartialSum>> {
+        let mut found = Vec::new();
+        let ranges = self.starts.iter_mut().zip(&mut self.ends);
+        for (a, (start, end)) in self.first.iter().zip(ranges) {
+            work.step()?;
+            let advance = |from: usize, bound: f64| {
+                from + self.second[from..]
+                    .iter()
+                    .take_while(|b| a.slice + b.slice < bound)
+                    .count()
+            };
+            *start = advance(*start, low);
+            *end = advance((*end).max(*start), high);
+            for b in &self.second[*start..*end] {
+                work.step()?;
+                if found.len() == MAX_CLOSURE_WINDOW {
+                    return None;
+                }
+                found.push(a.plus(*b));
+            }
+        }
+        Some(found)
     }
 }
 
@@ -424,7 +414,7 @@ impl Work<'_> {
     }
 }
 
-/// The weight of each coordinate in the sweep value. One coordinate alone ties
+/// The weight of each coordinate in the column value. One coordinate alone ties
 /// for the many sums that mirrored faces share; the square roots have no
 /// rational relation, so a combination ties only where every coordinate does.
 /// Each group counts in units of its error, or of its rounding when that is
@@ -444,23 +434,25 @@ fn sweep_weights<const N: usize>(spread: &[f64; N], error: [f64; 2]) -> [f64; N]
     weights
 }
 
-fn quarter(values: &[f64], start: usize, end: usize, direction: f64) -> Vec<PartialSum> {
-    let mut list = vec![PartialSum {
-        value: 0.0,
-        mask: 0,
-    }];
-    for (index, vector) in values.iter().enumerate().take(end).skip(start) {
-        let count = list.len();
-        for item in 0..count {
-            let old = list[item];
-            list[item].value = old.value - direction * vector;
-            list.push(PartialSum {
-                value: old.value + direction * vector,
-                mask: old.mask | (1_u64 << index),
-            });
+/// Every signed sum of `faces`, whose masks start at bit `start`, each sum
+/// added to `fixed`.
+fn quarter(fixed: PartialSum, faces: &[PartialSum], start: usize) -> Vec<PartialSum> {
+    let mut list = vec![fixed];
+    for (index, face) in faces.iter().enumerate() {
+        for item in 0..list.len() {
+            let sum = list[item];
+            list[item] = PartialSum {
+                slice: sum.slice - face.slice,
+                row: sum.row - face.row,
+                column: sum.column - face.column,
+                mask: sum.mask,
+            };
+            list.push(sum.plus(PartialSum {
+                mask: 1_u64 << (start + index),
+                ..*face
+            }));
         }
     }
-    list.sort_unstable_by(|a, b| a.value.total_cmp(&b.value));
     list
 }
 
@@ -476,20 +468,32 @@ fn four_list_dual<const N: usize>(
         return None;
     }
     let spread: [f64; N] = std::array::from_fn(|axis| vectors.iter().map(|v| v[axis].abs()).sum());
+    let half = n / 2;
+    let sums = |faces: usize| 1_usize << faces;
+    if sums(half) + sums(n - half) > limit {
+        return None;
+    }
     let weights = sweep_weights(&spread, error);
-    let sweep = |vector: &[f64; N]| -> f64 { (0..N).map(|k| weights[k] * vector[k]).sum() };
-    let values: Vec<f64> = vectors.iter().map(sweep).collect();
-    let fixed_value = sweep(&fixed);
-    // A closing sum is within its error in each coordinate. Each sweep and
-    // acceptance sum has at most 65 vectors of six terms. Their difference is
-    // below 1,024 epsilon times the weighted absolute input sum (including
-    // fixed). Include subnormal rounding separately. This expands retrieval only.
-    let size: f64 = (0..N)
-        .map(|k| weights[k] * (spread[k] + fixed[k].abs()))
-        .sum();
-    let rounding = 1024.0 * f64::EPSILON * size + 256.0 * f64::from_bits(1);
-    let width = (0..N).map(|k| weights[k] * error[k / 3]).sum::<f64>() + rounding;
-    if !width.is_finite() {
+    let mut axes: [usize; N] = std::array::from_fn(|axis| axis);
+    axes.sort_by(|&a, &b| (spread[b] * weights[b]).total_cmp(&(spread[a] * weights[a])));
+    let project = |v: &[f64; N], sign: f64| PartialSum {
+        slice: sign * weights[axes[0]] * v[axes[0]],
+        row: sign * weights[axes[1]] * v[axes[1]],
+        column: sign * (0..N).map(|k| weights[k] * v[k]).sum::<f64>(),
+        mask: 0,
+    };
+    // A closing sum is within its error in each coordinate. Each sum has at
+    // most 65 vectors of six terms, so its rounding is below 1,024 epsilon
+    // times the weighted absolute input sum, with subnormal rounding apart.
+    // The same margin covers the comparisons of the two halves.
+    let bound = |k: usize| {
+        weights[k] * error[k / 3]
+            + 1024.0 * f64::EPSILON * weights[k] * (spread[k] + fixed[k].abs())
+            + 256.0 * f64::from_bits(1)
+    };
+    let [slice_bound, row_bound] = [bound(axes[0]), bound(axes[1])];
+    let column_bound: f64 = (0..N).map(bound).sum();
+    if !(slice_bound.is_finite() && row_bound.is_finite() && column_bound.is_finite()) {
         return None;
     }
     let mut work = Work {
@@ -497,79 +501,101 @@ fn four_list_dual<const N: usize>(
         limit,
         pass,
     };
-    let mut lists = Vec::new();
-    for part in 0..4 {
-        let start = n * part / 4;
-        let end = n * (part + 1) / 4;
-        for _ in 0..(1_usize << (end - start)) {
+    let zero = project(&[0.0; N], 1.0);
+    let part = |index: usize, fixed: PartialSum, sign: f64, work: &mut Work<'_>| {
+        let (start, end) = (n * index / 4, n * (index + 1) / 4);
+        for _ in 0..sums(end - start) {
             work.step()?;
         }
-        lists.push(quarter(
-            &values,
-            start,
-            end,
-            if part < 2 { 1.0 } else { -1.0 },
-        ));
-    }
-    let mut lists = lists.into_iter();
-    let mut left = HalfStream::new(lists.next()?, lists.next()?);
-    let mut right = HalfStream::new(lists.next()?, lists.next()?);
-    let mut next = right.next();
-    let mut window: VecDeque<PartialSum> = VecDeque::new();
+        let faces: Vec<PartialSum> = vectors[start..end]
+            .iter()
+            .map(|v| project(v, sign))
+            .collect();
+        Some(quarter(fixed, &faces, start))
+    };
+    let mut left = Half::new(
+        part(0, project(&fixed, 1.0), 1.0, &mut work)?,
+        part(1, zero, 1.0, &mut work)?,
+    );
+    let mut right = Half::new(
+        part(2, zero, -1.0, &mut work)?,
+        part(3, zero, -1.0, &mut work)?,
+    );
+    // The slices cover every sum of the right half, widened by the bound. A
+    // closing pair has its left sum in one slice, and its right sum within the
+    // bound of that slice.
+    let reach: f64 = vectors[half..]
+        .iter()
+        .map(|v| project(v, 1.0).slice.abs())
+        .sum::<f64>()
+        + 2.0 * slice_bound;
+    let slices = 1_u32 << (n.div_ceil(4).max(1) - 1);
+    let width = (2.0 * reach / f64::from(slices)).max(2.0 * slice_bound);
+    let row_width = 2.0 * row_bound;
     let mut found: Option<Vec<Option<bool>>> = None;
-    while let Some(a) = left.next() {
-        work.step()?;
-        let target = a.value + fixed_value;
-        if !target.is_finite() {
-            return None;
+    for slice in 0..=slices {
+        let low = -reach + f64::from(slice) * width;
+        let high = -reach + f64::from(slice + 1) * width;
+        if low > reach {
+            break;
         }
-        // Comparisons subtract rather than form endpoints; the rounding bound
-        // also covers target formation and these comparisons.
-        while next.is_some_and(|b| b.value - target <= width) {
-            work.step()?;
-            let b = next.take()?;
-            if b.value - target >= -width {
-                if window.len() == MAX_CLOSURE_WINDOW {
-                    return None;
-                }
-                window.push_back(b);
-            }
-            next = right.next();
+        let lefts = left.between(low, high, &mut work)?;
+        let mut rights = right.between(low - slice_bound, high + slice_bound, &mut work)?;
+        for sum in &mut rights {
+            sum.row = (sum.row / row_width).floor();
         }
-        while window.front().is_some_and(|b| b.value - target < -width) {
-            window.pop_front();
-        }
-        for b in &window {
-            work.step()?;
-            let mask = a.mask | b.mask;
-            let mut residual = fixed;
-            for (index, vector) in vectors.iter().enumerate() {
-                for coordinate in 0..N {
-                    residual[coordinate] += if mask & (1_u64 << index) != 0 {
-                        vector[coordinate]
-                    } else {
-                        -vector[coordinate]
-                    };
-                }
-            }
-            if closes(&residual, error) {
-                let signs = (0..n).map(|index| Some(mask & (1_u64 << index) != 0));
-                match &mut found {
-                    None => found = Some(signs.collect()),
-                    Some(shared) => {
-                        for (old, new) in shared.iter_mut().zip(signs) {
-                            if *old != new {
-                                *old = None;
+        rights.sort_unstable_by(|a, b| {
+            a.row
+                .total_cmp(&b.row)
+                .then(a.column.total_cmp(&b.column))
+                .then(a.mask.cmp(&b.mask))
+        });
+        for a in &lefts {
+            let [first_row, last_row] =
+                [-row_bound, row_bound].map(|side| ((a.row + side) / row_width).floor());
+            let mut row = first_row;
+            while row <= last_row {
+                work.step()?;
+                let start = rights.partition_point(|b| {
+                    b.row < row || (b.row <= row && b.column - a.column < -column_bound)
+                });
+                for b in rights[start..]
+                    .iter()
+                    .take_while(|b| b.row <= row && b.column - a.column <= column_bound)
+                {
+                    work.step()?;
+                    let mask = a.mask | b.mask;
+                    let mut residual = fixed;
+                    for (index, vector) in vectors.iter().enumerate() {
+                        for coordinate in 0..N {
+                            residual[coordinate] += if mask & (1_u64 << index) != 0 {
+                                vector[coordinate]
+                            } else {
+                                -vector[coordinate]
+                            };
+                        }
+                    }
+                    if closes(&residual, error) {
+                        let signs = (0..n).map(|index| Some(mask & (1_u64 << index) != 0));
+                        match &mut found {
+                            None => found = Some(signs.collect()),
+                            Some(shared) => {
+                                for (old, new) in shared.iter_mut().zip(signs) {
+                                    if *old != new {
+                                        *old = None;
+                                    }
+                                }
                             }
+                        }
+                        if found
+                            .as_ref()
+                            .is_some_and(|shared| shared.iter().all(Option::is_none))
+                        {
+                            return found;
                         }
                     }
                 }
-                if found
-                    .as_ref()
-                    .is_some_and(|shared| shared.iter().all(Option::is_none))
-                {
-                    return found;
-                }
+                row += 1.0;
             }
         }
     }
@@ -579,6 +605,56 @@ fn four_list_dual<const N: usize>(
 #[cfg(test)]
 mod tests {
     use super::{four_list, shared_signs, PassAllowance, MAX_MITM_STEPS};
+
+    #[test]
+    fn four_lists_settle_large_errors_with_moments() {
+        let mut seed = 93_u32;
+        let vectors: Vec<[f64; 6]> = (0..44_u32)
+            .map(|i| {
+                let magnitude = 1.3 * (1000.0_f64 / 1.3).powf(f64::from(i) / 43.0);
+                let mut v: [f64; 6] = std::array::from_fn(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    f64::from(seed % 2001) / 1000.0 - 1.0
+                });
+                let norm = v[0].hypot(v[1]).hypot(v[2]);
+                for x in &mut v {
+                    *x *= magnitude / norm;
+                }
+                v
+            })
+            .collect();
+        let mut fixed = vectors.iter().enumerate().fold([0.0; 6], |sum, (i, v)| {
+            std::array::from_fn(|axis| sum[axis] + if i % 2 == 0 { -v[axis] } else { v[axis] })
+        });
+        fixed[0] += 0.01;
+        assert_eq!(
+            super::four_list_dual(
+                fixed,
+                &vectors,
+                [1.0; 2],
+                &PassAllowance::new(MAX_MITM_STEPS),
+                MAX_MITM_STEPS
+            ),
+            Some((0..44).map(|i| Some(i % 2 == 0)).collect())
+        );
+    }
+
+    #[test]
+    fn four_lists_include_the_acceptance_edge() {
+        let vectors = [[2.0, 0.0, 0.0], [0.0, 4.0, 0.0], [0.0, 0.0, 8.0]];
+        let fixed = [-1.0, -4.0, -8.0];
+        assert_eq!(
+            four_list(
+                fixed,
+                &vectors,
+                1.0,
+                &PassAllowance::new(MAX_MITM_STEPS),
+                MAX_MITM_STEPS
+            ),
+            exhaustive(fixed, &vectors, 1.0)
+        );
+        assert_eq!(exhaustive(fixed, &vectors, 1.0), Some(vec![Some(true); 3]));
+    }
 
     #[test]
     fn moments_separate_mirrored_pairs_and_preserve_translation() {
@@ -618,7 +694,7 @@ mod tests {
     }
 
     #[test]
-    fn mirrored_pairs_do_not_tie_the_sweep() {
+    fn mirrored_pairs_do_not_tie_the_join() {
         // Sixteen pairs of equal and opposite areas at different places.
         let mut vectors = Vec::new();
         let mut fixed = [0.0; 6];
