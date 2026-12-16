@@ -60,7 +60,7 @@ pub(crate) fn loop_integral(
         Chart::Nurbs(_) | Chart::Procedural(_) | Chart::Canal(_)
     ) || chart.elliptic()
     {
-        return generic_loop_integral(eval, chart, resolved, base, scale);
+        return generic_loop_integral(eval, chart, resolved, base, None, scale);
     }
     cut_loop_integral(eval, chart, resolved, base, None, scale)
 }
@@ -84,7 +84,7 @@ pub(crate) fn loop_integral_for_classification(
             return Ok((coarse, false));
         }
         return Ok((
-            generic_loop_integral(eval, chart, resolved, base, scale)?,
+            generic_loop_integral(eval, chart, resolved, base, None, scale)?,
             true,
         ));
     }
@@ -470,6 +470,7 @@ fn generic_loop_integral(
     chart: &Chart<'_>,
     resolved: &ResolvedLoop<'_>,
     base: f64,
+    cut: Option<LoopCut<'_>>,
     scale: f64,
 ) -> Measure<LoopIntegral> {
     let target = Target::outer([scale * scale; 3]).with_active([true, true, false]);
@@ -479,6 +480,7 @@ fn generic_loop_integral(
     };
     let span_bases = chart_span_bases(chart, along_u.is_some());
     let bases = span_bases.as_deref();
+    let wrapped = |v: f64| cut.map_or(v, |cut| cut.wrap(base, v));
     let mut value = 0.0_f64;
     let mut error = 0.0_f64;
     let mut swept = 0.0_f64;
@@ -501,7 +503,7 @@ fn generic_loop_integral(
                 eval,
                 chart,
                 sample.uv[0],
-                [base, sample.uv[1]],
+                [base, wrapped(sample.uv[1])],
                 scale,
                 bases,
             )?;
@@ -516,7 +518,11 @@ fn generic_loop_integral(
             eval,
             chart,
             piece,
-            &crate::flux::outer_breaks(eval, chart, piece)?,
+            &LoopCut::breaks(
+                cut.as_ref(),
+                position,
+                crate::flux::outer_breaks(eval, chart, piece)?,
+            ),
             target,
             &node,
         )?;
@@ -536,7 +542,8 @@ fn generic_loop_integral(
                     inner_across(eval, chart, v, [u0, u], scale, bases).map(|(row, _)| row)
                 })?,
                 None => bridge.ends(0, |[u, v]| {
-                    inner(eval, chart, u, [base, v], scale, bases).map(|(column, _)| column)
+                    inner(eval, chart, u, [base, wrapped(v)], scale, bases)
+                        .map(|(column, _)| column)
                 })?,
             };
     }
@@ -896,7 +903,11 @@ fn closed_region_area(
             period: wrap.period,
             breaks: wrap.breaks.get(index).map_or(&[], Vec::as_slice),
         });
-        let integral = cut_loop_integral(eval, chart, resolved, region.base, cut, scale)?;
+        let integral = if matches!(chart, Chart::Procedural(_)) {
+            generic_loop_integral(eval, chart, resolved, region.base, cut, scale)?
+        } else {
+            cut_loop_integral(eval, chart, resolved, region.base, cut, scale)?
+        };
         value += member.factor * integral.value;
         numeric_error += integral.error;
     }
