@@ -655,7 +655,9 @@ impl InventorLossCode {
             Self::FeatureCoilAxisAssumed => "feature.coil-axis-assumed",
             Self::FeatureCoilEndsDropped => "feature.coil-ends-dropped",
             Self::FeatureCoilOperandsNative => "feature.coil-operands-native",
-            Self::FeatureLoftPositionalControlsAssumed => "feature.loft-positional-controls-assumed",
+            Self::FeatureLoftPositionalControlsAssumed => {
+                "feature.loft-positional-controls-assumed"
+            }
             Self::FeatureLoftDefinitionPartial => "feature.loft-definition-partial",
             Self::ParameterGraphOpen => "parameter.graph-open",
             Self::ParameterExpressionBounded => "parameter.expression-bounded",
