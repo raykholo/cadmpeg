@@ -2493,15 +2493,24 @@ fn section_contact_direction_with_index_and_budget(
     if blend_surface_definition_with_index(index, query.support).is_some() {
         return Ok(None);
     }
-    let Some(seed) = projected_contact_parameters_with_index_and_budget(
+    let projected = projected_contact_parameters_with_index_and_budget(
         index,
         query.support,
         query.center,
         query.radius,
         depth + 1,
         geometry_budget,
-    )?
-    else {
+    )?;
+    let seed = match projected {
+        Some(seed) => Some(seed),
+        None => super::sweep::linear_sweep_start_parameters_with_index_and_budget(
+            index,
+            query.support,
+            query.center,
+            geometry_budget,
+        )?,
+    };
+    let Some(seed) = seed else {
         return Ok(None);
     };
     Ok(

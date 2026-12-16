@@ -203,3 +203,112 @@ fn another_surface_returns_no_parameters_without_work() {
         assert_eq!(budget.consumed(), 0);
     });
 }
+
+/// A blend of radius 3 between the sweeps of two circles whose sweeps, or
+/// the offsets of them, are cylinders of radius 2 at x = 0 and x = 6. The
+/// ball centre at (3, 4) is 5 from both axes.
+fn cylinder_blend(circle_radius: f64, offset: f64) -> (CadIr, SurfaceId) {
+    use cadmpeg_ir::geometry::analytic::{CircleCurve, LineCurve};
+    use cadmpeg_ir::geometry::blends::{BlendCrossSection, BlendRadiusLaw, BlendSupport};
+    use cadmpeg_ir::geometry::surface_payloads::BlendSurfacePayload;
+
+    let axis = Vector3::new(0.0, 0.0, 1.0);
+    let mut ir = CadIr::empty();
+    let push_curve = |ir: &mut CadIr, name: &str, geometry: SolvedCurveGeometry| {
+        let id = CurveId::mint(format!("test:nx:curve#{name}")).expect("identity grammar");
+        ir.geometry.curves.push(Curve {
+            id: id.clone(),
+            geometry: CurveGeometry::Solved(geometry),
+            parameter_range: None,
+            source_object: None,
+        });
+        id
+    };
+    let supports = [("first", 0.0), ("second", 6.0)].map(|(name, x)| {
+        let circle = CircleCurve::try_new(
+            Point3::new(x, 0.0, 0.0),
+            axis,
+            Vector3::new(1.0, 0.0, 0.0),
+            circle_radius,
+        )
+        .expect("an admitted circle");
+        let directrix = push_curve(&mut ir, name, SolvedCurveGeometry::Circle(circle));
+        let sweep = push_surface(
+            &mut ir,
+            name,
+            ProceduralSurfaceDefinition::LinearSweep(
+                LinearSweepSurfaceConstruction::try_new(directrix, axis)
+                    .expect("an admitted direction"),
+            ),
+        );
+        if offset == 0.0 {
+            return sweep;
+        }
+        push_surface(
+            &mut ir,
+            &format!("{name}-offset"),
+            ProceduralSurfaceDefinition::Offset(
+                OffsetSurfaceConstruction::neutral(
+                    sweep,
+                    cadmpeg_ir::scalar::FiniteReal::new(offset).unwrap(),
+                )
+                .with_linear_support_extension(true),
+            ),
+        )
+    });
+    let spine = push_curve(
+        &mut ir,
+        "spine",
+        SolvedCurveGeometry::Line(
+            LineCurve::try_new(Point3::new(3.0, 4.0, 0.0), axis).expect("an admitted line"),
+        ),
+    );
+    let blend = push_surface(
+        &mut ir,
+        "blend",
+        ProceduralSurfaceDefinition::Blend(
+            BlendSurfacePayload::try_new(
+                supports.map(|surface| {
+                    Some(BlendSupport {
+                        surface,
+                        reversed: false,
+                    })
+                }),
+                Some(spine),
+                BlendRadiusLaw::constant(3.0).expect("a positive radius"),
+                BlendCrossSection::Circular,
+                None,
+            )
+            .expect("an admitted blend"),
+        ),
+    );
+    (ir, blend)
+}
+
+fn blend_point(ir: &CadIr, blend: &SurfaceId, v: f64) -> Option<Point3> {
+    crate::test_support::with_decode_context(|ctx| {
+        crate::xt::carrier::blend::decoded_surface_point(ctx, ir, blend, 1.5, v)
+            .expect("evaluation stays within session limits")
+    })
+}
+
+#[test]
+fn a_blend_touches_the_linear_sweeps_that_support_it() {
+    for (circle_radius, offset) in [(2.0, 0.0), (1.0, 1.0)] {
+        let (ir, blend) = cylinder_blend(circle_radius, offset);
+        let tolerance = 2.0 * ir.tolerances.linear.get();
+        let middle = blend_point(&ir, &blend, 0.5).expect("a section midpoint");
+        assert!(Point3::distance(middle, Point3::new(3.0, 1.0, 1.5)) <= tolerance);
+        let mut contacts = [0.0, 1.0].map(|v| blend_point(&ir, &blend, v).expect("a contact"));
+        contacts.sort_by(|a, b| a.x.total_cmp(&b.x));
+        for (contact, x) in contacts.into_iter().zip([1.2, 4.8]) {
+            assert!(Point3::distance(contact, Point3::new(x, 1.6, 1.5)) <= tolerance);
+        }
+    }
+}
+
+#[test]
+fn a_blend_whose_ball_misses_its_linear_sweeps_has_no_point() {
+    let (ir, blend) = cylinder_blend(1.5, 0.0);
+    assert!(blend_point(&ir, &blend, 0.5).is_none());
+}

@@ -181,6 +181,23 @@ fn nearest_sampled_start(
     Ok(best.map(|(start, _)| start))
 }
 
+/// The sampled start nearest `point` on a linear sweep, or on an offset of
+/// one. Any other surface returns `None` without evaluation.
+pub(super) fn linear_sweep_start_parameters_with_index_and_budget(
+    index: &ModelIndex<'_>,
+    surface: &SurfaceId,
+    point: Point3,
+    geometry_budget: &GeometryWorkBudget<'_>,
+) -> Result<Option<Point2>, ResourceLimit> {
+    if !point.is_finite() || geometry_budget.exhausted() {
+        return Ok(None);
+    }
+    let Some(frame) = sweep_frame(index, surface) else {
+        return Ok(None);
+    };
+    nearest_sampled_start(index, surface, &frame, point, geometry_budget)
+}
+
 /// Surface parameters of `point` on a linear sweep, or on an offset of one,
 /// whose image lies within `fit_tolerance` of `point`. A seed is the start;
 /// without a seed, the nearest sampled directrix parameter with its sweep
