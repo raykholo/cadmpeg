@@ -64,6 +64,23 @@ pub(crate) struct BlendFit {
     pub(crate) fit_tolerance: f64,
 }
 
+/// Vertex bounds and edge samples for a rolling-ball cache.
+#[derive(Clone, Copy)]
+pub(crate) struct FaceBoundary<'a> {
+    pub(crate) vertices: &'a [Point3],
+    pub(crate) points: &'a [Point3],
+}
+
+#[cfg(test)]
+impl<'a> FaceBoundary<'a> {
+    fn vertices(vertices: &'a [Point3]) -> Self {
+        Self {
+            vertices,
+            points: vertices,
+        }
+    }
+}
+
 /// Why a rolling ball has no fitted cache: the first failure of the fit.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum FitFailure {
@@ -686,7 +703,7 @@ pub(crate) fn fit(
     spine: &CurveGeometry,
     supports: [Side<'_, '_>; 2],
     signed_radius: f64,
-    vertices: &[Point3],
+    boundary: FaceBoundary<'_>,
     solved_spines: &SolvedSpines,
 ) -> Result<Result<BlendFit, FitFailure>, CodecError> {
     let [first, second] = supports;
@@ -698,7 +715,7 @@ pub(crate) fn fit(
         solved_spines,
     );
     let fitted = fitter
-        .fit(vertices)
+        .fit_boundary(boundary)?
         .ok_or_else(|| fitter.failure.get().unwrap_or(FitFailure::Surface));
     fitter.finish(fitted)
 }
@@ -1520,6 +1537,63 @@ impl<'a, 'ctx> BlendGeometry<'a, 'ctx> {
             }
         }
         None
+    }
+
+    fn fit_boundary(&self, boundary: FaceBoundary<'_>) -> Result<Option<BlendFit>, CodecError> {
+        use super::blend_surface::{covers, vertex_miss, BlendCache};
+
+        let baseline = self.fit(boundary.vertices);
+        if boundary.points.is_empty() || boundary.points == boundary.vertices {
+            return Ok(baseline);
+        }
+        let Some(baseline) = baseline else {
+            return Ok(self.fit(boundary.points));
+        };
+        let to_cache = |fit: BlendFit| BlendCache {
+            surface: fit.surface,
+            fit_tolerance: fit.fit_tolerance,
+        };
+        let to_fit = |cache: BlendCache| BlendFit {
+            surface: cache.surface,
+            fit_tolerance: cache.fit_tolerance,
+        };
+        let baseline = to_cache(baseline);
+        if self.refusal.borrow().is_some()
+            || covers(
+                self.ctx,
+                &baseline,
+                self.spine,
+                boundary.points,
+                BLEND_FIT_TOLERANCE_MM,
+            )? != Some(false)
+        {
+            return Ok(Some(to_fit(baseline)));
+        }
+        self.reset_seed();
+        if let (Some(first), Some(second)) = (self.sides[0].first(), self.sides[1].first()) {
+            for blend in side_blends([first, second]) {
+                blend.reset_seed();
+            }
+        }
+        let Some(candidate) = self.fit(boundary.points) else {
+            return Ok(Some(to_fit(baseline)));
+        };
+        let candidate = to_cache(candidate);
+        let allowed = self.radius * super::blend_surface::BLEND_VERTEX_MISS_RADIUS_FRACTION;
+        let valid = vertex_miss(self.ctx, &candidate, self.spine, boundary.vertices)?
+            .is_some_and(|miss| miss <= allowed);
+        let selected = if valid {
+            let previous = vertex_miss(self.ctx, &baseline, self.spine, boundary.points)?;
+            let next = vertex_miss(self.ctx, &candidate, self.spine, boundary.points)?;
+            if next.is_some_and(|miss| previous.is_none_or(|previous| miss < previous)) {
+                candidate
+            } else {
+                baseline
+            }
+        } else {
+            baseline
+        };
+        Ok(Some(to_fit(selected)))
     }
 
     fn fit(&self, vertices: &[Point3]) -> Option<BlendFit> {
@@ -2550,6 +2624,157 @@ mod tests {
     }
 
     #[test]
+    fn a_boundary_retry_spans_an_end_cap_beyond_its_vertices() {
+        let floor = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let wall = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let spine = line(Point3::new(0.0, 2.0, 2.0), Vector3::new(1.0, 0.0, 0.0));
+        let vertices = [
+            Point3::new(0.0, 2.0, 0.0),
+            Point3::new(4.0, 2.0, 0.0),
+            Point3::new(0.0, 0.0, 2.0),
+            Point3::new(4.0, 0.0, 2.0),
+        ];
+        let mut boundary = vertices.to_vec();
+        boundary.push(Point3::new(6.0, 2.0 - 2.0_f64.sqrt(), 2.0 - 2.0_f64.sqrt()));
+        crate::test_support::with_decode_context(|ctx| {
+            let solved_spines = super::SolvedSpines::default();
+            for (points, expected) in [(vertices.as_slice(), false), (boundary.as_slice(), true)] {
+                let fit = super::fit(
+                    ctx,
+                    &spine,
+                    [Side::Surface(&floor), Side::Surface(&wall)],
+                    2.0,
+                    super::FaceBoundary {
+                        vertices: &vertices,
+                        points,
+                    },
+                    &solved_spines,
+                )
+                .unwrap()
+                .unwrap();
+                let cache = super::super::blend_surface::BlendCache {
+                    surface: fit.surface,
+                    fit_tolerance: fit.fit_tolerance,
+                };
+                assert_eq!(
+                    super::super::blend_surface::covers(ctx, &cache, &spine, &boundary, 1.0e-5)
+                        .unwrap(),
+                    Some(expected)
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn an_incompatible_boundary_keeps_the_circular_cache_and_its_miss() {
+        let floor = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let wall = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let spine = line(Point3::new(0.0, 2.0, 2.0), Vector3::new(1.0, 0.0, 0.0));
+        let vertices = [
+            Point3::new(0.0, 2.0, 0.0),
+            Point3::new(4.0, 2.0, 0.0),
+            Point3::new(0.0, 0.0, 2.0),
+            Point3::new(4.0, 0.0, 2.0),
+        ];
+        let mut points = vertices.to_vec();
+        points.push(Point3::new(2.0, 2.0, 1.0));
+        crate::test_support::with_decode_context(|ctx| {
+            let solved_spines = super::SolvedSpines::default();
+            let fit = |boundary| {
+                super::fit(
+                    ctx,
+                    &spine,
+                    [Side::Surface(&floor), Side::Surface(&wall)],
+                    2.0,
+                    boundary,
+                    &solved_spines,
+                )
+                .unwrap()
+                .unwrap()
+            };
+            let baseline = fit(super::FaceBoundary::vertices(&vertices));
+            let kept = fit(super::FaceBoundary {
+                vertices: &vertices,
+                points: &points,
+            });
+            assert_eq!(kept.surface, baseline.surface);
+            assert_eq!(kept.fit_tolerance, baseline.fit_tolerance);
+            let cache = super::super::blend_surface::BlendCache {
+                surface: kept.surface,
+                fit_tolerance: kept.fit_tolerance,
+            };
+            let miss = super::super::blend_surface::vertex_miss(ctx, &cache, &spine, &points)
+                .unwrap()
+                .unwrap();
+            assert!((miss - 1.0).abs() < 1.0e-6);
+        });
+    }
+
+    #[test]
+    fn a_coarse_spine_chart_keeps_the_stated_contact_radius() {
+        let floor = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let wall = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let spine = polyline(
+            &[0.0, 1.0, 2.0],
+            &[
+                Point3::new(0.0, 3.125, 2.875),
+                Point3::new(5.0, 2.875, 3.125),
+                Point3::new(10.0, 3.125, 2.875),
+            ],
+        );
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+        let solved_spines = super::SolvedSpines::default();
+        let geometry = super::BlendGeometry::new(
+            &ctx,
+            &spine,
+            [vec![Side::Surface(&floor)], vec![Side::Surface(&wall)]],
+            3.0,
+            &solved_spines,
+        )
+        .unwrap();
+        for parameter in [0.0, 0.25, 1.0, 1.75, 2.0] {
+            let center = geometry.center(parameter).unwrap();
+            assert!((center.y - 3.0).abs() < 1.0e-7);
+            assert!((center.z - 3.0).abs() < 1.0e-7);
+            let section = geometry.section(parameter).unwrap();
+            for (across, expected) in [
+                (0.0, Point3::new(5.0 * parameter, 3.0, 0.0)),
+                (1.0, Point3::new(5.0 * parameter, 0.0, 3.0)),
+            ] {
+                let contact = super::arc_point(&section, across);
+                assert!(contact.distance(expected) < 1.0e-7);
+                assert!((contact.distance(center) - 3.0).abs() < 1.0e-7);
+            }
+        }
+    }
+
+    #[test]
     fn a_pair_member_is_the_one_the_stored_spine_lies_at_the_radius_from() {
         // A unit ball rolls along y on the floor z = 0 with its center on
         // x = 1, z = 1. The pair's other member, the wall x = 1.05, passes
@@ -2616,7 +2841,7 @@ mod tests {
                 &spine,
                 supports.map(Side::Surface),
                 1.0,
-                &vertices,
+                super::FaceBoundary::vertices(&vertices),
                 &solved_spines,
             )
             .unwrap()
@@ -2661,7 +2886,7 @@ mod tests {
             &spine,
             [&floor, &wall].map(Side::Surface),
             1.0,
-            &outside,
+            super::FaceBoundary::vertices(&outside),
             &solved_spines,
         )
         .unwrap()
@@ -2773,7 +2998,7 @@ mod tests {
                     &spine,
                     supports.map(Side::Surface),
                     1.0,
-                    &vertices,
+                    super::FaceBoundary::vertices(&vertices),
                     &solved_spines,
                 )
                 .unwrap()
@@ -3026,7 +3251,7 @@ mod tests {
             &spine,
             [Side::Surface(&floor), Side::Surface(&wall)],
             1.0,
-            &vertices,
+            super::FaceBoundary::vertices(&vertices),
             &solved_spines,
         )
         .unwrap()
@@ -3097,7 +3322,7 @@ mod tests {
             &spine,
             [Side::Surface(&floor), Side::Surface(&wall)],
             1.0,
-            &vertices,
+            super::FaceBoundary::vertices(&vertices),
             &solved_spines,
         )
         .unwrap()
@@ -3373,7 +3598,7 @@ mod tests {
             &spine,
             [Side::Surface(&floor), Side::Surface(&ceiling)],
             1.0,
-            &vertices,
+            super::FaceBoundary::vertices(&vertices),
             &solved_spines,
         )
         .unwrap()
