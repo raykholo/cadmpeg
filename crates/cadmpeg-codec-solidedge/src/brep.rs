@@ -979,6 +979,27 @@ pub(crate) fn project(
                 let mut projected = geometry::curve(&nodes, source);
                 let mut interior_isoline = false;
                 let construction = geometry::trim_basis(&nodes, source);
+                if projected.is_none() && construction.kind() == kind::SP_CURVE {
+                    let target = crate::sp_curve::FIT_TOLERANCE_MM.min(0.5 * document_linear);
+                    if let Some(sampled) =
+                        crate::sp_curve::edge_sample(ctx, &nodes, source, target)?
+                    {
+                        let owner = curve_id(stream, curve_index);
+                        fit_tolerances.insert(owner.clone(), sampled.fit_tolerance);
+                        if sampled.departure > document_linear {
+                            departures.insert(owner, sampled.departure);
+                            losses.push(SolidEdgeLossCode::EdgeToleranceWidened.note(
+                                "a sampled edge carrier departs from its support surface by more than the document tolerance; the edge states that departure as its tolerance",
+                            ));
+                        }
+                        projected = Some(CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
+                            sampled.curve,
+                        )));
+                        losses.push(SolidEdgeLossCode::EdgeCarrierSampled.note(
+                            "an edge states its curve in the parameter space of its support surface; the model-space carrier is that curve sampled through the support",
+                        ));
+                    }
+                }
                 if projected.is_none() && construction.kind() == kind::INTERSECTION {
                     projected = crate::intersection::nurbs_isoline(ctx, &nodes, construction)?;
                     interior_isoline = projected.is_some();
