@@ -32,7 +32,9 @@ use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::OrthonormalFrame3;
 
 use crate::xt::carrier::geometry_work::projections::Projections;
-use crate::xt::emitted::blend_fit::{self, BlendFit, FitFailure, KeyAliases, Side, SolvedSpines};
+use crate::xt::emitted::blend_fit::{
+    self, BlendFit, FaceBoundary, FitFailure, KeyAliases, Side, SolvedSpines,
+};
 use crate::xt::emitted::blend_surface::{self, BlendCache, BlendInputs, SolvedBlend, StretchFit};
 use crate::xt::emitted::carrier::{self};
 use crate::xt::emitted::chart_refine::{self, RefinedChart, Support};
@@ -1328,11 +1330,11 @@ impl ReplaySolves {
         spine: &CurveGeometry,
         sides: [Side<'_, '_>; 2],
         signed_radius: f64,
-        vertices: &[Point3],
+        boundary: FaceBoundary<'_>,
         solved_spines: &SolvedSpines,
     ) -> Result<Result<BlendFit, FitFailure>, CodecError> {
         let Some(solves) = solves else {
-            return blend_fit::fit(ctx, spine, sides, signed_radius, vertices, solved_spines);
+            return blend_fit::fit(ctx, spine, sides, signed_radius, boundary, solved_spines);
         };
         let key = (|| {
             let mut key = CompactInputKey::default();
@@ -1342,14 +1344,15 @@ impl ReplaySolves {
                 side.write_key(&mut key, &mut aliases)?;
             }
             key.numbers(&[signed_radius])?;
-            key.points(vertices)?;
+            key.points(boundary.vertices)?;
+            key.points(boundary.points)?;
             Some(key)
         })();
         solves.fit(
             ctx,
             &solves.shared.rolling,
             key,
-            || blend_fit::fit(ctx, spine, sides, signed_radius, vertices, solved_spines),
+            || blend_fit::fit(ctx, spine, sides, signed_radius, boundary, solved_spines),
             |fit| surface_bytes(fit.as_ref().ok().map(|fit| &fit.surface)),
         )
     }
