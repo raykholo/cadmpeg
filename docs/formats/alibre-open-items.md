@@ -26,6 +26,14 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Need.** A loft between two sections with a known profile, saved with each guide and tangency control changed in turn, with the leading integer, section flags, four doubles, vector, and law name compared against the controls.
 
+### ALB-21. Save-format 33 record completion
+
+**Question.** Which class fields and trailing fields complete the save-format 33.0 grammar, and which differ from save format 217?
+
+**Known.** The binary header stores save-format word 3300. Names use an identifier table. Topology and geometry records store an extra integer before the pattern reference; a body stores another integer before its first-lump reference. The decoder removes these integers before it applies the shared record readers. Attribute records keep their stored fields. The meanings of the extra integers remain open in ALB-05. Framing identifies a record terminator independently of semantic field consumption.
+
+**Need.** Save a closed part for each of the plane, cone, torus, straight, ellipse, intcurve, pcurve, and spline forms, with a STEP export from the same state. Change one construction control per save. Compare every field through each record terminator, including the body, lump, shell, face, loop, coedge, edge, vertex, point, and attribute records. Check all face, edge, and vertex relationships and compare volume, area, and bounds with the STEP export. Include a multi-body save to distinguish the base integers.
+
 ## 2. Feature history
 
 ### ALB-02. Feature families without a decoded record
