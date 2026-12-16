@@ -285,7 +285,7 @@ fn shared_signs_dual<const N: usize>(
     } else {
         four_list_dual(fixed, &vectors, error, pass, MAX_MITM_STEPS)?
     };
-    let mut signs = vec![None; original_len];
+    let mut signs: Vec<Option<bool>> = (0..original_len).map(|_| None).collect();
     for (index, sign) in order.into_iter().zip(found) {
         signs[index] = sign;
     }
