@@ -1250,7 +1250,7 @@ fn swept_contacts_converge_from_chord_spines() {
         };
         let directrix = add_curve(&mut ir, "contact-profile", profile);
         let mut support = ir.geometry.surfaces[0].clone();
-        support.id = SurfaceId::new("swept-contact").unwrap();
+        support.id = SurfaceId::mint("swept-contact").unwrap();
         let support_id = support.id.clone();
         ir.geometry.surfaces.push(support);
         make_procedural(
