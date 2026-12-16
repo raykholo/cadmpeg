@@ -73,10 +73,26 @@ fn nist_ctc_01_transfers_its_annotations() {
     let result = InventorCodec
         .decode(&mut Cursor::new(&bytes), &DecodeOptions::default())
         .expect("decode Inventor specimen");
+    retains_public_transfer_counts(&result);
     native_sketch_relation_operands(&result);
     transfers_dimension_tolerances_and_targets(&result);
     transfers_feature_control_frames_and_datums(&result);
     states_its_annotations_at_geometry_depth(&bytes, &result);
+}
+
+fn retains_public_transfer_counts(result: &DecodeResult) {
+    let ir = result.ir();
+    for (arena, actual, minimum) in [
+        ("faces", ir.geometry.faces.len(), 139),
+        ("edges", ir.geometry.edges.len(), 372),
+        ("features", ir.design.features.len(), 30),
+        ("parameters", ir.design.parameters.len(), 131),
+        ("sketches", ir.design.sketches.len(), 5),
+        ("sketch entities", ir.design.sketch_entities.len(), 233),
+        ("sketch constraints", ir.design.sketch_constraints.len(), 225),
+    ] {
+        assert!(actual >= minimum, "{arena}: {actual} < {minimum}");
+    }
 }
 
 fn native_sketch_relation_operands(result: &DecodeResult) {
