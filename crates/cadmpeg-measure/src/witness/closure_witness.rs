@@ -334,7 +334,7 @@ impl<const N: usize> Search<'_, N> {
     }
 }
 
-// A quarter list stores only the sweep coordinate and the full assignment mask.
+// A quarter list stores only the sweep value and the full assignment mask.
 #[derive(Clone, Copy)]
 struct PartialSum {
     value: f64,
@@ -424,24 +424,38 @@ impl Work<'_> {
     }
 }
 
-fn quarter<const N: usize>(
-    vectors: &[[f64; N]],
-    start: usize,
-    end: usize,
-    axis: usize,
-    direction: f64,
-) -> Vec<PartialSum> {
+/// The weight of each coordinate in the sweep value. One coordinate alone ties
+/// for the many sums that mirrored faces share; the square roots have no
+/// rational relation, so a combination ties only where every coordinate does.
+/// Each group counts in units of its error, or of its rounding when that is
+/// larger.
+fn sweep_weights<const N: usize>(spread: &[f64; N], error: [f64; 2]) -> [f64; N] {
+    const SQUARES: [f64; 6] = [1.0, 2.0, 3.0, 5.0, 7.0, 11.0];
+    let mut weights = [0.0; N];
+    for (group, spread) in spread.chunks(3).enumerate() {
+        let size: f64 = spread.iter().sum();
+        if size > 0.0 {
+            let unit = error[group].max(f64::EPSILON * size);
+            for axis in 3 * group..3 * group + spread.len() {
+                weights[axis] = 1.0 / (SQUARES[axis].sqrt() * unit);
+            }
+        }
+    }
+    weights
+}
+
+fn quarter(values: &[f64], start: usize, end: usize, direction: f64) -> Vec<PartialSum> {
     let mut list = vec![PartialSum {
         value: 0.0,
         mask: 0,
     }];
-    for (index, vector) in vectors.iter().enumerate().take(end).skip(start) {
+    for (index, vector) in values.iter().enumerate().take(end).skip(start) {
         let count = list.len();
         for item in 0..count {
             let old = list[item];
-            list[item].value = old.value - direction * vector[axis];
+            list[item].value = old.value - direction * vector;
             list.push(PartialSum {
-                value: old.value + direction * vector[axis],
+                value: old.value + direction * vector,
                 mask: old.mask | (1_u64 << index),
             });
         }
@@ -462,16 +476,19 @@ fn four_list_dual<const N: usize>(
         return None;
     }
     let spread: [f64; N] = std::array::from_fn(|axis| vectors.iter().map(|v| v[axis].abs()).sum());
-    let axis = (0..N).max_by(|a, b| {
-        (spread[*a] / error[*a / 3].max(f64::MIN_POSITIVE))
-            .total_cmp(&(spread[*b] / error[*b / 3].max(f64::MIN_POSITIVE)))
-    })?;
-    // Each sweep and acceptance sum has at most 65 additions. Their difference
-    // is below 256 epsilon times the absolute input sum (including fixed).
-    // Include subnormal rounding separately. This expands retrieval only.
-    let rounding =
-        256.0 * f64::EPSILON * (spread[axis] + fixed[axis].abs()) + 256.0 * f64::from_bits(1);
-    let width = error[axis / 3] + rounding;
+    let weights = sweep_weights(&spread, error);
+    let sweep = |vector: &[f64; N]| -> f64 { (0..N).map(|k| weights[k] * vector[k]).sum() };
+    let values: Vec<f64> = vectors.iter().map(sweep).collect();
+    let fixed_value = sweep(&fixed);
+    // A closing sum is within its error in each coordinate. Each sweep and
+    // acceptance sum has at most 65 vectors of six terms. Their difference is
+    // below 1,024 epsilon times the weighted absolute input sum (including
+    // fixed). Include subnormal rounding separately. This expands retrieval only.
+    let size: f64 = (0..N)
+        .map(|k| weights[k] * (spread[k] + fixed[k].abs()))
+        .sum();
+    let rounding = 1024.0 * f64::EPSILON * size + 256.0 * f64::from_bits(1);
+    let width = (0..N).map(|k| weights[k] * error[k / 3]).sum::<f64>() + rounding;
     if !width.is_finite() {
         return None;
     }
@@ -488,10 +505,9 @@ fn four_list_dual<const N: usize>(
             work.step()?;
         }
         lists.push(quarter(
-            vectors,
+            &values,
             start,
             end,
-            axis,
             if part < 2 { 1.0 } else { -1.0 },
         ));
     }
@@ -503,7 +519,7 @@ fn four_list_dual<const N: usize>(
     let mut found: Option<Vec<Option<bool>>> = None;
     while let Some(a) = left.next() {
         work.step()?;
-        let target = a.value + fixed[axis];
+        let target = a.value + fixed_value;
         if !target.is_finite() {
             return None;
         }
@@ -598,6 +614,28 @@ mod tests {
         assert_eq!(
             super::shared_signs_dual(fixed, &shifted, [0.0; 2], &pass),
             expected
+        );
+    }
+
+    #[test]
+    fn mirrored_pairs_do_not_tie_the_sweep() {
+        // Sixteen pairs of equal and opposite areas at different places.
+        let mut vectors = Vec::new();
+        let mut fixed = [0.0; 6];
+        for pair in 0..16_u32 {
+            let place = f64::from(pair + 1).sqrt();
+            for side in [1.0, -1.0] {
+                let vector = [side, 2.0 * side, 0.0, 0.0, place, place * place + side];
+                for axis in 0..6 {
+                    fixed[axis] -= vector[axis];
+                }
+                vectors.push(vector);
+            }
+        }
+        let pass = PassAllowance::new(1 << 30);
+        assert_eq!(
+            super::four_list_dual(fixed, &vectors, [1.0e-10; 2], &pass, MAX_MITM_STEPS),
+            Some(vec![Some(true); 32])
         );
     }
 
