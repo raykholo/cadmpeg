@@ -1775,9 +1775,12 @@ fn versions_26_and_27_read_version_25_annotation_owners() {
             expected
         );
         for end in 0..payload.len() {
-            assert!(
-                owner(&segment, View::over_retained(&payload[..end]), Measure::Diameter).is_err()
-            );
+            assert!(owner(
+                &segment,
+                View::over_retained(&payload[..end]),
+                Measure::Diameter
+            )
+            .is_err());
         }
     }
 }
