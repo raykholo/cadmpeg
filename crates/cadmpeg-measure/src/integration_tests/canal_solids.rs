@@ -680,7 +680,8 @@ fn a_boundary_rail_crosses_both_canal_spine_breaks() {
     let curve = std::sync::Arc::new(
         CurveChart::new(&ir.geometry.curves[0], Placement::identity()).unwrap(),
     );
-    let interval = curve.domain().unwrap();
+    // A straight edge is parameterized by its length; its line has no domain.
+    let interval = [0.0, LENGTH];
     let pieces = Piece::inverted(
         &eval,
         &chart,
