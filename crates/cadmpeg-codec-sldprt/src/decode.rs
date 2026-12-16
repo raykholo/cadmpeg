@@ -40,6 +40,7 @@ use cadmpeg_ir::unknown::UnknownRecord;
 use cadmpeg_ir::{AnnotationBuilder, Exactness};
 
 mod digest_partition;
+mod stored_body;
 pub(crate) mod replayed_states;
 mod retention;
 pub(crate) mod retired_states;
@@ -370,6 +371,13 @@ fn decode_scan_with_workers(
             report
         }
     };
+    if report.losses.iter().any(|loss| {
+        loss.code == SldprtLossCode::GeometryParasolidNotTransferred.kind()
+    }) {
+        pmi_losses.retain(|loss| {
+            loss.code != SldprtLossCode::GeometryParasolidNotTransferred.kind()
+        });
+    }
     report.losses.append(&mut pmi_losses);
     append_tessellation_losses(&ir, &mut report);
     append_mesh_body_losses(&ir, &native, &mut report);
@@ -3896,6 +3904,16 @@ fn build_ir(
     if part && !geometry_only && !ctx.wants(Product::StoredStates) && !stored_partitions.is_empty()
     {
         omitted.push(Product::StoredStates);
+    }
+    if part
+        && modeling
+        && solid
+        && ir.geometry.bodies.is_empty()
+        && given_up_configurations.is_empty()
+    {
+        if let Some(reason) = stored_body::missing_reason(&read, rollback.as_ref()) {
+            pmi_losses.push(SldprtLossCode::GeometryParasolidNotTransferred.note(reason));
+        }
     }
     let projection = if let (Some(rollback), Some(equations)) = (rollback, equation_managers) {
         let mut tree_histories = native.feature_histories.clone();

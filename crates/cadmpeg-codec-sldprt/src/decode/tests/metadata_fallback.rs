@@ -354,3 +354,26 @@ fn a_body_stream_in_the_carrier_form_is_read() {
         .iter()
         .any(|loss| loss.code == SldprtLossCode::GeometryParasolidNotTransferred.kind()));
 }
+
+#[test]
+fn empty_partition_with_solid_feature_reports_missing_body() {
+    let mut source = sldprt_with_partition_and_deltas(&[], &[]);
+    source.extend(make_block(
+        0x42,
+        "swXmlContents/KeyWords",
+        br#"<Keywords><Extrusion Name="Boss" Type="BossExtrude" id="7"/></Keywords>"#,
+    ));
+    let decoded = SldprtCodec
+        .decode(&mut Cursor::new(source), &DecodeOptions::default())
+        .unwrap();
+    let losses = decoded
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| {
+            loss.code == crate::loss::SldprtLossCode::GeometryParasolidNotTransferred.kind()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(losses.len(), 1);
+    assert!(losses[0].message.contains("no stored body"));
+}
