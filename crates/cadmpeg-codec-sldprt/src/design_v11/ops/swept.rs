@@ -477,7 +477,12 @@ pub(super) fn rib(mut reader: Reader<'_>) -> FeatureOperation {
         reader.unread("the direction of a rib");
     }
     let value = reader.size(&LENGTH, PositiveLength::new, "the thickness of a rib");
-    let thickness = match reader.record.properties.get("BothSides").map(String::as_str) {
+    let thickness = match reader
+        .record
+        .properties
+        .get("BothSides")
+        .map(String::as_str)
+    {
         Some("true") => value.map(Thickness::Symmetric),
         _ => {
             reader.unread("the side of a rib");
