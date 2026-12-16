@@ -522,11 +522,26 @@ impl<'ir> FaceInput<'_, 'ir> {
             Ok(Chart::Nurbs(nurbs)) => Some(nurbs.control_hull()),
             _ => None,
         };
-        let carrier_size = chart
+        let bounded = coedges
+            .iter()
+            .any(|coedge| self.edges.contains_key(coedge.edge.as_str()));
+        let revolution = match &chart {
+            Ok(Chart::Procedural(procedural)) if body_or_row || box_work || !bounded => settle(
+                procedural.revolution_box(eval, boundary.as_ref().ok().map(|b| &b.resolved)),
+            )?
+            .ok()
+            .flatten(),
+            _ => None,
+        };
+        let carrier_box = chart
             .as_ref()
             .ok()
             .and_then(Chart::critical_box)
-            .map_or(0.0, |aabb| aabb.diagonal());
+            .or(revolution
+                .as_ref()
+                .map(|bound| bound.aabb)
+                .filter(|_| !bounded));
+        let carrier_size = carrier_box.map_or(0.0, |aabb| aabb.diagonal());
         let scale = match (&hull, &boundary) {
             (Some(Ok(hull)), _) => hull.diagonal(),
             (_, Ok(boundary)) => boundary
@@ -591,16 +606,6 @@ impl<'ir> FaceInput<'_, 'ir> {
             (Err(missing), _, _) | (_, Err(missing), _) | (_, _, Err(missing)) => {
                 (Readings::single(missing.quantity()), Verdict::Settled)
             }
-        };
-
-        let revolution = if let (true, Ok(Chart::Procedural(procedural))) =
-            (body_or_row || box_work, &chart)
-        {
-            settle(procedural.revolution_box(eval, boundary.as_ref().ok().map(|b| &b.resolved)))?
-                .ok()
-                .flatten()
-        } else {
-            None
         };
 
         let (bbox, aabbs) = match (&chart, &region) {
@@ -813,7 +818,7 @@ impl<'ir> FaceInput<'_, 'ir> {
                     .collect();
                 let reach = match &hull {
                     Some(Ok(hull)) => Some(*hull),
-                    _ => chart.critical_box(),
+                    _ => carrier_box,
                 }
                 .map_or(scale, |aabb| aabb.reach_from(origin));
                 let frame = FluxFrame {

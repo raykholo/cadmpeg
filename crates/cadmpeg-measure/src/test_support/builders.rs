@@ -64,8 +64,9 @@ pub(crate) fn value(quantity: &crate::value::Quantity<crate::value::Scalar>) -> 
     match quantity {
         crate::value::Quantity::Measured(measured) => measured.value().value.get(),
         crate::value::Quantity::Unavailable(unavailable) => panic!(
-            "expected a measured value, got the unavailable reason {}",
-            unavailable.reason().code()
+            "expected a measured value, got the unavailable reason {}: {}",
+            unavailable.reason().code(),
+            unavailable.message()
         ),
     }
 }

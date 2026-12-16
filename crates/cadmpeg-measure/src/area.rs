@@ -753,7 +753,7 @@ fn generic_loop_integral_coarse(
 }
 
 /// The area of a chart's whole domain, `∫∫ |N| du dv`: closed forms on a
-/// sphere and a torus, a quadrature on a NURBS chart.
+/// sphere and a torus, a quadrature on a NURBS chart and a closed sweep.
 pub(crate) fn domain_area(eval: &Eval<'_, '_>, chart: &Chart<'_>, scale: f64) -> Measure<Area> {
     if let Some(value) = chart.closed_area() {
         return Ok(Area {
@@ -761,15 +761,21 @@ pub(crate) fn domain_area(eval: &Eval<'_, '_>, chart: &Chart<'_>, scale: f64) ->
             numeric_error: 0.0,
         });
     }
-    let Chart::Nurbs(nurbs) = chart else {
-        return Err(MeasureFailure::unavailable(
-            UnavailableReason::RegionDomainUnsupported,
-            None,
-            "the carrier has no finite domain",
-        ));
+    let (u, v, u_breaks) = match (chart, chart.closed_span()) {
+        (Chart::Nurbs(nurbs), _) => {
+            let [u, v] = nurbs.domain;
+            (u, v, nurbs.u_breaks())
+        }
+        (_, Some(span)) => ([0.0, std::f64::consts::TAU], [0.0, span], Vec::new()),
+        _ => {
+            return Err(MeasureFailure::unavailable(
+                UnavailableReason::RegionDomainUnsupported,
+                None,
+                "the carrier has no finite domain",
+            ))
+        }
     };
-    let [u, v] = nurbs.domain;
-    strip_area(eval, chart, u, v, &nurbs.u_breaks(), scale)
+    strip_area(eval, chart, u, v, &u_breaks, scale)
 }
 
 /// The area of the parameter strip `u` by `v`, by quadrature.
