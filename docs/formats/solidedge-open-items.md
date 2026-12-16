@@ -86,6 +86,14 @@
 
 **Need.** A round with a conic or G2 blend shape and a round with a setback, each with a copy that differs in one value, saved from the Solid Edge user interface.
 
+### DR-1282. Round sets that select several edges
+
+**Question.** Can one round set select several edges, and what then do the set count and the topology proxy of the set store?
+
+**Known.** A round with one set for each edge stores one `CLSID_JMTopologyProxy`, one kind and one radius for each set, and the set proxies select distinct edges (§7.3). The set count therefore equals the selected-edge count in this form, and the form does not show whether the count measures sets or edges.
+
+**Need.** A round that has one set with several edges, saved from the Solid Edge user interface, with a copy that has one set for each of the same edges. Compare the set counts and the set proxies.
+
 ### DR-1281. Side value 6
 
 **Question.** How does the side value `6` differ from the side value `3`?
