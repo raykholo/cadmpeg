@@ -80,10 +80,10 @@ impl Flux {
     pub(crate) fn add_oriented(self, other: Self, sigma: f64) -> Self {
         Self {
             value: std::array::from_fn(|k| {
-                let factor = if !(AREA_MOMENTS..CLOSURE_MOMENT).contains(&k) {
-                    sigma
-                } else {
+                let factor = if (AREA_MOMENTS..CLOSURE_MOMENT).contains(&k) {
                     1.0
+                } else {
+                    sigma
                 };
                 self.value[k] + factor * other.value[k]
             }),
