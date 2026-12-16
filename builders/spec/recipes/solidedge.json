@@ -10208,7 +10208,7 @@
           "why_not": "Solid Edge 2026: the measured multi-point hole profile saved and reopened an unchanged block with no material removed. Unblock: verify one, two and three holes remove material and persist in one feature."
         }
       },
-      "source_text": "Centered 40 x 30 block, extruded 10. One hole feature with 1 holes of diameter 5 through the block, centers (-10,0), (0,0), (10,0) in order. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
+      "source_text": "Centered 40 x 30 block, extruded 10. One hole feature with 1 hole of diameter 5 through the block, centers (-10,0), (0,0), (10,0) in order. Read back operand count, volume, faces and edges. Original recipe dedicated to the public domain under CC0.",
       "expect": {
         "a": {
           "manual": "One hole feature with one hole."
