@@ -428,6 +428,15 @@ fn an_offset_work_plane_names_the_origin_plane_that_its_frame_lies_along() {
 
 #[test]
 fn an_offset_face_recipe_keeps_its_parent_when_the_distance_parameter_changes() {
+    offset_face_recipe(false);
+}
+
+#[test]
+fn an_offset_face_recipe_uses_its_input_state_parent() {
+    offset_face_recipe(true);
+}
+
+fn offset_face_recipe(resolved: bool) {
     use crate::design::decode::placement_construction::work_planes::bind;
     use crate::design_v11::parameters::OwnerPlace;
     use crate::records::feature::scope::{DesignWorkPlaneInput, DesignWorkPlaneRecipeInput};
@@ -473,6 +482,34 @@ fn an_offset_face_recipe_keeps_its_parent_when_the_distance_parameter_changes() 
             evaluated: FiniteReal::new(5.0).unwrap(),
         },
     );
+    let expected = offset_parent_witness(
+        &work_plane(&document.records.design_parameter_scopes[0]).unwrap(),
+        5.0,
+    )
+    .unwrap();
+    if resolved {
+        use crate::records::feature::input_state::DesignInputEntity;
+        use crate::records::topology::construction::DesignGroupEntity;
+        let scope = &mut document.records.design_parameter_scopes[0];
+        scope
+            .try_edit(|draft| {
+                draft.previous_history_state_id = Some(4);
+                draft.layout_fixture_tail();
+            })
+            .unwrap();
+        scope.input_states = vec![super::super::super::body::tests::state(
+            4,
+            vec![DesignInputEntity {
+                entity: DesignGroupEntity::Face,
+                slot: 7,
+                witness: expected.clone(),
+                reversed: false,
+            }],
+        )];
+        let mut operand = super::super::super::body::tests::face_operand(900, 7);
+        operand.scope_record_index = scope.record_index;
+        document.records.design_face_operands.push(operand);
+    }
     let mut references = Vec::new();
     for distance in [5.0, 12.0] {
         document.parameters[0].value =
@@ -495,10 +532,12 @@ fn an_offset_face_recipe_keeps_its_parent_when_the_distance_parameter_changes() 
             )))
         );
         assert_eq!(input.role.as_ref().unwrap().relation, Relation::Offset);
-        assert!(stated
-            .losses
-            .iter()
-            .any(|loss| loss.code == F3dLossCode::WorkPlaneOffsetParentInferred.kind()));
+        assert!(stated.losses.iter().any(|loss| loss.code
+            == if resolved {
+                F3dLossCode::WorkPlaneOffsetRecipeParentAssumed.kind()
+            } else {
+                F3dLossCode::WorkPlaneOffsetParentInferred.kind()
+            }));
         let Some(InputReference::Picks(selection)) = &input.reference else {
             panic!("a selection")
         };
@@ -509,12 +548,19 @@ fn an_offset_face_recipe_keeps_its_parent_when_the_distance_parameter_changes() 
             panic!("one parent")
         };
         assert!(pick.witness.as_ref().unwrap().surface.is_some());
+        if resolved {
+            assert_eq!(pick.witness, Some(expected.clone()));
+        }
         assert_eq!(
             pick.native.as_ref().map(|name| &name.value),
             Some(&NativeNameValue::Integers(vec![900]))
         );
         references.push(input.reference.clone());
     }
-    assert_ne!(references[0], references[1]);
+    if resolved {
+        assert_eq!(references[0], references[1]);
+    } else {
+        assert_ne!(references[0], references[1]);
+    }
     assert!(references[0].is_some());
 }
