@@ -588,9 +588,17 @@ fn disagreeing_explicit_member_follows_first_and_charges_once() {
 
 #[test]
 fn linked_holder_and_descendant_use_only_direct_member_frames() {
+    for doc in [
+        crate::xref::document_definition_id("linked.f3d"),
+        ProductDefinitionId::mint("f3d:xref:product-definition#linked.f3d").unwrap(),
+    ] {
+        linked_holder_takes_its_contained_frame(doc);
+    }
+}
+
+fn linked_holder_takes_its_contained_frame(doc: ProductDefinitionId) {
     let ctx = service_decode_context();
     let mut ir = CadIr::empty();
-    let doc = crate::xref::document_definition_id("linked.f3d");
     let part = def_id("part");
     let mut root = ProductDefinition::new(def_id("root"), Storage::Embedded);
     root.occurrences = vec![occ_id("a"), occ_id("holder")];

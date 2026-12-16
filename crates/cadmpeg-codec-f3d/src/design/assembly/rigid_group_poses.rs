@@ -287,7 +287,7 @@ pub(crate) fn state_member_poses(
         }
         if let Some(occ) = ir.model.occurrences.get_mut(idx) {
             if !frames_agree(occ.transform.unwrap_or(identity), first) {
-                if crate::xref::is_document_definition(&occ.prototype)
+                if places_linked_design(&occ.prototype)
                     && is_identity(occ.transform.unwrap_or(identity))
                 {
                     left_identity += 1;
@@ -301,13 +301,20 @@ pub(crate) fn state_member_poses(
     Ok(updated)
 }
 
+/// Whether an occurrence of `prototype` holds a linked design, before or after
+/// the archive member that stores the design is merged.
+fn places_linked_design(prototype: &cadmpeg_ir::ids::ProductDefinitionId) -> bool {
+    crate::xref::is_document_definition(prototype)
+        || crate::ids::member_definition_key(prototype.as_str()).is_some()
+}
+
 fn contained_local(
     ir: &CadIr,
     idx: usize,
     parents: &BTreeMap<OccurrenceId, OccurrenceId>,
 ) -> Transform {
     let holder = &ir.model.occurrences[idx];
-    if !crate::xref::is_document_definition(&holder.prototype) {
+    if !places_linked_design(&holder.prototype) {
         return Transform::identity();
     }
     let mut children = ir
