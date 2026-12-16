@@ -2093,6 +2093,10 @@ fn merge_brep(target: &mut Brep, mut source: Brep) -> Result<(), CodecError> {
     into.agreed |= from.agreed;
     into.disagree |= from.disagree;
     into.absent |= from.absent;
+    target
+        .stats
+        .stated_sheet_bodies
+        .append(&mut source.stats.stated_sheet_bodies);
     Ok(())
 }
 
@@ -4511,12 +4515,7 @@ pub(crate) fn brep_losses(decoded: &mut Brep) -> Vec<cadmpeg_ir::report::loss::L
             *uses.entry((*shell, &coedge.edge)).or_insert(0usize) += 1;
         }
     }
-    let sheet_bodies: BTreeSet<_> = decoded
-        .bodies
-        .iter()
-        .filter(|body| body.kind == cadmpeg_ir::topology::BodyKind::Sheet)
-        .map(|body| &body.id)
-        .collect();
+    let sheet_bodies: BTreeSet<_> = s.stated_sheet_bodies.iter().collect();
     let sheet_regions: BTreeSet<_> = decoded
         .regions
         .iter()

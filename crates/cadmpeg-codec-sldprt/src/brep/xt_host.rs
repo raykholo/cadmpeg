@@ -744,6 +744,12 @@ impl XtHostHooks for SldprtXtHost {
         }
     }
 
+    fn body_kind_stated(&mut self, body: &BodyId, kind: cadmpeg_ir::topology::BodyKind) {
+        if kind == cadmpeg_ir::topology::BodyKind::Sheet {
+            self.extras.stats.stated_sheet_bodies.push(body.clone());
+        }
+    }
+
     fn derive_intersection_lanes(&self) -> bool {
         self.read != SiteRead::StoredState
     }

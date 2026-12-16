@@ -340,13 +340,13 @@ fn projection_audit() {
 
 #[test]
 fn boundary_edges_have_a_named_shell_loss() {
+    use crate::test_support::parasolid::{owned_triangle_with_kind, triangle_sheet};
     use cadmpeg_ir::codec::{Codec, DecodeOptions};
-    let bytes = crate::test_support::container::sldprt_with_body(
-        &crate::test_support::parasolid::triangle_body(),
-    );
+    let solid = triangle_sheet(&[owned_triangle_with_kind(0, 700, 0.0, 1)]).stream_body();
+    let bytes = crate::test_support::container::sldprt_with_body(&solid);
     let decoded = crate::SldprtCodec
         .decode(&mut std::io::Cursor::new(bytes), &DecodeOptions::default())
-        .expect("decode triangle");
+        .expect("decode open solid triangle");
     assert!(decoded
         .report()
         .losses

@@ -247,7 +247,7 @@ fn a_void_region_without_faces_transfers_no_region_and_a_faceless_solid_region_s
 }
 
 #[test]
-fn shell_edge_uses_respect_sheet_body_kind() {
+fn only_a_stated_sheet_body_admits_one_use_shell_edges() {
     use cadmpeg_ir::topology::BodyKind;
 
     let result = SldprtCodec
@@ -257,7 +257,12 @@ fn shell_edge_uses_respect_sheet_body_kind() {
         )
         .unwrap();
     let geometry = &result.ir().geometry;
-    for kind in [BodyKind::Solid, BodyKind::Sheet, BodyKind::General] {
+    for (kind, stated_sheet) in [
+        (BodyKind::Solid, false),
+        (BodyKind::Sheet, true),
+        (BodyKind::Sheet, false),
+        (BodyKind::General, false),
+    ] {
         for multiplicity in [1, 2, 3] {
             let mut brep = super::super::Brep {
                 bodies: geometry.bodies.clone(),
@@ -271,15 +276,41 @@ fn shell_edge_uses_respect_sheet_body_kind() {
                 ..Default::default()
             };
             brep.bodies[0].kind = kind;
+            if stated_sheet {
+                brep.stats.stated_sheet_bodies = vec![brep.bodies[0].id.clone()];
+            }
             let losses = super::super::brep_losses(&mut brep);
             let has_loss = losses
                 .iter()
                 .any(|loss| loss.code.local_code() == "topology.shell-edge-unpaired");
             assert_eq!(
                 has_loss,
-                multiplicity != 2 && !(kind == BodyKind::Sheet && multiplicity == 1),
-                "{kind:?}, {multiplicity} uses"
+                multiplicity != 2 && !(stated_sheet && multiplicity == 1),
+                "{kind:?}, stated sheet {stated_sheet}, {multiplicity} uses"
             );
         }
+    }
+}
+
+#[test]
+fn a_stored_body_type_decides_the_shell_edge_loss_of_an_open_shell() {
+    for (body_type, charged) in [(1, true), (3, false), (6, true)] {
+        let body =
+            triangle_sheet(&[owned_triangle_with_kind(0, 700, 0.0, body_type)]).stream_body();
+        let result = SldprtCodec
+            .decode(
+                &mut Cursor::new(sldprt_with_body(&body)),
+                &DecodeOptions::default(),
+            )
+            .unwrap();
+        assert_eq!(
+            result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.code.local_code() == "topology.shell-edge-unpaired"),
+            charged,
+            "body type {body_type}"
+        );
     }
 }

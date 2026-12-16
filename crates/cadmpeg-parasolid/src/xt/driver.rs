@@ -291,6 +291,9 @@ pub trait XtHostHooks {
     /// with the kind `source` names.
     fn body_hierarchy_derived(&mut self, _source: DerivedBodyKind) {}
 
+    /// Note that a stored BODY record states `kind` for the emitted `body`.
+    fn body_kind_stated(&mut self, _body: &BodyId, _kind: BodyKind) {}
+
     /// The source stream name this host states, when it states one.
     fn stream_name(
         &self,
@@ -373,7 +376,7 @@ fn apply_stored_body_kinds(
     ir: &mut CadIr,
     parsed: &ParsedStreams<'_>,
     streams: &[XtStream<'_>],
-    host: &XtHost<'_>,
+    host: &mut XtHost<'_>,
 ) -> Result<(), CodecError> {
     let mut stored = BTreeMap::new();
     for (si, stream) in streams.iter().enumerate() {
@@ -396,6 +399,7 @@ fn apply_stored_body_kinds(
     for body in &mut ir.geometry.bodies {
         if let Some(kind) = stored.get(&body.id) {
             body.kind = *kind;
+            host.hooks.body_kind_stated(&body.id, *kind);
         }
     }
     Ok(())
@@ -3143,6 +3147,7 @@ fn finish_decode(
         if let DerivedBodyKind::Agreed(kind) = source {
             if let Some(body) = ir.geometry.bodies.iter_mut().find(|body| body.id == id) {
                 body.kind = kind;
+                host.hooks.body_kind_stated(&body.id, kind);
             }
         }
         host.hooks.body_hierarchy_derived(source);

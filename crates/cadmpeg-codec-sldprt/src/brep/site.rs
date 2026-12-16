@@ -117,6 +117,8 @@ pub(crate) struct Stats {
     pub(crate) synthetic_body_grouping: bool,
     /// Where the derived bodies take their kind.
     pub(crate) derived_kind: DerivedKind,
+    /// Bodies whose stored BODY record states the sheet kind.
+    pub(crate) stated_sheet_bodies: Vec<BodyId>,
 }
 
 /// Where the bodies of the derived hierarchies take their kind, over one
@@ -822,6 +824,9 @@ impl Brep {
         }
         for identity in &mut self.native_body_identities {
             identity.target = qualified(&identity.target, &tail)?;
+        }
+        for body in &mut self.stats.stated_sheet_bodies {
+            *body = qualified(body, &tail)?;
         }
         let existing_tessellations = std::mem::take(&mut self.tessellations);
         for mut mesh in existing_tessellations {
