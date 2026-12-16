@@ -28,13 +28,48 @@ This document uses ASD-STE100 Simplified Technical English.
 
 ## 2. Feature history
 
+### ALB-21. Sweep control field assignments
+
+**Question.** Which sweep attributes select twist, path alignment, guides, scaling, path extent, and corner treatment?
+
+**Known.** `SWEEPSKETCHOPERATION` stores `(dimensions, 0, profile, (path), $, $, $, .F., 2, condition, .F.)`. The profile at attribute 2 and the path list at attribute 3 reference sketches. Attribute 9 references an empty `SWEEPENTIREPATHCONDITION`. Attributes 1, 4, 5, 6, 7, 8, 9, and 10 have no established control assignment. The decoder reports `alibre/history.sweep-settings-unmapped`. Rotation of a circular section about its normal preserves its geometry, so a circular swept body cannot distinguish zero twist from a twist law. An empty condition record does not give a numeric path interval.
+
+The neutral destinations below describe the controls to identify. They do not assign a meaning to an attribute.
+
+| Control | CADIR destination | Save needed |
+| --- | --- | --- |
+| Twist | `Sweep.controls.twist` | Sweep an asymmetric profile with zero twist, then with a nonzero twist; compare attributes 1 and 4 to 10 and referenced records. |
+| Path alignment | `Sweep.controls.orientation` | Sweep an asymmetric profile along a nonplanar path; change only the alignment control and compare the same attributes and section frames. |
+| Guide | `Sweep.guides` | Add one guide to the asymmetric sweep, then remove it; compare the optional references at attributes 4 to 6 and the other controls. |
+| Scaling | `Sweep.controls.scaling` | Change only draft or section scaling and compare attributes 1 and 4 to 10 and referenced parameters. |
+| End condition | `Sweep.extent`, or `Sweep.limits` for geometric limits | Save the same sweep over the entire path and over a specified partial path; compare attribute 9, its record class, and its parameters. |
+| Corner treatment | `Sweep.transition` | Sweep an asymmetric profile over a path with a sharp corner; change only the corner control and compare attributes 1 and 4 to 10. |
+
+**Need.** Make the saves in the table with one control changed per save. Compare `STEP_DATA` records and cached section geometry. Include a profile parameter edit in each pair to distinguish a live control from an equivalent cached shape. Keep every field without a confirmed assignment under the existing loss.
+
+### ALB-22. Loft control field assignments
+
+**Question.** Which fields after the section list select guides, end continuity, section matching, and loft closure?
+
+**Known.** `LOFTOPERATION` attribute 2 lists the section sketches in order. The following fields are an empty list, integer 2048, three real lists `(1.,1.)`, `(0.1,0.1)`, and `(0.,0.)`, a list of two logicals, integer 4, and a logical. Each of these fields has no established control assignment. The decoder reports `alibre/history.loft-settings-unmapped`. A capped body identifies the evaluated ends but does not identify a stored closure control. Surface degree alone does not establish the meaning of an operation integer.
+
+| Control | CADIR destination | Save needed |
+| --- | --- | --- |
+| Guides | `Loft.guides` | Add one guide to a loft, then remove it; compare the empty list and the remaining fields after the section list. |
+| End continuity and influence | `Loft.sections[].condition` | Change one end from free to tangent, then to curvature continuity on a named support; change its influence separately and compare all three real lists, the logical list, and the integers. |
+| Section matching | `Loft.correspondence`, section `flip` and `seam` | Save asymmetric sections with one seam or matching control changed; compare all fields after the section list. |
+| Closed loft | `Loft.shape.closed` | Save at least three asymmetric sections with closure off, then on; compare both logical fields, both integers, and the section list. |
+| Interpolation and approximation | `Loft.shape` | Change only the loft interpolation or approximation control; compare integers 2048 and 4 and all real lists. Add a third section in a separate save to distinguish per-section data from end data. |
+
+**Need.** Make each pair with one control changed. Compare the operation, referenced records, and cached surfaces at the section boundaries. Rebuild after a section parameter edit. Retain the loss for every field whose meaning the pair does not establish.
+
 ### ALB-02. Feature families without a decoded record
 
-**Question.** Which entities and attributes store a pattern, mirror, shell, thread, draft, and rib, and which attributes of a sweep state its condition, its orientation, and its other settings?
+**Question.** Which entities and attributes store a pattern, mirror, shell, thread, draft, and rib?
 
-**Known.** `alibre.md` §4 lists the operation entities of the extrusion, revolution, fillet, chamfer, hole, loft, sweep, offset plane, and sketch. A sweep of a circle along a path of two lines and an arc (P10a, P10b) stores the profile sketch at attribute 2 and the path sketches at attribute 3 of `SWEEPSKETCHOPERATION`. Its other attributes are the integer 0, three nulls, a logical `.F.`, the integer 2, a `SWEEPENTIREPATHCONDITION` record with no attribute, and a logical `.F.`; the decoder does not map them and reports `alibre/history.sweep-settings-unmapped`. A state with another operation entity is a `DESIGNSTATE` whose operation attribute references that entity. A sweep profile and each planar path sketch use the same whole-sketch selection as an extrusion profile. A `DESIGNSKETCHXYZ` path has no decoded sketch state and reports `alibre/history.sweep-sketch-unresolved` with its role and record class. The decoder keeps the state as a native feature named after the entity and reports `alibre/history.operation-unmapped`.
+**Known.** `alibre.md` §4 lists the operation entities of the extrusion, revolution, fillet, chamfer, hole, loft, sweep, offset plane, and sketch. A state with another operation entity is a `DESIGNSTATE` whose operation attribute references that entity. The decoder keeps the state as a native feature named after the entity and reports `alibre/history.operation-unmapped`. Sweep control assignments are in ALB-21.
 
-**Need.** Parts with one feature of each family, saved in turn, with the new entity families compared against the state list. A sweep saved with each setting changed in turn (a partial path condition, a twist, a guide curve, a corner type, a path of several sketches, and a profile that is not a circle), with the attributes compared against the settings.
+**Need.** Parts with one feature of each family, saved in turn, with the new entity families compared against the state list.
 
 ### ALB-14. Chamfer side and controls
 
@@ -68,13 +103,13 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Need.** Save a variable fillet on a revolution with reversed start and end radii, then repeat on a multiple-edge chain. Compare historical edge vertex order and coedge sense with the STEP geometry; the proxy integer tuple alone does not distinguish an endpoint.
 
-### ALB-08. Loft settings and sketch constraint kinds
+### ALB-08. Sketch constraint kinds
 
-**Question.** What do the loft attributes after the section list state, and which kinds of `CONSTRAINTPAIRUV` besides 2, 4, and 6 exist?
+**Question.** Which kinds of `CONSTRAINTPAIRUV` besides 2, 4, and 6 exist?
 
-**Known.** `CONSTRAINTDISTANCEUV` holds two point references at attribute 0 and an aligned distance at attribute 2. The decoder maps it when the decoded point separation agrees. Unmapped constraint losses state the class, pair-kind code, and reader reason. `LOFTOPERATION` holds after the section list an empty list, the integer 2048, two lists of two reals `(1.,1.)` and `(0.1,0.1)` and `(0.,0.)`, a list of two logicals, the integer 4, and a logical. A `CONSTRAINTPAIRUV` of another kind, or with another pair of operands, is reported by `alibre/history.sketch-constraint-unmapped`.
+**Known.** `CONSTRAINTDISTANCEUV` holds two point references at attribute 0 and an aligned distance at attribute 2. The decoder maps it when the decoded point separation agrees. Unmapped constraint losses state the class, pair-kind code, and reader reason. A `CONSTRAINTPAIRUV` of another kind, or with another pair of operands, is reported by `alibre/history.sketch-constraint-unmapped`. Loft control assignments are in ALB-22.
 
-**Need.** A loft with tangent end conditions and a changed section count, and sketches with one constraint of each kind (tangent, equal, perpendicular, dimension), with the records compared.
+**Need.** Sketches with one constraint of each kind (tangent, equal, perpendicular, dimension), with the records compared.
 
 ### ALB-15. Counterbore parameter order
 
