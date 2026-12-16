@@ -1522,7 +1522,7 @@ impl<'r> Reader<'r, '_> {
         }
         let heads = histories
             .iter()
-            .map(|history| history.states.keys().next_back().copied())
+            .map(|history| stored_states::head_id(&history.blob))
             .collect::<Vec<_>>();
         let names = histories
             .iter()

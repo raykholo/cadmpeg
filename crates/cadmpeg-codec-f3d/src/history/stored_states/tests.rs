@@ -801,3 +801,16 @@ fn segment_parallel_stored_states_matches_serial_with_live_patch_and_fallback() 
     assert_eq!(parallel, serial);
     assert_eq!(constrained, serial);
 }
+
+#[test]
+fn the_head_follows_stored_links_instead_of_state_number_order() {
+    assert_eq!(
+        super::unique_head([(0, true), (19, false), (7, false)].into_iter()),
+        Some(0)
+    );
+    assert_eq!(
+        super::unique_head([(0, true), (19, true)].into_iter()),
+        None
+    );
+    assert_eq!(super::unique_head([(19, false)].into_iter()), None);
+}
