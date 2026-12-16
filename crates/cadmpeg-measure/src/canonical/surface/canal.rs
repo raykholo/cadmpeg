@@ -35,6 +35,18 @@ use crate::tolerance::{
 /// Newton steps that solve for one ball centre.
 // resource-cap: MAX_CANAL_CENTRE_STEPS = 4
 const MAX_CANAL_CENTRE_STEPS: usize = 32;
+// resource-cap: MAX_CANAL_STEP_HALVINGS = 4
+const MAX_CANAL_STEP_HALVINGS: usize = 6;
+
+/// The step that led to a trial ball centre. A trial that misses its
+/// conditions by more than the centre it left is taken again at half length.
+struct CentreStep {
+    from: Point3,
+    step: Vector3,
+    seeds: [Option<[f64; 2]>; 2],
+    miss: f64,
+    halvings: usize,
+}
 
 /// Gauss–Newton steps that move a curve parameter to the foot point.
 // resource-cap: MAX_CANAL_FOOT_STEPS = 4
@@ -914,6 +926,7 @@ impl<'ir> CanalChart<'ir> {
         let mut seeds = seeds;
         let mut converged = None;
         let mut previous = f64::INFINITY;
+        let mut last: Option<CentreStep> = None;
         let seeded = [self.seeded(0), self.seeded(1)];
         for _ in 0..MAX_CANAL_CENTRE_STEPS {
             let feet = [
@@ -946,6 +959,19 @@ impl<'ir> CanalChart<'ir> {
                 distances[1] - r,
                 centre.vector_from(anchor).dot(tangent),
             ];
+            let miss = residual[0].hypot(residual[1]).hypot(residual[2]);
+            if let Some(last) = &mut last {
+                if miss > last.miss
+                    && miss > 2.0 * resolution
+                    && last.halvings < MAX_CANAL_STEP_HALVINGS
+                {
+                    last.halvings += 1;
+                    last.step = last.step.scale(0.5);
+                    centre = offset(last.from, last.step);
+                    seeds = last.seeds;
+                    continue;
+                }
+            }
             let length = contact_cross.norm();
             let reach = centre.vector_from(anchor);
             let across = combine(&[(1.0, reach), (-reach.dot(tangent), tangent)]).norm();
@@ -995,6 +1021,13 @@ impl<'ir> CanalChart<'ir> {
             {
                 break;
             }
+            last = Some(CentreStep {
+                from: centre,
+                step,
+                seeds,
+                miss,
+                halvings: 0,
+            });
             centre = next;
         }
         let (feet, centre) =
