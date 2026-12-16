@@ -102,6 +102,41 @@ impl<'a> TailBodies<'a> {
                 }
             }
         }
+        for scope in &records.design_parameter_scopes {
+            let (Some(operation), Some(stream)) =
+                (scope.combine_operation(), native_stream(&scope.id))
+            else {
+                continue;
+            };
+            let selectors =
+                std::iter::once((operation.target_record_index, operation.target_body_node)).chain(
+                    operation
+                        .tools
+                        .iter()
+                        .map(|tool| (tool.record_index, tool.body_node)),
+                );
+            let mut slots = Vec::new();
+            for (record, node) in selectors {
+                let Some(node) = node else { continue };
+                bound.nodes.insert((stream, scope.record_index, record));
+                if let Some(slot) =
+                    node_slot(records, scope_histories, prefix, (scope, stream), &node)
+                {
+                    slots.push((record, slot));
+                }
+            }
+            let distinct = slots
+                .iter()
+                .enumerate()
+                .all(|(at, (_, slot))| slots[..at].iter().all(|(_, held)| held.slot != slot.slot));
+            if distinct {
+                for (record, slot) in slots {
+                    bound
+                        .slots
+                        .insert((stream, scope.record_index, record), slot);
+                }
+            }
+        }
         bound
     }
 

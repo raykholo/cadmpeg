@@ -380,9 +380,7 @@ fn combine_operation_with(
             if !contains_consecutive_guid_pair(bytes.get(*selection_at..*selection_end)?) {
                 return None;
             }
-            let body_node = (form == DesignCombineForm::OperandLists)
-                .then(|| selection_body_node(bytes, records, *selection_at, *selection_end))
-                .flatten();
+            let body_node = selection_body_node(bytes, records, *selection_at, *selection_end);
             match role {
                 CombineOperandRole::Target => {
                     if target.replace(*selection_record_index).is_some() {

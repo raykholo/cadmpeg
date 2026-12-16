@@ -681,6 +681,7 @@ mod tail_bodies {
     use super::*;
     use crate::design::decode::body_reference_tails::TailBodyNodes;
     use crate::design_v11::body::tests::{picks, Document};
+    use crate::design_v11::state_picks::tail_slots::TailBodies;
     use crate::history_records::{
         AsmEntityVersion, AsmHistoricalRelation, AsmHistoricalTopology, AsmHistory,
     };
@@ -922,6 +923,55 @@ mod tail_bodies {
                 marks,
             }
         }
+    }
+
+    #[test]
+    fn combine_selectors_bind_their_browser_nodes_in_the_entering_state() {
+        use crate::records::feature::combine::{
+            BooleanKind, DesignCombineBodySelection, DesignCombineDestination, DesignCombineForm,
+            DesignCombineOperation, DesignCombineTools,
+        };
+        use crate::records::feature::scope::DesignScopePayloadMut;
+        let mut consumer = with_states(scope_at(DesignFeatureKind::Combine, SCOPE), 2, 1);
+        let node = DesignCombineBodyNode {
+            record_index: 31,
+            body_entity_suffix: 7,
+            creating_scope_record_index: CREATOR,
+        };
+        let DesignScopePayloadMut::Combine(slot) = consumer.payload_mut() else {
+            panic!("Combine scope")
+        };
+        slot.operation = Some(DesignCombineOperation {
+            form: DesignCombineForm::Standard,
+            operation: BooleanKind::Cut,
+            operation_offset: 0,
+            keep_tools: true,
+            keep_tools_offset: 0,
+            target_record_index: 20,
+            target_body_node: Some(node),
+            tools: DesignCombineTools {
+                first: DesignCombineBodySelection {
+                    record_index: 21,
+                    external_identity: None,
+                    legacy_external_identity: None,
+                    body_node: None,
+                },
+                additional: Vec::new(),
+            },
+            destination: DesignCombineDestination::default(),
+            created_body_nodes: Vec::new(),
+            consumed_body_nodes: Vec::new(),
+        });
+        let creator = with_states(scope_at(DesignFeatureKind::Split, CREATOR), 1, 0);
+        let mut document = Document::new([consumer, creator.clone()]);
+        document.records.histories = vec![history(&[5], &[5, 6])];
+        let histories = HashMap::from([(creator.id.clone(), HISTORY.to_owned())]);
+        let tails = TailBodies::new(&document.records, &histories, "f3d:", &[]);
+        let bound = tails.slots.get(&(STREAM, SCOPE, 20)).unwrap();
+        assert_eq!(bound.slot, 6);
+        assert!(bound.assumed);
+        assert!(!tails.slots.contains_key(&(STREAM, SCOPE, 21)));
+        assert!(!tails.slots.contains_key(&(STREAM, SCOPE, 31)));
     }
 
     fn body(slot: i64) -> Vec<EntityRef> {
