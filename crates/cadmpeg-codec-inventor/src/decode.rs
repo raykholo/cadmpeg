@@ -1381,8 +1381,12 @@ fn decode_container<'a>(
             });
         if !kept.is_empty() {
             losses.push(InventorLossCode::FeatureRecordMalformed.note(format!(
-                "{} typed Inventor feature record(s) could not be parsed exactly.",
-                kept.len()
+                "{} typed Inventor feature record(s) have an operation graph that is not closed; {}.",
+                unresolved.features,
+                crate::feature::graph_open::counts(&feature_inventory, &unresolved.graph_closed, Nodes {
+                    nodes,
+                    operations: &projected_operations,
+                })
             )));
         }
         give_up_issue_records(
@@ -2204,6 +2208,7 @@ struct UnresolvedDesign {
     sketch_entities: usize,
     sketch_constraints: usize,
     features: usize,
+    graph_closed: std::collections::HashSet<String>,
     feature_states: usize,
     profile_bodies: usize,
     profile_losses: Vec<cadmpeg_ir::report::loss::LossNote>,
@@ -2292,6 +2297,7 @@ fn project_design(
             sketch_entities: sketches.unresolved_entities,
             sketch_constraints: sketches.unresolved_constraints,
             features: features.unresolved_features,
+            graph_closed: features.graph_closed,
             feature_states: features.unresolved_states,
             profile_bodies: profile_bodies.undecoded,
             profile_losses: profile_bodies.bounded,

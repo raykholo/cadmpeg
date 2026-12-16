@@ -34,6 +34,7 @@ use result::FeatureResult;
 use sheet_metal::refusal::PlateError;
 
 pub(crate) mod base;
+pub(crate) mod graph_open;
 mod bend_part;
 pub(crate) mod body_selection;
 pub(crate) mod chamfer;
@@ -229,6 +230,7 @@ pub(crate) struct FeatureProjection {
     /// The results that the feature records name, in history order.
     pub(crate) results: Vec<FeatureResult>,
     pub(crate) unresolved_features: usize,
+    pub(crate) graph_closed: HashSet<String>,
     pub(crate) unresolved_states: usize,
     pub(crate) extrusion_losses: Vec<cadmpeg_ir::report::loss::LossNote>,
     pub(crate) revolve_losses: Vec<cadmpeg_ir::report::loss::LossNote>,
@@ -2276,6 +2278,7 @@ pub(crate) fn project(
             feature_options: BTreeMap::new(),
             results: Vec::new(),
             unresolved_features: total,
+            graph_closed: HashSet::new(),
             unresolved_states: 0,
             extrusion_losses: Vec::new(),
             revolve_losses: Vec::new(),
@@ -3037,6 +3040,14 @@ pub(crate) fn project(
         .map(|item| item.node.record.clone())
         .collect::<HashSet<_>>();
     operations.retain(|record, _| stated.contains(record));
+    let graph_closed = projected
+        .iter()
+        .filter(|item| item.neutral)
+        .map(|item| item.node.record.clone())
+        .chain(inventory.features.iter().filter(|feature| {
+            consumed.contains_key(&(feature.identity.segment_token.as_str().to_owned(), feature.identity.record_ordinal))
+        }).map(|feature| feature.id()))
+        .collect();
     let mut nodes = Vec::new();
     let mut results = Vec::new();
     for item in projected {
@@ -3084,6 +3095,7 @@ pub(crate) fn project(
         .count();
     Ok(FeatureProjection {
         feature_options,
+        graph_closed,
         unresolved_features: total
             .checked_sub(neutral)
             .and_then(|unresolved| unresolved.checked_add(unread_chamfers.len()))
