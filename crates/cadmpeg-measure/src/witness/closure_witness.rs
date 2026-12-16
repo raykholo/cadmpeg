@@ -434,11 +434,11 @@ fn sweep_weights<const N: usize>(spread: &[f64; N], error: [f64; 2]) -> [f64; N]
     weights
 }
 
-/// Every signed sum of `faces`, whose masks start at bit `start`, each sum
-/// added to `fixed`.
-fn quarter(fixed: PartialSum, faces: &[PartialSum], start: usize) -> Vec<PartialSum> {
+/// Every signed sum of `faces`, each added to `fixed`. The mask of a face holds
+/// its own bit.
+fn quarter(fixed: PartialSum, faces: &[PartialSum]) -> Vec<PartialSum> {
     let mut list = vec![fixed];
-    for (index, face) in faces.iter().enumerate() {
+    for face in faces {
         for item in 0..list.len() {
             let sum = list[item];
             list[item] = PartialSum {
@@ -447,10 +447,7 @@ fn quarter(fixed: PartialSum, faces: &[PartialSum], start: usize) -> Vec<Partial
                 column: sum.column - face.column,
                 mask: sum.mask,
             };
-            list.push(sum.plus(PartialSum {
-                mask: 1_u64 << (start + index),
-                ..*face
-            }));
+            list.push(sum.plus(*face));
         }
     }
     list
@@ -502,31 +499,50 @@ fn four_list_dual<const N: usize>(
         pass,
     };
     let zero = project(&[0.0; N], 1.0);
-    let part = |index: usize, fixed: PartialSum, sign: f64, work: &mut Work<'_>| {
-        let (start, end) = (n * index / 4, n * (index + 1) / 4);
-        for _ in 0..sums(end - start) {
+    // Each quarter takes every fourth face in descending size, so the sums of
+    // both halves spread over the slices alike.
+    let mut faces: Vec<PartialSum> = vectors
+        .iter()
+        .enumerate()
+        .map(|(index, v)| PartialSum {
+            mask: 1_u64 << index,
+            ..project(v, 1.0)
+        })
+        .collect();
+    faces.sort_by(|a, b| b.slice.abs().total_cmp(&a.slice.abs()));
+    let part = |first: usize, fixed: PartialSum, sign: f64, work: &mut Work<'_>| {
+        let dealt: Vec<PartialSum> = faces
+            .iter()
+            .skip(first)
+            .step_by(4)
+            .map(|face| PartialSum {
+                slice: sign * face.slice,
+                row: sign * face.row,
+                column: sign * face.column,
+                mask: face.mask,
+            })
+            .collect();
+        for _ in 0..sums(dealt.len()) {
             work.step()?;
         }
-        let faces: Vec<PartialSum> = vectors[start..end]
-            .iter()
-            .map(|v| project(v, sign))
-            .collect();
-        Some(quarter(fixed, &faces, start))
+        Some(quarter(fixed, &dealt))
     };
     let mut left = Half::new(
         part(0, project(&fixed, 1.0), 1.0, &mut work)?,
-        part(1, zero, 1.0, &mut work)?,
+        part(2, zero, 1.0, &mut work)?,
     );
     let mut right = Half::new(
-        part(2, zero, -1.0, &mut work)?,
+        part(1, zero, -1.0, &mut work)?,
         part(3, zero, -1.0, &mut work)?,
     );
     // The slices cover every sum of the right half, widened by the bound. A
     // closing pair has its left sum in one slice, and its right sum within the
     // bound of that slice.
-    let reach: f64 = vectors[half..]
+    let reach: f64 = faces
         .iter()
-        .map(|v| project(v, 1.0).slice.abs())
+        .skip(1)
+        .step_by(2)
+        .map(|face| face.slice.abs())
         .sum::<f64>()
         + 2.0 * slice_bound;
     let slices = 1_u32 << (n.div_ceil(4).max(1) - 1);
