@@ -431,7 +431,7 @@ impl<'a> Timeline<'a> {
     /// holds every picked edge, so no later item made one of them.
     fn bind_other_state(
         &self,
-        walker: &FeatureWalker<'_>,
+        walker: &FeatureWalker<'_, '_>,
         selection: &mut cadmpeg_ir::design::selection::OrderedSelection,
     ) -> Result<bool, CodecError> {
         if !matches!(selection.at, Anchor::Input)
@@ -524,7 +524,7 @@ impl<'a> Timeline<'a> {
     /// Whether a pick of `selection` takes its edge from a source recipe.
     fn names_recipe_edge(
         &self,
-        walker: &FeatureWalker<'_>,
+        walker: &FeatureWalker<'_, '_>,
         selection: &cadmpeg_ir::design::selection::OrderedSelection,
     ) -> bool {
         matches!(&selection.picks, Picks::Named(members)
@@ -532,7 +532,7 @@ impl<'a> Timeline<'a> {
     }
 
     /// The edge slot of the source recipe that an unresolved pick names.
-    fn edge_slot(&self, walker: &FeatureWalker<'_>, pick: &Picked) -> Option<i64> {
+    fn edge_slot(&self, walker: &FeatureWalker<'_, '_>, pick: &Picked) -> Option<i64> {
         if pick.resolved.is_some() || !matches!(pick.target, PickTarget::Native { .. }) {
             return None;
         }
