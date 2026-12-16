@@ -393,7 +393,6 @@ impl Selections {
             domain: None,
             witness: None,
             resolved: None,
-            resolution: None,
         })
     }
 
