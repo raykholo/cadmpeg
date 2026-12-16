@@ -23,7 +23,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.15.3'
+BUILDER_VERSION = '2026.12.15.4'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -1329,11 +1329,28 @@ def visible_only(spec):
     return {d['id']: _R_VISIBLE for d in designs(spec) if d['scripted'] and any(o.get('type')=='app_specific' and o.get('op')=='view_representation' for o in d['ops'])}
 
 
+# Solid Edge answer keys for shared recipes; keep other applications' keys unchanged.
+# Volumes are in mm³. Derivations also document the planar/cylindrical face counts.
+ARITHMETIC_EXPECT = {
+    **{i: dict(volume=1500*math.pi + 1080 - 6*(3*math.sqrt(91) + 100*math.asin(.3)), faces=9)
+       for i in ('X11a', 'X11b')},  # half cylinder plus boss outside its circular boundary
+    **{i: dict(volume=12000 - 120*math.pi, faces=12)
+       for i in ('X12a', 'X12b', 'X12c')},  # six through holes, one cylindrical face each
+    **{i: dict(volume=15000*math.pi, faces=6)
+       for i in ('X13a', 'X13b')},  # 3/4 annulus: two cylinders, two ends, two radial faces
+    'X14a': dict(volume=6250 - 10*(4-math.pi), faces=24),  # eight rounded boss corners
+    'X14b': dict(volume=6250 - 5*(4-math.pi), faces=20),  # four rounded, four square corners
+    'X15a': dict(volume=5946 + 32*math.pi/3 - 1.5*math.sqrt(3), faces=8),
+    'X15b': dict(volume=5960 + 10*math.pi, faces=7),  # one R2 vertical edge, length 10
+}
+
+
 def designs(spec):
     result=[]
     for d in list(iter_recipes(spec))+common_designs():
         draft=draft_data(d) if any(o['type']=='drawing' for o in d['ops']) else None
         extra={'draft':draft} if draft else {}
+        d = dict(d, expect={**d['expect'], **ARITHMETIC_EXPECT.get(d['id'], {})})
         result.append(dict(d, why_not=reason(d), scripted=not bool(reason(d)), plan=plan(d),
                  progid='SolidEdge.DraftDocument' if draft else 'SolidEdge.AssemblyDocument' if any(o['type']=='assembly' for o in d['ops']) else 'SolidEdge.SheetMetalDocument' if any(o['type']=='sheetmetal' for o in d['ops']) else 'SolidEdge.PartDocument',
                  suffix='.dft' if draft else '.asm' if any(o['type']=='assembly' for o in d['ops']) else '.psm' if any(o['type']=='sheetmetal' for o in d['ops']) else '.par',**extra))

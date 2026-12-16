@@ -30,6 +30,21 @@ HOST=(ROOT/'builders/gen/solidedge_host.vb').read_text(encoding='utf-8')     # b
 MAIN=(ROOT/'builders/gen/solidedge_main.vb').read_text(encoding='utf-8')     # the program Solid Edge starts (Tools > Macros > Run Macro)
 
 class SolidEdgeTests(unittest.TestCase):
+    def test_arithmetic_expectations(self):
+        ds = {d['id']: d for d in designs(core.load_spec('solidedge'))}
+        # Independent decompositions: a six-hole plate, a partial annulus,
+        # and mirrored square bosses with circular corner cutouts.
+        for id in ('X12a', 'X12b', 'X12c'):
+            self.assertAlmostEqual(ds[id]['expect']['volume'], 60*40*5 - 6*math.pi*2**2*5)
+            self.assertEqual(ds[id]['expect']['faces'], 6+6)
+        for id in ('X13a', 'X13b'):
+            self.assertAlmostEqual(ds[id]['expect']['volume'], .75*math.pi*(30**2-20**2)*40)
+            self.assertEqual(ds[id]['expect']['faces'], 6)
+        self.assertAlmostEqual(ds['X14a']['expect']['volume'], 6000+2*(25-4+math.pi)*5)
+        self.assertAlmostEqual(ds['X14b']['expect']['volume'], 6000+(25-4+math.pi)*5+125)
+        self.assertEqual(ds['X14a']['expect']['faces'], 6+2*(4+4+1))
+        self.assertEqual(ds['X14b']['expect']['faces'], 6+9+5)
+
     def test_measured_mock_signatures(self):
         # Checked-in reflection excerpt: independent of the mock's declarations.
         rows = (Path(__file__).with_name('solidedge-signatures.txt')).read_text().splitlines()
