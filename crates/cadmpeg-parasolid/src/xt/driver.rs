@@ -1073,6 +1073,34 @@ fn decode_stream(
         (intersection_starts, &stated_lanes),
     )?;
     if let Some(primary) = parsed.primary(pass.si) {
+        let nodes: BTreeMap<_, _> = primary.nodes().map(|n| (n.index(), n)).collect();
+        let mut probe = BTreeMap::new();
+        for owner in primary.nodes().filter(|n| n.kind() == 141) {
+            for role in ["owner", "shared_geometry"] {
+                let Some(target) = owner.pointer(role).and_then(|id| nodes.get(&id)) else { continue };
+                let emitted = carriers.points_by_xmt.contains_key(&target.index())
+                    || carriers.surfaces_by_xmt.contains_key(&target.index())
+                    || carriers.curves_by_xmt.contains_key(&target.index())
+                    || carriers.pcurves_by_xmt.contains_key(&target.index());
+                *probe.entry((role, target.kind().to_string(), emitted.to_string())).or_insert(0usize) += 1;
+                if target.kind() == 59 {
+                    let status = if !matches!(target.short("boundary"), Some(0 | 1)) {
+                        "invalid-boundary"
+                    } else if target.pointer("blend").and_then(|xmt| carriers.surfaces_by_xmt.get(&xmt))
+                        .and_then(|id| state.ir.geometry.surfaces.iter().find(|s| &s.id == id))
+                        .and_then(|s| s.geometry.solved()).is_some() {
+                        "solved"
+                    } else { "unsolved" };
+                    *probe.entry((role, "bound-cache".to_string(), status.to_string())).or_insert(0) += 1;
+                }
+                if target.kind() == 52 && !emitted {
+                    let why = pass.view.graph.get(crate::xt::topology::NodeKind::Cone, target.index())
+                        .map(|n| format!("{:?}", n.surface_refusal())).unwrap_or_else(|| "no-graph-node".into());
+                    *probe.entry((role, "cone-refusal".to_string(), why.replace(' ', "_"))).or_insert(0) += 1;
+                }
+            }
+        }
+        for ((role, kind, status), n) in probe { eprintln!("OWNER_PROBE {role} {kind} {status} {n}"); }
         let missing = untransferred_owner_links(primary, |id| {
             carriers.points_by_xmt.contains_key(&id)
                 || carriers.surfaces_by_xmt.contains_key(&id)
