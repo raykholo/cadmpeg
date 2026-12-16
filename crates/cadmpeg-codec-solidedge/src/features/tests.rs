@@ -675,10 +675,9 @@ fn finite_type_relation_keeps_feature_order() {
     let result = crate::SolidEdgeCodec
         .decode(&mut std::io::Cursor::new(bytes), &DecodeOptions::default())
         .expect("decode");
-    assert!(result
-        .report()
-        .losses
-        .iter()
-        .any(|loss| loss.code == crate::loss::SolidEdgeLossCode::FeatureTypeRelationUnread));
+    assert!(result.report().losses.iter().any(|loss| loss.code
+        == crate::loss::SolidEdgeLossCode::FeatureTypeRelationUnread
+            .note("")
+            .code));
     assert_eq!(result.ir().design.features.len(), 1);
 }

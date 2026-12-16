@@ -24,7 +24,7 @@ fn selectors_preserve_name_and_millimetres() {
             assert_eq!(losses.len(), 1);
             assert!(losses
                 .iter()
-                .any(|loss| loss.code == Loss::DrawingSheetFramingAssumed));
+                .any(|loss| loss.code == Loss::DrawingSheetFramingAssumed.note("").code));
         }
     }
 }
@@ -82,10 +82,10 @@ fn group_order_and_missing_target_keep_resolved_sheets() {
     assert_eq!(losses.len(), 4);
     assert!(losses
         .iter()
-        .any(|loss| loss.code == Loss::DrawingSheetReferenceUnresolved));
+        .any(|loss| loss.code == Loss::DrawingSheetReferenceUnresolved.note("").code));
     assert!(losses
         .iter()
-        .any(|loss| loss.code == Loss::DrawingContentUnread));
+        .any(|loss| loss.code == Loss::DrawingContentUnread.note("").code));
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn truncated_name_keeps_dimensions() {
     assert_eq!(losses.len(), 2);
     assert!(losses
         .iter()
-        .any(|loss| loss.code == Loss::DrawingSheetNameUnread));
+        .any(|loss| loss.code == Loss::DrawingSheetNameUnread.note("").code));
 }
 
 #[test]
@@ -188,5 +188,5 @@ fn invalid_dimensions_keep_the_sheet_name() {
     assert!(size.is_none());
     assert!(losses
         .iter()
-        .any(|loss| loss.code == Loss::DrawingSheetDimensionsUnread));
+        .any(|loss| loss.code == Loss::DrawingSheetDimensionsUnread.note("").code));
 }

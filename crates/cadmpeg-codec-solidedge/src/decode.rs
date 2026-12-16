@@ -339,12 +339,12 @@ mod tests {
             .report()
             .losses
             .iter()
-            .any(|loss| loss.code == SolidEdgeLossCode::PrimaryStateAssumed));
+            .any(|loss| loss.code == SolidEdgeLossCode::PrimaryStateAssumed.note("").code));
         assert!(result
             .report()
             .losses
             .iter()
-            .any(|loss| loss.code == SolidEdgeLossCode::KernelUnverified));
+            .any(|loss| loss.code == SolidEdgeLossCode::KernelUnverified.note("").code));
     }
 
     #[test]
@@ -362,7 +362,7 @@ mod tests {
             .report()
             .losses
             .iter()
-            .any(|loss| loss.code == SolidEdgeLossCode::ContainerNoncanonical));
+            .any(|loss| loss.code == SolidEdgeLossCode::ContainerNoncanonical.note("").code));
     }
 
     #[test]
@@ -390,6 +390,6 @@ mod tests {
             .report()
             .losses
             .iter()
-            .any(|loss| loss.code == SolidEdgeLossCode::BodyNameAssumed));
+            .any(|loss| loss.code == SolidEdgeLossCode::BodyNameAssumed.note("").code));
     }
 }

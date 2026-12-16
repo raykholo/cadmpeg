@@ -2029,7 +2029,7 @@ mod tests {
         assert_eq!(ir.geometry.bodies.len(), 1);
         assert!(!ir.geometry.faces.is_empty());
         assert!(
-            losses.iter().any(|loss| loss.code == code),
+            losses.iter().any(|loss| loss.code == code.note("").code),
             "{code:?}: {losses:?}"
         );
         ctx.finish_session().expect("session");
@@ -2059,9 +2059,10 @@ mod tests {
 
     #[test]
     fn shell_wire_reference_keeps_cube_faces() {
+        const SHELL: u16 = 13;
         projected_loss_case(
             crate::test_support::cube_partition(),
-            kind::SHELL,
+            SHELL,
             "edge",
             &999u16.to_be_bytes(),
             SolidEdgeLossCode::WireTopologyUnsupported,
