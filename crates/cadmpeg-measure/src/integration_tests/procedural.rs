@@ -421,6 +421,8 @@ fn canal_quadrilateral<'ir>() -> crate::boundary::ResolvedLoop<'ir> {
         max_gap: 0.0,
         off_surface: 0.0,
         deviations: Vec::new(),
+        edge_gaps: Vec::new(),
+        joint_gap_squares: 0.0,
         directed: true,
         pcurve_order: Vec::new(),
     }
@@ -535,6 +537,8 @@ fn last_curve_loop<'ir>(
         max_gap: 0.0,
         off_surface: 0.0,
         deviations: Vec::new(),
+        edge_gaps: Vec::new(),
+        joint_gap_squares: 0.0,
         directed: true,
         pcurve_order: Vec::new(),
     }

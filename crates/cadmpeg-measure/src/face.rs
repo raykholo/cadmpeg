@@ -89,9 +89,11 @@ pub(crate) struct FaceResult<'ir> {
     pub(crate) natural: bool,
     /// The model tolerance of the face's boundary with its measured gaps.
     pub(crate) tau_b: f64,
-    /// The sum over the boundary edges of the length times the measured
-    /// distance from the face's surface, the vertices and the next pieces:
-    /// a bound on the change of the vector area from those gaps.
+    /// A bound on the change of the vector area from the gaps of the
+    /// boundary: the length of each edge times the distance of its curve
+    /// from the surface, plus the squares of the gaps at the corners. The
+    /// corners of the faces about one vertex close, so their areas are of
+    /// second order.
     pub(crate) boundary_gap_area: f64,
     /// The non-seam boundary length.
     pub(crate) boundary_length: f64,
@@ -497,11 +499,14 @@ impl<'ir> FaceInput<'_, 'ir> {
             face.tolerance.map(cadmpeg_ir::scalar::PositiveLength::get),
         )
         .max(fit);
-        let deviation = |edge: &str| {
+        let resolved_loops = || {
             boundary
                 .iter()
                 .flat_map(|boundary| &boundary.resolved.loops)
                 .filter_map(|resolution| resolution.outcome.as_ref().ok())
+        };
+        let deviation = |edge: &str| {
+            resolved_loops()
                 .flat_map(|resolved| &resolved.deviations)
                 .filter(|(id, _)| *id == edge)
                 .map(|(_, amount)| *amount)
@@ -526,11 +531,23 @@ impl<'ir> FaceInput<'_, 'ir> {
             .iter()
             .map(|coedge| {
                 let id = coedge.edge.as_str();
-                let length = self.edges.get(id)?.length.as_ref().ok()?.value;
-                Some(length * deviation(id))
+                let edge = self.edges.get(id)?;
+                let measured = resolved_loops()
+                    .flat_map(|resolved| &resolved.edge_gaps)
+                    .filter(|(edge, _)| *edge == id)
+                    .map(|(_, gap)| *gap)
+                    .reduce(f64::max)
+                    .filter(|gap| gap.is_finite());
+                let gap = measured.unwrap_or_else(|| edge.tau.max(deviation(id)));
+                Some(edge.length.as_ref().ok()?.value * gap)
             })
             .sum::<Option<f64>>()
-            .unwrap_or(f64::INFINITY);
+            .map_or(f64::INFINITY, |edges| {
+                edges
+                    + resolved_loops()
+                        .map(|resolved| resolved.joint_gap_squares)
+                        .sum::<f64>()
+            });
         let hull = match &chart {
             Ok(Chart::Nurbs(nurbs)) => Some(nurbs.control_hull()),
             _ => None,

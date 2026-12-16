@@ -68,6 +68,11 @@ pub(crate) struct ResolvedLoop<'ir> {
     /// Each edge's largest measured deviation: the gaps at its vertices and
     /// at the junctions it meets, and its pieces' distance from the surface.
     pub(crate) deviations: Vec<(&'ir str, f64)>,
+    /// Per edge whose own curve bounds the face, twice the largest sampled
+    /// distance of that curve from the surface.
+    pub(crate) edge_gaps: Vec<(&'ir str, f64)>,
+    /// The sum of the squared gaps between consecutive pieces.
+    pub(crate) joint_gap_squares: f64,
     /// Whether the traversal direction is known for every coedge.
     pub(crate) directed: bool,
     /// The coedges whose pcurve uses are listed from their end to their
@@ -161,6 +166,8 @@ impl<'ir> FaceFrame<'_, 'ir> {
                         max_gap: 0.0,
                         off_surface: 0.0,
                         deviations: Vec::new(),
+                        edge_gaps: Vec::new(),
+                        joint_gap_squares: 0.0,
                         directed: true,
                         pcurve_order: Vec::new(),
                     }),
@@ -343,6 +350,8 @@ impl<'ir> FaceFrame<'_, 'ir> {
         let mut max_gap: f64 = 0.0;
         let mut off_surface: f64 = 0.0;
         let mut deviations: Vec<(&'ir str, f64)> = Vec::new();
+        let mut edge_gaps: Vec<(&'ir str, f64)> = Vec::new();
+        let mut joint_gaps: Vec<f64> = Vec::new();
         let mut deviate = |edge: Option<&'ir Coedge>, amount: f64| {
             let Some(edge) = edge.map(|coedge| coedge.edge.as_str()) else {
                 return;
@@ -396,6 +405,16 @@ impl<'ir> FaceFrame<'_, 'ir> {
             for mut piece in new_pieces {
                 off_surface = off_surface.max(piece.off_surface);
                 deviate(Some(coedge), piece.off_surface);
+                let edge_gap = if piece.uv_source == UvSource::InvertedEdgeCurve {
+                    2.0 * piece.off_surface
+                } else {
+                    f64::INFINITY
+                };
+                let edge = coedge.edge.as_str();
+                match edge_gaps.iter_mut().find(|(id, _)| *id == edge) {
+                    Some((_, largest)) => *largest = largest.max(edge_gap),
+                    None => edge_gaps.push((edge, edge_gap)),
+                }
                 let start = piece.start_point(eval)?;
                 if let Some(previous) = pieces.last() {
                     let from = previous.end_uv(eval, self.chart)?;
@@ -409,6 +428,7 @@ impl<'ir> FaceFrame<'_, 'ir> {
                     let to = piece.start_uv(eval, self.chart)?;
                     let gap = end.distance(start);
                     max_gap = max_gap.max(gap);
+                    joint_gaps.push(gap);
                     deviate(previous.coedge, gap);
                     deviate(Some(coedge), gap);
                     let join = Join {
@@ -437,6 +457,8 @@ impl<'ir> FaceFrame<'_, 'ir> {
                     max_gap: 0.0,
                     off_surface: 0.0,
                     deviations: Vec::new(),
+                    edge_gaps: Vec::new(),
+                    joint_gap_squares: 0.0,
                     directed: true,
                     pcurve_order: Vec::new(),
                 });
@@ -463,6 +485,11 @@ impl<'ir> FaceFrame<'_, 'ir> {
         max_gap = max_gap.max(gap);
         deviate(first.coedge, gap);
         deviate(last.coedge, gap);
+        joint_gaps.push(gap);
+        let joint_gap_squares = joint_gaps
+            .iter()
+            .map(|gap| (gap + 2.0 * off_surface).powi(2))
+            .sum();
         let mut net_shift = [0_i32; 2];
         let mut target = start;
         for direction in 0..2 {
@@ -516,6 +543,8 @@ impl<'ir> FaceFrame<'_, 'ir> {
             max_gap,
             off_surface,
             deviations,
+            edge_gaps,
+            joint_gap_squares,
             directed,
             pcurve_order,
         })
