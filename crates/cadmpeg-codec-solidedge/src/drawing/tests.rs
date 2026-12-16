@@ -22,6 +22,9 @@ fn selectors_preserve_name_and_millimetres() {
             assert!((size.width.get() - 420.0).abs() < 1e-9);
             assert!((size.height.get() - 297.0).abs() < 1e-9);
             assert_eq!(losses.len(), 1);
+            assert!(losses
+                .iter()
+                .any(|loss| loss.code == Loss::DrawingSheetFramingAssumed));
         }
     }
 }
@@ -77,6 +80,12 @@ fn group_order_and_missing_target_keep_resolved_sheets() {
     );
     assert_eq!(ir.model.drawings[0].name.as_deref(), Some("Second"));
     assert_eq!(losses.len(), 4);
+    assert!(losses
+        .iter()
+        .any(|loss| loss.code == Loss::DrawingSheetReferenceUnresolved));
+    assert!(losses
+        .iter()
+        .any(|loss| loss.code == Loss::DrawingContentUnread));
 }
 
 #[test]
@@ -91,6 +100,9 @@ fn truncated_name_keeps_dimensions() {
     assert!(name.is_none());
     assert!(size.is_some());
     assert_eq!(losses.len(), 2);
+    assert!(losses
+        .iter()
+        .any(|loss| loss.code == Loss::DrawingSheetNameUnread));
 }
 
 #[test]
@@ -160,4 +172,21 @@ fn unreadable_drawing_stream_keeps_the_decode() {
                 && loss.message.contains("could not be read")
         }));
     }
+}
+
+#[test]
+fn invalid_dimensions_keep_the_sheet_name() {
+    let mut object = drawing_sheet(1, 0, 0, "Sheet");
+    let height = crate::layout::sheet_short_dimension_prefix::HEIGHT + 12 - 8;
+    object.body[height..height + 8].copy_from_slice(&0.0_f64.to_le_bytes());
+    let (bytes, map) = cluster_and_map(&[object]);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let mut losses = Vec::new();
+    let (name, size) = sheet(cluster.object(1).unwrap().bytes, &mut losses);
+    assert_eq!(name.as_deref(), Some("Sheet"));
+    assert!(size.is_none());
+    assert!(losses
+        .iter()
+        .any(|loss| loss.code == Loss::DrawingSheetDimensionsUnread));
 }

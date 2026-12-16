@@ -658,3 +658,27 @@ fn current_state_sits_at_the_rollback_position() {
     );
     assert_eq!(super::current_position(&id, None, &members), None);
 }
+
+#[test]
+fn finite_type_relation_keeps_feature_order() {
+    use cadmpeg_ir::codec::{Codec, DecodeOptions};
+    let (cluster, map, mut types) =
+        streams(&feature_document(&[Feature::Part("JMProtrusionFunction")]));
+    let relation = crate::layout::type_table_section_header::LEN
+        + crate::layout::type_declaration::RELATION_WORD;
+    types[relation..relation + 2].copy_from_slice(&0u16.to_le_bytes());
+    let bytes = crate::test_support::document(&[
+        ("PSMcluster0", cluster),
+        ("PSMspacemap/0x00000000", map),
+        ("PSMtypetable", types),
+    ]);
+    let result = crate::SolidEdgeCodec
+        .decode(&mut std::io::Cursor::new(bytes), &DecodeOptions::default())
+        .expect("decode");
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code == crate::loss::SolidEdgeLossCode::FeatureTypeRelationUnread));
+    assert_eq!(result.ir().design.features.len(), 1);
+}

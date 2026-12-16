@@ -1995,4 +1995,122 @@ mod tests {
             );
         }
     }
+
+    fn projected_loss_case(
+        mut bytes: Vec<u8>,
+        kind: u16,
+        field: &str,
+        value: &[u8],
+        code: SolidEdgeLossCode,
+    ) {
+        let records = PrimaryRecords::read(&bytes)
+            .expect("header")
+            .expect("records");
+        let range = records
+            .nodes()
+            .find(|node| node.kind() == kind)
+            .expect("node")
+            .field_range(field)
+            .expect("field");
+        bytes[range].copy_from_slice(value);
+        let records = PrimaryRecords::read(&bytes)
+            .expect("header")
+            .expect("records");
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::default();
+        let (ctx, _) = DecodeContext::from_root_bytes(&bytes, &arena, &policy).expect("context");
+        let mut losses = Vec::new();
+        let origin = super::Origin::new(
+            cadmpeg_ir::stream_name!("solidedge:PARASOLID/STREAM0.P_B"),
+            0,
+        );
+        let (ir, _) = super::project(&ctx, &records, 0, &origin, &BTreeMap::new(), &mut losses)
+            .expect("project");
+        assert_eq!(ir.geometry.bodies.len(), 1);
+        assert!(!ir.geometry.faces.is_empty());
+        assert!(
+            losses.iter().any(|loss| loss.code == code),
+            "{code:?}: {losses:?}"
+        );
+        ctx.finish_session().expect("session");
+    }
+
+    #[test]
+    fn unknown_body_kind_keeps_spherical_geometry() {
+        projected_loss_case(
+            crate::test_support::sphere_partition(),
+            kind::BODY,
+            "body_type",
+            &[0],
+            SolidEdgeLossCode::BodyKindAssumed,
+        );
+    }
+
+    #[test]
+    fn missing_edge_carrier_keeps_cube_faces() {
+        projected_loss_case(
+            crate::test_support::cube_partition(),
+            kind::EDGE,
+            "curve",
+            &999u16.to_be_bytes(),
+            SolidEdgeLossCode::CurveUnresolved,
+        );
+    }
+
+    #[test]
+    fn shell_wire_reference_keeps_cube_faces() {
+        projected_loss_case(
+            crate::test_support::cube_partition(),
+            kind::SHELL,
+            "edge",
+            &999u16.to_be_bytes(),
+            SolidEdgeLossCode::WireTopologyUnsupported,
+        );
+    }
+
+    #[test]
+    fn cyclic_face_chain_keeps_the_first_face() {
+        let bytes = crate::test_support::cube_partition();
+        let records = PrimaryRecords::read(&bytes)
+            .expect("header")
+            .expect("records");
+        let index = records
+            .nodes()
+            .find(|node| node.kind() == kind::FACE)
+            .expect("face")
+            .index();
+        projected_loss_case(
+            bytes,
+            kind::FACE,
+            "next",
+            &u16::try_from(index).expect("index").to_be_bytes(),
+            SolidEdgeLossCode::ChainTruncated,
+        );
+    }
+
+    #[test]
+    fn degenerate_line_carrier_keeps_cube_faces() {
+        projected_loss_case(
+            crate::test_support::cube_partition(),
+            kind::LINE,
+            "direction",
+            &[0; 24],
+            SolidEdgeLossCode::CurveUnsupported,
+        );
+    }
+
+    #[test]
+    fn displaced_line_origin_keeps_cube_faces_and_reports_trim() {
+        let mut value = Vec::new();
+        for coordinate in [5.0_f64, 5.0, 5.0] {
+            value.extend_from_slice(&coordinate.to_be_bytes());
+        }
+        projected_loss_case(
+            crate::test_support::cube_partition(),
+            kind::LINE,
+            "pvec",
+            &value,
+            SolidEdgeLossCode::EdgeTrimUnresolved,
+        );
+    }
 }

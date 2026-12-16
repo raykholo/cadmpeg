@@ -320,3 +320,76 @@ fn root_definition() -> ProductDefinitionId {
         cadmpeg_ir::identity_key!("root"),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::SolidEdgeLossCode;
+    use crate::{test_support, SolidEdgeCodec};
+    use cadmpeg_ir::codec::{Codec, DecodeOptions};
+
+    #[test]
+    fn primary_partition_assumption_keeps_sphere() {
+        let bytes = test_support::with_partitions(&[test_support::sphere_partition()]);
+        let result = SolidEdgeCodec
+            .decode(&mut std::io::Cursor::new(bytes), &DecodeOptions::default())
+            .expect("decode");
+        assert_eq!(result.ir().geometry.bodies.len(), 1);
+        assert_eq!(result.ir().geometry.faces.len(), 1);
+        assert!(result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.code == SolidEdgeLossCode::PrimaryStateAssumed));
+        assert!(result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.code == SolidEdgeLossCode::KernelUnverified));
+    }
+
+    #[test]
+    fn unread_stream_keeps_the_other_partition() {
+        let bytes = test_support::document(&[
+            ("PARASOLID/STREAM0.P_B", test_support::sphere_partition()),
+            ("PARASOLID/STREAM1.P_B", vec![0; 16]),
+        ]);
+        let bytes = test_support::break_stream(bytes, "STREAM1.P_B");
+        let result = SolidEdgeCodec
+            .decode(&mut std::io::Cursor::new(bytes), &DecodeOptions::default())
+            .expect("decode");
+        assert_eq!(result.ir().geometry.bodies.len(), 1);
+        assert!(result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.code == SolidEdgeLossCode::ContainerNoncanonical));
+    }
+
+    #[test]
+    fn shared_display_name_keeps_the_body() {
+        let bytes = test_support::document(&[
+            (
+                "PARASOLID/STREAM0.P_B",
+                test_support::role_partition_with_identifier(
+                    "MONIKER/BODY_ID_ATTRIB",
+                    "SE 7.0.0.1 Type96",
+                    Some(7.0),
+                ),
+            ),
+            (
+                "PartsLiteData",
+                test_support::body_entry(0x0030_0803, 2, 7, "Body"),
+            ),
+        ]);
+        let result = SolidEdgeCodec
+            .decode(&mut std::io::Cursor::new(bytes), &DecodeOptions::default())
+            .expect("decode");
+        assert_eq!(result.ir().geometry.bodies.len(), 1);
+        assert_eq!(result.ir().geometry.bodies[0].name.as_deref(), Some("Body"));
+        assert!(result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.code == SolidEdgeLossCode::BodyNameAssumed));
+    }
+}
