@@ -182,7 +182,7 @@ fn shared_signs(
     } else {
         four_list(fixed, &vectors, error, pass, MAX_MITM_STEPS)?
     };
-    let mut signs = vec![None; original_len];
+    let mut signs: Vec<Option<bool>> = (0..original_len).map(|_| None).collect();
     for (index, sign) in order.into_iter().zip(found) {
         signs[index] = sign;
     }
