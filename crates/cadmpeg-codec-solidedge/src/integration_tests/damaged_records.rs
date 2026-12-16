@@ -50,8 +50,8 @@ fn check(streams: &[(String, Vec<u8>)], label: &str) {
     }
 }
 
-fn damage(bytes: Vec<u8>, object_words: &[usize]) {
-    let original = streams(&bytes);
+fn damage(bytes: &[u8], object_words: &[usize]) {
+    let original = streams(bytes);
     for (index, (path, data)) in original.iter().enumerate() {
         let mut words = Vec::new();
         if data.starts_with(b"PS") {
@@ -148,13 +148,13 @@ fn frame() -> ProfileFrame {
 
 #[test]
 fn damaged_partition_records() {
-    damage(with_partitions(&[sphere_partition()]), &[]);
+    damage(&with_partitions(&[sphere_partition()]), &[]);
 }
 
 #[test]
 fn damaged_psm_cluster_and_type_table_records() {
     damage(
-        feature_document(&[Feature::Part("JMProtrusionFunction")]),
+        &feature_document(&[Feature::Part("JMProtrusionFunction")]),
         &[],
     );
 }
@@ -165,7 +165,7 @@ fn damaged_navigator_records() {
     let mut words = vec![8, 28, 32, 36, 40, 44];
     words.extend((count - 8..count + 4 + 4 * 8).step_by(4));
     damage(
-        feature_document(&[Feature::Part("JMProtrusionFunction")]),
+        &feature_document(&[Feature::Part("JMProtrusionFunction")]),
         &words,
     );
 }
@@ -173,7 +173,7 @@ fn damaged_navigator_records() {
 #[test]
 fn damaged_sketch_profile_records() {
     damage(
-        sketch_document(
+        &sketch_document(
             "JMProtrusionFunction",
             72,
             101,
@@ -186,7 +186,7 @@ fn damaged_sketch_profile_records() {
 #[test]
 fn damaged_extent_records() {
     damage(
-        extent_document(
+        &extent_document(
             "JMProtrusionFunction",
             &frame(),
             &[],
@@ -204,7 +204,7 @@ fn damaged_extent_records() {
 #[test]
 fn damaged_pattern_records() {
     damage(
-        pattern_document(&PatternSpec {
+        &pattern_document(&PatternSpec {
             frame: &frame(),
             seed: 10,
             kind: 0,
@@ -220,7 +220,7 @@ fn damaged_pattern_records() {
 #[test]
 fn damaged_hole_records() {
     damage(
-        dressup_document(
+        &dressup_document(
             "JMHoleFunction",
             None,
             &[(
@@ -242,7 +242,7 @@ fn damaged_hole_records() {
 #[test]
 fn damaged_loft_records() {
     damage(
-        feature_document(&[Feature::Part("JMLoftedProtrusionFunction")]),
+        &feature_document(&[Feature::Part("JMLoftedProtrusionFunction")]),
         &[8, 132],
     );
 }
@@ -250,7 +250,7 @@ fn damaged_loft_records() {
 #[test]
 fn damaged_sweep_records() {
     damage(
-        feature_document(&[Feature::Part("JMMultiSweepProtrusionFunction")]),
+        &feature_document(&[Feature::Part("JMMultiSweepProtrusionFunction")]),
         &[8, 132],
     );
 }
@@ -258,7 +258,7 @@ fn damaged_sweep_records() {
 #[test]
 fn damaged_assembly_records() {
     damage(
-        assembly_document(&[10], &[OccurrenceSpec::at_identity(10, 20)], &[]),
+        &assembly_document(&[10], &[OccurrenceSpec::at_identity(10, 20)], &[]),
         &[16, 113],
     );
 }
@@ -267,7 +267,7 @@ fn damaged_assembly_records() {
 fn damaged_drawing_records() {
     let (cluster, map) = cluster_and_map(&[drawing_sheet(1, 0, 0, "Sheet"), drawing_group(&[1])]);
     damage(
-        document(&[
+        &document(&[
             ("JDraftViewerInfo/JDraftDocumentInfo", Vec::new()),
             ("PSMcluster0", cluster),
             ("PSMspacemap/0x00000000", map),
