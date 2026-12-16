@@ -376,40 +376,14 @@ fn sketch(
     out: &mut Projected,
     losses: &mut Vec<LossNote>,
 ) -> Result<(), ResourceLimit> {
-    let entities = record
-        .entities
-        .iter()
-        .filter(|entity| !builtin(&entity.id))
-        .collect::<Vec<_>>();
-    let roles = roles(&record.constraints);
-    let mut loci = Vec::new();
-    for constraint in &record.constraints {
-        loci.extend(
-            constraint
-                .operands
-                .iter()
-                .filter_map(|operand| match &operand.target {
-                    OperandTarget::Locus(locus) => Some(locus.clone()),
-                    _ => None,
-                }),
-        );
-        loci.extend(ends_measured(constraint, &entities));
-    }
-    // A `FreeCAD` sketch stores the points of its curves in the curves.
-    let points = CurvePoints::of(scope.ctx, &loci, &entities)?;
-    let minted = points.entities(&record.id);
-    let view = View {
-        entities: entities
-            .iter()
-            .map(|entity| (&entity.id, *entity))
-            .collect(),
-        minted: minted.iter().map(|entity| entity.id.clone()).collect(),
-        points: &points,
-        roles: &roles,
-    };
-    let sources = sources(scope, targets, &feature.id, &entities, losses);
+    let context =
+        SketchContext::read(scope.ctx, &record.id, &record.entities, &record.constraints)?;
+    let view = context.view();
+    let entities = &context.entities;
+    let roles = &context.roles;
+    let sources = sources(scope, targets, &feature.id, entities, losses);
     let unlinked = unlinked(targets, &feature.id);
-    for entity in &entities {
+    for entity in entities {
         let (definition, construction) = definition(scope, entity, &unlinked, &sources, losses);
         let mut source_settings = NativeOptions::new();
         if let Some(property) = scope
@@ -438,7 +412,7 @@ fn sketch(
             native_ref: entity.native_ref.clone().and_then(native_record_id),
         });
     }
-    out.entities.extend(minted);
+    out.entities.extend(context.minted.iter().cloned());
     for constraint in &record.constraints {
         let mut native_options = NativeOptions::new();
         let stated = if let Some(alignment) = &constraint.alignment {
@@ -682,8 +656,66 @@ fn ends_measured(stored: &StoredConstraint, entities: &[&ReadEntity]) -> Vec<Ske
     }
 }
 
+/// What the constraints of one sketch are read against: its own entities,
+/// the points they name, and the roles of its internal alignments.
+pub(crate) struct SketchContext<'a> {
+    entities: Vec<&'a ReadEntity>,
+    roles: BTreeMap<SketchEntityId, Vec<EntityRole<Planar>>>,
+    points: CurvePoints,
+    minted: Vec<SketchEntity<Planar>>,
+}
+
+impl<'a> SketchContext<'a> {
+    pub(crate) fn read(
+        ctx: &DecodeContext<'_>,
+        sketch: &SketchId,
+        entities: &'a [ReadEntity],
+        constraints: &[StoredConstraint],
+    ) -> Result<Self, ResourceLimit> {
+        let entities = entities
+            .iter()
+            .filter(|entity| !builtin(&entity.id))
+            .collect::<Vec<_>>();
+        let mut loci = Vec::new();
+        for constraint in constraints {
+            loci.extend(
+                constraint
+                    .operands
+                    .iter()
+                    .filter_map(|operand| match &operand.target {
+                        OperandTarget::Locus(locus) => Some(locus.clone()),
+                        _ => None,
+                    }),
+            );
+            loci.extend(ends_measured(constraint, &entities));
+        }
+        // A `FreeCAD` sketch stores the points of its curves in the curves.
+        let points = CurvePoints::of(ctx, &loci, &entities)?;
+        let minted = points.entities(sketch);
+        Ok(Self {
+            entities,
+            roles: roles(constraints),
+            points,
+            minted,
+        })
+    }
+
+    pub(crate) fn view(&self) -> View<'_> {
+        View {
+            entities: self
+                .entities
+                .iter()
+                .map(|entity| (&entity.id, *entity))
+                .collect(),
+            minted: self.minted.iter().map(|entity| entity.id.clone()).collect(),
+            points: &self.points,
+            roles: &self.roles,
+        }
+    }
+}
+
 /// The entities of one sketch and the points its constraints name.
-struct View<'a> {
+pub(crate) struct View<'a> {
     entities: BTreeMap<&'a SketchEntityId, &'a ReadEntity>,
     minted: BTreeSet<SketchEntityId>,
     points: &'a CurvePoints,
@@ -691,6 +723,11 @@ struct View<'a> {
 }
 
 impl View<'_> {
+    /// Whether the constraint `stored` has a typed relation.
+    pub(crate) fn states(&self, stored: &StoredConstraint) -> bool {
+        typed_relation(self, stored).is_some()
+    }
+
     fn curve(&self, id: &SketchEntityId) -> Option<&PlanarCurve> {
         self.entities
             .get(id)
@@ -793,27 +830,42 @@ fn quantity(code: i64) -> Option<Quantity> {
     }
 }
 
-/// The relation that states the stored constraint `stored` (§6.1).
-fn relation(view: &View<'_>, stored: &StoredConstraint, at: &Anchor) -> Stated {
-    let value = stored
+/// The quantity and the design parameter of the value of `stored`.
+fn bound_value(stored: &StoredConstraint) -> Option<(Quantity, &ParameterId)> {
+    stored
         .code
         .and_then(quantity)
-        .zip(stored.parameter.as_ref());
-    // A pointwise tangency or perpendicularity stores the angle at its
-    // point, which the solver keeps.
-    let at_point = stored
+        .zip(stored.parameter.as_ref())
+}
+
+/// The angle a pointwise tangency or perpendicularity stores at its point,
+/// which the solver keeps.
+fn point_angle(stored: &StoredConstraint) -> Option<Angle> {
+    stored
         .value
         .and_then(Angle::new)
-        .filter(|angle| angle.get() != 0.0);
-    let typed = stored.code.and_then(|code| {
-        typed(
-            view,
-            code,
-            stored,
-            value.map(|(_, parameter)| parameter),
-            at_point,
-        )
-    });
+        .filter(|angle| angle.get() != 0.0)
+}
+
+/// The typed relation of `stored`, where it has one.
+fn typed_relation(
+    view: &View<'_>,
+    stored: &StoredConstraint,
+) -> Option<(SketchRelation<Planar>, Option<Angle>)> {
+    typed(
+        view,
+        stored.code?,
+        stored,
+        bound_value(stored).map(|(_, parameter)| parameter),
+        point_angle(stored),
+    )
+}
+
+/// The relation that states the stored constraint `stored` (§6.1).
+fn relation(view: &View<'_>, stored: &StoredConstraint, at: &Anchor) -> Stated {
+    let value = bound_value(stored);
+    let at_point = point_angle(stored);
+    let typed = typed_relation(view, stored);
     if let Some((relation, angle_at_point)) = typed {
         return Stated {
             relation,

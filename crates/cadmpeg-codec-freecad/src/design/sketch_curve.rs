@@ -256,35 +256,10 @@ impl ReadGeometry {
         matches!(self, Self::Curve(SketchCurve::Point { .. }))
     }
 
-    pub(super) fn is_linear(&self) -> bool {
-        matches!(
-            self,
-            Self::Curve(SketchCurve::Line { .. } | SketchCurve::ReferenceLine { .. })
-        )
-    }
-
-    pub(super) fn is_circle(&self) -> bool {
-        matches!(self, Self::Curve(SketchCurve::Circle { .. }))
-    }
-
     /// Whether it is an ellipse that the element stores with the smaller
     /// radius first.
     pub(super) fn is_turned_ellipse(&self) -> bool {
         matches!(self, Self::Curve(SketchCurve::Ellipse { turned: true, .. }))
-    }
-
-    /// A center locus the neutral symmetry constraint accepts.
-    pub(super) fn admits_center(&self) -> bool {
-        matches!(
-            self,
-            Self::External
-                | Self::Curve(
-                    SketchCurve::Circle { .. }
-                        | SketchCurve::Arc { .. }
-                        | SketchCurve::Ellipse { .. }
-                        | SketchCurve::Native { .. }
-                )
-        )
     }
 
     pub(super) fn locus(&self, id: SketchEntityId, position: i64) -> Option<SketchLocus> {

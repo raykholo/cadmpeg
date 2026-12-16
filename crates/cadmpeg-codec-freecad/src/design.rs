@@ -33,8 +33,8 @@ use operand::Links;
 use operation::ReadOperation;
 
 use self::v11::sketches::{
-    OperandTarget, StoredAlignment, StoredConstraint, StoredExternal, StoredOperand, StoredSketch,
-    StoredSketches,
+    OperandTarget, SketchContext, StoredAlignment, StoredConstraint, StoredExternal, StoredOperand,
+    StoredSketch, StoredSketches, View as SketchView,
 };
 use crate::brep::ShapePayloadMeta;
 use crate::loss::FreecadLossCode;
@@ -2042,7 +2042,7 @@ fn parse_sketch(
         stored: constraints,
         parameters,
     } = parse_constraints(ctx, object, properties, &read_entities, losses)?;
-    note_native_records(&read_entities, &constraints, native);
+    note_native_records(ctx, &id, &read_entities, &constraints, native)?;
     let frame = sketch_frame(properties);
     Ok(SketchTransfer {
         stored: StoredSketch {
@@ -2060,10 +2060,12 @@ fn parse_sketch(
 
 /// Notes the elements and the constraints of one sketch that are kept native.
 fn note_native_records(
+    ctx: &DecodeContext<'_>,
+    sketch: &SketchId,
     entities: &[ReadEntity],
     constraints: &[StoredConstraint],
     losses: &mut SketchLosses,
-) {
+) -> Result<(), CodecError> {
     use crate::loss::FreecadLossCode;
     for entity in entities {
         let ReadGeometry::Curve(SketchCurve::Native { native_kind }) = &entity.geometry else {
@@ -2081,8 +2083,10 @@ fn note_native_records(
             entity.native_ref.as_deref(),
         ));
     }
+    let context = SketchContext::read(ctx, sketch, entities, constraints)?;
+    let view = context.view();
     for constraint in constraints {
-        if relates(constraint, entities) {
+        if relates(constraint, entities, &view) {
             continue;
         }
         let native_kind = constraint_kind_name(constraint);
@@ -2094,6 +2098,7 @@ fn note_native_records(
             constraint.native_ref.as_deref(),
         ));
     }
+    Ok(())
 }
 
 /// The name of the type of `stored`.
@@ -2105,69 +2110,32 @@ fn constraint_kind_name(stored: &StoredConstraint) -> &'static str {
     }
 }
 
-/// The loci that `operands` of a constraint of type `code` name, and whether
-/// each operand names one. A distance along an axis that has one operand is
-/// from the root point.
+/// The loci that `operands` name, and whether each operand names one.
 fn constraint_loci(
-    code: Option<i64>,
     operands: &[StoredOperand],
     entities: &[ReadEntity],
 ) -> (Vec<SketchLocus>, bool) {
-    let mut loci = operands
+    let loci = operands
         .iter()
         .filter_map(|operand| operand_locus(&operand.target, entities))
         .collect::<Vec<_>>();
     let complete = loci.len() == operands.len();
-    if matches!(code, Some(7 | 8)) && operands.len() == 1 && loci.len() == 1 {
-        if let Some(root) = entities
-            .iter()
-            .find(|entity| entity.id.as_str().ends_with(":reference-root-point"))
-        {
-            loci.insert(0, SketchLocus::Entity(root.id.clone()));
-        }
-    }
     (loci, complete)
 }
 
-/// Whether the type of `stored` relates the operands it names. A constraint
-/// is kept native where it does not.
-fn relates(stored: &StoredConstraint, entities: &[ReadEntity]) -> bool {
-    let (loci, complete) = constraint_loci(stored.code, &stored.operands, entities);
-    let valued = stored.parameter.is_some();
+/// Whether the decoder states what `stored` relates. A constraint that it
+/// keeps native for want of a typed form is not stated.
+fn relates(stored: &StoredConstraint, entities: &[ReadEntity], view: &SketchView<'_>) -> bool {
+    let (loci, complete) = constraint_loci(&stored.operands, entities);
     complete
         && match stored.code {
             Some(0) => true,
-            Some(1 | 4 | 5 | 10 | 12 | 13) => loci.len() >= 2,
-            Some(2 | 3 | 17 | 20) => !loci.is_empty(),
-            Some(6 | 9 | 11 | 18 | 19) => !loci.is_empty() && valued,
-            Some(7 | 8) => loci.len() >= 2 && valued,
-            Some(14) => mirrors(&loci, entities),
             Some(15) => stored.alignment.is_some(),
-            Some(16) => loci.len() >= 3 && valued,
+            Some(16) => loci.len() >= 3 && stored.parameter.is_some(),
+            Some(20) => !loci.is_empty(),
             Some(21) => stored.has_text,
-            _ => false,
+            _ => view.states(stored),
         }
-}
-
-/// Whether the third of `loci` is a line or a point that the other two can be
-/// symmetric about.
-fn mirrors(loci: &[SketchLocus], entities: &[ReadEntity]) -> bool {
-    let [_, _, third] = loci else {
-        return false;
-    };
-    let Some(entity) = entities
-        .iter()
-        .find(|candidate| candidate.id == *locus_entity(third))
-    else {
-        return false;
-    };
-    match third {
-        SketchLocus::Entity(_) => entity.geometry.is_linear() || entity.geometry.is_point(),
-        // A line segment's mid position and a closed curve's endpoints are
-        // not neutral loci.
-        SketchLocus::Center(_) => entity.geometry.admits_center(),
-        SketchLocus::Start(_) | SketchLocus::End(_) => !entity.geometry.is_circle(),
-    }
 }
 
 /// The text that the metadata of a text constraint states.
@@ -2874,7 +2842,7 @@ fn parse_constraints(
                 target,
             });
         }
-        let (loci, all_resolved) = constraint_loci(type_code, &stored_operands, entities);
+        let (loci, all_resolved) = constraint_loci(&stored_operands, entities);
         let alignment = if type_code == Some(15) && all_resolved {
             read_alignment(node, &loci, entities)
         } else {

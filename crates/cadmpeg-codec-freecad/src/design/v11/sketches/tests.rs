@@ -127,6 +127,18 @@ fn relations(ir: &CadIr) -> Vec<&SketchRelation<Planar>> {
         .collect()
 }
 
+/// The relation of the constraint at the one-based list position `index`.
+/// The arena is in identity order, not list order.
+fn relation_at(ir: &CadIr, index: usize) -> &SketchRelation<Planar> {
+    let id = format!("fcstd:design:sketch-constraint#Sketch:{index}");
+    &ir.design
+        .sketch_constraints
+        .iter()
+        .find(|constraint| constraint.id.as_str() == id)
+        .unwrap_or_else(|| panic!("{id}: {:?}", ir.design.sketch_constraints))
+        .relation
+}
+
 #[test]
 fn a_body_sketch_on_the_origin_plane_picks_the_body_principal_plane() {
     let ir = decode(BODY_SKETCH);
@@ -1699,5 +1711,144 @@ fn a_missing_support_object_keeps_its_stored_name() {
     };
     assert!(
         matches!(&selection.picks, Picks::Named(picks) if matches!(&picks.as_slice()[0].native.as_ref().unwrap().value, NativeNameValue::Text(name) if name.as_str() == "Missing.Face1"))
+    );
+}
+
+#[test]
+fn symmetric_equal_and_block_constraints_keep_typed_operands() {
+    let document = BODY_SKETCH
+        .replace(r#"<ConstraintList count="7">"#, r#"<ConstraintList count="10">"#)
+        .replace(
+            "</ConstraintList>",
+            r#"<Constrain Type="14" First="0" FirstPos="1" Second="1" SecondPos="2" Third="-1" ThirdPos="0"/>
+<Constrain Type="12" First="0" FirstPos="0" Second="1" SecondPos="0"/>
+<Constrain Type="17" First="2" FirstPos="0"/></ConstraintList>"#,
+        );
+    let ir = decode(&document);
+    assert_eq!(
+        *relation_at(&ir, 8),
+        SketchRelation::Symmetric {
+            a: point("1:start"),
+            b: point("2:end"),
+            about: Operand::Frame(PrincipalEntity::XAxis),
+        }
+    );
+    assert_eq!(
+        *relation_at(&ir, 9),
+        SketchRelation::Equal {
+            members: vec![
+                Operand::Entity(entity_id("1")),
+                Operand::Entity(entity_id("2"))
+            ],
+        }
+    );
+    assert_eq!(
+        *relation_at(&ir, 10),
+        SketchRelation::Fixed {
+            of: Operand::Entity(entity_id("3"))
+        }
+    );
+    for kind in ["symmetric", "equal", "block"] {
+        assert!(!charges(
+            &document,
+            crate::loss::FreecadLossCode::SketchNativeConstraint,
+            kind
+        ));
+    }
+}
+
+#[test]
+fn a_constraint_without_a_typed_form_is_reported_as_native() {
+    for (constraint, kind) in [
+        // Parallel and perpendicular relate curves, not points on them.
+        (
+            r#"Type="4" First="0" FirstPos="1" Second="1" SecondPos="1""#,
+            "parallel",
+        ),
+        (
+            r#"Type="10" First="0" FirstPos="1" Second="1" SecondPos="1""#,
+            "perpendicular",
+        ),
+        (
+            r#"Type="10" First="0" FirstPos="0" Second="1" SecondPos="0" Third="2" ThirdPos="3""#,
+            "perpendicular",
+        ),
+        // A block holds one entity.
+        (
+            r#"Type="17" First="0" FirstPos="0" Second="1" SecondPos="0""#,
+            "block",
+        ),
+        // A radius is of a whole curve.
+        (r#"Type="11" First="2" FirstPos="3" Value="2""#, "radius"),
+        // A circle is not an axis of symmetry.
+        (
+            r#"Type="14" First="0" FirstPos="1" Second="1" SecondPos="2" Third="2" ThirdPos="0""#,
+            "symmetric",
+        ),
+    ] {
+        let document = BODY_SKETCH
+            .replace(
+                r#"<ConstraintList count="7">"#,
+                r#"<ConstraintList count="8">"#,
+            )
+            .replace(
+                "</ConstraintList>",
+                &format!("<Constrain {constraint}/></ConstraintList>"),
+            );
+        assert!(
+            matches!(
+                relation_at(&decode(&document), 8),
+                SketchRelation::Native { .. }
+            ),
+            "{constraint}"
+        );
+        assert!(
+            charges(
+                &document,
+                crate::loss::FreecadLossCode::SketchNativeConstraint,
+                kind
+            ),
+            "{constraint}"
+        );
+    }
+}
+
+#[test]
+fn an_angle_to_a_frame_axis_is_not_reported_as_native() {
+    let document = BODY_SKETCH.replace(
+        r#"Type="9" First="0" FirstPos="1" Second="1" SecondPos="2""#,
+        r#"Type="9" First="0" FirstPos="0" Second="-2" SecondPos="0""#,
+    );
+    let ir = decode(&document);
+    assert!(matches!(relations(&ir)[3], SketchRelation::Angle { .. }));
+    assert!(!charges(
+        &document,
+        crate::loss::FreecadLossCode::SketchNativeConstraint,
+        "angle"
+    ));
+}
+
+#[test]
+fn a_radius_expression_binds_the_dimension_and_its_upstream_parameter() {
+    let document = BODY_SKETCH
+        .replace(r#"<Properties Count="7">"#, r#"<Properties Count="8">"#)
+        .replace(
+            r#"<Property name="Constraints""#,
+            r#"<Property name="ExpressionEngine" type="App::PropertyExpressionEngine"><ExpressionEngine count="1">
+<Expression path="Constraints[2]" expression="2 * Sketch.Constraints.width"/>
+</ExpressionEngine></Property><Property name="Constraints""#,
+        );
+    let ir = decode(&document);
+    assert!(
+        matches!(relations(&ir)[2], SketchRelation::Radial { value: Dimension::Parameter(id), .. } if id == &parameter(&ir, 3).id)
+    );
+    let definition = serde_json::to_string(&parameter(&ir, 3).definition).unwrap();
+    assert!(
+        definition.contains(parameter(&ir, 1).id.as_str()),
+        "{definition}"
+    );
+    assert_ne!(
+        parameter(&ir, 3).definition,
+        parameter(&decode(BODY_SKETCH), 3).definition
     );
 }

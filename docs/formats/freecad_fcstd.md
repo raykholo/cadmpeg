@@ -598,6 +598,14 @@ locus from the sketch root point. The persisted endpoint-one selector of an isol
 to the point entity, not to a nonexistent curve endpoint. Negative indices resolve through the
 ordered external-reference entities. Invalid indices, unresolved operands, and future family codes
 remain explicit native relations rather than being guessed.
+The family codes are `0` disabled, `1` coincident, `2` horizontal, `3` vertical, `4` parallel,
+`5` tangent, `6` distance, `7` horizontal distance, `8` vertical distance, `9` angle,
+`10` perpendicular, `11` radius, `12` equal, `13` point-on-object, `14` symmetry, `15` internal
+alignment, `16` optical refraction, `17` block, `18` diameter, `19` B-spline weight, `20` geometry
+group, and `21` text.
+CADIR decision: a constraint of code `1` to `14` or `17` to `19` whose stored operands have no
+typed relation stays native and incurs a native-constraint loss. Horizontal and vertical sketch
+axes and the sketch origin are resolved operands.
 CADIR decision: a missing or malformed `Type` is retained as a native constraint with kind
 `missing_type` or `malformed_type`; a numeric code outside the known family range is retained as
 `unknown_future_constraint`. None of these cases is projected as `Disabled`.
