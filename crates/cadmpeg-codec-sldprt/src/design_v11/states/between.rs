@@ -91,7 +91,6 @@ pub(in crate::design_v11) struct BlendUnavailable {
     pub(in crate::design_v11) reasons: Vec<&'static str>,
 }
 
-
 impl Between {
     /// Keep the resolved picks that read a state of the configuration `active`
     /// alone, and mark what the decoder derived of them. `others` are the
