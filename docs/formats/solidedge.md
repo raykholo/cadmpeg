@@ -1016,6 +1016,15 @@ SP-curve does not sample to a model-space carrier, give up with
 terminator, a face or loop give-up whose defect is a reference to a node that
 does not resolve charges `record.undecoded`: the node can lie past the stop.
 
+A tolerant edge also samples its SP-curve through a decoded construction
+support: a sweep, a revolution, or an offset of one or of a solved surface. The shared Parasolid parameter
+map converts serialized parameters to model parameters before evaluation.
+Both polyline ends must reach the edge vertices, in either direction, within
+the edge or vertex tolerance, sampled fit tolerance, or document linear
+precision. A blend support has no established parameter map. A blend or unknown
+support, a failed evaluation, or an endpoint mismatch keeps
+the existing unsampled-carrier loss. This path adds no coedge pcurve.
+
 The reader transfers analytic planes, cylinders, cones, spheres and tori,
 and B-surfaces through the shared Parasolid geometry reader. It also transfers
 constant-radius circular BLEND_SURF (56) and OFFSET_SURF (60) constructions
