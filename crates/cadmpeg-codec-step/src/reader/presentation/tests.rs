@@ -1995,7 +1995,10 @@ fn complex_override_reads_inherited_style_and_invisibility() {
             &bindings[0].target.entity,
             AppearanceTarget::Curve(curve) if curve.as_str() == "step:data:curve#3"
         ));
-        assert_eq!(bindings[0].visible, (!invisible.is_empty()).then_some(false));
+        assert_eq!(
+            bindings[0].visible,
+            (!invisible.is_empty()).then_some(false)
+        );
         let appearance = result
             .ir()
             .model
