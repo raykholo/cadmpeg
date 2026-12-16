@@ -339,6 +339,7 @@ pub(crate) enum F3dLossCode {
     FaceRecipeMatchWorkExceeded,
     /// A complete Extrude profile boundary uses references to one earlier feature.
     FeatureFaceRecipePriorFeatureAssumed,
+    FeatureFaceRecipeDesignReferenceStaleAssumed,
     /// An Extrude termination selects the sole changed predecessor of its first reference.
     FeatureExtrudeTerminationChangedSupportAssumed,
     /// An Extrude start or termination face recipe binds several faces, and
@@ -786,6 +787,8 @@ pub(crate) enum F3dLossCode {
     FeatureExtrudeProfileSketchAbsent,
     FeatureExtrudeSurfaceProfileAssumed,
     FeatureExtrudeSymmetricDistanceAssumed,
+    /// A symmetric Extrude lacks both a native measurement word and a stored-state cap-plane proof.
+    FeatureExtrudeSymmetricMeasureUnstated,
     FeatureExtrudeAuxiliarySelectionNative,
     FeatureExtrudeFaceControlAssumed,
     FeatureExtrudeTargetOptionAssumed,
@@ -1586,6 +1589,9 @@ impl F3dLossCode {
             Self::HistoryBindingBudgetExceeded => "history.binding-budget-exceeded",
             Self::HistoryBindingWorkExceeded => "history.binding-work-exceeded",
             Self::RecipeSideSearchBudgetExceeded => "feature.recipe-search-budget-exceeded",
+            Self::FeatureFaceRecipeDesignReferenceStaleAssumed => {
+                "feature.face-recipe-design-reference-stale-assumed"
+            }
             Self::FeatureFaceRecipePriorFeatureAssumed => {
                 "feature.face-recipe-prior-feature-assumed"
             }
@@ -1881,6 +1887,9 @@ impl F3dLossCode {
             Self::FeatureExtrudeSurfaceProfileAssumed => "feature.extrude-surface-profile-assumed",
             Self::FeatureExtrudeSymmetricDistanceAssumed => {
                 "feature.extrude-symmetric-distance-assumed"
+            }
+            Self::FeatureExtrudeSymmetricMeasureUnstated => {
+                "feature.extrude-symmetric-measure-unstated"
             }
             Self::FeatureExtrudeAuxiliarySelectionNative => {
                 "feature.extrude-auxiliary-selection-native"
@@ -2373,6 +2382,7 @@ impl F3dLossCode {
             | Self::FeatureExtrudeTerminationChangedSupportAssumed
             | Self::FeatureExtrudeFaceRecipeEveryNameAssumed
             | Self::FeatureExtrudeLimitFaceUnresolved
+            | Self::FeatureFaceRecipeDesignReferenceStaleAssumed
             | Self::FeatureShellRemovedFaceUnresolved
             | Self::FeatureFaceRecipePriorFeatureAssumed
             | Self::UnfoldSettingsRuleReferenceAssumed => Severity::Warning,
@@ -2731,6 +2741,7 @@ impl F3dLossCode {
             | Self::FeatureExtrudeProfileSketchAbsent
             | Self::FeatureExtrudeSurfaceProfileAssumed
             | Self::FeatureExtrudeSymmetricDistanceAssumed
+            | Self::FeatureExtrudeSymmetricMeasureUnstated
             | Self::FeatureExtrudeAuxiliarySelectionNative
             | Self::FeatureExtrudeFaceControlAssumed
             | Self::FeatureExtrudeTargetOptionAssumed
@@ -3172,6 +3183,7 @@ impl F3dLossCode {
             | Self::FeatureExtrudeTerminationChangedSupportAssumed
             | Self::FeatureExtrudeFaceRecipeEveryNameAssumed
             | Self::FeatureExtrudeLimitFaceUnresolved
+            | Self::FeatureFaceRecipeDesignReferenceStaleAssumed
             | Self::FeatureShellRemovedFaceUnresolved
             | Self::FeatureFaceRecipePriorFeatureAssumed
             | Self::ParameterOrderBudgetExceeded
@@ -3349,6 +3361,7 @@ impl F3dLossCode {
             | Self::FeatureExtrudeProfileSketchAbsent
             | Self::FeatureExtrudeSurfaceProfileAssumed
             | Self::FeatureExtrudeSymmetricDistanceAssumed
+            | Self::FeatureExtrudeSymmetricMeasureUnstated
             | Self::FeatureExtrudeAuxiliarySelectionNative
             | Self::FeatureExtrudeFaceControlAssumed
             | Self::FeatureExtrudeTargetOptionAssumed
@@ -3926,6 +3939,7 @@ mod tests {
                 "feature.recipe-search-budget-exceeded",
                 "feature.face-recipe-work-exceeded",
                 "feature.face-recipe-prior-feature-assumed",
+                "feature.face-recipe-design-reference-stale-assumed",
                 "feature.extrude-termination-changed-support-assumed",
                 "feature.extrude-face-recipe-every-name-assumed",
                 "feature.extrude-limit-face-unresolved",
@@ -4130,6 +4144,7 @@ mod tests {
                 "feature.extrude-profile-sketch-absent",
                 "feature.extrude-surface-profile-assumed",
                 "feature.extrude-symmetric-distance-assumed",
+                "feature.extrude-symmetric-measure-unstated",
                 "feature.extrude-auxiliary-selection-native",
                 "feature.extrude-face-control-assumed",
                 "feature.extrude-target-option-assumed",

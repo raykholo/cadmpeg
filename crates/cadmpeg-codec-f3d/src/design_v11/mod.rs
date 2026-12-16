@@ -870,6 +870,13 @@ pub(crate) fn project_with_states(
                     losses,
                 )?;
             }
+            extrude::resolve_symmetric_measures(
+                ir,
+                records,
+                Some(&root.definition),
+                &mut marks,
+                losses,
+            );
         }
         (Some(root), None) if records.stored_histories => {
             losses.push(F3dLossCode::HistoryStatesUnread.note(format!(
