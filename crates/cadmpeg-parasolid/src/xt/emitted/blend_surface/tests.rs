@@ -510,7 +510,7 @@ fn a_spine_knot_beside_a_stretch_end_cuts_no_patch() {
 }
 
 #[test]
-fn only_an_edge_with_its_own_span_contributes_samples_to_coverage() {
+fn a_line_edge_needs_its_own_span_for_coverage() {
     let curve = CurveGeometry::Solved(SolvedCurveGeometry::Line(
         LineCurve::try_new(Point3::new(0.0, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0)).unwrap(),
     ));
@@ -532,5 +532,50 @@ fn only_an_edge_with_its_own_span_contributes_samples_to_coverage() {
         .unwrap();
         assert_eq!(covered, boundary[..count]);
         assert_eq!(covered, boundary[count..]);
+    });
+}
+
+#[test]
+fn nurbs_edge_coverage_uses_its_unique_vertex_interval() {
+    let curve = CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
+        NurbsCurve::from_lanes(
+            2,
+            vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            vec![
+                Point3::new(-2.0, 2.0, 0.0),
+                Point3::new(0.0, -2.0, 0.0),
+                Point3::new(2.0, 2.0, 0.0),
+            ],
+            None,
+            false,
+        )
+        .unwrap(),
+    ));
+    let ends = [Point3::new(-1.0, 0.5, 0.0), Point3::new(1.0, 0.5, 0.0)];
+    crate::test_support::with_decode_context(|ctx| {
+        for ends in [ends, [ends[1], ends[0]]] {
+            let (mut boundary, mut covered) = (Vec::new(), Vec::new());
+            super::sample_edge(ctx, &curve, None, Some(ends), &mut boundary, &mut covered)
+                .unwrap();
+            assert_eq!(covered.len(), super::EDGE_SAMPLES + 1);
+            assert_eq!(boundary, covered);
+            for point in &covered {
+                assert!(point.x >= -1.0 - FIT_TOLERANCE && point.x <= 1.0 + FIT_TOLERANCE);
+                assert!((point.y - 0.5 * point.x * point.x).abs() < FIT_TOLERANCE);
+            }
+            assert!(covered[0].distance(Point3::new(-1.0, 0.5, 0.0)) < FIT_TOLERANCE);
+            assert!(covered.last().unwrap().distance(Point3::new(1.0, 0.5, 0.0)) < FIT_TOLERANCE);
+        }
+        let (mut boundary, mut covered) = (Vec::new(), Vec::new());
+        super::sample_edge(
+            ctx,
+            &curve,
+            None,
+            Some([ends[0], Point3::new(1.0, 0.5, 1.0)]),
+            &mut boundary,
+            &mut covered,
+        )
+        .unwrap();
+        assert!(boundary.is_empty() && covered.is_empty());
     });
 }
