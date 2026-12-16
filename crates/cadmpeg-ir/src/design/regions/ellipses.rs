@@ -35,22 +35,22 @@ impl Ellipse {
     }
 
     pub(super) fn bounds(self) -> Bounds {
-        let [a, b] = self.radii;
-        let [c, s] = self.major;
+        let [major_radius, minor_radius] = self.radii;
+        let [cos, sin] = self.major;
         Bounds::about(
             self.center,
-            (a * c).portable_hypot(b * s),
-            (a * s).portable_hypot(b * c),
+            (major_radius * cos).portable_hypot(minor_radius * sin),
+            (major_radius * sin).portable_hypot(minor_radius * cos),
         )
     }
 
-    pub(super) fn point(self, t: f64) -> Point2 {
+    pub(super) fn point(self, parameter: f64) -> Point2 {
         let [cos, sin] = self.major;
-        let x = self.radii[0] * t.portable_cos();
-        let y = self.radii[1] * t.portable_sin();
+        let major_offset = self.radii[0] * parameter.portable_cos();
+        let minor_offset = self.radii[1] * parameter.portable_sin();
         Point2::new(
-            self.center.u + cos * x - sin * y,
-            self.center.v + sin * x + cos * y,
+            self.center.u + cos * major_offset - sin * minor_offset,
+            self.center.v + sin * major_offset + cos * minor_offset,
         )
     }
 
@@ -216,11 +216,11 @@ impl Arrangement {
 
 impl Ellipse {
     fn unit(self, point: Point2) -> Point2 {
-        let [c, s] = self.major;
-        let (x, y) = (point.u - self.center.u, point.v - self.center.v);
+        let [cos, sin] = self.major;
+        let (offset_u, offset_v) = (point.u - self.center.u, point.v - self.center.v);
         Point2::new(
-            (c * x + s * y) / self.radii[0],
-            (-s * x + c * y) / self.radii[1],
+            (cos * offset_u + sin * offset_v) / self.radii[0],
+            (-sin * offset_u + cos * offset_v) / self.radii[1],
         )
     }
 
@@ -278,16 +278,17 @@ impl Ellipse {
     }
 
     pub(super) fn doubled_area(self, from: f64, to: f64, about: Point2) -> f64 {
-        let a = self.point(from);
-        let b = self.point(to);
-        let x = self.center.u - about.u;
-        let y = self.center.v - about.v;
-        self.radii[0] * self.radii[1] * (to - from) + x * (b.v - a.v) - y * (b.u - a.u)
+        let start = self.point(from);
+        let end = self.point(to);
+        let offset_u = self.center.u - about.u;
+        let offset_v = self.center.v - about.v;
+        self.radii[0] * self.radii[1] * (to - from) + offset_u * (end.v - start.v)
+            - offset_v * (end.u - start.u)
     }
 }
 
 impl Curve {
-    fn supports_pair(self, other: Self) -> bool {
+    pub(super) fn supports_pair(self, other: Self) -> bool {
         match (self, other) {
             (Self::Ellipse(a), Self::Ellipse(b)) => a.separated(b),
             (Self::Ellipse(e), Self::Arc { .. } | Self::Circle { .. }) => {
