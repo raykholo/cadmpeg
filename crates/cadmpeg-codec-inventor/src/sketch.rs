@@ -44,8 +44,9 @@ const MIDPOINT_VALUE_VERSION: u8 = 20;
 /// Entity-flag bits that every planar curve form carries on curves of profile
 /// wire bodies.
 const PROFILE_CURVE_FLAGS: u32 = 0x40 | 0x1000 | 0x4_0000;
-/// Additional profile-wire flag bit of circles, ellipses, and splines.
+/// Profile-wire flag bit of ellipses and splines.
 const NON_LINE_PROFILE_FLAG: u32 = 0x8_0000;
+const CIRCULAR_CONSTRUCTION_FLAG: u32 = 0x8_0000;
 /// Additional profile-wire flag bit of lines and circles.
 const LINE_CIRCLE_PROFILE_FLAG: u32 = 0x200;
 /// Entity-flag bit of a line that a distance dimension measures as an axis:
@@ -69,7 +70,7 @@ fn resolved_curve_flags(entity: &PmDcSketchEntity) -> u32 {
                 | LINE_CONSTRUCTION_FLAGS
         }
         PmDcSketchEntityKind::Circle { .. } => {
-            PROFILE_CURVE_FLAGS | NON_LINE_PROFILE_FLAG | LINE_CIRCLE_PROFILE_FLAG
+            PROFILE_CURVE_FLAGS | CIRCULAR_CONSTRUCTION_FLAG | LINE_CIRCLE_PROFILE_FLAG
         }
         PmDcSketchEntityKind::Spline { .. } => {
             PROFILE_CURVE_FLAGS | NON_LINE_PROFILE_FLAG | SPLINE_PROFILE_FLAG
@@ -78,10 +79,14 @@ fn resolved_curve_flags(entity: &PmDcSketchEntity) -> u32 {
     }
 }
 
-/// Whether the record is a line whose entity flags carry a construction bit.
+/// Whether the curve flags mark construction geometry.
 pub(crate) fn marks_construction(entity: &PmDcSketchEntity) -> bool {
-    matches!(entity.kind, PmDcSketchEntityKind::Line { .. })
-        && entity.entity_flags & LINE_CONSTRUCTION_FLAGS != 0
+    let flags = match entity.kind {
+        PmDcSketchEntityKind::Line { .. } => LINE_CONSTRUCTION_FLAGS,
+        PmDcSketchEntityKind::Circle { .. } => CIRCULAR_CONSTRUCTION_FLAG,
+        _ => 0,
+    };
+    entity.entity_flags & flags != 0
 }
 
 /// Whether the record is a construction line whose stored carrier and
@@ -2226,6 +2231,24 @@ pub(crate) fn project(
         native_degenerate_lines,
         native_rounded_lines,
     })
+}
+
+pub(crate) fn circular_construction_losses(
+    entities: &[PmDcSketchEntity],
+) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    entities
+        .iter()
+        .filter(|entity| {
+            matches!(entity.kind, PmDcSketchEntityKind::Circle { .. })
+                && marks_construction(entity)
+        })
+        .map(|entity| {
+            crate::loss::InventorLossCode::SketchCircularConstructionAssumed.note(format!(
+                "Assumed entity flag 0x80000 marks construction geometry on circular sketch entity {}.",
+                entity.id()
+            ))
+        })
+        .collect()
 }
 
 /// The loss for construction lines whose stored carrier and endpoints

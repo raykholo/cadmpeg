@@ -177,3 +177,41 @@ fn the_construction_bit_on_a_point_does_not_mark_construction() {
     assert_eq!(projected.unresolved_construction, 0);
     assert_eq!(projected.reads.sketches[0].profiles.len(), 1);
 }
+
+#[test]
+fn circular_construction_flags_preserve_geometry_and_charge_the_assumption() {
+    for (points, state) in [([0, 0], 1), ([5, 6], 0)] {
+        for flags in [0, 0x40, 0x1000, 0x1040, 0x80000, 0x81040] {
+            let bytes = super::circle_bytes(7, 3, points, 4, state);
+            let mut payload = super::parse(&bytes, |_, source| {
+                super::parse_entity(super::SketchEntityTag::Circle, source, 22)
+                    .expect("circular entity")
+            });
+            payload.entity_flags = flags;
+            let entity = Located::new(
+                payload,
+                crate::record_identity::RecordTypeId::from_bytes(super::CIRCLE_TYPE),
+                cadmpeg_ir::identity_key!("segment"),
+                6,
+            );
+            let expected = flags & 0x80000 != 0;
+            assert_eq!(crate::sketch::marks_construction(&entity), expected);
+            assert!(!crate::sketch::has_unresolved_flags(&entity));
+            let losses = crate::sketch::circular_construction_losses(&[entity]);
+            assert_eq!(losses.len(), usize::from(expected));
+            if expected {
+                assert_eq!(losses[0].code.local_code(), "sketch.circular-construction-assumed");
+            }
+        }
+    }
+}
+
+#[test]
+fn projected_arc_uses_the_assumed_construction_flag() {
+    let projected = project_with_flags(half_disc_inventory(), is_circle, 0x80000);
+    let entity = projected.reads.entities.iter().find(|entity| {
+        matches!(entity.curve.planar.as_ref(), Some(cadmpeg_ir::design::ops::sketch::PlanarCurve::Arc { .. }))
+    });
+    assert!(entity.expect("arc geometry").construction);
+    assert_eq!(projected.unresolved_construction, 0);
+}
