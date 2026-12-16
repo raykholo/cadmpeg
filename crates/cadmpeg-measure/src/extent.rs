@@ -134,13 +134,29 @@ fn piece_ranges(
         }
         Ok((sample.uv, sample.duv))
     };
+    let mut precision = parameter_precision(chart)?;
+    if matches!(
+        chart,
+        Chart::Nurbs(_) | Chart::Canal(_) | Chart::Procedural(_)
+    ) {
+        for t in [piece.t0, piece.t0.midpoint(piece.t1), piece.t1] {
+            let sample = piece.sample(eval, chart, t)?;
+            for ((precision, value), sampled) in
+                precision.iter_mut().zip(sample.uv).zip(sample.uncertainty)
+            {
+                *precision = precision
+                    .max(sampled)
+                    .max(64.0 * f64::EPSILON * value.abs());
+            }
+        }
+    }
     let found = extrema(
         &mut charge,
         &mut f,
         piece.t0,
         piece.t1,
         &piece.breaks(),
-        parameter_precision(chart)?,
+        precision,
     )?;
     let [u, v] = found;
     Ok([
