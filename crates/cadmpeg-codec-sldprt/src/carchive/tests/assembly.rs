@@ -190,10 +190,16 @@ fn a_composite_curve_body_reads_its_compressed_curve_and_trailer() {
     let (ctx, _root) =
         DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::desktop()).expect("context");
     let mut reader = reader_over(&ctx, &body);
-    let value = super::super::rules::feature::compositebody(&mut reader)
-        .expect("composite curve body");
-    assert_eq!(value.get("curve"), &crate::carchive::reader::V::Bytes(b"abc".to_vec()));
-    assert_eq!(value.get("sources"), &crate::carchive::reader::V::List(Vec::new()));
+    let value =
+        super::super::rules::feature::compositebody(&mut reader).expect("composite curve body");
+    assert_eq!(
+        value.get("curve"),
+        &crate::carchive::reader::V::Bytes(b"abc".to_vec())
+    );
+    assert_eq!(
+        value.get("sources"),
+        &crate::carchive::reader::V::List(Vec::new())
+    );
     assert_eq!(value.get("references"), &crate::carchive::reader::V::None);
     assert_eq!(reader.p, body.len());
 }

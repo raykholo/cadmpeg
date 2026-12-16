@@ -167,9 +167,12 @@ pub(super) fn curve(mut reader: Reader<'_>) -> FeatureOperation {
                     key.as_str(),
                 )?;
                 let value = cadmpeg_core::text::NonBlankString::new(value.clone())?;
-                Some((key, cadmpeg_ir::design::options::NativeOption::Text(
-                    cadmpeg_ir::design::dimension::Dimension::Literal(value),
-                )))
+                Some((
+                    key,
+                    cadmpeg_ir::design::options::NativeOption::Text(
+                        cadmpeg_ir::design::dimension::Dimension::Literal(value),
+                    ),
+                ))
             })
             .collect(),
         source_settings: NativeOptions::new(),
