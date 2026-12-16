@@ -7,7 +7,10 @@
 //! gets no verdict, and a cap gives none to any face. Large faces are
 //! decided first, because they leave the narrowest intervals.
 
-use super::*;
+use super::{
+    closure, established, sign, BTreeSet, FaceResult, FastMap, PassAllowance, RegionRule, Verdict,
+    Witness, WitnessInput, WitnessKind,
+};
 
 // resource-cap: MAX_CLOSURE_FACES = N
 const MAX_CLOSURE_FACES: usize = 64;
@@ -217,7 +220,7 @@ impl Search<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{shared_signs, PassAllowance};
 
     #[test]
     fn closure_overrides_cusp_vote_in_either_direction() {
