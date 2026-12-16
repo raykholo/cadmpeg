@@ -4,7 +4,7 @@
 //! by the body placement.
 
 use cadmpeg_ir::ids::SurfaceId;
-use cadmpeg_ir::math::Point3;
+use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::FiniteVector3;
 
 use super::{Chart, Partials};
@@ -73,12 +73,12 @@ impl ProceduralChart<'_> {
                         ProceduralSurfaceDefinition::AxisRevolution(p) => Some((
                             p.directrix().clone(),
                             p.axis_origin().get(),
-                            p.axis_direction().get(),
+                            Vector3::from(p.axis_direction()),
                         )),
                         ProceduralSurfaceDefinition::Revolution(p) => Some((
                             p.directrix().clone(),
                             p.axis_origin().get(),
-                            p.axis_direction().get(),
+                            Vector3::from(p.axis_direction()),
                         )),
                         _ => None,
                     }),
@@ -88,7 +88,9 @@ impl ProceduralChart<'_> {
             return Ok(None);
         };
         let curve = eval.work.evaluate(eval.ctx, |admission| {
-            eval.index.curves(id.as_str(), admission)
+            Ok::<_, cadmpeg_ir::eval::EvaluationFailure<Point3>>(
+                eval.index.curves(id.as_str(), admission)?,
+            )
         })?;
         let Some(curve) = curve else { return Ok(None) };
         let chart = CurveChart::new(curve, Placement::identity())?;
@@ -146,18 +148,9 @@ impl ProceduralChart<'_> {
                 }
             }
         }
-        let scale = self
-            .placement
-            .vector(cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0))
-            .norm()
-            + self
-                .placement
-                .vector(cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0))
-                .norm()
-            + self
-                .placement
-                .vector(cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0))
-                .norm();
+        let scale = self.placement.vector(Vector3::new(1.0, 0.0, 0.0)).norm()
+            + self.placement.vector(Vector3::new(0.0, 1.0, 0.0)).norm()
+            + self.placement.vector(Vector3::new(0.0, 0.0, 1.0)).norm();
         Ok(Some(crate::bbox::CurveBox {
             aabb,
             numeric_error: 4.0 * scale * profile.numeric_error
