@@ -109,7 +109,19 @@ pub(crate) fn extrema<const N: usize>(
             extrema.min = extrema.min.min(value[axis]);
             extrema.max = extrema.max.max(value[axis]);
         }
-        for pair in points.windows(2) {
+    }
+    for pair in points.windows(2) {
+        let mut cached = Vec::new();
+        let mut evaluate = |t: f64| -> Measure<([f64; N], [f64; N])> {
+            if let Some((_, value)) = cached.iter().find(|(at, _)| *at == t) {
+                return Ok(*value);
+            }
+            charge(1)?;
+            let value = f(t)?;
+            cached.push((t, value));
+            Ok(value)
+        };
+        for (axis, extrema) in found.iter_mut().enumerate() {
             let (mut a, _, slope_a) = pair[0];
             let (mut b, _, slope_b) = pair[1];
             let (mut slope_a, mut slope_b) = (slope_a[axis], slope_b[axis]);
@@ -129,8 +141,7 @@ pub(crate) fn extrema<const N: usize>(
                 && steps < MAX_EXTREMUM_REFINEMENT_STEPS
             {
                 let middle = a.midpoint(b);
-                charge(1)?;
-                let slope = f(middle)?.1[axis];
+                let slope = evaluate(middle)?.1[axis];
                 if slope == 0.0 {
                     a = middle;
                     b = middle;
@@ -146,8 +157,7 @@ pub(crate) fn extrema<const N: usize>(
                 steps += 1;
             }
             let root = a.midpoint(b);
-            charge(1)?;
-            let (value, slope) = f(root)?;
+            let (value, slope) = evaluate(root)?;
             extrema.min = extrema.min.min(value[axis]);
             extrema.max = extrema.max.max(value[axis]);
             extrema.error = extrema
@@ -247,6 +257,24 @@ mod tests {
         };
         extrema(&mut count, &mut f, 0.0, 1.0, &[], [0.0, 0.0]).unwrap();
         assert!(refined > sampled);
+    }
+
+    #[test]
+    fn equal_coordinate_roots_share_evaluations() {
+        let mut single_calls = 0;
+        let mut single = |t: f64| {
+            single_calls += 1;
+            Ok(([t.cos()], [-t.sin()]))
+        };
+        let [one] = extrema(&mut free(), &mut single, -1.0, 4.0, &[], [0.0]).unwrap();
+        let mut triple_calls = 0;
+        let mut triple = |t: f64| {
+            triple_calls += 1;
+            Ok(([t.cos(); 3], [-t.sin(); 3]))
+        };
+        let three = extrema(&mut free(), &mut triple, -1.0, 4.0, &[], [0.0; 3]).unwrap();
+        assert_eq!(three, [one; 3]);
+        assert_eq!(triple_calls, single_calls);
     }
 
     #[test]

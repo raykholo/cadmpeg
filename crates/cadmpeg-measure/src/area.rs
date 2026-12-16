@@ -404,6 +404,7 @@ fn inner(
     }
     let (breaks, width) = match chart {
         Chart::Nurbs(nurbs) => (nurbs.v_breaks(), nurbs.width(0)),
+        Chart::Procedural(procedural) => (procedural.v_breaks(eval)?, 1.0),
         _ => (Vec::new(), 1.0),
     };
     let mut charge = |units| eval.charge(units);
@@ -566,6 +567,7 @@ fn inner_coarse(
     }
     let (breaks, width) = match chart {
         Chart::Nurbs(nurbs) => (nurbs.v_breaks(), nurbs.width(0)),
+        Chart::Procedural(procedural) => (procedural.v_breaks(eval)?, 1.0),
         _ => (Vec::new(), 1.0),
     };
     let mut charge = |units| eval.charge(units);
@@ -759,7 +761,19 @@ pub(crate) fn domain_area(eval: &Eval<'_, '_>, chart: &Chart<'_>, scale: f64) ->
             "the carrier has no finite domain",
         ));
     };
-    let [[u0, u1], v] = nurbs.domain;
+    let [u, v] = nurbs.domain;
+    strip_area(eval, chart, u, v, &nurbs.u_breaks(), scale)
+}
+
+/// The area of the parameter strip `u` by `v`, by quadrature.
+fn strip_area(
+    eval: &Eval<'_, '_>,
+    chart: &Chart<'_>,
+    [u0, u1]: [f64; 2],
+    v: [f64; 2],
+    u_breaks: &[f64],
+    scale: f64,
+) -> Measure<Area> {
     let span_bases = chart_span_bases(chart, false);
     let bases = span_bases.as_deref();
     let mut charge = |units| eval.charge(units);
@@ -772,7 +786,7 @@ pub(crate) fn domain_area(eval: &Eval<'_, '_>, chart: &Chart<'_>, scale: f64) ->
         &mut integrand,
         u0,
         u1,
-        &nurbs.u_breaks(),
+        u_breaks,
         Target::outer([scale * scale, scale * scale]),
     )?;
     let numeric_error = integral.error[0] + integral.value[1].abs();
@@ -885,6 +899,24 @@ fn closed_region_area(
         let integral = cut_loop_integral(eval, chart, resolved, region.base, cut, scale)?;
         value += member.factor * integral.value;
         numeric_error += integral.error;
+    }
+    if let Chart::Procedural(_) = chart {
+        for interval in &closed.top {
+            let strip = strip_area(
+                eval,
+                chart,
+                *interval,
+                [region.base, region.base + span],
+                &[],
+                scale,
+            )?;
+            value += strip.value;
+            numeric_error += strip.numeric_error;
+        }
+        return Ok(Area {
+            value,
+            numeric_error,
+        });
     }
     let width = antiderivative(chart, region.base)? - antiderivative(chart, region.base + span)?;
     let top: f64 = closed.top.iter().map(|[start, end]| end - start).sum();

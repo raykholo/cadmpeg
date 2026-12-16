@@ -684,10 +684,11 @@ impl FluxFrame<'_, '_> {
         std::array::from_fn(|k| self.active[k % FLUX])
     }
 
-    fn v_breaks(&self) -> Vec<f64> {
+    fn v_breaks(&self, eval: &Eval<'_, '_>) -> Measure<Vec<f64>> {
         match self.chart {
-            Chart::Nurbs(nurbs) => nurbs.v_breaks(),
-            _ => Vec::new(),
+            Chart::Nurbs(nurbs) => Ok(nurbs.v_breaks()),
+            Chart::Procedural(procedural) => procedural.v_breaks(eval),
+            _ => Ok(Vec::new()),
         }
     }
 
@@ -738,7 +739,7 @@ impl FluxFrame<'_, '_> {
             &mut eval_panel,
             interval[0],
             interval[1],
-            &self.v_breaks(),
+            &self.v_breaks(eval)?,
             Target::inner(orientation_inner_scales(self.scale, self.reach, width)),
         )?;
         if !integral.converged {
@@ -830,7 +831,7 @@ impl FluxFrame<'_, '_> {
             &mut eval_panel,
             from,
             to,
-            &self.v_breaks(),
+            &self.v_breaks(eval)?,
             Target::inner(std::array::from_fn(|k| scale[k] / width)).with_active(self.active),
         )?;
         if !integral.converged {

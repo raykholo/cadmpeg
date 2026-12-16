@@ -1222,3 +1222,84 @@ fn a_round_whose_section_degenerates_on_its_boundary_reports_no_section_range() 
     };
     assert_eq!(range.reason(), UnavailableReason::EvaluationNoValue);
 }
+
+fn procedural_ring(mut ir: CadIr) -> CadIr {
+    let surface = ir.geometry.surfaces[0].id.clone();
+    let profile = add_curve(
+        &mut ir,
+        "ring-profile",
+        SolvedCurveGeometry::Circle(
+            CircleCurve::try_new(
+                Point3::new(10.0, 0.0, 0.0),
+                Vector3::new(0.0, -1.0, 0.0),
+                Vector3::new(1.0, 0.0, 0.0),
+                2.0,
+            )
+            .unwrap(),
+        ),
+    );
+    make_procedural(
+        &mut ir,
+        &surface,
+        "ring",
+        ProceduralSurfaceDefinition::AxisRevolution(
+            AxisRevolutionSurfaceConstruction::try_new(
+                profile,
+                Point3::new(0.0, 0.0, 0.0),
+                Vector3::new(0.0, 0.0, 1.0),
+            )
+            .unwrap(),
+        ),
+    );
+    ir.finalize();
+    ir
+}
+
+#[test]
+fn a_procedural_full_ring_has_closed_form_area_and_volume() {
+    let mut builder = Builder::new();
+    let surface = builder.torus(Frame::z_up([0.0; 3]), 10.0, 2.0);
+    builder.face(&surface, Sense::Forward, &[], false);
+    let ir = procedural_ring(builder.finish(BodyKind::Solid));
+    let report = measure(&ir, &faces());
+    assert_measured(only_face(&report).measures().area(), 80.0 * PI * PI, 100.0);
+    let report = measure(&ir, &Selection::default());
+    assert_measured(
+        report.bodies()[0].volume().as_ref().unwrap(),
+        80.0 * PI * PI,
+        1000.0,
+    );
+}
+
+#[test]
+fn a_procedural_ring_between_meridians_has_closed_form_area() {
+    let ir = procedural_ring(super::tori::elbow([0.0, 0.0]));
+    let report = measure(&ir, &faces());
+    assert_measured(only_face(&report).measures().area(), 40.0 * PI, 100.0);
+}
+
+#[test]
+fn a_procedural_ring_between_parallels_has_closed_form_area() {
+    let mut builder = Builder::new();
+    let mut rings = Vec::new();
+    for (z, sense) in [(-2.0, Sense::Forward), (2.0, Sense::Reversed)] {
+        let vertex = builder.vertex([10.0, 0.0, z]);
+        let edge = builder.circle(
+            [0.0, 0.0, z],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            10.0,
+            &vertex,
+        );
+        rings.push(vec![(edge, sense)]);
+    }
+    let surface = builder.torus(Frame::z_up([0.0; 3]), 10.0, 2.0);
+    builder.face(&surface, Sense::Forward, &rings, false);
+    let ir = procedural_ring(builder.finish(BodyKind::Sheet));
+    let report = measure(&ir, &faces());
+    assert_measured(
+        only_face(&report).measures().area(),
+        40.0 * PI * PI + 16.0 * PI,
+        100.0,
+    );
+}

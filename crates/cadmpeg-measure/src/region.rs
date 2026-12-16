@@ -303,6 +303,9 @@ pub(crate) fn classify(
         Chart::Procedural(procedural) => match procedural.periods {
             [Some(_), None] => periodic::classify(face, chart, resolved, shapes, v_tolerance),
             [None, None] => planar(face, resolved, shapes),
+            [Some(u), Some(v)] if u == std::f64::consts::TAU && v == std::f64::consts::TAU => {
+                closed::classify(face, chart, resolved, shapes, input)
+            }
             _ => Err(MeasureFailure::unavailable(
                 UnavailableReason::RegionDomainUnsupported,
                 Some(face.id.as_str()),

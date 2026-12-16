@@ -1457,6 +1457,11 @@ impl Chart<'_> {
                     .sheet_domain()
                     .map_or(std::f64::consts::TAU, |[low, high]| high - low),
             ),
+            Self::Procedural(procedural)
+                if procedural.periods == [Some(std::f64::consts::TAU); 2] =>
+            {
+                Some(std::f64::consts::TAU)
+            }
             _ => None,
         }
     }

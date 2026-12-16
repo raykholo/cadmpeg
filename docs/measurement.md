@@ -434,3 +434,15 @@ Unsupported geometry alone does not count toward `measurement_incomplete`. For e
 A measurement pass receives a budget of `max(MEASURE_PASS_WORK_FLOOR, k * (faces + edges))` work units (`k` from `--limits`), with per-face and per-edge slices (`evaluation.work-exhausted` on exhaustion; reported in `document.work`). Faces draw in ascending order of inverted NURBS curve poles (then ID order) so expensive boundaries do not starve cheaper faces.
 
 Readers must ignore unknown fields, dispatch unknown `reason`/`code` values via `category`, and never parse human-readable `message` text.
+
+Procedural carriers with period `2π` in both parameters use the closed ring
+region classifier. Other pairs of periods keep the periodic patch rules.
+Area and flux use numerical strip integrals, split at the directrix knots
+of an axis revolution. The procedural ring has no stated interior box bound;
+its box remains unavailable with `bbox.interior-unbounded`.
+
+Evaluated edge boxes split the search at NURBS knots. Root refinements share
+parameter evaluations across axes. The stop precision per coordinate is
+`64 * f64::EPSILON` times the largest absolute endpoint coordinate. This
+avoids refinement below coordinate roundoff; the remaining bracket error
+is included in the numeric error. The edge work cap remains `2^22`.

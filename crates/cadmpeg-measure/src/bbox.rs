@@ -253,7 +253,10 @@ fn evaluated_box(
             [tangent.x, tangent.y, tangent.z],
         ))
     };
-    let found = extrema(&mut charge, &mut f, low, high, &chart.breaks(), [0.0; 3])?;
+    let precision = std::array::from_fn(|axis| {
+        64.0 * f64::EPSILON * aabb.min[axis].abs().max(aabb.max[axis].abs())
+    });
+    let found = extrema(&mut charge, &mut f, low, high, &chart.breaks(), precision)?;
     let mut numeric_error: f64 = 0.0;
     for (axis, found) in found.iter().enumerate() {
         aabb.min[axis] = aabb.min[axis].min(found.min);
@@ -356,6 +359,29 @@ mod tests {
         assert!(found.aabb.min[1] >= 378.0 - 2.0e-10 && found.aabb.max[1] <= 378.0 + 2.0e-10);
         assert!(found.aabb.min[2].abs() < EPS_CUBIC_BOX);
         assert!((found.aabb.max[2] - 0.004).abs() < EPS_CUBIC_BOX);
+    }
+
+    #[test]
+    fn an_evaluated_constant_coordinate_does_not_refine_roundoff_noise() {
+        use crate::quadrature::extremum::extrema;
+        let mut calls = 0;
+        let mut f = |t: f64| {
+            calls += 1;
+            let noise = (10000.0 * t).sin();
+            Ok(([378.0, t, t], [f64::EPSILON * 378.0 * noise, 1.0, 1.0]))
+        };
+        let found = extrema(
+            &mut |_| Ok(()),
+            &mut f,
+            0.0,
+            1.0,
+            &[],
+            [64.0 * f64::EPSILON * 378.0, 0.0, 0.0],
+        )
+        .unwrap();
+        assert_eq!([found[0].min, found[0].max], [378.0; 2]);
+        assert!(calls < 200);
+        assert_eq!([found[1].min, found[1].max], [0.0, 1.0]);
     }
 
     #[test]

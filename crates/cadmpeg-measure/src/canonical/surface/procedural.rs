@@ -56,6 +56,41 @@ pub(super) fn skipped(failure: &MeasureFailure) -> bool {
 }
 
 impl ProceduralChart<'_> {
+    /// Directrix knots in the profile parameter of a revolution.
+    pub(crate) fn v_breaks(&self, eval: &Eval<'_, '_>) -> Measure<Vec<f64>> {
+        eval.work.evaluate(
+            eval.ctx,
+            |admission| -> Result<Vec<f64>, cadmpeg_ir::eval::EvaluationFailure<Point3>> {
+                use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+                let Some(surface) = eval
+                    .index
+                    .procedural_surface_for_surface(self.surface.as_str(), admission)?
+                else {
+                    return Ok(Vec::new());
+                };
+                let directrix = match surface.definition() {
+                    ProceduralSurfaceDefinition::AxisRevolution(payload) => payload.directrix(),
+                    ProceduralSurfaceDefinition::Revolution(payload) => payload.directrix(),
+                    _ => return Ok(Vec::new()),
+                };
+                let Some(curve) = eval.index.curves(directrix.as_str(), admission)? else {
+                    return Ok(Vec::new());
+                };
+                Ok(match curve.geometry.solved() {
+                    Some(cadmpeg_ir::geometry::SolvedCurveGeometry::Nurbs(nurbs)) => nurbs
+                        .knots()
+                        .iter()
+                        .flat_map(|knot| {
+                            let period = self.periods[1].unwrap_or(0.0);
+                            [knot - period, *knot, knot + period]
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                })
+            },
+        )
+    }
+
     /// The point and first partials at `(u, v)`.
     pub(crate) fn partials(&self, eval: &Eval<'_, '_>, u: f64, v: f64) -> Measure<Partials> {
         eval.charge(1)?;

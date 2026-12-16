@@ -77,6 +77,7 @@ pub(super) fn classify(
             Some(range) => (false, range),
             None => (true, [-PI, PI]),
         },
+        Chart::Procedural(_) => (true, [-PI, PI]),
         _ => (false, [-FRAC_PI_2, FRAC_PI_2]),
     };
     let lower = poles[0];
