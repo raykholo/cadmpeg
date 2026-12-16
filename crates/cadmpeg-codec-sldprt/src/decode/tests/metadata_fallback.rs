@@ -190,7 +190,8 @@ fn decode_explicit_empty_partition_and_deltas_as_an_empty_model() {
     assert!(decoded.report().geometry_transferred());
     assert!(decoded.ir().geometry.bodies.is_empty());
     assert!(!decoded.report().losses.iter().any(|loss| {
-        loss.message.contains("geometry was not transferred")
+        loss.code.local_code() == "geometry.parasolid-not-transferred"
+            || loss.message.contains("geometry was not transferred")
             || loss.message.contains("topology graph")
     }));
 }
