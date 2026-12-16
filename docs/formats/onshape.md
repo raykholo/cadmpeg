@@ -944,6 +944,12 @@ feature. `fullFeaturePattern: false` selects only its new geometry; the reader
 decodes whole-feature copies and charges `history.parameter-not-projected` for
 the parameter. Feature seeds select results of preceding timeline features.
 
+The reader projects linear FEATURE patterns to CADIR feature seeds and one or
+two pitch runs. Linear PART and FACE patterns remain unresolved, with the
+seed kind in the refusal. An unresolved seed names its feature id; an unresolved
+direction names its parameter. Synthetic fixture tests cover both runs, reversed
+directions, unresolved picks and seeds, and refused seed kinds.
+
 A linear pattern stores `directionOne`, `distance`, and `instanceCount`.
 Older stored features use `direction` for the first direction.
 When both parameters are present, `directionOne` selects the first direction.

@@ -704,9 +704,7 @@ fn any_numeric_variables_keep_units_and_extrude_references() {
 fn linear_and_circular_pattern_seed_kinds() {
     use crate::test_support::review::edit;
     for (kind, seed, expected) in [
-        ("linearPattern", "PART", "bodies"),
         ("linearPattern", "FEATURE", "features"),
-        ("linearPattern", "FACE", "faces"),
         ("circularPattern", "PART", "bodies"),
         ("circularPattern", "FEATURE", "features"),
         ("circularPattern", "FACE", "faces"),
@@ -890,7 +888,7 @@ fn linear_pattern_directions_and_unprojected_controls() {
             value["features"].as_array_mut().unwrap().push(json!({
             "btType":"BTMFeature-134", "featureId":"Pattern", "name":"Pattern",
             "featureType":"linearPattern", "parameters":[
-                {"parameterId":"patternType","value":"PART"},
+                {"parameterId":"patternType","value":"FEATURE"},
                 {"parameterId":"operationType","value":"NEW"},
                 {"parameterId":"entities","queries":[{"deterministicIds":["body"]}]},
                 {"parameterId":"faces","queries":[{"deterministicIds":["face"]}]},

@@ -478,6 +478,10 @@ fn refused(source: &Source<'_>, family: Option<OperationFamily>, refusal: Refusa
     } else if matches!(refusal.cause, Cause::Form) && refusal.reason.starts_with("centered pattern")
     {
         OnshapeLossCode::PatternCenteredUnresolved
+    } else if refusal.reason == "linearPattern PART seeds are not supported" {
+        OnshapeLossCode::LinearPartPatternUnsupported
+    } else if refusal.reason == "linearPattern FACE seeds are not supported" {
+        OnshapeLossCode::LinearFacePatternUnsupported
     } else if matches!(source.kind(), Some("linearPattern" | "circularPattern")) {
         OnshapeLossCode::PatternNotSupported
     } else if matches!(source.kind(), Some("split" | "splitPart" | "deleteFace")) {
