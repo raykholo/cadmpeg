@@ -15,7 +15,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Inventor | 276 | 264 | 12 |
 | NX | 149 | 55 | 94 |
 | Onshape | 228 | 205 | 23 |
-| Solid Edge | 299 | 278 | 21 |
+| Solid Edge | 300 | 279 | 21 |
 | SolidWorks | 211 | 189 | 22 |
 | FreeCAD | 356 | 28 | 328 |
 | Creo | 157 | 0 | 157 |
@@ -437,7 +437,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | M10a | — | scripted | — | — | — | — | — | — | — | — |
 | M11a | — | scripted | — | — | — | — | — | — | — | — |
 | M11b | — | scripted | — | — | — | — | — | — | — | — |
-| P19a | — | scripted | scripted | — | scripted | — | scripted | not yet: recording mock cannot model PartDesign::Pocket recompute geometry | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
+| P19a | — | scripted | scripted | — | scripted | scripted | scripted | not yet: recording mock cannot model PartDesign::Pocket recompute geometry | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | P20a | — | scripted | scripted | — | scripted | scripted | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | P20b | — | scripted | scripted | — | scripted | scripted | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | P21a | — | not yet: Inventor-only isolation recipe: the booklet asks only Inventor volunteers for it. | scripted | — | — | — | — | scripted | — | not yet: fillet build and read-back not implemented |

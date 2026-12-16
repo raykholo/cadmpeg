@@ -1,6 +1,6 @@
 # Solid Edge Fixture Builder
 
-The builder scripts 278 of 299 designs; the remaining 21 have explicit reasons in the capability table.
+The builder scripts 279 of 300 designs; the remaining 21 have explicit reasons in the capability table.
 
 Download: [FixtureBuilder-SolidEdge.zip](https://fixtures.dutchmancad.xyz/builders/solidedge/FixtureBuilder-SolidEdge.zip) (FixtureBuilder-SolidEdge.exe and RUN-ME-FIRST.txt; runs inside Solid Edge, no PowerShell or terminal needed), or the console script [build_solidedge.ps1](https://fixtures.dutchmancad.xyz/builders/solidedge/build_solidedge.ps1). Both are the same builder: the exe is compiled from `FixtureBuilder-SolidEdge.vb`, which is the script's VB module plus a program entry.
 
@@ -165,6 +165,6 @@ inputs returned DISP_E_TYPEMISMATCH and no successful suppression route was
 measured. Their cards retain the measured failure reason. These recipes are
 CC0 and marked Solid Edge only in the shared part table of the booklet.
 
-D21a–e cover hidden lines shown/off, tangent edges on/off and one hidden edge. These five variants are not scripted because no display setters or persisted readbacks have been measured. The combined inventory covers 299 designs, of which 278 are scripted.
+D21a–e cover hidden lines shown/off, tangent edges on/off and one hidden edge. These five variants are not scripted because no display setters or persisted readbacks have been measured. The combined inventory covers 300 designs, of which 279 are scripted.
 
-Of 299 designs, 278 are scripted and twenty-one report a limitation. D22 compares dimension text placement on a single Top view of F04a: linear default/left/right/above (a–d), and radial default/moved (e–f). The defaults use the measured native dimension creation routes. Moved text is not scripted: SetTextOffsets is accepted but GetTextOffsets reads 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested visual placement. Unsupported variants produce no drawing and report the reason on their cards. Recipe text is CC0.
+Of 300 designs, 279 are scripted and twenty-one report a limitation. D22 compares dimension text placement on a single Top view of F04a: linear default/left/right/above (a–d), and radial default/moved (e–f). The defaults use the measured native dimension creation routes. Moved text is not scripted: SetTextOffsets is accepted but GetTextOffsets reads 0,0; reflected BreakPosition and TrackDistance setters do not establish the requested visual placement. Unsupported variants produce no drawing and report the reason on their cards. Recipe text is CC0.
