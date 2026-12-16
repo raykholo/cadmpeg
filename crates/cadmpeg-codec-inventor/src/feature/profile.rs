@@ -451,6 +451,13 @@ impl<'a> ProfileIndex<'a> {
         raw_entities: &'a [PmDcSketchEntity],
         entities: &'a [ReadEntity],
     ) -> Self {
+        eprintln!("CURVE_PROBE:{}", serde_json::json!({
+            "entities": raw_entities, "styles": entity_style_links, "links": kernel_links,
+            "wires": bodies.iter().flat_map(|b| b.wires.iter().map(move |w| serde_json::json!({
+                "token": b.segment_token.as_str(), "ordinal": b.record_ordinal, "key": w.key,
+                "names": w.edges.iter().filter_map(|e| e.name.map(|n| (n.naming_type,n.associative_id))).collect::<Vec<_>>()
+            }))).collect::<Vec<_>>()
+        }));
         let mut body_index = HashMap::new();
         for body in bodies {
             body_index
