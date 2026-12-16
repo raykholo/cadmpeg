@@ -100,8 +100,9 @@ pub(crate) struct BlendCache {
 }
 
 /// Sample each boundary edge once. Only points on an edge with its own
-/// span take part in the coverage check. A line bounded by its vertices
-/// alone still contributes to the stretch of spine to fit.
+/// span or two uniquely invertible NURBS endpoints take part in the coverage
+/// check. A line bounded by its vertices alone still contributes to the
+/// stretch of spine to fit.
 pub(crate) fn sample_edge(
     ctx: &DecodeContext<'_>,
     curve: &CurveGeometry,
@@ -126,6 +127,42 @@ pub(crate) fn sample_edge(
                     + (end.z - origin.z) * direction.z
             });
             (span, false)
+        }
+        (None, _, Some(ends)) => {
+            use super::project::{nurbs_parameter_at_point, InverseResolution};
+            let Some(SolvedCurveGeometry::Nurbs(nurbs)) = curve.solved() else {
+                return Ok(());
+            };
+            if nurbs.periodic() {
+                return Ok(());
+            }
+            let Some(domain) = cadmpeg_ir::eval::nurbs_curve_parameter_domain(nurbs) else {
+                return Ok(());
+            };
+            let [low, high] = domain.endpoints();
+            let (Some(start), Some(end)) = (
+                evaluate::nurbs_curve_point(ctx, nurbs, low)?,
+                evaluate::nurbs_curve_point(ctx, nurbs, high)?,
+            ) else {
+                return Ok(());
+            };
+            let (start, end) = (start.get(), end.get());
+            if start.distance(end)
+                <= norm(to3(start)).max(1.0) * CLOSURE_RELATIVE_TOLERANCE
+            {
+                return Ok(());
+            }
+            let first = nurbs_parameter_at_point(ctx, nurbs, ends[0])?;
+            let second = nurbs_parameter_at_point(ctx, nurbs, ends[1])?;
+            let (InverseResolution::Unique(first), InverseResolution::Unique(second)) =
+                (first, second)
+            else {
+                return Ok(());
+            };
+            if first == second {
+                return Ok(());
+            }
+            ([first.min(second), first.max(second)], true)
         }
         (None, _, _) => return Ok(()),
     };
