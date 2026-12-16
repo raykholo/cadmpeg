@@ -1070,6 +1070,26 @@ fn decode_stream(
         topology_projection,
         (intersection_starts, &stated_lanes),
     )?;
+    if let Some(primary) = parsed.primary(pass.si) {
+        let nodes: BTreeMap<_, _> = primary.nodes().map(|n| (n.index(), n)).collect();
+        let mut counts = BTreeMap::new();
+        for node in primary.nodes().filter(|n| n.kind() == 141) {
+            for role in ["owner", "shared_geometry"] {
+                let target = node.pointer(role).and_then(|id| nodes.get(&id));
+                let kind = target.map_or(0, |n| n.kind());
+                let transferred = target.is_some_and(|n| {
+                    carriers.points_by_xmt.contains_key(&n.index())
+                        || carriers.surfaces_by_xmt.contains_key(&n.index())
+                        || carriers.curves_by_xmt.contains_key(&n.index())
+                        || carriers.pcurves_by_xmt.contains_key(&n.index())
+                });
+                *counts.entry((role, kind, transferred)).or_insert(0_usize) += 1;
+            }
+        }
+        for ((role, kind, transferred), count) in counts {
+            eprintln!("OWNER_PROBE {role} {kind} {transferred} {count}");
+        }
+    }
     retain_stream_record(state, pass, first_surface, first_curve)?;
     // A lane the stream's later passes completed copies to a
     // parameterization-equivalent side.
