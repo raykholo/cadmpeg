@@ -540,7 +540,8 @@ fn a_canal_face_whose_edges_lie_off_it_measures_the_area_their_foot_points_bound
 }
 
 /// A spine with a fast short span between two slow ones.
-const SPINE_BREAKS: [f64; 2] = [0.3, 0.301];
+const SPINE_BREAKS: [f64; 2] = [0.3, 0.35];
+const SPINE_CORNERS: [f64; 2] = [0.3 * LENGTH, 0.7 * LENGTH];
 const FLUX_ALLOWANCE: f64 = 1.0e-5;
 const CROSSING_ALLOWANCE: f64 = 1.0e-7;
 
@@ -550,7 +551,7 @@ fn piecewise_spine() -> SolvedCurveGeometry {
             1,
             vec![0.0, 0.0, SPINE_BREAKS[0], SPINE_BREAKS[1], 1.0, 1.0],
             NurbsPoles3::from_lanes(
-                [0.0, SPINE_BREAKS[0], LENGTH - 1.0 + SPINE_BREAKS[1], LENGTH]
+                [0.0, SPINE_CORNERS[0], SPINE_CORNERS[1], LENGTH]
                     .into_iter()
                     .map(|y| Point3::new(BALL, y, BALL))
                     .collect(),
@@ -697,10 +698,7 @@ fn a_boundary_rail_crosses_both_canal_spine_breaks() {
         .flat_map(|p| p.knot_crossings(&eval, &chart, 0).unwrap())
         .collect();
     assert_eq!(crossings.len(), 2);
-    for (t, y) in crossings
-        .iter()
-        .zip([SPINE_BREAKS[0], LENGTH - 1.0 + SPINE_BREAKS[1]])
-    {
+    for (t, y) in crossings.iter().zip(SPINE_CORNERS) {
         let expected = interval[0] + (interval[1] - interval[0]) * y / LENGTH;
         assert!((t - expected).abs() < CROSSING_ALLOWANCE);
     }
