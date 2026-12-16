@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn an_evaluated_constant_coordinate_does_not_refine_roundoff_noise() {
-        use crate::quadrature::extremum::extrema;
+        use crate::quadrature::extrema;
         let mut calls = 0;
         let mut f = |t: f64| {
             calls += 1;
