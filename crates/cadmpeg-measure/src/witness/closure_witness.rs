@@ -521,7 +521,7 @@ mod tests {
             let mut vectors: Vec<[f64; 3]> = (0..count)
                 .map(|_| {
                     std::array::from_fn(|_| {
-                        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                         (f64::from(seed % 101) - 50.0) / 7.0
                     })
                 })
