@@ -39,6 +39,7 @@ use crate::extents::{
     SIDE_AFTER_NAME_HOLE, SIDE_AGAINST, SIDE_ALONG,
 };
 use crate::features::{feature_id, function_span, Kind, Listed};
+use crate::layout::topology_line_geometry;
 use crate::layout::{hole_2d, hole_prop_data};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
@@ -216,10 +217,22 @@ fn line_edge(proxy: &Object<'_>) -> Result<([f64; 3], [f64; 3], f64), String> {
     let mut start = [0.0; 3];
     let mut direction = [0.0; 3];
     for i in 0..3 {
-        start[i] = finite_at(proxy.bytes, at + 1 + 8 * i, "edge start")?;
-        direction[i] = finite_at(proxy.bytes, at + 25 + 8 * i, "edge direction")?;
+        start[i] = finite_at(
+            proxy.bytes,
+            at + topology_line_geometry::START + 8 * i,
+            "edge start",
+        )?;
+        direction[i] = finite_at(
+            proxy.bytes,
+            at + topology_line_geometry::DIRECTION + 8 * i,
+            "edge direction",
+        )?;
     }
-    let length = finite_at(proxy.bytes, at + 57, "edge length")?;
+    let length = finite_at(
+        proxy.bytes,
+        at + topology_line_geometry::LENGTH,
+        "edge length",
+    )?;
     Ok((start, direction, length))
 }
 

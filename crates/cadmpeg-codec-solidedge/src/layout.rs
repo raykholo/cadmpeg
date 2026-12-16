@@ -838,3 +838,23 @@ pub(crate) mod sheet_long_name_prefix {
     /// Offset of `name_count` (`u32`, little-endian). Spec §14.2.
     pub(crate) const NAME_COUNT: usize = 75;
 }
+
+/// Byte offsets for the `topology_line_geometry` record.
+///
+/// Spec §7.5. Record length 65 B.
+pub(crate) mod topology_line_geometry {
+    /// Offset of `start` (`f64[3]`, little-endian). Spec §7.5.
+    pub(crate) const START: usize = 1;
+    /// Offset of `direction` (`f64[3]`, little-endian). Spec §7.5.
+    pub(crate) const DIRECTION: usize = 25;
+    /// Offset of `length` (`f64`, little-endian). Spec §7.5.
+    pub(crate) const LENGTH: usize = 57;
+}
+
+/// Byte offsets for the `site_link_header` record.
+///
+/// Spec §9.3. Record length 12 B.
+pub(crate) mod site_link_header {
+    /// Record length in bytes. Spec §9.3.
+    pub(crate) const LEN: usize = 12;
+}

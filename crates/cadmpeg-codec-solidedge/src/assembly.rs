@@ -42,6 +42,7 @@ use crate::extents::MM_PER_M;
 use crate::layout::{
     assembly_reference, assembly_reference_early_tail, file_moniker, file_moniker_extension,
     occurrence_structure_entry, occurrence_structure_header, references_collection,
+    site_link_header,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
@@ -54,9 +55,6 @@ const COLLECTION_CLASS: &str = "References Collection Object";
 const REFERENCE_CLASSES: [&str; 2] = ["CLSID_JAsmReference", "JAsmReference"];
 /// The class of a referenced document's site.
 const SITE_CLASSES: [&str; 2] = ["CLSID_JSite", "JSite"];
-/// Offset of the first file moniker in a site's link stream, after its 12-byte
-/// header (§9.3).
-const FIRST_MONIKER_AT: usize = 12;
 /// The up-level counts of the absolute and the relative moniker (§9.3).
 const ABSOLUTE_UP_LEVEL: u16 = 0;
 const RELATIVE_UP_LEVEL: u16 = 1;
@@ -345,9 +343,9 @@ fn unicode_path(bytes: &[u8], at: usize) -> Option<(NonBlankString, usize)> {
 /// the second's where the first does not read. The second moniker is the next
 /// occurrence of the moniker CLSID after the first one's end.
 fn link_path(bytes: &[u8]) -> Option<NonBlankString> {
-    let from = match moniker(bytes, FIRST_MONIKER_AT, ABSOLUTE_UP_LEVEL) {
+    let from = match moniker(bytes, site_link_header::LEN, ABSOLUTE_UP_LEVEL) {
         Some((path, _)) => return Some(path),
-        None => FIRST_MONIKER_AT.checked_add(file_moniker::CLSID_VALUE.len())?,
+        None => site_link_header::LEN.checked_add(file_moniker::CLSID_VALUE.len())?,
     };
     let found = bytes
         .get(from..)?

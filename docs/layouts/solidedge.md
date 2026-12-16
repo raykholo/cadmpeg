@@ -1108,3 +1108,29 @@ Unstated regions:
 | Area | Spec | Reason |
 | ---- | ---- | ------ |
 | Navigator entry grammar | §4.1 | Counted identifier lists and the counted name set the positions of the constant blocks and words. Their lengths are fixed (147 bytes before the name, 68 after it, and 24 before the entry count); their object offsets are variable. The first three entries are base planes, a fixed count in this variable grammar. |
+
+## `topology_line_geometry`
+
+Spec §7.5 · layout: byte offsets · size: 65 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/dressup.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `tag` | `u8` | little | derived | The first byte of the straight-edge record. |
+| 1 | 24 | `start` | `f64[3]` | little | derived | One tag byte precedes three start coordinates. |
+| 25 | 24 | `direction` | `f64[3]` | little | derived | One tag byte and three f64 coordinates precede the direction. |
+| 49 | 8 | `zero` | `f64` | little | derived | One tag byte and six f64 coordinates precede the zero value. |
+| 57 | 8 | `length` | `f64` | little | derived | One tag byte and seven f64 values precede the length. |
+
+## `site_link_header`
+
+Spec §9.3 · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 12 | `header` | `bytes[12]` | little | spec | header, then a file moniker at offset 12: |
