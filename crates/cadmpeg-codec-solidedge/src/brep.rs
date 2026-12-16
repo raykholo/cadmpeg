@@ -888,6 +888,14 @@ pub(crate) fn project(
     }
     surfaces.extend(&supports);
     for surface in surfaces {
+        if ir
+            .geometry
+            .surfaces
+            .iter()
+            .any(|item| item.id == surface_id(stream, surface))
+        {
+            continue;
+        }
         let Some(node) = nodes.get(&surface).copied() else {
             losses.push(
                 SolidEdgeLossCode::SurfaceUnresolved.note(
@@ -901,6 +909,14 @@ pub(crate) fn project(
             });
             continue;
         };
+        if matches!(
+            node.kind(),
+            kind::BLEND_SURF | kind::BLEND_BOUND | kind::OFFSET_SURF
+        ) {
+            if construction_surface(ctx, &nodes, &mut ir, &mut emitted, stream, surface, 0)? {
+                continue;
+            }
+        }
         if node.kind() == kind::SWEPT_SURF {
             swept_surface(&nodes, &mut ir, &mut emitted, stream, surface, node, losses)?;
             continue;
@@ -1434,6 +1450,183 @@ fn drop_unused_surfaces(
 /// non-finite or unreadable `scale`, a missing, unresolved, or unsupported
 /// section curve, or an unreadable, non-unit, or degenerate sweep vector keeps
 /// an unknown carrier with a specific loss.
+#[allow(clippy::too_many_arguments)]
+fn construction_surface(
+    ctx: &DecodeContext<'_>,
+    nodes: &Nodes<'_>,
+    ir: &mut CadIr,
+    emitted: &mut Emitted,
+    stream: u32,
+    index: u32,
+    depth: usize,
+) -> Result<bool, CodecError> {
+    use cadmpeg_ir::geometry::{
+        blends::{BlendCrossSection, BlendRadiusLaw},
+        surface_payloads::{BlendSurfacePayload, OffsetSurfaceConstruction},
+        ProceduralSurface,
+    };
+    let owner = surface_id(stream, index);
+    if let Some(surface) = ir.geometry.surfaces.iter().find(|s| s.id == owner) {
+        return Ok(!matches!(
+            surface.geometry.solved(),
+            Some(SolvedSurfaceGeometry::Unknown { .. })
+        ));
+    }
+    if depth >= 32 {
+        return Ok(false);
+    }
+    let Some(node) = nodes.get(&index).copied() else {
+        return Ok(false);
+    };
+    let dependency = |index, ir: &mut CadIr, emitted: &mut Emitted| {
+        construction_surface(ctx, nodes, ir, emitted, stream, index, depth + 1)
+    };
+    let definition = match node.kind() {
+        kind::BLEND_BOUND => {
+            let Some(blend) = node.pointer("blend") else {
+                return Ok(false);
+            };
+            if !dependency(blend, ir, emitted)? {
+                return Ok(false);
+            }
+            let geometry = ir
+                .geometry
+                .surfaces
+                .iter()
+                .find(|s| s.id == surface_id(stream, blend))
+                .map(|s| s.geometry.clone());
+            if let Some(geometry) = geometry {
+                ir.geometry.surfaces.push(Surface {
+                    id: owner,
+                    geometry,
+                    source_object: None,
+                });
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        kind::BLEND_SURF => {
+            let (Some(supports), Some(spine), Some(radii)) = (
+                node.pointer_array::<2>("surface"),
+                node.pointer("spine"),
+                node.real_array::<2>("range"),
+            ) else {
+                return Ok(false);
+            };
+            if node.char("blend_type") != Some(b'R')
+                || radii.iter().any(|r| !r.is_finite())
+                || (radii[0].abs() - radii[1].abs()).abs() > 1.0e-9
+            {
+                return Ok(false);
+            }
+            for support in supports {
+                if !dependency(support, ir, emitted)? {
+                    return Ok(false);
+                }
+            }
+            let spine_id = curve_id(stream, spine);
+            if !emitted.curves.contains_key(&spine_id) {
+                let Some(geometry) = nodes.get(&spine).and_then(|n| geometry::curve(nodes, *n))
+                else {
+                    return Ok(false);
+                };
+                emitted.push_curve(
+                    ir,
+                    Curve {
+                        id: spine_id.clone(),
+                        geometry,
+                        parameter_range: None,
+                        source_object: None,
+                    },
+                );
+            }
+            let Some(radius) = cadmpeg_ir::scalar::Length::new(radii[0] * MM_PER_METRE) else {
+                return Ok(false);
+            };
+            let Ok(payload) = BlendSurfacePayload::try_new(
+                std::array::from_fn(|side| {
+                    Some(cadmpeg_ir::geometry::blends::BlendSupport {
+                        surface: surface_id(stream, supports[side]),
+                        reversed: radii[side].is_sign_negative(),
+                    })
+                }),
+                Some(spine_id),
+                BlendRadiusLaw::Constant {
+                    signed_radius: radius,
+                },
+                BlendCrossSection::Circular,
+                None,
+            ) else {
+                return Ok(false);
+            };
+            ProceduralSurfaceDefinition::Blend(payload)
+        }
+        kind::OFFSET_SURF => {
+            let (Some(support), Some(distance)) = (node.pointer("surface"), node.real("offset"))
+            else {
+                return Ok(false);
+            };
+            if !dependency(support, ir, emitted)? {
+                return Ok(false);
+            }
+            let support = surface_id(stream, support);
+            let factor = cadmpeg_parasolid::xt::carrier::offset::offset_distance_factor(
+                ir,
+                &support,
+                node.char("sense") == Some(b'-'),
+            );
+            let Some(distance) =
+                cadmpeg_ir::scalar::FiniteReal::new(distance * MM_PER_METRE * factor)
+            else {
+                return Ok(false);
+            };
+            ProceduralSurfaceDefinition::Offset(
+                OffsetSurfaceConstruction::neutral(support, distance)
+                    .with_linear_support_extension(true),
+            )
+        }
+        _ => {
+            let Some(geometry) = geometry::surface(nodes, node) else {
+                return Ok(false);
+            };
+            ir.geometry.surfaces.push(Surface {
+                id: owner,
+                geometry,
+                source_object: None,
+            });
+            return Ok(true);
+        }
+    };
+    let construction = cadmpeg_ir::ids::ProceduralSurfaceId::compose(
+        &cadmpeg_ir::identity_namespace!("solidedge", "brep", "surface-construction"),
+        (u64::from(stream) << 32) | u64::from(index),
+    );
+    ir.geometry.surfaces.push(Surface {
+        id: owner.clone(),
+        geometry: SurfaceGeometry::Procedural {
+            construction: construction.clone(),
+            cache: None,
+        },
+        source_object: None,
+    });
+    let admitted = cadmpeg_ir::document::procedural::ProceduralAdmission::new(&ir.geometry)
+        .add_surface(
+            &mut ir.geometry,
+            &owner,
+            ProceduralSurface::new(construction.clone(), definition, None),
+        )?;
+    let evaluated = admitted.is_ok()
+        && cadmpeg_parasolid::xt::carrier::blend::decoded_surface_point(ctx, ir, &owner, 0.0, 0.5)?
+            .is_some_and(|p| p.is_finite());
+    if !evaluated {
+        ir.geometry.surfaces.pop();
+        ir.geometry
+            .procedural_surfaces
+            .retain(|p| p.id != construction);
+    }
+    Ok(evaluated)
+}
+
 fn swept_surface(
     nodes: &Nodes<'_>,
     ir: &mut CadIr,
@@ -1889,6 +2082,89 @@ mod tests {
             [0.0, FRAC_PI_2]
         );
         assert_eq!(periodic_range([-1.0e-17, TAU], 0.0, TAU), [0.0, TAU]);
+    }
+
+    #[test]
+    fn blend_and_offset_carriers_use_shared_evaluation() {
+        use cadmpeg_parasolid::test_support::xt_nodes::XtNodes;
+        let mut builder = XtNodes::new();
+        builder
+            .plane(20, [0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0])
+            .plane(21, [0.0; 3], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])
+            .line(22, [0.0, 2.0, 2.0], [1.0, 0.0, 0.0])
+            .blend_surface(23, [20, 21], 22, 2.0)
+            .offset_surface(24, 20, 3.0)
+            .blend_bound(25, 23)
+            .blend_surface(26, [20, 21], 99, 2.0);
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"PS");
+        for text in [
+            b": TRANSMIT FILE (partition) node sequence".as_slice(),
+            b"SCH_999_999_13006",
+        ] {
+            bytes.extend_from_slice(&u32::try_from(text.len()).unwrap().to_be_bytes());
+            bytes.extend_from_slice(text);
+        }
+        bytes.extend(builder.stream_body());
+        let records = PrimaryRecords::read(&bytes).unwrap().unwrap();
+        let nodes: Nodes<'_> = records.nodes().map(|n| (n.index(), n)).collect();
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::default();
+        let (ctx, _) = DecodeContext::from_root_bytes(&bytes, &arena, &policy).unwrap();
+        let mut ir = CadIr::empty();
+        let mut emitted = Emitted::default();
+        assert!(
+            super::construction_surface(&ctx, &nodes, &mut ir, &mut emitted, 0, 23, 0).unwrap()
+        );
+        let point = cadmpeg_parasolid::xt::carrier::blend::decoded_surface_point(
+            &ctx,
+            &ir,
+            &super::surface_id(0, 23),
+            0.0,
+            0.5,
+        )
+        .unwrap()
+        .unwrap();
+        let expected = (2.0 - 2.0_f64.sqrt()) * super::MM_PER_METRE;
+        assert!(point.x.abs() < 1.0e-10);
+        assert!((point.y - expected).abs() < 1.0e-10);
+        assert!((point.z - expected).abs() < 1.0e-10);
+        assert!(
+            super::construction_surface(&ctx, &nodes, &mut ir, &mut emitted, 0, 24, 0).unwrap()
+        );
+        let point = cadmpeg_parasolid::xt::carrier::blend::decoded_surface_point(
+            &ctx,
+            &ir,
+            &super::surface_id(0, 24),
+            0.0,
+            0.0,
+        )
+        .unwrap()
+        .unwrap();
+        assert!((point.z - 3.0 * super::MM_PER_METRE).abs() < 1.0e-10);
+        assert!(
+            !super::construction_surface(&ctx, &nodes, &mut ir, &mut emitted, 0, 99, 0).unwrap()
+        );
+        assert!(
+            super::construction_surface(&ctx, &nodes, &mut ir, &mut emitted, 0, 25, 0).unwrap()
+        );
+        assert_eq!(
+            ir.geometry
+                .surfaces
+                .iter()
+                .find(|s| s.id == super::surface_id(0, 25))
+                .unwrap()
+                .geometry,
+            ir.geometry
+                .surfaces
+                .iter()
+                .find(|s| s.id == super::surface_id(0, 23))
+                .unwrap()
+                .geometry,
+        );
+        assert!(
+            !super::construction_surface(&ctx, &nodes, &mut ir, &mut emitted, 0, 26, 0).unwrap()
+        );
     }
 
     struct SweptFields {

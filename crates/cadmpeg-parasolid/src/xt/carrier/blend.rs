@@ -1028,6 +1028,23 @@ fn refine_blend_surface_parameters_with_section_domain_and_budget(
     Ok(Some(parameters))
 }
 
+/// Evaluate a decoded carrier through the shared procedural evaluator.
+///
+/// # Errors
+/// Returns the decode policy's resource refusal.
+pub fn decoded_surface_point(
+    ctx: &cadmpeg_core::decode::DecodeContext<'_>,
+    ir: &cadmpeg_ir::CadIr,
+    surface: &SurfaceId,
+    u: f64,
+    v: f64,
+) -> Result<Option<Point3>, cadmpeg_core::decode::ResourceLimit> {
+    let index = cadmpeg_ir::index::ModelIndex::new_model_only(ir);
+    let budget =
+        GeometryWorkBudget::from_context(ctx, super::geometry_work::MAX_ADAPTIVE_GEOMETRY_WORK);
+    decoded_surface_point_inner_with_budget(&index, surface, u, v, 0, &budget)
+}
+
 /// Evaluate the model-space point of one blend surface.
 #[cfg(any(test, feature = "test-support"))]
 pub fn blend_surface_point(
