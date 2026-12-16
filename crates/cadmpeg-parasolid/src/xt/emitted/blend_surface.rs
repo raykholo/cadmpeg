@@ -100,8 +100,9 @@ pub(crate) struct BlendCache {
 }
 
 /// Sample each boundary edge once. Only points on an edge with its own
-/// span take part in the coverage check. A line bounded by its vertices
-/// alone still contributes to the stretch of spine to fit.
+/// span or two uniquely invertible NURBS endpoints take part in the coverage
+/// check. A line bounded by its vertices alone still contributes to the
+/// stretch of spine to fit.
 pub(crate) fn sample_edge(
     ctx: &DecodeContext<'_>,
     curve: &CurveGeometry,
@@ -126,6 +127,20 @@ pub(crate) fn sample_edge(
                     + (end.z - origin.z) * direction.z
             });
             (span, false)
+        }
+        (None, CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)), Some(ends)) => {
+            use super::project::{nurbs_parameter_at_point, InverseResolution};
+            let first = nurbs_parameter_at_point(ctx, nurbs, ends[0])?;
+            let second = nurbs_parameter_at_point(ctx, nurbs, ends[1])?;
+            let (InverseResolution::Unique(first), InverseResolution::Unique(second)) =
+                (first, second)
+            else {
+                return Ok(());
+            };
+            if first == second {
+                return Ok(());
+            }
+            ([first.min(second), first.max(second)], true)
         }
         (None, _, _) => return Ok(()),
     };
