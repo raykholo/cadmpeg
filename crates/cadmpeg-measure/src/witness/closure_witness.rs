@@ -5,7 +5,13 @@
 //! of the complete assignments that survive, so a face with the same sign in
 //! all of them has that sign. A face whose sign differs between two of them
 //! gets no verdict, and a cap gives none to any face. Large faces are
-//! decided first, because they leave the narrowest intervals.
+//! decided first, because they leave the narrowest intervals. A capped tree
+//! search falls back to a bounded four-list sweep for up to 48 active faces.
+
+use std::{
+    cmp::Ordering,
+    collections::{BinaryHeap, VecDeque},
+};
 
 use super::{
     closure, established, sign, BTreeSet, FaceResult, FastMap, PassAllowance, RegionRule, Verdict,
@@ -16,6 +22,13 @@ use super::{
 const MAX_CLOSURE_FACES: usize = 64;
 // resource-cap: MAX_CLOSURE_NODES = N
 const MAX_CLOSURE_NODES: usize = 1 << 16;
+// resource-cap: MAX_MITM_STEPS = N
+const MAX_MITM_STEPS: usize = 1 << 25;
+// resource-cap: MAX_CLOSURE_WINDOW = N
+const MAX_CLOSURE_WINDOW: usize = 1 << 16;
+// resource-cap: MAX_QUARTER_FACES = N
+const MAX_QUARTER_FACES: usize = 12;
+const WORK_BATCH: usize = 64;
 
 impl<'ir> WitnessInput<'_, 'ir> {
     pub(super) fn closure_readings(&self, faces: &mut FastMap<&'ir str, FaceResult<'ir>>) {
@@ -133,7 +146,21 @@ fn shared_signs(
         return None;
     }
     let size = |vector: &[f64; 3]| vector[0].hypot(vector[1]).hypot(vector[2]);
-    let mut order: Vec<usize> = (0..vectors.len()).collect();
+    let input_error = error;
+    let mut error = error;
+    let mut order = Vec::new();
+    for (index, vector) in vectors.iter().enumerate() {
+        if vector.iter().all(|v| v.abs() <= input_error) {
+            // Removed faces retain both signs; their norm bounds either contribution.
+            error += size(vector);
+        } else {
+            order.push(index);
+        }
+    }
+    if !error.is_finite() {
+        return None;
+    }
+    let original_len = vectors.len();
     order.sort_by(|a, b| size(&vectors[*b]).total_cmp(&size(&vectors[*a])));
     let vectors: Vec<[f64; 3]> = order.iter().map(|index| vectors[*index]).collect();
     let mut suffix = vec![[0.0; 3]; vectors.len() + 1];
@@ -151,11 +178,12 @@ fn shared_signs(
         found: None,
     };
     let mut path = Vec::new();
-    if !search.visit(fixed, &mut path) {
-        return None;
-    }
-    let found = search.found?;
-    let mut signs = vec![None; found.len()];
+    let found = if search.visit(fixed, &mut path) {
+        search.found?
+    } else {
+        four_list(fixed, &vectors, error, pass, MAX_MITM_STEPS)?
+    };
+    let mut signs = vec![None; original_len];
     for (index, sign) in order.into_iter().zip(found) {
         signs[index] = sign;
     }
@@ -173,12 +201,21 @@ struct Search<'a> {
 
 impl Search<'_> {
     fn visit(&mut self, sum: [f64; 3], path: &mut Vec<bool>) -> bool {
-        if self.nodes == MAX_CLOSURE_NODES || !self.pass.charge_committed(1) {
+        if self.nodes == MAX_CLOSURE_NODES
+            || (self.nodes.is_multiple_of(WORK_BATCH) && !self.pass.charge_committed(WORK_BATCH))
+        {
             return false;
         }
         self.nodes += 1;
         if sum.iter().any(|v| !v.is_finite()) {
             return false;
+        }
+        if self
+            .found
+            .as_ref()
+            .is_some_and(|found| found.iter().all(Option::is_none))
+        {
+            return true;
         }
         let i = path.len();
         if (0..3).any(|axis| sum[axis].abs() > self.suffix[i][axis] + self.error) {
@@ -219,9 +256,358 @@ impl Search<'_> {
     }
 }
 
+// A quarter list stores only the sweep coordinate and the full assignment mask.
+#[derive(Clone, Copy)]
+struct PartialSum {
+    value: f64,
+    mask: u64,
+}
+
+#[derive(Clone, Copy)]
+struct HeapSum {
+    sum: PartialSum,
+    row: usize,
+    column: usize,
+}
+
+impl PartialEq for HeapSum {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+impl Eq for HeapSum {}
+impl PartialOrd for HeapSum {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for HeapSum {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .sum
+            .value
+            .total_cmp(&self.sum.value)
+            .then_with(|| self.row.cmp(&other.row))
+            .then_with(|| self.column.cmp(&other.column))
+    }
+}
+
+struct HalfStream {
+    left: Vec<PartialSum>,
+    right: Vec<PartialSum>,
+    heap: BinaryHeap<HeapSum>,
+}
+impl HalfStream {
+    fn new(left: Vec<PartialSum>, right: Vec<PartialSum>) -> Self {
+        let mut stream = Self {
+            left,
+            right,
+            heap: BinaryHeap::new(),
+        };
+        for row in 0..stream.left.len() {
+            stream.push(row, 0);
+        }
+        stream
+    }
+    fn push(&mut self, row: usize, column: usize) {
+        if let Some(right) = self.right.get(column) {
+            let left = self.left[row];
+            self.heap.push(HeapSum {
+                sum: PartialSum {
+                    value: left.value + right.value,
+                    mask: left.mask | right.mask,
+                },
+                row,
+                column,
+            });
+        }
+    }
+    fn next(&mut self) -> Option<PartialSum> {
+        let item = self.heap.pop()?;
+        self.push(item.row, item.column + 1);
+        Some(item.sum)
+    }
+}
+
+struct Work<'a> {
+    steps: usize,
+    limit: usize,
+    pass: &'a PassAllowance,
+}
+impl Work<'_> {
+    fn step(&mut self) -> Option<()> {
+        if self.steps == self.limit
+            || (self.steps.is_multiple_of(WORK_BATCH) && !self.pass.charge_committed(WORK_BATCH))
+        {
+            return None;
+        }
+        self.steps += 1;
+        Some(())
+    }
+}
+
+fn quarter(
+    vectors: &[[f64; 3]],
+    start: usize,
+    end: usize,
+    axis: usize,
+    direction: f64,
+) -> Vec<PartialSum> {
+    let mut list = vec![PartialSum {
+        value: 0.0,
+        mask: 0,
+    }];
+    for (index, vector) in vectors.iter().enumerate().take(end).skip(start) {
+        let count = list.len();
+        for item in 0..count {
+            let old = list[item];
+            list[item].value = old.value - direction * vector[axis];
+            list.push(PartialSum {
+                value: old.value + direction * vector[axis],
+                mask: old.mask | (1_u64 << index),
+            });
+        }
+    }
+    list.sort_unstable_by(|a, b| a.value.total_cmp(&b.value));
+    list
+}
+
+fn four_list(
+    fixed: [f64; 3],
+    vectors: &[[f64; 3]],
+    error: f64,
+    pass: &PassAllowance,
+    limit: usize,
+) -> Option<Vec<Option<bool>>> {
+    let n = vectors.len();
+    if n > 4 * MAX_QUARTER_FACES {
+        return None;
+    }
+    let spread: [f64; 3] = std::array::from_fn(|axis| vectors.iter().map(|v| v[axis].abs()).sum());
+    let axis = (0..3).max_by(|a, b| spread[*a].total_cmp(&spread[*b]))?;
+    // Each sweep and acceptance sum has at most 65 additions. Their difference
+    // is below 256 epsilon times the absolute input sum (including fixed).
+    // Include subnormal rounding separately. This expands retrieval only.
+    let rounding =
+        256.0 * f64::EPSILON * (spread[axis] + fixed[axis].abs()) + 256.0 * f64::from_bits(1);
+    let width = error + rounding;
+    if !width.is_finite() {
+        return None;
+    }
+    let mut work = Work {
+        steps: 0,
+        limit,
+        pass,
+    };
+    let mut lists = Vec::new();
+    for part in 0..4 {
+        let start = n * part / 4;
+        let end = n * (part + 1) / 4;
+        for _ in 0..(1_usize << (end - start)) {
+            work.step()?;
+        }
+        lists.push(quarter(
+            vectors,
+            start,
+            end,
+            axis,
+            if part < 2 { 1.0 } else { -1.0 },
+        ));
+    }
+    let mut lists = lists.into_iter();
+    let mut left = HalfStream::new(lists.next()?, lists.next()?);
+    let mut right = HalfStream::new(lists.next()?, lists.next()?);
+    let mut next = right.next();
+    let mut window: VecDeque<PartialSum> = VecDeque::new();
+    let mut found: Option<Vec<Option<bool>>> = None;
+    while let Some(a) = left.next() {
+        work.step()?;
+        let target = a.value + fixed[axis];
+        if !target.is_finite() {
+            return None;
+        }
+        // Comparisons subtract rather than form endpoints; the rounding bound
+        // also covers target formation and these comparisons.
+        while next.is_some_and(|b| b.value - target <= width) {
+            work.step()?;
+            let b = next.take()?;
+            if b.value - target >= -width {
+                if window.len() == MAX_CLOSURE_WINDOW {
+                    return None;
+                }
+                window.push_back(b);
+            }
+            next = right.next();
+        }
+        while window.front().is_some_and(|b| b.value - target < -width) {
+            window.pop_front();
+        }
+        for b in &window {
+            work.step()?;
+            let mask = a.mask | b.mask;
+            let mut residual = fixed;
+            for (index, vector) in vectors.iter().enumerate() {
+                for coordinate in 0..3 {
+                    residual[coordinate] += if mask & (1_u64 << index) != 0 {
+                        vector[coordinate]
+                    } else {
+                        -vector[coordinate]
+                    };
+                }
+            }
+            if residual.iter().all(|v| v.abs() <= error)
+                && residual[0].hypot(residual[1]).hypot(residual[2]) <= error
+            {
+                let signs = (0..n).map(|index| Some(mask & (1_u64 << index) != 0));
+                match &mut found {
+                    None => found = Some(signs.collect()),
+                    Some(shared) => {
+                        for (old, new) in shared.iter_mut().zip(signs) {
+                            if *old != new {
+                                *old = None;
+                            }
+                        }
+                    }
+                }
+                if found
+                    .as_ref()
+                    .is_some_and(|shared| shared.iter().all(Option::is_none))
+                {
+                    return found;
+                }
+            }
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{shared_signs, PassAllowance};
+    use super::{four_list, shared_signs, PassAllowance, MAX_MITM_STEPS};
+
+    fn exhaustive(fixed: [f64; 3], vectors: &[[f64; 3]], error: f64) -> Option<Vec<Option<bool>>> {
+        let mut found: Option<Vec<Option<bool>>> = None;
+        for mask in 0..(1_u64 << vectors.len()) {
+            let mut sum = fixed;
+            for (index, vector) in vectors.iter().enumerate() {
+                for axis in 0..3 {
+                    sum[axis] += if mask & (1 << index) != 0 {
+                        vector[axis]
+                    } else {
+                        -vector[axis]
+                    };
+                }
+            }
+            if sum[0].hypot(sum[1]).hypot(sum[2]) <= error {
+                let signs = (0..vectors.len()).map(|index| Some(mask & (1 << index) != 0));
+                match &mut found {
+                    None => found = Some(signs.collect()),
+                    Some(shared) => {
+                        for (old, new) in shared.iter_mut().zip(signs) {
+                            if *old != new {
+                                *old = None;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn four_lists_match_exhaustive_assignments() {
+        let mut seed = 17_u32;
+        for count in 10..=14 {
+            let mut vectors: Vec<[f64; 3]> = (0..count)
+                .map(|_| {
+                    std::array::from_fn(|_| {
+                        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                        (f64::from(seed % 101) - 50.0) / 7.0
+                    })
+                })
+                .collect();
+            vectors[1] = vectors[0].map(|v| -v);
+            let fixed = vectors.iter().enumerate().fold([0.0; 3], |sum, (i, v)| {
+                std::array::from_fn(|axis| sum[axis] + if i % 2 == 0 { -v[axis] } else { v[axis] })
+            });
+            for error in [0.0, 0.25, 2.0] {
+                assert_eq!(
+                    four_list(
+                        fixed,
+                        &vectors,
+                        error,
+                        &PassAllowance::new(MAX_MITM_STEPS),
+                        MAX_MITM_STEPS
+                    ),
+                    exhaustive(fixed, &vectors, error)
+                );
+            }
+        }
+        let vectors = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 3.0, 0.0]];
+        assert_eq!(
+            four_list(
+                [0.0, -3.0, 0.0],
+                &vectors,
+                0.0,
+                &PassAllowance::new(1000),
+                1000
+            ),
+            Some(vec![None, None, Some(true)])
+        );
+    }
+
+    #[test]
+    fn four_lists_find_unique_assignment_of_forty_four_faces() {
+        let vectors: Vec<[f64; 3]> = (0..44)
+            .map(|i| {
+                let mut vector = [0.0; 3];
+                vector[0] = 2.0_f64.powi(i);
+                vector
+            })
+            .collect();
+        let fixed = vectors.iter().fold([0.0; 3], |sum, v| {
+            std::array::from_fn(|axis| sum[axis] - v[axis])
+        });
+        assert_eq!(
+            four_list(
+                fixed,
+                &vectors,
+                0.0,
+                &PassAllowance::new(MAX_MITM_STEPS),
+                MAX_MITM_STEPS
+            ),
+            Some(vec![Some(true); 44])
+        );
+    }
+
+    #[test]
+    fn four_list_cap_discards_partial_verdicts() {
+        let vectors = [[1.0, 0.0, 0.0]; 14];
+        assert_eq!(
+            four_list(
+                [-14.0, 0.0, 0.0],
+                &vectors,
+                0.0,
+                &PassAllowance::new(1000),
+                1
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn removed_small_vector_expands_acceptance() {
+        assert_eq!(
+            shared_signs(
+                [-1.15, 0.0, 0.0],
+                &[[1.0, 0.0, 0.0], [0.09, 0.0, 0.0]],
+                0.1,
+                &PassAllowance::new(1000)
+            ),
+            Some(vec![Some(true), None])
+        );
+    }
 
     #[test]
     fn closure_overrides_cusp_vote_in_either_direction() {
