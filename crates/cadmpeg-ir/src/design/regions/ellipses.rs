@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::BTreeSet;
 
-use super::*;
+use super::{
+    distance, Arrangement, BTreeMap, BoundaryUse, Bounds, Curve, OnceCell, PlanarCurve, Point2,
+    Portable, PositiveLength, Projected, SketchEntityId, Slot, TrimmedUse, EPS_CUT_MM,
+    EPS_RING_AREA_MM2, EPS_RING_GAP_MM, EPS_USE_END_MM, TAU, UNREAD_CURVE,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Ellipse {
@@ -41,10 +45,13 @@ impl Ellipse {
     }
 
     pub(super) fn point(self, t: f64) -> Point2 {
-        let [c, s] = self.major;
+        let [cos, sin] = self.major;
         let x = self.radii[0] * t.portable_cos();
         let y = self.radii[1] * t.portable_sin();
-        Point2::new(self.center.u + c * x - s * y, self.center.v + s * x + c * y)
+        Point2::new(
+            self.center.u + cos * x - sin * y,
+            self.center.v + sin * x + cos * y,
+        )
     }
 
     fn separated(self, other: Self) -> bool {
