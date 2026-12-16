@@ -12,6 +12,7 @@ use cadmpeg_ir::units::FiniteVector3;
 
 use super::pcurve::Span;
 use crate::canonical::curve::CurveChart;
+use crate::canonical::surface::canal::CanalChart;
 use crate::canonical::surface::{Chart, Partials};
 use crate::context::Eval;
 use crate::failure::{Measure, MeasureFailure};
@@ -826,6 +827,13 @@ impl<'ir> Piece<'ir> {
         for pair in samples.windows(2) {
             let [(ta, a), (tb, b)] = [pair[0], pair[1]];
             for value in bracketed(values, period, a, b) {
+                if let (Chart::Canal(canal), 0) = (chart, axis) {
+                    let crossing = self.section_crossing(eval, canal, value, [ta, tb])?;
+                    if let Some(crossing) = crossing {
+                        crossings.push(crossing);
+                        continue;
+                    }
+                }
                 let (mut t_old, mut f_old) = (ta, a - value);
                 let (mut t_new, mut f_new) = (tb, b - value);
                 for _ in 0..MAX_KNOT_CROSSING_STEPS {
@@ -849,6 +857,56 @@ impl<'ir> Piece<'ir> {
             }
         }
         Ok(crossings)
+    }
+
+    /// The parameter in `[ta, tb]` where the piece meets the section of
+    /// `canal` at spine parameter `value`, by Illinois false-position steps on
+    /// the height of the piece over the plane of that section. `None` where
+    /// the plane does not separate the ends, or where the meeting point lies
+    /// off the section circle.
+    fn section_crossing(
+        &self,
+        eval: &Eval<'_, '_>,
+        canal: &CanalChart<'_>,
+        value: f64,
+        [ta, tb]: [f64; 2],
+    ) -> Measure<Option<f64>> {
+        let Some((centre, axis)) = canal.section(eval, value)? else {
+            return Ok(None);
+        };
+        let height =
+            |t: f64| -> Measure<f64> { Ok(self.point(eval, t)?.vector_from(centre).dot(axis)) };
+        let resolution = KNOT_CROSSING_RESOLUTION * (self.t1 - self.t0).abs();
+        let (mut t_old, mut f_old) = (ta, height(ta)?);
+        let (mut t_new, mut f_new) = (tb, height(tb)?);
+        if f_old == 0.0 {
+            (t_new, f_new) = (t_old, f_old);
+        }
+        if f_new != 0.0 && f_old * f_new >= 0.0 {
+            return Ok(None);
+        }
+        for _ in 0..MAX_KNOT_CROSSING_STEPS {
+            if f_new == 0.0 {
+                break;
+            }
+            let t = t_new - f_new * (t_new - t_old) / (f_new - f_old);
+            if !(t.is_finite() && (ta.min(tb)..=ta.max(tb)).contains(&t)) {
+                return Ok(None);
+            }
+            let f = height(t)?;
+            let moved = (t - t_new).abs();
+            if f * f_new < 0.0 {
+                (t_old, f_old) = (t_new, f_new);
+            } else {
+                f_old *= 0.5;
+            }
+            (t_new, f_new) = (t, f);
+            if moved <= resolution {
+                break;
+            }
+        }
+        let off = self.point(eval, t_new)?.distance(centre) - canal.radius;
+        Ok((off.abs() <= self.alpha).then_some(t_new))
     }
 
     /// Whether the piece is a synthesized segment.

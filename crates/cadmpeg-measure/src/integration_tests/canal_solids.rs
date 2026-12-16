@@ -694,11 +694,14 @@ fn a_boundary_rail_crosses_both_canal_spine_breaks() {
         },
     )
     .unwrap();
+    let before = slice.slice().consumed();
     let crossings: Vec<_> = pieces
         .iter()
         .flat_map(|p| p.knot_crossings(&eval, &chart, 0).unwrap())
         .collect();
     assert_eq!(crossings.len(), 2);
+    // Two sections and the points of a line, with no inversion onto the canal.
+    assert!(eval.consumed_since(before).unwrap() < 1_000);
     for (t, y) in crossings.iter().zip(SPINE_CORNERS) {
         let expected = interval[0] + (interval[1] - interval[0]) * y / LENGTH;
         assert!((t - expected).abs() < CROSSING_ALLOWANCE);
