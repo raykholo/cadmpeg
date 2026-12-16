@@ -97,7 +97,7 @@ impl<'a> Bundle<'a> {
         let mut first_stored = BTreeMap::<&str, Option<(ZipCompression, &[u8])>>::new();
         // Captured manifests come first so that each one names the responses it owns.
         let mut entries: Vec<_> = snapshot.entries().iter().collect();
-        entries.sort_by_key(|entry| !reference_manifest(&entry.name));
+        entries.sort_by_cached_key(|entry| !reference_manifest(&entry.name));
         for entry in entries {
             let name = &entry.name;
             let stored = entry_view(root, entry).map(|view| (entry.compression, view.window()));
