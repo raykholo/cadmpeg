@@ -715,7 +715,24 @@ ordinate when the selected ordinates differ and all other point identities and
 coordinates are complete and unambiguous. Other function-10 forms remain
 native.
 
-**Need.** We must know each equation to solve the section geometry.
+**Known.** A nested `dim_ref` row stores nullable `item_id` and `sense`
+fields and two nullable `point` slots. One form has an item-bearing row with
+`sense=4` and `point=[1,1]`, followed by a null-item, null-sense row with
+`point=[2,1]`. Another form has two item-bearing rows. The segment table
+stores external segment identifiers and solver point identifiers. The saved
+section stores entity identifiers. These are separate identifier fields.
+
+**Need.** Save a section with unequal perpendicular line lengths and distinct
+segment, solver-point, and saved-entity identifiers. Retain the dimension
+references and solved coordinates. Reorder the dimension table without
+changing the geometry, then reorder segment creation without changing the
+dimensioned side. Compare `item_id` against each stored identifier and both
+segment-table ordinal conventions. Change only the selected endpoint and then
+only the dimension sense. Repeat with a two-item distance and with a dimension
+that has no reference table. The saves must distinguish the identifier
+namespace, endpoint selectors, axis selectors, and relation-to-dimension join.
+Resolve each remaining relation equation to solve the section geometry;
+numeric equality alone does not establish an operand selector.
 
 ### SP-05. Type-1 direction selectors
 
