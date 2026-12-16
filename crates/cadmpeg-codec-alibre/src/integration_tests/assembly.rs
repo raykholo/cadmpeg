@@ -896,7 +896,6 @@ fn a_hidden_nested_member_hides_its_nested_occurrence() {
     let plain = decode_assembly(TOP_FLEX);
     assert!(named(plain.ir(), "sub3<1>").overrides.is_empty());
 }
-<<<<<<< HEAD
 
 #[test]
 fn component_members_are_retained_in_native_inclusions() {
@@ -917,8 +916,6 @@ fn component_members_are_retained_in_native_inclusions() {
         assert!(members[0]["target"].is_null());
     }
 }
-||||||| 0d17305335
-=======
 
 pub(super) fn root_scope(ir: &CadIr) -> &cadmpeg_ir::design::scope::DesignScope {
     let root = ir
@@ -1012,4 +1009,3 @@ fn corpus_component_designs_equal_their_standalone_decodes() {
         }
     }
 }
->>>>>>> lane/alibre-component-designs
