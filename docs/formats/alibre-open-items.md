@@ -100,6 +100,14 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Need.** Parts that change one document property, one hole operation, or one thread at a time, with the stream changes compared.
 
+### ALB-21. Hole standard and thread data
+
+**Question.** Which records state the standard, size name, fit, thread designation, and thread depth of a hole or an external thread?
+
+**Known.** The committed parts hold simple holes only. Their `HOLE_OPERATIONS_DATA` stream repeats the diameter (`alibre.md` §1), and their `EXTERNAL_THREAD_OPERATIONS_DATA` stream is the form that a part without a thread has. No committed part has a tapped hole, a clearance hole with a fit, or an external thread. The decoder states no thread and no hole standard.
+
+**Need.** A part with one tapped hole of a standard size, saved again with the size, the thread designation, and the thread depth changed one at a time; a part with one clearance hole of a standard size, saved again with the fit changed; and a part with one external thread, saved again with its designation and length changed. Compare `STEP_DATA`, `HOLE_OPERATIONS_DATA`, and `EXTERNAL_THREAD_OPERATIONS_DATA`.
+
 ## 3. Documents other than parts
 
 ### ALB-04. Sheet metal

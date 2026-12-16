@@ -25,6 +25,8 @@ The file is a CFB version 3 file with the signature `D0 CF 11 E0 A1 B1 1A E1`. T
 | `GLOBAL_PARAMETER_DATA_CACHE` | A short binary record. |
 | `LIGHT_CONFIGURATION_DATA` | A short binary record. |
 
+In `P03a` and `box_hole`, each with one simple through-all hole, `HOLE_OPERATIONS_DATA` has 362 bytes. The bytes at offsets 241 and 265 hold, each as a little-endian double, the value of the hole diameter `DOUBLEPARAMETER` in centimetres (0.5 and 0.6), and the two streams differ in no other bytes. The stream states no diameter that `STEP_DATA` does not. The committed parts without a hole have a 20-byte stream. Every committed part has the same 12-byte `EXTERNAL_THREAD_OPERATIONS_DATA` stream. The decoder reads neither stream (ALB-21).
+
 A part holds the streams `SAB_DATA` and `STEP_DATA`. An assembly file holds `STEP_DATA` and a `CONSTITUENTS` stream and holds no `SAB_DATA` stream. The decoder detects a part from the two stream names and reads `SAB_DATA` for the body and `STEP_DATA` for the feature history.
 
 ## 2. The `SAB_DATA` stream
