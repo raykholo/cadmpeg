@@ -1471,6 +1471,23 @@ tolerance plus the largest tolerance that the FACE edges state (`1e-3` mm
 when that is larger), or more than a quarter of the radius. The seam vertices
 of a ring face alone do not show that a cache spans the complete ring.
 
+An edge without a stored parameter interval contributes samples of an open
+NURBS carrier or procedural NURBS cache only between the unique inverse
+parameters of its two stored vertices. An absent or ambiguous inverse does
+not bound such an interval. A periodic or closed carrier needs a stored
+interval to select its arc.
+A section cache must cover the sampled FACE edges as well as its vertices
+before it is accepted without a rolling-ball retry. A retry uses the
+procedural support blends where they resolve and spans all accepted boundary
+samples, including end caps that extend beyond the vertices along the spine.
+The section cache stays when the retry fails or does not reduce the largest
+measured boundary miss. The
+construction and stored edges stay, and a remaining miss keeps the
+approximation loss with its measured distance.
+A rolling-ball fit also checks its vertex-span cache against the boundary
+samples. It retries over their span when that check fails and keeps the
+vertex-span cache when the retry fails or does not reduce the miss.
+
 A BLEND_SURF used by a FACE transfers as a procedural surface carrier. The
 carrier references the complete typed source record. The carrier and blend
 construction reference each other; oriented supports, spine, radius law, and
