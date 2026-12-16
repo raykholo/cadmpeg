@@ -1125,6 +1125,7 @@ mod synthetic {
             30,
             "E",
             Operation::Extrude {
+                cut: Some(false),
                 sketch: 1,
                 end: End::Blind(0),
                 reversed: false,
@@ -1151,6 +1152,7 @@ mod synthetic {
             30,
             "E",
             Operation::Extrude {
+                cut: Some(false),
                 sketch: 1,
                 end: End::Blind(0),
                 reversed: false,
@@ -1448,6 +1450,47 @@ mod synthetic {
             .losses
             .iter()
             .any(|loss| loss.code == AlibreLossCode::HistoryOperationUnmapped.kind()));
+    }
+}
+
+#[test]
+fn corpus_extrusions_preserve_join_and_cut() {
+    use cadmpeg_ir::design::options::Boolean;
+    for (bytes, last) in [
+        (
+            super::T03A,
+            Boolean::Apply {
+                op: cadmpeg_ir::design::options::BooleanOp::Join,
+                targets: Some(cadmpeg_ir::design::options::Targets::All),
+            },
+        ),
+        (
+            super::T04A,
+            Boolean::Apply {
+                op: cadmpeg_ir::design::options::BooleanOp::Cut,
+                targets: Some(cadmpeg_ir::design::options::Targets::All),
+            },
+        ),
+    ] {
+        let result = decode(bytes);
+        let actual: Vec<_> = timeline(result.ir())
+            .into_iter()
+            .filter_map(|f| match &f.definition.operation {
+                FeatureOperation::Extrude(e) => Some(e.output.boolean.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            actual,
+            vec![
+                Some(Boolean::NewBody),
+                Some(Boolean::Apply {
+                    op: cadmpeg_ir::design::options::BooleanOp::Join,
+                    targets: Some(cadmpeg_ir::design::options::Targets::All)
+                }),
+                Some(last)
+            ]
+        );
     }
 }
 
