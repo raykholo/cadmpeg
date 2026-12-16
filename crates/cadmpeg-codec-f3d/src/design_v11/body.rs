@@ -1479,7 +1479,13 @@ fn shell(
         );
     }
     let removed = match removed {
-        None if bodies.is_some() => {
+        None if bodies.is_some()
+            && !source
+                .read
+                .groups(source.scope)
+                .iter()
+                .any(|group| group.role() == DesignOperandRole::ROLE_0X10) =>
+        {
             selections::selection(Vec::new()).unwrap_or_else(|_| selections::unread())
         }
         removed => {

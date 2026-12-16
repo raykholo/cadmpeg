@@ -1055,6 +1055,14 @@ fn shell_states_its_bodies_its_open_faces_and_the_side_of_its_wall() {
     };
     assert!(terms.is_empty());
     assert_eq!(resolved.as_slice().len(), 2);
+    let document = document.groups([group(4, 105, &[106], DesignOperandRole::ROLE_0X10)]);
+    let stated = document.stated();
+    assert!(stated.lost("the removed faces"));
+    let FeatureOperation::Shell(shell) = stated.operation else {
+        panic!("expected a shell")
+    };
+    assert_eq!(names(shell.bodies.as_ref().unwrap()), [101]);
+    assert!(matches!(shell.removed.picks, Picks::Unread));
 }
 
 /// A shell that stores an inside wall of 0.25 cm and an outside wall of
