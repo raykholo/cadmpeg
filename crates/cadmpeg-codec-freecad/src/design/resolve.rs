@@ -873,9 +873,11 @@ fn native_occurrence<'a>(
     let NativeNameValue::Text(name) = &name.value else {
         return None;
     };
-    if let Some((_, mapped)) = name.as_str().split_once(';')
-        && let Some(map) = element_maps.iter().find(|map| map.property == shape.id)
-    {
+    let mapped_name = name.as_str().split_once(';').and_then(|(_, mapped)| {
+        let map = element_maps.iter().find(|map| map.property == shape.id)?;
+        Some((mapped, map))
+    });
+    if let Some((mapped, map)) = mapped_name {
         let mapped = mapped.rsplit_once('.').map_or(mapped, |(base, tail)| {
             if tail
                 .strip_prefix("Edge")
