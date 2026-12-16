@@ -1359,6 +1359,19 @@ fn swept_contacts_converge_from_chord_spines() {
                     let index = usize::try_from(i).unwrap();
                     assert_eq!(forward[index], <[f64; 3]>::from(p).map(f64::to_bits));
                 }
+                let started = canal.clone().settled_at(eval, 0.5).unwrap();
+                assert!(started.stations.is_some());
+                for (i, expected) in (0..201).zip(&forward) {
+                    let t = (f64::from(i) + 0.5) / 201.0;
+                    let p = started
+                        .computed_column(eval, t)
+                        .unwrap()
+                        .partials(&started, 0.0)
+                        .point;
+                    for (value, expected) in <[f64; 3]>::from(p).into_iter().zip(expected) {
+                        assert!((value - f64::from_bits(*expected)).abs() < 1.0e-9);
+                    }
+                }
             }
         });
     }
