@@ -293,6 +293,7 @@ Bounding box evaluation uses one method per carrier family:
 | Carrier / Entity | Method | Kind and Bounds |
 | --- | --- | --- |
 | Plane, cylinder, extrusion, linear sweep, and offsets of these | `boundary_extremum` | Exact boundary box. |
+| Axis revolution or revolution | Directrix curve extrema | `conservative` (complete cylinder about the axis, with `bbox.boundary` when present). |
 | Constant-radius circular blend (canal face) | `boundary_extremum` | `conservative` (boundary box widened by `2r`, with `bbox.boundary`). |
 | Cone, sphere (6 axis points), ring torus (4 stationary points per axis) | `critical_points` | Boundary extremes plus interior carrier critical points. |
 | Positive-weight NURBS face | `surface_subdivision` | Clipped Bezier patches refined to `tight` within `max(boundary_tol, 1e-8 * hull_diag)` (up to 65,536 patches, 1,048,576 work units, 1/16 remaining face allowance). |
@@ -438,8 +439,11 @@ Readers must ignore unknown fields, dispatch unknown `reason`/`code` values via 
 Procedural carriers with period `2π` in both parameters use the closed ring
 region classifier. Other pairs of periods keep the periodic patch rules.
 Area and flux use numerical strip integrals, split at the directrix knots
-of an axis revolution. The procedural ring has no stated interior box bound;
-its box remains unavailable with `bbox.interior-unbounded`.
+of an axis revolution. The box of a revolution encloses the full rotation of
+the box of its directrix: over the period of a closed profile, over the domain
+of a bounded one, and over the boundary's parameter range, widened by its
+numeric error, of an unbounded one. A face without loops has no
+`bbox.boundary`.
 
 Evaluated edge boxes split the search at NURBS knots. Root refinements share
 parameter evaluations across axes. The stop precision per coordinate is

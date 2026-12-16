@@ -56,6 +56,121 @@ pub(super) fn skipped(failure: &MeasureFailure) -> bool {
 }
 
 impl ProceduralChart<'_> {
+    /// Bound the complete rotation of the reachable directrix interval.
+    pub(crate) fn revolution_box(
+        &self,
+        eval: &Eval<'_, '_>,
+        resolved: Option<&crate::boundary::ResolvedFace<'_>>,
+    ) -> Measure<Option<crate::bbox::CurveBox>> {
+        use crate::canonical::curve::CurveChart;
+        use crate::geom::{offset, Aabb};
+        use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+        let payload = eval.work.evaluate(eval.ctx, |admission| {
+            Ok::<_, cadmpeg_ir::eval::EvaluationFailure<Point3>>(
+                eval.index
+                    .procedural_surface_for_surface(self.surface.as_str(), admission)?
+                    .and_then(|surface| match surface.definition() {
+                        ProceduralSurfaceDefinition::AxisRevolution(p) => Some((
+                            p.directrix().clone(),
+                            p.axis_origin().get(),
+                            p.axis_direction().get(),
+                        )),
+                        ProceduralSurfaceDefinition::Revolution(p) => Some((
+                            p.directrix().clone(),
+                            p.axis_origin().get(),
+                            p.axis_direction().get(),
+                        )),
+                        _ => None,
+                    }),
+            )
+        })?;
+        let Some((id, origin, axis)) = payload else {
+            return Ok(None);
+        };
+        let curve = eval.work.evaluate(eval.ctx, |admission| {
+            eval.index.curves(id.as_str(), admission)
+        })?;
+        let Some(curve) = curve else { return Ok(None) };
+        let chart = CurveChart::new(curve, Placement::identity())?;
+        let interval = if let Some(period) = chart.closed_period() {
+            let low = chart.domain().map_or(0.0, |range| range[0]);
+            [low, low + period]
+        } else if let Some(domain) = chart.domain() {
+            domain
+        } else if let Some(resolved) = resolved {
+            let range = crate::extent::boundary_parameter_ranges(
+                eval,
+                &Chart::Procedural(*self),
+                resolved,
+            )?[1];
+            [
+                range.min - range.numeric_error,
+                range.max + range.numeric_error,
+            ]
+        } else {
+            return Ok(None);
+        };
+        if !interval.iter().all(|value| value.is_finite()) {
+            return Ok(None);
+        }
+        let mut profile = crate::bbox::curve_box(eval, &chart, interval)?;
+        for i in 0..3 {
+            profile.aabb.min[i] -= profile.numeric_error;
+            profile.aabb.max[i] += profile.numeric_error;
+        }
+        let mut radius: f64 = 0.0;
+        let mut low = f64::INFINITY;
+        let mut high = f64::NEG_INFINITY;
+        for x in [profile.aabb.min[0], profile.aabb.max[0]] {
+            for y in [profile.aabb.min[1], profile.aabb.max[1]] {
+                for z in [profile.aabb.min[2], profile.aabb.max[2]] {
+                    let delta = Point3::new(x, y, z).vector_from(origin);
+                    let h = delta.dot(axis);
+                    low = low.min(h);
+                    high = high.max(h);
+                    radius = radius.max((delta - axis.scale(h)).norm());
+                }
+            }
+        }
+        let center = offset(origin, axis.scale((low + high) * 0.5));
+        let a = [axis.x, axis.y, axis.z];
+        let c = [center.x, center.y, center.z];
+        let reach: [f64; 3] = std::array::from_fn(|i| {
+            a[i].abs() * (high - low) * 0.5 + radius * (1.0 - a[i] * a[i]).max(0.0).sqrt()
+        });
+        let mut aabb = Aabb::of_point(self.placement.point(center));
+        for x in [c[0] - reach[0], c[0] + reach[0]] {
+            for y in [c[1] - reach[1], c[1] + reach[1]] {
+                for z in [c[2] - reach[2], c[2] + reach[2]] {
+                    aabb.include(self.placement.point(Point3::new(x, y, z)));
+                }
+            }
+        }
+        let scale = self
+            .placement
+            .vector(cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0))
+            .norm()
+            + self
+                .placement
+                .vector(cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0))
+                .norm()
+            + self
+                .placement
+                .vector(cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0))
+                .norm();
+        Ok(Some(crate::bbox::CurveBox {
+            aabb,
+            numeric_error: 4.0 * scale * profile.numeric_error
+                + 128.0
+                    * f64::EPSILON
+                    * aabb
+                        .min
+                        .iter()
+                        .chain(aabb.max.iter())
+                        .fold(0.0_f64, |m, x| m.max(x.abs())),
+        }))
+    }
+
     /// Directrix knots in the profile parameter of a revolution.
     pub(crate) fn v_breaks(&self, eval: &Eval<'_, '_>) -> Measure<Vec<f64>> {
         eval.work.evaluate(

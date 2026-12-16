@@ -1303,3 +1303,145 @@ fn a_procedural_ring_between_parallels_has_closed_form_area() {
         100.0,
     );
 }
+
+fn contains_samples(report: &MeasureReport, points: impl IntoIterator<Item = Point3>) {
+    let measured = only_face(report)
+        .measures()
+        .bbox()
+        .measured()
+        .expect("revolution box");
+    let bbox = measured.value();
+    let low = bbox.min.get();
+    let high = bbox.max.get();
+    let error = measured.numeric_error().get() + 128.0 * f64::EPSILON * HEIGHT;
+    for point in points {
+        for (value, min, max) in [
+            (point.x, low.x, high.x),
+            (point.y, low.y, high.y),
+            (point.z, low.z, high.z),
+        ] {
+            assert!(value >= min - error && value <= max + error);
+        }
+    }
+}
+
+#[test]
+fn revolved_line_and_nurbs_bands_have_boxes_containing_the_face() {
+    for nurbs in [false, true] {
+        let mut ir = revolved_line_band(TOP_RADIUS);
+        if nurbs {
+            let profile = ir
+                .geometry
+                .curves
+                .iter_mut()
+                .find(|curve| curve.id.as_str().ends_with("#profile"))
+                .unwrap();
+            profile.geometry = CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
+                NurbsCurve::new(
+                    1,
+                    vec![0.0, 0.0, 1.0, 1.0],
+                    NurbsPoles3::from_lanes(
+                        vec![
+                            Point3::new(RADIUS, 0.0, 0.0),
+                            Point3::new(TOP_RADIUS, 0.0, HEIGHT),
+                        ],
+                        None,
+                    )
+                    .unwrap(),
+                    false,
+                )
+                .unwrap(),
+            ));
+            ir.finalize();
+        }
+        let report = measure(&ir, &faces());
+        let expected = PI * (RADIUS + TOP_RADIUS) * (RADIUS - TOP_RADIUS).hypot(HEIGHT);
+        assert_measured(only_face(&report).measures().area(), expected, expected);
+        contains_samples(
+            &report,
+            (0..=24).flat_map(|i| {
+                (0..=16).map(move |j| {
+                    let v = f64::from(j) / 16.0;
+                    let u = f64::from(i) * 2.0 * PI / 24.0;
+                    let radius = RADIUS + v * (TOP_RADIUS - RADIUS);
+                    Point3::new(radius * u.cos(), radius * u.sin(), HEIGHT * v)
+                })
+            }),
+        );
+        assert!(only_face(&report)
+            .measures()
+            .bbox()
+            .measured()
+            .unwrap()
+            .value()
+            .boundary
+            .is_some());
+    }
+}
+
+#[test]
+fn a_ring_about_a_tilted_axis_has_a_conservative_box() {
+    let mut builder = Builder::new();
+    let surface = builder.torus(Frame::z_up([0.0; 3]), 10.0, 2.0);
+    builder.face(&surface, Sense::Forward, &[], false);
+    let mut ir = builder.finish(BodyKind::Solid);
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    let directrix = add_curve(
+        &mut ir,
+        "tilted-profile",
+        SolvedCurveGeometry::Circle(
+            CircleCurve::try_new(
+                Point3::new(10.0, 0.0, 0.0),
+                Vector3::new(0.0, -s, s),
+                Vector3::new(1.0, 0.0, 0.0),
+                2.0,
+            )
+            .unwrap(),
+        ),
+    );
+    make_procedural(
+        &mut ir,
+        &surface,
+        "tilted-revolution",
+        ProceduralSurfaceDefinition::AxisRevolution(
+            AxisRevolutionSurfaceConstruction::try_new(
+                directrix,
+                Point3::new(0.0, 0.0, 0.0),
+                Vector3::new(0.0, s, s),
+            )
+            .unwrap(),
+        ),
+    );
+    ir.finalize();
+    let report = measure(&ir, &faces());
+    assert_measured(only_face(&report).measures().area(), 80.0 * PI * PI, 100.0);
+    contains_samples(
+        &report,
+        (0..=24).flat_map(|i| {
+            (0..=24).map(move |j| {
+                let u = f64::from(i) * 2.0 * PI / 24.0;
+                let v = f64::from(j) * 2.0 * PI / 24.0;
+                let radius = 10.0 + 2.0 * v.cos();
+                Point3::new(
+                    radius * u.cos(),
+                    s * (radius * u.sin() + 2.0 * v.sin()),
+                    s * (-radius * u.sin() + 2.0 * v.sin()),
+                )
+            })
+        }),
+    );
+    assert!(only_face(&report)
+        .measures()
+        .bbox()
+        .measured()
+        .unwrap()
+        .value()
+        .boundary
+        .is_none());
+    let report = measure(&ir, &Selection::default());
+    assert_measured(
+        report.bodies()[0].volume().as_ref().unwrap(),
+        80.0 * PI * PI,
+        1000.0,
+    );
+}

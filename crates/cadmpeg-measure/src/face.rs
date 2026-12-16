@@ -593,6 +593,16 @@ impl<'ir> FaceInput<'_, 'ir> {
             }
         };
 
+        let revolution = if let (true, Ok(Chart::Procedural(procedural))) =
+            (body_or_row || box_work, &chart)
+        {
+            settle(procedural.revolution_box(eval, boundary.as_ref().ok().map(|b| &b.resolved)))?
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+
         let (bbox, aabbs) = match (&chart, &region) {
             _ if !body_or_row && !box_work => (Readings::single(not_computed(id)), [None, None]),
             (Ok(chart @ (Chart::Sphere(_) | Chart::Torus(_))), Ok(region)) => self.closed_box(
@@ -648,6 +658,7 @@ impl<'ir> FaceInput<'_, 'ir> {
                         hull_without_region: box_work,
                         tau_b,
                         hull,
+                        revolution,
                         sampled: samples[0],
                     },
                 );
@@ -662,6 +673,7 @@ impl<'ir> FaceInput<'_, 'ir> {
                             hull_without_region: box_work,
                             tau_b,
                             hull,
+                            revolution,
                             sampled: samples[1],
                         },
                     );
@@ -988,6 +1000,7 @@ impl<'ir> FaceInput<'_, 'ir> {
             tau_b,
             hull,
             sampled,
+            revolution,
         } = basis;
         if let Some((aabb, numeric)) = sampled {
             return (
@@ -999,6 +1012,28 @@ impl<'ir> FaceInput<'_, 'ir> {
                     id,
                 ),
                 Some(aabb),
+            );
+        }
+        if let Some(bound) = revolution {
+            let (_, boundary_aabb) = self.boundary_box(
+                face,
+                coedges,
+                boundary,
+                BoxBasis {
+                    tau_b,
+                    member: None,
+                    method: Method::BoundaryExtremum,
+                },
+            );
+            return (
+                measured(
+                    box_value(bound.aabb, BoxKind::Conservative, boundary_aabb),
+                    Unit::Millimeter,
+                    Method::BoundaryExtremum,
+                    Errors::new(bound.numeric_error, tau_b),
+                    id,
+                ),
+                Some(bound.aabb),
             );
         }
         match (chart, region) {
@@ -1457,6 +1492,7 @@ struct PlainBox<'a, 'ir> {
     tau_b: f64,
     hull: Option<Result<Aabb, UnavailableReason>>,
     sampled: Option<(Aabb, f64)>,
+    revolution: Option<crate::bbox::CurveBox>,
 }
 
 /// What the box of a face on a sphere or torus reads.
