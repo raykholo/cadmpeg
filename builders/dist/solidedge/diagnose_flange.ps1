@@ -31,7 +31,7 @@ Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
     Public VisibleForRepresentations As Boolean = False
-    Public Const BuilderVersion As String = "2026.12.15.3"
+    Public Const BuilderVersion As String = "2026.12.15.4"
     Public RunFolder As String
     ' "k/n" when this run is part k of n (the run folder and every results row say so); "" for a whole run.
     Public PartLabel As String = ""
