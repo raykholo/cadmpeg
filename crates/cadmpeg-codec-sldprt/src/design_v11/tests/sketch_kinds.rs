@@ -885,3 +885,158 @@ fn an_arc_angle_a_coradial_pair_and_a_repeated_diameter_state_their_operands_and
     );
     super::assert_no_design_findings(&ir);
 }
+
+#[test]
+fn a_coincidence_of_several_loci_keeps_each_operand_as_an_editable_relation() {
+    use crate::design_read::relations::{SketchConstraintDefinitionInput as Kind, SketchLocus};
+    use crate::design_read::sketches::{
+        SketchEntity, SketchGeometry, SketchGeometryDefinition as Geometry,
+    };
+    const COINCIDENT: &str = "sldprt:model:sketch-constraint#test:several-points";
+    for count in [3, 4] {
+        let (mut ir, native, mut read) = reading();
+        let points = (0..count)
+            .map(|index| entity_id(&format!("coincident-{index}")))
+            .collect::<Vec<_>>();
+        for point in &points {
+            read.sketch_entities.push(SketchEntity::new(
+                point.clone(),
+                cadmpeg_ir::design::ids::SketchId::mint(SKETCH).unwrap(),
+                SketchGeometry::try_from(Geometry::Point {
+                    position: cadmpeg_ir::math::Point2::new(25.0, 15.0),
+                })
+                .unwrap(),
+            ));
+        }
+        add_constraint(
+            &mut read,
+            COINCIDENT,
+            Kind::CoincidentLoci {
+                loci: points.iter().cloned().map(SketchLocus::Entity).collect(),
+            },
+        );
+        let losses = project_read(
+            &mut ir,
+            &read,
+            &native.feature_histories,
+            &native.feature_input_lanes,
+        );
+        let projected = ir
+            .design
+            .sketch_constraints
+            .iter()
+            .filter(|constraint| constraint.id.as_str().starts_with(COINCIDENT))
+            .collect::<Vec<_>>();
+        assert_eq!(projected.len(), count - 1);
+        for (index, constraint) in projected.iter().enumerate() {
+            assert_eq!(
+                constraint.relation,
+                SketchRelation::Coincident {
+                    a: Operand::Entity(points[0].clone()),
+                    b: Operand::Entity(points[index + 1].clone()),
+                }
+            );
+            assert!(ir
+                .design
+                .sketch_entities
+                .iter()
+                .any(|entity| entity.id == points[index + 1]));
+        }
+        assert_eq!(projected[0].id.as_str(), COINCIDENT);
+        assert!(!losses.iter().any(|loss| loss.message.contains(COINCIDENT)));
+        super::assert_no_design_findings(&ir);
+    }
+}
+
+#[test]
+fn a_multi_locus_coincidence_with_an_unplaced_end_keeps_the_whole_native_relation() {
+    use crate::design_read::relations::{SketchConstraintDefinitionInput as Kind, SketchLocus};
+    const COINCIDENT: &str = "sldprt:model:sketch-constraint#test:unplaced-coincidence";
+    let (mut ir, native, mut read) = reading();
+    add_center_points(&mut read);
+    add_constraint(
+        &mut read,
+        COINCIDENT,
+        Kind::CoincidentLoci {
+            loci: vec![
+                SketchLocus::Entity(entity_id("center0")),
+                SketchLocus::Entity(entity_id("center1")),
+                SketchLocus::End(entity_id("hole")),
+            ],
+        },
+    );
+    let losses = project_read(
+        &mut ir,
+        &read,
+        &native.feature_histories,
+        &native.feature_input_lanes,
+    );
+    let projected = ir
+        .design
+        .sketch_constraints
+        .iter()
+        .filter(|constraint| constraint.id.as_str().starts_with(COINCIDENT))
+        .collect::<Vec<_>>();
+    assert_eq!(projected.len(), 1);
+    let SketchRelation::Native { operands, .. } = &projected[0].relation else {
+        panic!("native coincidence with an unplaced circle end");
+    };
+    assert_eq!(
+        operands,
+        &vec![
+            Operand::Entity(entity_id("center0")),
+            Operand::Entity(entity_id("center1")),
+            Operand::Entity(entity_id("hole")),
+        ]
+    );
+    assert!(losses.iter().any(|loss| {
+        loss.code == SldprtLossCode::DesignSketchRelationNative.kind()
+            && loss.message.contains(COINCIDENT)
+    }));
+    super::assert_no_design_findings(&ir);
+}
+
+#[test]
+fn an_intersection_point_is_constrained_to_both_curves() {
+    use crate::design_read::relations::{SketchConstraintDefinitionInput as Kind, SketchLocus};
+    const INTERSECTION: &str = "sldprt:model:sketch-constraint#test:intersection";
+    let (mut ir, native, mut read) = reading();
+    add_constraint(
+        &mut read,
+        INTERSECTION,
+        Kind::AtIntersection {
+            point: SketchLocus::Entity(entity_id("b")),
+            first: entity_id("l0"),
+            second: entity_id("l1"),
+        },
+    );
+    let losses = project_read(
+        &mut ir,
+        &read,
+        &native.feature_histories,
+        &native.feature_input_lanes,
+    );
+    let projected = ir
+        .design
+        .sketch_constraints
+        .iter()
+        .filter(|constraint| constraint.id.as_str().starts_with(INTERSECTION))
+        .collect::<Vec<_>>();
+    assert_eq!(projected.len(), 2);
+    for (constraint, curve) in projected.iter().zip(["l0", "l1"]) {
+        assert_eq!(
+            constraint.relation,
+            SketchRelation::Coincident {
+                a: Operand::Entity(entity_id("b")),
+                b: Operand::Entity(entity_id(curve)),
+            }
+        );
+    }
+    assert_eq!(projected[0].id.as_str(), INTERSECTION);
+    assert_eq!(
+        projected[1].id.as_str(),
+        format!("{INTERSECTION}:coincident:1")
+    );
+    assert!(!losses.iter().any(|loss| loss.message.contains(INTERSECTION)));
+    super::assert_no_design_findings(&ir);
+}
