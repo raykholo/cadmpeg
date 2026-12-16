@@ -10,28 +10,6 @@ use crate::reader::query;
 use crate::test_support::projection::{changed, selected};
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
 
-fn assert_unresolved_ellipse_region(
-    model: &crate::reader::Model,
-    report: &crate::test_support::Report,
-) {
-    assert_eq!(
-        design_kinds(model),
-        ["sketch", "unresolved:extrude"],
-        "{:?}",
-        report.losses()
-    );
-    assert!(
-        report.losses().iter().any(|loss| {
-            loss.code.as_deref() == Some("onshape/history.design-operation-unresolved")
-                && loss
-                    .detail
-                    .contains("curve that is not a line, arc, or circle")
-        }),
-        "{:?}",
-        report.losses()
-    );
-}
-
 #[test]
 fn ellipse_regions_resolve_whole_outer_and_hole_boundaries() {
     let bytes = changed(|response| {
@@ -232,7 +210,12 @@ fn an_ellipse_stored_smaller_radius_first_keeps_its_geometry() {
             cut_ellipse_region(response, &oval, left, right);
         }))
         .unwrap();
-        assert_unresolved_ellipse_region(&model, &report);
+        assert_eq!(
+            design_kinds(&model),
+            ["sketch", "extrude"],
+            "{:?}",
+            report.losses()
+        );
         let ellipse = model
             .ir
             .design
@@ -251,10 +234,39 @@ fn an_ellipse_stored_smaller_radius_first_keeps_its_geometry() {
 }
 
 #[test]
-fn repeated_ellipse_carrier_keeps_its_curves_and_reports_unresolved() {
+fn repeated_ellipse_carrier_keeps_distinct_fragments() {
     let bytes = changed(repeated_ellipse_region);
     let (model, report) = read(&bytes).unwrap();
-    assert_unresolved_ellipse_region(&model, &report);
+    assert_eq!(
+        design_kinds(&model),
+        ["sketch", "extrude"],
+        "{:?}",
+        report.losses()
+    );
+    let operation = crate::test_support::review::design_operation(&model.ir, "raised-plate");
+    let uses = operation["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"]
+        ["outer"]
+        .as_array()
+        .unwrap();
+    assert_eq!(uses.len(), 4);
+    let oval: Vec<_> = uses
+        .iter()
+        .filter(|u| u["entity"].as_str().unwrap().ends_with("/oval"))
+        .collect();
+    assert_eq!(oval.len(), 2);
+    assert_ne!(oval[0]["fragment"]["index"], oval[1]["fragment"]["index"]);
+    for usage in oval {
+        assert_eq!(usage["fragment"]["count"], 4);
+        let ends: [cadmpeg_ir::units::FinitePoint2; 2] =
+            serde_json::from_value(usage["fragment"]["ends"].clone()).unwrap();
+        for end in ends {
+            let p = end.get();
+            let t = (p.v / 5.0).atan2(p.u / 10.0);
+            assert!((p.u - 10.0 * t.cos()).abs() < 1e-8);
+            assert!((p.v - 5.0 * t.sin()).abs() < 1e-8);
+            assert!((p.v.abs() - 3.0).abs() < 1e-8);
+        }
+    }
     for name in ["/oval", "/upper", "/lower"] {
         assert!(model
             .ir

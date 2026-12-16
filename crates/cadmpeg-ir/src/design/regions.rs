@@ -99,6 +99,7 @@ pub struct TrimmedUse<'a> {
 /// One non-construction curve in sketch millimetres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Curve {
+    Ellipse(ellipses::Ellipse),
     Line {
         start: Point2,
         end: Point2,
@@ -280,6 +281,7 @@ impl Curve {
     /// A box that holds the curve.
     fn bounds(self) -> Bounds {
         match self {
+            Self::Ellipse(ellipse) => ellipse.bounds(),
             Self::Line { start, end } => Bounds {
                 low: Point2::new(start.u.min(end.u), start.v.min(end.v)),
                 high: Point2::new(start.u.max(end.u), start.v.max(end.v)),
@@ -292,12 +294,13 @@ impl Curve {
     }
 
     fn closed(self) -> bool {
-        matches!(self, Self::Circle { .. })
+        matches!(self, Self::Circle { .. }) || matches!(self, Self::Ellipse(e) if e.range.is_none())
     }
 
-    /// Millimetres along the curve for one unit of its parameter.
+    /// An upper bound in millimetres on travel per unit of parameter.
     fn scale(self) -> f64 {
         match self {
+            Self::Ellipse(e) => e.radii[0].max(e.radii[1]),
             Self::Line { start, end } => distance(start, end),
             Self::Arc { radius, .. } | Self::Circle { radius, .. } => radius,
         }
@@ -307,6 +310,7 @@ impl Curve {
     /// line from 0 to 1, an arc or circle by angle.
     fn domain(self) -> [f64; 2] {
         match self {
+            Self::Ellipse(e) => e.range.unwrap_or([0.0, TAU]),
             Self::Line { .. } => [0.0, 1.0],
             Self::Arc { start, sweep, .. } => [start, start + sweep],
             Self::Circle { .. } => [0.0, TAU],
@@ -315,6 +319,7 @@ impl Curve {
 
     fn point_at(self, parameter: f64) -> Point2 {
         match self {
+            Self::Ellipse(e) => e.point(parameter),
             Self::Line { start, end } => Point2::new(
                 parameter.mul_add(end.u - start.u, start.u),
                 parameter.mul_add(end.v - start.v, start.v),
@@ -335,6 +340,7 @@ impl Curve {
     /// farther than the tolerance from it.
     fn parameter(self, point: Point2) -> Option<f64> {
         match self {
+            Self::Ellipse(e) => e.parameter(point),
             Self::Line { start, end } => {
                 let length = distance(start, end);
                 let along = (point.u - start.u)
@@ -378,6 +384,9 @@ impl Curve {
     /// either curve.
     fn carrier_points(self, other: Self) -> Vec<Point2> {
         match (self, other) {
+            (Self::Ellipse(e), Self::Line { start, end })
+            | (Self::Line { start, end }, Self::Ellipse(e)) => e.line_points(start, end),
+            (Self::Ellipse(_), _) | (_, Self::Ellipse(_)) => Vec::new(),
             (Self::Line { .. }, Self::Line { .. }) => line_line(self, other),
             (
                 Self::Line { start, end },
@@ -409,6 +418,7 @@ impl Curve {
     fn doubled_area(self, from: f64, to: f64, about: Point2) -> f64 {
         let offset = |at: Point2| Point2::new(at.u - about.u, at.v - about.v);
         match self {
+            Self::Ellipse(e) => e.doubled_area(from, to, about),
             Self::Line { .. } => {
                 let (a, b) = (offset(self.point_at(from)), offset(self.point_at(to)));
                 a.u * b.v - b.u * a.v
@@ -528,7 +538,7 @@ fn circle_circle(first: Point2, radius: f64, second: Point2, other: f64) -> Vec<
 }
 
 /// What the entities of a sketch are for cutting.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Slot {
     /// A non-construction curve, by position in the curve list.
     Curve(usize),
@@ -710,10 +720,17 @@ impl Arrangement {
         found.sort_by(f64::total_cmp);
         let scale = curve.scale();
         let mut cuts: Vec<f64> = Vec::new();
+        let gap = |a: f64, b: f64| {
+            if matches!(curve, Curve::Ellipse(_)) {
+                distance(curve.point_at(a), curve.point_at(b))
+            } else {
+                (a - b).abs() * scale
+            }
+        };
         for parameter in found {
             if cuts
                 .last()
-                .is_none_or(|last| (parameter - last) * scale > EPS_USE_END_MM)
+                .is_none_or(|last| gap(parameter, *last) > EPS_USE_END_MM)
             {
                 cuts.push(parameter);
             }
@@ -722,17 +739,22 @@ impl Arrangement {
         // below one turn.
         if curve.closed()
             && cuts.len() > 1
-            && (cuts[0] + TAU - cuts[cuts.len() - 1]) * scale <= EPS_USE_END_MM
+            && gap(cuts[0] + TAU, cuts[cuts.len() - 1]) <= EPS_USE_END_MM
         {
             cuts.pop();
         }
         Cuts {
             read: cuts,
-            open: self.unread.iter().any(|unread| {
-                unread
-                    .bounds
-                    .is_none_or(|bounds| bounds.meets(around, EPS_USE_END_MM))
-            }),
+            open: self
+                .curves
+                .iter()
+                .enumerate()
+                .any(|(at, other)| at != index && !curve.supports_pair(*other))
+                || self.unread.iter().any(|unread| {
+                    unread
+                        .bounds
+                        .is_none_or(|bounds| bounds.meets(around, EPS_USE_END_MM))
+                }),
         }
     }
 
@@ -812,18 +834,20 @@ impl Arrangement {
     where
         &'a U: Into<TrimmedUse<'a>>,
     {
-        if ring
-            .iter()
-            .map(Into::<TrimmedUse<'a>>::into)
-            .any(|usage| self.ellipses.contains_key(usage.entity))
-        {
-            return self.ellipse_ring(
-                &ring
-                    .iter()
-                    .map(Into::<TrimmedUse<'a>>::into)
-                    .collect::<Vec<_>>(),
-                hole,
-            );
+        if !self.ellipses.is_empty() {
+            let stored: Vec<_> = ring.iter().map(Into::<TrimmedUse<'a>>::into).collect();
+            if stored
+                .iter()
+                .any(|usage| self.ellipses.contains_key(usage.entity))
+            {
+                if let Ok(result) = self.ellipse_ring(&stored, hole) {
+                    return Ok(result);
+                }
+            }
+            return self
+                .with_cut_ellipses()?
+                .ring(ring, hole)
+                .map_err(|_| UNREAD_CURVE);
         }
         if let Some(first) = ring.first().map(Into::<TrimmedUse<'a>>::into) {
             if let Some(Slot::Curve(index)) = self.slots.get(first.entity) {

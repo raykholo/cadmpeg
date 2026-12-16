@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Ellipse {
-    center: Point2,
-    major: [f64; 2],
-    radii: [f64; 2],
-    range: Option<[f64; 2]>,
+    pub(super) center: Point2,
+    pub(super) major: [f64; 2],
+    pub(super) radii: [f64; 2],
+    pub(super) range: Option<[f64; 2]>,
 }
 
 impl Ellipse {
@@ -28,7 +28,7 @@ impl Ellipse {
         })
     }
 
-    fn bounds(self) -> Bounds {
+    pub(super) fn bounds(self) -> Bounds {
         let [a, b] = self.radii;
         let [c, s] = self.major;
         Bounds::about(
@@ -38,7 +38,7 @@ impl Ellipse {
         )
     }
 
-    fn point(self, t: f64) -> Point2 {
+    pub(super) fn point(self, t: f64) -> Point2 {
         let [c, s] = self.major;
         let x = self.radii[0] * t.portable_cos();
         let y = self.radii[1] * t.portable_sin();
@@ -202,5 +202,123 @@ impl Arrangement {
             result.reverse();
         }
         Ok(result)
+    }
+}
+
+impl Ellipse {
+    fn unit(self, point: Point2) -> Point2 {
+        let [c, s] = self.major;
+        let (x, y) = (point.u - self.center.u, point.v - self.center.v);
+        Point2::new(
+            (c * x + s * y) / self.radii[0],
+            (-s * x + c * y) / self.radii[1],
+        )
+    }
+
+    pub(super) fn parameter(self, point: Point2) -> Option<f64> {
+        let unit = self.unit(point);
+        let t = unit.v.portable_atan2(unit.u).rem_euclid(TAU);
+        if !t.is_finite() || distance(point, self.point(t)) > EPS_CUT_MM {
+            return None;
+        }
+        let scale = self.radii[0].max(self.radii[1]);
+        match self.range {
+            None => Some(if (TAU - t) * scale <= EPS_USE_END_MM {
+                0.0
+            } else {
+                t
+            }),
+            Some([from, to]) => {
+                let offset = (t - from).rem_euclid(TAU);
+                let offset = if (TAU - offset) * scale <= EPS_CUT_MM {
+                    0.0
+                } else {
+                    offset
+                };
+                (offset <= to - from + EPS_CUT_MM / scale).then(|| from + offset.min(to - from))
+            }
+        }
+    }
+
+    pub(super) fn line_points(self, start: Point2, end: Point2) -> Vec<Point2> {
+        let a = self.unit(start);
+        let b = self.unit(end);
+        let (dx, dy) = (b.u - a.u, b.v - a.v);
+        let squared = dx * dx + dy * dy;
+        let foot = -(a.u * dx + a.v * dy) / squared;
+        let nearest = Point2::new(foot.mul_add(dx, a.u), foot.mul_add(dy, a.v));
+        let gap = nearest.u.portable_hypot(nearest.v);
+        let scale = self.radii[0].max(self.radii[1]);
+        let at = |t: f64| {
+            Point2::new(
+                t.mul_add(end.u - start.u, start.u),
+                t.mul_add(end.v - start.v, start.v),
+            )
+        };
+        if gap > 1.0 {
+            if (gap - 1.0) * scale <= EPS_CUT_MM {
+                return vec![at(foot)];
+            }
+            return Vec::new();
+        }
+        if (1.0 - gap) * scale <= EPS_CUT_MM {
+            return vec![at(foot)];
+        }
+        let half = ((1.0 - gap * gap) / squared).sqrt();
+        vec![at(foot - half), at(foot + half)]
+    }
+
+    pub(super) fn doubled_area(self, from: f64, to: f64, about: Point2) -> f64 {
+        let a = self.point(from);
+        let b = self.point(to);
+        let x = self.center.u - about.u;
+        let y = self.center.v - about.v;
+        self.radii[0] * self.radii[1] * (to - from) + x * (b.v - a.v) - y * (b.u - a.u)
+    }
+}
+
+impl Curve {
+    fn supports_pair(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Ellipse(a), Self::Ellipse(b)) => a.separated(b),
+            (Self::Ellipse(e), Self::Arc { .. } | Self::Circle { .. }) => {
+                !e.bounds().meets(other.bounds(), EPS_USE_END_MM)
+            }
+            (Self::Arc { .. } | Self::Circle { .. }, Self::Ellipse(_)) => other.supports_pair(self),
+            _ => true,
+        }
+    }
+}
+
+impl Arrangement {
+    pub(super) fn with_cut_ellipses(&self) -> Projected<Self> {
+        let mut curves = self.curves.clone();
+        let mut entities = self.entities.clone();
+        let mut slots = self.slots.clone();
+        for (id, (_, ellipse)) in &self.ellipses {
+            if ellipse.range.is_some_and(|[a, b]| b <= a || b - a >= TAU) {
+                return Err(UNREAD_CURVE);
+            }
+            slots.insert(id.clone(), Slot::Curve(curves.len()));
+            curves.push(Curve::Ellipse(*ellipse));
+            entities.push(id.clone());
+        }
+        let unread = self
+            .unread
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !self.ellipses.values().any(|(i, _)| i == at))
+            .map(|(_, u)| *u)
+            .collect();
+        Ok(Self {
+            sketch: self.sketch.clone(),
+            cuts: curves.iter().map(|_| OnceCell::new()).collect(),
+            curves,
+            entities,
+            slots,
+            unread,
+            ellipses: BTreeMap::new(),
+            faces: OnceCell::new(),
+        })
     }
 }

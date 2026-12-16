@@ -70,10 +70,9 @@ fn elliptical_arc_and_chord_keep_the_stored_interval_in_both_directions_and_acro
 }
 
 #[test]
-fn crossing_line_and_touching_ellipses_stay_refused() {
+fn touching_ellipses_and_circular_arc_stay_refused() {
     let outer = ellipse("outer", (0.0, 0.0), (9.0, 6.0), 0.0);
     for other in [
-        line("cross", (-10.0, 0.0), (10.0, 0.0)),
         ellipse("touch", (0.0, 0.0), (9.0, 2.0), 0.0),
         ellipse("touch", (12.0, 0.0), (3.0, 2.0), 0.0),
         arc("arc", (0.0, 0.0), 9.0, 0.0, PI),
@@ -123,7 +122,7 @@ fn elliptical_chord_cannot_cross_another_ellipse_or_use_a_partial_interval() {
             &[
                 arc.clone(),
                 chord.clone(),
-                ellipse("crossed", (0.0, 0.0), (1.0, 0.5), 0.0)
+                ellipse("crossed", (6.0, 0.0), (1.0, 0.5), 0.0)
             ],
             &ring,
             NO_HOLES
@@ -141,4 +140,200 @@ fn elliptical_chord_cannot_cross_another_ellipse_or_use_a_partial_interval() {
         ),
         Err(UNREAD_CURVE)
     );
+}
+
+fn assert_ellipse_ends(uses: &[BoundaryUse], ranges: &[[f64; 2]], angle: f64) {
+    let uses: Vec<_> = uses
+        .iter()
+        .filter(|u| u.entity == entity_id("oval"))
+        .collect();
+    assert_eq!(uses.len(), ranges.len());
+    for (usage, range) in uses.into_iter().zip(ranges) {
+        let ends = usage.fragment.as_ref().unwrap().ends.unwrap();
+        for (end, t) in ends.into_iter().zip(range) {
+            let x = 10.0 * t.cos();
+            let y = 5.0 * t.sin();
+            assert!(
+                distance(
+                    end.get(),
+                    Point2::new(
+                        angle.cos() * x - angle.sin() * y,
+                        angle.sin() * x + angle.cos() * y
+                    )
+                ) < 1e-8
+            );
+        }
+    }
+}
+
+#[test]
+fn line_across_full_and_rotated_ellipse() {
+    for angle in [0.0_f64, 0.7] {
+        let p = |x: f64| (x * angle.cos(), x * angle.sin());
+        let entities = [
+            ellipse("oval", (0.0, 0.0), (10.0, 5.0), angle),
+            line("cut", p(-12.0), p(12.0)),
+        ];
+        let result = region_of(
+            &entities,
+            &[
+                stored("oval", [0.0, PI], false),
+                stored("cut", [1.0 / 12.0, 11.0 / 12.0], false),
+            ],
+            NO_HOLES,
+        )
+        .unwrap();
+        assert_ellipse_ends(&result.outer, &[[0.0, PI]], angle);
+    }
+}
+
+#[test]
+fn parallel_lines_keep_two_ellipse_uses_including_seam() {
+    let t = 0.6_f64.asin();
+    let entities = [
+        ellipse("oval", (0.0, 0.0), (10.0, 5.0), 0.0),
+        line("top", (-8.0, 3.0), (8.0, 3.0)),
+        line("bottom", (-8.0, -3.0), (8.0, -3.0)),
+    ];
+    let result = region_of(
+        &entities,
+        &[
+            stored("oval", [PI - t, PI + t], false),
+            stored("bottom", [0.0, 1.0], false),
+            stored("oval", [TAU - t, TAU + t], false),
+            stored("top", [0.0, 1.0], true),
+        ],
+        NO_HOLES,
+    )
+    .unwrap();
+    assert_ellipse_ends(&result.outer, &[[PI - t, PI + t], [TAU - t, TAU + t]], 0.0);
+    let fragments: Vec<_> = result
+        .outer
+        .iter()
+        .filter_map(|u| u.fragment.as_ref())
+        .collect();
+    assert_eq!(fragments.len(), 2);
+    assert_ne!(fragments[0].index, fragments[1].index);
+    assert!(fragments.iter().all(|f| f.count == 4));
+}
+
+#[test]
+fn tangent_and_line_endpoint_do_not_make_false_pieces() {
+    for cut in [
+        line("cut", (-12.0, 5.0), (12.0, 5.0)),
+        line("cut", (10.0, 0.0), (12.0, 0.0)),
+    ] {
+        let entities = [ellipse("oval", (0.0, 0.0), (10.0, 5.0), 0.0), cut];
+        let result = region_of(&entities, &[stored("oval", [0.0, TAU], false)], NO_HOLES).unwrap();
+        assert!(result.outer[0].fragment.is_none());
+        assert!(region_of(&entities, &[stored("oval", [0.0, PI], false)], NO_HOLES).is_err());
+    }
+}
+
+#[test]
+fn line_cuts_stored_elliptical_arc() {
+    let mut oval = ellipse("oval", (0.0, 0.0), (10.0, 5.0), 0.0);
+    let EntityDefinition::Free(PlanarCurve::Ellipse { range, .. }) = &mut oval.definition else {
+        panic!("ellipse")
+    };
+    *range = Some([Angle::new(0.0).unwrap(), Angle::new(PI).unwrap()]);
+    let t = 0.6_f64.asin();
+    let entities = [oval, line("cut", (-12.0, 3.0), (12.0, 3.0))];
+    let result = region_of(
+        &entities,
+        &[
+            stored("oval", [t, PI - t], false),
+            stored("cut", [1.0 / 6.0, 5.0 / 6.0], false),
+        ],
+        NO_HOLES,
+    )
+    .unwrap();
+    assert_ellipse_ends(&result.outer, &[[t, PI - t]], 0.0);
+}
+
+#[test]
+fn ellipse_against_circle_stays_refused() {
+    let entities = [
+        ellipse("oval", (0.0, 0.0), (10.0, 5.0), 0.0),
+        circle("circle", (8.0, 0.0), 4.0),
+    ];
+    assert_eq!(
+        region_of(&entities, &[stored("oval", [0.0, TAU], false)], NO_HOLES),
+        Err(UNREAD_CURVE)
+    );
+}
+
+#[test]
+fn ellipse_cuts_within_end_tolerance_refuse_a_narrow_strip() {
+    let y = 3.0 + EPS_CUT_MM / 10.0;
+    let t = 0.6_f64.asin();
+    let u = (y / 5.0).asin();
+    let entities = [
+        ellipse("oval", (0.0, 0.0), (10.0, 5.0), 0.0),
+        line("lower", (-12.0, 3.0), (12.0, 3.0)),
+        line("upper", (-12.0, y), (12.0, y)),
+    ];
+    let left = (12.0 - 10.0 * u.cos()) / 24.0;
+    let right = 1.0 - left;
+    assert_eq!(
+        region_of(
+            &entities,
+            &[
+                stored("oval", [t, u], false),
+                stored("upper", [left, right], true),
+                stored("oval", [PI - u, PI - t], false),
+                stored("lower", [1.0 / 6.0, 5.0 / 6.0], false),
+            ],
+            NO_HOLES
+        ),
+        Err(UNREAD_CURVE)
+    );
+}
+
+#[test]
+fn line_ends_on_ellipse_keep_the_crossing_pieces() {
+    let entities = [
+        ellipse("oval", (0.0, 0.0), (10.0, 5.0), 0.0),
+        line("cut", (-10.0, 0.0), (10.0, 0.0)),
+    ];
+    let result = region_of(
+        &entities,
+        &[
+            stored("oval", [0.0, PI], false),
+            stored("cut", [0.0, 1.0], false),
+        ],
+        NO_HOLES,
+    )
+    .unwrap();
+    assert_ellipse_ends(&result.outer, &[[0.0, PI]], 0.0);
+    assert!(result
+        .outer
+        .iter()
+        .find(|u| u.entity == entity_id("cut"))
+        .unwrap()
+        .fragment
+        .is_none());
+}
+
+#[test]
+fn line_cuts_stored_arc_across_the_seam() {
+    let mut oval = ellipse("oval", (0.0, 0.0), (10.0, 5.0), 0.0);
+    let EntityDefinition::Free(PlanarCurve::Ellipse { range, .. }) = &mut oval.definition else {
+        panic!("ellipse")
+    };
+    *range = Some([Angle::new(5.0).unwrap(), Angle::new(7.0).unwrap()]);
+    let t = 0.9_f64.acos();
+    let entities = [oval, line("cut", (9.0, -5.0), (9.0, 5.0))];
+    let lower = (1.0 - t.sin()) / 2.0;
+    let upper = (1.0 + t.sin()) / 2.0;
+    let result = region_of(
+        &entities,
+        &[
+            stored("oval", [TAU - t, TAU + t], false),
+            stored("cut", [lower, upper], true),
+        ],
+        NO_HOLES,
+    )
+    .unwrap();
+    assert_ellipse_ends(&result.outer, &[[TAU - t, TAU + t]], 0.0);
 }

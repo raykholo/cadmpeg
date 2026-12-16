@@ -361,6 +361,9 @@ impl Curve {
     /// The distance of the farthest point of the piece from its start.
     fn reach(self, [from, to]: [f64; 2]) -> f64 {
         match self {
+            Self::Ellipse(e) => {
+                2.0 * e.radii[0].max(e.radii[1]) * ((to - from).min(PI) / 2.0).portable_sin()
+            }
             Self::Line { .. } => distance(self.point_at(from), self.point_at(to)),
             Self::Arc { radius, .. } | Self::Circle { radius, .. } => {
                 2.0 * radius * ((to - from).min(PI) / 2.0).portable_sin()
@@ -372,6 +375,7 @@ impl Curve {
     /// the way to `to`.
     fn heading(self, [from, to]: [f64; 2], away: f64) -> f64 {
         let turn = match self {
+            Self::Ellipse(e) => (away / e.radii[0].max(e.radii[1])).copysign(to - from),
             Self::Line { .. } => to - from,
             Self::Arc { radius, .. } | Self::Circle { radius, .. } => {
                 let turn = 2.0 * (away / (2.0 * radius)).min(1.0).portable_asin();
@@ -404,7 +408,7 @@ impl Curve {
                     swept - TAU
                 }
             }
-            Self::Line { .. } | Self::Arc { .. } | Self::Circle { .. } => {
+            Self::Ellipse(_) | Self::Line { .. } | Self::Arc { .. } | Self::Circle { .. } => {
                 if swept > PI {
                     swept - TAU
                 } else {
@@ -419,6 +423,13 @@ impl<'a> Graph<'a> {
     /// The graph of the pieces of `arrangement`, the edge of each piece of
     /// each curve, and the joints of the ends of each curve.
     fn new(arrangement: &'a Arrangement) -> Projected<(Self, Pieces)> {
+        if arrangement
+            .curves
+            .iter()
+            .any(|curve| matches!(curve, Curve::Ellipse(_)))
+        {
+            return Err(UNREAD_CURVE);
+        }
         let mut found = Vec::new();
         for (at, curve) in arrangement.curves.iter().enumerate() {
             for piece in arrangement.pieces(at)? {
