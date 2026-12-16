@@ -429,6 +429,74 @@ fn unless_skipped<T>(result: Measure<Option<T>>) -> Measure<Option<T>> {
     }
 }
 
+/// The rounding of a distance as a multiple of the coordinates it comes from.
+const FOOT_DISTANCE_ROUNDOFF_FACTOR: f64 = 64.0;
+
+/// The foot point of `centre` on `chart` by Newton steps on the foot
+/// conditions from `start`. `None` where the steps leave a minimum of the
+/// distance or the domain; a distance that stays equal to rounding does not
+/// stop them, because the parameters still converge there.
+fn newton_foot(
+    eval: &Eval<'_, '_>,
+    chart: &Chart<'_>,
+    centre: Point3,
+    start: [f64; 2],
+) -> Measure<Option<Foot>> {
+    let size = components(centre.vector_from(Point3::new(0.0, 0.0, 0.0)))
+        .iter()
+        .fold(0.0, |size: f64, value| size.max(value.abs()));
+    let mut uv = start;
+    let mut closest = f64::INFINITY;
+    for _ in 0..MAX_CANAL_FOOT_STEPS {
+        if let Chart::Nurbs(nurbs) = chart {
+            let outside = |axis: usize| {
+                let [low, high] = nurbs.domain[axis];
+                nurbs.periods[axis].is_none() && !(low..=high).contains(&uv[axis])
+            };
+            if outside(0) || outside(1) {
+                return Ok(None);
+            }
+        }
+        let before = eval.work.slice().consumed();
+        let Some(second) = unless_skipped(chart.second_partials(eval, uv[0], uv[1]))? else {
+            return Ok(None);
+        };
+        let units = eval.consumed_since(before)?;
+        let first = second.first;
+        let reach = first.point.vector_from(centre);
+        let distance = reach.norm();
+        let noise = FOOT_DISTANCE_ROUNDOFF_FACTOR * f64::EPSILON * (size + distance);
+        if !distance.is_finite() || distance > closest + noise {
+            return Ok(None);
+        }
+        closest = closest.min(distance);
+        let [uu, mixed, vv] = second.second;
+        let a = first.du.dot(first.du) + reach.dot(uu);
+        let b = first.du.dot(first.dv) + reach.dot(mixed);
+        let c = first.dv.dot(first.dv) + reach.dot(vv);
+        let det = a * c - b * b;
+        if !det.is_finite() || det <= 0.0 || a <= 0.0 {
+            return Ok(None);
+        }
+        let residual = [reach.dot(first.du), reach.dot(first.dv)];
+        let step = [
+            (c * residual[0] - b * residual[1]) / det,
+            (a * residual[1] - b * residual[0]) / det,
+        ];
+        if (0..2).all(|axis| {
+            step[axis].abs() <= INVERSION_PARAMETER_RESOLUTION * uv[axis].abs().max(1.0)
+        }) {
+            return Ok(Some(Foot {
+                point: first.point,
+                seed: uv,
+                second: Some((second, units)),
+            }));
+        }
+        uv = [uv[0] - step[0], uv[1] - step[1]];
+    }
+    Ok(None)
+}
+
 fn grid_parameter(low: f64, high: f64, index: u32, count: u32) -> f64 {
     if count == 0 || index == 0 {
         low
@@ -653,6 +721,11 @@ impl<'ir> CanalChart<'ir> {
                         return self.sweep_foot(eval, index, &chart, x, seed);
                     }
                 }
+                if let (Chart::Nurbs(_), Some(seed)) = (&chart, seed) {
+                    if let Some(foot) = newton_foot(eval, &chart, x, seed)? {
+                        return Ok(foot);
+                    }
+                }
                 let start = match chart.closed_invert(x).or(seed) {
                     Some(start) => start,
                     None => self.grid_start(eval, index, &chart, x)?,
@@ -720,6 +793,9 @@ impl<'ir> CanalChart<'ir> {
                 best.ok_or_else(|| no_value("a sweep has no foot point"))?
             }
         };
+        if let Some(foot) = newton_foot(eval, chart, centre, start)? {
+            return Ok(foot);
+        }
         let mut foot = project(start[0])?;
         for _ in 0..MAX_CANAL_FOOT_STEPS {
             let Some(second) =
