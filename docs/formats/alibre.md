@@ -344,3 +344,25 @@ The decoder does not resolve the edges that a constraint names, the logicals of 
 For a single edge between two lateral faces of one extrusion, attribute 3 applies at the sketch-plane end. The decoder sets `Stations.chain_start` to the vertex where those two faces meet with the same extrusion's `FF` cap, anchored at the fillet's input state: the fillet consumes that corner, so it is a vertex of the input body, not of the finished body. All three faces must have unique names and must not be split. The selection refers to generated faces, so the target can rebuild the endpoint after a parameter edit. It does not refer to a vertex of the finished fillet.
 
 The proxy integers `0,0,3,0` do not supply an endpoint discriminator. The sketch-plane origin rule covers a single edge between two lateral faces of one extrusion. Revolution edges, multiple-edge chains, and split faces retain `alibre/history.variable-fillet-direction-assumed`.
+
+### Operation attribute survey
+
+Attribute numbers start at zero. The operation survey reads nested integer lists as separate attribute paths. It counts records outside the active history as well as records reached from a state. A constant value does not establish a control meaning.
+
+In the survey, these attribute paths have one value throughout the input set:
+
+| Entity | Attribute paths |
+| --- | --- |
+| `BLINDANGLEENDCONDITION` | 0 |
+| `BLOCKPRIMITIVE` | 5 |
+| `CHAMFERDDOPERATION` | 5, 6 |
+| `COUNTERBOREDHOLE` | 0[0], 0[1], 0[2], 4, 5, 6 |
+| `DESIGNSKETCH` | 4, 6, 7[0] |
+| `EXTRUDESKETCHOPERATION` | 7, 9 |
+| `FILLETOPERATION` | 5, 6 |
+| `HOLEOPERATION` | 1, 5, 6 |
+| `REVOLVESKETCHOPERATION` | 1, 6, 9 |
+| `SIMPLEHOLE` | 0[0], 4, 5, 6 |
+| `THROUGHALLENDCONDITION` | 2 |
+
+The varying paths are `BLINDENDCONDITION` 2, `BLOCKPRIMITIVE` 3, `CHAMFERDDOPERATION` 7, `DESIGNSKETCH` 5 and 7[1], and `EXTRUDESKETCHOPERATION` 1. In `corpus/alibre/T04a.AD_PRT` and `corpus/alibre/T04b.AD_PRT`, the last of these has both 0 and 1. ALB-06 retains the control meanings that the survey does not establish.
