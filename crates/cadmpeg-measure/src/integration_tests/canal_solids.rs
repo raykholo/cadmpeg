@@ -538,3 +538,172 @@ fn a_canal_face_whose_edges_lie_off_it_measures_the_area_their_foot_points_bound
         assert_measured(&area, expected, expected);
     }
 }
+
+/// A spine with a fast short span between two slow ones.
+const SPINE_BREAKS: [f64; 2] = [0.3, 0.35];
+const SPINE_CORNERS: [f64; 2] = [0.3 * LENGTH, 0.7 * LENGTH];
+const FLUX_ALLOWANCE: f64 = 1.0e-5;
+const CROSSING_ALLOWANCE: f64 = 1.0e-7;
+
+fn piecewise_spine() -> SolvedCurveGeometry {
+    SolvedCurveGeometry::Nurbs(
+        NurbsCurve::new(
+            1,
+            vec![0.0, 0.0, SPINE_BREAKS[0], SPINE_BREAKS[1], 1.0, 1.0],
+            NurbsPoles3::from_lanes(
+                [0.0, SPINE_CORNERS[0], SPINE_CORNERS[1], LENGTH]
+                    .into_iter()
+                    .map(|y| Point3::new(BALL, y, BALL))
+                    .collect(),
+                None,
+            )
+            .unwrap(),
+            false,
+        )
+        .unwrap(),
+    )
+}
+
+fn piecewise_corner() -> (CadIr, String) {
+    let (mut ir, face) = plane_corner([0.0, 0.0], false);
+    ir.geometry.curves.last_mut().unwrap().geometry = CurveGeometry::Solved(piecewise_spine());
+    ir.finalize();
+    (ir, face)
+}
+
+#[test]
+fn piecewise_canal_area_includes_the_short_parameter_span() {
+    let (ir, fillet) = piecewise_corner();
+    let report = measure(&ir, &all_faces());
+    let area = report
+        .faces()
+        .iter()
+        .find(|face| face.face == fillet)
+        .unwrap()
+        .measures()
+        .area();
+    let expected = BALL * FRAC_PI_2 * LENGTH;
+    assert_measured(area, expected, expected);
+}
+
+fn piecewise_chart(spine: &Curve) -> crate::canonical::surface::Chart<'_> {
+    use crate::canonical::placement::Placement;
+    use crate::canonical::surface::canal::{CanalChart, CanalSupport, SupportChart};
+    use crate::canonical::surface::{Chart, PlaneChart};
+    let plane = |eu, ev| {
+        CanalSupport::Surface(Box::new(SupportChart::Plane(PlaneChart {
+            origin: Point3::new(0.0, 0.0, 0.0),
+            eu,
+            ev,
+            h: 1.0,
+        })))
+    };
+    Chart::Canal(std::sync::Arc::new(CanalChart {
+        blend: 0,
+        spine,
+        supports: [
+            plane(Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0)),
+            plane(Vector3::new(0.0, 1.0, 0.0), Vector3::new(0.0, 0.0, 1.0)),
+        ],
+        radius: BALL,
+        placement: Placement::identity(),
+        normal_reversed: false,
+    }))
+}
+
+#[test]
+fn piecewise_canal_flux_includes_the_short_parameter_span() {
+    use crate::boundary::LoopKind;
+    use crate::boundary::{piece::Piece, ResolvedLoop};
+    use crate::budget::PassAllowance;
+    use crate::context::Eval;
+    use crate::flux::{FluxFrame, MEASURE_COMPONENTS};
+    use crate::owners::Owners;
+    let (ir, _) = piecewise_corner();
+    let chart = piecewise_chart(ir.geometry.curves.last().unwrap());
+    let owners = Owners::new(&ir);
+    let ctx = crate::test_support::builders::service_context();
+    let pass = PassAllowance::new(1 << 28);
+    let slice = pass.face_slice();
+    let eval = Eval {
+        ctx: &ctx,
+        index: &owners.index,
+        work: &slice,
+    };
+    let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 0.0]];
+    let resolved = ResolvedLoop {
+        kind: LoopKind::Ring,
+        pieces: corners
+            .windows(2)
+            .map(|p| Piece::segment(p[0], p[1], Point3::new(0.0, 0.0, 0.0), false))
+            .collect(),
+        net_shift: [0, 0],
+        max_gap: 0.0,
+        off_surface: 0.0,
+        deviations: Vec::new(),
+        directed: true,
+        pcurve_order: Vec::new(),
+    };
+    let flux = FluxFrame {
+        chart: &chart,
+        origin: Point3::new(0.0, 0.0, 0.0),
+        scale: LENGTH,
+        reach: LENGTH + 2.0 * BALL,
+        active: MEASURE_COMPONENTS,
+        exact_orientation: false,
+    }
+    .loop_flux(&eval, &resolved, 0.0, None)
+    .unwrap();
+    let expected = BALL * BALL * (2.0 - FRAC_PI_2) * LENGTH / 3.0;
+    assert!((flux.volume() - expected).abs() <= flux.volume_error() + FLUX_ALLOWANCE);
+}
+
+#[test]
+fn a_boundary_rail_crosses_both_canal_spine_breaks() {
+    use crate::boundary::piece::{CoedgeUse, Piece};
+    use crate::budget::PassAllowance;
+    use crate::canonical::{curve::CurveChart, placement::Placement};
+    use crate::context::Eval;
+    use crate::owners::Owners;
+    use crate::report::UvSource;
+    let (ir, _) = piecewise_corner();
+    let chart = piecewise_chart(ir.geometry.curves.last().unwrap());
+    let owners = Owners::new(&ir);
+    let ctx = crate::test_support::builders::service_context();
+    let pass = PassAllowance::new(1 << 28);
+    let slice = pass.face_slice();
+    let eval = Eval {
+        ctx: &ctx,
+        index: &owners.index,
+        work: &slice,
+    };
+    let curve = std::sync::Arc::new(
+        CurveChart::new(&ir.geometry.curves[0], Placement::identity()).unwrap(),
+    );
+    // A straight edge is parameterized by its length; its line has no domain.
+    let interval = [0.0, LENGTH];
+    let pieces = Piece::inverted(
+        &eval,
+        &chart,
+        &curve,
+        interval,
+        CoedgeUse {
+            coedge: &ir.geometry.coedges[0],
+            uv_source: UvSource::InvertedEdgeCurve,
+            alpha: crate::tolerance::allowance(ir.tolerances.linear.get(), []),
+        },
+    )
+    .unwrap();
+    let before = slice.slice().consumed();
+    let crossings: Vec<_> = pieces
+        .iter()
+        .flat_map(|p| p.knot_crossings(&eval, &chart, 0).unwrap())
+        .collect();
+    assert_eq!(crossings.len(), 2);
+    // Two sections and the points of a line, with no inversion onto the canal.
+    assert!(eval.consumed_since(before).unwrap() < 1_000);
+    for (t, y) in crossings.iter().zip(SPINE_CORNERS) {
+        let expected = interval[0] + (interval[1] - interval[0]) * y / LENGTH;
+        assert!((t - expected).abs() < CROSSING_ALLOWANCE);
+    }
+}
