@@ -509,3 +509,64 @@ fn geometric_owner_losses_name_only_links_without_carriers() {
         [("owner", 29, 1), ("shared_geometry", 29, 1)]
     );
 }
+
+fn blend_boundary_fixture(boundary: u16) -> Vec<u8> {
+    use crate::test_support::parasolid::sequence::{sequence_of, F};
+
+    sequence_of(&[
+        (59, 3, vec![F::I(0), F::P(1), F::P(1), F::P(1), F::P(1), F::P(1), F::C(b'+'), F::S(boundary), F::P(4)]),
+        (141, 2, vec![F::P(3), F::P(1), F::P(1), F::P(3)]),
+    ]).0
+}
+
+#[test]
+fn blend_boundaries_extract_both_exact_rational_cache_rows() {
+    use cadmpeg_ir::geometry::nurbs::{NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis};
+    use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
+    use cadmpeg_ir::math::Point3;
+
+    let surface = NurbsSurface::new(
+        NurbsSurfaceAxis::new(1, vec![2.0, 2.0, 5.0, 5.0], true),
+        NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false),
+        NurbsPoleGrid::from_lanes(
+            vec![vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.0, 1.0, 2.0)],
+                 vec![Point3::new(3.0, 0.0, 0.0), Point3::new(3.0, 1.0, 2.0)]],
+            Some(vec![vec![1.0, 2.0], vec![3.0, 4.0]]),
+        ).unwrap(), false,
+    ).unwrap();
+    for boundary in [0, 1] {
+        let bytes = blend_boundary_fixture(boundary);
+        let primary = crate::records::PrimaryRecords::read(&bytes).unwrap().unwrap();
+        let bound = primary.nodes().find(|n| n.kind() == 59).unwrap();
+        assert_eq!(bound.pointer("blend"), Some(4));
+        let geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(surface.clone()));
+        let curve = super::blend_boundary_curve(&geometry, bound.short("boundary").unwrap()).unwrap();
+        assert_eq!(curve.degree(), 1);
+        assert_eq!(curve.knots().as_slice(), &[2.0, 2.0, 5.0, 5.0]);
+        assert!(curve.periodic());
+        let v = usize::from(boundary);
+        assert_eq!(curve.control_points(), vec![surface.pole(0, v).unwrap(), surface.pole(1, v).unwrap()]);
+        assert_eq!(curve.weights().unwrap(), vec![surface.weight(0, v).unwrap(), surface.weight(1, v).unwrap()]);
+    }
+}
+
+#[test]
+fn blend_boundary_without_solved_cache_keeps_owner_loss() {
+    use cadmpeg_ir::geometry::SurfaceGeometry;
+    use cadmpeg_ir::ids::ProceduralSurfaceId;
+
+    let bytes = blend_boundary_fixture(0);
+    let primary = crate::records::PrimaryRecords::read(&bytes).unwrap().unwrap();
+    let geometry = SurfaceGeometry::Procedural {
+        construction: ProceduralSurfaceId::mint("xt:s0:blend#4").unwrap(),
+        cache: None,
+    };
+    assert!(super::blend_boundary_curve(&geometry, 0).is_none());
+    assert_eq!(super::untransferred_owner_links(&primary, |_| false),
+        [("owner", 59, 1), ("shared_geometry", 59, 1)]);
+    let loss = XtLoss::PrimaryFamilyUnread {
+        stream: 0, kind: 141, count: 1,
+        untransferred_links: super::untransferred_owner_links(&primary, |_| false),
+    };
+    assert!(loss.to_string().contains("solved NURBS blend cache"));
+}

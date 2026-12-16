@@ -952,7 +952,7 @@ fn decode_stream(
     budgets: &DecodeBudgets<'_>,
     pass: &StreamPass<'_, '_>,
     part_stream: &PartStream,
-    primary_facts: &mut [XtLoss],
+    primary_facts: &mut Vec<XtLoss>,
 ) -> Result<(), CodecError> {
     // The stream projects into its own model, so every per-stream pass
     // scans only the stream's entities. The model joins the accumulated
@@ -1073,13 +1073,54 @@ fn decode_stream(
         (intersection_starts, &stated_lanes),
     )?;
     if let Some(primary) = parsed.primary(pass.si) {
+        let nodes: BTreeMap<_, _> = primary.nodes().map(|n| (n.index(), n)).collect();
+        let mut probe = BTreeMap::new();
+        for owner in primary.nodes().filter(|n| n.kind() == 141) {
+            for role in ["owner", "shared_geometry"] {
+                let Some(target) = owner.pointer(role).and_then(|id| nodes.get(&id)) else { continue };
+                let emitted = carriers.points_by_xmt.contains_key(&target.index())
+                    || carriers.surfaces_by_xmt.contains_key(&target.index())
+                    || carriers.curves_by_xmt.contains_key(&target.index())
+                    || carriers.pcurves_by_xmt.contains_key(&target.index());
+                if target.kind() == 59 {
+                    let status = if !matches!(target.short("boundary"), Some(0 | 1)) {
+                        "invalid-boundary"
+                    } else if target.pointer("blend").and_then(|xmt| carriers.surfaces_by_xmt.get(&xmt))
+                        .and_then(|id| state.ir.geometry.surfaces.iter().find(|s| &s.id == id))
+                        .and_then(|s| s.geometry.solved()).is_some() {
+                        "solved"
+                    } else { "unsolved" };
+                    *probe.entry((role, "bound-cache".to_string(), status.to_string())).or_insert(0) += 1;
+                }
+                if target.kind() == 52 && !emitted {
+                    let why = pass.view.graph.get(crate::xt::node_kind::NodeKind::Cone, target.index())
+                        .map(|n| format!("{:?}", n.surface_refusal())).unwrap_or_else(|| "no-graph-node".into());
+                    *probe.entry((role, "cone-refusal".to_string(), why.replace(' ', "_"))).or_insert(0) += 1;
+                }
+            }
+        }
+        for ((role, kind, status), n) in probe { eprintln!("OWNER_PROBE {role} {kind} {status} {n}"); }
+        emit_blend_boundaries(state, pass, &mut carriers, primary)?;
+        let mut emitted = BTreeMap::new();
+        for owner in primary.nodes().filter(|n| n.kind() == 141) {
+            for role in ["owner", "shared_geometry"] {
+                let Some(target) = owner.pointer(role).and_then(|id| nodes.get(&id)) else { continue };
+                let transferred = carriers.points_by_xmt.contains_key(&target.index())
+                    || carriers.surfaces_by_xmt.contains_key(&target.index())
+                    || carriers.curves_by_xmt.contains_key(&target.index())
+                    || carriers.pcurves_by_xmt.contains_key(&target.index());
+                *emitted.entry((role, target.kind(), transferred)).or_insert(0usize) += 1;
+            }
+        }
+        for ((role, kind, status), n) in emitted { eprintln!("OWNER_PROBE {role} {kind} {status} {n}"); }
+
         let missing = untransferred_owner_links(primary, |id| {
             carriers.points_by_xmt.contains_key(&id)
                 || carriers.surfaces_by_xmt.contains_key(&id)
                 || carriers.curves_by_xmt.contains_key(&id)
                 || carriers.pcurves_by_xmt.contains_key(&id)
         });
-        for fact in primary_facts {
+        for fact in primary_facts.iter_mut() {
             if let XtLoss::PrimaryFamilyUnread {
                 stream,
                 kind: 141,
@@ -1093,6 +1134,12 @@ fn decode_stream(
             }
         }
     }
+    primary_facts.retain(|fact| {
+        !matches!(fact,
+            XtLoss::PrimaryFamilyUnread { stream, kind: 141, untransferred_links, .. }
+                if *stream == pass.si && untransferred_links.is_empty()
+        )
+    });
     retain_stream_record(state, pass, first_surface, first_curve)?;
     // A lane the stream's later passes completed copies to a
     // parameterization-equivalent side.
@@ -1110,6 +1157,93 @@ fn decode_stream(
         |_| Ok(Ok::<(), std::convert::Infallible>(())),
     )?
     .unwrap_or_else(|never| match never {});
+    Ok(())
+}
+
+fn blend_boundary_curve(
+    geometry: &SurfaceGeometry,
+    boundary: u16,
+) -> Option<cadmpeg_ir::geometry::nurbs::NurbsCurve> {
+    use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
+
+    let SolvedSurfaceGeometry::Nurbs(surface) = geometry.solved()? else {
+        return None;
+    };
+    let v = match boundary {
+        0 => 0,
+        1 => surface.v_count().checked_sub(1)?,
+        _ => return None,
+    };
+    let multiplicity = usize::try_from(surface.v_degree())
+        .ok()?
+        .checked_add(1)?;
+    let knots = surface.v_knots().as_slice();
+    if surface.v_periodic()
+        || !knots.get(..multiplicity)?.iter().all(|k| *k == 0.0)
+        || !knots
+            .get(knots.len().checked_sub(multiplicity)?..)?
+            .iter()
+            .all(|k| *k == 1.0)
+    {
+        return None;
+    }
+    let points = (0..surface.u_count())
+        .map(|u| surface.pole(u, v))
+        .collect::<Option<Vec<_>>>()?;
+    let weights = if surface.weight(0, v).is_some() {
+        Some(
+            (0..surface.u_count())
+                .map(|u| surface.weight(u, v))
+                .collect::<Option<Vec<_>>>()?,
+        )
+    } else {
+        None
+    };
+    let poles = NurbsPoles3::from_checked_lanes(points, weights).ok()?;
+    NurbsCurve::new(
+        surface.u_degree(),
+        surface.u_knots().clone(),
+        poles,
+        surface.u_periodic(),
+    )
+    .ok()
+}
+
+fn emit_blend_boundaries(
+    state: &mut DecodeState,
+    pass: &StreamPass<'_, '_>,
+    carriers: &mut StreamCarriers,
+    primary: &crate::records::PrimaryRecords<'_>,
+) -> Result<(), CodecError> {
+    for bound in primary.nodes().filter(|node| node.kind() == 59) {
+        let Some(geometry) = bound
+            .pointer("blend")
+            .and_then(|xmt| carriers.surfaces_by_xmt.get(&xmt))
+            .and_then(|id| state.ir.geometry.surfaces.iter().find(|s| &s.id == id))
+            .and_then(|s| blend_boundary_curve(&s.geometry, bound.short("boundary")?))
+        else {
+            continue;
+        };
+        let id: CurveId = pass.scope.id_from_display_kind("blend-bound-curve", bound.index())?;
+        state.annotations.note(
+            &id,
+            &pass.source_stream,
+            cadmpeg_core::decode::u64_from_index(bound.range().start),
+            Some("BLEND_BOUND"),
+        );
+        state.annotations.exactness(
+            &id,
+            crate::xt::policy::XtExactness::Derived.into_ir(),
+        );
+        state.ir.geometry.curves.push(Curve {
+            id: id.clone(),
+            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(geometry)),
+            parameter_range: None,
+            source_object: None,
+        });
+        carriers.curves_by_xmt.insert(bound.index(), id);
+        state.counts.nurbs_curves += 1;
+    }
     Ok(())
 }
 
