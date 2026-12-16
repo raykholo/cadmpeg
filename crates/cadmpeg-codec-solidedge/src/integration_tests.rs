@@ -1959,3 +1959,32 @@ fn empty_display_stream_reports_unread_state() {
         crate::loss::SolidEdgeLossCode::BodyDisplayUnread
     ));
 }
+
+#[test]
+fn offset_faces_over_spun_support_reverse_once_in_both_orders() {
+    for chain in [false, true] {
+        for first in [false, true] {
+            let result = decode_partition(test_support::spun_offset_partition(first, chain, 9));
+            let ir = result.ir();
+            assert_eq!(ir.geometry.faces.len(), 1);
+            assert_eq!(
+                ir.geometry.faces[0].sense,
+                cadmpeg_ir::topology::Sense::Reversed
+            );
+            assert_eq!(ir.geometry.surfaces.len(), if chain { 3 } else { 2 });
+            assert_eq!(
+                result
+                    .report()
+                    .losses
+                    .iter()
+                    .filter(|loss| loss.code
+                        == crate::loss::SolidEdgeLossCode::SurfaceSpunDirectionAssumed
+                            .note("")
+                            .code)
+                    .count(),
+                1
+            );
+            assert_geometry_valid(ir);
+        }
+    }
+}

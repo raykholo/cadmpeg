@@ -2019,3 +2019,37 @@ pub(crate) fn spun_partition(arc: bool, profile: u16) -> Vec<u8> {
     }
     bytes
 }
+
+pub(crate) fn spun_offset_partition(spun_first: bool, chain: bool, profile: u16) -> Vec<u8> {
+    use cadmpeg_parasolid::test_support::xt_nodes::XtNodes;
+    let sphere = sphere_partition();
+    let records = cadmpeg_parasolid::records::PrimaryRecords::read(&sphere)
+        .unwrap()
+        .unwrap();
+    let mut bytes = sphere[..records.nodes().next().unwrap().range().start].to_vec();
+    for record in records.nodes().filter(|node| matches!(node.index(), 2 | 3)) {
+        bytes.extend_from_slice(&sphere[record.range()]);
+    }
+    let spun = if spun_first { 5 } else { 20 };
+    let mut builder = XtNodes::new();
+    builder
+        .face(4, 3, 1, if chain { 11 } else { 10 }, true, (1, 1), 1)
+        .line(9, [0.005, 0.002, 0.003], [0.0, 0.0, 1.0]);
+    if spun_first {
+        builder.spun_surface(spun, profile, [0.001, 0.002, 0.003], [0.0, 0.0, 1.0]);
+    }
+    builder.offset_surface(10, spun, 0.001);
+    if chain {
+        builder.offset_surface(11, 10, 0.001);
+    }
+    if !spun_first {
+        builder.spun_surface(spun, profile, [0.001, 0.002, 0.003], [0.0, 0.0, 1.0]);
+    }
+    if profile == 30 {
+        builder
+            .plane(31, [0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0])
+            .intersection(30, [10, 31], 1, (1, 1));
+    }
+    bytes.extend(builder.stream_body());
+    bytes
+}

@@ -382,3 +382,137 @@ fn a_chart_spine_is_evaluated_at_a_stored_point_first() {
     };
     assert_eq!(super::spine_stations(&spine), Some([1.0, 2.0]));
 }
+
+#[test]
+fn spun_offset_dependencies_resolve_in_both_orders_and_roll_back_on_refusal() {
+    for first in [true, false] {
+        for chain in [false, true] {
+            for profile in [9, 99, 30] {
+                let bytes = crate::test_support::spun_offset_partition(first, chain, profile);
+                let records = PrimaryRecords::read(&bytes).unwrap().unwrap();
+                let nodes: Nodes<'_> = records.nodes().map(|n| (n.index(), n)).collect();
+                let arena = DecodeArena::new();
+                let policy = DecodePolicy::default();
+                let (ctx, _) = DecodeContext::from_root_bytes(&bytes, &arena, &policy).unwrap();
+                let mut ir = CadIr::empty();
+                let mut emitted = Emitted::default();
+                let mut losses = Vec::new();
+                let source = CarrierSource {
+                    nodes: &nodes,
+                    stream: 0,
+                };
+                let target = if chain { 11 } else { 10 };
+                if first && profile == 9 {
+                    super::spun_surface(source, &mut ir, &mut emitted, 5, nodes[&5], &mut losses)
+                        .unwrap();
+                }
+                assert_eq!(
+                    super::construction_surface(
+                        &ctx,
+                        source,
+                        &mut ir,
+                        &mut emitted,
+                        target,
+                        0,
+                        &mut losses
+                    )
+                    .unwrap(),
+                    profile == 9
+                );
+                if profile != 9 {
+                    assert!(ir.geometry.surfaces.is_empty());
+                    assert!(ir.geometry.curves.is_empty());
+                    assert!(ir.geometry.procedural_surfaces.is_empty());
+                    assert!(losses.is_empty());
+                    assert!(emitted.curves.is_empty());
+                    assert!(emitted.surfaces.is_empty());
+                    continue;
+                }
+                let count = if chain { 3 } else { 2 };
+                assert_eq!(ir.geometry.surfaces.len(), count);
+                assert_eq!(ir.geometry.procedural_surfaces.len(), count);
+                assert_eq!(ir.geometry.curves.len(), 1);
+                assert_eq!(losses.len(), 1);
+                assert!(super::spun_lineage(&nodes, nodes[&target]));
+                for surface in [if first { 5 } else { 20 }, 10, target] {
+                    assert!(super::construction_surface(
+                        &ctx,
+                        source,
+                        &mut ir,
+                        &mut emitted,
+                        surface,
+                        0,
+                        &mut losses
+                    )
+                    .unwrap());
+                }
+                assert_eq!(ir.geometry.surfaces.len(), count);
+                assert_eq!(losses.len(), 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_existing_unknown_spun_support_refuses_its_offset() {
+    let bytes = crate::test_support::spun_offset_partition(true, false, 99);
+    let records = PrimaryRecords::read(&bytes).unwrap().unwrap();
+    let nodes: Nodes<'_> = records.nodes().map(|n| (n.index(), n)).collect();
+    let arena = DecodeArena::new();
+    let policy = DecodePolicy::default();
+    let (ctx, _) = DecodeContext::from_root_bytes(&bytes, &arena, &policy).unwrap();
+    let mut ir = CadIr::empty();
+    let mut emitted = Emitted::default();
+    let mut losses = Vec::new();
+    let source = CarrierSource {
+        nodes: &nodes,
+        stream: 0,
+    };
+    super::spun_surface(source, &mut ir, &mut emitted, 5, nodes[&5], &mut losses).unwrap();
+    assert!(
+        !super::construction_surface(&ctx, source, &mut ir, &mut emitted, 10, 0, &mut losses)
+            .unwrap()
+    );
+    assert_eq!(ir.geometry.surfaces.len(), 1);
+    assert_eq!(losses.len(), 1);
+    assert!(ir.geometry.procedural_surfaces.is_empty());
+    assert!(ir.geometry.curves.is_empty());
+}
+
+#[test]
+fn refused_blend_rolls_back_its_readable_spun_dependency_and_loss() {
+    use cadmpeg_parasolid::test_support::xt_nodes::XtNodes;
+    let mut builder = XtNodes::new();
+    builder
+        .line(9, [0.005, 0.002, 0.003], [0.0, 0.0, 1.0])
+        .spun_surface(20, 9, [0.001, 0.002, 0.003], [0.0, 0.0, 1.0])
+        .blend_surface(10, [20, 99], 9, 0.001);
+    let bytes = carrier_partition(builder.stream_body());
+    let records = PrimaryRecords::read(&bytes).unwrap().unwrap();
+    let nodes: Nodes<'_> = records.nodes().map(|n| (n.index(), n)).collect();
+    let arena = DecodeArena::new();
+    let policy = DecodePolicy::default();
+    let (ctx, _) = DecodeContext::from_root_bytes(&bytes, &arena, &policy).unwrap();
+    let mut ir = CadIr::empty();
+    let mut emitted = Emitted::default();
+    let mut losses = Vec::new();
+    assert!(!super::construction_surface(
+        &ctx,
+        CarrierSource {
+            nodes: &nodes,
+            stream: 0
+        },
+        &mut ir,
+        &mut emitted,
+        10,
+        0,
+        &mut losses
+    )
+    .unwrap());
+    assert!(ir.geometry.surfaces.is_empty());
+    assert!(ir.geometry.curves.is_empty());
+    assert!(ir.geometry.procedural_surfaces.is_empty());
+    assert!(losses.is_empty());
+    assert!(emitted.curves.is_empty());
+    assert!(emitted.surfaces.is_empty());
+}
