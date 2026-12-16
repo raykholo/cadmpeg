@@ -42,3 +42,31 @@ even when differences exist; unreadable or invalid input exits 2.
 
 Run the focused synthetic-fixture tests with
 `python3 -m unittest builders.tests.test_rounddiff`.
+
+## Find Solid Edge live gaps
+
+```sh
+python3 builders/tools/live_gaps.py round-one/results.json round-two/results.json
+python3 builders/tools/live_gaps.py round-one/results.json --spec builders/spec/recipes/solidedge.json --json
+```
+
+Inputs use the same list format and unique-ID validation as `rounddiff.py`.
+The default spec is the checked-in Solid Edge spec; shared recipes are resolved
+by the current generator. Reports identify inputs by position, never by filename.
+Group 1 (`missing_ok`) contains scripted designs without an `ok` row across
+all inputs combined. A failure in one input does not erase success in another.
+`ok_definitions` lists each current scripted design's ok rows as changed,
+unchanged or unknown. Optional `op_plan_hash` is the lowercase SHA-256 hex digest
+of the generator's resolved `plan`, serialized as UTF-8 JSON with sorted keys,
+ASCII escaping and compact separators. Missing hashes mean unknown; version
+strings alone cannot establish whether a definition changed.
+
+`manual_only` identifies scripted designs with a manual expectation and no
+numeric expectation, including nested values such as bounding boxes. Numbers
+in manual prose or diagnostic hints and Boolean values do not count.
+`parts` gives the one-based `--part` numbers to run with `--part-size 1` to cover
+group 1. It follows generator order and the host's family boundaries, including
+unscripted entries that occupy batch positions. Each listed part includes all
+its variant IDs. Empty groups are reported without inventing part numbers.
+Invalid or unreadable inputs exit 2 with a filename-free error; valid reports
+exit 0. Focused tests: `builders.tests.test_live_gaps`.
