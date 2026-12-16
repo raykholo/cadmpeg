@@ -1183,12 +1183,17 @@ mod synthetic {
     #[test]
     fn chamfer_distance_forms_keep_parameters_and_native_controls() {
         use cadmpeg_ir::design::ops::dressup::ChamferSize;
-        for (second, angle, form) in [("$", "$", 0), ("#11", "$", 1), ("$", "#12", 2)] {
+        for (second, angle, form, controls) in [
+            ("$", "$", 0, ".F.,.F.,3"),
+            ("#11", "$", 1, ".T.,.F.,3"),
+            ("$", "#12", 2, ".F.,.T.,3"),
+            ("#11", "$", 1, ".T.,.T.,0"),
+        ] {
             let text = format!(
                 "HEADER; FILE_SCHEMA(('ALIBRE_SCHEMA')); ENDSEC; DATA;
                 #1=DESIGNPARTSTATECONTEXT((#2),#2);
                 #2=DESIGNSTATE('C',1,#3,.T.,$,$,$,$,$);
-                #3=CHAMFERDDOPERATION((),(#4),#10,{second},{angle},.F.,.F.,3);
+                #3=CHAMFERDDOPERATION((),(#4),#10,{second},{angle},{controls});
                 #4=OPERATIONTARGETPROXY($,#5,0,0,3,0);
                 #5=TOPOLOGYSIGNATURE('#0');
                 #10=DOUBLEPARAMETER('A','',$,$,$,0,$,$,$,$,$,0.4);
@@ -1213,6 +1218,13 @@ mod synthetic {
                     | (2, ChamferSize::DistanceAngle { .. })
             ));
             assert_eq!(h.parameters[0].value, 4.0);
+            assert!(chamfer.sets[0].reference.is_none());
+            assert!(chamfer.sets[0].flip.is_none());
+            let crate::history::Operation::Chamfer { attributes, .. } = &h.features[0].operation
+            else {
+                panic!("native chamfer");
+            };
+            assert_eq!(attributes, &part.get(3).unwrap().args);
             assert!(chamfer
                 .native_options
                 .contains_key(&cadmpeg_ir::codec_name!("alibre:step-data-attributes")));

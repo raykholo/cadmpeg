@@ -40,9 +40,17 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Question.** What do the chamfer side and control fields select?
 
-**Known.** `CHAMFERDDOPERATION` stores the first distance at attribute 2, an optional second distance at 3, and an optional angle at 4. Attributes 5 and 6 are logicals and attribute 7 is an integer. The decoder keeps these fields as native options with `history.chamfer-settings-unmapped`.
+**Known.** `CHAMFERDDOPERATION` stores the first distance at attribute 2, an optional second distance at 3, and an optional angle at 4. Attributes 5 and 6 are logicals and attribute 7 is an integer. The decoder maps the distance and angle parameter references to chamfer sizes. It retains the entire attribute list in `alibre:step-data-attributes`: the dimension list at 0, edge proxies at 1, size parameter references at 2 to 4, logicals at 5 and 6, and integer at 7. Reference side, flip, measurement mode, and propagation controls have no established mapping. It reports `history.chamfer-settings-unmapped`. Related chamfer operation classes have no established attribute layout.
 
-**Need.** Save a two-distance chamfer with its reference side reversed, then change each propagation control separately. Compare attributes 5 to 7 and the selected faces.
+**Need.** Save an equal-distance, a two-distance, and a distance-angle chamfer on a box. Reverse the reference side of each asymmetric form, then change each propagation control separately. Compare attributes 0 to 7, target proxies, topology signatures, and the cached faces. Save each related chamfer operation class separately to establish its attribute layout.
+
+### ALB-18. Operation dimension list
+
+**Question.** Does attribute 0 of an extrusion or revolution store only dimension text placement, or does it supply a geometry input?
+
+**Known.** Attribute 0 of `EXTRUDESKETCHOPERATION` and `REVOLVESKETCHOPERATION` lists `DESIGNDIMENSION` references. The decoder reads extrusion depth from attribute 3 of `BLINDENDCONDITION` and revolution angle from attribute 1 of `BLINDANGLEENDCONDITION`. It reports a nonempty dimension list with `alibre/history.dimension-annotation-unmapped`. The list's record class alone does not establish display-only semantics.
+
+**Need.** Save an extrusion and a revolution before and after moving only the dimension text. Then change the depth or angle independently. Compare the `DESIGNDIMENSION`, `DIMENSIONANNOTATION`, measurement, parameter, and end-condition records and cached bodies. Identify each reference that shares a governing parameter before treating the list as display data.
 
 ### ALB-06. Logicals and integers of the operation entities
 
