@@ -568,7 +568,16 @@ impl<'ir> CanalChart<'ir> {
         let point = partials.point;
         let magnitude = point.x.abs().max(point.y.abs()).max(point.z.abs());
         let resolution = CANAL_CENTRE_RELATIVE_RESOLUTION * (2.0 * r + magnitude);
-        let spread = 2.0 * resolution / sine;
+        let mut spread = 2.0 * resolution / sine;
+        if self.numerical_supports() {
+            let frame = self.cached_frame(eval, t)?;
+            let feet = [
+                self.foot(eval, 0, frame.centre, frame.seeds[0])?,
+                self.foot(eval, 1, frame.centre, frame.seeds[1])?,
+            ];
+            let angular = self.axis_uncertainty(eval, frame.centre, feet, sine)?;
+            spread += frame.centre.distance(anchor) * angular;
+        }
         let section = 2.0 * (1.0 + s.abs()) * spread / speed;
         let advance = partials.du.cross(partials.dv).norm() / speed;
         let spine = point.distance(anchor) * 2.0 * spread / (r * sine) / advance;
@@ -978,7 +987,12 @@ impl<'ir> CanalChart<'ir> {
             let turns = length > 0.0
                 && across > CANAL_PLANE_TURN_RELATIVE * distances[0].min(distances[1]) * length;
             let hessians = if turns {
-                self.distance_hessians(eval, centre, feet.map(|foot| foot.seed), &[None, None])?
+                self.distance_hessians(
+                    eval,
+                    centre,
+                    feet.map(|foot| foot.seed),
+                    &feet.map(|foot| foot.second),
+                )?
             } else {
                 None
             };
@@ -991,6 +1005,9 @@ impl<'ir> CanalChart<'ir> {
                     };
                     plane_row(reach, tangent, sign / length, gradients, &hessians)
                 }
+                None if turns && self.numerical_supports() => {
+                    self.numerical_plane_row(eval, centre, reach, tangent, feet)?
+                }
                 None => tangent,
             };
             // The moves in the section plane that change one distance by one;
@@ -1000,7 +1017,10 @@ impl<'ir> CanalChart<'ir> {
                 gradients[1].cross(tangent).scale(1.0 / det),
                 tangent.cross(gradients[0]).scale(1.0 / det),
             ];
-            let band = resolution * (1.0 + row.dot(duals[0]).abs() + row.dot(duals[1]).abs());
+            let mut band = resolution * (1.0 + row.dot(duals[0]).abs() + row.dot(duals[1]).abs());
+            if self.numerical_supports() {
+                band += across * self.axis_uncertainty(eval, centre, feet, length)?;
+            }
             let solved = residual[0].abs() <= resolution
                 && residual[1].abs() <= resolution
                 && residual[2].abs() <= band;
@@ -1066,6 +1086,78 @@ impl<'ir> CanalChart<'ir> {
                 foot_second,
             },
         ))
+    }
+
+    /// Propagate foot parameter uncertainty through the two unit contact
+    /// directions and the normalization of their cross product.
+    fn axis_uncertainty(
+        &self,
+        eval: &Eval<'_, '_>,
+        centre: Point3,
+        feet: [Foot; 2],
+        sine: f64,
+    ) -> Measure<f64> {
+        let mut angular = 0.0;
+        for (index, foot) in feet.iter().enumerate() {
+            if !self.seeded(index) {
+                continue;
+            }
+            let speeds = match &self.supports[index] {
+                CanalSupport::Surface(chart) => {
+                    let first = (**chart)
+                        .chart()
+                        .partials(eval, foot.seed[0], foot.seed[1])?;
+                    [first.du.norm(), first.dv.norm()]
+                }
+                CanalSupport::Edge(curve) => {
+                    let curve = CurveChart::new(curve, self.placement)?;
+                    [curve.point_and_tangent(eval, foot.seed[0])?.1.norm(), 0.0]
+                }
+            };
+            let uncertainty = INVERSION_PARAMETER_RESOLUTION
+                * (speeds[0] * foot.seed[0].abs().max(1.0)
+                    + speeds[1] * foot.seed[1].abs().max(1.0));
+            angular += uncertainty / centre.distance(foot.point);
+        }
+        Ok(angular / sine)
+    }
+
+    /// Differentiate the actual foot map when the support supplies no
+    /// second partials. This also follows a foot held at a range end.
+    fn numerical_plane_row(
+        &self,
+        eval: &Eval<'_, '_>,
+        centre: Point3,
+        reach: Vector3,
+        tangent: Vector3,
+        feet: [Foot; 2],
+    ) -> Measure<Vector3> {
+        let step = CANAL_DIFFERENCE_RELATIVE_STEP * self.radius;
+        let axis_at = |point| -> Measure<Vector3> {
+            let contacts = [
+                self.foot(eval, 0, point, Some(feet[0].seed))?,
+                self.foot(eval, 1, point, Some(feet[1].seed))?,
+            ];
+            let cross = point
+                .vector_from(contacts[0].point)
+                .cross(point.vector_from(contacts[1].point));
+            let axis = cross
+                .unit()
+                .ok_or_else(|| no_value("the contact directions are parallel"))?;
+            Ok(if axis.dot(tangent) < 0.0 {
+                axis.scale(-1.0)
+            } else {
+                axis
+            })
+        };
+        let mut row = components(tangent);
+        for (index, value) in row.iter_mut().enumerate() {
+            let delta = axis_unit(index).scale(step);
+            let plus = axis_at(offset(centre, delta))?;
+            let minus = axis_at(offset(centre, delta.scale(-1.0)))?;
+            *value += reach.dot(plus - minus) / (2.0 * step);
+        }
+        Ok(Vector3::new(row[0], row[1], row[2]))
     }
 
     /// The chart with its normal orientation taken from the section at the

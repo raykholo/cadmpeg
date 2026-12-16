@@ -1262,6 +1262,27 @@ fn swept_contacts_converge_from_chord_spines() {
                     .unwrap(),
             ),
         );
+        let floor_profile = add_curve(
+            &mut ir,
+            "floor-profile",
+            SolvedCurveGeometry::Line(
+                LineCurve::try_new(Point3::new(0.0, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0))
+                    .unwrap(),
+            ),
+        );
+        let mut floor = ir.geometry.surfaces[0].clone();
+        floor.id = SurfaceId::mint("test:model:surface#swept-floor").unwrap();
+        let floor_id = floor.id.clone();
+        ir.geometry.surfaces.push(floor);
+        make_procedural(
+            &mut ir,
+            &floor_id,
+            "floor-sweep",
+            ProceduralSurfaceDefinition::LinearSweep(
+                LinearSweepSurfaceConstruction::try_new(floor_profile, Vector3::new(0.0, 1.0, 0.0))
+                    .unwrap(),
+            ),
+        );
         let poles = (0..=4)
             .map(|i| {
                 let t = f64::from(i) / 4.0;
@@ -1270,10 +1291,10 @@ fn swept_contacts_converge_from_chord_spines() {
                     Point3::new(
                         (RADIUS + BALL) * angle.cos(),
                         (RADIUS + BALL) * angle.sin(),
-                        BALL,
+                        3.0 * BALL,
                     )
                 } else {
-                    Point3::new(BALL * (1.0 + 0.1 * t), LENGTH * t, BALL)
+                    Point3::new(BALL * (3.0 + 0.1 * t), LENGTH * t, 3.0 * BALL)
                 }
             })
             .collect();
@@ -1305,13 +1326,39 @@ fn swept_contacts_converge_from_chord_spines() {
                 .iter()
                 .find(|c| c.id == spine_id)
                 .unwrap();
-            for i in 0..201 {
-                let t = (f64::from(i) + 0.5) / 201.0;
-                let p = canal.partials(eval, t, 0.0).unwrap().point;
-                assert!(p.z.abs() < 1.0e-9);
-                let radius = if circular { p.x.hypot(p.y) } else { p.x };
-                let expected = if circular { RADIUS + BALL } else { BALL };
-                assert!((radius - expected).abs() < 1.0e-9);
+            for swept_floor in [false, true] {
+                if swept_floor {
+                    let floor = owners.surface(floor_id.as_str()).unwrap();
+                    let carrier =
+                        Carrier::resolve_in(&owners, floor, Placement::identity()).unwrap();
+                    canal.supports[0] = CanalSupport::Surface(Box::new(
+                        SupportChart::of(carrier.chart().unwrap()).unwrap(),
+                    ));
+                }
+                let mut forward = Vec::new();
+                for i in 0..201 {
+                    let t = (f64::from(i) + 0.5) / 201.0;
+                    let p = canal
+                        .computed_column(eval, t)
+                        .unwrap()
+                        .partials(&canal, 0.0)
+                        .point;
+                    forward.push(<[f64; 3]>::from(p).map(f64::to_bits));
+                    assert!(p.z.abs() < 1.0e-9);
+                    let radius = if circular { p.x.hypot(p.y) } else { p.x };
+                    let expected = if circular { RADIUS + BALL } else { BALL };
+                    assert!((radius - expected).abs() < 1.0e-9);
+                }
+                for i in (0..201).rev() {
+                    let t = (f64::from(i) + 0.5) / 201.0;
+                    let p = canal
+                        .computed_column(eval, t)
+                        .unwrap()
+                        .partials(&canal, 0.0)
+                        .point;
+                    let index = usize::try_from(i).unwrap();
+                    assert_eq!(forward[index], <[f64; 3]>::from(p).map(f64::to_bits));
+                }
             }
         });
     }
