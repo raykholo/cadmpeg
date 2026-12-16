@@ -80,11 +80,11 @@
 
 ### DR-1025. Round set kinds
 
-**Question.** What do the blend shape and the setback of a round set store?
+**Question.** What do a round with a conic blend shape and a round with setbacks at more than one vertex or with a distance for each edge store? Where does a round with a set of kind `2` store its setback vertex count?
 
-**Known.** Set kind `1` is a constant radius and set kind `2` is a variable radius (§7.3). A corner round with unequal radii holds one set of kind `1` for each edge.
+**Known.** Set kind `1` is a constant radius, set kind `2` is a variable radius and set kind `17` is a curvature-continuous section. A round stores a setback vertex count, and one setback vertex holds six slots, the last of which is its distance (§7.3). For a vertex of three edges, slots `0` to `4` hold the integers `1`, `1`, `3`, `116` and `118`.
 
-**Need.** A round with a conic or G2 blend shape and a round with a setback, each with a copy that differs in one value, saved from the Solid Edge user interface.
+**Need.** A round with a conic blend shape, a round with setbacks at two vertices and a round with a different setback distance on each edge, each with a copy that differs in one value, saved from the Solid Edge user interface.
 
 ### DR-1282. Round sets that select several edges
 

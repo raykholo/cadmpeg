@@ -9,8 +9,8 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ops::dressup::ShellFeature;
 use cadmpeg_ir::design::ops::dressup::{
-    CenterSource, Chamfer, ChamferSize, Fillet, FilletSet, FilletSize, Hole, HoleHead,
-    HolePositions, HoleShape, StationAt, ThreadLength,
+    CenterSource, Chamfer, ChamferSize, CornerStyle, Fillet, FilletProfile, FilletSet, FilletSize,
+    Hole, HoleHead, HolePositions, HoleShape, Setbacks, StationAt, ThreadLength,
 };
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
@@ -555,6 +555,64 @@ fn round_set_of_another_kind_stays_unresolved() {
     assert!(found.contains(&"feature.dressup-unread".to_owned()));
     assert!(!found.contains(&"feature.selection-unread".to_owned()));
     assert!(found.contains(&"feature.operands-pending".to_owned()));
+}
+
+#[test]
+fn round_set_of_kind_17_is_curvature_continuous() {
+    let result = round_with(&[Slot::Dim(0.002)], &[17.0]);
+    let fillet = fillet(&result);
+    assert!(near(radius(&fillet.sets[0]), 2.0));
+    let FilletSet::Edges { section, .. } = &fillet.sets[0] else {
+        panic!("expected an edge set");
+    };
+    assert_eq!(
+        section.profile,
+        Some(FilletProfile::CurvatureContinuous { shape: None })
+    );
+}
+
+/// A round with one set of radius 2 mm and `vertices` setback vertices, the
+/// first of which holds `slots` slots and a setback of 6 mm.
+fn setback_round(vertices: u32, slots: u32) -> DecodeResult {
+    decode(dressup_document(
+        ROUND,
+        None,
+        &[
+            (72, Dress::Proxy),
+            (104, Dress::Value(Slot::Double(1.0))),
+            (136, Dress::Value(Slot::Dim(0.002))),
+            (288, Dress::Word(vertices)),
+            (296, Dress::Vertex([0.0, 0.0, 0.0])),
+            (320, Dress::Word(slots)),
+            (428, Dress::Value(Slot::Double(0.006))),
+        ],
+    ))
+}
+
+#[test]
+fn round_with_a_setback_vertex_states_one_distance() {
+    let result = setback_round(1, 6);
+    let fillet = fillet(&result);
+    assert_eq!(fillet.controls.corner_style, Some(CornerStyle::Setback));
+    assert_eq!(fillet.controls.corners.len(), 1);
+    assert_eq!(fillet.controls.corners[0].vertex.picks, Picks::Unread);
+    match &fillet.controls.corners[0].setbacks {
+        Some(Setbacks::Uniform(Dimension::Literal(distance))) => {
+            assert!(near(distance.get(), 6.0));
+        }
+        other => panic!("expected one setback distance, found {other:?}"),
+    }
+    assert!(!codes(&result).contains(&"feature.setback-unread".to_owned()));
+}
+
+#[test]
+fn round_setbacks_that_do_not_read_keep_the_sets() {
+    for result in [setback_round(2, 6), setback_round(1, 7)] {
+        let fillet = fillet(&result);
+        assert!(near(radius(&fillet.sets[0]), 2.0));
+        assert!(fillet.controls.corners.is_empty());
+        assert!(codes(&result).contains(&"feature.setback-unread".to_owned()));
+    }
 }
 
 #[test]

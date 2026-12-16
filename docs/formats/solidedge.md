@@ -567,7 +567,8 @@ Its object identifiers after the end of its function name are:
 | 84 + 20·n + 20·k | the kind of set `k`, a `Double Value Object` |
 | 96 + 40·n + 20·k | the radius of set `k`, a `CLSID_JDim` |
 
-`k` runs from `0` to `n` − 1. Set kind `1` is a constant radius. The count
+`k` runs from `0` to `n` − 1. Set kind `1` is a constant radius. Set kind `17`
+is a constant radius with a curvature-continuous (G2) section. The count
 `n` is the number of consecutive `CLSID_JMTopologyProxy` identifiers from
 72 bytes after the name. A round of the three edges that meet at one corner
 holds three sets of kind `1`, one for each edge, each with its own radius.
@@ -583,6 +584,19 @@ station. A vertex proxy (§7.6) holds an end point of the edge of the set. The
 station is at the start of the edge when the vertex is the start point of the
 edge, and at its end when the vertex is the end point. The stored vertex
 order does not follow the direction of the edge.
+
+In a round without a set of kind `2`, a `u32` setback vertex count `v` is
+228 + 60·n bytes after the name. It is `0` in a round without a setback. For
+`v` = `1`, these fields follow, in bytes after the count:
+
+| Bytes after the count | Field |
+| ---: | --- |
+| 8 | the `CLSID_JMTopologyProxy` of the vertex |
+| 32 | the slot count, `u32` `6` |
+| 40 + 20·s | slot `s`, a `Double Value Object` |
+
+Slot `5` holds the setback distance, in metres. Each edge of the vertex starts
+its corner patch at that distance.
 
 ### 7.4 Chamfers
 
