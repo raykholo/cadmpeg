@@ -569,6 +569,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | O07a | — | — | — | — | scripted | — | — | — | — | — |
 | O08a | — | — | — | — | scripted | — | — | — | — | — |
 | O09a | — | — | — | — | scripted | — | — | — | — | — |
+| A28a | — | — | — | — | — | not yet: Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face direction… | — | — | — | — |
+| A28b | — | — | — | — | — | not yet: Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face direction… | — | — | — | — |
+| A28c | — | — | — | — | — | not yet: Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face direction… | — | — | — | — |
 | P34a | — | — | — | — | — | scripted | — | — | — | — |
 | P34b | — | — | — | — | — | scripted | — | — | — | — |
 | P34c | — | — | — | — | — | scripted | — | — | — | — |
@@ -584,9 +587,6 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | P38c | — | — | — | — | — | scripted | — | — | — | — |
 | P38d | — | — | — | — | — | not yet: Solid Edge 2026: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe failed, so no succes… | — | — | — | — |
 | P38e | — | — | — | — | — | not yet: Solid Edge 2026: along-curve input returned DISP_E_TYPEMISMATCH; the suppressed-occurrence probe failed, so no succes… | — | — | — | — |
-| A28a | — | — | — | — | — | not yet: Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face direction… | — | — | — | — |
-| A28b | — | — | — | — | — | not yet: Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face direction… | — | — | — | — |
-| A28c | — | — | — | — | — | not yet: Solid Edge 2026: no solved angular value has been read back live. Unblock: verify the solved angle and face direction… | — | — | — | — |
 | D21a | — | — | — | — | — | not yet: Solid Edge 2026: Unmeasured hidden-line display; the display probe failed before creating its part view. Unblock: ver… | — | — | — | — |
 | D21b | — | — | — | — | — | not yet: Solid Edge 2026: Unmeasured hidden-line display; the display probe failed before creating its part view. Unblock: ver… | — | — | — | — |
 | D21c | — | — | — | — | — | not yet: Solid Edge 2026: Unmeasured tangent-edge display; the display probe failed before creating its part view. Unblock: ve… | — | — | — | — |
