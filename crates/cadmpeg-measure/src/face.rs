@@ -89,9 +89,10 @@ pub(crate) struct FaceResult<'ir> {
     pub(crate) natural: bool,
     /// The model tolerance of the face's boundary with its measured gaps.
     pub(crate) tau_b: f64,
-    /// The largest measured distance of the boundary from the face's
-    /// surface, from its vertices and between its pieces.
-    pub(crate) boundary_gap: f64,
+    /// The sum over the boundary edges of the length times the measured
+    /// distance from the face's surface, the vertices and the next pieces:
+    /// a bound on the change of the vector area from those gaps.
+    pub(crate) boundary_gap_area: f64,
     /// The non-seam boundary length.
     pub(crate) boundary_length: f64,
     /// The tolerance of the face's surface: the document's linear
@@ -521,6 +522,15 @@ impl<'ir> FaceInput<'_, 'ir> {
                 .collect::<Option<Vec<_>>>(),
             Err(_) => None,
         };
+        let boundary_gap_area = coedges
+            .iter()
+            .map(|coedge| {
+                let id = coedge.edge.as_str();
+                let length = self.edges.get(id)?.length.as_ref().ok()?.value;
+                Some(length * deviation(id))
+            })
+            .sum::<Option<f64>>()
+            .unwrap_or(f64::INFINITY);
         let hull = match &chart {
             Ok(Chart::Nurbs(nurbs)) => Some(nurbs.control_hull()),
             _ => None,
@@ -843,7 +853,7 @@ impl<'ir> FaceInput<'_, 'ir> {
             verdict,
             natural,
             tau_b,
-            boundary_gap: max_gap.max(off_surface),
+            boundary_gap_area,
             boundary_length: lengths.boundary,
             surface_tau,
             trims,

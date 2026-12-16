@@ -68,8 +68,7 @@ impl<'ir> WitnessInput<'_, 'ir> {
                     .declared
                     .closure()
                     .map(|v| v * sign(result.row.orientation.declared_normal));
-                error +=
-                    flux.declared.closure_error() + result.boundary_length * result.boundary_gap;
+                error += flux.declared.closure_error() + result.boundary_gap_area;
                 magnitude += vector.iter().map(|v| v.abs()).sum::<f64>();
                 count += 1.0;
                 let open = result.row.measures.region == Some(RegionRule::DeclaredOrientation)
