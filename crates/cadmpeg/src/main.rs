@@ -737,7 +737,15 @@ fn reset_sigpipe() {
     }
 }
 
+mod lane_shell_graph;
+
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("--lane-shell-graph") {
+        return match lane_shell_graph::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::from(2),
+        };
+    }
     #[cfg(unix)]
     reset_sigpipe();
     let mut command = Cli::parse().command;

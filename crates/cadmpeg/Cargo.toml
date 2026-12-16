@@ -68,6 +68,7 @@ solidcraft = ["cadmpeg-registry/solidcraft"]
 xt = ["cadmpeg-registry/xt"]
 
 [dependencies]
+cadmpeg-parasolid = { workspace = true }
 cadmpeg-core.workspace = true
 cadmpeg-derive.workspace = true
 cadmpeg-container.workspace = true
