@@ -268,7 +268,7 @@ fn evaluated_box(
         }
         Ok(())
     };
-    let Some(hulls) = chart.span_hulls() else {
+    let Some(hulls) = chart.span_hulls([low, high]) else {
         sweep(&mut aabb, [low, high], &chart.breaks())?;
         return Ok(CurveBox {
             aabb,
@@ -278,12 +278,9 @@ fn evaluated_box(
     eval.charge(hulls.len())?;
     let mut spans = Vec::new();
     for (span, hull) in hulls {
-        let span = [span[0].max(low), span[1].min(high)];
-        if span[0] < span[1] {
-            aabb.include(chart.point(eval, span[0])?);
-            aabb.include(chart.point(eval, span[1])?);
-            spans.push((span, hull));
-        }
+        aabb.include(chart.point(eval, span[0])?);
+        aabb.include(chart.point(eval, span[1])?);
+        spans.push((span, hull));
     }
     let excess = |aabb: &Aabb, hull: &Aabb| {
         (0..3)
@@ -333,14 +330,23 @@ mod tests {
         points: Vec<cadmpeg_ir::math::Point3>,
         interval: [f64; 2],
     ) -> super::Measure<super::CurveBox> {
+        spline_box(knots, points, interval, false)
+    }
+
+    fn spline_box(
+        knots: Vec<f64>,
+        points: Vec<cadmpeg_ir::math::Point3>,
+        interval: [f64; 2],
+        periodic: bool,
+    ) -> super::Measure<super::CurveBox> {
         use crate::budget::{PassAllowance, WorkProfile};
         use crate::canonical::{curve::CurveChart, placement::Placement};
         use crate::context::Eval;
         use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
         use cadmpeg_ir::geometry::{Curve, CurveGeometry, SolvedCurveGeometry};
         let degree = u32::try_from(knots.len() - points.len() - 1).expect("degree");
-        let nurbs = NurbsCurve::new(degree, knots, NurbsPoles3::Polynomial { points }, false)
-            .expect("cubic spline");
+        let nurbs = NurbsCurve::new(degree, knots, NurbsPoles3::Polynomial { points }, periodic)
+            .expect("spline");
         let curve = Curve {
             id: cadmpeg_ir::ids::CurveId::mint("test:model:curve#cubic").expect("identity"),
             geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)),
@@ -379,6 +385,36 @@ mod tests {
         assert!((found.aabb.max[0] - 4.0).abs() < EPS_CUBIC_BOX);
         assert!((found.aabb.max[1] - 3.0).abs() < EPS_CUBIC_BOX);
         assert!(found.aabb.min[2].abs() < EPS_CUBIC_BOX && found.aabb.max[2].abs() < EPS_CUBIC_BOX);
+    }
+
+    #[test]
+    fn a_long_periodic_spline_has_a_measurable_box_across_its_seam() {
+        use cadmpeg_ir::math::Point3;
+        const SPANS: u32 = 5000;
+        const DEGREE: u32 = 4;
+        let points: Vec<Point3> = (0..SPANS + DEGREE)
+            .map(|i| {
+                let turn = std::f64::consts::TAU * f64::from(i % SPANS) / f64::from(SPANS);
+                let radius = 10.0 + f64::from(i % 4) * 1.0e-5;
+                Point3::new(radius * turn.cos(), radius * turn.sin(), 0.0)
+            })
+            .collect();
+        let knots: Vec<f64> = (0..=SPANS + 2 * DEGREE).map(f64::from).collect();
+        let (start, period) = (f64::from(DEGREE), f64::from(SPANS));
+        let whole = [start + 0.5 * period, start + 1.5 * period];
+        let found = spline_box(knots.clone(), points.clone(), whole, true)
+            .expect("box within one edge work slice");
+        for axis in 0..2 {
+            assert!((found.aabb.min[axis] + 10.0).abs() < 1.0e-3);
+            assert!((found.aabb.max[axis] - 10.0).abs() < 1.0e-3);
+        }
+        let quarter = [start + 0.875 * period, start + 1.125 * period];
+        let found = spline_box(knots, points, quarter, true).expect("a quarter turn");
+        let side = 10.0 * std::f64::consts::FRAC_1_SQRT_2;
+        assert!((found.aabb.max[0] - 10.0).abs() < 1.0e-2);
+        assert!((found.aabb.min[0] - side).abs() < 5.0e-2);
+        assert!((found.aabb.max[1] - side).abs() < 5.0e-2);
+        assert!((found.aabb.min[1] + side).abs() < 5.0e-2);
     }
 
     #[test]

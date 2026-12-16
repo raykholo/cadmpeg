@@ -84,6 +84,9 @@ fn solved_kind(geometry: &SolvedCurveGeometry) -> CurveKind {
     }
 }
 
+/// The most periods of a periodic spline whose spans [`CurveChart::span_hulls`] repeats.
+const MAX_HULL_TURNS: f64 = 4.0;
+
 impl<'ir> CurveChart<'ir> {
     /// The chart of `curve` placed by `body`.
     pub(crate) fn new(curve: &'ir Curve, body: Placement) -> Measure<Self> {
@@ -283,13 +286,25 @@ impl<'ir> CurveChart<'ir> {
         }
     }
 
-    /// Each knot span of a nonperiodic spline with the box of the poles that
-    /// carry it; `None` when a weight is negative.
-    pub(crate) fn span_hulls(&self) -> Option<Vec<([f64; 2], Aabb)>> {
+    /// Each part of a spline's knot spans in `[low, high]` with the box of the
+    /// poles that carry the span; a periodic spline repeats its spans. `None`
+    /// when a weight is negative.
+    pub(crate) fn span_hulls(&self, [low, high]: [f64; 2]) -> Option<Vec<([f64; 2], Aabb)>> {
         use cadmpeg_ir::geometry::nurbs::NurbsPoles3;
         let nurbs = self.nurbs?;
+        let mut shifts = vec![0.0];
         if nurbs.periodic() {
-            return None;
+            let [start, _] = cadmpeg_ir::eval::nurbs_curve_parameter_domain(nurbs)?.endpoints();
+            let period = self.period()?;
+            let first = ((low - start) / period).floor();
+            let turns = ((high - start) / period).floor() - first;
+            if !turns.is_finite() || turns > MAX_HULL_TURNS {
+                return None;
+            }
+            shifts = std::iter::successors(Some(first), |turn| Some(turn + 1.0))
+                .take_while(|turn| *turn <= first + turns)
+                .map(|turn| turn * period)
+                .collect();
         }
         let poles: Vec<Point3> = match nurbs.pole_rows() {
             NurbsPoles3::Polynomial { points } => points
@@ -308,21 +323,25 @@ impl<'ir> CurveChart<'ir> {
         };
         let degree = usize::try_from(nurbs.degree()).ok()?;
         let knots = nurbs.knots().as_slice();
-        let spans = poles
+        let spans: Vec<([f64; 2], Aabb)> = poles
             .windows(degree + 1)
-            .zip(knots.get(degree..)?.windows(2));
-        Some(
-            spans
-                .filter(|(_, span)| span[0] < span[1])
-                .map(|(poles, span)| {
-                    let mut hull = Aabb::of_point(poles[0]);
-                    for pole in &poles[1..] {
-                        hull.include(*pole);
-                    }
-                    ([span[0], span[1]], hull)
-                })
-                .collect(),
-        )
+            .zip(knots.get(degree..)?.windows(2))
+            .filter(|(_, span)| span[0] < span[1])
+            .map(|(poles, span)| {
+                let mut hull = Aabb::of_point(poles[0]);
+                for pole in &poles[1..] {
+                    hull.include(*pole);
+                }
+                ([span[0], span[1]], hull)
+            })
+            .collect();
+        let inside = |shift: f64| {
+            spans.iter().filter_map(move |(span, hull)| {
+                let part = [(span[0] + shift).max(low), (span[1] + shift).min(high)];
+                (part[0] < part[1]).then_some((part, *hull))
+            })
+        };
+        Some(shifts.into_iter().flat_map(inside).collect())
     }
 
     /// Arithmetic scale of a continuous, nonperiodic spline of degree one to three.
