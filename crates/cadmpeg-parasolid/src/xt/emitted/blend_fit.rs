@@ -2068,6 +2068,34 @@ impl<'a, 'ctx> BlendGeometry<'a, 'ctx> {
             return None;
         }
         let mut current = self.spine_point(s)?;
+        let tangent = if let Some(polyline) = &self.polyline {
+            let index = polyline
+                .parameters
+                .partition_point(|parameter| *parameter <= s)
+                .clamp(1, polyline.parameters.len() - 1)
+                - 1;
+            polyline.points[index + 1].vector_from(polyline.points[index])
+        } else {
+            self.held(super::evaluate::curve_tangent(self.ctx, self.spine, s))?
+                .get()
+        };
+        let tangent_length = tangent.norm();
+        if !(tangent_length > 0.0 && tangent_length.is_finite()) {
+            return None;
+        }
+        let tangent = cadmpeg_ir::math::Vector3::new(
+            tangent.x / tangent_length,
+            tangent.y / tangent_length,
+            tangent.z / tangent_length,
+        );
+        let project = |normal: cadmpeg_ir::math::Vector3| {
+            let along = normal.dot(tangent);
+            cadmpeg_ir::math::Vector3::new(
+                normal.x - along * tangent.x,
+                normal.y - along * tangent.y,
+                normal.z - along * tangent.z,
+            )
+        };
         let mut last_step = f64::INFINITY;
         for _ in 0..MAX_CENTER_STEPS {
             let mut planes = [(current, cadmpeg_ir::math::Vector3::new(0.0, 0.0, 0.0)); 2];
@@ -2093,10 +2121,14 @@ impl<'a, 'ctx> BlendGeometry<'a, 'ctx> {
                 planes[slot] = (offset, normal);
             }
             let [(a, na), (b, nb)] = planes;
-            let cross = na.cross(nb);
-            let (aa, ab, bb) = (na.dot(na), na.dot(nb), nb.dot(nb));
             let ra = na.dot(a.vector_from(current));
             let rb = nb.dot(b.vector_from(current));
+            let (na, nb) = (project(na), project(nb));
+            let cross = na.cross(nb);
+            let (aa, ab, bb) = (na.dot(na), na.dot(nb), nb.dot(nb));
+            if !(aa > 0.0 && bb > 0.0) {
+                return None;
+            }
             let next = if cross.dot(cross) < MIN_CENTER_TRANSVERSALITY {
                 // Where the supports touch, their offsets are one plane: the
                 // center moves onto it along its normal and keeps its
@@ -3345,6 +3377,48 @@ mod tests {
             assert!(
                 center.distance(Point3::new(1.0, y, 1.0)) < EPS_SAME_POINT_E9,
                 "{s}: {center:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_corrected_ball_center_stays_in_the_chart_normal_plane() {
+        let floor = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let wall = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        );
+        let spine = polyline(
+            &[0.0, 1.0],
+            &[Point3::new(1.02, 0.0, 1.03), Point3::new(1.12, 1.0, 1.03)],
+        );
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+        let solved_spines = super::SolvedSpines::default();
+        let geometry = super::BlendGeometry::new(
+            &ctx,
+            &spine,
+            [vec![Side::Surface(&floor)], vec![Side::Surface(&wall)]],
+            1.0,
+            &solved_spines,
+        )
+        .unwrap();
+        for s in [0.0, 0.5, 1.0] {
+            let center = geometry
+                .solve_center(s, [&Side::Surface(&floor), &Side::Surface(&wall)])
+                .unwrap();
+            let expected = Point3::new(1.0, s + 0.1 * (0.02 + 0.1 * s), 1.0);
+            assert!(center.distance(expected) < EPS_SAME_POINT_E9);
+            let chart = geometry.spine_point(s).unwrap();
+            assert!(
+                center.vector_from(chart).dot(Vector3::new(0.1, 1.0, 0.0)).abs()
+                    < EPS_SAME_POINT_E9
             );
         }
     }
