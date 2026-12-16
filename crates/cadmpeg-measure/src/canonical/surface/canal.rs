@@ -589,7 +589,7 @@ impl<'ir> CanalChart<'ir> {
     /// `None` where the canal has no section there. Every canal point at `t`
     /// lies in the plane through the centre across the axis, at the radius
     /// from the centre.
-    pub(crate) fn section(
+    pub(crate) fn section_plane(
         &self,
         eval: &Eval<'_, '_>,
         t: f64,
