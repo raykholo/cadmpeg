@@ -463,7 +463,7 @@ fn rigid_group_respects_explicit_poses_suppression_and_non_rigid_groups() {
             ),
             connector(
                 Operand::occurrence(occ_id("protected"), "protected".into(), Vec::new()),
-                Transform::identity(),
+                shifted,
             ),
         ),
         joint_pair(
@@ -505,5 +505,291 @@ fn rigid_group_respects_explicit_poses_suppression_and_non_rigid_groups() {
     assert_eq!(changed, 0);
     for occ in &ir.model.occurrences {
         assert_eq!(occ.transform, Some(Transform::identity()));
+    }
+}
+
+#[test]
+fn disagreeing_explicit_member_follows_first_and_charges_once() {
+    let ctx = service_decode_context();
+    let mut ir = CadIr::empty();
+    let part = def_id("part");
+    let mut root = ProductDefinition::new(def_id("root"), Storage::Embedded);
+    root.occurrences = vec![occ_id("a"), occ_id("b")];
+    ir.model.product_definitions = vec![
+        root,
+        ProductDefinition::new(part.clone(), Storage::Embedded),
+    ];
+    ir.model.occurrences = vec![
+        Occurrence::new(occ_id("a"), part.clone(), Some(translate(20.0, 0.0, 0.0))),
+        Occurrence::new(occ_id("b"), part, Some(translate(5.0, 0.0, 0.0))),
+    ];
+    let scope_id = format!("{STREAM}:design-parameter-scope#100");
+    ir.native
+        .namespace_mut(cadmpeg_ir::codec_id!("f3d"))
+        .set_arena(
+            &ctx,
+            "design_parameter_scopes",
+            &[rigid_scope(&scope_id, None)],
+        )
+        .unwrap();
+    let joints = [joint_pair(
+        "g",
+        &scope_id,
+        connector(
+            Operand::occurrence(occ_id("a"), "a".into(), Vec::new()),
+            Transform::identity(),
+        ),
+        connector(
+            Operand::occurrence(occ_id("b"), "b".into(), Vec::new()),
+            translate(3.0, 0.0, 0.0),
+        ),
+    )];
+    let mut losses = Vec::new();
+    assert_eq!(
+        state_member_poses(
+            &ctx,
+            &mut ir,
+            &joints,
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+            &mut losses
+        )
+        .unwrap(),
+        1
+    );
+    assert_transform_close(
+        ir.model.occurrences[0].transform.unwrap(),
+        translate(20.0, 0.0, 0.0),
+    );
+    assert_transform_close(
+        ir.model.occurrences[1].transform.unwrap(),
+        translate(17.0, 0.0, 0.0),
+    );
+    assert_eq!(losses.len(), 1);
+    losses.clear();
+    let before = ir.model.occurrences.clone();
+    assert_eq!(
+        state_member_poses(
+            &ctx,
+            &mut ir,
+            &joints,
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+            &mut losses
+        )
+        .unwrap(),
+        0
+    );
+    for (actual, expected) in ir.model.occurrences.iter().zip(before) {
+        assert_eq!(actual.transform, expected.transform);
+    }
+    assert!(losses.is_empty());
+}
+
+#[test]
+fn linked_holder_and_descendant_use_only_direct_member_frames() {
+    let ctx = service_decode_context();
+    let mut ir = CadIr::empty();
+    let doc = crate::xref::document_definition_id("linked.f3d");
+    let part = def_id("part");
+    let mut root = ProductDefinition::new(def_id("root"), Storage::Embedded);
+    root.occurrences = vec![occ_id("a"), occ_id("holder")];
+    let mut linked = ProductDefinition::new(doc.clone(), Storage::Embedded);
+    linked.occurrences = vec![occ_id("child")];
+    ir.model.product_definitions = vec![
+        root,
+        linked,
+        ProductDefinition::new(part.clone(), Storage::Embedded),
+    ];
+    ir.model.occurrences = vec![
+        Occurrence::new(occ_id("a"), part.clone(), Some(translate(20.0, 0.0, 0.0))),
+        Occurrence::new(occ_id("holder"), doc, Some(translate(5.0, 0.0, 0.0))),
+        Occurrence::new(occ_id("child"), part, Some(translate(0.0, 7.0, 0.0))),
+    ];
+    let scope_id = format!("{STREAM}:design-parameter-scope#100");
+    ir.native
+        .namespace_mut(cadmpeg_ir::codec_id!("f3d"))
+        .set_arena(
+            &ctx,
+            "design_parameter_scopes",
+            &[rigid_scope(&scope_id, None)],
+        )
+        .unwrap();
+    let a = connector(
+        Operand::occurrence(occ_id("a"), "a".into(), Vec::new()),
+        Transform::identity(),
+    );
+    let joints = [
+        joint_pair(
+            "g",
+            &scope_id,
+            a.clone(),
+            connector(
+                Operand::occurrence(occ_id("holder"), "holder".into(), Vec::new()),
+                Transform::identity(),
+            ),
+        ),
+        joint_pair(
+            "g-child",
+            &scope_id,
+            a,
+            connector(
+                Operand::occurrence(occ_id("child"), "child".into(), Vec::new()),
+                translate(900.0, 0.0, 0.0),
+            ),
+        ),
+    ];
+    let mut losses = vec![crate::design::assembly::joint_placed_occurrence_loss(2).unwrap()];
+    assert_eq!(
+        state_member_poses(
+            &ctx,
+            &mut ir,
+            &joints,
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+            &mut losses
+        )
+        .unwrap(),
+        1
+    );
+    assert_transform_close(
+        ir.model.occurrences[1].transform.unwrap(),
+        translate(20.0, -7.0, 0.0),
+    );
+    assert_transform_close(
+        ir.model.occurrences[2].transform.unwrap(),
+        translate(0.0, 7.0, 0.0),
+    );
+    assert_eq!(
+        crate::design::assembly::joint_placed_count(&losses[0]),
+        Some(2)
+    );
+    assert_eq!(losses.len(), 2);
+
+    ir.model.occurrences[1].transform = Some(Transform::identity());
+    let mut identity_losses =
+        vec![crate::design::assembly::joint_placed_occurrence_loss(1).unwrap()];
+    state_member_poses(
+        &ctx,
+        &mut ir,
+        &joints,
+        &BTreeSet::new(),
+        &BTreeMap::new(),
+        &mut identity_losses,
+    )
+    .unwrap();
+    assert!(identity_losses.is_empty());
+
+    ir.model.occurrences[1].transform = Some(translate(20.0, -7.0, 0.0));
+    ir.model.product_definitions[0]
+        .occurrences
+        .push(occ_id("unplaced"));
+    ir.model.occurrences.push(Occurrence::new(
+        occ_id("unplaced"),
+        def_id("part"),
+        Some(Transform::identity()),
+    ));
+    let mut extended = joints.to_vec();
+    extended.push(joint_pair(
+        "g-unplaced",
+        &scope_id,
+        joints[0].connectors[0].clone(),
+        connector(
+            Operand::occurrence(occ_id("unplaced"), "unplaced".into(), Vec::new()),
+            translate(3.0, 0.0, 0.0),
+        ),
+    ));
+    let mut agreed_losses = Vec::new();
+    assert_eq!(
+        state_member_poses(
+            &ctx,
+            &mut ir,
+            &extended,
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+            &mut agreed_losses
+        )
+        .unwrap(),
+        1
+    );
+    assert!(agreed_losses.is_empty());
+    assert_transform_close(
+        ir.model.occurrences[1].transform.unwrap(),
+        translate(20.0, -7.0, 0.0),
+    );
+    assert_transform_close(
+        ir.model.occurrences[3].transform.unwrap(),
+        translate(17.0, 0.0, 0.0),
+    );
+}
+
+#[test]
+fn conflicting_groups_require_a_unique_latest_stated_order() {
+    for (second_ordinal, separate_stream, expected) in
+        [(2, false, 20.0), (1, false, 3.0), (2, true, 3.0)]
+    {
+        let ctx = service_decode_context();
+        let mut ir = CadIr::empty();
+        let part = def_id("part");
+        let mut root = ProductDefinition::new(def_id("root"), Storage::Embedded);
+        root.occurrences = vec![occ_id("target")];
+        ir.model.product_definitions = vec![
+            root,
+            ProductDefinition::new(part.clone(), Storage::Embedded),
+        ];
+        ir.model.occurrences = vec![Occurrence::new(
+            occ_id("target"),
+            part,
+            Some(translate(3.0, 0.0, 0.0)),
+        )];
+        let first_id = format!("{STREAM}:design-parameter-scope#100");
+        let second_id = if separate_stream {
+            "f3d:Other/BulkStream.dat:design-parameter-scope#101".to_owned()
+        } else {
+            format!("{STREAM}:design-parameter-scope#101")
+        };
+        let mut second = rigid_scope(&second_id, None);
+        second
+            .try_edit(|draft| {
+                draft.feature_ordinal = std::num::NonZeroU32::new(second_ordinal).unwrap()
+            })
+            .unwrap();
+        ir.native
+            .namespace_mut(cadmpeg_ir::codec_id!("f3d"))
+            .set_arena(
+                &ctx,
+                "design_parameter_scopes",
+                &[rigid_scope(&first_id, None), second],
+            )
+            .unwrap();
+        let joints =
+            [("first", &first_id, 10.0), ("second", &second_id, 20.0)].map(|(id, scope, x)| {
+                joint_pair(
+                    id,
+                    scope,
+                    connector(
+                        Operand::root("00000000-0000-0000-0000-000000000000".into(), Vec::new()),
+                        translate(x, 0.0, 0.0),
+                    ),
+                    connector(
+                        Operand::occurrence(occ_id("target"), "target".into(), Vec::new()),
+                        Transform::identity(),
+                    ),
+                )
+            });
+        let changed = state_member_poses(
+            &ctx,
+            &mut ir,
+            &joints,
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(changed, usize::from(expected != 3.0));
+        assert_transform_close(
+            ir.model.occurrences[0].transform.unwrap(),
+            translate(expected, 0.0, 0.0),
+        );
     }
 }
