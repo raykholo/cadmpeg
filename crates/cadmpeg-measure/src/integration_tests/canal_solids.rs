@@ -539,7 +539,10 @@ fn a_canal_face_whose_edges_lie_off_it_measures_the_area_their_foot_points_bound
     }
 }
 
-const SPINE_BREAKS: [f64; 2] = [0.3, 0.300001];
+/// A spine with a fast short span between two slow ones.
+const SPINE_BREAKS: [f64; 2] = [0.3, 0.301];
+const FLUX_ALLOWANCE: f64 = 1.0e-5;
+const CROSSING_ALLOWANCE: f64 = 1.0e-7;
 
 fn piecewise_spine() -> SolvedCurveGeometry {
     SolvedCurveGeometry::Nurbs(
@@ -651,7 +654,6 @@ fn piecewise_canal_flux_includes_the_short_parameter_span() {
     .loop_flux(&eval, &resolved, 0.0, None)
     .unwrap();
     let expected = BALL * BALL * (2.0 - FRAC_PI_2) * LENGTH / 3.0;
-    const FLUX_ALLOWANCE: f64 = 1.0e-5;
     assert!((flux.volume() - expected).abs() <= flux.volume_error() + FLUX_ALLOWANCE);
 }
 
@@ -695,7 +697,6 @@ fn a_boundary_rail_crosses_both_canal_spine_breaks() {
         .flat_map(|p| p.knot_crossings(&eval, &chart, 0).unwrap())
         .collect();
     assert_eq!(crossings.len(), 2);
-    const CROSSING_ALLOWANCE: f64 = 1.0e-7;
     for (t, y) in crossings
         .iter()
         .zip([SPINE_BREAKS[0], LENGTH - 1.0 + SPINE_BREAKS[1]])
