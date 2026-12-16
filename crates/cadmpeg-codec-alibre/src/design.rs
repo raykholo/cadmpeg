@@ -437,7 +437,6 @@ impl Projection<'_> {
             boolean: new_body.then_some(Boolean::NewBody),
         };
         let solid_output = |cut: Option<bool>| SolidOutput {
-            body: None,
             boolean: match cut {
                 Some(true) => Some(Boolean::Apply {
                     op: cadmpeg_ir::design::options::BooleanOp::Cut,
@@ -450,6 +449,7 @@ impl Projection<'_> {
                 }),
                 _ => None,
             },
+            ..output()
         };
         Ok(match &feature.operation {
             Operation::Origin(position) => {
