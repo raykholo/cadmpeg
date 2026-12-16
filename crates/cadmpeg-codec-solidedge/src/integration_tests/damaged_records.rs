@@ -152,17 +152,9 @@ fn damaged_partition_records() {
 }
 
 #[test]
-fn damaged_psm_cluster_records() {
+fn damaged_psm_cluster_and_type_table_records() {
     damage(
-        feature_document(&[Feature::Part("JMExtrudedProtrusionFunction")]),
-        &[],
-    );
-}
-
-#[test]
-fn damaged_psm_type_table_records() {
-    damage(
-        feature_document(&[Feature::Part("JMExtrudedProtrusionFunction")]),
+        feature_document(&[Feature::Part("JMProtrusionFunction")]),
         &[],
     );
 }
@@ -173,7 +165,7 @@ fn damaged_navigator_records() {
     let mut words = vec![8, 28, 32, 36, 40, 44];
     words.extend((count - 8..count + 4 + 4 * 8).step_by(4));
     damage(
-        feature_document(&[Feature::Part("JMExtrudedProtrusionFunction")]),
+        feature_document(&[Feature::Part("JMProtrusionFunction")]),
         &words,
     );
 }
@@ -182,7 +174,7 @@ fn damaged_navigator_records() {
 fn damaged_sketch_profile_records() {
     damage(
         sketch_document(
-            "JMExtrudedProtrusionFunction",
+            "JMProtrusionFunction",
             72,
             101,
             vec![profile_group(100, &frame(), 1, 200, &[])],
@@ -195,7 +187,7 @@ fn damaged_sketch_profile_records() {
 fn damaged_extent_records() {
     damage(
         extent_document(
-            "JMExtrudedProtrusionFunction",
+            "JMProtrusionFunction",
             &frame(),
             &[],
             Slots {
