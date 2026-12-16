@@ -1050,12 +1050,14 @@ impl<'ir> CanalChart<'ir> {
         breaks.extend([low, high]);
         breaks.sort_by(f64::total_cmp);
         breaks.dedup();
-        let intervals = u32::try_from(breaks.len()).unwrap_or(u32::MAX);
-        let (cuts, count) = if intervals.saturating_mul(STATIONS_PER_INTERVAL) > MAX_CANAL_STATIONS
-        {
-            (vec![low, high], MAX_CANAL_STATIONS)
-        } else {
+        let fits = u32::try_from(breaks.len())
+            .ok()
+            .and_then(|intervals| intervals.checked_mul(STATIONS_PER_INTERVAL))
+            .is_some_and(|stations| stations <= MAX_CANAL_STATIONS);
+        let (cuts, count) = if fits {
             (breaks, STATIONS_PER_INTERVAL)
+        } else {
+            (vec![low, high], MAX_CANAL_STATIONS)
         };
         let mut parameters: Vec<f64> = cuts
             .windows(2)
