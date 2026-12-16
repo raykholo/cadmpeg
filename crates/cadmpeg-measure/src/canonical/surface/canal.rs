@@ -37,6 +37,9 @@ use crate::tolerance::{
 const MAX_CANAL_CENTRE_STEPS: usize = 32;
 // resource-cap: MAX_CANAL_STEP_HALVINGS = 4
 const MAX_CANAL_STEP_HALVINGS: usize = 6;
+/// Full steps taken before a step may be halved. Where the contact directions
+/// are almost parallel the plane condition is noisy and full steps converge.
+const FULL_CANAL_CENTRE_STEPS: usize = 8;
 
 /// The step that led to a trial ball centre. A trial that misses its
 /// conditions by more than the centre it left is taken again at half length.
@@ -575,7 +578,7 @@ impl<'ir> CanalChart<'ir> {
                 self.foot(eval, 0, frame.centre, frame.seeds[0])?,
                 self.foot(eval, 1, frame.centre, frame.seeds[1])?,
             ];
-            let angular = self.axis_uncertainty(eval, frame.centre, feet, sine)?;
+            let angular = self.axis_uncertainty(eval, frame.centre, &feet, sine)?;
             spread += frame.centre.distance(anchor) * angular;
         }
         let section = 2.0 * (1.0 + s.abs()) * spread / speed;
@@ -937,7 +940,7 @@ impl<'ir> CanalChart<'ir> {
         let mut previous = f64::INFINITY;
         let mut last: Option<CentreStep> = None;
         let seeded = [self.seeded(0), self.seeded(1)];
-        for _ in 0..MAX_CANAL_CENTRE_STEPS {
+        for taken in 0..MAX_CANAL_CENTRE_STEPS {
             let feet = [
                 self.foot(eval, 0, centre, seeds[0])?,
                 self.foot(eval, 1, centre, seeds[1])?,
@@ -970,7 +973,9 @@ impl<'ir> CanalChart<'ir> {
             ];
             let miss = residual[0].hypot(residual[1]).hypot(residual[2]);
             if let Some(last) = &mut last {
-                if miss > last.miss
+                if taken >= FULL_CANAL_CENTRE_STEPS
+                    && converged.is_none()
+                    && miss > last.miss
                     && miss > 2.0 * resolution
                     && last.halvings < MAX_CANAL_STEP_HALVINGS
                 {
@@ -1006,7 +1011,7 @@ impl<'ir> CanalChart<'ir> {
                     plane_row(reach, tangent, sign / length, gradients, &hessians)
                 }
                 None if turns && self.numerical_supports() => {
-                    self.numerical_plane_row(eval, centre, reach, tangent, feet)?
+                    self.numerical_plane_row(eval, centre, reach, tangent, &feet)?
                 }
                 None => tangent,
             };
@@ -1019,7 +1024,7 @@ impl<'ir> CanalChart<'ir> {
             ];
             let mut band = resolution * (1.0 + row.dot(duals[0]).abs() + row.dot(duals[1]).abs());
             if self.numerical_supports() {
-                band += across * self.axis_uncertainty(eval, centre, feet, length)?;
+                band += across * self.axis_uncertainty(eval, centre, &feet, length)?;
             }
             let solved = residual[0].abs() <= resolution
                 && residual[1].abs() <= resolution
@@ -1094,7 +1099,7 @@ impl<'ir> CanalChart<'ir> {
         &self,
         eval: &Eval<'_, '_>,
         centre: Point3,
-        feet: [Foot; 2],
+        feet: &[Foot; 2],
         sine: f64,
     ) -> Measure<f64> {
         let mut angular = 0.0;
@@ -1130,7 +1135,7 @@ impl<'ir> CanalChart<'ir> {
         centre: Point3,
         reach: Vector3,
         tangent: Vector3,
-        feet: [Foot; 2],
+        feet: &[Foot; 2],
     ) -> Measure<Vector3> {
         let step = CANAL_DIFFERENCE_RELATIVE_STEP * self.radius;
         let axis_at = |point| -> Measure<Vector3> {
