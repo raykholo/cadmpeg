@@ -179,6 +179,28 @@ pub(crate) fn parameter_ranges(
     boundary_parameter_ranges(eval, chart, resolved)
 }
 
+/// The middle of the `u` range of the samples that the boundary pieces keep:
+/// a `u` inside the range of the face, not the middle of that range. `None`
+/// for a face without a boundary piece.
+pub(crate) fn sampled_middle_u(
+    eval: &Eval<'_, '_>,
+    chart: &Chart<'_>,
+    resolved: &ResolvedFace<'_>,
+) -> Measure<Option<f64>> {
+    let mut low = f64::INFINITY;
+    let mut high = f64::NEG_INFINITY;
+    for resolution in &resolved.loops {
+        let resolved_loop = resolution.outcome.as_ref().map_err(Clone::clone)?;
+        for piece in &resolved_loop.pieces {
+            for u in piece.sampled_u(eval, chart)? {
+                low = low.min(u);
+                high = high.max(u);
+            }
+        }
+    }
+    Ok((low <= high).then(|| low.midpoint(high)))
+}
+
 /// The ranges of `u` and `v` over the boundary pieces of a face.
 pub(crate) fn boundary_parameter_ranges(
     eval: &Eval<'_, '_>,

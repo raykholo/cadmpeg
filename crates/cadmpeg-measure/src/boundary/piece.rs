@@ -419,6 +419,21 @@ impl<'ir> Piece<'ir> {
             .map(|(_, u)| u)
     }
 
+    /// The lifted `u` at the reference samples, or at the ends of a piece
+    /// without a reference.
+    pub(crate) fn sampled_u(&self, eval: &Eval<'_, '_>, chart: &Chart<'_>) -> Measure<Vec<f64>> {
+        if self.reference.is_empty() {
+            let start = self.uv(eval, chart, self.t0)?;
+            let end = self.uv(eval, chart, self.t1)?;
+            return Ok(vec![start[0], end[0]]);
+        }
+        Ok(self
+            .reference
+            .iter()
+            .map(|(_, uv)| uv[0] + self.shift[0])
+            .collect())
+    }
+
     /// The reference lift at `t`, interpolated between samples.
     fn reference_at(&self, t: f64) -> [f64; 2] {
         let span = self.t1 - self.t0;

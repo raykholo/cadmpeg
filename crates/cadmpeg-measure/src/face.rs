@@ -21,8 +21,7 @@ use crate::canonical::{Carrier, Sources};
 use crate::context::{Eval, Work};
 use crate::edges::EdgeGeometry;
 use crate::extent::{
-    angular_sweep, axial_range, boundary_parameter_ranges, parameter_ranges, sphere_extent,
-    torus_sweep,
+    angular_sweep, axial_range, parameter_ranges, sampled_middle_u, sphere_extent, torus_sweep,
 };
 use crate::failure::{settle, Measure, Missing, Outcome};
 use crate::flux::{
@@ -415,17 +414,13 @@ impl<'ir> FaceInput<'_, 'ir> {
         };
         let chart = match (chart, &boundary) {
             (Ok(chart @ Chart::Canal(_)), Ok(boundary)) => {
-                let resettled = settle(
-                    boundary_parameter_ranges(eval, &chart, &boundary.resolved).and_then(
-                        |[u, _]| {
-                            if u.min <= u.max {
-                                chart.clone().settled_at(eval, 0.5 * (u.min + u.max))
-                            } else {
-                                Ok(chart.clone())
-                            }
+                let resettled =
+                    settle(sampled_middle_u(eval, &chart, &boundary.resolved).and_then(
+                        |middle| match middle {
+                            Some(u) => chart.clone().settled_at(eval, u),
+                            None => Ok(chart.clone()),
                         },
-                    ),
-                )?;
+                    ))?;
                 Ok(resettled.unwrap_or(chart))
             }
             (chart, _) => chart,
