@@ -273,6 +273,78 @@ class SolidEdgeTests(unittest.TestCase):
             matches = re.findall(r'(\d+) of (\d+) designs', (ROOT/path).read_text())
             self.assertEqual(matches, [(str(scripted), str(total))], path)
 
+    def test_guide_recipe_states_match_designs(self):
+        # Exact phrases: not scripted, unscripted, not yet scripted, cannot,
+        # limitations are, scripted. This checks explicit recipe claims only:
+        # no pronoun resolution, implied section scope, or geometry assertions.
+        token = r"\b([PSAXEFD]\d{2})([a-z](?:[-–][a-z])?(?:/[a-z](?:[-–][a-z])?)*)?\b"
+        state = re.compile(r"\b(not yet scripted|not scripted|unscripted|limitations are|scripted|cannot)\b", re.I)
+
+        def expand(text):
+            ids = set()
+            for match in re.finditer(token, text):
+                base, variants = match.groups()
+                if variants:
+                    for part in variants.split('/'):
+                        ends = re.split('[-–]', part)
+                        ids.update(base + chr(c) for c in range(ord(ends[0]), ord(ends[-1]) + 1))
+                else:
+                    ids.update(rid for rid in self.by_id if rid.startswith(base))
+            return ids
+
+        def claims(text):
+            negative_table = False
+            for paragraph in re.split(r"\n\s*\n", text):
+                if not paragraph.lstrip().startswith('|'):
+                    negative_table = False
+                units = (paragraph.splitlines() if paragraph.lstrip().startswith('|')
+                         else re.split(r"(?<=[.!?])\s+", paragraph))
+                for unit in units:
+                    if re.match(r"\|\s*Not scripted\s*\|", unit, re.I):
+                        negative_table = True
+                        continue
+                    if unit.startswith('|'):
+                        subject = unit.split('|')[1]
+                        if negative_table and expand(subject):
+                            yield expand(subject), False, unit
+                    for match in state.finditer(unit):
+                        prefix = unit[:match.start()]
+                        phrase = match.group().lower()
+                        # Runtime reporting (visible-only A09) is not a static flag.
+                        if re.search(r"reported as\s*$", prefix):
+                            continue
+                        if phrase == 'cannot':
+                            # Only a direct recipe subject, not 'a check cannot pass'.
+                            if not re.search(token + r"(?:\s*\([^)]*\))?\s*$", prefix):
+                                continue
+                        subject = (unit[match.end():] if phrase == 'limitations are'
+                                   else unit.split('|')[1] if unit.startswith('|') else prefix)
+                        yield expand(subject), phrase == 'scripted', unit
+
+        # Exercise abbreviations and both polarities independently of guide text.
+        self.assertEqual(expand('P17a-f, S09a/b, D22b–d/f'),
+                         {*(f'P17{x}' for x in 'abcdef'), 'S09a', 'S09b',
+                          'D22b', 'D22c', 'D22d', 'D22f'})
+        for phrase in ('not scripted', 'unscripted', 'not yet scripted', 'cannot'):
+            self.assertIn(({'P20a'}, False, f'P20a {phrase}'),
+                          list(claims(f'P20a {phrase}')))
+        self.assertEqual(list(claims('S09a/b are scripted.'))[0][:2],
+                         ({'S09a', 'S09b'}, True))
+        self.assertEqual(list(claims('The limitations are P36a–c.'))[0][:2],
+                         ({'P36a', 'P36b', 'P36c'}, False))
+        self.assertEqual(list(claims('| Not scripted | Reason |\n| --- | --- |\n| S09a/b | Missing call |'))[0][:2],
+                         ({'S09a', 'S09b'}, False))
+        self.assertEqual(list(claims('P34 adds a check that cannot pass.')), [])
+        self.assertEqual(list(claims('A09a and A09b are reported as not scripted.')), [])
+        checked = set()
+        for name in ('solidedge.md', 'solidedge-api.md'):
+            for ids, scripted, sentence in claims((ROOT/'builders/docs'/name).read_text()):
+                for rid in ids:
+                    checked.add(rid)
+                    self.assertEqual(self.by_id[rid]['scripted'], scripted,
+                                     f'{name}: {rid}: {sentence.strip()}')
+        self.assertTrue({'P20a', 'P20b', 'S09a', 'S09b', 'F10h'} <= checked)
+
     def test_view_edge_display_refuses_unmeasured_setters(self):
         from builders.gen import solidedge_draft
         for letter in 'abcde':
