@@ -1371,6 +1371,8 @@ fn procedural_second_partials_match_first_partial_differences() {
     use crate::canonical::Carrier;
     use crate::context::Eval;
     use crate::owners::Owners;
+    const STEP: f64 = 1.0e-4;
+    const ERROR: f64 = 1.0e-6;
 
     let circle = SolvedCurveGeometry::Circle(
         CircleCurve::try_new(
@@ -1414,8 +1416,6 @@ fn procedural_second_partials_match_first_partial_differences() {
         ir.finalize();
         cases.push(ir);
     }
-    const STEP: f64 = 1.0e-4;
-    const ERROR: f64 = 1.0e-6;
     for ir in cases {
         let owners = Owners::new(&ir);
         let surface = owners
