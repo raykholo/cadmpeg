@@ -85,6 +85,7 @@ fn solved_kind(geometry: &SolvedCurveGeometry) -> CurveKind {
 }
 
 /// The most periods of a periodic spline whose spans [`CurveChart::span_hulls`] repeats.
+// resource-cap: MAX_HULL_TURNS = 4
 const MAX_HULL_TURNS: f64 = 4.0;
 
 impl<'ir> CurveChart<'ir> {
