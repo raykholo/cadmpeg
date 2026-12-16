@@ -1363,3 +1363,87 @@ fn swept_contacts_converge_from_chord_spines() {
         });
     }
 }
+
+#[test]
+fn procedural_second_partials_match_first_partial_differences() {
+    use crate::budget::PassAllowance;
+    use crate::canonical::placement::Placement;
+    use crate::canonical::Carrier;
+    use crate::context::Eval;
+    use crate::owners::Owners;
+
+    let circle = SolvedCurveGeometry::Circle(
+        CircleCurve::try_new(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            RADIUS,
+        )
+        .unwrap(),
+    );
+    let nurbs = SolvedCurveGeometry::Nurbs(
+        NurbsCurve::new(
+            2,
+            vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            NurbsPoles3::from_lanes(
+                vec![
+                    Point3::new(0.0, 0.0, 0.0),
+                    Point3::new(1.0, 2.0, 0.0),
+                    Point3::new(3.0, 0.0, 0.0),
+                ],
+                None,
+            )
+            .unwrap(),
+            false,
+        )
+        .unwrap(),
+    );
+    let mut cases = vec![revolved_line_band(TOP_RADIUS)];
+    for geometry in [circle, nurbs] {
+        let (mut ir, surface) = seam_cut_band(RADIUS, RADIUS);
+        let curve = add_curve(&mut ir, "derivative-profile", geometry);
+        make_procedural(
+            &mut ir,
+            &surface,
+            "derivative-sweep",
+            ProceduralSurfaceDefinition::LinearSweep(
+                LinearSweepSurfaceConstruction::try_new(curve, Vector3::new(0.0, 0.0, 1.0))
+                    .unwrap(),
+            ),
+        );
+        ir.finalize();
+        cases.push(ir);
+    }
+    const STEP: f64 = 1.0e-4;
+    const ERROR: f64 = 1.0e-6;
+    for ir in cases {
+        let owners = Owners::new(&ir);
+        let surface = owners
+            .surface(ir.geometry.faces[0].surface.as_str())
+            .unwrap();
+        let carrier = Carrier::resolve_in(&owners, surface, Placement::identity()).unwrap();
+        let chart = carrier.chart().unwrap();
+        let ctx = crate::test_support::builders::service_context();
+        let allowance = PassAllowance::new(1 << 26);
+        let work = allowance.face_slice();
+        let eval = Eval {
+            ctx: &ctx,
+            index: &owners.index,
+            work: &work,
+        };
+        let (u, v) = (0.4, 0.6);
+        let exact = chart.second_partials(&eval, u, v).unwrap().unwrap();
+        let lo_u = chart.partials(&eval, u - STEP, v).unwrap();
+        let hi_u = chart.partials(&eval, u + STEP, v).unwrap();
+        let lo_v = chart.partials(&eval, u, v - STEP).unwrap();
+        let hi_v = chart.partials(&eval, u, v + STEP).unwrap();
+        for (expected, (lo, hi)) in exact.second.into_iter().zip([
+            (lo_u.du, hi_u.du),
+            (lo_v.du, hi_v.du),
+            (lo_v.dv, hi_v.dv),
+        ]) {
+            let difference = crate::geom::combine(&[(0.5 / STEP, hi), (-0.5 / STEP, lo)]);
+            assert!(crate::geom::combine(&[(1.0, expected), (-1.0, difference)]).norm() < ERROR);
+        }
+    }
+}

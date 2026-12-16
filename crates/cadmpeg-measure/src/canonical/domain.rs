@@ -195,7 +195,10 @@ impl<'ir> Carrier<'ir> {
                     nurbs.column_offset = Some(distance);
                 }
             }
-            Chart::Procedural(procedural) => procedural.surface = &surface.id,
+            Chart::Procedural(procedural) => {
+                procedural.surface = &surface.id;
+                procedural.directrix = None;
+            }
             _ => return Ok(None),
         }
         carrier.surface = surface;
@@ -282,21 +285,26 @@ impl<'ir> Carrier<'ir> {
         procedural: Option<&'ir ProceduralSurface>,
         body: Placement,
     ) -> Option<(&'static str, ProceduralChart<'ir>)> {
-        let chart = |periods, seeds, seed_counts, clamps, linear_v| ProceduralChart {
-            surface: &surface.id,
-            placement: body,
-            periods,
-            seeds,
-            seed_counts,
-            clamps,
-            linear_v,
-        };
+        let chart =
+            |directrix, axis, periods, seeds, seed_counts, clamps, linear_v| ProceduralChart {
+                directrix: Some(directrix),
+                axis,
+                surface: &surface.id,
+                placement: body,
+                periods,
+                seeds,
+                seed_counts,
+                clamps,
+                linear_v,
+            };
         match definition? {
             ProceduralSurfaceDefinition::LinearSweep(sweep) => {
                 let (period, seeds, clamp) = directrix_parameters(owners, sweep.directrix(), body)?;
                 Some((
                     "linear_sweep",
                     chart(
+                        owners.curve(sweep.directrix().as_str())?,
+                        None,
                         [period, None],
                         [seeds, [0.0, 0.0]],
                         [DIRECTRIX_SEED_COUNT, 0],
@@ -319,6 +327,8 @@ impl<'ir> Carrier<'ir> {
                 Some((
                     "extrusion",
                     chart(
+                        curve,
+                        None,
                         [period, None],
                         [seeds, [0.0, 0.0]],
                         [DIRECTRIX_SEED_COUNT, 0],
@@ -333,6 +343,11 @@ impl<'ir> Carrier<'ir> {
                 Some((
                     "axis_revolution",
                     chart(
+                        owners.curve(revolution.directrix().as_str())?,
+                        Some((revolution.axis_origin().get(), {
+                            let axis = *revolution.axis_direction().as_raw();
+                            axis.scale(1.0 / axis.norm())
+                        })),
                         [Some(std::f64::consts::TAU), period],
                         [[0.0, std::f64::consts::TAU], seeds],
                         [REVOLUTION_ANGLE_SEED_COUNT, DIRECTRIX_SEED_COUNT],

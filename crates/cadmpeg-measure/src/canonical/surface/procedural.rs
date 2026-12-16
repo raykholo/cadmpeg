@@ -3,11 +3,14 @@
 //! first partials at `(u, v)` in the construction's own coordinates, mapped
 //! by the body placement.
 
+use cadmpeg_ir::geometry::Curve;
 use cadmpeg_ir::ids::SurfaceId;
-use cadmpeg_ir::math::Point3;
+use cadmpeg_ir::math::portable::Portable;
+use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::FiniteVector3;
 
-use super::{Chart, Partials};
+use super::{Chart, Partials, SecondPartials};
+use crate::canonical::curve::CurveChart;
 use crate::canonical::placement::Placement;
 use crate::context::Eval;
 use crate::failure::{Measure, MeasureFailure};
@@ -28,6 +31,8 @@ const MAX_PROCEDURAL_INVERSION_STARTS: usize = 4;
 /// result by `placement`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ProceduralChart<'ir> {
+    pub(crate) directrix: Option<&'ir Curve>,
+    pub(crate) axis: Option<(Point3, Vector3)>,
     pub(crate) surface: &'ir SurfaceId,
     pub(crate) placement: Placement,
     pub(crate) periods: [Option<f64>; 2],
@@ -73,6 +78,50 @@ impl ProceduralChart<'_> {
             du: self.placement.vector(local.du.get()),
             dv: self.placement.vector(local.dv.get()),
         })
+    }
+
+    /// Exact second partials when the directrix supplies its acceleration.
+    pub(crate) fn second_partials(
+        &self,
+        eval: &Eval<'_, '_>,
+        u: f64,
+        v: f64,
+    ) -> Measure<Option<SecondPartials>> {
+        let Some(directrix) = self.directrix else {
+            return Ok(None);
+        };
+        let curve = CurveChart::new(directrix, Placement::identity())?;
+        let parameter = if self.axis.is_some() { v } else { u };
+        let Some(acceleration) = curve.second_derivative(eval, parameter)? else {
+            return Ok(None);
+        };
+        let first = self.partials(eval, u, v)?;
+        let second = if let Some((origin, axis)) = self.axis {
+            let (point, tangent) = curve.point_and_tangent(eval, parameter)?;
+            let rotate = |vector: Vector3| {
+                combine(&[
+                    (u.portable_cos(), vector),
+                    (u.portable_sin(), axis.cross(vector)),
+                    (axis.dot(vector) * (1.0 - u.portable_cos()), axis),
+                ])
+            };
+            let radial = rotate(point.vector_from(origin));
+            [
+                axis.cross(axis.cross(radial)),
+                axis.cross(rotate(tangent)),
+                rotate(acceleration),
+            ]
+        } else {
+            [
+                acceleration,
+                Vector3::new(0.0, 0.0, 0.0),
+                Vector3::new(0.0, 0.0, 0.0),
+            ]
+        };
+        Ok(Some(SecondPartials {
+            first,
+            second: second.map(|vector| self.placement.vector(vector)),
+        }))
     }
 
     /// `uv` with each periodic parameter taken into its seed interval and

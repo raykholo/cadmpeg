@@ -992,7 +992,8 @@ impl Chart<'_> {
     ) -> Measure<Option<SecondPartials>> {
         match self {
             Self::Nurbs(nurbs) => nurbs.second_partials(eval, u, v),
-            Self::Procedural(_) | Self::Canal(_) => Ok(None),
+            Self::Procedural(procedural) => procedural.second_partials(eval, u, v),
+            Self::Canal(_) => Ok(None),
             analytic => Ok(analytic.closed_second_partials(u, v)),
         }
     }
