@@ -394,7 +394,7 @@ Three steps rely on sampling or geometric assumptions:
 
 1. Winding numbers use loop polylines refined to `1e-3` of the UV box diagonal (narrower features can flip winding).
 2. Tangent-edge witnesses treat tangent-continuous edges as smooth continuations (cusps vote incorrectly).
-3. Non-analytic curve extrema sample derivatives at Gauss-Kronrod nodes and bisect sign changes (pairs of close roots inside one interval can be missed).
+3. Non-analytic curve extrema sample derivatives at Gauss-Kronrod nodes and bisect sign changes (pairs of close roots inside one interval can be missed). A spline span whose poles stay within the box found so far is not searched.
 
 To compare geometry before and after a code change (within the same `IR_VERSION`):
 

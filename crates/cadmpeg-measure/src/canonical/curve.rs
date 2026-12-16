@@ -16,7 +16,7 @@ use inversion::CurveInverter;
 use super::placement::Placement;
 use crate::context::Eval;
 use crate::failure::{Measure, MeasureFailure};
-use crate::geom::{combine, offset};
+use crate::geom::{combine, offset, Aabb};
 use crate::reason::UnavailableReason;
 use crate::report::CurveKind;
 
@@ -281,6 +281,48 @@ impl<'ir> CurveChart<'ir> {
             Some(Ok((SolvedCurveGeometry::Nurbs(nurbs), _))) => nurbs.knots().to_vec(),
             _ => Vec::new(),
         }
+    }
+
+    /// Each knot span of a nonperiodic spline with the box of the poles that
+    /// carry it; `None` when a weight is negative.
+    pub(crate) fn span_hulls(&self) -> Option<Vec<([f64; 2], Aabb)>> {
+        use cadmpeg_ir::geometry::nurbs::NurbsPoles3;
+        let nurbs = self.nurbs?;
+        if nurbs.periodic() {
+            return None;
+        }
+        let poles: Vec<Point3> = match nurbs.pole_rows() {
+            NurbsPoles3::Polynomial { points } => points
+                .iter()
+                .map(|pole| self.placement.point(pole.get()))
+                .collect(),
+            NurbsPoles3::Rational { points } => {
+                if points.iter().any(|pole| pole.weight.get() < 0.0) {
+                    return None;
+                }
+                points
+                    .iter()
+                    .map(|pole| self.placement.point(pole.point.get()))
+                    .collect()
+            }
+        };
+        let degree = usize::try_from(nurbs.degree()).ok()?;
+        let knots = nurbs.knots().as_slice();
+        let spans = poles
+            .windows(degree + 1)
+            .zip(knots.get(degree..)?.windows(2));
+        Some(
+            spans
+                .filter(|(_, span)| span[0] < span[1])
+                .map(|(poles, span)| {
+                    let mut hull = Aabb::of_point(poles[0]);
+                    for pole in &poles[1..] {
+                        hull.include(*pole);
+                    }
+                    ([span[0], span[1]], hull)
+                })
+                .collect(),
+        )
     }
 
     /// Arithmetic scale of a continuous, nonperiodic spline of degree one to three.

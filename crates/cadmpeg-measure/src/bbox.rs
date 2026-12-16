@@ -235,8 +235,13 @@ fn cubic_box(
     })
 }
 
-/// The box of an evaluated curve between `start` and `end`, from one
-/// extremum sweep of all three coordinates.
+/// The rounding of a pole box as a multiple of the largest coordinate.
+const HULL_ROUNDOFF_FACTOR: f64 = 64.0;
+
+/// The box of an evaluated curve between `start` and `end`, from extremum
+/// sweeps of all three coordinates. A spline span lies in the box of its
+/// poles, so a span whose poles stay within the box found so far is not
+/// swept; the span that can widen the box most comes first.
 fn evaluated_box(
     eval: &Eval<'_, '_>,
     chart: &CurveChart<'_>,
@@ -253,16 +258,59 @@ fn evaluated_box(
             [tangent.x, tangent.y, tangent.z],
         ))
     };
-    let found = extrema(&mut charge, &mut f, low, high, &chart.breaks(), [0.0; 3])?;
     let mut numeric_error: f64 = 0.0;
-    for (axis, found) in found.iter().enumerate() {
-        aabb.min[axis] = aabb.min[axis].min(found.min);
-        aabb.max[axis] = aabb.max[axis].max(found.max);
-        numeric_error = numeric_error.max(found.error);
+    let mut sweep = |aabb: &mut Aabb, [low, high]: [f64; 2], breaks: &[f64]| -> Measure<()> {
+        let found = extrema(&mut charge, &mut f, low, high, breaks, [0.0; 3])?;
+        for (axis, found) in found.iter().enumerate() {
+            aabb.min[axis] = aabb.min[axis].min(found.min);
+            aabb.max[axis] = aabb.max[axis].max(found.max);
+            numeric_error = numeric_error.max(found.error);
+        }
+        Ok(())
+    };
+    let Some(hulls) = chart.span_hulls() else {
+        sweep(&mut aabb, [low, high], &chart.breaks())?;
+        return Ok(CurveBox {
+            aabb,
+            numeric_error,
+        });
+    };
+    eval.charge(hulls.len())?;
+    let mut spans = Vec::new();
+    for (span, hull) in hulls {
+        let span = [span[0].max(low), span[1].min(high)];
+        if span[0] < span[1] {
+            aabb.include(chart.point(eval, span[0])?);
+            aabb.include(chart.point(eval, span[1])?);
+            spans.push((span, hull));
+        }
+    }
+    let excess = |aabb: &Aabb, hull: &Aabb| {
+        (0..3)
+            .map(|axis| (aabb.min[axis] - hull.min[axis]).max(hull.max[axis] - aabb.max[axis]))
+            .fold(0.0, f64::max)
+    };
+    let ends = aabb;
+    spans.sort_by(|left, right| excess(&ends, &right.1).total_cmp(&excess(&ends, &left.1)));
+    let resolution = HULL_ROUNDOFF_FACTOR
+        * f64::EPSILON
+        * aabb
+            .min
+            .iter()
+            .chain(&aabb.max)
+            .fold(0.0, |scale: f64, value| scale.max(value.abs()));
+    let mut skipped: f64 = 0.0;
+    for (span, hull) in spans {
+        let beyond = excess(&aabb, &hull);
+        if beyond > resolution {
+            sweep(&mut aabb, span, &[])?;
+        } else {
+            skipped = skipped.max(beyond);
+        }
     }
     Ok(CurveBox {
         aabb,
-        numeric_error,
+        numeric_error: numeric_error.max(skipped),
     })
 }
 
@@ -331,6 +379,35 @@ mod tests {
         assert!((found.aabb.max[0] - 4.0).abs() < EPS_CUBIC_BOX);
         assert!((found.aabb.max[1] - 3.0).abs() < EPS_CUBIC_BOX);
         assert!(found.aabb.min[2].abs() < EPS_CUBIC_BOX && found.aabb.max[2].abs() < EPS_CUBIC_BOX);
+    }
+
+    #[test]
+    fn a_long_spline_of_degree_four_has_a_measurable_box() {
+        use cadmpeg_ir::math::Point3;
+        const SPANS: u32 = 5000;
+        let end = f64::from(SPANS);
+        let mut knots = vec![0.0; 5];
+        knots.extend((1..SPANS).map(f64::from));
+        knots.extend([end; 5]);
+        let points = (0..SPANS + 4)
+            .map(|i| {
+                let angle = f64::from(i) * 0.01;
+                let ripple = 1.0 + f64::from(i % 3) * 1.0e-6;
+                Point3::new(
+                    10.0 * ripple * angle.cos(),
+                    10.0 * ripple * angle.sin(),
+                    f64::from(i),
+                )
+            })
+            .collect();
+        let found =
+            polynomial_box(knots, points, [0.0, end]).expect("box within one edge work slice");
+        for axis in 0..2 {
+            assert!((found.aabb.min[axis] + 10.0).abs() < 1.0e-3);
+            assert!((found.aabb.max[axis] - 10.0).abs() < 1.0e-3);
+        }
+        assert!(found.aabb.min[2].abs() < EPS_CUBIC_BOX);
+        assert!((found.aabb.max[2] - (end + 3.0)).abs() < EPS_CUBIC_BOX);
     }
 
     #[test]
