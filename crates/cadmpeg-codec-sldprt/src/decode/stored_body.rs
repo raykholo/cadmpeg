@@ -64,6 +64,38 @@ mod tests {
     }
 
     #[test]
+    fn each_solid_operation_reports_a_missing_body() {
+        for role in [
+            Role::Extrude(Profile::Unread),
+            Role::Revolve(Profile::Unread),
+            Role::Sweep {
+                profile: Profile::Unread,
+                path: false,
+            },
+        ] {
+            let mut read = part();
+            read.nodes[0].role = role;
+            assert_eq!(
+                missing_reason(&read, None).as_deref(),
+                Some("Part has solid features but no body: no stored body.")
+            );
+        }
+    }
+
+    #[test]
+    fn rollback_after_a_solid_does_not_explain_an_empty_model() {
+        let rollback = Reading::RolledBack {
+            after: "Boss".to_owned(),
+            later: vec!["Sketch".to_owned()],
+            recorded: Default::default(),
+        };
+        assert_eq!(
+            missing_reason(&part(), Some(&rollback)).as_deref(),
+            Some("Part has solid features but no body: no stored body.")
+        );
+    }
+
+    #[test]
     fn rolled_back_part_states_the_mark_reason() {
         let rollback = Reading::RolledBack {
             after: "Sketch".to_owned(),
