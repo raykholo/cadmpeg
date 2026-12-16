@@ -242,14 +242,31 @@ fn shared_signs_dual<const N: usize>(
     let original_len = vectors.len();
     order.sort_by(|a, b| size(&vectors[*b]).total_cmp(&size(&vectors[*a])));
     let vectors: Vec<[f64; N]> = order.iter().map(|index| vectors[*index]).collect();
-    let mut suffix = vec![[0.0; N]; vectors.len() + 1];
-    for i in (0..vectors.len()).rev() {
+    let mut grouped = Vec::<[f64; N]>::new();
+    let mut members = Vec::<Vec<(usize, bool)>>::new();
+    for (index, vector) in vectors.iter().enumerate() {
+        let negative = vector.iter().find(|v| **v != 0.0).is_some_and(|v| *v < 0.0);
+        let canonical = vector.map(|v| if negative { -v } else { v });
+        if let Some(group) = grouped.iter().position(|v| *v == canonical) {
+            members[group].push((index, negative));
+        } else {
+            grouped.push(canonical);
+            members.push(vec![(index, negative)]);
+        }
+    }
+    let counts: Vec<usize> = members.iter().map(Vec::len).collect();
+    let mut suffix = vec![[0.0; N]; grouped.len() + 1];
+    for i in (0..grouped.len()).rev() {
         for axis in 0..N {
-            suffix[i][axis] = suffix[i + 1][axis] + vectors[i][axis].abs();
+            suffix[i][axis] = suffix[i + 1][axis];
+            for _ in 0..counts[i] {
+                suffix[i][axis] += grouped[i][axis].abs();
+            }
         }
     }
     let mut search = Search {
-        vectors: &vectors,
+        vectors: &grouped,
+        counts: &counts,
         suffix: &suffix,
         error,
         pass,
@@ -258,7 +275,13 @@ fn shared_signs_dual<const N: usize>(
     };
     let mut path = Vec::new();
     let found = if search.visit(fixed, &mut path) {
-        search.found?
+        let mut expanded = vec![None; vectors.len()];
+        for (group, verdict) in members.iter().zip(search.found?) {
+            for &(index, negative) in group {
+                expanded[index] = verdict.map(|v| v != negative);
+            }
+        }
+        expanded
     } else {
         four_list_dual(fixed, &vectors, error, pass, MAX_MITM_STEPS)?
     };
@@ -271,6 +294,7 @@ fn shared_signs_dual<const N: usize>(
 
 struct Search<'a, const N: usize> {
     vectors: &'a [[f64; N]],
+    counts: &'a [usize],
     suffix: &'a [[f64; N]],
     error: [f64; 2],
     pass: &'a PassAllowance,
@@ -279,7 +303,7 @@ struct Search<'a, const N: usize> {
 }
 
 impl<const N: usize> Search<'_, N> {
-    fn visit(&mut self, sum: [f64; N], path: &mut Vec<bool>) -> bool {
+    fn visit(&mut self, sum: [f64; N], path: &mut Vec<Option<bool>>) -> bool {
         if self.nodes == MAX_CLOSURE_NODES
             || (self.nodes.is_multiple_of(WORK_BATCH) && !self.pass.charge_committed(WORK_BATCH))
         {
@@ -303,10 +327,10 @@ impl<const N: usize> Search<'_, N> {
         if i == self.vectors.len() {
             if closes(&sum, self.error) {
                 match &mut self.found {
-                    None => self.found = Some(path.iter().copied().map(Some).collect()),
+                    None => self.found = Some(path.clone()),
                     Some(found) => {
                         for (shared, sign) in found.iter_mut().zip(path.iter()) {
-                            if *shared != Some(*sign) {
+                            if *shared != *sign {
                                 *shared = None;
                             }
                         }
@@ -315,16 +339,26 @@ impl<const N: usize> Search<'_, N> {
             }
             return true;
         }
-        for agrees in [true, false] {
-            path.push(agrees);
-            let next = std::array::from_fn(|axis| {
-                sum[axis]
-                    + if agrees {
+        // A count enumerates all sums of identical vectors. At an interior
+        // count, permutations put either sign on every member, so none is forced.
+        for positive in 0..=self.counts[i] {
+            path.push(if positive == 0 {
+                Some(false)
+            } else if positive == self.counts[i] {
+                Some(true)
+            } else {
+                None
+            });
+            let mut next = sum;
+            for member in 0..self.counts[i] {
+                for (axis, value) in next.iter_mut().enumerate() {
+                    *value += if member < positive {
                         self.vectors[i][axis]
                     } else {
                         -self.vectors[i][axis]
-                    }
-            });
+                    };
+                }
+            }
             if !self.visit(next, path) {
                 return false;
             }
@@ -684,6 +718,69 @@ mod tests {
             }
         }
         found
+    }
+
+    #[test]
+    fn repeated_and_mirrored_groups_preserve_forced_and_ambiguous_signs() {
+        for mirrored in [false, true] {
+            for magnitude in [10.0, 1.3] {
+                let mut vectors: Vec<[f64; 3]> = (0..43)
+                    .map(|i| {
+                        [
+                            if mirrored && i % 2 == 0 {
+                                -magnitude
+                            } else {
+                                magnitude
+                            },
+                            0.0,
+                            0.0,
+                        ]
+                    })
+                    .collect();
+                vectors.push([0.0, 100.0, 0.0]);
+                for error in [0.01, 0.00001] {
+                    let mut expected = vec![None; 43];
+                    expected.push(Some(true));
+                    assert_eq!(
+                        shared_signs(
+                            [-magnitude, -100.0, 0.0],
+                            &vectors,
+                            error,
+                            &PassAllowance::new(MAX_MITM_STEPS),
+                        ),
+                        Some(expected),
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn counted_groups_match_exhaustive_with_equal_and_opposite_vectors() {
+        let mut seed = 17_u32;
+        for count in 3..=10 {
+            for _ in 0..20 {
+                let mut vectors: Vec<[f64; 3]> = (0..count)
+                    .map(|_| {
+                        std::array::from_fn(|_| {
+                            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                            f64::from(seed % 9) - 4.0
+                        })
+                    })
+                    .collect();
+                vectors[1] = vectors[0];
+                vectors[2] = vectors[0].map(|v| -v);
+                let fixed = vectors.iter().enumerate().fold([0.0; 3], |sum, (i, v)| {
+                    std::array::from_fn(|axis| {
+                        sum[axis] + if i % 2 == 0 { v[axis] } else { -v[axis] }
+                    })
+                });
+                assert_eq!(
+                    shared_signs(fixed, &vectors, 0.0, &PassAllowance::new(MAX_MITM_STEPS)),
+                    exhaustive(fixed, &vectors, 0.0),
+                );
+            }
+        }
     }
 
     #[test]
