@@ -514,6 +514,8 @@ Its object identifiers after the end of its function name are:
 `n` is the number of consecutive `CLSID_JMTopologyProxy` identifiers from
 72 bytes after the name. A round of the three edges that meet at one corner
 holds three sets of kind `1`, one for each edge, each with its own radius.
+In a round with one set for each edge, `n` equals the number of selected
+edges. A set whose proxy selects more than one edge is open (DR-1282).
 
 Set kind `2` is a variable radius. In a round of one set of kind `2`, the
 radius slot of the set holds `0`. The vertex proxies follow: `m` consecutive
