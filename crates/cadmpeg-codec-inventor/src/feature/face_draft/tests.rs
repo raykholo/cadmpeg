@@ -182,7 +182,12 @@ fn each_face_draft_node_reports_the_assumed_family() {
         loss.code,
         crate::loss::InventorLossCode::FeatureClassFamilyAssumed.kind()
     );
-    for role in ["face picks", "pull direction or neutral plane", "angle", "side"] {
+    for role in [
+        "face picks",
+        "pull direction or neutral plane",
+        "angle",
+        "side",
+    ] {
         assert!(loss.message.contains(role), "{loss:?}");
     }
     assert!(loss.message.contains("these operands remain native"));
