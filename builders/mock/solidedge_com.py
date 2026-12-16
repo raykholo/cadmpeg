@@ -228,6 +228,59 @@ for member in ('AddByFill','AddByFillEx'):
     ARRAY_TYPES[('Patterns',member)]={3:'Profile'}
 ARRAY_TYPES[('Patterns','AddByCircularEx')]={5:'Double'}
 FEATURE_TYPES={'MultiEdgeFlange','ContourFlange','Unbend','Rebend','CloseCorner','Hem','Flange','Tab','Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
+# Zero-based count/array argument pairs. Only input arrays are included;
+# GetBodyArray returns its count and array through output parameters.
+COUNT_ARRAY_PAIRS = {
+    ('Rounds', 'Add'): ((0, 1), (0, 2)),
+    ('Rounds', 'AddVariable'): ((0, 1), (2, 3), (2, 4)),
+    ('Chamfers', 'AddEqualSetback'): ((0, 1),),
+    ('Chamfers', 'AddUnequalSetback'): ((1, 2),),
+    ('Chamfers', 'AddSetbackAngle'): ((1, 2),),
+    ('Relations3d', 'AddRigidSet'): ((0, 1),),
+    ('Models', 'AddFiniteExtrudedProtrusion'): ((0, 1),),
+    ('Models', 'AddFiniteRevolvedProtrusion'): ((0, 1),),
+    ('Models', 'AddFiniteBaseHelix'): ((2, 3),),
+    ('Models', 'AddSweptProtrusion'): ((0, 1), (0, 2), (3, 4), (3, 5)),
+    ('Models', 'AddLoftedProtrusion'): ((0, 1), (0, 2)),
+    ('ExtrudedCutouts', 'Add'): ((0, 1),),
+    ('ExtrudedCutouts', 'AddThroughAllMultiBody'): ((0, 1), (4, 5)),
+    ('ExtrudedCutouts', 'AddFiniteMultiBody'): ((0, 1), (5, 6)),
+    ('MirrorCopies', 'Add'): ((1, 2),),
+    ('Threads', 'Add'): ((1, 2), (1, 3)),
+    ('Threads', 'AddEx'): ((1, 2), (1, 3)),
+}
+for member in SIGNATURES['Patterns']:
+    if member.startswith('Add'):
+        COUNT_ARRAY_PAIRS['Patterns', member] = ((0, 1),)
+COUNT_ARRAY_PAIRS['Patterns', 'Add'] = ((0, 1),)
+for member in ('AddByFill', 'AddByFillEx'):
+    COUNT_ARRAY_PAIRS['Patterns', member] += ((2, 3),)
+for member in ('AddByCurve', 'AddByCurveEx'):
+    COUNT_ARRAY_PAIRS['Patterns', member] += ((3, 4), (11, 12))
+for member in ('AddByCurveSync', 'AddByCurveSyncEx'):
+    COUNT_ARRAY_PAIRS['Patterns', member] += ((2, 3),)
+for kind in ('Intersects', 'Splits', 'Subtracts', 'Unions',
+             '_IIntersectsAuto', '_ISplitsAuto', '_ISubtractsAuto', '_IUnionsAuto'):
+    for member in (('Add', 'AddEx') if 'Subtracts' in kind else ('Add',)):
+        COUNT_ARRAY_PAIRS[kind, member] = ((0, 1), (2, 3))
+for kind in ('CopyConstructions', '_ICopyConstructionsAuto'):
+    for member in ('Add', 'AddEx'):
+        COUNT_ARRAY_PAIRS[kind, member] = ((11, 12),)
+
+
+def validate_array_counts(kind, name, args):
+    for count, index in COUNT_ARRAY_PAIRS.get((kind, name), ()):
+        actual = len(args[index])
+        if args[count] != actual:
+            detail = ''
+            if (kind, name) in (('Rounds', 'Add'), ('Chamfers', 'AddEqualSetback')):
+                detail = ('; Solid Edge silently truncates a longer edge array '
+                          'to the first edge when count is 1')
+            raise TypeError(f'{kind}.{name}: count argument {count + 1} '
+                            f'is {args[count]}, array argument {index + 1} '
+                            f'has length {actual}{detail}')
+
+
 def validate_call(kind,name,args):
     key=(kind,name)
     for index,want in ARRAY_TYPES.get(key,{}).items():
@@ -248,6 +301,7 @@ def validate_call(kind,name,args):
         if (kind in ('Patterns','MirrorCopies')) and index in (1 if kind=='Patterns' else 2,):
             mixed=kind=='MirrorCopies' and element=='Object' and len({v.kind for v in args[index] if isinstance(v,Node)})>1 and all(isinstance(v,Node) and v.kind in FEATURE_TYPES for v in args[index])
             if element not in FEATURE_TYPES and not mixed:raise DispatchTypeMismatch(kind+'.'+name)
+    validate_array_counts(kind, name, args)
     if key==('Patterns','AddByCircular'):
         if len(args[5])!=3:raise TypeError('AxisPoint requires three world coordinates')
         if args[3]<2 or args[4]==0:raise TypeError('invalid circular spacing/count')
@@ -292,14 +346,6 @@ def validate_call(kind,name,args):
         if args[0].kind=='Line' and args[1] not in (0,1) or args[2].kind=='Line' and args[3] not in (0,1):raise TypeError('line keypoints are 0/1')
     if kind in ('ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes') and name.startswith('Add') and not name.endswith('MultiBody'):
         if args[0].kind!='Profile':raise TypeError('Profile interface required')
-    if kind in ('Rounds','Chamfers') and name.startswith('Add'):
-        index=2 if name in ('AddUnequalSetback','AddSetbackAngle') else 1
-        count=1 if index==2 else 0
-        # Measured one-set route: a flat typed array may hold up to three edges.
-        # Round radii are per set, not per edge (dr1271a saved/reopened all counts).
-        if not (len(args[index])==args[count] or (name in ('Add','AddEqualSetback') and args[count]==1 and 1 <= len(args[index]) <= 3)):raise TypeError('edge set count mismatch')
-        if kind=='Rounds' and name=='Add' and args[0]!=len(args[2]):raise TypeError('radius count mismatch')
-        if name=='AddVariable' and (args[2]!=len(args[3]) or args[2]!=len(args[4])):raise TypeError('vertex count mismatch')
     if kind=='Thinwalls' and args[0] not in ('FeaturePropertyConstants.igInside','FeaturePropertyConstants.igOutside'):raise TypeError('Thinwall thickness side requires igInside/igOutside')
     if kind in ('Patterns','MirrorCopies'):
         count,index=(1,2) if kind=='MirrorCopies' else (0,1)

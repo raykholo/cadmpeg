@@ -30,6 +30,66 @@ HOST=(ROOT/'builders/gen/solidedge_host.vb').read_text(encoding='utf-8')     # b
 MAIN=(ROOT/'builders/gen/solidedge_main.vb').read_text(encoding='utf-8')     # the program Solid Edge starts (Tools > Macros > Run Macro)
 
 class SolidEdgeTests(unittest.TestCase):
+    def test_count_array_pairs_reject_short_and_long_arrays(self):
+        from builders.mock.solidedge_com import COUNT_ARRAY_PAIRS, validate_array_counts
+        # Each family and overload, including secondary counts, is exercised.
+        for (kind, member), pairs in COUNT_ARRAY_PAIRS.items():
+            size = max(max(pair) for pair in pairs) + 1
+            good = [None] * size
+            for count, index in pairs:
+                good[count] = 1
+                good[index] = TypedArray('Object', [object()])
+            validate_array_counts(kind, member, good)
+            for count, index in pairs:
+                for length in (0, 2, 3):
+                    bad = good.copy()
+                    bad[index] = TypedArray('Object', [object()] * length)
+                    with self.subTest(api=kind+'.'+member, array=index, length=length):
+                        with self.assertRaisesRegex(TypeError, kind+r'\.'+member+': count argument'):
+                            validate_array_counts(kind, member, bad)
+
+    def test_round_and_chamfer_dispatch_reports_silent_truncation(self):
+        for kind, member in (('Rounds', 'Add'), ('Chamfers', 'AddEqualSetback')):
+            for length in (2, 3):
+                app = Application()
+                args = [1, TypedArray('Edge', [Node(app, 'Edge')] * length),
+                        TypedArray('Double', [0.001]) if kind == 'Rounds' else 0.001]
+                with self.subTest(api=kind+'.'+member, length=length):
+                    with self.assertRaisesRegex(TypeError, 'silently truncates.*first edge'):
+                        Node(app, kind).call(member, *args)
+                    self.assertEqual(app.calls, [])
+
+    def test_every_scripted_plan_has_matching_array_counts(self):
+        from unittest.mock import patch
+        import builders.mock.solidedge_com as mock
+        mismatches = []
+        checked = []
+        original = mock.validate_array_counts
+        def check(kind, member, args):
+            checked.append((kind, member))
+            try:
+                original(kind, member, args)
+            except TypeError as error:
+                mismatches.append(str(error))
+                raise
+        for row in self.designs:
+            if not row['scripted']:
+                continue
+            # Inspect every planned call even if execution stops at an earlier
+            # geometry or dependency check. Array descriptors retain their length.
+            for _, receiver, member, args, action in row['plan']:
+                kind = receiver.rsplit('.', 1)[-1]
+                for count, index in mock.COUNT_ARRAY_PAIRS.get((kind, member), ()):
+                    with self.subTest(recipe=row['id'], api=kind+'.'+member, array=index):
+                        self.assertEqual(args[count], len(args[index]['items']))
+            mismatches.clear()
+            with self.subTest(recipe=row['id']):
+                with patch.object(mock, 'validate_array_counts', side_effect=check):
+                    run([row], Application(), self.tmp.name)
+                self.assertEqual(mismatches, [], row['id'])
+        self.assertIn(('Rounds', 'Add'), checked)
+        self.assertIn(('Patterns', 'AddByRectangular'), checked)
+
     def test_measured_mock_signatures(self):
         # Checked-in reflection excerpt: independent of the mock's declarations.
         rows = (Path(__file__).with_name('solidedge-signatures.txt')).read_text().splitlines()
