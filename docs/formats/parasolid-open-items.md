@@ -198,6 +198,25 @@ the same model transmitted in the direct form.
 
 **Conflict.** None.
 
+## XX-TBD: Field lists of direct schema 34001
+
+**Question.** Which field lists does direct schema `SCH_3400000_34001`
+state for BODY and ATTRIB_DEF?
+
+**Known.** The text form states the schema-30100 BODY prefix of 34 scalar
+values, then two decimal zeros before the next ATTRIBUTE node. The
+ATTRIB_DEF legal-owner lane holds 16 logical characters; the base-13006
+list states 14. The direct form carries no first-use edit program that
+names the additional BODY fields or declares the wider legal-owner extent.
+The schema-30100 lists alone do not give the next node cursor for this form.
+
+**Need.** Save a solid cylinder in direct and embedded schema-34001 text
+transmit forms. Compare the embedded BODY and ATTRIB_DEF declarations with
+the direct node values. Change each additional BODY field independently
+and compare the transmitted values.
+
+**Conflict.** None.
+
 ## Native parameter of an `xyz3` chart point
 
 **Question.** Which native parameter does an INTERSECTION state at each point
