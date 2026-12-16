@@ -949,8 +949,7 @@ pub(crate) fn align_configuration_parameter_kinds(
             let Some(canonical) = parameter_kinds.get(parameter) else {
                 return true;
             };
-            let compatible =
-                std::mem::discriminant(&**canonical) == std::mem::discriminant(value);
+            let compatible = std::mem::discriminant(&**canonical) == std::mem::discriminant(value);
             if !compatible {
                 unread.push(&format!(
                     "{} in {}",
