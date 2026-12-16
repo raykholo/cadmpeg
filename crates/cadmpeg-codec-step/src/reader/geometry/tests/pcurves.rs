@@ -1073,3 +1073,129 @@ fn free_surface_curve_keeps_its_three_dimensional_basis_reachable() {
             && finding.entity.as_deref() == Some("step:data:curve#83")
     }));
 }
+
+#[test]
+fn pcurve_direction_follows_curve_sense_with_reversed_edge_vertices() {
+    let source = std::str::from_utf8(include_bytes!("../../../../tests/fixtures/ap214_sheet.p21"))
+        .unwrap()
+        .replace(
+            "#19=EDGE_CURVE('',#6,#7,#57,.T.);",
+            "#19=EDGE_CURVE('',#7,#6,#57,.F.);",
+        )
+        .replace(
+            "#22=ORIENTED_EDGE('',*,*,#19,.T.);",
+            "#22=ORIENTED_EDGE('',*,*,#19,.F.);",
+        );
+    let decoded = StepCodec::default()
+        .decode(&mut Cursor::new(source), &DecodeOptions::default())
+        .expect("decode reversed edge with unchanged curve direction");
+    assert!(decoded.ir().geometry.coedges.iter().any(|coedge| {
+        coedge
+            .pcurves
+            .iter()
+            .any(|use_| use_.pcurve.as_str() == "step:data:pcurve#56")
+    }));
+    assert!(!decoded.report().losses.iter().any(|loss| {
+        loss.code == StepLossCode::PcurveEndpointsDiscontinuous.kind()
+            || loss.code == StepLossCode::PcurveLocusDiscontinuous.kind()
+    }));
+}
+
+#[test]
+fn offset_plane_pcurve_inherits_support_length_parameters() {
+    let source = std::str::from_utf8(include_bytes!("../../../../tests/fixtures/ap214_sheet.p21"))
+        .unwrap()
+        .replace("SI_UNIT(.MILLI.,.METRE.)", "SI_UNIT(.CENTI.,.METRE.)")
+        .replace(
+            "#27=AXIS2_PLACEMENT_3D('',#3,#9,#10);",
+            "#70=CARTESIAN_POINT('',(0.,0.,-2.));\n#27=AXIS2_PLACEMENT_3D('',#70,#9,#10);",
+        )
+        .replace(
+            "#28=PLANE('',#27);",
+            "#71=PLANE('',#27);\n#28=OFFSET_SURFACE('',#71,2.,.F.);",
+        );
+    let decoded = StepCodec::default()
+        .decode(&mut Cursor::new(source), &DecodeOptions::default())
+        .expect("decode offset plane in centimetres");
+    assert!(decoded.ir().geometry.coedges.iter().any(|coedge| {
+        coedge
+            .pcurves
+            .iter()
+            .any(|use_| use_.pcurve.as_str() == "step:data:pcurve#56")
+    }));
+    assert!(!decoded.report().losses.iter().any(|loss| {
+        loss.code == StepLossCode::PcurveEndpointsDiscontinuous.kind()
+    }));
+}
+
+#[test]
+fn cylindrical_pcurve_uses_declared_degree_context() {
+    let source = std::str::from_utf8(include_bytes!("data/pc01_surface_parameter.p21"))
+        .unwrap()
+        .replace(
+            "GLOBAL_UNIT_ASSIGNED_CONTEXT((#1))",
+            "GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#42))",
+        )
+        .replace(
+            "#37=CARTESIAN_POINT('',(3.141592653589793,0.));",
+            "#37=CARTESIAN_POINT('',(180.,0.));",
+        )
+        .replace(
+            "ENDSEC;\nEND-ISO-10303-21;",
+            "#42=(CONVERSION_BASED_UNIT('degree',#43) NAMED_UNIT(#45) PLANE_ANGLE_UNIT());\n#43=PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(0.017453292519943295),#44);\n#44=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#45=DIMENSIONAL_EXPONENTS(0.,0.,0.,0.,0.,0.,0.);\nENDSEC;\nEND-ISO-10303-21;",
+        );
+    let decoded = StepCodec::default()
+        .decode(&mut Cursor::new(source), &DecodeOptions::default())
+        .expect("decode cylindrical pcurve with explicit degree unit");
+    assert!(decoded.ir().geometry.coedges.iter().any(|coedge| {
+        coedge
+            .pcurves
+            .iter()
+            .any(|use_| use_.pcurve.as_str() == "step:data:pcurve#34")
+    }));
+    assert!(!decoded.report().losses.iter().any(|loss| {
+        loss.code == StepLossCode::PcurveEndpointsDiscontinuous.kind()
+    }));
+}
+
+#[test]
+fn planar_pcurve_endpoint_admission_converts_linear_parameters() {
+    let source = std::str::from_utf8(include_bytes!("../../../../tests/fixtures/ap214_sheet.p21"))
+        .unwrap()
+        .replace("SI_UNIT(.MILLI.,.METRE.)", "SI_UNIT(.CENTI.,.METRE.)");
+    let decoded = StepCodec::default()
+        .decode(&mut Cursor::new(source), &DecodeOptions::default())
+        .expect("decode planar centimetre chart");
+    assert!(decoded.ir().geometry.coedges.iter().any(|coedge| {
+        coedge
+            .pcurves
+            .iter()
+            .any(|use_| use_.pcurve.as_str() == "step:data:pcurve#56")
+    }));
+}
+
+#[test]
+fn trimmed_pcurve_endpoint_admission_uses_translated_line_parameter() {
+    let source = std::str::from_utf8(include_bytes!("../../../../tests/fixtures/ap214_sheet.p21"))
+        .unwrap()
+        .replace(
+            "#51=CARTESIAN_POINT('',(0.,0.));",
+            "#51=CARTESIAN_POINT('',(-5.,0.));",
+        )
+        .replace(
+            "#54=LINE('',#51,#53);",
+            "#54=TRIMMED_CURVE('',#71,(PARAMETER_VALUE(5.)),(PARAMETER_VALUE(15.)),.T.,.PARAMETER.);\n#71=LINE('',#51,#53);",
+        );
+    let decoded = StepCodec::default()
+        .decode(&mut Cursor::new(source), &DecodeOptions::default())
+        .expect("decode translated pcurve trim");
+    let use_ = decoded
+        .ir()
+        .geometry
+        .coedges
+        .iter()
+        .flat_map(|coedge| &coedge.pcurves)
+        .find(|use_| use_.pcurve.as_str() == "step:data:pcurve#56")
+        .expect("pcurve relation");
+    assert_eq!(use_.parameter_range, None);
+}
