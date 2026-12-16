@@ -8,7 +8,6 @@ use super::assembly::{
     valid_class_363_operand_path_link, valid_component_insert_role,
     valid_component_pattern_occurrences,
 };
-use super::links::{thread_class_pair_holds, thread_designation_offset_holds};
 use super::work_geometry::{valid_work_plane_construction, valid_work_point_construction};
 use super::{
     design_stream, push_constant_finding, Ctx, EPS_VALIDATE_VALIDATE_PARAMETER_SCOPES_E10,
@@ -1418,43 +1417,20 @@ pub(super) fn validate_parameter_scopes(
         let thread_link = match scope.thread_construction() {
             None => true,
             Some(construction) => {
-                let references = scope
-                    .reference_members()
-                    .values()
-                    .copied()
-                    .collect::<Vec<_>>();
-                let expected_groups = if construction.form
-                    == records::feature::thread::DesignThreadForm::StandardExtended
-                {
-                    construction
-                        .form
-                        .owner_ordinals(scope, &native.design_parameter_owners)
-                        .map(|ordinals| {
-                            records::feature::thread::DesignThreadForm::extended_standard_face_groups(
-                                &references,
-                                ordinals,
-                            )
-                        })
-                        .unwrap_or_default()
-                } else {
-                    construction.form.face_groups(&references)
-                };
+                let expected_groups = construction
+                    .form
+                    .scoped_face_groups(scope, &native.design_parameter_owners);
                 construction
                     .form
                     .owners_hold(scope, &native.design_parameter_owners)
                     && construction
                         .form
                         .reference_count_holds(scope.reference_members().len())
-                    && thread_class_pair_holds(
-                        construction.form,
-                        &scope.class_tag,
-                        &scope.paired_class_tag,
-                    )
                     && construction.face_group_record_indices == expected_groups
-                    && thread_designation_offset_holds(
-                        construction.form,
+                    && construction.form.designation_offset_holds(
                         construction.designation_offset,
                         scope.byte_offset(),
+                        construction.class.as_str(),
                     )
                     && match construction.form {
                         records::feature::thread::DesignThreadForm::Compact(Some(reference))
@@ -1468,6 +1444,7 @@ pub(super) fn validate_parameter_scopes(
                         | records::feature::thread::DesignThreadForm::Standard
                         | records::feature::thread::DesignThreadForm::StandardLegacy
                         | records::feature::thread::DesignThreadForm::StandardExtended
+                        | records::feature::thread::DesignThreadForm::StandardOwnersLeading
                         | records::feature::thread::DesignThreadForm::StandardCompact
                         | records::feature::thread::DesignThreadForm::CompactLegacy
                         | records::feature::thread::DesignThreadForm::CompactOwnersLeading
@@ -1487,6 +1464,7 @@ pub(super) fn validate_parameter_scopes(
                                     | records::feature::thread::DesignThreadForm::CompactLegacy
                                     | records::feature::thread::DesignThreadForm::CompactOwnersLeading
                                     | records::feature::thread::DesignThreadForm::CompactOwnersTrailing
+                                    | records::feature::thread::DesignThreadForm::StandardOwnersLeading
                             ) {
                                 let Some(reference_ordinal) =
                                     group_ordinal.checked_mul(2).and_then(|ordinal| {
