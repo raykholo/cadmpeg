@@ -2550,6 +2550,54 @@ mod tests {
     }
 
     #[test]
+    fn a_coarse_spine_chart_keeps_the_stated_contact_radius() {
+        let floor = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let wall = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let spine = polyline(
+            &[0.0, 1.0, 2.0],
+            &[
+                Point3::new(0.0, 3.125, 2.875),
+                Point3::new(5.0, 2.875, 3.125),
+                Point3::new(10.0, 3.125, 2.875),
+            ],
+        );
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+        let solved_spines = super::SolvedSpines::default();
+        let geometry = super::BlendGeometry::new(
+            &ctx,
+            &spine,
+            [vec![Side::Surface(&floor)], vec![Side::Surface(&wall)]],
+            3.0,
+            &solved_spines,
+        )
+        .unwrap();
+        for parameter in [0.0, 0.25, 1.0, 1.75, 2.0] {
+            let center = geometry.center(parameter).unwrap();
+            assert!((center.y - 3.0).abs() < 1.0e-7);
+            assert!((center.z - 3.0).abs() < 1.0e-7);
+            let section = geometry.section(parameter).unwrap();
+            for (across, expected) in [
+                (0.0, Point3::new(5.0 * parameter, 3.0, 0.0)),
+                (1.0, Point3::new(5.0 * parameter, 0.0, 3.0)),
+            ] {
+                let contact = super::arc_point(&section, across);
+                assert!(contact.distance(expected) < 1.0e-7);
+                assert!((contact.distance(center) - 3.0).abs() < 1.0e-7);
+            }
+        }
+    }
+
+    #[test]
     fn a_pair_member_is_the_one_the_stored_spine_lies_at_the_radius_from() {
         // A unit ball rolls along y on the floor z = 0 with its center on
         // x = 1, z = 1. The pair's other member, the wall x = 1.05, passes
