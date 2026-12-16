@@ -585,6 +585,23 @@ impl<'ir> CanalChart<'ir> {
         Ok(self.spine()?.creases())
     }
 
+    /// The centre and the unit axis of the section at spine parameter `t`, or
+    /// `None` where the canal has no section there. Every canal point at `t`
+    /// lies in the plane through the centre across the axis, at the radius
+    /// from the centre.
+    pub(crate) fn section(
+        &self,
+        eval: &Eval<'_, '_>,
+        t: f64,
+    ) -> Measure<Option<(Point3, Vector3)>> {
+        let t = Self::spine_parameter(&self.spine()?, t);
+        match self.cached_frame(eval, t) {
+            Ok(frame) => Ok(Some((frame.centre, frame.axis))),
+            Err(failure) if skipped(&failure) => Ok(None),
+            Err(failure) => Err(failure),
+        }
+    }
+
     /// The spine's parameter period, including clamped closed non-periodic splines.
     pub(crate) fn period(&self) -> Option<f64> {
         self.spine().ok().and_then(|spine| spine.closed_period())
