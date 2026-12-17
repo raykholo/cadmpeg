@@ -1345,8 +1345,22 @@ fn canal_boundary_samples_keep_bits_and_repay_across_stages() {
     assert_eq!(bits(first), bits(piece.sample(&eval, &chart, t).unwrap()));
     assert_eq!(pass.used() - before, units);
     slice.set_sample_stage(SampleStage::Flux);
-    for request in 2..=3 {
+    for _ in 0..2 {
         assert_eq!(bits(first), bits(piece.sample(&eval, &chart, t).unwrap()));
-        assert_eq!(pass.used() - before, request * units);
+        assert_eq!(pass.used() - before, 2 * units);
+    }
+    slice.set_sample_stage(SampleStage::Area);
+    assert_eq!(bits(first), bits(piece.sample(&eval, &chart, t).unwrap()));
+    assert_eq!(pass.used() - before, 2 * units);
+
+    let t = piece.t0 + (piece.t1 - piece.t0) * 0.25;
+    let before = pass.used();
+    piece.sample(&eval, &chart, t).unwrap();
+    let units = pass.used() - before;
+    assert!(units > 0);
+    slice.set_sample_stage(SampleStage::Flux);
+    for _ in 0..2 {
+        piece.sample(&eval, &chart, t).unwrap();
+        assert_eq!(pass.used() - before, 2 * units);
     }
 }

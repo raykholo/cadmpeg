@@ -138,7 +138,10 @@ const MAX_KEPT_SAMPLES: usize = 16_384;
 struct KeptSample {
     sample: Sample,
     units: usize,
-    stage: crate::budget::SampleStage,
+    /// The stages that have paid for the sample, as [`SampleStage::bit`]s.
+    ///
+    /// [`SampleStage::bit`]: crate::budget::SampleStage::bit
+    paid: u8,
 }
 
 impl Clone for Piece<'_> {
@@ -592,10 +595,13 @@ impl<'ir> Piece<'ir> {
             Source::Curve(curve) => {
                 let cached = self.samples().get(&t.to_bits()).copied();
                 let unshifted = match cached {
-                    Some(cached)
-                        if cached.stage == eval.work.sample_stage()
-                            || eval.work.repay(eval.ctx, cached.units) =>
-                    {
+                    Some(cached) if cached.paid & eval.work.sample_stage().bit() != 0 => {
+                        cached.sample
+                    }
+                    Some(cached) if eval.work.repay(eval.ctx, cached.units) => {
+                        if let Some(kept) = self.samples().get_mut(&t.to_bits()) {
+                            kept.paid |= eval.work.sample_stage().bit();
+                        }
                         cached.sample
                     }
                     _ => {
@@ -638,7 +644,7 @@ impl<'ir> Piece<'ir> {
                 KeptSample {
                     sample,
                     units,
-                    stage: eval.work.sample_stage(),
+                    paid: eval.work.sample_stage().bit(),
                 },
             );
         }

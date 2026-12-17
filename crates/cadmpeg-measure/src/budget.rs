@@ -338,6 +338,13 @@ pub(crate) enum SampleStage {
     Flux,
 }
 
+impl SampleStage {
+    /// The bit of this stage in a set of stages.
+    pub(crate) fn bit(self) -> u8 {
+        1 << (self as u8)
+    }
+}
+
 /// The capped work slice of one face or edge.
 pub(crate) struct ItemBudget<'pass> {
     stage: Cell<SampleStage>,
