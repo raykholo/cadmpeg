@@ -398,3 +398,20 @@ opposite-side chain does not resolve retains an unresolved role.
 **Need.** Transmit a hollow solid and the same solid with its cavity removed,
 under field lists with and without the REGION frame pointer. Compare REGION,
 SHELL, and both sides of FACE ownership where a boundary chain is incomplete.
+
+## XX-TBD: PE and helix carrier construction
+
+**Question.** Which fields and referenced records define the geometry and
+parameterization of PE_SURF, PE_CURVE, HELIX_CU_FORM, and HELIX_SU_FORM?
+
+**Known.** The node-type census assigns PE_SURF (120), INT_PE_DATA (121),
+EXT_PE_DATA (122), PE_CURVE (130), HELIX_CU_FORM (163), and HELIX_SU_FORM
+(184) to geometry. The CURVE member union includes PE_CURVE. The SURFACE
+member union includes PE_SURF. These family assignments identify allowed
+references; they do not define a carrier equation or its parameter units.
+
+**Need.** Construct a curve and a surface for each form. Save each before and
+after changing one construction parameter. Compare the carrier fields,
+referenced data records, incident EDGE intervals, and FIN parameter-space
+curves. Establish the equations, units, senses, and active parameter domains
+before defining a neutral transfer.
