@@ -1195,6 +1195,36 @@ mod tests {
     }
 
     #[test]
+    fn opaque_auxiliary_frames_preserve_empty_and_nonempty_payloads() {
+        for number in [
+            super::ReverseSectionNumber::Five,
+            super::ReverseSectionNumber::Six,
+        ] {
+            for discriminator in [0_u32, 1, u32::MAX] {
+                for payload in [&[][..], &[0x12, 0x34, 0x56][..]] {
+                    let mut bytes = 4_u32.to_le_bytes().to_vec();
+                    bytes.extend_from_slice(&discriminator.to_le_bytes());
+                    bytes.extend_from_slice(payload);
+                    let mut end = bytes.len();
+                    let mut length = payload.len();
+                    let section = super::reverse_section(
+                        View::over_retained(&bytes),
+                        number,
+                        &mut end,
+                        &mut length,
+                    )
+                    .expect("bounded opaque section");
+                    assert_eq!(end, 0);
+                    assert_eq!(length, 0);
+                    assert_eq!(section.discriminator, discriminator);
+                    assert_eq!(section.payload.window(), payload);
+                    assert!(super::validate_auxiliary_section(&section).is_ok());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn malformed_auxiliary_contents_keep_their_established_section_frame() {
         use cadmpeg_ir::unknown::part::Cause;
 

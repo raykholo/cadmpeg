@@ -34,7 +34,9 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 **Known.** Each section has a backward-span header, an opaque discriminator, and a bounded payload. The chain joins the section 4 footer. The discriminator has no established count semantics. Exact payload bytes remain available in the native section record.
 
-**Need.** Save a document before and after one metadata reference changes. Compare the section discriminators and payloads with the section 4 type table and the block table. Establish item boundaries and reference domains for each section.
+**Evidence form (XX-TBD).** Group retained sections by section number, discriminator, and payload byte length. No join from the discriminator to a section-4 type identifier is established. A group establishes neither item boundaries nor reference semantics. A zero-length payload proves that no item bytes are present; it does not prove that the discriminator is an item count or that the section has no semantic state. Keep the discriminator and exact payload, including an empty payload, with `rse.auxiliary-section-untyped` until a grammar is established.
+
+**Need.** Save a document before and after one metadata reference changes. Compare the section discriminators and payloads with the section 4 type table and the block table. Establish item boundaries and reference domains for each section. Record the segment family and major version, database schema, metadata version, section number, discriminator, and payload length for each controlled comparison. Test count and sentinel hypotheses separately. A proposed grammar must exhaust the bounded payload and resolve each proposed reference in its stated domain. Compare all feature, body, and native record identities before and after the decoder change; aggregate totals alone do not prove preservation.
 
 ### RS-03. Section 7 long item form
 
