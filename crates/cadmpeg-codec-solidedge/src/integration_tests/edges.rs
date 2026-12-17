@@ -230,29 +230,34 @@ fn a_vertexless_edge_with_no_carrier_is_given_up_at_its_node() {
 
 #[test]
 fn offset_faces_over_spun_support_reverse_once_in_both_orders() {
-    for chain in [false, true] {
-        for first in [false, true] {
-            let result = decode_partition(test_support::spun_offset_partition(first, chain, 9));
-            let ir = result.ir();
-            assert_eq!(ir.geometry.faces.len(), 1);
-            assert_eq!(
-                ir.geometry.faces[0].sense,
-                cadmpeg_ir::topology::Sense::Reversed
-            );
-            assert_eq!(ir.geometry.surfaces.len(), if chain { 3 } else { 2 });
-            assert_eq!(
-                result
-                    .report()
-                    .losses
-                    .iter()
-                    .filter(|loss| loss.code
-                        == crate::loss::SolidEdgeLossCode::SurfaceSpunDirectionAssumed
-                            .note("")
-                            .code)
-                    .count(),
-                1
-            );
-            assert_geometry_valid(ir);
+    for profile in [9, 30] {
+        for chain in [false, true] {
+            for first in [false, true] {
+                let result =
+                    decode_partition(test_support::spun_offset_partition(first, chain, profile));
+                let ir = result.ir();
+                assert_eq!(ir.geometry.faces.len(), 1);
+                if profile == 9 {
+                    assert_eq!(
+                        ir.geometry.faces[0].sense,
+                        cadmpeg_ir::topology::Sense::Reversed
+                    );
+                    assert_eq!(ir.geometry.surfaces.len(), if chain { 3 } else { 2 });
+                    assert_eq!(
+                        result
+                            .report()
+                            .losses
+                            .iter()
+                            .filter(|loss| loss.code
+                                == crate::loss::SolidEdgeLossCode::SurfaceSpunDirectionAssumed
+                                    .note("")
+                                    .code)
+                            .count(),
+                        1
+                    );
+                }
+                assert_geometry_valid(ir);
+            }
         }
     }
 }
