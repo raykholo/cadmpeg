@@ -313,3 +313,29 @@ fn a_map_that_names_the_mark_class_gives_its_index() {
         "the map's index stands over the token the scan would take"
     );
 }
+
+#[test]
+fn an_invalid_record_head_cannot_supply_the_current_mark() {
+    let stream = resolved(&[
+        [short_tag(), record_head(5, 0, 0)].concat(),
+        [short_tag(), record_head(8, 7, 2)].concat(),
+    ]);
+    let records = mark_records(&stream, MARK_INDEX);
+    let held = records
+        .iter()
+        .map(|record| MarkOwner {
+            at: record.at,
+            end: record.at + head::LEN,
+            owner: Some("Boss".to_owned()),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        join(&chain(&[8, 5, 1]), &records, &held),
+        Reading::Unread(Unread::AfterLastFeature {
+            current: 8,
+            last: 5,
+        })
+    );
+    assert_eq!(records.len(), 2);
+    assert!(!records[1].valid);
+}
