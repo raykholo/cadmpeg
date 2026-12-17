@@ -246,10 +246,14 @@ pub(super) fn project(
                 joints.parameters.extend(minted);
                 match charge {
                     Some(code @ FreecadLossCode::FeatureJointDistanceUnresolved) => {
+                        let reason = if matches!(classified, Some(Err(_))) {
+                            "reference element types are unresolved"
+                        } else {
+                            "distance and radii have no finite sum"
+                        };
                         losses.push(code.note(format!(
-                            "distance joint {} names an element whose shape is in another \
-                             document or is not decoded, or a distance and radii with no finite \
-                             sum; its distance stays the native option fcstd:Distance",
+                            "distance joint {}: {reason}; its stored distance stays the native \
+                             option fcstd:Distance",
                             record.object()
                         )));
                     }

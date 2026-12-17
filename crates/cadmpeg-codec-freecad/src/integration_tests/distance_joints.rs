@@ -534,3 +534,45 @@ fn demand_keeps_current_shapes_and_driven_joints_in_usda() {
         }
     }
 }
+
+#[test]
+fn distance_scalar_carriers_keep_the_same_planar_offset() {
+    for runtime_type in ["App::PropertyLength", "App::PropertyFloat"] {
+        let archive = distance_joint(
+            &link("BracketOccurrence", "Face1"),
+            &link("PinOccurrence", "Face2"),
+            4.0,
+        );
+        let archive = rewrite_entry(&archive, "Document.xml", |data| {
+            String::from_utf8(data.to_vec())
+                .unwrap()
+                .replace(
+                    "name=\"Distance\" type=\"App::PropertyLength\"",
+                    &format!("name=\"Distance\" type=\"{runtime_type}\""),
+                )
+                .into_bytes()
+        });
+        let decoded = decode_archive(archive);
+        let JointKind::Motion { motion, offset, .. } = &decoded.joint.kind else {
+            panic!("{:?}", decoded.joint.kind);
+        };
+        assert_eq!(*motion, JointMotion::Planar { axis: FrameAxis::Z });
+        assert_eq!(length(offset.z.as_ref()), Some(4.0));
+        assert!(!charged(
+            &decoded,
+            FreecadLossCode::FeatureJointDistanceUnresolved
+        ));
+    }
+}
+
+#[test]
+fn unresolved_distance_reports_reference_classification_failure() {
+    let decoded = decode_archive(driven_distance());
+    let code = FreecadLossCode::FeatureJointDistanceUnresolved.note("").code;
+    let note = decoded.losses.iter().find(|loss| loss.code == code).unwrap();
+    assert!(note.message.contains("reference element types are unresolved"));
+    assert!(matches!(
+        native(&decoded.joint, "Distance"),
+        Some(NativeOption::Length(Dimension::Parameter(_)))
+    ));
+}
