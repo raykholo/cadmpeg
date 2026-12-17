@@ -51,6 +51,28 @@ fn rse_compression_methods_reach_records_and_valid_sphere_geometry() {
             .decode(&mut std::io::Cursor::new(&bytes), &DecodeOptions::default())
             .expect("sphere decode");
         assert!(decoded.report().geometry_transferred());
+        assert!(decoded.report().losses.iter().any(|loss| {
+            loss.code == crate::loss::InventorLossCode::RseSegmentPairUntyped.kind()
+        }));
+        let native = decoded
+            .ir()
+            .native
+            .namespace("inventor")
+            .expect("native namespace");
+        assert_eq!(
+            native
+                .arena_as::<crate::native::SegmentPairRecord>("segment_pairs")
+                .expect("segment pairs")
+                .len(),
+            1
+        );
+        assert_eq!(
+            native
+                .arena_as::<crate::native::RseRecordRecord>("rse_records")
+                .expect("framed records")
+                .len(),
+            1
+        );
         let (ir, _report, fidelity) = decoded.into_parts();
         assert_eq!(ir.geometry.bodies.len(), 1);
         assert_eq!(ir.geometry.faces.len(), 1);
