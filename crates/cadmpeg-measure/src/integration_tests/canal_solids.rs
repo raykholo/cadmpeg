@@ -608,6 +608,7 @@ fn piecewise_chart(spine: &Curve) -> crate::canonical::surface::Chart<'_> {
         radius: BALL,
         placement: Placement::identity(),
         normal_reversed: false,
+        stations: None,
     }))
 }
 
