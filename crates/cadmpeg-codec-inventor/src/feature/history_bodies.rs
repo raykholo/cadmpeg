@@ -120,12 +120,12 @@ pub(crate) struct Built {
 }
 
 /// Why a request gives no history body for a body that its state holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Unbuilt {
     /// The carrier or the state did not materialize or decode.
     Undecoded,
     /// A carrier of the body has no solved form.
-    Unsolved,
+    Unsolved(String),
     /// The state has more than one body with the key.
     Ambiguous,
     /// The body is not a closed manifold solid.
@@ -341,7 +341,8 @@ pub(crate) fn build(
             for &index in indices {
                 wants[index].state_id = views[slot].state_id;
             }
-            let refused = |why| indices.iter().map(|_| Err(why)).collect::<Vec<_>>();
+            let refused =
+                |why: Unbuilt| indices.iter().map(|_| Err(why.clone())).collect::<Vec<_>>();
             let (state, candidates) = if work.charge_by(work_units(versions.len())) {
                 match with_state_table(ctx, archive, versions, |state_ctx, table| {
                     let mut brep = inspect_with_source(
@@ -409,7 +410,7 @@ pub(crate) fn build(
                 };
                 match why {
                     Unbuilt::Bounded | Unbuilt::ResourceBounded(_) => built.outcome.bounded += 1,
-                    Unbuilt::Undecoded | Unbuilt::Unsolved | Unbuilt::Ambiguous => {
+                    Unbuilt::Undecoded | Unbuilt::Unsolved(_) | Unbuilt::Ambiguous => {
                         built.outcome.undecoded += 1;
                     }
                     Unbuilt::NotClosed(open) => built.outcome.open[open.slot()] += 1,
@@ -659,20 +660,148 @@ fn in_body<'a, T: EntitySchema>(
         .filter(move |record| reached.contains(record.identity()))
 }
 
-/// Whether each carrier that the body reaches has solved geometry of a known
-/// shape, of its own or as the cache of the construction that produces it.
-fn solved(geometry: &Topology, reached: &HashSet<&str>) -> bool {
-    in_body(&geometry.surfaces, reached).all(|surface| {
-        surface
-            .geometry
-            .solved()
-            .is_some_and(|solved| !matches!(solved, SolvedSurfaceGeometry::Unknown { .. }))
-    }) && in_body(&geometry.curves, reached).all(|curve| {
-        curve
-            .geometry
-            .solved()
-            .is_some_and(|solved| !matches!(solved, SolvedCurveGeometry::Unknown { .. }))
-    })
+/// Counts of reached carriers that cannot supply solved geometry.
+fn unsolved(geometry: &Topology, reached: &HashSet<&str>) -> String {
+    use cadmpeg_ir::geometry::{CurveGeometry, SurfaceGeometry};
+    let mut counts = BTreeMap::new();
+    let mut surface_kinds = None;
+    let mut curve_kinds = None;
+    for surface in in_body(&geometry.surfaces, reached) {
+        let (kind, reason) = match &surface.geometry {
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { .. }) => {
+                ("unknown", "unknown-shape")
+            }
+            SurfaceGeometry::Procedural {
+                construction,
+                cache,
+            } if cache.is_none()
+                || matches!(cache, Some(SolvedSurfaceGeometry::Unknown { .. })) =>
+            {
+                let kinds = surface_kinds.get_or_insert_with(|| {
+                    geometry
+                        .procedural_surfaces
+                        .iter()
+                        .map(|record| (record.id.as_str(), surface_kind(record.definition())))
+                        .collect::<HashMap<_, _>>()
+                });
+                let kind = kinds
+                    .get(construction.as_str())
+                    .copied()
+                    .unwrap_or("missing-construction");
+                let reason = if cache.is_none() {
+                    "no-cache"
+                } else {
+                    "unknown-cache"
+                };
+                (kind, reason)
+            }
+            _ => continue,
+        };
+        *counts.entry(("surface", kind, reason)).or_insert(0_usize) += 1;
+    }
+    for curve in in_body(&geometry.curves, reached) {
+        let (kind, reason) = match &curve.geometry {
+            CurveGeometry::Solved(SolvedCurveGeometry::Unknown { .. }) => {
+                ("unknown", "unknown-shape")
+            }
+            CurveGeometry::Procedural {
+                construction,
+                cache,
+            } if cache.is_none() || matches!(cache, Some(SolvedCurveGeometry::Unknown { .. })) => {
+                let kinds = curve_kinds.get_or_insert_with(|| {
+                    geometry
+                        .procedural_curves
+                        .iter()
+                        .map(|record| (record.id.as_str(), curve_kind(record.definition())))
+                        .collect::<HashMap<_, _>>()
+                });
+                let kind = kinds
+                    .get(construction.as_str())
+                    .copied()
+                    .unwrap_or("missing-construction");
+                let reason = if cache.is_none() {
+                    "no-cache"
+                } else {
+                    "unknown-cache"
+                };
+                (kind, reason)
+            }
+            _ => continue,
+        };
+        *counts.entry(("curve", kind, reason)).or_insert(0_usize) += 1;
+    }
+    counts
+        .into_iter()
+        .map(|((carrier, kind, reason), count)| format!("{carrier}/{kind}/{reason}={count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn surface_kind(definition: &cadmpeg_ir::geometry::ProceduralSurfaceDefinition) -> &'static str {
+    use cadmpeg_ir::geometry::ProceduralSurfaceDefinition as Definition;
+    match definition {
+        Definition::Exact(..) => "Exact",
+        Definition::Compound(..) => "Compound",
+        Definition::SubSurface(..) => "SubSurface",
+        Definition::Taper(..) => "Taper",
+        Definition::Loft(..) => "Loft",
+        Definition::CompoundLoft(..) => "CompoundLoft",
+        Definition::RevisionCompoundLoft { .. } => "RevisionCompoundLoft",
+        Definition::ScaledCompoundLoft(..) => "ScaledCompoundLoft",
+        Definition::Skin(..) => "Skin",
+        Definition::Law(..) => "Law",
+        Definition::Net(..) => "Net",
+        Definition::G2Blend(..) => "G2Blend",
+        Definition::RevisionG2Blend { .. } => "RevisionG2Blend",
+        Definition::VariableBlend(..) => "VariableBlend",
+        Definition::VertexBlend(..) => "VertexBlend",
+        Definition::Extrusion(..) => "Extrusion",
+        Definition::LinearSweep(..) => "LinearSweep",
+        Definition::Revolution(..) => "Revolution",
+        Definition::AxisRevolution(..) => "AxisRevolution",
+        Definition::Sum(..) => "Sum",
+        Definition::Sweep(..) => "Sweep",
+        Definition::TSpline { .. } => "TSpline",
+        Definition::Helix { .. } => "Helix",
+        Definition::Deformable(..) => "Deformable",
+        Definition::Offset(..) => "Offset",
+        Definition::Subset(..) => "Subset",
+        Definition::Replica { .. } => "Replica",
+        Definition::ParallelOffset(..) => "ParallelOffset",
+        Definition::DegenerateTorus { .. } => "DegenerateTorus",
+        Definition::CurveBounded { .. } => "CurveBounded",
+        Definition::Ruled { .. } => "Ruled",
+        Definition::Blend(..) => "Blend",
+        Definition::RollingBallJet(..) => "RollingBallJet",
+        Definition::Unknown { .. } => "Unknown",
+    }
+}
+
+fn curve_kind(definition: &cadmpeg_ir::geometry::ProceduralCurveDefinition) -> &'static str {
+    use cadmpeg_ir::geometry::ProceduralCurveDefinition as Definition;
+    match definition {
+        Definition::Exact { .. } => "Exact",
+        Definition::Law { .. } => "Law",
+        Definition::Compound(..) => "Compound",
+        Definition::Helix(..) => "Helix",
+        Definition::Intersection { .. } => "Intersection",
+        Definition::TolerantIntersection { .. } => "TolerantIntersection",
+        Definition::ThreeSurfaceIntersection(..) => "ThreeSurfaceIntersection",
+        Definition::SurfaceCurve { .. } => "SurfaceCurve",
+        Definition::Silhouette(..) => "Silhouette",
+        Definition::SurfaceOffset(..) => "SurfaceOffset",
+        Definition::Spring(..) => "Spring",
+        Definition::Deformable(..) => "Deformable",
+        Definition::Projection(..) => "Projection",
+        Definition::Offset(..) => "Offset",
+        Definition::SpatialOffset(..) => "SpatialOffset",
+        Definition::TwoSidedOffset(..) => "TwoSidedOffset",
+        Definition::VectorOffset(..) => "VectorOffset",
+        Definition::Subset(..) => "Subset",
+        Definition::Replica { .. } => "Replica",
+        Definition::BlendSpine { .. } => "BlendSpine",
+        Definition::Unknown { .. } => "Unknown",
+    }
 }
 
 /// The extent of one body of a decoded state. `Ok(None)` where the state
@@ -690,8 +819,9 @@ fn measure(
     else {
         return Ok(Ok(None));
     };
-    if !solved(geometry, &reached) {
-        return Ok(Err(Unbuilt::Unsolved));
+    let unsolved = unsolved(geometry, &reached);
+    if !unsolved.is_empty() {
+        return Ok(Err(Unbuilt::Unsolved(unsolved)));
     }
     if missing != 0 || in_body(&geometry.bodies, &reached).count() != 1 {
         return Ok(Err(Unbuilt::NotClosed(Open::Reference)));

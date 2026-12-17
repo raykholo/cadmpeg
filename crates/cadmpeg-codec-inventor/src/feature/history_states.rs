@@ -981,7 +981,7 @@ pub(crate) fn losses(projection: &Projection) -> Vec<LossNote> {
     }
     notes.extend(body_losses(&projection.bodies.outcome));
     for (body, why, feature) in &projection.bodies.unbuilt {
-        notes.push(body_given_up(body, *why, feature));
+        notes.push(body_given_up(body, why.clone(), feature));
     }
     notes
 }
@@ -1003,10 +1003,17 @@ fn body_given_up(
             InventorLossCode::FeatureHistoryBodyUndecoded,
             "more than one body of the state has the feature's body key",
         ),
-        Unbuilt::Unsolved => (
-            InventorLossCode::FeatureHistoryBodyUndecoded,
-            "a carrier of the body has no solved form",
-        ),
+        Unbuilt::Unsolved(counts) => {
+            return cadmpeg_ir::unknown::part::GivenUpRecord::new(
+                body,
+                cadmpeg_ir::unknown::part::Cause::Undecoded,
+                format_args!(
+                    "{}: a carrier of the body has no solved form; carriers=[{counts}]",
+                    InventorLossCode::FeatureHistoryBodyUndecoded.kind(),
+                ),
+            )
+            .loss();
+        }
         Unbuilt::NotClosed(Open::Reference) => (
             InventorLossCode::FeatureHistoryBodyNotClosed,
             "the body has a reference outside the body",
