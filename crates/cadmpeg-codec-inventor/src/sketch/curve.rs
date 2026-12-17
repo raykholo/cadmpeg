@@ -308,21 +308,40 @@ pub(crate) fn relation_losses(inventory: &SketchInventory) -> Vec<LossNote> {
         )
     }));
     let mut losses = Vec::new();
-    let mut native_count = 0usize;
+    let mut native_counts = BTreeMap::new();
     for constraint in &inventory.constraints {
         let super::PmDcSketchConstraintKind::Midpoint { entity, .. } = constraint.kind else {
             continue;
         };
-        let curve = entity
+        let source = entity
             .record_ordinal()
             .and_then(|ordinal| sources.get(&(constraint.identity.segment_token.as_str(), ordinal)))
-            .and_then(Option::as_ref)
-            .and_then(|source| super::read_geometry(source, &sources));
+            .and_then(Option::as_ref);
+        let curve = source.and_then(|source| super::read_geometry(source, &sources));
         if curve
             .as_ref()
             .is_none_or(|curve| !midpoint_supported(constraint, curve.planar.as_ref()))
         {
-            native_count += 1;
+            let kind = match curve.as_ref().and_then(|curve| curve.planar.as_ref()) {
+                Some(PlanarCurve::Line { .. }) => "line",
+                Some(PlanarCurve::Arc { .. }) => "arc",
+                Some(PlanarCurve::Circle { .. }) => "circle",
+                _ => match source.map(|source| &source.kind) {
+                    Some(PmDcSketchEntityKind::Line { .. }) => "line",
+                    Some(PmDcSketchEntityKind::Circle { .. }) => "circle-or-arc",
+                    Some(PmDcSketchEntityKind::Ellipse { .. }) => "ellipse",
+                    Some(PmDcSketchEntityKind::Spline { .. }) => "spline",
+                    _ => "unresolved",
+                },
+            };
+            let reference = if entity.qualified() {
+                "qualified"
+            } else if entity.index() == 0 {
+                "null"
+            } else {
+                "unqualified"
+            };
+            *native_counts.entry((kind, reference)).or_insert(0usize) += 1;
         } else if constraint
             .header
             .parameter
@@ -333,9 +352,9 @@ pub(crate) fn relation_losses(inventory: &SketchInventory) -> Vec<LossNote> {
             ));
         }
     }
-    if native_count != 0 {
+    for ((kind, reference), native_count) in native_counts {
         losses.push(InventorLossCode::SketchMidpointCurveNative.note(format!(
-            "Retained {native_count} Inventor midpoint relation(s): control values or curve locus semantics remain unresolved."
+            "Retained {native_count} Inventor midpoint relation(s) on {kind} with {reference} curve reference: control values or curve locus semantics remain unresolved."
         )));
     }
     losses
