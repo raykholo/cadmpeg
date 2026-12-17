@@ -54,6 +54,9 @@ const INCLUSION_FLEXIBLE: usize = 10;
 /// The attribute of `DESIGNASSEMBLYCONFIGURATION` that lists the flexible
 /// inclusions of the configuration.
 const CONFIGURATION_FLEXIBLE: usize = 27;
+/// The attribute of `DESIGNASSEMBLYCONFIGURATION` that is 2 when the assembly
+/// lists a constraint and 1 when it lists none.
+const CONFIGURATION_MATE_STATE: usize = 5;
 /// Attributes whose non-default value the occurrence does not carry, with the
 /// value each holds in every specimen.
 const INCLUSION_UNMAPPED: [(usize, Usual); 7] = [
@@ -244,6 +247,8 @@ pub(crate) struct Configuration {
     /// The position that attribute 1 states, or `None` where it is no
     /// non-negative integer.
     pub(crate) position: Option<u32>,
+    /// The integer at attribute 5, or `None` where it is no integer.
+    pub(crate) mate_state: Option<i64>,
     /// The suppressed inclusions.
     pub(crate) suppressed: BTreeSet<u32>,
     /// The hidden members.
@@ -525,6 +530,7 @@ fn configuration(part: &Part21, id: u32) -> Option<Configuration> {
             .arg(1)
             .and_then(Value::as_int)
             .and_then(|position| u32::try_from(position).ok()),
+        mate_state: record.arg(CONFIGURATION_MATE_STATE).and_then(Value::as_int),
         suppressed: set(8)?,
         hidden: set(9)?,
         flexible: set(CONFIGURATION_FLEXIBLE),
@@ -904,6 +910,24 @@ pub(crate) fn read(part: &Part21) -> Result<Assembly, CodecError> {
                 "the constraint list of the DESIGNASSEMBLY entity holds a non-reference".to_owned(),
             ),
         }
+    }
+    let constraints_listed = root
+        .arg(ASSEMBLY_CONSTRAINTS)
+        .and_then(Value::as_list)
+        .is_some_and(|list| !list.is_empty());
+    let expected = if constraints_listed { 2 } else { 1 };
+    let odd = assembly
+        .configurations
+        .iter()
+        .filter(|configuration| configuration.mate_state != Some(expected))
+        .map(|configuration| format!("#{}", configuration.id))
+        .collect::<Vec<_>>();
+    if !odd.is_empty() {
+        assembly.unreadable.push(format!(
+            "attribute 5 of configuration(s) {} is not {expected}, the integer that states whether the \
+             assembly lists a constraint",
+            odd.join(", ")
+        ));
     }
     assembly.default_units = default_units(part);
     assembly.datum_problem = datum_problem(part, root);

@@ -143,6 +143,8 @@ struct Synth {
     /// The inclusion numbers that attribute 27 of the first configuration
     /// lists as flexible; `None` writes a configuration without it.
     flexible_listed: Option<Vec<usize>>,
+    /// The integer at attribute 5 of every configuration; `None` writes 2 with a constraint and 1 without.
+    mate_state: Option<i64>,
 }
 
 /// The origin datums of a synthetic assembly.
@@ -172,6 +174,7 @@ impl Synth {
             datums: Datums::Origin,
             mates: Vec::new(),
             flexible_listed: None,
+            mate_state: None,
         }
     }
 
@@ -223,10 +226,12 @@ impl Synth {
             };
             writeln!(
                 out,
-                "#{}=DESIGNASSEMBLYCONFIGURATION('{}',{},0,2,3326,1,-1,-1,({suppressed}),(),(){tail});",
+                "#{}=DESIGNASSEMBLYCONFIGURATION('{}',{},0,2,3326,{},-1,-1,({suppressed}),(),(){tail});",
                 config_ids[at],
                 config.name,
-                config.position.unwrap_or(u32::try_from(at).unwrap())
+                config.position.unwrap_or(u32::try_from(at).unwrap()),
+                self.mate_state
+                    .unwrap_or(if self.mates.is_empty() && !self.broken { 1 } else { 2 })
             )
             .unwrap();
         }
@@ -667,6 +672,26 @@ fn a_flexible_flag_is_stated_on_the_occurrence_and_checked_against_the_list() {
     assert_eq!(
         scope.occurrences[&named(result.ir(), "asm_box<1>").id].flexible,
         Some(true)
+    );
+}
+
+#[test]
+fn a_configuration_integer_that_disagrees_with_the_constraint_list_is_reported() {
+    let mut synth = Synth::new(vec![Inc::new("a/asm_box", BOX_GUID)]);
+    let result = decode_synth(&synth, &Beside::parts());
+    assert_eq!(
+        count_loss(&result, AlibreLossCode::AssemblyRecordUnreadable),
+        0
+    );
+
+    synth.mate_state = Some(2);
+    let result = decode_synth(&synth, &Beside::parts());
+    let losses = losses_of(&result, AlibreLossCode::AssemblyRecordUnreadable);
+    assert_eq!(losses.len(), 1, "{losses:?}");
+    assert!(
+        losses[0].contains("attribute 5") && losses[0].contains("is not 1"),
+        "{}",
+        losses[0]
     );
 }
 

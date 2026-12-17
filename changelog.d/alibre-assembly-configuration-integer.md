@@ -1,0 +1,1 @@
+Alibre assembly configurations: the decoder compares attribute 5 of each configuration with the constraint list and reports a disagreement as `assembly.record-unreadable`. The specification tabulates the attributes of the configuration, and ALB-11 states what stays open.

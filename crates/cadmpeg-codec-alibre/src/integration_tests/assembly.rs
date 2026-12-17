@@ -820,6 +820,47 @@ fn the_rotated_assembly_matches_the_step_export() {
     );
 }
 
+#[test]
+fn every_configuration_of_a_specimen_states_its_constraint_integer() {
+    for (name, bytes) in assembly_specimens() {
+        let result = decode_assembly(bytes);
+        assert_eq!(
+            count_loss(&result, AlibreLossCode::AssemblyRecordUnreadable),
+            0,
+            "{name}"
+        );
+        assert_eq!(
+            count_loss(&result, AlibreLossCode::AssemblyConfigurationUnmapped),
+            0,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_second_configuration_of_m05a_is_a_design_configuration_at_position_1() {
+    let result = decode_assembly(M05A);
+    let ir = result.ir();
+    let [scope] = ir.design.scopes.as_slice() else {
+        panic!("one design scope");
+    };
+    let [first, alt] = ir.design.configurations.as_slice() else {
+        panic!("two design configurations");
+    };
+    let name = |configuration: &cadmpeg_ir::design::configuration::DesignConfiguration| {
+        configuration
+            .name
+            .as_ref()
+            .map(cadmpeg_core::text::NonBlankString::as_str)
+            .map(str::to_owned)
+    };
+    assert_eq!(name(first).as_deref(), Some("Config<1>"));
+    assert_eq!(name(alt).as_deref(), Some("Alt"));
+    assert_eq!(first.position, Some(0));
+    assert_eq!(alt.position, Some(1));
+    assert_eq!(scope.active_configuration.as_ref(), Some(&first.id));
+}
+
 /// The flexible state that the design scope states of an occurrence.
 fn flexible_of(ir: &CadIr, occurrence: &Occurrence) -> Option<bool> {
     let [scope] = ir.design.scopes.as_slice() else {
