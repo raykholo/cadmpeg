@@ -85,6 +85,8 @@ pub enum PropertyValue {
     String(String),
     /// Four-channel floating-point color.
     Color([FiniteReal; 4]),
+    /// Three-component floating-point vector.
+    Vector3([FiniteReal; 3]),
     /// Ordered texture URI values.
     TextureUri(Vec<String>),
     /// A member declared `allowmultiplevalues="true"` on a carrier other than
@@ -195,6 +197,8 @@ enum PropertyValueWire {
     String(String),
     /// Four-channel floating-point color.
     Color([f64; 4]),
+    /// Three-component floating-point vector.
+    Vector3([f64; 3]),
     /// Reference carrier whose target is held by its connection list.
     Reference,
     /// Ordered texture URI values.
@@ -281,6 +285,7 @@ impl From<PropertyValue> for PropertyValueWire {
             PropertyValue::Float(value) => Self::Float(value.get()),
             PropertyValue::String(value) => Self::String(value),
             PropertyValue::Color(value) => Self::Color(value.map(FiniteReal::get)),
+            PropertyValue::Vector3(value) => Self::Vector3(value.map(FiniteReal::get)),
             PropertyValue::TextureUri(value) => Self::TextureUri(value),
             PropertyValue::UnitFloat { unit, value } => Self::UnitFloat {
                 unit,
@@ -308,6 +313,14 @@ impl TryFrom<PropertyValueWire> for PropertyValue {
                 Self::Float(FiniteReal::new(value).ok_or("float must be finite")?)
             }
             PropertyValueWire::String(value) => Self::String(value),
+            PropertyValueWire::Vector3(value) => {
+                let [x, y, z] = value.map(FiniteReal::new);
+                Self::Vector3([
+                    x.ok_or("vector must be finite")?,
+                    y.ok_or("vector must be finite")?,
+                    z.ok_or("vector must be finite")?,
+                ])
+            }
             PropertyValueWire::Color(value) => {
                 let [r, g, b, a] = value.map(FiniteReal::new);
                 Self::Color([
@@ -425,6 +438,7 @@ mod tests {
                     value,
                 },
                 super::PropertyValueWire::Color([value, 0.25, 1.0, 1.0]),
+                super::PropertyValueWire::Vector3([0.25, value, 1.0]),
             ] {
                 assert!(PropertyValue::try_from(wire).is_err());
             }

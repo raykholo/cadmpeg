@@ -44,6 +44,8 @@ A continuation page requires an open record. A terminal page without an open rec
 
 A valid logical record begins with four length-prefixed UTF-8 strings: schema identifier, asset GUID, base asset identifier, and `AssetLibID`. The value block that follows is the remaining members of the schema inheritance closure. Property order, carriers, connection blocks, and omitted inherited members are schema-driven and have no fixed byte offsets.
 
+A `Vector3` property stores three finite little-endian f64 components. Its value has no unit tag or count prefix. An `allowmultiplevalues="true"` declaration adds a u32 count followed by that many complete vectors. A connectable vector property follows its value, or its counted vector list, with one connection block: a presence byte, and, when present, a kind byte, a u32 count, and that many length-prefixed connected-asset identifiers. An absent connection block has presence 0. A present block has presence 1 and kind 1.
+
 ## 5. Definition-iterator logical record
 
 A `DefinitionIteratorProperties.bin` logical record is the concatenation of the page contributions of §3, and its first byte is the first byte of the body of its first page. It has this sequence:
