@@ -427,6 +427,7 @@ impl<'ir> Piece<'ir> {
             let end = self.uv(eval, chart, self.t1)?;
             return Ok(vec![start[0], end[0]]);
         }
+        eval.charge(self.reference.len())?;
         Ok(self
             .reference
             .iter()
@@ -1367,6 +1368,37 @@ mod tests {
 
     const TAU: f64 = std::f64::consts::TAU;
     const PI: f64 = std::f64::consts::PI;
+
+    #[test]
+    fn sampled_reference_charges_each_sample_and_refuses_an_empty_slice() {
+        use crate::budget::PassAllowance;
+        use crate::canonical::surface::{Chart, PlaneChart};
+        use crate::context::Eval;
+        use cadmpeg_ir::math::Point3;
+
+        let ctx = crate::test_support::builders::service_context();
+        let ir = cadmpeg_ir::CadIr::empty();
+        let index = cadmpeg_ir::index::ModelIndex::new_model_only(&ir);
+        let pass = PassAllowance::with_limits(2, 2, 2);
+        let work = pass.face_slice();
+        let eval = Eval {
+            ctx: &ctx,
+            index: &index,
+            work: &work,
+        };
+        let chart = Chart::Plane(PlaneChart {
+            origin: Point3::new(0.0, 0.0, 0.0),
+            eu: Vector3::new(1.0, 0.0, 0.0),
+            ev: Vector3::new(0.0, 1.0, 0.0),
+            h: 1.0,
+        });
+        let mut piece =
+            super::Piece::segment([1.0, 0.0], [3.0, 0.0], Point3::new(0.0, 0.0, 0.0), false);
+        piece.shift = [4.0, 0.0];
+        assert_eq!(piece.sampled_u(&eval, &chart).unwrap(), vec![5.0, 7.0]);
+        assert_eq!(work.slice().consumed(), 2);
+        assert!(piece.sampled_u(&eval, &chart).is_err());
+    }
 
     #[test]
     fn unwrapping_lifts_samples_across_the_period() {
