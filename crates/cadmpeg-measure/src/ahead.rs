@@ -78,7 +78,7 @@ struct Evaluated<const N: usize> {
     value: [f64; N],
     record: Record,
     /// The unshifted sample the piece keeps from the node.
-    sample: Option<Sample>,
+    sample: Option<(Sample, usize)>,
     trace: DecodeTrace,
 }
 
@@ -151,8 +151,8 @@ fn take<const N: usize>(
     eval.work.commit(ahead.record);
     #[cfg(test)]
     tally::add(|tally| tally.committed += 1);
-    if let Some(sample) = ahead.sample {
-        piece.keep_sample(t, sample);
+    if let Some((sample, units)) = ahead.sample {
+        piece.keep_sample(eval, t, sample, units);
     }
     Some(ahead.value)
 }

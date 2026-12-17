@@ -125,12 +125,21 @@ pub(crate) struct Piece<'ir> {
     knot_crossings: [OnceLock<Vec<f64>>; 2],
     /// Cached unshifted samples keyed by `t.to_bits()` for inverted NURBS /
     /// extrusion curve pieces shared across area and flux quadratures.
-    sample_cache: Mutex<FastMap<u64, Sample>>,
+    sample_cache: Mutex<FastMap<u64, KeptSample>>,
+    #[cfg(test)]
+    keeping_disabled: std::sync::atomic::AtomicBool,
 }
 
 /// Unshifted samples a piece keeps.
 // resource-cap: MAX_KEPT_SAMPLES = N
-const MAX_KEPT_SAMPLES: usize = 512;
+const MAX_KEPT_SAMPLES: usize = 16_384;
+
+#[derive(Clone, Copy)]
+struct KeptSample {
+    sample: Sample,
+    units: usize,
+    stage: crate::budget::SampleStage,
+}
 
 impl Clone for Piece<'_> {
     fn clone(&self) -> Self {
@@ -147,6 +156,8 @@ impl Clone for Piece<'_> {
             alpha: self.alpha,
             held: self.held,
             knot_crossings: self.knot_crossings.clone(),
+            #[cfg(test)]
+            keeping_disabled: std::sync::atomic::AtomicBool::new(false),
             sample_cache: Mutex::new(self.samples().clone()),
         }
     }
@@ -198,6 +209,8 @@ impl<'ir> Piece<'ir> {
             alpha: 0.0,
             held: [None, None],
             knot_crossings: [OnceLock::new(), OnceLock::new()],
+            #[cfg(test)]
+            keeping_disabled: std::sync::atomic::AtomicBool::new(false),
             sample_cache: Mutex::new(fast_map()),
         }
     }
@@ -225,6 +238,8 @@ impl<'ir> Piece<'ir> {
             alpha: use_.alpha,
             held: [None, None],
             knot_crossings: [OnceLock::new(), OnceLock::new()],
+            #[cfg(test)]
+            keeping_disabled: std::sync::atomic::AtomicBool::new(false),
             sample_cache: Mutex::new(fast_map()),
         }
     }
@@ -404,6 +419,8 @@ impl<'ir> Piece<'ir> {
             alpha,
             held,
             knot_crossings: [OnceLock::new(), OnceLock::new()],
+            #[cfg(test)]
+            keeping_disabled: std::sync::atomic::AtomicBool::new(false),
             sample_cache: Mutex::new(fast_map()),
         })))
     }
@@ -575,10 +592,20 @@ impl<'ir> Piece<'ir> {
             Source::Curve(curve) => {
                 let cached = self.samples().get(&t.to_bits()).copied();
                 let unshifted = match cached {
-                    Some(cached) => cached,
-                    None => {
-                        let computed = self.curve_sample(eval, chart, curve, t)?;
-                        self.keep_sample(t, computed);
+                    Some(cached)
+                        if cached.stage == eval.work.sample_stage()
+                            || eval.work.repay(eval.ctx, cached.units) =>
+                    {
+                        cached.sample
+                    }
+                    _ => {
+                        let (computed, units) = eval
+                            .work
+                            .charged(eval.ctx, || self.curve_sample(eval, chart, curve, t));
+                        let computed = computed?;
+                        if let Some(units) = units {
+                            self.keep_sample(eval, t, computed, units);
+                        }
                         computed
                     }
                 };
@@ -588,7 +615,7 @@ impl<'ir> Piece<'ir> {
     }
 
     /// The samples the piece keeps.
-    fn samples(&self) -> std::sync::MutexGuard<'_, FastMap<u64, Sample>> {
+    fn samples(&self) -> std::sync::MutexGuard<'_, FastMap<u64, KeptSample>> {
         self.sample_cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -596,11 +623,32 @@ impl<'ir> Piece<'ir> {
 
     /// Keep `sample`, the unshifted sample at `t`, while the piece keeps
     /// fewer than [`MAX_KEPT_SAMPLES`].
-    pub(crate) fn keep_sample(&self, t: f64, sample: Sample) {
+    pub(crate) fn keep_sample(&self, eval: &Eval<'_, '_>, t: f64, sample: Sample, units: usize) {
+        #[cfg(test)]
+        if self
+            .keeping_disabled
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
         let mut samples = self.samples();
         if samples.len() < MAX_KEPT_SAMPLES {
-            samples.insert(t.to_bits(), sample);
+            samples.insert(
+                t.to_bits(),
+                KeptSample {
+                    sample,
+                    units,
+                    stage: eval.work.sample_stage(),
+                },
+            );
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn disable_keeping(&self) {
+        self.keeping_disabled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.samples().clear();
     }
 
     /// Whether [`Self::sample`] at `t` reads a sample the piece keeps.
@@ -616,11 +664,17 @@ impl<'ir> Piece<'ir> {
         eval: &Eval<'_, '_>,
         chart: &Chart<'_>,
         t: f64,
-    ) -> Measure<(Sample, Option<Sample>)> {
+    ) -> Measure<(Sample, Option<(Sample, usize)>)> {
         match &self.source {
             Source::Curve(curve) => {
-                let unshifted = self.curve_sample(eval, chart, curve, t)?;
-                Ok((self.shifted(unshifted), Some(unshifted)))
+                let (unshifted, units) = eval
+                    .work
+                    .charged(eval.ctx, || self.curve_sample(eval, chart, curve, t));
+                let unshifted = unshifted?;
+                Ok((
+                    self.shifted(unshifted),
+                    units.map(|units| (unshifted, units)),
+                ))
             }
             _ => Ok((self.sample(eval, chart, t)?, None)),
         }

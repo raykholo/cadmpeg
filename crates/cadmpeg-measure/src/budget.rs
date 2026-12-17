@@ -246,6 +246,7 @@ impl PassAllowance {
             clears: Cell::new(0),
             ahead: None,
             measuring: true,
+            stage: Cell::new(SampleStage::Boundary),
         }
     }
 
@@ -327,8 +328,19 @@ impl Keep for PcurvePointTangent {
     }
 }
 
+/// The computation that owns boundary samples in one item slice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SampleStage {
+    Boundary,
+    Region,
+    Area,
+    Box,
+    Flux,
+}
+
 /// The capped work slice of one face or edge.
 pub(crate) struct ItemBudget<'pass> {
+    stage: Cell<SampleStage>,
     work: WorkBudget,
     truncated: bool,
     pass: &'pass PassAllowance,
@@ -510,6 +522,14 @@ impl ReusedColumns {
 }
 
 impl ItemBudget<'_> {
+    pub(crate) fn sample_stage(&self) -> SampleStage {
+        self.stage.get()
+    }
+
+    pub(crate) fn set_sample_stage(&self, stage: SampleStage) {
+        self.stage.set(stage);
+    }
+
     /// A local allowance charged to this item.
     pub(crate) fn local_slice(&self, limit: usize) -> ItemBudget<'_> {
         ItemBudget {
@@ -520,6 +540,7 @@ impl ItemBudget<'_> {
             clears: Cell::new(0),
             ahead: None,
             measuring: false,
+            stage: Cell::new(self.stage.get()),
         }
     }
 

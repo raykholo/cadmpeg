@@ -1222,3 +1222,131 @@ fn a_round_whose_section_degenerates_on_its_boundary_reports_no_section_range() 
     };
     assert_eq!(range.reason(), UnavailableReason::EvaluationNoValue);
 }
+
+#[test]
+fn canal_boundary_samples_keep_bits_and_repay_across_stages() {
+    use crate::budget::{PassAllowance, SampleStage};
+    use crate::canonical::surface::Chart;
+    use crate::context::Eval;
+    use crate::owners::Owners;
+    use crate::test_support::ahead::{scheduled, IN_ORDER};
+    use std::sync::Arc;
+
+    let ir = fillet_with_wavy_curve();
+    let owners = Owners::new(&ir);
+    let chart = Chart::Canal(Arc::new(only_canal(&owners)));
+    let run = |reverse: bool, keep: bool| {
+        let mut boundary = last_curve_loop(&owners, &chart);
+        let setup_ctx = crate::test_support::builders::service_context();
+        let setup_pass = PassAllowance::new(usize::MAX);
+        let setup_slice = setup_pass.face_slice();
+        let setup_eval = Eval {
+            ctx: &setup_ctx,
+            index: &owners.index,
+            work: &setup_slice,
+        };
+        let first = boundary.pieces.first().unwrap();
+        let from = first
+            .sample_ahead(&setup_eval, &chart, first.t0)
+            .unwrap()
+            .0
+            .uv;
+        let last = boundary.pieces.last().unwrap();
+        let to = last
+            .sample_ahead(&setup_eval, &chart, last.t1)
+            .unwrap()
+            .0
+            .uv;
+        boundary.pieces.push(crate::boundary::piece::Piece::segment(
+            to,
+            from,
+            Point3::new(0.0, 0.0, 0.0),
+            false,
+        ));
+        if !keep {
+            for piece in &boundary.pieces {
+                piece.disable_keeping();
+            }
+        }
+        let ctx = crate::test_support::builders::service_context();
+        let pass = PassAllowance::new(usize::MAX);
+        let slice = pass.face_slice();
+        let eval = Eval {
+            ctx: &ctx,
+            index: &owners.index,
+            work: &slice,
+        };
+        let frame = crate::flux::FluxFrame {
+            chart: &chart,
+            origin: Point3::new(0.0, 0.0, 0.0),
+            scale: 1.0,
+            reach: 100.0,
+            active: [true; crate::flux::FLUX],
+            exact_orientation: false,
+        };
+        let mut area = [0; 3];
+        let mut flux = [[0; crate::flux::FLUX]; 2];
+        let stages = if reverse {
+            [SampleStage::Flux, SampleStage::Area]
+        } else {
+            [SampleStage::Area, SampleStage::Flux]
+        };
+        scheduled(IN_ORDER, || {
+            for stage in stages {
+                slice.set_sample_stage(stage);
+                if stage == SampleStage::Area {
+                    let value =
+                        crate::area::loop_integral(&eval, &chart, &boundary, 0.0, 1.0).unwrap();
+                    area = [
+                        value.value.to_bits(),
+                        value.error.to_bits(),
+                        value.base.to_bits(),
+                    ];
+                } else {
+                    let value = frame.loop_flux(&eval, &boundary, 0.0, None).unwrap();
+                    flux = [value.value.map(f64::to_bits), value.error.map(f64::to_bits)];
+                }
+            }
+        });
+        (area, flux, pass.used())
+    };
+    let forward = run(false, true);
+    assert_eq!(forward, run(true, true));
+    for reverse in [false, true] {
+        let without = run(reverse, false);
+        assert_eq!(forward.0, without.0);
+        assert_eq!(forward.1, without.1);
+    }
+
+    let boundary = last_curve_loop(&owners, &chart);
+    let piece = &boundary.pieces[0];
+    let ctx = crate::test_support::builders::service_context();
+    let pass = PassAllowance::new(usize::MAX);
+    let slice = pass.face_slice();
+    let eval = Eval {
+        ctx: &ctx,
+        index: &owners.index,
+        work: &slice,
+    };
+    slice.set_sample_stage(SampleStage::Area);
+    let t = (piece.t0 + piece.t1) * 0.5;
+    let before = pass.used();
+    let first = piece.sample(&eval, &chart, t).unwrap();
+    let units = pass.used() - before;
+    assert!(units > 0);
+    let bits = |sample: crate::boundary::piece::Sample| {
+        (
+            sample.uv.map(f64::to_bits),
+            sample.duv.map(f64::to_bits),
+            sample.uncertainty.map(f64::to_bits),
+            sample.swept.to_bits(),
+        )
+    };
+    assert_eq!(bits(first), bits(piece.sample(&eval, &chart, t).unwrap()));
+    assert_eq!(pass.used() - before, units);
+    slice.set_sample_stage(SampleStage::Flux);
+    for request in 2..=3 {
+        assert_eq!(bits(first), bits(piece.sample(&eval, &chart, t).unwrap()));
+        assert_eq!(pass.used() - before, request * units);
+    }
+}

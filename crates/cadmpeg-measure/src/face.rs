@@ -431,6 +431,8 @@ impl<'ir> FaceInput<'_, 'ir> {
             (chart, _) => chart,
         };
         let declared = declared_normal(face, chart.as_ref().ok());
+        eval.work
+            .set_sample_stage(crate::budget::SampleStage::Region);
         let region: Outcome<Region> = match (&chart, &boundary) {
             (Ok(chart), Ok(boundary)) => {
                 let v_tolerance = chart.axis().map_or(alpha, |axis| alpha / axis.h);
@@ -548,6 +550,7 @@ impl<'ir> FaceInput<'_, 'ir> {
         let plane_flux = matches!((&chart, &region), (Ok(Chart::Plane(_)), Ok(region))
             if self.work == Work::Orientation && region.rule == RegionRule::Nesting
                 && region.exterior == 0.0 && region.closed.is_none());
+        eval.work.set_sample_stage(crate::budget::SampleStage::Area);
         let (area, verdict) = match (&chart, &boundary, &region) {
             (Ok(_), Ok(_), Ok(region))
                 if !body_or_row
@@ -593,6 +596,7 @@ impl<'ir> FaceInput<'_, 'ir> {
             }
         };
 
+        eval.work.set_sample_stage(crate::budget::SampleStage::Box);
         let (bbox, aabbs) = match (&chart, &region) {
             _ if !body_or_row && !box_work => (Readings::single(not_computed(id)), [None, None]),
             (Ok(chart @ (Chart::Sphere(_) | Chart::Torus(_))), Ok(region)) => self.closed_box(
@@ -786,6 +790,7 @@ impl<'ir> FaceInput<'_, 'ir> {
             }
             _ => None,
         };
+        eval.work.set_sample_stage(crate::budget::SampleStage::Flux);
         let flux = match (self.flux_origin, plane_area, &chart, &boundary, &region) {
             (None, ..) => None,
             (Some(origin), Some((plane, area, error)), ..) => Some(Ok(FaceFlux {
