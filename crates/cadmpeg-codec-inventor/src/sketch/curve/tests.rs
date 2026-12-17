@@ -401,3 +401,39 @@ fn non_geometric_relation_gate_checks_each_entity_operand_slot() {
         }
     }
 }
+
+#[test]
+fn midpoint_native_losses_count_curve_kinds_without_removing_records() {
+    let mut constraint = crate::test_support::sketch_curves::spline_midpoint();
+    let entities = crate::test_support::sketch_curves::open_cubic_entities();
+    let inventory = SketchInventory {
+        sketches: Vec::new(),
+        entities,
+        transforms: Vec::new(),
+        directions: Vec::new(),
+        constraints: vec![constraint.clone()],
+        text_members: Vec::new(),
+        issues: Vec::new(),
+    };
+    let losses = relation_losses(&inventory);
+    assert_eq!(losses.len(), 1);
+    assert!(losses[0]
+        .message
+        .contains("on spline with unqualified curve reference"));
+    assert_eq!(inventory.entities.len(), 3);
+    assert_eq!(inventory.constraints, vec![constraint.clone()]);
+
+    let mut wire = json::to_value(&constraint).expect("constraint wire");
+    wire["kind"]["entity"] = cadmpeg_core::json!(PmDcReference::from_packed(0));
+    constraint = json::from_value(wire).expect("null curve reference");
+    let entities_before = inventory.entities.clone();
+    let mut unresolved = inventory;
+    unresolved.constraints.push(constraint);
+    let losses = relation_losses(&unresolved);
+    assert_eq!(losses.len(), 2);
+    assert!(losses.iter().any(|loss| loss
+        .message
+        .contains("on unresolved with null curve reference")));
+    assert_eq!(unresolved.entities, entities_before);
+    assert_eq!(unresolved.constraints.len(), 2);
+}
