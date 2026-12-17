@@ -377,12 +377,39 @@ impl Half {
         let ranges = self.starts.iter_mut().zip(&mut self.ends);
         for (a, (start, end)) in self.first.iter().zip(ranges) {
             work.step()?;
+            // The row step pays the first comparison; each later probe of the
+            // galloping search pays one step.
             let advance = |from: usize, bound: f64, work: &mut Work<'_>| -> Option<usize> {
-                let rest = &self.second[from..];
-                for _ in 0..=usize::BITS - rest.len().leading_zeros() {
-                    work.step()?;
+                let below = |index: usize| {
+                    self.second
+                        .get(index)
+                        .is_some_and(|b| a.slice + b.slice < bound)
+                };
+                if !below(from) {
+                    return Some(from);
                 }
-                Some(from + rest.partition_point(|b| a.slice + b.slice < bound))
+                let mut low = from;
+                let mut width = 1;
+                loop {
+                    work.step()?;
+                    let probe = from + width;
+                    if probe >= self.second.len() || !below(probe) {
+                        break;
+                    }
+                    low = probe;
+                    width *= 2;
+                }
+                let mut high = (from + width).min(self.second.len());
+                while high - low > 1 {
+                    work.step()?;
+                    let middle = low + (high - low) / 2;
+                    if below(middle) {
+                        low = middle;
+                    } else {
+                        high = middle;
+                    }
+                }
+                Some(high)
             };
             *start = advance(*start, low, work)?;
             *end = advance((*end).max(*start), high, work)?;
@@ -623,8 +650,9 @@ fn four_list_dual<const N: usize>(
 mod tests {
     use super::{four_list, shared_signs, PassAllowance, MAX_MITM_STEPS};
 
-    /// A row advance is a binary search of the sorted second half; each of its
-    /// probes is a step, so a row of 4,096 sums cannot advance within two steps.
+    /// A row advance is a galloping search of the sorted second half; each
+    /// probe after the first comparison is a step, so a row of 4,096 sums below
+    /// the window cannot advance within two steps.
     #[test]
     fn row_advances_charge_work() {
         let zero = super::PartialSum {
