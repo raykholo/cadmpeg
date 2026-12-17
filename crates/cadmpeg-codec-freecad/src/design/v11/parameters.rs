@@ -125,9 +125,20 @@ pub(super) fn project(
             .is_some_and(|owner| stage_features.contains(owner))
             && !owners.contains_key(&parameter.id)
     }) {
+        let property = parameter
+            .native_ref
+            .as_deref()
+            .and_then(|id| properties.iter().find(|property| property.id == id));
+        let stage = property.and_then(|property| {
+            objects
+                .iter()
+                .find(|object| object.id().as_str() == property.owner)
+        });
         losses.push(FreecadLossCode::ParameterStageNotTransferred.note(format!(
-            "{}: composite pattern stage parameter is not stated in design",
-            parameter.id
+            "{}: composite pattern stage parameter is not stated in design; stage type {}; property type {}; CADIR v11 has no stage parameter owner",
+            parameter.id,
+            stage.map_or("unknown", |object| object.type_name.as_str()),
+            property.map_or("unknown", |property| property.type_name.as_str()),
         )));
     }
     let by_id = all()

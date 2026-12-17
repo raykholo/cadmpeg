@@ -1487,16 +1487,28 @@ fn transfers_progressive_scale_and_ordered_multi_transform_stages() {
     let stage_loss = crate::loss::FreecadLossCode::ParameterStageNotTransferred
         .note("")
         .code;
-    for parameter in [
-        "Linear:Length",
-        "Linear:Occurrences",
-        "Scaled:Factor",
-        "Scaled:Occurrences",
+    for (parameter, stage, carrier) in [
+        ("Linear:Length", "PartDesign::LinearPattern", "App::PropertyLength"),
+        (
+            "Linear:Occurrences",
+            "PartDesign::LinearPattern",
+            "App::PropertyInteger",
+        ),
+        ("Scaled:Factor", "PartDesign::Scaled", "App::PropertyFloat"),
+        (
+            "Scaled:Occurrences",
+            "PartDesign::Scaled",
+            "App::PropertyInteger",
+        ),
     ] {
         assert!(
-            losses
-                .iter()
-                .any(|loss| { loss.code == stage_loss && loss.message.contains(parameter) }),
+            losses.iter().any(|loss| {
+                loss.code == stage_loss
+                    && loss.message.contains(parameter)
+                    && loss.message.contains(&format!("stage type {stage};"))
+                    && loss.message.contains(&format!("property type {carrier};"))
+                    && loss.message.contains("no stage parameter owner")
+            }),
             "missing loss for {parameter}: {losses:?}"
         );
     }
