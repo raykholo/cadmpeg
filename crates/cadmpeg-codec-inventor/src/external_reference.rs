@@ -2396,6 +2396,44 @@ mod tests {
     }
 
     #[test]
+    fn a_name_block_keeps_the_title_and_component_identity() {
+        for save_year in [2024, 2025] {
+            let mut bytes = Vec::new();
+            push_u32(&mut bytes, 3);
+            push_u32(&mut bytes, 0);
+            push_named_occurrence(
+                &mut bytes,
+                28,
+                save_year,
+                (1, 7, "instance title"),
+                Some("block text"),
+            );
+            push_occurrence(&mut bytes, 28, save_year, 3, 8, "leaf");
+            let arena = DecodeArena::new();
+            let (ctx, root) =
+                DecodeContext::from_root_bytes(&bytes, &arena, &DecodePolicy::default())
+                    .expect("synthetic occurrence fits policy");
+            let mut cursor = Cursor::new(root);
+            let table = parse_occurrences(&ctx, root, &mut cursor, 28, save_year, 15)
+                .expect("the table parses");
+            assert!(table.stop.is_none());
+            assert_eq!(cursor.position(), bytes.len());
+            assert_eq!(table.occurrences.len(), 2);
+            let occurrence = &table.occurrences[0];
+            assert_eq!(occurrence.header_name.as_deref(), Some("block text"));
+            assert_eq!(occurrence.title.as_deref(), Some("instance title"));
+            assert_eq!(occurrence.reference_id, 1);
+            assert_eq!(occurrence.occurrence_id, 2);
+            assert_eq!(occurrence.occurrence_key, 7);
+            let next = &table.occurrences[1];
+            assert_eq!(next.header_name, None);
+            assert_eq!(next.title.as_deref(), Some("leaf"));
+            assert_eq!(next.occurrence_id, 3);
+            assert_eq!(next.occurrence_key, 8);
+        }
+    }
+
+    #[test]
     fn a_name_block_beyond_the_declared_count_ends_the_table() {
         for count in [1_u32, 2] {
             let records = usize::try_from(count).expect("the count fits usize");

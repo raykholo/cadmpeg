@@ -659,3 +659,11 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 **Known.** The ten-slot solid Bend Part vector has a boundary patch in slot 0, radius in slot 1, angle in slot 2 or arc length in slot 3, side in slot 5, body selection in slot 8, and dimensions in slot 9. Slots 4 and 6 are false; slot 7 is true. Side false selects positive and true selects negative. The boundary patch contains a profile selection of type `3b2477a4d1118f96000826bd0663dc09`. The body selection contains a surface-body wrapper. The size-mode selector is the null pattern of slots 2 and 3.
 
 **Need.** Save a solid bend with each remaining control changed separately. Reverse the sketch line and sketch plane separately. Compare the property vector, profile entity link and fixed material region. Vary the radius reference surface independently.
+
+### XX-TBD. Occurrence name-block attribution
+
+**Question.** Does the name-block text name its containing occurrence, another occurrence, or the document browser root?
+
+**Known.** Section 8 of inventor.md frames the block between two extended headers. The block consumes a table entry and changes the containing record's effective occurrence identifier. This establishes record ownership, not the text's browser role. The native `header_name` and `title` fields remain separate. Synthetic records test distinct block text and title text while preserving the reference identifier, effective occurrence identifier, occurrence key, and following record.
+
+**Need.** A corpus assembly must pair the block with an independently identified browser label and an occurrence identity. Compare the block-bearing record's document identifier and reference identifier with the component link, and its effective occurrence identifier with both the identity and placement records. Distinguish a document entry with no component document identifier from a component occurrence. Group evidence by save version, title-count form, extended-header state, and presence of the component document identifier. A text match alone does not establish that link. Until that link is established, retain the native block and `assembly.occurrence-name-block-unattributed`; do not change occurrences, placements, or component links.
