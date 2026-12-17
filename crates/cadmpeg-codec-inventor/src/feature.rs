@@ -630,7 +630,7 @@ impl From<PmDcFeatureLabelPayload> for PmDcFeatureLabelPayloadWire {
 
 impl PmDcFeatureLabelPayload {
     pub(crate) fn name(&self) -> Option<&str> {
-        (!self.name.trim().is_empty()).then_some(self.name.as_str())
+        (!self.name.is_empty()).then_some(self.name.as_str())
     }
 
     pub(crate) fn class_id(&self) -> ClassId {
@@ -5931,6 +5931,36 @@ pub(crate) mod tests {
                 .as_str(),
             "a"
         );
+    }
+
+    #[test]
+    fn feature_label_keeps_nonempty_utf16_names_and_operands() {
+        for version in [16, 22, 28, 31] {
+            for name in ["", " ", "\t\u{2003}", "Sketch \u{03b1}\u{1f642}"] {
+                let mut bytes = Vec::new();
+                bytes.extend_from_slice(&0u32.to_le_bytes());
+                bytes.extend_from_slice(&18u16.to_le_bytes());
+                bytes.extend_from_slice(&[0; 8]);
+                if version >= 28 {
+                    bytes.extend_from_slice(&0u32.to_le_bytes());
+                }
+                for reference in [0x8000_000du32, 0, 0, 4] {
+                    bytes.extend_from_slice(&reference.to_le_bytes());
+                }
+                bytes.extend(references(&[0x8000_0013]));
+                bytes.extend(utf16(name));
+                bytes.extend_from_slice(&[0xab; 16]);
+                let parsed = parse(&bytes, |ctx, source| {
+                    parse_label(ctx, source, version).expect("label")
+                });
+                assert_eq!(parsed.name(), (!name.is_empty()).then_some(name));
+                assert_eq!(parsed.header.owner.record_ordinal(), Some(13));
+                assert_eq!(parsed.index, 4);
+                assert_eq!(parsed.class_id(), ClassId(super::NativeBytes::new([0xab; 16])));
+                assert_eq!(parsed.participants.references().len(), 1);
+                assert_eq!(parsed.participants.references()[0].record_ordinal(), Some(19));
+            }
+        }
     }
 
     #[test]
