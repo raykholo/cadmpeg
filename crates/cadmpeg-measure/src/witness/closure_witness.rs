@@ -377,14 +377,18 @@ impl Half {
         let ranges = self.starts.iter_mut().zip(&mut self.ends);
         for (a, (start, end)) in self.first.iter().zip(ranges) {
             work.step()?;
-            let advance = |from: usize, bound: f64| {
-                from + self.second[from..]
-                    .iter()
-                    .take_while(|b| a.slice + b.slice < bound)
-                    .count()
+            let advance = |mut from: usize, bound: f64, work: &mut Work<'_>| -> Option<usize> {
+                while let Some(b) = self.second.get(from) {
+                    work.step()?;
+                    if a.slice + b.slice >= bound {
+                        break;
+                    }
+                    from += 1;
+                }
+                Some(from)
             };
-            *start = advance(*start, low);
-            *end = advance((*end).max(*start), high);
+            *start = advance(*start, low, work)?;
+            *end = advance((*end).max(*start), high, work)?;
             for b in &self.second[*start..*end] {
                 work.step()?;
                 if found.len() == MAX_CLOSURE_WINDOW {
@@ -621,6 +625,26 @@ fn four_list_dual<const N: usize>(
 #[cfg(test)]
 mod tests {
     use super::{four_list, shared_signs, PassAllowance, MAX_MITM_STEPS};
+
+    /// Each sum that a row advance passes is a step: a row of 4,096 equal
+    /// sums below the window exhausts a limit of one step on its second sum.
+    #[test]
+    fn row_advances_charge_work() {
+        let zero = super::PartialSum {
+            slice: 0.0,
+            row: 0.0,
+            column: 0.0,
+            mask: 0,
+        };
+        let mut half = super::Half::new(vec![zero], vec![zero; 4096]);
+        let pass = PassAllowance::new(64);
+        let mut work = super::Work {
+            steps: 0,
+            limit: 2,
+            pass: &pass,
+        };
+        assert!(half.between(1.0, 2.0, &mut work).is_none());
+    }
 
     #[test]
     fn four_lists_settle_large_errors_with_moments() {
