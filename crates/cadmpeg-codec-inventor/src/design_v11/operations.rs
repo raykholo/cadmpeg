@@ -371,6 +371,27 @@ fn bind_operands(
     }
 
     match (recorded, operation) {
+        (Operation::Chamfer { .. }, FeatureOperation::Chamfer(chamfer)) => {
+            use cadmpeg_ir::design::ops::dressup::ChamferSize;
+            for group in &mut chamfer.sets {
+                match &mut group.size {
+                    Some(ChamferSize::Distance(value)) => {
+                        if let Some(id) = binding(2) {
+                            *value = Dimension::Parameter(id);
+                        }
+                    }
+                    Some(ChamferSize::Distances { first, second }) => {
+                        set(first, binding(2));
+                        set(second, binding(3));
+                    }
+                    Some(ChamferSize::DistanceAngle { distance, angle }) => {
+                        set(distance, binding(2));
+                        set(angle, binding(10));
+                    }
+                    _ => {}
+                }
+            }
+        }
         (Operation::Coil { .. }, FeatureOperation::HelicalSweep(coil)) => {
             use cadmpeg_ir::design::ops::swept::{HelixLaw, HelixShape, HelixTaper, SpiralLaw};
             match &mut coil.helix.shape {

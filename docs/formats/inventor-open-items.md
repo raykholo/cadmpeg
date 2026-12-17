@@ -320,6 +320,14 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Conflict.** A chamfer whose edge collection holds listed and empty items generates either exactly one face for each listed item, keyed by that item's selector, or one face more than it has listed items. The key of the additional face matches the selector of no item, listed or empty, and the face lies between the generated faces of listed items. Whether an empty item can select an edge by a route other than its selector key, or the chamfer propagates along a tangent-continuous edge, is unresolved.
 
+### XX-TBD. Chamfer support-side selection outside the oriented join
+
+**Question.** Which input support face fixes the distance side for a distance-angle chamfer or an unequal two-distance chamfer outside the oriented join?
+
+**Known.** The generic feature property vector selects the edge collection in slot 0, the support-face collection in slot 1, the distance parameter in slot 2, the second distance parameter in slot 3, the form enumeration in slot 4, the direction Boolean in slot 5, and the angle parameter in slot 10. Form 1 uses distance and angle; form 2 uses both distances. Section 13 defines the unequal two-distance join through one selected edge, its coedge ring, and one matched adjacent support face. A native support collection retains its identity when that join fails. The design chamfer retains its edge operand and dimension bindings, marks the support selection unread, and charges `feature.design-operation-native`. Distance-angle support-side ownership has no settled join.
+
+**Need.** Save synthetic distance-angle and unequal two-distance constructions with each adjacent face selected as support. Reverse the direction control independently. Compare the property references, selected input edge and face revisions, coedge rings, generated faces, and parameter bindings before and after each change. Repeat with multiple selected edges and with a support selector in each unresolved state. The joins must identify the input support side independently of the evaluated result.
+
 ### DE-10. Sheet-metal generated names
 
 **Question.** Which complete names identify the edges and faces created by an attached plate, its bend, and its corner treatment?

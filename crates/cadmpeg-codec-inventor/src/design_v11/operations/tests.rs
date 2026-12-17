@@ -1982,3 +1982,64 @@ fn extrude_states_profile_normal_sense() {
         );
     }
 }
+
+#[test]
+fn unread_chamfer_support_keeps_parameter_bindings() {
+    use crate::design::ParameterValue;
+    let record = crate::feature::tests::test_feature(100, 11, &[(2, 70), (3, 71)]);
+    let (first, first_value) =
+        crate::feature::fillet::tests::parameter(70, ParameterValue::Length(length(2.0)));
+    let (second, second_value) =
+        crate::feature::fillet::tests::parameter(71, ParameterValue::Length(length(3.0)));
+    let recorded = operation::Operation::Chamfer {
+        edges: edges(SELECTION),
+        size: operands::ChamferSize::Unread {
+            values: operands::UnreadChamfer::TwoDistances {
+                first: positive(2.0),
+                second: positive(3.0),
+            },
+            support: "inventor:pmdc:selection#support".to_owned(),
+        },
+        flip: true,
+    };
+    let mut ir = part(&recorded);
+    ir.node.record = record.id();
+    let read = [first_value.clone(), second_value.clone()];
+    let operations = BTreeMap::from([(record.id(), recorded)]);
+    let reads = super::super::Reads {
+        parameters: &read,
+        ..super::super::Reads::EMPTY
+    };
+    let losses = project_over(&mut ir, &[record], &[], &[first, second], &operations, reads);
+    assert_eq!(ir.design.features.len(), 1);
+    assert_eq!(ir.design.parameters.len(), 2);
+    let FeatureOperation::Chamfer(value) = &ir.design.features[0].definition.operation else {
+        panic!("chamfer");
+    };
+    assert_eq!(
+        value.sets[0].size,
+        Some(dressup_ops::ChamferSize::Distances {
+            first: Some(Dimension::Parameter(first_value.id)),
+            second: Some(Dimension::Parameter(second_value.id)),
+        })
+    );
+    assert_eq!(
+        value.sets[0].edges.native.as_ref().expect("edges")[0],
+        SELECTION
+    );
+    assert_eq!(
+        value.sets[0]
+            .reference
+            .as_ref()
+            .expect("reference")
+            .native
+            .as_ref()
+            .expect("support")[0],
+        "inventor:pmdc:selection#support"
+    );
+    assert_eq!(losses.len(), 1);
+    assert_eq!(
+        losses[0].code,
+        InventorLossCode::FeatureDesignOperationNative.kind()
+    );
+}
