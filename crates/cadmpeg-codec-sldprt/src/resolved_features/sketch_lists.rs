@@ -632,7 +632,19 @@ fn object_index_locus(payload: &[u8], offset: usize) -> bool {
 /// reads: its indices are taken as zero-based point-record positions.
 pub(super) fn point_record_index_basis_loss(payload: &[u8], offset: usize) -> Option<LossNote> {
     curve_form(payload, offset)?;
-    object_index_locus(payload, offset).then(|| {
+    let proven_line = (|| {
+        let prefix_end = offset.checked_add(5)?;
+        let selector = offset.checked_add(SELECTOR)?;
+        let tail = curve_side_tail(payload, offset)?;
+        Some(
+            payload.get(offset..prefix_end)? == [0xff, 0xff, 0x1f, 0, 3]
+                && View::u16_le_at(payload, selector)? == 4
+                && framed_curve(payload, offset)?.1 == FramedCurve::Line
+                && (tail.full_end == payload.len() || record_head(payload, tail.full_end)),
+        )
+    })()
+    .unwrap_or(false);
+    (object_index_locus(payload, offset) && !proven_line).then(|| {
         SldprtLossCode::SketchPointRecordIndexBasisAssumed.note(format!(
             "curve record at {offset}: locus 05 00 01 00 uses assumed zero-based point-record positions in its sgSketch for endpoint and centre indices",
         ))

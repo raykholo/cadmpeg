@@ -759,12 +759,7 @@ fn current_prefix_92_byte_selector_four_geometry_locus_line_uses_point_record_po
         curve_form(&sample.payload, sample.line),
         Some(CurveForm::Line { start: 1, end: 2 })
     );
-    assert_eq!(
-        point_record_index_basis_loss(&sample.payload, sample.line)
-            .unwrap()
-            .code,
-        SldprtLossCode::SketchPointRecordIndexBasisAssumed.kind()
-    );
+    assert!(point_record_index_basis_loss(&sample.payload, sample.line).is_none());
 }
 
 #[test]
@@ -798,12 +793,7 @@ fn geometry_locus_lines_rejected_by_object_index_gate_keep_point_record_readings
                 end: Point2::new(0.0, 10.0),
             })
         );
-        assert_eq!(
-            point_record_index_basis_loss(&sample.payload, sample.line)
-                .unwrap()
-                .code,
-            SldprtLossCode::SketchPointRecordIndexBasisAssumed.kind()
-        );
+        assert!(point_record_index_basis_loss(&sample.payload, sample.line).is_none());
     }
 }
 
@@ -947,4 +937,44 @@ fn an_opaque_point_holds_its_roster_position() {
         unresolved_handle_reason(&payload, &lists, unread),
         "point-record-coordinates-unread"
     );
+}
+
+#[test]
+fn geometry_locus_rectangle_keeps_all_points_and_closed_lines_without_basis_loss() {
+    let mut payload = Vec::new();
+    header(&mut payload, 4);
+    let points = [
+        point(&mut payload, 0.0, 0.0),
+        point(&mut payload, 0.01, 0.0),
+        point(&mut payload, 0.01, 0.01),
+        point(&mut payload, 0.0, 0.01),
+    ];
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    let mut curves = Vec::new();
+    for (start, end) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
+        let offset = curve(&mut payload, start, end, 0, None);
+        payload.truncate(offset + side_words::LEN);
+        payload[offset + head::LOCUS..offset + head::LOCUS + 4]
+            .copy_from_slice(&OBJECT_INDEX_LOCUS);
+        curves.push(offset);
+    }
+    let lists = SketchRecordLists::new(&payload);
+    for offset in points {
+        assert!(matches!(lists.record(offset), Some(ListedRecord::Point)));
+        assert!(read(&payload, offset, &millimetres).unwrap().is_ok());
+    }
+    let mut segments = Vec::new();
+    for offset in curves {
+        assert!(lists.is_curve(&payload, offset));
+        let entity = read(&payload, offset, &millimetres).unwrap().unwrap();
+        assert!(entity.index_basis_loss.is_none());
+        let SketchGeometryDefinition::Line { start, end } = entity.geometry.definition() else {
+            panic!("expected a line");
+        };
+        segments.push((*start, *end));
+    }
+    assert_eq!(segments.len(), 4);
+    for index in 0..segments.len() {
+        assert_eq!(segments[index].1, segments[(index + 1) % segments.len()].0);
+    }
 }
