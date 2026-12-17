@@ -1159,6 +1159,8 @@ Feature-label class `da1419b4d211dad0600012a99dccefb0` identifies Coil. Its owne
 | 18 | Feature dimensions |
 | 19 | Object collection of result-body wrappers |
 
+Slot 2 supplies the stored work-axis line. Slot 3 supplies a separate direction control. Its polarity is unresolved (DE-48). The decoder reads false as preserving the span and true as reversing it, and charges `feature.coil-axis-assumed`. A resolved slot-2 reference does not settle the slot-3 polarity.
+
 The rotation Boolean uses the Boolean grammar. The Coil extent selector has type `b80cb14fd21158d6600013a99dccefb0`. After the content header it stores `type_value:i16 = 3`, `value:u16`, and `terminal:u32 = 0`. The selector values are 0 for pitch and revolutions, 1 for revolutions and height, 2 for pitch and height, and 3 for spiral. The active parameters are slots 6 and 8, 7 and 8, 6 and 7, and 6 and 8 respectively. Inactive parameters remain stored. A numeric parameter retains its unit and formula references through section 11.
 
 ### 13.1 Feature history

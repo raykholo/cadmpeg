@@ -557,3 +557,42 @@ fn flat_end_options_keep_flags_and_distinct_angular_spans() {
         );
     }
 }
+
+#[test]
+fn oblique_axis_retains_origin_and_both_assumed_directions() {
+    use cadmpeg_ir::scalar::FiniteReal;
+    let real = |v| FiniteReal::new(v).expect("finite");
+    let origin = [real(2.0), real(-3.0), real(4.0)];
+    let span = [real(2.0), real(-3.0), real(6.0)];
+    for reversed in [false, true] {
+        let frame = super::axis_frame(origin, span, reversed)
+            .expect("nonzero span")
+            .resolved
+            .expect("resolved frame");
+        let point = frame.origin.as_raw();
+        assert_eq!((point.x, point.y, point.z), (20.0, -30.0, 40.0));
+        let sign = if reversed { -1.0 } else { 1.0 };
+        let z = frame.z_axis.as_raw();
+        assert!((z.x - sign * 2.0 / 7.0).abs() < 1e-12);
+        assert!((z.y + sign * 3.0 / 7.0).abs() < 1e-12);
+        assert!((z.z - sign * 6.0 / 7.0).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn pitch_turns_law_retains_both_driving_values() {
+    use cadmpeg_ir::design::dimension::Dimension;
+    use cadmpeg_ir::design::ops::swept::{HelixLaw, HelixShape};
+    let HelixShape::Helix {
+        law: Some(HelixLaw::PitchTurns {
+            pitch: Some(Dimension::Literal(pitch)),
+            turns: Some(Dimension::Literal(turns)),
+        }),
+        ..
+    } = law(0)
+    else {
+        panic!("pitch and turns law")
+    };
+    assert_eq!(pitch.get(), 7.0);
+    assert_eq!(turns.get(), 3.0);
+}
