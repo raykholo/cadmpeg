@@ -103,6 +103,14 @@ pub fn complete_parametric_curve_caches(
         ) else {
             continue;
         };
+        if let Some(nurbs) = exact_planar_pcurve(surface, &pcurve.geometry) {
+            let poles = nurbs.control_points();
+            if let (Some(first), Some(last)) = (poles.first(), poles.last()) {
+                ends.push((curve.id.clone(), first.get(), last.get()));
+            }
+            *cache = Some(SolvedCurveGeometry::Nurbs(nurbs));
+            continue;
+        }
         let support = super::super::carrier::Support::Surface(surface);
         let breaks: &[f64] = match &pcurve.geometry {
             cadmpeg_ir::geometry::pcurve::PcurveGeometry::Nurbs { nurbs } => nurbs.knots(),
@@ -138,6 +146,32 @@ pub fn complete_parametric_curve_caches(
         orient_edges_along_fitted_curves(brep, &ends);
     }
     Ok(fitted)
+}
+
+fn exact_planar_pcurve(
+    surface: &cadmpeg_ir::geometry::SurfaceGeometry,
+    pcurve: &cadmpeg_ir::geometry::pcurve::PcurveGeometry,
+) -> Option<cadmpeg_ir::geometry::nurbs::NurbsCurve> {
+    use cadmpeg_ir::geometry::pcurve::PcurveGeometry;
+    use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
+    let SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(plane)) = surface else {
+        return None;
+    };
+    let PcurveGeometry::Nurbs { nurbs } = pcurve else {
+        return None;
+    };
+    let origin = plane.origin().get();
+    let u = *plane.frame().reference().as_raw();
+    let v = plane.frame().axis().as_raw().cross(u);
+    nurbs
+        .lift(|point| {
+            cadmpeg_ir::math::Point3::new(
+                origin.x + point.x * u.x + point.y * v.x,
+                origin.y + point.x * u.y + point.y * v.y,
+                origin.z + point.x * u.z + point.y * v.z,
+            )
+        })
+        .ok()
 }
 
 /// Run each edge without a parameter range along its fitted curve: an edge
@@ -4774,6 +4808,63 @@ mod tests {
     use crate::xt::emitted::replay_solves::StateBaseline;
     use cadmpeg_core::decode::{DecodeArena, DecodeDepth, DecodePolicy, ResourceLimits};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn planar_pcurve_cache_preserves_rational_basis() {
+        use cadmpeg_ir::geometry::pcurve::{PcurveGeometry, PcurveNurbs, PcurveNurbsPoles};
+        use cadmpeg_ir::geometry::{PlaneSurface, SolvedSurfaceGeometry, SurfaceGeometry};
+        use cadmpeg_ir::math::{Point2, Point3, Vector3};
+
+        let plane = PlaneSurface::try_new(
+            Point3::new(3.0, 4.0, 5.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        )
+        .unwrap();
+        let pcurve = PcurveNurbs::new(
+            2,
+            vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            PcurveNurbsPoles::from_lanes(
+                vec![
+                    Point2::new(0.0, 0.0),
+                    Point2::new(1.0, 2.0),
+                    Point2::new(2.0, 0.0),
+                ],
+                Some(vec![1.0, 0.5, 1.0]),
+            )
+            .unwrap(),
+            false,
+        )
+        .unwrap();
+        let cache = exact_planar_pcurve(
+            &SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(plane)),
+            &PcurveGeometry::Nurbs {
+                nurbs: pcurve.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(cache.degree(), pcurve.degree());
+        assert_eq!(cache.knots(), pcurve.knots());
+        assert_eq!(cache.periodic(), pcurve.periodic());
+        assert_eq!(
+            cache
+                .weights()
+                .unwrap()
+                .iter()
+                .map(|w| w.get())
+                .collect::<Vec<_>>(),
+            vec![1.0, 0.5, 1.0]
+        );
+        let points: Vec<_> = cache.control_points().iter().map(|p| p.get()).collect();
+        assert_eq!(
+            points,
+            vec![
+                Point3::new(3.0, 4.0, 5.0),
+                Point3::new(4.0, 6.0, 5.0),
+                Point3::new(5.0, 4.0, 5.0)
+            ]
+        );
+    }
 
     #[test]
     fn ordered_fits_at_positive_step_preserves_serial_charge_and_refusal_order_with_interleaved_hits(
