@@ -22,16 +22,16 @@ const POSE_ROTATION: f64 = 1.0e-9;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct OperationPose {
-    pub(super) matrix: [[f64; 4]; 4],
-    pub(super) frame: Vec<u8>,
-    pub(super) carrier: u64,
-    source_root_record_index: u64,
-    outer_record_index: Option<u64>,
-    pub(super) path_record_indices: Vec<u64>,
+    pub(crate) matrix: [[f64; 4]; 4],
+    pub(crate) frame: Vec<u8>,
+    pub(crate) carrier: u64,
+    pub(crate) source_root_record_index: u64,
+    pub(crate) outer_record_index: Option<u64>,
+    pub(crate) path_record_indices: Vec<u64>,
     /// The path-ordinal value of a version-four table.
-    pub(super) path_ordinal: Option<u32>,
+    pub(crate) path_ordinal: Option<u32>,
     /// The type version of the table.
-    pub(super) table_version: Option<u32>,
+    pub(crate) table_version: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -753,6 +753,7 @@ fn compose_chain(chain: Vec<Transform>) -> Result<Transform, CodecError> {
         })
 }
 
+#[cfg(test)]
 pub(crate) fn project(
     ctx: &DecodeContext<'_>,
     ir: &mut cadmpeg_ir::CadIr,
@@ -760,24 +761,34 @@ pub(crate) fn project(
     protected: &BTreeSet<cadmpeg_ir::ids::OccurrenceId>,
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<usize, CodecError> {
-    project_in_members(ctx, ir, poses, protected, losses, &BTreeMap::new())
+    project_protected(ctx, ir, poses, protected, losses).map(|(count, _)| count)
 }
 
-/// [`project`] for a model that places archive member instances, whose
+pub(crate) fn project_protected(
+    ctx: &DecodeContext<'_>,
+    ir: &mut cadmpeg_ir::CadIr,
+    poses: &BTreeMap<String, OperationPose>,
+    protected: &BTreeSet<cadmpeg_ir::ids::OccurrenceId>,
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
+) -> Result<(usize, BTreeSet<cadmpeg_ir::ids::OccurrenceId>), CodecError> {
+    project_in_members_protected(ctx, ir, poses, protected, losses, &BTreeMap::new())
+}
+
+/// [`project_protected`] for a model that places archive member instances, whose
 /// `instance_scopes` name the placement each member occurrence sits in.
-pub(crate) fn project_in_members(
+pub(crate) fn project_in_members_protected(
     ctx: &DecodeContext<'_>,
     ir: &mut cadmpeg_ir::CadIr,
     poses: &BTreeMap<String, OperationPose>,
     protected: &BTreeSet<cadmpeg_ir::ids::OccurrenceId>,
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
     instance_scopes: &BTreeMap<cadmpeg_ir::ids::OccurrenceId, String>,
-) -> Result<usize, CodecError> {
+) -> Result<(usize, BTreeSet<cadmpeg_ir::ids::OccurrenceId>), CodecError> {
     if poses.is_empty() {
-        return Ok(0);
+        return Ok((0, BTreeSet::new()));
     }
     let Some(ns) = ir.native.namespace("f3d") else {
-        return Ok(0);
+        return Ok((0, BTreeSet::new()));
     };
     let mut streams = BTreeMap::new();
     let mut carriers = BTreeMap::new();
@@ -1034,6 +1045,7 @@ pub(crate) fn project_in_members(
         .count();
     let identity = Transform::identity().rows();
     let mut left_identity = 0;
+    let mut applied_occurrences = BTreeSet::new();
     for (i, transform) in placed {
         if let Some(o) = ir.model.occurrences.get_mut(i) {
             if super::is_document_definition(&o.prototype)
@@ -1042,6 +1054,7 @@ pub(crate) fn project_in_members(
             {
                 left_identity += 1;
             }
+            applied_occurrences.insert(o.id.clone());
             o.transform = Some(transform);
         }
     }
@@ -1104,7 +1117,7 @@ pub(crate) fn project_in_members(
     if !applied.is_empty() {
         losses.push(F3dLossCode::OperationPoseApplied.note(format!("{} occurrence definition(s) take their direct operation table's final pose in every instance; {count} instance transform(s) changed", applied.len())));
     }
-    Ok(count)
+    Ok((count, applied_occurrences))
 }
 
 #[cfg(test)]
