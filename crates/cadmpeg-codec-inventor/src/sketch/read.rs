@@ -760,7 +760,24 @@ fn constraint_loss(
     let detail = if missing_parameter {
         "The parameter binding is omitted because its quantity is not supported."
     } else {
-        "Native relation semantics and source details without a typed home are not stated."
+        match native_kind.as_str() {
+            "spline_point" => {
+                "The spline and point operands are read; their incidence semantics are not established."
+            }
+            CIRCLE_CENTER_KIND => {
+                "The operands do not establish a stored center-point role; the center binding remains native."
+            }
+            "midpoint" => {
+                "The curve or control value is outside the established neutral midpoint form."
+            }
+            "horizontal_distance_dimension" | "vertical_distance_dimension" => {
+                "The operands are not two points; the measured coordinate locations are not established."
+            }
+            "angle_dimension" => {
+                "The operands are not two lines; the measured directions and sector remain native."
+            }
+            _ => "Native relation semantics and source details without a typed home are not stated.",
+        }
     };
     Some(InventorLossCode::SketchDesignConstraintNative.note(format!(
         "Sketch constraint {id} ({}): {detail}",
@@ -926,6 +943,64 @@ mod tests {
     }
 
     #[test]
+    fn native_relation_losses_name_the_unresolved_form_without_losing_operands() {
+        let sketch = sketch();
+        let entities = [
+            read_entity("first", &sketch),
+            read_entity("second", &sketch),
+        ];
+        for (kind, reason) in [
+            ("spline_point", "incidence semantics"),
+            (CIRCLE_CENTER_KIND, "stored center-point role"),
+            ("midpoint", "established neutral midpoint form"),
+            (
+                "horizontal_distance_dimension",
+                "measured coordinate locations",
+            ),
+            (
+                "vertical_distance_dimension",
+                "measured coordinate locations",
+            ),
+            ("angle_dimension", "measured directions and sector"),
+        ] {
+            let stated = design_constraint(
+                &pending(
+                    RelationDecision::Native {
+                        native_kind: cadmpeg_core::text::NonBlankString::new(kind).expect("kind"),
+                        native_state: Some(0),
+                        native_flags: Some(0),
+                        entities: vec![entity_id("first"), entity_id("second")],
+                        parameter: None,
+                        operands: vec![
+                            operand("first", 1, Some("inventor:pmdc:entity#first")),
+                            operand("second", 2, Some("inventor:pmdc:entity#second")),
+                        ],
+                    },
+                    None,
+                ),
+                &entities,
+                &BTreeMap::new(),
+            );
+            let SketchRelation::Native { operands, .. } = stated.design.relation else {
+                panic!("native relation");
+            };
+            assert_eq!(
+                operands,
+                vec![
+                    Operand::Entity(entity_id("first")),
+                    Operand::Entity(entity_id("second")),
+                ]
+            );
+            let loss = stated.loss.expect("unresolved form loss");
+            assert_eq!(
+                loss.code,
+                InventorLossCode::SketchDesignConstraintNative.kind()
+            );
+            assert!(loss.message.contains(reason), "{kind}: {}", loss.message);
+        }
+    }
+
+    #[test]
     fn native_relation_states_each_record_once_in_stored_order() {
         let sketch = sketch();
         let entities = vec![
@@ -1006,7 +1081,9 @@ mod tests {
             loss.code,
             InventorLossCode::SketchDesignConstraintNative.kind()
         );
-        assert!(loss.message.contains("Native relation semantics"));
+        assert!(loss
+            .message
+            .contains("incidence semantics are not established"));
         assert!(loss.message.contains("(inventor:spline_point)"));
     }
 
@@ -1147,7 +1224,7 @@ mod tests {
             .loss
             .expect("semantics")
             .message
-            .contains("Native relation semantics"));
+            .contains("measured directions and sector"));
 
         let omitted = design_constraint(&pending(decision, None), &[], &BTreeMap::new());
         let SketchRelation::Native { values, .. } = &omitted.design.relation else {
