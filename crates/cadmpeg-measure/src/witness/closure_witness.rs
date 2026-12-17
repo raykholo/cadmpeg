@@ -377,15 +377,12 @@ impl Half {
         let ranges = self.starts.iter_mut().zip(&mut self.ends);
         for (a, (start, end)) in self.first.iter().zip(ranges) {
             work.step()?;
-            let advance = |mut from: usize, bound: f64, work: &mut Work<'_>| -> Option<usize> {
-                while let Some(b) = self.second.get(from) {
+            let advance = |from: usize, bound: f64, work: &mut Work<'_>| -> Option<usize> {
+                let rest = &self.second[from..];
+                for _ in 0..=usize::BITS - rest.len().leading_zeros() {
                     work.step()?;
-                    if a.slice + b.slice >= bound {
-                        break;
-                    }
-                    from += 1;
                 }
-                Some(from)
+                Some(from + rest.partition_point(|b| a.slice + b.slice < bound))
             };
             *start = advance(*start, low, work)?;
             *end = advance((*end).max(*start), high, work)?;
@@ -626,8 +623,8 @@ fn four_list_dual<const N: usize>(
 mod tests {
     use super::{four_list, shared_signs, PassAllowance, MAX_MITM_STEPS};
 
-    /// Each sum that a row advance passes is a step: a row of 4,096 equal
-    /// sums below the window exhausts a limit of one step on its second sum.
+    /// A row advance is a binary search of the sorted second half; each of its
+    /// probes is a step, so a row of 4,096 sums cannot advance within two steps.
     #[test]
     fn row_advances_charge_work() {
         let zero = super::PartialSum {
