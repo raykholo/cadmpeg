@@ -1634,3 +1634,41 @@ fn a_revolve_after_a_body_extrude_keeps_its_combine_unread() {
     assert_eq!(revolve.output.boolean, None);
     assert!(unread(feature, &typed).contains("how the result combines with the bodies"));
 }
+
+#[test]
+fn surface_extension_keeps_each_stored_edge_path() {
+    use crate::test_support::hops::EdgeLane;
+
+    dressed(
+        ("Feature", "moExtendRefSurface_c"),
+        &[("D1", "4mm")],
+        |record| {
+            let mut lane = EdgeLane::new();
+            lane.vector(record, None, &[7], &[]);
+            lane.vector(record, None, &[9], &[]);
+            vec![lane.lane()]
+        },
+        |feature, id, typed| {
+            let Operation::Extend(extend) = &feature.definition.operation else {
+                panic!("extension")
+            };
+            let Picks::Named(picks) = &extend.edges.picks else {
+                panic!("stored edges")
+            };
+            assert_eq!(picks.as_slice().len(), 2);
+            assert_ne!(picks.as_slice()[0].native, picks.as_slice()[1].native);
+            assert!(extend.edges.native.is_some());
+            assert!(picks.as_slice().iter().all(|pick| {
+                matches!(pick.target, PickTarget::Native { .. }) && pick.native.is_some()
+            }));
+            assert_eq!(
+                extend.limit,
+                Some(ExtendLimit::Distance(Dimension::Parameter(id("D1"))))
+            );
+            let loss = unread(feature, typed);
+            assert!(loss.contains("the method of a surface extension"));
+            assert!(!loss.contains("the edges of a surface extension"));
+            assert!(noted(&typed.operations, SldprtLossCode::DesignOperandNative).is_some());
+        },
+    );
+}

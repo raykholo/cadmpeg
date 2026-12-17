@@ -62,8 +62,12 @@ pub(super) fn offset(mut reader: Reader<'_>) -> FeatureOperation {
 
 pub(super) fn extend(mut reader: Reader<'_>) -> FeatureOperation {
     reader.unread("the method of a surface extension");
+    let stored = reader.context.read.edges(reader.record);
+    let edges = stored
+        .and_then(|stored| reader.edges(&stored.edges, &stored.native))
+        .unwrap_or_else(|| reader.unread_picks("the edges of a surface extension"));
     FeatureOperation::Extend(Box::new(Extend {
-        edges: reader.unread_picks("the edges of a surface extension"),
+        edges,
         limit: reader
             .size(&LENGTH, Length::new, "the distance of a surface extension")
             .map(ExtendLimit::Distance),
