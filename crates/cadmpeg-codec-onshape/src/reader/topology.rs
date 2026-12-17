@@ -536,10 +536,14 @@ impl<'a> Inputs<'a> {
         if self
             .features
             .iter()
-            .take(ordinal)
             .filter(|feature| feature.get("featureId").and_then(Value::as_str) == Some(native))
             .count()
             != 1
+            || !self
+                .features
+                .iter()
+                .take(ordinal)
+                .any(|feature| feature.get("featureId").and_then(Value::as_str) == Some(native))
         {
             return Err("the feature dependency producer id is missing or ambiguous".into());
         }

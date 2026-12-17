@@ -281,6 +281,28 @@ fn read<'a>(
     source: &Source<'a>,
     context: &Context<'_, 'a>,
 ) -> Result<(FeatureOperation, Option<Assumption>), Fallback> {
+    if let Ok(scope) = features::parameter(source.record, "booleanScope") {
+        if crate::reader::rows(scope, "queries").is_err() {
+            return Err(Fallback {
+                operation: native(source, source.stored()),
+                refusal: Some(Box::new((
+                    Refusal::form("booleanScope queries is malformed"),
+                    OnshapeLossCode::ScopeMalformed,
+                ))),
+            });
+        }
+    }
+    if let Some(legacy) = &source.legacy {
+        if legacy.cause == Cause::AmbiguousFeature {
+            return Err(Fallback {
+                operation: native(source, source.stored()),
+                refusal: Some(Box::new((
+                    Refusal::form("feature dependency id is ambiguous"),
+                    OnshapeLossCode::FeatureReferenceAmbiguous,
+                ))),
+            });
+        }
+    }
     let kind = source.kind();
     if let Read::Thin(wall) = &source.read {
         return thin(wall, source, context)

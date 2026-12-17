@@ -1229,3 +1229,18 @@ or `external.member-missing`), projecting `RefTarget::External` against a
 `history.variable-ambiguous` and block downstream binding. Final snapshots in
 `variables.json` and `featurescript.json` never satisfy an earlier unavailable
 forward reference.
+
+### Rollback and malformed history records
+
+Synthetic regression tests retain each admitted rollback state's solid body
+identities, including empty states, in design evaluations. Boundary topology in
+these evaluations remains unstated and charges
+`onshape/history.rollback-boundary-unstated`.
+Creation queries bind body targets to the named creator when the stored query
+states one creator. Repeated feature ids retain separate record identities and
+charge `onshape/history.feature-id-repeated`. References to ambiguous ids remain
+native and charge `onshape/history.feature-reference-ambiguous`.
+A malformed Boolean scope remains native and charges
+`onshape/history.scope-malformed`; it does not select a default body scope.
+An unreadable STEP member charges `onshape/step.unreadable`. Independent history
+remains available without final geometry.

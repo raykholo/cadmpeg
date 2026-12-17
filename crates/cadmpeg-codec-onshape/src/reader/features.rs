@@ -539,6 +539,9 @@ pub(super) fn validate_dependencies(
         });
     }
     let reference = |native: &str| -> Reading<()> {
+        inputs
+            .unique_feature(native, ordinal)
+            .map_err(|reason| Refusal::new(Cause::AmbiguousFeature, reason))?;
         let feature = id("feature", native);
         if history.features.contains_key(&feature) {
             return Ok(());
@@ -720,7 +723,20 @@ pub(super) fn validate_dependencies(
                     return Err("feature dependency selection is empty".into());
                 }
                 for selected in leaf_ids {
-                    let producer = inputs.producer(ordinal, selected, kind)?;
+                    let observed = inputs.producer(ordinal, selected, kind)?;
+                    let producer = if created && explicit.len() == 1 {
+                        if explicit[0] != observed
+                            && !inputs.created_before(&explicit[0], &observed)
+                        {
+                            return Err(
+                                "feature dependency explicit creator contradicts stored topology"
+                                    .into(),
+                            );
+                        }
+                        explicit[0].clone()
+                    } else {
+                        observed
+                    };
                     superseded += explicit
                         .iter()
                         .filter(|named| {

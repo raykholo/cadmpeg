@@ -857,6 +857,61 @@ pub(super) fn project<'a>(
         ));
     }
     let current = install_scope(ir, bar, &definition).map_err(malformed)?;
+    for ordinal in 0..=sources
+        .features
+        .last()
+        .map_or(0, |source| source.ordinal + 1)
+    {
+        let Ok(parts) = inputs.solid_parts(ordinal) else {
+            continue;
+        };
+        let at = if ordinal == 0 {
+            json!({"kind":"start","value":id("container", "Part Studio")})
+        } else {
+            let Some(source) = sources
+                .features
+                .iter()
+                .find(|source| source.ordinal + 1 == ordinal)
+            else {
+                continue;
+            };
+            json!({"kind":"after","value":{"kind":"feature","value":source.id}})
+        };
+        let bodies: Vec<_> = parts
+            .iter()
+            .map(|(native, name)| {
+                json!({
+                    "id":id("body", native),"kind":"solid","name":name,
+                    "unstated":"members"
+                })
+            })
+            .map(|mut body| {
+                if body["name"].is_null() {
+                    body.as_object_mut().unwrap().remove("name");
+                }
+                body
+            })
+            .collect();
+        if !bodies.is_empty() {
+            note(notes, OnshapeLossCode::RollbackBoundaryUnstated, &format!("rollback {ordinal}"),
+                "stored body identities retained; boundary topology is not projected into the evaluation");
+        }
+        let mut records = json::to_value(cadmpeg_ir::document::Topology::default())
+            .map_err(|error| malformed(error.to_string()))?;
+        let owners: BTreeMap<_, _> = parts
+            .keys()
+            .map(|native| (id("body", native), definition.clone()))
+            .collect();
+        records["bodies"] = Value::Array(bodies);
+        push(&mut ir.design.evaluations, json!({
+            "id":id("evaluation", &ordinal.to_string()),"scope":definition,
+            "of":{"kind":"state","value":at},"status":"current",
+            "content":{"base":{"kind":"empty"},"delta":{
+                "records":records,"removed":[],"names":[],"owners":owners,"members":{},"instance_bodies":[],"poses":[]
+            }}
+        })).map_err(malformed)?;
+    }
+
     assign_feature_components(ir, sources, &definition);
     name_bodies(ir, sources, current);
     Ok(thin_refused)

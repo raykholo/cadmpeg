@@ -47,3 +47,4 @@ mod solid_ops;
 
 mod captured_intent;
 mod sketch_text;
+mod core_gaps;
