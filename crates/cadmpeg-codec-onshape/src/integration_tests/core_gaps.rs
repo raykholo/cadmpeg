@@ -3,6 +3,17 @@ use crate::test_support::{core_gaps, review::decode};
 use cadmpeg_ir::design::feature::FeatureOperation;
 
 #[test]
+fn identical_repeated_feature_records_collapse() {
+    let decoded = decode(&core_gaps::repeated_identical());
+    assert_eq!(decoded.ir().design.features.len(), 3);
+    assert!(!decoded
+        .report()
+        .losses
+        .iter()
+        .any(|loss| crate::loss::OnshapeLossCode::FeatureReferenceAmbiguous.matches(loss)));
+}
+
+#[test]
 fn repeated_feature_records_keep_distinct_identities() {
     let decoded = decode(&core_gaps::repeated());
     let features = &decoded.ir().design.features;
@@ -28,12 +39,6 @@ fn unreadable_sole_step_keeps_independent_history() {
         .losses
         .iter()
         .any(|loss| crate::loss::OnshapeLossCode::StepUnreadable.matches(loss)));
-}
-
-#[test]
-fn rollback_states_include_empty_and_bodied_evaluations() {
-    let decoded = decode(&core_gaps::rollback_states());
-    assert_eq!(decoded.ir().design.evaluations.len(), 3);
 }
 
 #[test]

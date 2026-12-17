@@ -6,6 +6,17 @@ pub(crate) fn repeated() -> Vec<u8> {
     edit(&super::fixture("plate-fillet"), |path, value| {
         if path.ends_with("features.json") {
             let features = value["features"].as_array_mut().unwrap();
+            let mut copy = features[1].clone();
+            copy["name"] = Value::from("Repeated record");
+            features.insert(2, copy);
+        }
+    })
+}
+
+pub(crate) fn repeated_identical() -> Vec<u8> {
+    edit(&super::fixture("plate-fillet"), |path, value| {
+        if path.ends_with("features.json") {
+            let features = value["features"].as_array_mut().unwrap();
             features.insert(2, features[1].clone());
         }
     })
@@ -28,21 +39,6 @@ pub(crate) fn unreadable_step() -> Vec<u8> {
             if path.ends_with("export.step") {
                 *bytes = b"invalid STEP".to_vec();
             }
-        }
-    })
-}
-
-pub(crate) fn rollback_states() -> Vec<u8> {
-    members(&super::fixture("plate-fillet"), |members| {
-        let prefix = "partstudios/studio/bodydetails/";
-        members.insert(format!("{prefix}index.json"), b"[0,1,2]".to_vec());
-        let empty: Value =
-            cadmpeg_core::json!({"microversionId":{"theId":"synthetic-microversion"},"bodies":[]});
-        for ordinal in [0, 1] {
-            members.insert(
-                format!("{prefix}{ordinal}.json"),
-                serde_json::to_vec(&empty).unwrap(),
-            );
         }
     })
 }

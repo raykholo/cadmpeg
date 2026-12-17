@@ -1230,17 +1230,24 @@ or `external.member-missing`), projecting `RefTarget::External` against a
 `variables.json` and `featurescript.json` never satisfy an earlier unavailable
 forward reference.
 
-### Rollback and malformed history records
+### Repeated and malformed history records
 
-Synthetic regression tests retain each admitted rollback state's solid body
-identities, including empty states, in design evaluations. Boundary topology in
-these evaluations remains unstated and charges
-`onshape/history.rollback-boundary-unstated`.
-Creation queries bind body targets to the named creator when the stored query
-states one creator. Repeated feature ids retain separate record identities and
-charge `onshape/history.feature-id-repeated`. References to ambiguous ids remain
-native and charge `onshape/history.feature-reference-ambiguous`.
-A malformed Boolean scope remains native and charges
-`onshape/history.scope-malformed`; it does not select a default body scope.
-An unreadable STEP member charges `onshape/step.unreadable`. Independent history
-remains available without final geometry.
+A feature record that repeats an earlier record with the same `featureId` and
+the same content is a copy: the reader keeps the earlier record and charges
+`onshape/record.malformed`. A record that repeats a `featureId` with different
+content keeps its own feature identity and charges
+`onshape/history.feature-id-repeated`. A dependency that names such an id
+cannot select one record, so the consuming feature stays native and charges
+`onshape/history.feature-reference-ambiguous`.
+
+A creation query that states one creator binds its body target to that
+creator. When the stored topology names a later producer for the body, the
+creator must precede it; otherwise the dependency is refused.
+
+A `booleanScope` whose `queries` value is not a list stays native and charges
+`onshape/history.scope-malformed`. The reader does not select a default body
+scope for it.
+
+An unreadable STEP member charges `onshape/step.unreadable`. The feature
+history decodes without final geometry, also when the STEP member is the only
+geometry source.

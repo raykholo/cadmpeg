@@ -808,16 +808,28 @@ fn studio_in(
         let mut legacy = None;
         let note_start = report.notes.len();
         let native = match text(feature, "featureId") {
-            Ok(native) => {
-                if seen.insert(native, feature).is_some() {
+            Ok(native) => match seen.entry(native) {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(feature);
+                    native
+                }
+                std::collections::btree_map::Entry::Occupied(first) if *first.get() == feature => {
+                    report.push_coded(
+                        native,
+                        OnshapeLossCode::RecordMalformed,
+                        "a feature repeats an earlier feature with the same id and content; kept the earlier feature",
+                    );
+                    continue;
+                }
+                std::collections::btree_map::Entry::Occupied(_) => {
                     report.push_coded(
                         native,
                         OnshapeLossCode::FeatureIdRepeated,
                         "repeated feature id; retained the record under a distinct identity",
                     );
+                    native
                 }
-                native
-            }
+            },
             Err(reason) => {
                 if feature.get("featureType").and_then(Value::as_str) == Some("assignVariable")
                     && suppression(feature) == Ok(false)
@@ -840,11 +852,9 @@ fn studio_in(
                 continue;
             }
         };
-        let repeated = features
-            .iter()
-            .filter(|row| row.get("featureId").and_then(Value::as_str) == Some(native))
-            .count()
-            > 1;
+        let repeated = features.iter().any(|row| {
+            row.get("featureId").and_then(Value::as_str) == Some(native) && *row != feature
+        });
         let feature_id = if repeated {
             id("feature-record", &format!("{ordinal}:{native}"))
         } else {
