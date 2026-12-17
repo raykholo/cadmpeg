@@ -151,5 +151,5 @@ pub(crate) fn read_bytes(
     })
 }
 pub(crate) mod assembly;
-pub(crate) mod review;
 pub(crate) mod core_gaps;
+pub(crate) mod review;

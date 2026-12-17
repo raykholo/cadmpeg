@@ -46,5 +46,5 @@ mod sketch_region_safety;
 mod solid_ops;
 
 mod captured_intent;
-mod sketch_text;
 mod core_gaps;
+mod sketch_text;

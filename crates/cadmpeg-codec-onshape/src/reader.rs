@@ -853,7 +853,7 @@ fn studio_in(
             }
         };
         let repeated = features.iter().any(|row| {
-            row.get("featureId").and_then(Value::as_str) == Some(native) && *row != feature
+            row.get("featureId").and_then(Value::as_str) == Some(native) && *row != *feature
         });
         let feature_id = if repeated {
             id("feature-record", &format!("{ordinal}:{native}"))
