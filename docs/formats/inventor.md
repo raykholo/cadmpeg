@@ -136,6 +136,18 @@ dictionary text use that code page.
 LPWSTR text uses UTF-16LE independently of the code-page property. A vector
 applies the section code page to each code-page string element.
 
+Standard SummaryInformation and DocumentSummaryInformation FMTIDs select the
+property identifiers defined in the public [MS-OLEPS specification](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-oleps/).
+The SummaryInformation title, author, and comments project to neutral title,
+author, and description. Other recognized scalar properties project to BOM
+properties under their standard names. Conflicting values use their native
+property identities as keys. Unrecognized identifiers retain their native
+records and charge `metadata.property-unmapped` when they have nonempty scalar
+text without a neutral mapping. Property identity does not require a property-set
+name string. The existing Inventor Summary Information, Document Summary
+Information, and Design Tracking identifier tables also apply when their FMTIDs
+match and the set name is absent.
+
 ## 7. Protein package
 
 The root `Protein` stream starts with a u32 payload length. Zero length is the complete four-byte empty form. A nonzero length equals the exact remaining byte count, and the remaining bytes are one ZIP archive. ZIP entry names are unique and do not contain absolute, parent, current-directory, empty, NUL, or backslash path components.

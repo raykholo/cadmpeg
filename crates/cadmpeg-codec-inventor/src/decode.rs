@@ -3318,6 +3318,7 @@ impl MetadataProjection {
         let Some(value) = value.filter(|value| !value.is_empty()) else {
             return;
         };
+        let name = name.or_else(|| standard_property_name(fmtid, property_id));
         let normalized = name.map(normalize_property_name);
         if matches!(normalized.as_deref(), Some("documentkind" | "documenttype")) {
             self.document_kind = DocumentKind::parse_property(value);
@@ -3351,7 +3352,14 @@ impl MetadataProjection {
             return;
         }
         if let Some(name) = name {
-            self.bom_properties.insert(name.into(), value.into());
+            match self.bom_properties.get(name) {
+                Some(previous) if previous != value => {
+                    self.bom_properties.insert(native_id.into(), value.into());
+                }
+                _ => {
+                    self.bom_properties.insert(name.into(), value.into());
+                }
+            }
         } else {
             self.unmapped += 1;
         }
@@ -3369,6 +3377,62 @@ impl MetadataProjection {
             }
         }
     }
+}
+
+fn standard_property_name(fmtid: &[u8; 16], id: u32) -> Option<&'static str> {
+    if fmtid == &FMTID_SUMMARY_INFORMATION {
+        return match id {
+            2 => Some("Title"),
+            3 => Some("Subject"),
+            4 => Some("Author"),
+            5 => Some("Keywords"),
+            6 => Some("Comments"),
+            7 => Some("Template"),
+            8 => Some("Last Saved By"),
+            9 => Some("Revision"),
+            10 => Some("Edit Time"),
+            11 => Some("Last Printed"),
+            12 => Some("Creation Time"),
+            13 => Some("Last Saved Time"),
+            14 => Some("Page Count"),
+            15 => Some("Word Count"),
+            16 => Some("Character Count"),
+            18 => Some("Application Name"),
+            19 => Some("Document Security"),
+            _ => None,
+        };
+    }
+    if fmtid == &[
+        0x02, 0xd5, 0xcd, 0xd5, 0x9c, 0x2e, 0x1b, 0x10, 0x93, 0x97, 0x08, 0x00, 0x2b, 0x2c,
+        0xf9, 0xae,
+    ] {
+        return match id {
+            2 => Some("Category"),
+            3 => Some("Presentation Target"),
+            4 => Some("Byte Count"),
+            5 => Some("Line Count"),
+            6 => Some("Paragraph Count"),
+            7 => Some("Slide Count"),
+            8 => Some("Note Count"),
+            9 => Some("Hidden Slide Count"),
+            10 => Some("Multimedia Clip Count"),
+            11 => Some("Scale"),
+            14 => Some("Manager"),
+            15 => Some("Company"),
+            16 => Some("Links Dirty"),
+            _ => None,
+        };
+    }
+    for set in [
+        "Inventor Summary Information",
+        "Inventor Document Summary Information",
+        "Design Tracking Properties",
+    ] {
+        if known_property_set_fmtid(set).as_ref() == Some(fmtid) {
+            return built_in_property_name(set, id);
+        }
+    }
+    None
 }
 
 fn normalize_property_name(name: &str) -> String {

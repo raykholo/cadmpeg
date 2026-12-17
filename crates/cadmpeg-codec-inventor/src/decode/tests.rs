@@ -807,3 +807,72 @@ fn a_paged_index_past_the_type_table_reads_its_low_byte_with_a_loss() {
         ["Read the type of 1 RSe record(s) from the selector low byte: the paged index is past the type table."]
     );
 }
+
+#[test]
+fn metadata_standard_fmtids_map_without_set_names() {
+    let mut projection = MetadataProjection::default();
+    projection.consider(
+        &super::FMTID_SUMMARY_INFORMATION,
+        3,
+        None,
+        Some("subject"),
+        "s",
+    );
+    let tracking = known_property_set_fmtid("Design Tracking Properties").expect("known set");
+    projection.consider(&tracking, 5, None, Some("part"), "p");
+    projection.consider(&tracking, 29, None, Some("description"), "d");
+    projection.consider(&tracking, 41, None, Some("designer"), "a");
+    assert_eq!(projection.part_number.as_deref(), Some("part"));
+    assert_eq!(projection.description.as_deref(), Some("description"));
+    assert_eq!(projection.author.as_deref(), Some("designer"));
+    assert_eq!(
+        projection.bom_properties.get("Subject").map(String::as_str),
+        Some("subject")
+    );
+    assert_eq!(projection.unmapped, 0);
+    projection.consider(&tracking, 999, None, Some("unknown"), "u");
+    assert_eq!(projection.unmapped, 1);
+}
+
+#[test]
+fn metadata_named_property_conflicts_keep_both_values() {
+    let mut projection = MetadataProjection::default();
+    projection.consider(
+        &super::FMTID_SUMMARY_INFORMATION,
+        3,
+        None,
+        Some("first"),
+        "s1",
+    );
+    projection.consider(
+        &super::FMTID_SUMMARY_INFORMATION,
+        3,
+        None,
+        Some("second"),
+        "s2",
+    );
+    assert_eq!(
+        projection.bom_properties.get("Subject").map(String::as_str),
+        Some("first")
+    );
+    assert_eq!(
+        projection.bom_properties.get("s2").map(String::as_str),
+        Some("second")
+    );
+}
+
+#[test]
+fn metadata_document_summary_identity_is_required() {
+    let fmtid = [
+        0x02, 0xd5, 0xcd, 0xd5, 0x9c, 0x2e, 0x1b, 0x10, 0x93, 0x97, 0x08, 0x00, 0x2b, 0x2c,
+        0xf9, 0xae,
+    ];
+    let mut projection = MetadataProjection::default();
+    projection.consider(&fmtid, 15, None, Some("company"), "company");
+    projection.consider(&[0; 16], 15, None, Some("unknown"), "unknown");
+    assert_eq!(
+        projection.bom_properties.get("Company").map(String::as_str),
+        Some("company")
+    );
+    assert_eq!(projection.unmapped, 1);
+}
