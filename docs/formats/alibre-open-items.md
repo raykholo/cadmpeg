@@ -166,4 +166,4 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Known.** The specification lists the attribute shapes of the full-solid records. The decoder states a solid only for these shapes, and leaves the body form unset for any other. `LOFTOPERATION` has solid output; the loft record has no thickness parameter. No thin specimen has been read.
 
-**Need.** Save a thin extrusion, a thin revolution, and a thin sweep. Change the wall thickness and the wall side in separate saves. Compare the operation attributes and the parameter references.
+**Need.** Save a thin extrusion, a thin revolution, and a thin sweep. Change the wall thickness and the wall side in separate saves. Compare the operation attributes and the parameter references. Also save a plain full-solid extrusion and revolution in the Alibre version that writes arity-14 records, which append attributes 10 to 13 as null, null, the integer 0, and null, and compare them with a thin save of the same version to show whether attribute 12 or any trailing attribute stores the thin control.

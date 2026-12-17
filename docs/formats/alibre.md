@@ -119,7 +119,7 @@ The y axis of a placement is the cross product of the z axis and the x axis. A `
 
 `SWEEPSKETCHOPERATION` has the attributes `(dimensions, 0, profile, (path), $, $, $, .F., 2, condition, .F.)` in P10a and P10b. The two specimens differ only in the radius of the profile circle, and the sweep record is the same in both. The profile and the path are the only attributes that the records show to name a sketch. Attribute 9 references a `SWEEPENTIREPATHCONDITION` record with no attribute. The meaning of the integers 0 and 2 and the logicals, and of the condition record, is not known (ALB-02).
 
-The decoder states solid output by exclusion for these exact unread attribute shapes. No thin specimen has been read. A thin form must store wall thickness. A different arity, value, null, or reference leaves the body form unset and reports `alibre/history.body-form-unresolved`. Boolean handling is separate.
+The decoder states solid output by exclusion for these exact unread attribute shapes. No thin specimen has been read. A thin form must store wall thickness. A different arity, value, null, or reference leaves the body form unset and reports `alibre/history.body-form-unresolved`. Boolean handling is separate. An extrusion or revolution record of arity 14 whose attributes 0 to 9 match the table, and whose attributes 10, 11, 12, and 13 are null, null, the integer 0, and null, is not in the table. No file under `corpus/` holds this shape, so the decoder leaves its body form unset (open item ALB-17).
 
 | Entity | Arity | Required unread attributes |
 |---|---|---|
