@@ -3064,20 +3064,32 @@ pub(crate) fn project(
     };
     let unread_chamfers = read
         .stated()
-        .filter_map(|(_, operation)| match operation {
+        .filter_map(|(node, operation)| match operation {
             Operation::Chamfer {
                 size: ChamferSize::Unread { values, .. },
                 ..
-            } => Some(*values),
+            } => Some((node, *values)),
             _ => None,
         })
         .collect::<Vec<_>>();
-    edge_treatment_losses.extend(
-        unread_chamfers
+    edge_treatment_losses.extend(unread_chamfers.iter().map(|(node, values)| {
+        inventory
+            .features
             .iter()
-            .copied()
-            .map(chamfer::orientation_loss),
-    );
+            .find(|source| source.id() == node.record)
+            .map_or_else(
+                || chamfer::orientation_loss(*values),
+                |source| {
+                    chamfer::group_loss(*values, source, |reference| {
+                        resolve_property(
+                            source.identity.segment_token.as_str(),
+                            reference.index(),
+                            &index,
+                        )
+                    })
+                },
+            )
+    }));
     let native_operand_features = read
         .stated()
         .filter(|(_, operation)| operation.has_native_section())

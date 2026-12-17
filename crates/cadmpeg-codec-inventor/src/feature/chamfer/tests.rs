@@ -89,7 +89,7 @@ fn chamfer_operands_read_each_form_and_direction() {
     for (form, first, second) in [(0, 2.0, 3.0), (1, 2.0, 3.0), (2, 2.0, 3.0), (2, 2.0, 2.0)] {
         let (source, properties) = fixture(form);
         let expected = read(&source, &properties, first, second, 0.5).expect("operands");
-        assert_eq!(expected.direct, form == 0);
+        assert_eq!(expected.direct, form == 0 || (form == 2 && first == second));
         assert!(expected.flip_direction);
     }
 }
@@ -284,4 +284,21 @@ fn explicit_edge_controls_require_qualified_measured_boolean_tuples() {
             change == 0 || change == 2
         );
     }
+}
+
+#[test]
+fn unresolved_group_diagnostic_names_form_item_and_missing_operand() {
+    let (source, properties) = fixture(1);
+    let values = UnreadChamfer::DistanceAngle {
+        distance: PositiveLength::new(2.0).unwrap(),
+        angle: InteriorAngle::new(0.5).unwrap(),
+    };
+    let note = group_loss(values, &source, |r| {
+        properties
+            .iter()
+            .find(|p| Some(p.identity.record_ordinal) == r.record_ordinal())
+    });
+    assert_eq!(note.code.local_code(), "feature.chamfer-operands-native");
+    assert!(note.message.contains("distance-angle reference is unresolved"));
+    assert!(note.message.contains("form=distance and angle; item=explicit edge item"));
 }

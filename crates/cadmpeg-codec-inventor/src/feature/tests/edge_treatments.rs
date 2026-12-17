@@ -202,7 +202,12 @@ fn oriented_chamfers_keep_support_identity_and_require_admitted_dimensions() {
             panic!("chamfer")
         };
         assert!(flip);
-        assert!(matches!(edges, EdgeRead::Native(ref id) if *id == source.id()));
+        let native = if form == 2 && second == 2.0 {
+            properties[0].id()
+        } else {
+            source.id()
+        };
+        assert!(matches!(edges, EdgeRead::Native(ref id) if *id == native));
         if form == 1 {
             assert!(matches!(
                 size,
@@ -350,4 +355,40 @@ fn unresolved_chamfer_dimensions_remain_in_loss_count_after_ordinal_filtering() 
         assert_eq!(projected.nodes.len(), expected_features);
         assert_eq!(projected.results.len(), expected_features);
     }
+}
+
+#[test]
+fn equal_two_distance_chamfer_resolves_generated_edges() {
+    let raw = [raw_parameter(40), raw_parameter(41), raw_parameter(42)];
+    let source = chamfer_source(100);
+    let label = test_label(100, 1, CHAMFER_CLASS_ID, &[]);
+    let properties = chamfer_properties(2);
+    let neutral = dimensions(&raw, 2.0, 0.5);
+    let mut index = test_projection_index(&properties, &raw, &neutral, &[], &[], &[], &[], &[]);
+    let edge = crate::feature::operation::operands::GeneratedEdge {
+        feature: cadmpeg_ir::design::ids::FeatureId::mint("synthetic-generator").unwrap(),
+        local_id: cadmpeg_core::text::NonBlankString::new("synthetic-edge").unwrap(),
+    };
+    index.edge_names.insert(
+        (source.identity.segment_token.to_string(), 1),
+        Some(edge.clone()),
+    );
+    let arena = DecodeArena::new();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service()).unwrap();
+    let (operation, result) = read_chamfer(&ctx, &source, &label, &index)
+        .unwrap()
+        .unwrap();
+    let Operation::Chamfer { edges, size, flip } = operation else {
+        panic!("chamfer");
+    };
+    assert!(matches!(size, ChamferSize::Equal(value) if value.get() == 2.0));
+    assert_eq!(
+        edges,
+        EdgeRead::Generated {
+            edges: vec![edge],
+            native: properties[0].id(),
+        }
+    );
+    assert!(flip);
+    assert_eq!(result.bodies.len(), 1);
 }

@@ -56,6 +56,46 @@ pub(crate) fn orientation_loss(values: UnreadChamfer) -> cadmpeg_ir::report::los
     }
 }
 
+pub(crate) fn group_loss<'a>(
+    values: UnreadChamfer,
+    source: &PmDcFeature,
+    property: impl Fn(PmDcReference) -> Option<&'a PmDcFeatureProperty>,
+) -> cadmpeg_ir::report::loss::LossNote {
+    let form = match values {
+        UnreadChamfer::DistanceAngle { .. } => "distance and angle",
+        UnreadChamfer::TwoDistances { .. } => "two distances",
+    };
+    let collection = source
+        .properties
+        .references()
+        .first()
+        .and_then(|r| property(*r));
+    let kind = match collection.map(|p| &p.kind) {
+        Some(PmDcFeaturePropertyKind::References { items, .. }) => {
+            if items.references().iter().all(|r| {
+                matches!(
+                    property(*r).map(|p| &p.kind),
+                    Some(PmDcFeaturePropertyKind::EdgeItem {
+                        index_reference_value: -1,
+                        value: 0,
+                        ..
+                    })
+                )
+            }) {
+                "explicit edge item"
+            } else {
+                "other edge item"
+            }
+        }
+        _ => "unresolved collection",
+    };
+    let note = orientation_loss(values);
+    crate::loss::InventorLossCode::FeatureChamferOperandsNative.note(format!(
+        "{} Chamfer group: form={form}; item={kind}.",
+        note.message
+    ))
+}
+
 pub(crate) struct Operands<'a> {
     pub(crate) edges: &'a PmDcFeatureProperty,
     pub(crate) size: ChamferSize,
@@ -170,11 +210,12 @@ pub(crate) fn operands<'a>(
     if !*flip_direction {
         return Err(NativeReason::Direction);
     }
+    let direct = matches!(size, ChamferSize::Distance(_) | ChamferSize::Equal(_));
     Ok(Operands {
         edges,
         size,
         flip_direction: *flip_direction,
-        direct: form == 0,
+        direct,
         distances,
         support,
     })
