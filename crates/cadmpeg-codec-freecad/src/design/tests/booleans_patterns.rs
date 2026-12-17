@@ -1592,3 +1592,57 @@ fn polar_pattern_about_origin_axis_lines_uses_local_x_of_the_line() {
         );
     }
 }
+
+#[test]
+fn transfers_compound_subelement_operands() {
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    use cadmpeg_ir::design::selection::{NativeOwner, PickTarget, Picks};
+    let document = r#"<Document SchemaVersion="4" FileVersion="1">
+<Objects Count="2"><Object type="Part::Box" name="Source" id="1"/><Object type="Part::Compound" name="Result" id="2"/></Objects>
+<ObjectData Count="2">
+<Object name="Source"><Properties Count="3">
+<Property name="Length" type="App::PropertyLength"><Float value="1"/></Property>
+<Property name="Width" type="App::PropertyLength"><Float value="1"/></Property>
+<Property name="Height" type="App::PropertyLength"><Float value="1"/></Property>
+</Properties></Object>
+<Object name="Result"><Properties Count="1">
+<Property name="Links" type="App::PropertyLinkSubList"><LinkSubList count="2"><Link obj="Source" sub="Face1"/><Link obj="Source" sub="Edge1"/></LinkSubList></Property>
+</Properties></Object></ObjectData></Document>"#;
+    let result = FcstdCodec
+        .decode(
+            &mut Cursor::new(archive(document)),
+            &DecodeOptions::default(),
+        )
+        .expect("compound subelements");
+    assert_eq!(result.ir().design.features.len(), 2);
+    let feature = result
+        .ir()
+        .design
+        .features
+        .iter()
+        .find(|feature| crate::test_support::of_object(feature, "Result"))
+        .unwrap();
+    let FeatureOperation::Combine(combine) = &feature.definition.operation else {
+        panic!("compound")
+    };
+    let Picks::Named(picks) = &combine.tools.picks else {
+        panic!("compound operands")
+    };
+    assert_eq!(picks.as_slice().len(), 2);
+    for pick in picks.as_slice() {
+        assert!(matches!(
+            &pick.target,
+            PickTarget::Native {
+                within: Some(NativeOwner::Feature(_))
+            }
+        ));
+        assert!(pick.native.is_some());
+    }
+    assert_ne!(picks.as_slice()[0].native, picks.as_slice()[1].native);
+    assert!(!result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code.local_code() == "feature.operand-not-transferred"));
+    assert_valid_document(result.ir());
+}

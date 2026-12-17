@@ -125,12 +125,37 @@ impl<'a> Reading<'a> {
         let mut seen = BTreeSet::new();
         let mut skipped = false;
         for link in &selection.links {
-            let Some(link) = link.as_ref().filter(|link| link.subelements.is_empty()) else {
+            let Some(link) = link.as_ref() else {
                 skipped = true;
                 continue;
             };
-            if !seen.insert(link.object.as_str()) {
+            if !seen.insert((link.object.as_str(), &link.subelements)) {
                 self.dropped |= !self.once;
+                continue;
+            }
+            if !link.subelements.is_empty() {
+                for name in &link.subelements {
+                    let picked = link.target.as_ref().and_then(|target| {
+                        (!self.stating.is_unheld(&at, target.feature()))
+                            .then(|| self.stating.subelement_pick(link, target, name))
+                            .flatten()
+                    });
+                    let picked = picked.or_else(|| {
+                        self.dropped = true;
+                        name_pick(&link.object, Some(name))
+                    });
+                    match picked {
+                        Some(picked) if self.targets.contains(&picked) => {
+                            self.repeated += 1;
+                            self.dropped = true;
+                        }
+                        Some(picked) if picks.contains(&picked) => {
+                            self.dropped |= !self.once;
+                        }
+                        Some(picked) => picks.push(picked),
+                        None => skipped = true,
+                    }
+                }
                 continue;
             }
             let held = link
