@@ -146,6 +146,8 @@ The reference entities of a primitive are:
 | 2 | `REFERENCECIRCLEUV`, `REFERENCEPOINTUV` of its centre | The point is the centre of the circle. |
 | 4 | sketch axis, `REFERENCEAXISUV` of a line | The line is parallel to the sketch axis. |
 
+Every `CONSTRAINTPAIRUV` of the committed files has attributes `(list of two references, context, integer kind, $, $)` and one of the kinds and pairs in the table. The committed files hold 206 pairs of kind 6 with an axis and a point, 103 of kind 6 with two points, 4 of kind 6 with a circle and a point, 96 of kind 4, and 17 of kind 2. In every pair the sketch entities satisfy the stated relation: the point of an axis and point pair lies at the start or end of the line, the two points of a point pair are equal, the point of a circle and point pair of kind 6 lies on the circle (an arc end point), the centre of a kind 2 pair is the point, and the two lines of a kind 4 pair are parallel. A kind 4 pair always holds one of the two sketch axes.
+
 A constraint entity other than `CONSTRAINTPAIRUV` charges `alibre/history.sketch-constraint-unmapped`. The sketch and the operations that use it remain readable.
 
 `CONSTRAINTDISTANCEUV` attribute 0 holds two point references. Attribute 2 holds their aligned distance in centimetres. The decoder maps the distance when both points have sketch entities and their separation agrees within 1e-6 mm. An unmapped constraint loss states the record class, pair-kind code, and reader reason.
