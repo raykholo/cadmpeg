@@ -173,7 +173,7 @@ fn swept_wall_blend(
         nodes.line(spine, [0.1, 0.0, 0.1], [0.0, 1.0, 0.0]);
     }
     if let Some(boundary) = boundary {
-        use cadmpeg_parasolid::test_support::parasolid::sequence::{sequence_of, F};
+        use cadmpeg_parasolid::test_support::sequence::{sequence_of, F};
         let (records, start) = sequence_of(&[
             (
                 59,

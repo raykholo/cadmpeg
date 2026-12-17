@@ -58,7 +58,7 @@ fn edge_blend_bound_reference_replaces_unknown_curve() {
 
 #[test]
 fn geometric_owner_keeps_family_loss_when_all_links_have_carriers() {
-    use cadmpeg_parasolid::test_support::parasolid::sequence::{sequence_of, F};
+    use cadmpeg_parasolid::test_support::sequence::{sequence_of, F};
     let mut nodes = crate::test_support::parasolid::triangle_nodes();
     let (records, start) = sequence_of(&[(141, 196, vec![F::P(60), F::P(1), F::P(1), F::P(60)])]);
     nodes.raw(&records[start..records.len() - 4]);
