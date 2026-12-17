@@ -33,4 +33,15 @@ fn surface_extrusion_keeps_its_native_definition_and_pinned_loss() {
             .count(),
         1
     );
+    let open = report
+        .losses
+        .iter()
+        .find(|loss| loss.code == code)
+        .expect("operation graph loss");
+    assert!(
+        open.message
+            .contains("Causes before the stored-body projection: native record ExtrudeSurface 1."),
+        "{}",
+        open.message
+    );
 }

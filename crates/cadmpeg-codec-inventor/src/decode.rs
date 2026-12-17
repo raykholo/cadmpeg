@@ -1400,9 +1400,16 @@ fn decode_container<'a>(
             &mut losses,
         )?;
         if unresolved.features != 0 {
+            let causes = unresolved
+                .feature_causes
+                .iter()
+                .map(|(cause, count)| format!("{cause} {count}"))
+                .collect::<Vec<_>>()
+                .join("; ");
             losses.push(InventorLossCode::FeatureOperationGraphOpen.note(format!(
-                "{} typed Inventor feature record(s) have an operation graph that is not closed: each is retained as a native record, has no history placement, has a chamfer edge group that is unresolved, or is typed with a native profile or section selection.",
-                unresolved.features
+                "{} typed Inventor feature record(s) have an operation graph that is not closed: each is retained as a native record, has no history placement, has a chamfer edge group that is unresolved, or is typed with a native profile or section selection. Causes before the stored-body projection: {}.",
+                unresolved.features,
+                if causes.is_empty() { "none attributed" } else { &causes }
             )));
         }
         losses.extend(stored_body_losses);
@@ -2204,6 +2211,7 @@ struct UnresolvedDesign {
     sketch_entities: usize,
     sketch_constraints: usize,
     features: usize,
+    feature_causes: std::collections::BTreeMap<String, usize>,
     feature_states: usize,
     profile_bodies: usize,
     profile_losses: Vec<cadmpeg_ir::report::loss::LossNote>,
@@ -2292,6 +2300,7 @@ fn project_design(
             sketch_entities: sketches.unresolved_entities,
             sketch_constraints: sketches.unresolved_constraints,
             features: features.unresolved_features,
+            feature_causes: features.unresolved_causes,
             feature_states: features.unresolved_states,
             profile_bodies: profile_bodies.undecoded,
             profile_losses: profile_bodies.bounded,

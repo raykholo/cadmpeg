@@ -229,6 +229,9 @@ pub(crate) struct FeatureProjection {
     /// The results that the feature records name, in history order.
     pub(crate) results: Vec<FeatureResult>,
     pub(crate) unresolved_features: usize,
+    /// Why each record counted in `unresolved_features` stays open, by cause
+    /// and native family, before the stored-body projection.
+    pub(crate) unresolved_causes: BTreeMap<String, usize>,
     pub(crate) unresolved_states: usize,
     pub(crate) extrusion_losses: Vec<cadmpeg_ir::report::loss::LossNote>,
     pub(crate) revolve_losses: Vec<cadmpeg_ir::report::loss::LossNote>,
@@ -2276,6 +2279,7 @@ pub(crate) fn project(
             feature_options: BTreeMap::new(),
             results: Vec::new(),
             unresolved_features: total,
+            unresolved_causes: BTreeMap::from([("features of several segments".to_owned(), total)]),
             unresolved_states: 0,
             extrusion_losses: Vec::new(),
             revolve_losses: Vec::new(),
@@ -3037,6 +3041,14 @@ pub(crate) fn project(
         .map(|item| item.node.record.clone())
         .collect::<HashSet<_>>();
     operations.retain(|record, _| stated.contains(record));
+    let mut unresolved_causes = BTreeMap::<String, usize>::new();
+    for item in &projected {
+        if let (false, node::NodeKind::Feature(family)) = (item.neutral, &item.node.kind) {
+            *unresolved_causes
+                .entry(format!("native record {family}"))
+                .or_default() += 1;
+        }
+    }
     let mut nodes = Vec::new();
     let mut results = Vec::new();
     for item in projected {
@@ -3082,6 +3094,19 @@ pub(crate) fn project(
         .stated()
         .filter(|(_, operation)| operation.has_native_section())
         .count();
+    if !unread_chamfers.is_empty() {
+        unresolved_causes.insert("unread chamfer size".to_owned(), unread_chamfers.len());
+    }
+    for (node, _) in read
+        .stated()
+        .filter(|(_, operation)| operation.has_native_section())
+    {
+        if let node::NodeKind::Feature(family) = &node.kind {
+            *unresolved_causes
+                .entry(format!("native profile or section selection {family}"))
+                .or_default() += 1;
+        }
+    }
     Ok(FeatureProjection {
         feature_options,
         unresolved_features: total
@@ -3091,6 +3116,7 @@ pub(crate) fn project(
             .ok_or_else(|| {
                 CodecError::malformed("Inventor feature projection exceeds inventory")
             })?,
+        unresolved_causes,
         unresolved_states: unresolved_states.min(neutral),
         extrusion_losses,
         revolve_losses,
