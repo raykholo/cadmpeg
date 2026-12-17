@@ -108,6 +108,7 @@ enum ValueCarrier {
     Distance,
     String,
     Color,
+    Vector3,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -559,6 +560,7 @@ fn schema_property(node: roxmltree::Node<'_, '_>) -> Option<Property> {
         "Distance" => ValueCarrier::Distance,
         "String" | "Uuid" | "URL" => ValueCarrier::String,
         "Color" => ValueCarrier::Color,
+        "Vector3" => ValueCarrier::Vector3,
         _ => return None,
     };
     Some(Property::Value {
@@ -821,6 +823,13 @@ fn read_value(
         },
         ValueCarrier::String => {
             PropertyValue::String(take_lp_utf8_capped(bytes, at, 1_048_576).ok_or_else(malformed)?)
+        }
+        ValueCarrier::Vector3 => {
+            let mut components = [FiniteReal::ZERO; 3];
+            for value in &mut components {
+                *value = finite_value(read_f64_le(bytes, at).ok_or_else(malformed)?, id)?;
+            }
+            PropertyValue::Vector3(components)
         }
         ValueCarrier::Color => {
             let mut rgba = [FiniteReal::ZERO; 4];
@@ -1454,6 +1463,78 @@ mod tests {
                     },
                 }
             );
+        }
+    }
+
+    #[test]
+    fn vector_properties_preserve_components_connections_and_following_values() {
+        let protein = schema_archive(&[(
+            "Schemas/VectorSchema.xml",
+            r#"<Schema><UID val="VectorSchema"/>
+                <Vector3 id="a" allowconnectedassets="single"/>
+                <Vector3 id="b" allowmultiplevalues="true"/>
+                <Integer id="c"/>
+            </Schema>"#,
+        )]);
+        let first = [0.125_f64, -3.5, 8.0];
+        let second = [2.0_f64, 0.0, -1.0];
+        let mut record = Vec::new();
+        for text in ["VectorSchema", "asset-guid", "Vector", ""] {
+            push_lp(&mut record, text);
+        }
+        for component in first {
+            record.extend_from_slice(&component.to_le_bytes());
+        }
+        push_connections(&mut record, &["target"]);
+        record.extend_from_slice(&1_u32.to_le_bytes());
+        for component in second {
+            record.extend_from_slice(&component.to_le_bytes());
+        }
+        record.extend_from_slice(&7_u32.to_le_bytes());
+        let outcome = decode_fixture(&protein, &paged_stream(&[&record])).expect("vector record");
+        assert!(outcome.rejected.is_empty(), "{:?}", outcome.rejected);
+        assert_eq!(outcome.records.len(), 1);
+        let properties = &outcome.records[0].properties;
+        let vector = |values: [f64; 3]| {
+            PropertyValue::Vector3(values.map(|value| FiniteReal::new(value).expect("finite")))
+        };
+        assert_eq!(properties["a"].value(), Some(&vector(first)));
+        assert_eq!(properties["a"].connections(), &["target"]);
+        assert_eq!(
+            properties["b"].value(),
+            Some(&PropertyValue::Multiple(
+                vec![vector(second)]
+                    .try_into()
+                    .expect("homogeneous vector sequence")
+            ))
+        );
+        assert_eq!(properties["c"].value(), Some(&PropertyValue::Integer(7)));
+        let bytes = cadmpeg_core::serde_erase::json::to_vec(&properties["a"])
+            .expect("serialize vector property");
+        let restored: crate::property::DecodedProperty =
+            serde_json::from_slice(&bytes).expect("deserialize vector property");
+        assert_eq!(restored, properties["a"]);
+    }
+
+    #[test]
+    fn vector_properties_reject_truncated_and_nonfinite_components() {
+        let bytes = [1.0_f64, 2.0, 3.0]
+            .into_iter()
+            .flat_map(f64::to_le_bytes)
+            .collect::<Vec<_>>();
+        for length in 0..bytes.len() {
+            assert!(read_value(&bytes[..length], &mut 0, ValueCarrier::Vector3, "vector").is_err());
+        }
+        for axis in 0..3 {
+            for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                let mut values = [1.0_f64, 2.0, 3.0];
+                values[axis] = invalid;
+                let bytes = values
+                    .into_iter()
+                    .flat_map(f64::to_le_bytes)
+                    .collect::<Vec<_>>();
+                assert!(read_value(&bytes, &mut 0, ValueCarrier::Vector3, "vector").is_err());
+            }
         }
     }
 

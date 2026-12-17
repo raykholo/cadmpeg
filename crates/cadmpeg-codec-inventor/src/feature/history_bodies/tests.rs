@@ -105,7 +105,7 @@ fn given_up(built: &Built) -> Vec<(&str, Unbuilt)> {
     built
         .unbuilt
         .iter()
-        .map(|(id, why, _)| (id.as_str(), *why))
+        .map(|(id, why, _)| (id.as_str(), why.clone()))
         .collect()
 }
 
@@ -237,7 +237,12 @@ fn a_procedural_carrier_without_a_cache_is_unsolved() {
             .expect("identity"),
         cache: None,
     };
-    assert_eq!(measure_cube(&geometry), Err(Unbuilt::Unsolved));
+    assert_eq!(
+        measure_cube(&geometry),
+        Err(Unbuilt::Unsolved(
+            "surface/missing-construction/no-cache=1".into()
+        ))
+    );
 }
 
 #[test]
@@ -245,7 +250,10 @@ fn a_carrier_of_unknown_shape_is_unsolved() {
     let mut geometry = cube();
     geometry.surfaces[0].geometry =
         SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None });
-    assert_eq!(measure_cube(&geometry), Err(Unbuilt::Unsolved));
+    assert_eq!(
+        measure_cube(&geometry),
+        Err(Unbuilt::Unsolved("surface/unknown/unknown-shape=1".into()))
+    );
 }
 
 #[test]
@@ -614,4 +622,64 @@ fn naming_bound_result_requires_one_live_body() {
     index.states[0].body_keys.clear();
     result_requests(&records, &index, &mut requested, &mut outcome);
     assert!(requested.is_empty());
+}
+
+#[test]
+fn unsolved_counts_only_reached_carriers() {
+    let mut geometry = cube();
+    for surface in &mut geometry.surfaces {
+        surface.geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None });
+    }
+    let reached = geometry.surfaces[..2]
+        .iter()
+        .map(|surface| surface.id.as_str())
+        .collect();
+    assert_eq!(
+        unsolved(&geometry, &reached),
+        "surface/unknown/unknown-shape=2"
+    );
+}
+
+#[test]
+fn unsolved_counts_name_the_construction_and_cache_refusal() {
+    use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+    use cadmpeg_ir::geometry::ProceduralSurface;
+    let mut geometry = cube();
+    let construction = "inventor:brep:procedural-surface#1"
+        .try_into()
+        .expect("identity");
+    geometry.procedural_surfaces.push(ProceduralSurface::new(
+        construction,
+        ProceduralSurfaceDefinition::Unknown {
+            record: None,
+            cache: None,
+        },
+        None,
+    ));
+    geometry.surfaces[0].geometry = SurfaceGeometry::Procedural {
+        construction: geometry.procedural_surfaces[0].id.clone(),
+        cache: Some(SolvedSurfaceGeometry::Unknown { record: None }),
+    };
+    let reached = [geometry.surfaces[0].id.as_str()].into_iter().collect();
+    assert_eq!(
+        unsolved(&geometry, &reached),
+        "surface/Unknown/unknown-cache=1"
+    );
+}
+
+#[test]
+fn unsolved_counts_include_curves_without_caches() {
+    use cadmpeg_ir::geometry::CurveGeometry;
+    let mut geometry = cube();
+    geometry.curves[0].geometry = CurveGeometry::Procedural {
+        construction: "inventor:brep:procedural-curve#1"
+            .try_into()
+            .expect("identity"),
+        cache: None,
+    };
+    let reached = [geometry.curves[0].id.as_str()].into_iter().collect();
+    assert_eq!(
+        unsolved(&geometry, &reached),
+        "curve/missing-construction/no-cache=1"
+    );
 }
