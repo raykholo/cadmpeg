@@ -693,7 +693,7 @@ const DIRECTION_TOLERANCE: f64 = 1e-7;
 
 /// Relation codes typed into the neutral IR from flag-0 rows. Concentric (`10`)
 /// is not among them: its operand roles are not settled.
-const TYPED_CODES: [u32; 14] = [4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 25, 26, 27, 28];
+const TYPED_CODES: [u32; 15] = [4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 17, 25, 26, 27, 28];
 
 struct Resolved<'a> {
     kind: Option<ArrayKind>,
@@ -783,6 +783,7 @@ fn typed_definition(
             .map(|relation| Def::SameCoordinate { relation })
     };
     match (code, kinds.as_slice()) {
+        (17, [Point | Line | Arc]) => Some(Def::Fixed { entity: entity(0)? }),
         (4, [Line]) => Some(Def::Horizontal { entity: entity(0)? }),
         (5, [Line]) => Some(Def::Vertical { entity: entity(0)? }),
         (4 | 25, [Point, Point]) => same_coordinate(SketchCoordinateAxis::V),
@@ -930,6 +931,7 @@ fn holds(definition: &SketchConstraintDefinitionInput, geometry: &Geometry<'_>) 
     };
     let tolerance = |scale: f64| RELATIVE_TOLERANCE * scale;
     Some(match definition {
+        Def::Fixed { entity } => geometry.shape(entity).is_some(),
         Def::Horizontal { entity } | Def::Vertical { entity } => {
             let (start, end) = line(entity)?;
             let [du, dv] = direction(start, end)?;

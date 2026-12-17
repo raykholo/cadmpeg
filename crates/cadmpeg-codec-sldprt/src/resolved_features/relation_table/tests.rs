@@ -563,6 +563,46 @@ mod projection {
     }
 
     #[test]
+    fn fixed_rows_keep_entities_and_relations_and_require_one_resolved_operand() {
+        use SketchConstraintDefinitionInput as Def;
+        for (tag, slot) in [(POINT_TAG, 0), (LINE_TAG, 0), (ARC_TAG, 0)] {
+            let mut fixture = fixture();
+            let before = fixture.entities.clone();
+            let mut bytes = Lane {
+                payload: fixture.lane.native_payload.to_vec(),
+            };
+            let fixed = bytes.row(17, 0, &[(tag, slot)]);
+            let flagged = bytes.row(17, 1, &[(tag, slot)]);
+            let missing = bytes.row(17, 0, &[(tag, u16::MAX)]);
+            let pair = bytes.row(17, 0, &[(tag, slot), (tag, slot)]);
+            fixture.lane.native_payload = bytes.payload.into();
+            let mut constraints = Vec::new();
+            project(&fixture, &mut constraints);
+            assert_eq!(constraints.len(), fixture.rows.len() + 4);
+            assert_eq!(fixture.entities, before);
+            let index = match tag {
+                POINT_TAG => 0,
+                LINE_TAG => 7,
+                ARC_TAG => 10,
+                _ => unreachable!(),
+            };
+            assert!(matches!(
+                by_row(&constraints, fixed).definition.kind(),
+                Def::Fixed { entity } if entity == before[index].id()
+            ));
+            for offset in [flagged, missing, pair] {
+                assert!(matches!(
+                    by_row(&constraints, offset).definition.kind(),
+                    Def::Native { .. }
+                ));
+            }
+            let count = constraints.len();
+            project(&fixture, &mut constraints);
+            assert_eq!(constraints.len(), count);
+        }
+    }
+
+    #[test]
     fn a_typed_projection_replaces_an_earlier_native_one() {
         let fixture = fixture();
         let mut constraints = Vec::new();
