@@ -253,9 +253,49 @@ fn resolve_inner(
     }
 
     for (feature_id, selected) in refreshed {
-        refresh_native_loss(losses, &feature_id, &selected.native);
+        let cleared = refresh_native_loss(losses, &feature_id, &selected.native);
+        if cleared && no_other_gap(&ir.design.features, &feature_id, losses) {
+            let family = ir
+                .design
+                .features
+                .iter()
+                .find(|feature| feature.id == feature_id)
+                .and_then(|feature| feature.native_ref.as_ref())
+                .and_then(|native| {
+                    records
+                        .design_parameter_scopes
+                        .iter()
+                        .find(|scope| scope.id.as_str() == native.as_str())
+                })
+                .map(|scope| scope.kind().as_str().to_owned());
+            if let Some(family) = family {
+                super::gaps::retract_incomplete(losses, &family);
+            }
+        }
     }
     Ok(())
+}
+
+/// Whether native operands were the only reason that the feature was counted
+/// as incomplete: its operation is neutral, no operand is unstated, and no
+/// loss names an operand that the operation omits.
+fn no_other_gap(
+    features: &[cadmpeg_ir::design::feature::Feature],
+    feature: &FeatureId,
+    losses: &[LossNote],
+) -> bool {
+    let omitted = F3dLossCode::FeatureDesignOperandOmitted.kind();
+    let prefix = format!("feature {feature}: the design operation does not state ");
+    features.iter().any(|candidate| {
+        candidate.id == *feature
+            && candidate.unstated.is_none()
+            && !matches!(
+                candidate.definition.operation,
+                FeatureOperation::Native { .. } | FeatureOperation::Unresolved { .. }
+            )
+    }) && !losses
+        .iter()
+        .any(|loss| loss.code == omitted && loss.message.starts_with(&prefix))
 }
 
 fn groups_by_scope(
@@ -276,7 +316,8 @@ fn refresh_native_loss(
     losses: &mut Vec<LossNote>,
     feature: &FeatureId,
     remaining: &BTreeSet<String>,
-) {
+) -> bool {
+    let mut cleared = false;
     let kind = F3dLossCode::FeatureDesignOperandNative.kind();
     let prefix = format!("feature {feature}: the design operation states all or part of ");
     let suffix = " in the terms of the source alone.";
@@ -292,7 +333,9 @@ fn refresh_native_loss(
                     .split(", ")
                     .filter(|field| remaining.contains(*field))
                     .collect();
-                if !kept.is_empty() {
+                if kept.is_empty() {
+                    cleared = true;
+                } else {
                     updated.push(
                         F3dLossCode::FeatureDesignOperandNative
                             .note(format!("{prefix}{}{suffix}", kept.join(", "))),
@@ -304,6 +347,7 @@ fn refresh_native_loss(
         updated.push(loss);
     }
     *losses = updated;
+    cleared
 }
 
 /// The number of browser nodes of the whole-body reference tails of the scope

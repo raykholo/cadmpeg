@@ -17,6 +17,64 @@ use crate::design::parameters::expression_identifiers;
 use crate::ids::native_stream;
 use crate::loss::F3dLossCode;
 
+const INCOMPLETE_HEAD: &str = " feature scope(s) have no complete neutral feature definition: ";
+
+fn incomplete_note(families: &BTreeMap<String, usize>) -> Option<LossNote> {
+    let incomplete = families.values().sum::<usize>();
+    if incomplete == 0 {
+        return None;
+    }
+    let families = families
+        .iter()
+        .map(|(family, count)| format!("{family}={count}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(
+        F3dLossCode::FeatureDefinitionIncomplete
+            .note(format!("{incomplete}{INCOMPLETE_HEAD}{families}.")),
+    )
+}
+
+/// Removes one feature scope of `family` from the incomplete-definition note,
+/// in place. Later resolution of the operands that made a feature incomplete
+/// calls this; a note that does not parse stays as it is.
+pub(super) fn retract_incomplete(losses: &mut Vec<LossNote>, family: &str) {
+    let kind = F3dLossCode::FeatureDefinitionIncomplete.kind();
+    let Some(position) = losses.iter().position(|loss| loss.code == kind) else {
+        return;
+    };
+    let Some(list) = losses[position]
+        .message
+        .split_once(INCOMPLETE_HEAD)
+        .and_then(|(_, list)| list.strip_suffix('.'))
+    else {
+        return;
+    };
+    let mut families = BTreeMap::<String, usize>::new();
+    for item in list.split(", ") {
+        let Some((name, count)) = item.rsplit_once('=') else {
+            return;
+        };
+        let Ok(count) = count.parse::<usize>() else {
+            return;
+        };
+        *families.entry(name.to_owned()).or_default() += count;
+    }
+    let Some(count) = families.get_mut(family) else {
+        return;
+    };
+    *count -= 1;
+    if *count == 0 {
+        families.remove(family);
+    }
+    match incomplete_note(&families) {
+        Some(note) => losses[position] = note,
+        None => {
+            losses.remove(position);
+        }
+    }
+}
+
 pub(super) fn report(
     records: &Records,
     stored: &[Feature<'_>],
@@ -54,16 +112,8 @@ pub(super) fn report(
             );
         *families.entry(family).or_default() += 1;
     }
-    let incomplete = families.values().sum::<usize>();
-    if incomplete != 0 {
-        let families = families
-            .iter()
-            .map(|(family, count)| format!("{family}={count}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        losses.push(F3dLossCode::FeatureDefinitionIncomplete.note(format!(
-            "{incomplete} feature scope(s) have no complete neutral feature definition: {families}."
-        )));
+    if let Some(note) = incomplete_note(&families) {
+        losses.push(note);
     }
     let stated_scopes = design
         .features
@@ -250,6 +300,27 @@ mod tests {
             &BTreeSet::new(),
             &mut losses,
         );
+        assert!(losses.is_empty());
+    }
+
+    #[test]
+    fn retraction_removes_one_scope_from_the_incomplete_note() {
+        let families =
+            BTreeMap::from([("Extrude".to_owned(), 2), ("Reverse Normal".to_owned(), 1)]);
+        let mut losses = vec![incomplete_note(&families).unwrap()];
+        assert_eq!(
+            losses[0].message,
+            "3 feature scope(s) have no complete neutral feature definition: Extrude=2, Reverse Normal=1."
+        );
+        retract_incomplete(&mut losses, "Extrude");
+        assert_eq!(
+            losses[0].message,
+            "2 feature scope(s) have no complete neutral feature definition: Extrude=1, Reverse Normal=1."
+        );
+        retract_incomplete(&mut losses, "Mirror");
+        assert_eq!(losses.len(), 1);
+        retract_incomplete(&mut losses, "Extrude");
+        retract_incomplete(&mut losses, "Reverse Normal");
         assert!(losses.is_empty());
     }
 

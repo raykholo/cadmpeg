@@ -358,9 +358,14 @@ fn resolves_combine_body_picks_across_stateless_feature_and_refreshes_loss() {
         .push(body_recipe(102, 1, Some(2)));
 
     let mut marks: Vec<Mark> = Vec::new();
-    let mut losses = vec![F3dLossCode::FeatureDesignOperandNative.note(format!(
-        "feature {combine_id}: the design operation states all or part of target, tools in the terms of the source alone."
-    ))];
+    let mut losses = vec![
+        F3dLossCode::FeatureDesignOperandNative.note(format!(
+            "feature {combine_id}: the design operation states all or part of target, tools in the terms of the source alone."
+        )),
+        F3dLossCode::FeatureDefinitionIncomplete.note(
+            "1 feature scope(s) have no complete neutral feature definition: Combine=1.",
+        ),
+    ];
 
     resolve(
         &mut ir,
