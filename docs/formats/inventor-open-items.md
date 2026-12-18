@@ -564,6 +564,14 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Need.** Save a body with a work-plane split of one selected face in each segment version. Change each Boolean separately with the face selection and plane held constant. Compare the selected face regions and result-body wrapper.
 
+### DE-TBD. Edge inventory without a direct edge selector
+
+**Question.** Which stored form supplies the edges that a feature names through a non-null property slot 12 when the document has no direct edge selector, no direct face selector, and no flange corner?
+
+**Known.** Section 13 defines the direct edge selector type `534d8790d011f8d10008cabc0663dc09` and the source-index and key join to matching attributes. The decoder joins edge names only for a document with an admitted selector or a sheet-metal flange corner. A document without one gives the join no input. The decoder then reports `feature.edge-inventory-unavailable` with the detail `selectors`. The note comes from the feature property slot 12 or from a sheet-metal flange, not from a failed archive parse. A document with no stored body, an unsolved carrier, or a failed history archive reports the details `carrier`, `schema`, `segments`, `archive`, or `archive-incomplete` instead.
+
+**Need.** Save a part with one revolve or helical sweep whose slot 12 is non-null, then the same part with one fillet on one edge. Compare the property vectors, the expanded bulk stream type tables, and the matching attributes. The comparison must show whether a stored edge record exists without a direct edge selector.
+
 ## 5. Adjacent envelopes
 
 ### EN-01. Other CFB and RSe versions
