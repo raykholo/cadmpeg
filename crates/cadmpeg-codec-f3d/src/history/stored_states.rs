@@ -1561,23 +1561,6 @@ pub(crate) fn state_ids(blob: &Blob<'_>) -> Option<BTreeMap<i64, String>> {
     )
 }
 
-/// The state at the start of the stored backward chain.
-pub(crate) fn head_id(blob: &Blob<'_>) -> Option<i64> {
-    let history = super::decode_header_index(blob.bytes, blob.stream, blob.width)?;
-    unique_head(
-        history
-            .states()
-            .iter()
-            .map(|state| (state.state_id, state.previous_ref.is_none())),
-    )
-}
-
-fn unique_head(states: impl Iterator<Item = (i64, bool)>) -> Option<i64> {
-    let mut heads = states.filter_map(|(id, head)| head.then_some(id));
-    let head = heads.next()?;
-    heads.next().is_none().then_some(head)
-}
-
 /// The slots whose revision a state of a walk does not fix: each slot that
 /// the board of a later state updates twice, and that no board between them
 /// changes, with the id of that later state.

@@ -40,14 +40,15 @@ use crate::test_support::zip_fixture::f3d_with_smbh;
 
 use super::steps::{step, Current, Stepper, Versions};
 use super::{
-    attach_bound, bind, contest, held, history_owners, inherited_bodies, mark_current, marked,
-    omitted, placed, plan, poses_assumed, project, resolve, role, stopped, tails_assumed, targets,
-    unresolved, unstated, unstated_starts, wants, CarryStop, Chain, Consumed, Entry, History, Kind,
-    Marks, Plan, Planned, Reach, Reader, Role, Rule, Scope, Tail, Tails, Walk,
+    attach_bound, bind, contest, head_state, held, history_owners, inherited_bodies, mark_current,
+    marked, omitted, placed, plan, poses_assumed, project, resolve, role, stopped, tails_assumed,
+    targets, unresolved, unstated, unstated_starts, wants, CarryStop, Chain, Consumed, Entry,
+    History, Kind, Marks, Plan, Planned, Reach, Reader, Role, Rule, Scope, Tail, Tails, Walk,
 };
 
 mod consumed_owners;
 mod gaps_and_stops;
+mod head_state;
 mod helix_axes;
 mod hidden_bodies;
 mod member_bindings;

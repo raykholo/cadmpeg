@@ -269,6 +269,12 @@ pub(crate) fn project(
     commit_projection(ctx, ir, scope, prepared, losses)
 }
 
+/// The head of a stored history: its largest state id. The state without a
+/// previous link can be an empty placeholder below every recorded state.
+fn head_state(states: &BTreeMap<i64, String>) -> Option<i64> {
+    states.keys().next_back().copied()
+}
+
 /// The identity prefix of the records of the document whose stored
 /// histories the scope of `definition` reads: the archive member's own
 /// prefix where `definition` is that member's `File` definition, which is a
@@ -1522,7 +1528,7 @@ impl<'r> Reader<'r, '_> {
         }
         let heads = histories
             .iter()
-            .map(|history| stored_states::head_id(&history.blob))
+            .map(|history| head_state(&history.states))
             .collect::<Vec<_>>();
         let names = histories
             .iter()
