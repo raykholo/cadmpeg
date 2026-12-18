@@ -372,6 +372,23 @@ fn a_profile_with_an_absent_curve_identity_stays_native_with_its_reason() {
 }
 
 #[test]
+fn an_unresolved_selection_with_a_secondary_identity_stays_a_sketch_profile() {
+    let absent = &[(99, 7, true)];
+    let (loft, _, sketches) = bind_loft(1, absent, [1, 2, 2]);
+    assert!(
+        loft.profiles
+            .values()
+            .all(|profile| *profile == PlanarProfileRef::Sketch(sketches.id(0).clone())),
+        "{:?}",
+        loft.profiles
+    );
+    assert!(loft.losses.is_empty(), "{:?}", loft.losses);
+    let (face, _, _) = bind_face(absent, [1, 2, 2]);
+    assert!(face.profiles.is_empty());
+    assert!(face.losses.is_empty(), "{:?}", face.losses);
+}
+
+#[test]
 fn an_extrude_profile_of_several_unflagged_loops_states_why_it_stays_native() {
     let sketches = Circles::new(1);
     let scope = DesignParameterScope::empty(

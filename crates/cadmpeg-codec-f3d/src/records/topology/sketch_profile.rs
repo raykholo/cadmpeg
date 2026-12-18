@@ -132,6 +132,15 @@ impl DesignSketchProfileOperand {
         self.region_selection.as_ref()
     }
 
+    /// Whether a region selection that no resolver turns into regions leaves
+    /// the operand as a plain Sketch profile. Selections that store a
+    /// secondary identity did so before region resolution read them.
+    pub(crate) fn unresolved_region_keeps_sketch(&self) -> bool {
+        self.region_selection
+            .as_ref()
+            .is_some_and(DesignSketchProfileRegionSelection::has_secondary_identity)
+    }
+
     pub(crate) fn byte_offset(&self) -> u64 {
         self.byte_offset
     }

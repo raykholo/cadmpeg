@@ -1145,7 +1145,8 @@ fn bind_one_extrude_profile_selection_indexed(
                                 break 'feature_edit;
                             }
                         }
-                        unresolved_region_operand = Some(operand);
+                        unresolved_region_operand =
+                            (!operand.unresolved_region_keeps_sketch()).then_some(operand);
                     }
                 }
                 if !matching_groups.is_empty() {
@@ -6885,8 +6886,9 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                         resolution.sketch_entities,
                         false,
                     )
-                    .and_then(|regions| PlanarProfileRef::sketch_regions(sketch, regions).ok())
-                    {
+                    .and_then(|regions| {
+                        PlanarProfileRef::sketch_regions(sketch.clone(), regions).ok()
+                    }) {
                         Some(selected) => Some(selected),
                         None => {
                             let (resolved, assumed) = profile_work.assuming(|| {
@@ -6929,6 +6931,11 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 } else {
                     None
                 };
+                let selected = selected.or_else(|| {
+                    profile
+                        .unresolved_region_keeps_sketch()
+                        .then(|| PlanarProfileRef::Sketch(sketch.clone()))
+                });
                 let Some(selected) = selected else {
                     resolved_revolve_profiles.insert(
                         group.id.clone(),
@@ -7133,6 +7140,11 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
             if profile.planar_region_selection().is_some() {
                 let selected =
                     planar_selection_regions(stream, profile, sketch, resolution, scoped)?;
+                let selected = selected.or_else(|| {
+                    profile
+                        .unresolved_region_keeps_sketch()
+                        .then(|| PlanarProfileRef::Sketch(sketch_id.clone()))
+                });
                 let Some(selected) = selected else {
                     losses.push(unresolved_section(
                         &group.id,
@@ -7714,6 +7726,7 @@ fn bind_planar_selection_operand(
                 .profiles
                 .insert((stream.to_owned(), operand.record_index), selected);
         }
+        None if operand.unresolved_region_keeps_sketch() => {}
         None => bound.losses.push(
             crate::loss::F3dLossCode::FeatureProfileRegionUnresolved.note(format!(
                 "{owner_description} keeps its profile as a native pick within its Sketch: {}.",
