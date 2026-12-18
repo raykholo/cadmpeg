@@ -199,6 +199,8 @@ fn resolve_inner(
             slots: &slots,
             tails: &tails,
             assumed_tail: std::cell::Cell::new(false),
+            entity_picks: std::cell::Cell::new(false),
+            entity_pick_fallbacks: std::cell::Cell::new(0),
             prefix: &prefix,
             brep_source,
             feature: &feature.id,
@@ -228,6 +230,13 @@ fn resolve_inner(
             losses.push(F3dLossCode::FeatureBodyTailSlotAssumed.note(format!(
                 "feature {}: a body browser node of its whole-body reference tail is assumed to name the one body that the transition into the state of its creating scope inserts",
                 feature.id
+            )));
+        }
+        if walker.entity_pick_fallbacks.get() > 0 {
+            losses.push(F3dLossCode::FeatureExtractSourceRecordIndexAssumed.note(format!(
+                "feature {}: {} source picks name no body entity of the input state and are read as record indexes",
+                feature.id,
+                walker.entity_pick_fallbacks.get()
             )));
         }
         let unbound = unbound_tail_nodes(
@@ -2537,6 +2546,10 @@ struct FeatureWalker<'a, 'b> {
     tails: &'a TailBodies<'a>,
     /// Whether a tail node bound through an assumed slot.
     assumed_tail: std::cell::Cell<bool>,
+    /// Whether the picks being read store body entity suffixes.
+    entity_picks: std::cell::Cell<bool>,
+    /// The entity-suffix picks that resolved through the record-index reading.
+    entity_pick_fallbacks: std::cell::Cell<usize>,
     prefix: &'a str,
     brep_source: Option<&'a str>,
     feature: &'a FeatureId,
@@ -2671,6 +2684,44 @@ impl FeatureWalker<'_, '_> {
     }
 
     fn resolve_pick_entity(
+        &self,
+        stored: &[&LiveState],
+        pick: &Picked,
+        expected: ExpectedKind,
+        asm_slot_direct: bool,
+    ) -> Option<(Vec<EntityRef>, Exactness)> {
+        if !self.entity_picks.get() {
+            return self.resolve_pick_record(stored, pick, expected, asm_slot_direct);
+        }
+        if pick.resolved.is_none()
+            && pick.context.is_none()
+            && pick.target == (PickTarget::Native { within: None })
+        {
+            if let Some(NativeNameValue::Integers(values)) =
+                pick.native.as_ref().map(|native| &native.value)
+            {
+                if let &[value] = values.as_slice() {
+                    if let Some(entity) = self.states.match_slot(
+                        stored,
+                        self.prefix,
+                        self.brep_source,
+                        EntityKind::Body,
+                        value,
+                    ) {
+                        return Some((vec![entity], Exactness::Derived));
+                    }
+                }
+            }
+        }
+        let found = self.resolve_pick_record(stored, pick, expected, asm_slot_direct);
+        if found.is_some() {
+            self.entity_pick_fallbacks
+                .set(self.entity_pick_fallbacks.get() + 1);
+        }
+        found
+    }
+
+    fn resolve_pick_record(
         &self,
         stored: &[&LiveState],
         pick: &Picked,
@@ -3957,7 +4008,9 @@ impl FeatureWalker<'_, '_> {
                 self.native_options(&mut sweep.native_options);
             }
             FeatureOperation::Extract(extract) => {
+                self.entity_picks.set(true);
                 self.selection("source", &mut extract.source, ExpectedKind::Any);
+                self.entity_picks.set(false);
                 self.native_options(&mut extract.native_options);
             }
             FeatureOperation::BoundaryFill(fill) => {

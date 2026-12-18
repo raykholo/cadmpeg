@@ -681,6 +681,7 @@ mod tail_bodies {
     use super::*;
     use crate::design::decode::body_reference_tails::TailBodyNodes;
     use crate::design_v11::body::tests::{picks, Document};
+    use crate::design_v11::selections;
     use crate::history_records::{
         AsmEntityVersion, AsmHistoricalRelation, AsmHistoricalTopology, AsmHistory,
     };
@@ -688,6 +689,9 @@ mod tail_bodies {
     use crate::records::feature::combine::DesignCombineBodyNode;
     use crate::records::feature::scope::DesignParameterScope;
     use crate::records::topology::extrude_selection::DesignOperandRole;
+    use cadmpeg_ir::design::ops::body::Extract;
+    use cadmpeg_ir::design::options::NativeOptions;
+    use cadmpeg_ir::design::selection::PickTarget;
 
     const HISTORY: &str = "f3d:asset/Breps.BlobParts/BREP.a.smbh:asm-history#1";
     const CREATOR: u32 = 3;
@@ -787,6 +791,8 @@ mod tail_bodies {
         /// An item with no stored state lies between the creating scope and
         /// the Remove Body.
         gap: bool,
+        /// The Extract source pick value that replaces the Remove Body picks.
+        extract: Option<i64>,
     }
 
     struct Outcome {
@@ -809,6 +815,7 @@ mod tail_bodies {
                 pairs: Vec::new(),
                 held: vec!["f3d:brep:entity#5", "f3d:brep:entity#6"],
                 gap: false,
+                extract: None,
             }
         }
 
@@ -845,7 +852,24 @@ mod tail_bodies {
                 })
                 .collect();
             document.records.design_body_bindings = self.pairs;
-            let operation = document.stated().operation;
+            let mut operation = document.stated().operation;
+            if let Some(value) = self.extract {
+                let FeatureOperation::DeleteBodies(delete) = &operation else {
+                    panic!("expected DeleteBodies")
+                };
+                let mut source = selections::selection(vec![crate::design_v11::read::named(
+                    PickTarget::Native { within: None },
+                    value,
+                )])
+                .unwrap();
+                source.at = delete.bodies.at.clone();
+                operation = FeatureOperation::Extract(Box::new(Extract {
+                    source,
+                    reversed: None,
+                    native_options: NativeOptions::new(),
+                    source_settings: NativeOptions::new(),
+                }));
+            }
             let creator_id = crate::record_ids::neutral_feature_id(&creator);
             let mut held = Topology::default();
             for id in &self.held {
@@ -899,21 +923,22 @@ mod tail_bodies {
                 &mut losses,
             )
             .unwrap();
-            let FeatureOperation::DeleteBodies(delete) =
-                &ir.design.features.last().unwrap().definition.operation
-            else {
-                panic!("expected DeleteBodies")
+            let selected = match &ir.design.features.last().unwrap().definition.operation {
+                FeatureOperation::DeleteBodies(delete) => &delete.bodies,
+                FeatureOperation::Extract(extract) => &extract.source,
+                _ => panic!("expected DeleteBodies or Extract"),
             };
             Outcome {
-                at: delete.bodies.at.clone(),
+                at: selected.at.clone(),
                 pick_errors: unstored::pick_errors(&ir),
-                resolved: picks(&delete.bodies)
+                resolved: picks(selected)
                     .iter()
                     .map(|pick| pick.resolved.clone())
                     .collect(),
                 losses: [
                     F3dLossCode::FeatureBodyTailSlotAssumed,
                     F3dLossCode::FeatureBodyTailUnbound,
+                    F3dLossCode::FeatureExtractSourceRecordIndexAssumed,
                 ]
                 .into_iter()
                 .filter(|code| losses.iter().any(|loss| loss.code == code.kind()))
@@ -942,6 +967,24 @@ mod tail_bodies {
                 .any(|mark| mark.field.ends_with(".resolved")
                     && mark.exactness == Exactness::Inferred)
         );
+    }
+
+    #[test]
+    fn an_extract_source_suffix_names_the_body_with_that_entity_number() {
+        let mut case = Case::new(history(&[5], &[5, 6]));
+        case.extract = Some(5);
+        let outcome = case.run();
+        assert_eq!(outcome.resolved, [Some(body(5))]);
+        assert!(outcome.losses.is_empty());
+    }
+
+    #[test]
+    fn an_extract_source_suffix_that_names_no_body_with_no_record_reading_stays_native() {
+        let mut case = Case::new(history(&[5], &[5, 6]));
+        case.extract = Some(21);
+        let outcome = case.run();
+        assert_eq!(outcome.resolved, [None]);
+        assert!(outcome.losses.is_empty());
     }
 
     #[test]
