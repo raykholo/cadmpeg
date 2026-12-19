@@ -1,0 +1,45 @@
+name: timing sample-keep
+on:
+  push:
+    branches: ['timing/**']
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: b62a68d59757f86a2639d8ea1434998c1f0ebad2, path: keep }
+      - uses: actions/checkout@v4
+        with: { ref: 21adf63404c0c5df89c835483f9e38561ec6c78f, path: main }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: build
+        run: |
+          for d in main keep; do (cd $d && cargo build -q --release -p cadmpeg) && cp $d/target/release/cadmpeg $d.bin; rm -rf $d/target; done
+      - name: measure
+        run: |
+          cd main
+          find corpus -type f \( -iname '*.f3d' -o -iname '*.fcstd' -o -iname '*.stp' -o -iname '*.step' -o -iname '*.sldprt' -o -iname '*.ad_prt' -o -iname '*.ad_asm' -o -iname '*.ics' \) | sort > ../files.txt
+          echo "files $(wc -l < ../files.txt)"
+          printf 'file\tbin\tsec\trc\tsha\n' > ../timing.tsv
+          for pass in 1 2; do while read -r f; do for b in main keep; do
+            s=$(date +%s.%N); timeout 300 ../$b.bin measure "$f" > ../x.json 2>/dev/null; rc=$?; e=$(date +%s.%N)
+            printf '%s\t%s\t%.3f\t%s\t%s\n' "$f" "$b$pass" "$(echo "$e - $s" | bc)" $rc "$(sha1sum < ../x.json | cut -c1-12)" >> ../timing.tsv
+          done; done < ../files.txt; done
+      - name: summary
+        run: |
+          python3 - <<'PY'
+          import csv,collections
+          r=list(csv.DictReader(open('timing.tsv'),delimiter='\t'))
+          t=collections.defaultdict(float); rc=collections.Counter(); per={}
+          for x in r:
+              b=x['bin'][:-1]; t[b]+=float(x['sec']); rc[(b,x['rc'])]+=1; per.setdefault((x['file'],b),[]).append((float(x['sec']),x['sha'],x['rc']))
+          files=sorted({f for f,_ in per})
+          diff=[f for f in files if per[(f,'main')][0][1]!=per[(f,'keep')][0][1]]
+          print('total seconds (2 passes):',{k:round(v,1) for k,v in t.items()})
+          print('exit codes:',dict(rc)); print('files with different output:',len(diff))
+          g=sorted(files,key=lambda f:-(min(s for s,_,_ in per[(f,'main')])-min(s for s,_,_ in per[(f,'keep')])))
+          for f in g[:12]+g[-5:]:
+              print(f, 'main', min(s for s,_,_ in per[(f,'main')]), 'keep', min(s for s,_,_ in per[(f,'keep')]), per[(f,'main')][0][2], per[(f,'keep')][0][2])
+          PY
+      - uses: actions/upload-artifact@v4
+        with: { name: timing, path: timing.tsv }
