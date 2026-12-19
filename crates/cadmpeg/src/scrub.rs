@@ -41,5 +41,5 @@ pub(crate) fn run(args: ScrubArgs) -> anyhow::Result<ExitCode> {
     anyhow::ensure!(geometry_equal && history_equal, "decoded geometry or design changed; copy refused");
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&args.output)?;
     file.write_all(&output)?;
-    Ok(ExitCode::from(1))
+    Ok(ExitCode::from(u8::from(!report.clean)))
 }
