@@ -13,7 +13,13 @@ jobs:
         with: { ref: 21adf63404c0c5df89c835483f9e38561ec6c78f, path: main }
       - uses: dtolnay/rust-toolchain@stable
       - name: build
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+          CARGO_PROFILE_RELEASE_DEBUG: '0'
+          CARGO_BUILD_JOBS: '2'
         run: |
+          df -h / | tail -1; free -g | head -2
           for d in main keep; do (cd $d && cargo build -q --release -p cadmpeg) && cp $d/target/release/cadmpeg $d.bin; rm -rf $d/target; done
       - name: measure
         run: |
