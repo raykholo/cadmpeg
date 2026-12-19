@@ -993,6 +993,20 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
     design.sketch_points = sketch_points;
     design.sketch_texts = sketch_texts;
     design.sketch_curve_identities = sketch_curve_identities;
+    let released = crate::design::sketch_project::release_selected_construction(
+        &mut design.sketch_curve_identities,
+        &design.design_parameter_scopes,
+        &design.design_construction_operand_groups,
+    );
+    if released != 0 {
+        push_loss_vec(
+            &mut losses,
+            F3dLossCode::SketchSelectedCurveConstructionReleased,
+            format_args!(
+                "{released} sketch curve(s) that a stored profile region selection names as boundary members state construction in the curve tail; each is read as profile geometry."
+            ),
+        );
+    }
     design.sketch_surfaces = sketch_surfaces;
     design.sketch_geometry_groups = sketch_geometry_groups;
     design.sketch_derivations = sketch_derivations;

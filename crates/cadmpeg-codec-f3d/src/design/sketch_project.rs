@@ -103,6 +103,83 @@ pub(crate) fn retain_construction(
     }
 }
 
+/// Clear the construction state of curves that a stored profile region
+/// selection names as boundary members; returns the number of curves cleared.
+pub(crate) fn release_selected_construction(
+    curves: &mut [SketchCurveIdentity],
+    scopes: &[crate::records::feature::scope::DesignParameterScope],
+    groups: &[crate::records::topology::construction::DesignConstructionOperandGroup],
+) -> usize {
+    let operands =
+        scopes
+            .iter()
+            .flat_map(|scope| {
+                let stream = native_stream(&scope.id);
+                scope
+                    .sketch_profiles()
+                    .chain(scope.extrude_native_profiles().into_iter().flatten())
+                    .map(move |operand| (stream, operand))
+            })
+            .chain(groups.iter().filter_map(|group| {
+                Some((native_stream(&group.id), group.sketch_profile.as_ref()?))
+            }));
+    release_named_construction(curves, operands)
+}
+
+fn release_named_construction<'a>(
+    curves: &mut [SketchCurveIdentity],
+    operands: impl Iterator<
+        Item = (
+            Option<&'a str>,
+            &'a crate::records::topology::sketch_profile::DesignSketchProfileOperand,
+        ),
+    >,
+) -> usize {
+    let mut named = HashSet::new();
+    for (stream, operand) in operands {
+        let (Some(stream), Some(selection), Ok(owner)) = (
+            stream,
+            operand.region_selection.as_ref(),
+            u32::try_from(operand.entity_id.suffix()),
+        ) else {
+            continue;
+        };
+        let loops = selection.regions.iter().chain(
+            selection
+                .atomic_regions
+                .iter()
+                .flat_map(|atomic| atomic.loops.iter()),
+        );
+        for member in loops.flat_map(|region| region.members.iter()) {
+            named.insert((
+                stream,
+                owner,
+                u64::from(member.curve_primary_id.get()),
+                member
+                    .curve_secondary_id
+                    .map(|secondary| u64::from(secondary.get())),
+            ));
+        }
+    }
+    let mut released = 0;
+    for curve in curves {
+        let (Some(owner), Some(stream)) = (curve.owner_reference, native_stream(&curve.id)) else {
+            continue;
+        };
+        if curve.construction == Some(true)
+            && [None, Some(curve.secondary_id)]
+                .into_iter()
+                .any(|secondary| {
+                    named.contains(&(stream, owner, curve.primary_id.get(), secondary))
+                })
+        {
+            curve.construction = Some(false);
+            released += 1;
+        }
+    }
+    released
+}
+
 fn distinct_return_member_indices(
     members: &[crate::records::sketch_relations::SketchRelationReturnMember],
 ) -> bool {

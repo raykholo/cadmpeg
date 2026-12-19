@@ -149,6 +149,10 @@ pub(crate) enum F3dLossCode {
     /// Planar sketch-curve tails with two opaque bytes read a u32 lane of `1`
     /// as construction geometry.
     SketchCurveTailConstructionAssumed,
+    /// Sketch curves that a stored profile region selection names as boundary
+    /// members are read as profile geometry although the curve tail states
+    /// construction.
+    SketchSelectedCurveConstructionReleased,
     /// Elliptical sketch curves without the tail form that states their
     /// construction lane are read as profile geometry.
     SketchEllipseConstructionAssumed,
@@ -1510,6 +1514,9 @@ impl F3dLossCode {
             Self::SketchFixedPointAssumed => "sketch.fixed-point-assumed",
             Self::SketchCurveTailMarkerAssumed => "sketch.curve-tail-marker-assumed",
             Self::SketchCurveTailConstructionAssumed => "sketch.curve-tail-construction-assumed",
+            Self::SketchSelectedCurveConstructionReleased => {
+                "sketch.selected-curve-construction-released"
+            }
             Self::SketchEllipseConstructionAssumed => "sketch.ellipse-construction-assumed",
             Self::SketchFixedLineAssumed => "sketch.fixed-line-assumed",
             Self::SketchOffsetOneOperandAssumed => "sketch.offset-one-operand-assumed",
@@ -2519,6 +2526,7 @@ impl F3dLossCode {
             | Self::SketchFixedPointAssumed
             | Self::SketchCurveTailMarkerAssumed
             | Self::SketchCurveTailConstructionAssumed
+            | Self::SketchSelectedCurveConstructionReleased
             | Self::SketchEllipseConstructionAssumed
             | Self::SketchFixedLineAssumed
             | Self::SketchOffsetOneOperandAssumed
@@ -3139,6 +3147,7 @@ impl F3dLossCode {
             | Self::SketchFixedPointAssumed
             | Self::SketchCurveTailMarkerAssumed
             | Self::SketchCurveTailConstructionAssumed
+            | Self::SketchSelectedCurveConstructionReleased
             | Self::SketchEllipseConstructionAssumed
             | Self::SketchFixedLineAssumed
             | Self::SketchOffsetOneOperandAssumed
@@ -3904,6 +3913,7 @@ mod tests {
                 "sketch.fixed-point-assumed",
                 "sketch.curve-tail-marker-assumed",
                 "sketch.curve-tail-construction-assumed",
+                "sketch.selected-curve-construction-released",
                 "sketch.ellipse-construction-assumed",
                 "sketch.fixed-line-assumed",
                 "sketch.offset-one-operand-assumed",
