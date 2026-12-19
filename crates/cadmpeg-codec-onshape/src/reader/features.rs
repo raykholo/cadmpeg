@@ -539,9 +539,6 @@ pub(super) fn validate_dependencies(
         });
     }
     let reference = |native: &str| -> Reading<()> {
-        inputs
-            .unique_feature(native, ordinal)
-            .map_err(|reason| Refusal::new(Cause::AmbiguousFeature, reason))?;
         let feature = id("feature", native);
         if history.features.contains_key(&feature) {
             return Ok(());

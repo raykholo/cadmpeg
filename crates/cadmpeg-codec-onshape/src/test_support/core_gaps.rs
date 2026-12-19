@@ -2,26 +2,6 @@
 use super::review::{edit, members};
 use serde_json::Value;
 
-pub(crate) fn repeated() -> Vec<u8> {
-    edit(&super::fixture("plate-fillet"), |path, value| {
-        if path.ends_with("features.json") {
-            let features = value["features"].as_array_mut().unwrap();
-            let mut copy = features[1].clone();
-            copy["name"] = Value::from("Repeated record");
-            features.insert(2, copy);
-        }
-    })
-}
-
-pub(crate) fn repeated_identical() -> Vec<u8> {
-    edit(&super::fixture("plate-fillet"), |path, value| {
-        if path.ends_with("features.json") {
-            let features = value["features"].as_array_mut().unwrap();
-            features.insert(2, features[1].clone());
-        }
-    })
-}
-
 pub(crate) fn malformed_scope() -> Vec<u8> {
     edit(&super::fixture("plate-fillet"), |path, value| {
         if path.ends_with("features.json") {
@@ -29,16 +9,6 @@ pub(crate) fn malformed_scope() -> Vec<u8> {
                 .as_array_mut()
                 .unwrap()
                 .push(cadmpeg_core::json!({"parameterId":"booleanScope","queries":"body"}));
-        }
-    })
-}
-
-pub(crate) fn unreadable_step() -> Vec<u8> {
-    members(&super::fixture("plate-fillet"), |members| {
-        for (path, bytes) in members.iter_mut() {
-            if path.ends_with("export.step") {
-                *bytes = b"invalid STEP".to_vec();
-            }
         }
     })
 }

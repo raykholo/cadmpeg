@@ -533,18 +533,13 @@ impl<'a> Inputs<'a> {
 
     /// The feature id names exactly one feature before `ordinal`.
     pub(crate) fn unique_feature(&self, native: &str, ordinal: usize) -> Mapping<()> {
-        let mut records = self
+        if self
             .features
             .iter()
-            .filter(|feature| feature.get("featureId").and_then(Value::as_str) == Some(native));
-        let first = records.next();
-        if first.is_none()
-            || records.any(|record| Some(record) != first)
-            || !self
-                .features
-                .iter()
-                .take(ordinal)
-                .any(|feature| feature.get("featureId").and_then(Value::as_str) == Some(native))
+            .take(ordinal)
+            .filter(|feature| feature.get("featureId").and_then(Value::as_str) == Some(native))
+            .count()
+            != 1
         {
             return Err("the feature dependency producer id is missing or ambiguous".into());
         }

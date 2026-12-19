@@ -3,7 +3,6 @@
 
 use crate::archive;
 use cadmpeg_core::serde_erase::json;
-use cadmpeg_core::CodecError;
 mod assembly;
 mod derived;
 mod design;
@@ -669,18 +668,14 @@ fn studio_in(
         let source = bundle.view(&step_path)?;
         let decoded = ctx.run_part(|| {
             let _depth = ctx.enter_nested("Onshape STEP member")?;
-            step_decoder(ctx, source).map_err(|error| match error {
-                CodecError::Io(error) => {
-                    CodecError::malformed(format!("unreadable STEP member: {error}"))
-                }
-                error => error,
-            })
+            step_decoder(ctx, source)
         })?;
         match decoded {
             Ok(decoded) => Some(Model::from_step(
                 decoded,
                 std::str::from_utf8(source.window()).ok().map(str::to_owned),
             )),
+            Err(error) if features.is_empty() => return Err(error.into()),
             Err(error) => {
                 report.give_up(
                     ctx,
@@ -822,12 +817,13 @@ fn studio_in(
                     continue;
                 }
                 std::collections::btree_map::Entry::Occupied(_) => {
-                    report.push_coded(
+                    report.give_up_as(
+                        &format!("{history_path}#/features/{ordinal}"),
                         native,
-                        OnshapeLossCode::FeatureIdRepeated,
-                        "repeated feature id; retained the record under a distinct identity",
+                        (Cause::Unreadable, OnshapeLossCode::RecordMalformed),
+                        "a feature repeats an earlier feature id with different content; omitted the feature",
                     );
-                    native
+                    continue;
                 }
             },
             Err(reason) => {
@@ -852,14 +848,7 @@ fn studio_in(
                 continue;
             }
         };
-        let repeated = features.iter().any(|row| {
-            row.get("featureId").and_then(Value::as_str) == Some(native) && *row != *feature
-        });
-        let feature_id = if repeated {
-            id("feature-record", &format!("{ordinal}:{native}"))
-        } else {
-            id("feature", native)
-        };
+        let feature_id = id("feature", native);
         let name = text(feature, "name").unwrap_or(native);
         let suppressed = suppression(feature);
         let bindings: Vec<_> =

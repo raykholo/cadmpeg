@@ -1230,15 +1230,7 @@ or `external.member-missing`), projecting `RefTarget::External` against a
 `variables.json` and `featurescript.json` never satisfy an earlier unavailable
 forward reference.
 
-### Repeated and malformed history records
-
-A feature record that repeats an earlier record with the same `featureId` and
-the same content is a copy: the reader keeps the earlier record and charges
-`onshape/record.malformed`. A record that repeats a `featureId` with different
-content keeps its own feature identity and charges
-`onshape/history.feature-id-repeated`. A dependency that names such an id
-cannot select one record, so the consuming feature stays native and charges
-`onshape/history.feature-reference-ambiguous`.
+### Malformed history records
 
 A creation query that states one creator binds its body target to that
 creator. When the stored topology names a later producer for the body, the
@@ -1247,7 +1239,3 @@ creator must precede it; otherwise the dependency is refused.
 A `booleanScope` whose `queries` value is not a list stays native and charges
 `onshape/history.scope-malformed`. The reader does not select a default body
 scope for it.
-
-An unreadable STEP member charges `onshape/step.unreadable`. The feature
-history decodes without final geometry, also when the STEP member is the only
-geometry source.

@@ -292,17 +292,6 @@ fn read<'a>(
             });
         }
     }
-    if let Some(legacy) = &source.legacy {
-        if legacy.cause == Cause::AmbiguousFeature {
-            return Err(Fallback {
-                operation: native(source, source.stored()),
-                refusal: Some(Box::new((
-                    Refusal::form("feature dependency id is ambiguous"),
-                    OnshapeLossCode::FeatureReferenceAmbiguous,
-                ))),
-            });
-        }
-    }
     let kind = source.kind();
     if let Read::Thin(wall) = &source.read {
         return thin(wall, source, context)

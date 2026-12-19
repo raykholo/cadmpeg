@@ -19,7 +19,6 @@ pub(crate) enum Control {
 /// What a refusal is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Cause {
-    AmbiguousFeature,
     Control(Control),
     /// The list of a feature's parameters.
     Parameters,
