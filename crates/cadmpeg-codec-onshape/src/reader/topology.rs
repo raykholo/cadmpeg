@@ -95,11 +95,21 @@ pub(in crate::reader) struct EdgeSample {
     pub(in crate::reader) vertices: Option<[String; 2]>,
 }
 
+/// The stored plane of one planar face of a stored state, in millimetres.
+#[derive(Debug, Clone)]
+pub(in crate::reader) struct FaceSample {
+    pub(in crate::reader) face: String,
+    pub(in crate::reader) origin: [f64; 3],
+    /// The stored surface normal, where the surface is oriented with the face.
+    pub(in crate::reader) normal: Option<[f64; 3]>,
+}
+
 /// The stored state before one feature.
 #[derive(Debug, Clone)]
 pub(in crate::reader) struct InputState {
     pub(in crate::reader) bodies: Vec<String>,
     pub(in crate::reader) samples: Vec<EdgeSample>,
+    pub(in crate::reader) faces: Vec<FaceSample>,
 }
 
 pub(crate) struct State {
@@ -914,16 +924,39 @@ fn load_response(
         }
     }
     text(feature, "featureId")?;
+    let face_samples = faces
+        .iter()
+        .filter_map(|(id, face)| face_sample(id, face))
+        .collect();
     Ok(State {
         input: InputState {
             bodies: bodies.into_iter().collect(),
             samples,
+            faces: face_samples,
         },
         faces,
         live_faces,
         edges,
         complete_vertices,
         vertices,
+    })
+}
+
+/// The stored plane of a planar face. A face whose surface is not a plane or
+/// whose plane does not read has no sample.
+fn face_sample(id: &str, face: &Value) -> Option<FaceSample> {
+    let surface = face.get("surface")?;
+    if surface.get("type").and_then(Value::as_str) != Some("PLANE") {
+        return None;
+    }
+    let origin = vector(surface.get("origin")?, 1000.0).ok()?;
+    let normal = (surface.get("isOrientedWithFace").and_then(Value::as_bool) != Some(false))
+        .then(|| vector(surface.get("normal")?, 1.0).ok())
+        .flatten();
+    Some(FaceSample {
+        face: id.to_owned(),
+        origin,
+        normal,
     })
 }
 
@@ -1218,6 +1251,7 @@ impl State {
             input: InputState {
                 bodies: Vec::new(),
                 samples: Vec::new(),
+                faces: Vec::new(),
             },
             faces: BTreeMap::new(),
             live_faces: BTreeSet::new(),

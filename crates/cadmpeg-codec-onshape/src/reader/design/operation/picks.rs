@@ -22,7 +22,7 @@ use crate::reader::derived::BooleanBody;
 use crate::reader::design::Source;
 use crate::reader::refusal::{Cause, Reading, Refusal};
 use crate::reader::selection::{Entities, Profile};
-use crate::reader::topology::{EdgeSample, InputState};
+use crate::reader::topology::{EdgeSample, FaceSample, InputState};
 use crate::reader::{features, query, rows};
 
 pub(in crate::reader::design) type Mapping<T> = Result<T, &'static str>;
@@ -142,6 +142,34 @@ pub(super) fn edge_picks(
             Ok(picked)
         })
         .collect()
+}
+
+/// The faces named by `ids`, each carrying the stored plane it has in `state`.
+pub(super) fn face_picks(
+    source: &Source<'_>,
+    key: &str,
+    ids: &[&str],
+    state: Option<&InputState>,
+) -> Mapping<Vec<Picked>> {
+    ids.iter()
+        .map(|id| {
+            let mut picked = native(id, source.producer(key, id).map(NativeOwner::Feature))?;
+            picked.witness = state
+                .and_then(|state| state.faces.iter().find(|sample| sample.face == *id))
+                .and_then(face_witness);
+            Ok(picked)
+        })
+        .collect()
+}
+
+fn face_witness(sample: &FaceSample) -> Option<Witness> {
+    Some(Witness {
+        point: Some(FinitePoint3::new(sample.origin.into())?),
+        direction: sample
+            .normal
+            .and_then(|normal| UnitVector3::new(normal.into())),
+        ..Witness::default()
+    })
 }
 
 fn witness(sample: &EdgeSample) -> Witness {

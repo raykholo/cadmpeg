@@ -628,7 +628,14 @@ IDs in the consuming rollback state, `thickness` as a quantity, and
 form, which has no removed faces. A `false` `oppositeDirection` grows the
 wall into the input body and keeps its original outer boundary. A `true` value
 grows the wall outward and keeps the original boundary as the inner boundary.
-A removed face leaves an opening in either direction. The decoder does not map
+A removed face leaves an opening in either direction. Each removed face is a
+`Native` pick within the feature that made it. Where the rollback response
+before the shell lists the face with a `PLANE` surface, the pick carries the
+stored plane origin as the witness point and, unless `isOrientedWithFace` is
+`false`, the stored plane normal as the witness direction. A face on another
+surface type, or a face absent from that response, carries no witness. The
+decoder does not state `resolved` for the pick, because the rollback state is
+not an evaluation of the design. The decoder does not map
 the hollow form, a `true` `oppositeDirection`, or another shell form that it
 refuses; a valid record in such a form charges `shell.not-supported`.
 

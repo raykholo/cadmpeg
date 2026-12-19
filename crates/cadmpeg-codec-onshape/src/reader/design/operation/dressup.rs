@@ -617,7 +617,23 @@ pub(super) fn shell(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<F
         )
     } else {
         source.usage.account(&["parts"]);
-        (None, picks::selected(source, "entities")?)
+        let ids = picks::ids(source, "entities")?;
+        if ids.is_empty() {
+            return Err(Refusal::new(
+                Cause::Parameter("entities".to_owned()),
+                "entities has no selected ids",
+            ));
+        }
+        let input = context.state(source);
+        (
+            None,
+            picks::selection(picks::face_picks(
+                source,
+                "entities",
+                &ids,
+                input.as_deref(),
+            )?)?,
+        )
     };
     Ok(FeatureOperation::Shell(Box::new(ShellFeature {
         bodies,

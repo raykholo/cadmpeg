@@ -48,7 +48,8 @@ fn an_inward_face_removal_shell_maps_with_its_thickness_and_dependency() {
     assert_eq!(
         design["value"]["removed"]["picks"]["value"],
         json!([{"target":{"kind":"native","value":{"within":{"kind":"feature","value":"onshape:model:feature#Plate"}}},
-            "native":{"codec":"onshape","value":{"kind":"text","value":"opening"}}}])
+            "native":{"codec":"onshape","value":{"kind":"text","value":"opening"}},
+            "witness":{"curves":[],"point":{"x":0.0,"y":0.0,"z":2.0},"direction":{"x":0.0,"y":0.0,"z":1.0}}}])
     );
     assert_eq!(
         design["value"]["thickness"],
@@ -105,4 +106,44 @@ fn a_shell_without_a_resolvable_removed_face_stays_native() {
             .iter()
             .any(|code| code == "onshape/history.not-supported"));
     }
+}
+
+fn removed_face_witness(surface: &Value) -> Option<Value> {
+    let bundle = review::edit(&shell_bundle(|_| {}), |path, value| {
+        if path.ends_with("/bodydetails/2.json") {
+            value["bodies"][0]["faces"][0]["surface"] = surface.clone();
+        }
+    });
+    let result = review::decode(&bundle);
+    let design = review::design_operation(result.ir(), "Corner round");
+    design["value"]["removed"]["picks"]["value"][0]
+        .get("witness")
+        .cloned()
+}
+
+#[test]
+fn a_removed_face_states_its_stored_plane_only_where_the_surface_is_oriented_with_it() {
+    let plane = |oriented: bool| {
+        json!({"type": "PLANE", "isOrientedWithFace": oriented,
+            "origin": {"x": 0, "y": 0, "z": 0.002},
+            "normal": {"x": 0.0, "y": 0.0, "z": 1.0}})
+    };
+    assert_eq!(
+        removed_face_witness(&plane(true)),
+        Some(
+            json!({"curves": [], "point": {"x": 0.0, "y": 0.0, "z": 2.0},
+            "direction": {"x": 0.0, "y": 0.0, "z": 1.0}})
+        )
+    );
+    assert_eq!(
+        removed_face_witness(&plane(false)),
+        Some(json!({"curves": [], "point": {"x": 0.0, "y": 0.0, "z": 2.0}}))
+    );
+}
+
+#[test]
+fn a_removed_face_on_a_curved_surface_states_no_witness() {
+    let cylinder = json!({"type": "CYLINDER", "radius": 0.001,
+        "origin": {"x": 0, "y": 0, "z": 0.002}, "axis": {"x": 0.0, "y": 0.0, "z": 1.0}});
+    assert_eq!(removed_face_witness(&cylinder), None);
 }
