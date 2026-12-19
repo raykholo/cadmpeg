@@ -920,3 +920,35 @@ fn a_region_query_that_lists_one_edge_of_no_closed_loop_refuses_with_its_reason(
         result.report().losses
     );
 }
+
+#[test]
+fn an_imprint_line_selects_a_face_split_at_a_conic_crossing_and_reversed_side_refuses() {
+    for side in [1, -1] {
+        let bytes = changed(|response| {
+            let face = plate_face(response, &json!("lower"), side);
+            let line = |name: &str, point: [f64; 2], direction: [f64; 2], length: f64| {
+                json!({
+                "btType":"BTMSketchCurveSegment-155","entityId":name,
+                "startParam":0.0,"endParam":length,
+                "geometry":{"btType":"BTCurveGeometryLine-117","pntX":point[0],"pntY":point[1],
+                "dirX":direction[0],"dirY":direction[1]}})
+            };
+            response["features"][0]["entities"] = json!([
+                {"btType":"BTMSketchCurve-4","entityId":"round","geometry":{
+                    "btType":"BTCurveGeometryCircle-115","xCenter":0.0,"yCenter":0.0,
+                    "radius":0.005,"xDir":1.0,"yDir":0.0}},
+                line("lower",[0.005,0.0],[1.0,0.0],0.005),
+                line("upright",[0.01,0.0],[0.0,1.0],0.004),
+                line("upper",[0.01,0.004],[-1.0,0.0],0.01)
+            ]);
+            replace_query(selected(response), &face);
+        });
+        let result = review::decode(&bytes);
+        if side == 1 {
+            assert_region_picks(&result, &[4]);
+            review::validate(result);
+        } else {
+            assert!(region_refused(&result, "no closed source loop"));
+        }
+    }
+}

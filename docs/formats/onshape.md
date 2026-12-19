@@ -1378,3 +1378,12 @@ or `external.member-missing`), projecting `RefTarget::External` against a
 `history.variable-ambiguous` and block downstream binding. Final snapshots in
 `variables.json` and `featurescript.json` never satisfy an earlier unavailable
 forward reference.
+
+A single untrimmed line that belongs to no closed source loop can name a
+bounded arrangement face. The reader splits the solved curves at their
+intersections and follows the directed side of the listed line. At each
+vertex it takes the next clockwise outgoing tangent from the reverse incoming
+tangent. The listed line must have one interval. Tied tangents, an open walk,
+a repeated directed interval, an unbounded face, or an unlisted curve inside
+the face keep a refusal. The reader records
+`sketch.region-boundary-inferred` for the recovered boundary.
