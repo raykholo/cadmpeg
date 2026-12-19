@@ -328,6 +328,10 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
                 &peers,
                 &mut recovery.budget,
             )?;
+            if !boundary_inferred && joins.iter().all(Option::is_none) {
+                boundary_inferred =
+                    walk_boundary(&mut edges, solved, &peers, &mut recovery.budget)?;
+            }
         }
         attach_tangencies(&sketch_id, &mut edges, &sketches, &mut recovery.budget)?;
         let region = if outside {
@@ -844,6 +848,130 @@ fn close_boundary(
                     "a sketch curve crosses the closing curves of the directed sketch-region boundary"
                         .into(),
                 );
+            }
+        }
+    }
+    edges.extend(closing);
+    Ok(true)
+}
+
+/// Roundoff of the turn angle between two lines that leave one vertex.
+const TURN_ROUNDOFF: f64 = ROUNDOFF_FACTOR * f64::EPSILON;
+
+/// Closes a boundary that the pick lists only in part, with whole untrimmed lines, when the
+/// listed edges chain up to one open end and one open start. The walk leaves the open end along
+/// the sketch lines that meet there and keeps the region on the same side as the listed edges:
+/// at each vertex it takes the line that turns furthest toward that side. Lines that repeat
+/// another line through the same two vertices count once. It closes the boundary only when each
+/// vertex leaves exactly one such line, the walk reaches the open start, and no other curve
+/// crosses the walked lines.
+fn walk_boundary(
+    edges: &mut Vec<Edge>,
+    solved: &SolvedSketch,
+    peers: &BTreeMap<SketchEntityId, BTreeSet<SketchEntityId>>,
+    budget: &mut Budget,
+) -> Mapping<bool> {
+    let roundoff = boundary_roundoff(edges);
+    let mut last = Vec::new();
+    let mut first = Vec::new();
+    for (i, edge) in edges.iter().enumerate() {
+        if edge.closed || text(&edge.geometry, "kind")? != "line" {
+            return Ok(false);
+        }
+        let (start, end) = directed_ends(edge);
+        let others = || {
+            edges
+                .iter()
+                .enumerate()
+                .filter(move |(j, other)| *j != i && !other.closed)
+                .map(|(_, other)| directed_ends(other))
+        };
+        if !others().any(|(other_start, _)| distance(end, other_start) <= roundoff) {
+            last.push(i);
+        }
+        if !others().any(|(_, other_end)| distance(start, other_end) <= roundoff) {
+            first.push(i);
+        }
+    }
+    let ([last], [first]) = (last.as_slice(), first.as_slice()) else {
+        return Ok(false);
+    };
+    let target = directed_ends(&edges[*first]).0;
+    let (mut previous, mut at) = directed_ends(&edges[*last]);
+    let mut pool = Vec::new();
+    for entity in solved.all_entities().filter(|e| !e.construction) {
+        let Ok(mut line) = Edge::new(entity.id.clone(), &entity.wire(&solved.id)) else {
+            continue;
+        };
+        if line.closed {
+            continue;
+        }
+        if let Some(edge_peers) = peers.get(&line.id) {
+            line.tangent_peers.clone_from(edge_peers);
+        }
+        pool.push((entity, line));
+    }
+    budget.work(pool.len().checked_mul(pool.len()).ok_or(BUDGET_LOSS)?)?;
+    let listed: Vec<SketchEntityId> = edges.iter().map(|edge| edge.id.clone()).collect();
+    let heading = |from: [f64; 2], to: [f64; 2]| (to[1] - from[1]).atan2(to[0] - from[0]);
+    let mut walked: Vec<(&SolvedEntity, [f64; 2], [f64; 2])> = Vec::new();
+    for _ in 0..=pool.len() {
+        if distance(at, target) <= roundoff {
+            break;
+        }
+        let mut leaving: Vec<(f64, &SolvedEntity, [f64; 2])> = Vec::new();
+        for (entity, line) in &pool {
+            let far = if distance(line.a, at) <= roundoff {
+                line.b
+            } else if distance(line.b, at) <= roundoff {
+                line.a
+            } else {
+                continue;
+            };
+            if text(&line.geometry, "kind")? != "line" {
+                return Ok(false);
+            }
+            if distance(far, previous) <= roundoff || distance(far, at) <= roundoff {
+                continue;
+            }
+            let turn = (heading(at, previous) - heading(at, far)).rem_euclid(std::f64::consts::TAU);
+            if leaving.iter().any(|(other, _, other_far)| {
+                (other - turn).abs() <= TURN_ROUNDOFF && distance(*other_far, far) <= roundoff
+            }) {
+                continue;
+            }
+            if listed.contains(&line.id) {
+                return Ok(false);
+            }
+            leaving.push((turn, entity, far));
+        }
+        let Some(next) = leaving.iter().min_by(|a, b| a.0.total_cmp(&b.0)) else {
+            return Ok(false);
+        };
+        if leaving
+            .iter()
+            .any(|other| !std::ptr::eq(other, next) && (other.0 - next.0).abs() <= TURN_ROUNDOFF)
+        {
+            return Ok(false);
+        }
+        walked.push((next.1, at, next.2));
+        previous = at;
+        at = next.2;
+    }
+    if distance(at, target) > roundoff || walked.is_empty() {
+        return Ok(false);
+    }
+    let mut closing = Vec::with_capacity(walked.len());
+    for (entity, from, to) in &walked {
+        closing.push(closing_edge(entity, solved, peers, *from, *to)?);
+    }
+    for segment in &closing {
+        for (_, other) in &pool {
+            if closing.iter().any(|own| own.id == other.id) {
+                continue;
+            }
+            if crossed_inside(segment, other)? {
+                return Ok(false);
             }
         }
     }
