@@ -81,6 +81,8 @@ pub(crate) enum Datum {
 /// value is `None`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Form {
+    pub(crate) radius_source: cadmpeg_ir::design::ops::sheet_metal::RuleOperandSource,
+    pub(crate) allowance_source: cadmpeg_ir::design::ops::sheet_metal::RuleOperandSource,
     pub(crate) position: Option<Position>,
     pub(crate) datum: Option<Datum>,
 }
@@ -262,7 +264,12 @@ fn form_at(window: &[u8], at: usize) -> Option<Form> {
         DATUM_INNER => Some(Datum::InnerSharp),
         _ => None,
     };
-    Some(Form { position, datum })
+    Some(Form {
+        radius_source: Default::default(),
+        allowance_source: Default::default(),
+        position,
+        datum,
+    })
 }
 
 /// The pick points of the one edge record of `window`, which starts at

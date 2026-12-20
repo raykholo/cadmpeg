@@ -74,6 +74,9 @@ pub(super) fn flange(
     Projected {
         operation: FeatureOperation::SheetMetal(Box::new(SheetMetal {
             kind: SheetMetalKind::Flange(Flange {
+                radius_source: None,
+                allowance_source: None,
+                allowance: None,
                 edges: selections::unread(),
                 height: None,
                 angle: angle.map(Dimension::Literal),

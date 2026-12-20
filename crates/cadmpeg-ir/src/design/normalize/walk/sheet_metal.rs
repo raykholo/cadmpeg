@@ -113,6 +113,9 @@ impl Walk for ConvertRip {
 impl Walk for Flange {
     fn walk(&mut self, into: &mut Visit<'_, '_>) -> Result<(), CodecError> {
         let Self {
+            radius_source: _,
+            allowance_source: _,
+            allowance,
             edges,
             height,
             angle: _,
@@ -123,6 +126,7 @@ impl Walk for Flange {
             position: _,
             outline,
         } = self;
+        allowance.walk(into)?;
         edges.walk(into)?;
         height.walk(into)?;
         width.walk(into)?;

@@ -276,6 +276,8 @@ fn a_typed_flange_pick_names_the_flange_and_lies_on_the_base_flange_sheet() {
         source: Some(33),
         bend: Some(bend_record.to_string()),
         form: Some(Form {
+            radius_source: Default::default(),
+            allowance_source: Default::default(),
             position: Some(Position::MaterialInside),
             datum: Some(Datum::OuterSharp),
         }),
@@ -320,7 +322,7 @@ fn a_typed_flange_pick_names_the_flange_and_lies_on_the_base_flange_sheet() {
     let typed = project(&mut timeline.features, &brep, &inputs);
     assert!(typed.unprojected.is_empty(), "{:?}", typed.unprojected);
 
-    assert_eq!(typed.notes.len(), 1);
+    assert_eq!(typed.notes.len(), 2);
     assert_eq!(
         typed.notes[0].code,
         SldprtLossCode::DesignSheetFlangeReliefUnread.kind()
@@ -337,6 +339,16 @@ fn a_typed_flange_pick_names_the_flange_and_lies_on_the_base_flange_sheet() {
     let SheetMetalKind::Flange(flange) = &sheet.kind else {
         panic!("flange")
     };
+    assert_eq!(
+        typed.notes[1].code,
+        SldprtLossCode::DesignSheetFlangeRuleSourceUnread.kind()
+    );
+    use cadmpeg_ir::design::ops::sheet_metal::RuleOperandSource;
+    assert_eq!(flange.radius_source, Some(RuleOperandSource::Unknown));
+    assert_eq!(flange.allowance_source, Some(RuleOperandSource::Unknown));
+    assert!(flange.allowance.is_none());
+    assert_eq!(flange.resolved_radius(&rules[0]), None);
+    assert_eq!(flange.resolved_allowance(&rules[0]), None);
     assert!(flange.bend.relief.is_none());
     assert_eq!(flange.position, Some(BendPosition::MaterialInside));
     assert_eq!(flange.height_datum, Some(HeightDatum::OuterSharp));

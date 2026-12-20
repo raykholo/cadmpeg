@@ -666,6 +666,9 @@ pub(super) fn edge_flange(
     }
     sheet_metal(
         SheetMetalKind::Flange(Flange {
+            radius_source: None,
+            allowance_source: None,
+            allowance: None,
             edges,
             height,
             angle,

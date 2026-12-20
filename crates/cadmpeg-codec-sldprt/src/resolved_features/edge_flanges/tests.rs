@@ -166,6 +166,8 @@ fn an_edge_flange_states_its_bend_form_and_pick_points() {
     assert_eq!(
         flange.form,
         Some(Form {
+            radius_source: Default::default(),
+            allowance_source: Default::default(),
             position: Some(Position::MaterialInside),
             datum: Some(Datum::OuterSharp),
         })

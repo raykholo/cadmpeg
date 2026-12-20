@@ -6,8 +6,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use cadmpeg_core::json;
-
 use super::*;
 use crate::design::ops::shared::tests::fixtures::*;
 use crate::design::ops::shared::tests::{joint_samples, pair_element_samples};
@@ -728,6 +726,9 @@ fn relief_shape_samples() -> Vec<ReliefShape> {
 fn flange_samples() -> Vec<Flange> {
     vec![
         Flange {
+            radius_source: None,
+            allowance_source: None,
+            allowance: None,
             edges: selection(2),
             height: Some(flange_height_samples().remove(0)),
             angle: Some(bound(1)),
@@ -739,6 +740,9 @@ fn flange_samples() -> Vec<Flange> {
             outline: Some(selection(3)),
         },
         Flange {
+            radius_source: None,
+            allowance_source: None,
+            allowance: None,
             edges: selection(2),
             height: None,
             angle: None,
@@ -1163,4 +1167,61 @@ fn sheet_metal_rules_are_an_arena_of_the_design_root() {
             .collect::<Vec<_>>())
     );
     round_trip(&design).unwrap();
+}
+
+#[test]
+fn flange_operand_sources_select_rule_local_or_unknown_values() {
+    let mut flange = flange_samples().remove(0);
+    let mut rule = sheet_metal_rule_samples().remove(0);
+    flange.bend.radius = Some(lit(nonnegative(10.0)));
+    rule.bend.radius = Some(lit(nonnegative(1.0)));
+    flange.allowance = Some(BendAllowance::KFactor(lit(real(0.5))));
+    rule.allowance = Some(BendAllowance::KFactor(lit(real(0.44))));
+    for source in [
+        RuleOperandSource::Unknown,
+        RuleOperandSource::Inherited,
+        RuleOperandSource::Overridden,
+    ] {
+        flange.radius_source = Some(source);
+        flange.allowance_source = Some(source);
+        let encoded = cadmpeg_core::json::to_value(&flange).unwrap();
+        let decoded: Flange = cadmpeg_core::json::from_value(encoded).unwrap();
+        assert_eq!(decoded, flange);
+        match source {
+            RuleOperandSource::Unknown => {
+                assert_eq!(flange.resolved_radius(&rule), None);
+                assert_eq!(flange.resolved_allowance(&rule), None);
+            }
+            RuleOperandSource::Inherited => {
+                assert_eq!(flange.resolved_radius(&rule), rule.bend.radius.as_ref());
+                assert_eq!(flange.resolved_allowance(&rule), rule.allowance.as_ref());
+                rule.bend.radius = Some(lit(nonnegative(2.0)));
+                rule.allowance = Some(BendAllowance::KFactor(lit(real(0.4))));
+                assert_eq!(flange.resolved_radius(&rule), rule.bend.radius.as_ref());
+                assert_eq!(flange.resolved_allowance(&rule), rule.allowance.as_ref());
+            }
+            RuleOperandSource::Overridden => {
+                assert_eq!(flange.resolved_radius(&rule), flange.bend.radius.as_ref());
+                assert_eq!(flange.resolved_allowance(&rule), flange.allowance.as_ref());
+            }
+        }
+    }
+}
+
+#[test]
+fn flange_radius_and_allowance_sources_are_independent() {
+    let mut flange = flange_samples().remove(0);
+    let mut rule = sheet_metal_rule_samples().remove(0);
+    flange.bend.radius = Some(lit(nonnegative(10.0)));
+    rule.bend.radius = Some(lit(nonnegative(1.0)));
+    flange.allowance = Some(BendAllowance::KFactor(lit(real(0.5))));
+    rule.allowance = Some(BendAllowance::KFactor(lit(real(0.44))));
+    flange.radius_source = Some(RuleOperandSource::Inherited);
+    flange.allowance_source = Some(RuleOperandSource::Overridden);
+    assert_eq!(flange.resolved_radius(&rule), rule.bend.radius.as_ref());
+    assert_eq!(flange.resolved_allowance(&rule), flange.allowance.as_ref());
+    flange.radius_source = Some(RuleOperandSource::Overridden);
+    flange.allowance_source = Some(RuleOperandSource::Inherited);
+    assert_eq!(flange.resolved_radius(&rule), flange.bend.radius.as_ref());
+    assert_eq!(flange.resolved_allowance(&rule), rule.allowance.as_ref());
 }

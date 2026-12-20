@@ -1571,12 +1571,49 @@ pub enum TransitionForm {
     StyleDefault,
 }
 
+/// Whether a feature operand follows its governing sheet-metal rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[derive(cadmpeg_derive::OneZero)]
+pub enum RuleOperandSource {
+    /// The source does not establish which value governs.
+    #[default]
+    Unknown,
+    /// The governing rule supplies the value under edits and rebuilds.
+    Inherited,
+    /// The feature supplies a local value.
+    Overridden,
+}
+
 /// A wall grown from sheet edges.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[derive(cadmpeg_derive::OneZero)]
 pub struct Flange {
+    /// The source of the bend radius. Absence preserves the legacy contract.
+    /// `Unknown` does not establish that a stored radius is active.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_radius_source"
+    )]
+    pub radius_source: Option<RuleOperandSource>,
+    /// The source of the bend allowance. `Unknown` does not imply inheritance.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_allowance_source"
+    )]
+    pub allowance_source: Option<RuleOperandSource>,
+    /// The local allowance, active only when its source is `Overridden`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_allowance"
+    )]
+    pub allowance: Option<BendAllowance>,
     /// The edges, in order.
     pub edges: OrderedSelection,
     /// The wall's height.
@@ -1635,6 +1672,31 @@ pub struct Flange {
         deserialize_with = "deserialize_outline"
     )]
     pub outline: Option<ProfileRef>,
+}
+
+impl Flange {
+    /// The active radius under the stated source choice.
+    pub fn resolved_radius<'a>(
+        &'a self,
+        rule: &'a SheetMetalRule,
+    ) -> Option<&'a Dimension<NonNegativeLength>> {
+        match self.radius_source {
+            Some(RuleOperandSource::Unknown) => None,
+            Some(RuleOperandSource::Inherited) => rule.bend.radius.as_ref(),
+            Some(RuleOperandSource::Overridden) => self.bend.radius.as_ref(),
+            None => self.bend.radius.as_ref().or(rule.bend.radius.as_ref()),
+        }
+    }
+
+    /// The active allowance under the stated source choice.
+    pub fn resolved_allowance<'a>(&'a self, rule: &'a SheetMetalRule) -> Option<&'a BendAllowance> {
+        match self.allowance_source {
+            Some(RuleOperandSource::Unknown) => None,
+            Some(RuleOperandSource::Inherited) => rule.allowance.as_ref(),
+            Some(RuleOperandSource::Overridden) => self.allowance.as_ref(),
+            None => self.allowance.as_ref().or(rule.allowance.as_ref()),
+        }
+    }
 }
 
 /// The height of a flange.
@@ -2130,3 +2192,7 @@ cadmpeg_core::named_optional_field!(deserialize_reversed<T>, T, "reversed");
 
 #[cfg(test)]
 mod tests;
+
+cadmpeg_core::named_optional_field!(deserialize_radius_source<T>, T, "radius_source");
+
+cadmpeg_core::named_optional_field!(deserialize_allowance_source<T>, T, "allowance_source");

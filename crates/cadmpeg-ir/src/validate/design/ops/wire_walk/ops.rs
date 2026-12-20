@@ -1014,6 +1014,9 @@ impl WireWalk for FilletSize {
 impl WireWalk for Flange {
     fn walk_wire<'a>(&'a self, owner: &'a str, out: &mut WireFound<'a>) {
         let Self {
+            radius_source: _,
+            allowance_source: _,
+            allowance,
             width,
             rule: _,
             position: _,
@@ -1027,6 +1030,7 @@ impl WireWalk for Flange {
         width.walk_wire(owner, out);
         outline.walk_wire(owner, out);
         height.walk_wire(owner, out);
+        allowance.walk_wire(owner, out);
         edges.walk_wire(owner, out);
     }
 }

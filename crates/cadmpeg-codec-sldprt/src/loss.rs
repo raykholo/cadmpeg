@@ -685,6 +685,8 @@ pub(crate) enum SldprtLossCode {
     DesignSheetFlangeUnread,
     /// A neutral flange retains unread relief settings in its native record.
     DesignSheetFlangeReliefUnread,
+    /// The edge flange radius and allowance inheritance choices are unread.
+    DesignSheetFlangeRuleSourceUnread,
     /// A Convert to Sheet Metal stays native, or holds operands the decoder
     /// does not read.
     DesignSheetConvertUnread,
@@ -1161,6 +1163,7 @@ impl SldprtLossCode {
             Self::DesignSheetWallUnread => "design.sheet-wall-unread",
             Self::DesignSheetWallFirstFlagUnread => "design.sheet-wall-first-flag-unread",
             Self::DesignSheetFlangeUnread => "design.sheet-flange-unread",
+            Self::DesignSheetFlangeRuleSourceUnread => "design.sheet-flange-rule-source-unread",
             Self::DesignSheetFlangeReliefUnread => "design.sheet-flange-relief-unread",
             Self::DesignSheetConvertUnread => "design.sheet-convert-unread",
             Self::DesignNativeValueOmitted => "design.native-value-omitted",
@@ -1532,6 +1535,7 @@ impl SldprtLossCode {
             | Self::DesignSheetWallUnread
             | Self::DesignSheetWallFirstFlagUnread
             | Self::DesignSheetFlangeUnread
+            | Self::DesignSheetFlangeRuleSourceUnread
             | Self::DesignSheetFlangeReliefUnread
             | Self::DesignSheetConvertUnread
             | Self::SketchSecondReading
@@ -1656,6 +1660,7 @@ impl SldprtLossCode {
             | Self::DesignSheetWallUnread
             | Self::DesignSheetWallFirstFlagUnread
             | Self::DesignSheetFlangeUnread
+            | Self::DesignSheetFlangeRuleSourceUnread
             | Self::DesignSheetFlangeReliefUnread
             | Self::DesignSheetConvertUnread
             | Self::DesignNativeValueOmitted

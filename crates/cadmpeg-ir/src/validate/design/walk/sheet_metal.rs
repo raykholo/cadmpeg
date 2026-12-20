@@ -191,6 +191,9 @@ impl Walk for CornerSeamForm {
 impl Walk for Flange {
     fn walk<'a>(&'a self, into: &mut Collect<'a, '_>) -> Result<(), CodecError> {
         let Self {
+            radius_source: _,
+            allowance_source: _,
+            allowance,
             edges,
             height,
             angle,
@@ -201,6 +204,7 @@ impl Walk for Flange {
             position: _,
             outline,
         } = self;
+        allowance.walk(into)?;
         rule.walk(into)?;
         angle.walk(into)?;
         bend.walk(into)?;

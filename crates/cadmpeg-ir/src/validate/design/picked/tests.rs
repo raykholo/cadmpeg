@@ -483,6 +483,9 @@ fn a_vertex_chamfer_edges_meet_at_one_vertex() {
 /// A flange on edge 0, set back 4 and `second` from its ends.
 fn flange(ir: &CadIr, second: f64) -> FeatureOperation {
     sheet(SheetMetalKind::Flange(Flange {
+        radius_source: None,
+        allowance_source: None,
+        allowance: None,
         edges: current(vec![edge(ir, 0)]),
         height: None,
         angle: None,

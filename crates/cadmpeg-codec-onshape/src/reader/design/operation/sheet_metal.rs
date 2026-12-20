@@ -149,6 +149,9 @@ pub(super) fn project<'a>(
                 ))
             };
             SheetMetalKind::Flange(Flange {
+                radius_source: None,
+                allowance_source: None,
+                allowance: None,
                 edges,
                 height: Some(FlangeHeight::Distance(positive("distance")?)),
                 angle: Some(angle),

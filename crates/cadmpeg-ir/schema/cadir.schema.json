@@ -20461,6 +20461,18 @@
       "description": "A wall grown from sheet edges.",
       "type": "object",
       "properties": {
+        "radius_source": {
+          "description": "The source of the bend radius. Absence preserves the legacy contract.\n`Unknown` does not establish that a stored radius is active.",
+          "$ref": "#/$defs/RuleOperandSource"
+        },
+        "allowance_source": {
+          "description": "The source of the bend allowance. `Unknown` does not imply inheritance.",
+          "$ref": "#/$defs/RuleOperandSource"
+        },
+        "allowance": {
+          "description": "The local allowance, active only when its source is `Overridden`.",
+          "$ref": "#/$defs/BendAllowance"
+        },
         "edges": {
           "description": "The edges, in order.",
           "$ref": "#/$defs/OrderedSelection"
@@ -51672,6 +51684,26 @@
             "at",
             "picks"
           ]
+        }
+      ]
+    },
+    "RuleOperandSource": {
+      "description": "Whether a feature operand follows its governing sheet-metal rule.",
+      "oneOf": [
+        {
+          "description": "The source does not establish which value governs.",
+          "type": "string",
+          "const": "unknown"
+        },
+        {
+          "description": "The governing rule supplies the value under edits and rebuilds.",
+          "type": "string",
+          "const": "inherited"
+        },
+        {
+          "description": "The feature supplies a local value.",
+          "type": "string",
+          "const": "overridden"
         }
       ]
     },

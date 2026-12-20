@@ -891,6 +891,9 @@ fn sheet_metal_rules_are_unique_ordered_and_in_scope() {
 #[test]
 fn a_flange_states_one_width_per_edge() {
     let flange = Flange {
+        radius_source: None,
+        allowance_source: None,
+        allowance: None,
         edges: named(vec![entity(NameKind::Edge, 1), entity(NameKind::Edge, 2)]),
         height: None,
         angle: None,

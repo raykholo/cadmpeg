@@ -191,6 +191,10 @@ pub(super) fn project(
                         "{}: flange relief settings remain unread in the native record",
                         features[at].id
                     )));
+                out.notes.push(SldprtLossCode::DesignSheetFlangeRuleSourceUnread.note(format!(
+                    "{}: radius and allowance rule inheritance choices are unread; stored values do not establish active overrides",
+                    features[at].id
+                )));
                 features[at].unstated = Some(cadmpeg_ir::topology::Unstated::Members);
                 let FeatureOperation::Native {
                     native_options,
@@ -529,6 +533,9 @@ fn build(
     let edges = selection(vec![edge_pick])?;
     Ok(Built {
         flange: Flange {
+            radius_source: Some(form.radius_source),
+            allowance_source: Some(form.allowance_source),
+            allowance: None,
             edges,
             height: Some(FlangeHeight::Distance(Dimension::Parameter(height.clone()))),
             angle: Some(Dimension::Parameter(angle.clone())),
