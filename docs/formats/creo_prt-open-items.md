@@ -470,6 +470,14 @@ extrema.
 reproduce the same envelope. Those assignments need an independent chart
 witness to select a frame.
 
+### GS-39. Curve-row extended linkage link values
+
+**Question.** What integer values do the extended curve-row `<compact-link>` forms `ea XX YY ZZ` (4 bytes) and `eb XX YY ZZ WW` (5 bytes) encode?
+
+**Known.** `creo_prt.md` §2.1 and §4.1 record the extended link forms and their lengths. The packed `c0..df XX YY` form has value `((head - 0xc0) << 16) | (XX << 8) | YY`. The linkage check validates only the extent of each link and keeps its value as an opaque linkage identifier. The payload byte order of `ea` and `eb` is not established in this lane; the little-endian `ea XX YY ZZ` rule in §5 applies to solver integer fields, not here.
+
+**Need.** An owner-qualified consumer of the curve-row linkage identifiers before their values can join records.
+
 ### GS-25. Post-frame linkage identity
 
 **Question.** Which namespace and owner does the canonical reference after a
@@ -1937,3 +1945,11 @@ part.
 **Known.** `creo_prt.md` §8.2 reads a positional section placement from a `07 S2D<N> 00` or `07 NONAME 00` record, and reads the section-location frame of a bounded `e3 S2D<digits> 00` definition. A hole-profile definition can store the frame and no placement record: the bytes between its two `e1` closes carry a class reference and an array of section-entity rows instead of the flip, sketch-plane and reference-row fields. The decoder reads no sketch plane, plane flip or reference rows for it, so it states no section transform. The definition has no owner of its own; its class-911 feature identifier and its `S2D` name do not select the owning feature, and the labelled sibling record of the same class carries no `local_sys` or `transf` field. The frame of such a definition is a rotation with a zero origin, and the same placement states no relation to the hole's own position, which the hole feature stores separately and the decoder leaves unread.
 
 **Need.** A model with one hole whose placement is edited: save the hole on a face, then the same hole moved by a known offset, then on a different face. Compare the stored section frame with the hole placement records. A frame that changes with the hole states the section placement; a frame that stays constant states hole-local coordinates, and the hole placement record then supplies the model transform.
+
+### DE-56. Hole state rows that own no geometry
+
+**Question.** What construction does a `Hole` operation-state row describe when no generated-entity table, surface row, curve row, or dimension table of the model names its feature?
+
+**Known.** The decoder reads a `Hole` feature with its stored name, and its diameter, depth, head, bottom, and axis stay unread. The body holds no surface, edge, or datum cylinder that the feature owns. A hole feature of the same model that owns geometry reads fully.
+
+**Need.** A model with one hole, saved once as made, once with the hole feature suppressed, and once with the hole feature failed by deleting its placement reference, so that the changed bytes show which state the row stores.

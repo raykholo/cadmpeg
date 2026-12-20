@@ -358,18 +358,7 @@ fn face_region(
                     && loops_refused
                     && walk_boundary(&mut edges, solved, &peers, &mut recovery.budget)?)
                 {
-                    if let [edge] = edges.as_slice() {
-                        if joins.iter().all(Option::is_none) && !edge.closed {
-                            looped = Some(
-                                arrangement_face(edge, solved, &mut recovery.budget)
-                                    .map_err(|_| reason.clone())?,
-                            );
-                        } else {
-                            return Err(reason);
-                        }
-                    } else {
-                        return Err(reason);
-                    }
+                    return Err(reason);
                 }
                 boundary_inferred = true;
             }
@@ -635,159 +624,6 @@ pub(super) fn filtered_profile(
         sketch: sketch.clone(),
         regions,
     })
-}
-
-fn arrangement_face(
-    seed: &Edge,
-    solved: &SolvedSketch,
-    budget: &mut Budget,
-) -> Mapping<TrimmedRegion> {
-    let refused = "the directed sketch-region arrangement has no unique bounded face";
-    let mut sources = Vec::new();
-    for entity in solved
-        .all_entities()
-        .filter(|e| !e.construction && e.geometry.kind() != "point")
-    {
-        sources.push(Edge::new(entity.id.clone(), &entity.wire(&solved.id))?);
-    }
-    let roundoff = boundary_roundoff(&sources);
-    let mut pieces = Vec::new();
-    for source in &sources {
-        let mut cuts = vec![source.range[0], source.range[1]];
-        for other in &sources {
-            budget.work(1)?;
-            if source.id == other.id {
-                continue;
-            }
-            for point in intersections(source, other)? {
-                let parameter = if let Some(conic) = source.conic()? {
-                    let p = conic.normalize(point);
-                    let angle = p[1].atan2(p[0]);
-                    source.range[0] + (angle - source.range[0]).rem_euclid(std::f64::consts::TAU)
-                } else {
-                    let d = [source.b[0] - source.a[0], source.b[1] - source.a[1]];
-                    dot([point[0] - source.a[0], point[1] - source.a[1]], d) / dot(d, d)
-                };
-                if parameter > source.range[0] && parameter < source.range[1] {
-                    cuts.push(parameter);
-                }
-            }
-        }
-        cuts.sort_by(f64::total_cmp);
-        cuts.dedup_by(|a, b| (*a - *b).abs() <= ROUNDOFF_FACTOR * f64::EPSILON);
-        for pair in cuts.windows(2) {
-            budget.output(1)?;
-            let mut piece = source.clone();
-            let range = [pair[0], pair[1]];
-            if source.conic()?.is_some() {
-                piece.trim_conic(range);
-            } else {
-                piece.trim_line(range);
-            }
-            if distance(piece.a, piece.b) > roundoff {
-                pieces.push(piece);
-            }
-        }
-    }
-    let seeds: Vec<_> = pieces
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| e.id == seed.id)
-        .map(|(i, _)| i)
-        .collect();
-    if seeds.len() != 1 {
-        return Err(refused.into());
-    }
-    let start = *seeds.first().ok_or(refused)?;
-    let mut at = (start, seed.side < 0);
-    let initial = at;
-    let mut path = Vec::new();
-    let tangent = |edge: &Edge, reverse: bool, end: bool| -> Mapping<[f64; 2]> {
-        let mut d = if let Some(conic) = edge.conic()? {
-            let t = if end != reverse {
-                edge.range[1]
-            } else {
-                edge.range[0]
-            };
-            let (a, b) = conic.vectors();
-            [
-                -a[0] * t.sin() + b[0] * t.cos(),
-                -a[1] * t.sin() + b[1] * t.cos(),
-            ]
-        } else {
-            [edge.b[0] - edge.a[0], edge.b[1] - edge.a[1]]
-        };
-        if reverse {
-            d = [-d[0], -d[1]];
-        }
-        Ok(d)
-    };
-    loop {
-        budget.work(pieces.len())?;
-        if path.contains(&at) {
-            return Err(refused.into());
-        }
-        path.push(at);
-        let edge = pieces.get(at.0).ok_or(refused)?;
-        let end = if at.1 { edge.a } else { edge.b };
-        let incoming = tangent(edge, at.1, true)?;
-        let back = (-incoming[1]).atan2(-incoming[0]);
-        let mut choices = Vec::new();
-        for (i, next) in pieces.iter().enumerate() {
-            for reverse in [false, true] {
-                if i == at.0 {
-                    continue;
-                }
-                if distance(end, if reverse { next.b } else { next.a }) > roundoff {
-                    continue;
-                }
-                let d = tangent(next, reverse, false)?;
-                choices.push((
-                    (back - d[1].atan2(d[0])).rem_euclid(std::f64::consts::TAU),
-                    (i, reverse),
-                ));
-            }
-        }
-        choices.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let next = choices.first().ok_or(refused)?;
-        if choices
-            .get(1)
-            .is_some_and(|other| (other.0 - next.0).abs() <= TURN_ROUNDOFF)
-        {
-            return Err(refused.into());
-        }
-        at = next.1;
-        if at == initial {
-            break;
-        }
-    }
-    let mut boundary = Vec::new();
-    for (i, reverse) in path {
-        let mut edge = pieces.get(i).ok_or(refused)?.clone();
-        edge.side = if reverse { -1 } else { 1 };
-        budget.boundary(&edge)?;
-        boundary.push(edge);
-    }
-    let ring = Ring {
-        edges: boundary
-            .iter()
-            .cloned()
-            .map(|e| {
-                let reverse = e.side < 0;
-                (e, reverse)
-            })
-            .collect(),
-    };
-    for source in &sources {
-        if boundary.iter().any(|edge| edge.id == source.id) {
-            continue;
-        }
-        budget.work(boundary.len())?;
-        if ring.contains(source.a)? || ring.contains(source.b)? {
-            return Err(refused.into());
-        }
-    }
-    region(boundary).map_err(|_| refused.into())
 }
 
 /// The face that one untrimmed boundary edge names when that edge is a whole edge of a closed
@@ -1382,11 +1218,19 @@ fn walk_boundary(
     for (entity, from, to) in &walked {
         closing.push(closing_edge(entity, solved, peers, *from, *to)?);
     }
+    let crossers: Vec<Edge> = solved
+        .all_entities()
+        .filter(|e| !e.construction && !closing.iter().any(|own| own.id == e.id))
+        .filter_map(|entity| Edge::new(entity.id.clone(), &entity.wire(&solved.id)).ok())
+        .collect();
+    budget.work(
+        crossers
+            .len()
+            .checked_mul(closing.len())
+            .ok_or(BUDGET_LOSS)?,
+    )?;
     for segment in &closing {
-        for (_, other) in &pool {
-            if closing.iter().any(|own| own.id == other.id) {
-                continue;
-            }
+        for other in &crossers {
             if crossed_inside(segment, other)? {
                 return Ok(false);
             }
@@ -2020,7 +1864,6 @@ pub(super) fn curve_endpoints(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
     Ok([edge.a, edge.b])
 }
 
-#[derive(Clone)]
 struct Edge {
     id: SketchEntityId,
     a: [f64; 2],
