@@ -705,7 +705,7 @@ fn a_chamfer_of_a_length_and_an_angle_tells_them_apart_by_their_text() {
 
 #[test]
 fn a_chamfer_of_other_dimensions_states_no_size() {
-    for dimensions in [&[][..], &[("D1", "1mm"), ("D2", "2mm"), ("D3", "3mm")]] {
+    for dimensions in [&[][..], &[("D1", "1mm"), ("D2", "2mm"), ("D3", "45deg")]] {
         dressed(CHAMFER, dimensions, one_edge, |feature, _, typed| {
             assert_eq!(chamfer_size(feature), None);
             assert!(unread(feature, typed).contains("the size of a chamfer"));
@@ -784,4 +784,31 @@ fn a_distance_angle_chamfer_keeps_the_stored_distance_its_display_text_rounds() 
         Some(&ValueKind::Quantity(Quantity::ANGLE))
     );
     assert!(unread(feature, &typed).contains("reference face and the flip"));
+}
+
+#[test]
+fn three_chamfer_lengths_keep_their_parameters_without_inventing_edge_roles() {
+    let dimensions = [("Third", "3mm"), ("First", "1mm"), ("Second", "2mm")];
+    dressed(CHAMFER, &dimensions, one_edge, |feature, id, typed| {
+        let FeatureOperation::Chamfer(chamfer) = &feature.definition.operation else {
+            panic!("expected chamfer");
+        };
+        assert_eq!(
+            chamfer_size(feature),
+            Some(&ChamferSize::Native(cadmpeg_core::nonblank_literal!(
+                "sldprt:three-distances"
+            )))
+        );
+        for (name, _) in dimensions {
+            let key: cadmpeg_ir::design::names::CodecName =
+                format!("sldprt:{name}").try_into().unwrap();
+            assert_eq!(
+                chamfer.native_options.get(&key),
+                Some(&cadmpeg_ir::design::options::NativeOption::Length(
+                    Dimension::Parameter(id(name))
+                ))
+            );
+        }
+        assert!(unread(feature, typed).contains("the size of a chamfer"));
+    });
 }

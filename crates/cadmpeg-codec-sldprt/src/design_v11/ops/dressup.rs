@@ -14,7 +14,7 @@ use cadmpeg_ir::design::ops::dressup::{
     Emboss, EmbossEffect, EmbossMapping, Fillet, FilletSection, FilletSet, FilletSize, RoundSide,
     ShellFeature, StationAt, Stations, ValueStation,
 };
-use cadmpeg_ir::design::options::Thickness;
+use cadmpeg_ir::design::options::{NativeOption, Thickness};
 use cadmpeg_ir::design::selection::{MemberOrder, OrderedSelection, Selection, SetSelection};
 use cadmpeg_ir::scalar::{Fraction, InteriorAngle, NonNegativeLength, PositiveLength, SlopeAngle};
 
@@ -260,7 +260,28 @@ pub(super) fn wrap(mut reader: Reader<'_>) -> FeatureOperation {
 pub(super) fn chamfer(mut reader: Reader<'_>) -> FeatureOperation {
     let stored = reader.context.read.edges(reader.record);
     let edges = edges(&mut reader, stored.as_ref());
-    let size = chamfer_size(&mut reader);
+    let mut size = chamfer_size(&mut reader);
+    let mut native_options = BTreeMap::new();
+    if size.is_none() {
+        let dimensions = reader.dimensions();
+        if dimensions.len() == 3 && dimensions.iter().all(|name| reader.holds(name, &LENGTH)) {
+            let values = dimensions
+                .iter()
+                .map(|name| {
+                    let key = format!("sldprt:{name}").try_into().ok()?;
+                    let value =
+                        reader.named_size(name, &LENGTH, cadmpeg_ir::scalar::Length::new)?;
+                    Some((key, NativeOption::Length(value)))
+                })
+                .collect::<Option<BTreeMap<_, _>>>();
+            if let Some(values) = values {
+                native_options = values;
+                size = Some(ChamferSize::Native(cadmpeg_core::nonblank_literal!(
+                    "sldprt:three-distances"
+                )));
+            }
+        }
+    }
     FeatureOperation::Chamfer(Box::new(Chamfer {
         sets: vec![ChamferSet {
             edges,
@@ -270,7 +291,7 @@ pub(super) fn chamfer(mut reader: Reader<'_>) -> FeatureOperation {
             measure: None,
         }],
         controls: controls(),
-        native_options: BTreeMap::new(),
+        native_options,
         source_settings: BTreeMap::new(),
     }))
 }
