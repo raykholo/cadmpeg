@@ -440,6 +440,19 @@ fn sketch_notes(sketches: &Sketches) -> Vec<LossNote> {
         .map(|constraint| constraint.as_str().to_owned())
         .collect::<Vec<_>>();
     let mut notes = Vec::new();
+    for sketch in &sketches.records {
+        for (index, loop_) in sketch.loops.iter().enumerate() {
+            use cadmpeg_ir::design::ops::sketch::SketchLoop;
+            if matches!(loop_, SketchLoop::Unread)
+                || matches!(loop_, SketchLoop::Boundary(uses) if uses.iter().any(|usage| usage.reversed.is_none()))
+            {
+                notes.push(SldprtLossCode::SketchBoundaryUnresolved.note(format!(
+                    "sketch {} loop {index} has no proven boundary or traversal direction", sketch.id
+                )));
+            }
+        }
+    }
+
     if !native_entities.is_empty() {
         notes.push(SldprtLossCode::DesignSketchEntityNative.note(format!(
             "{} sketch entities have no planar or spatial curve and state their native kind \

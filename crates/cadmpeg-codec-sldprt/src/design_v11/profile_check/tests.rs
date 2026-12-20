@@ -501,3 +501,57 @@ fn state_zero_curves_of_a_sketch_too_large_to_compare_are_needed() {
         HashSet::new()
     );
 }
+
+#[test]
+fn boundary_rectangle_retains_endpoint_directions() {
+    let curves = [
+        (id("a"), line([0.0, 0.0], [4.0, 0.0])),
+        (id("b"), line([4.0, 3.0], [4.0, 0.0])),
+        (id("c"), line([4.0, 3.0], [0.0, 3.0])),
+        (id("d"), line([0.0, 0.0], [0.0, 3.0])),
+    ];
+    let chain = curves.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+    let uses = super::boundary(&sketch(), &chain, &map(&curves)).unwrap();
+    assert_eq!(uses.len(), 4);
+    assert_eq!(uses.iter().map(|u| u.reversed).collect::<Vec<_>>(),
+        vec![Some(false), Some(true), Some(false), Some(true)]);
+}
+
+#[test]
+fn boundary_circle_leaves_direction_unstated() {
+    let curves = [(id("circle"), circle([0.0, 0.0], 2.0))];
+    let uses = super::boundary(&sketch(), &[id("circle")], &map(&curves)).unwrap();
+    assert_eq!(uses.len(), 1);
+    assert_eq!(uses[0].reversed, None);
+}
+
+#[test]
+fn boundary_slot_states_arc_direction() {
+    let mut right = arc(1.0, -PI / 2.0, PI / 2.0);
+    if let PlanarCurve::Arc { center, .. } = &mut right {
+        *center = at(4.0, 0.0);
+    }
+    let curves = [
+        (id("bottom"), line([0.0, -1.0], [4.0, -1.0])),
+        (id("right"), right),
+        (id("top"), line([0.0, 1.0], [4.0, 1.0])),
+        (id("left"), arc(1.0, PI / 2.0, 3.0 * PI / 2.0)),
+    ];
+    let chain = curves.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+    let uses = super::boundary(&sketch(), &chain, &map(&curves)).unwrap();
+    assert_eq!(uses.iter().map(|u| u.reversed).collect::<Vec<_>>(),
+        vec![Some(false), Some(false), Some(true), Some(false)]);
+}
+
+#[test]
+fn boundary_partial_line_states_exact_intersection_ends() {
+    let curves = [
+        (id("base"), line([-1.0, 0.0], [3.0, 0.0])),
+        (id("right"), line([2.0, 0.0], [1.0, 1.0])),
+        (id("left"), line([1.0, 1.0], [0.0, 0.0])),
+    ];
+    let chain = curves.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+    let uses = super::boundary(&sketch(), &chain, &map(&curves)).unwrap();
+    let fragment = uses[0].fragment.unwrap();
+    assert_eq!(fragment.ends, Some([at(0.0, 0.0), at(2.0, 0.0)]));
+}

@@ -4426,3 +4426,9 @@ retained. The prefix and continuation are read independently; a truncated
 continuation does not discard the prefix.
 
 The edge-flange projection treats the native kinds `Blech`, `Abwicklung`, `Skizzen-Transformation` and `Zuschnittslistenelement` as sheet bookkeeping, like `Sheet-Metal`, `Flat-Pattern`, `Sketch Transformation` and `Cut-List-Item`. They do not interrupt the link from the base wall to the picked edge.
+
+Sketch loop inventories keep the stored chain order when a unique closed face
+proves the boundary. Boundary uses state traversal direction. A lone closed curve
+keeps an unset direction. Line fragments state endpoints from line intersections
+only when the intersection cuts agree with the arrangement fragment count.
+Unresolved boundaries or directions report `sketch.boundary-unresolved`.

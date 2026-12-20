@@ -353,9 +353,10 @@ pub(super) fn stored_regions(
     let index = |ring: &Vec<FaceUse>| {
         let index = *of.get(&ring.first()?.entity)?;
         let same = ring.len() == loops[index].len()
-            && ring
-                .iter()
-                .all(|usage| whole(usage) && of.get(&usage.entity) == Some(&index));
+            && ring.iter().all(|usage| {
+                !usage.doubled && of.get(&usage.entity) == Some(&index)
+            })
+            && (ring.iter().all(whole) || boundary(sketch, &loops[index], curves).is_some());
         same.then_some(index)
     };
     let picks = boundary
@@ -381,16 +382,115 @@ pub(super) fn stored_regions(
         return None;
     }
     let uses = |index: usize| {
-        loops[index]
-            .iter()
-            .map(|entity| BoundaryUse::whole(entity.clone()))
-            .collect()
+        boundary(sketch, &loops[index], curves).unwrap_or_else(|| {
+            loops[index].iter().cloned().map(BoundaryUse::whole).collect()
+        })
     };
     let regions = regions.into_iter().map(|(outer, holes)| SketchRegion {
         outer: uses(outer),
         holes: holes.into_iter().map(uses).collect(),
     });
     Some(regions.collect())
+}
+
+/// The closed boundary established for one stored chain, in stored order.
+pub(super) fn boundary(
+    sketch: &SketchId,
+    chain: &[SketchEntityId],
+    curves: &Curves<'_>,
+) -> Option<Vec<BoundaryUse>> {
+    let subset = chain
+        .iter()
+        .map(|id| Some((id, *curves.get(id)?)))
+        .collect::<Option<HashMap<_, _>>>()?;
+    let arrangement = arrange(sketch, &subset, |_| false).ok()?;
+    let [face] = faces(&arrangement).ok()? else {
+        return None;
+    };
+    if face.pinched || !face.holes.is_empty()
+        || face.outer.len() != chain.len() || face.outer.iter().any(|usage| usage.doubled)
+    {
+        return None;
+    }
+    let mut ring = face.outer.clone();
+    let first = ring.iter().position(|usage| Some(&usage.entity) == chain.first())?;
+    ring.rotate_left(first);
+    if !ring.iter().zip(chain).all(|(usage, id)| &usage.entity == id) {
+        ring[1..].reverse();
+        for usage in &mut ring {
+            usage.reversed = !usage.reversed;
+        }
+    }
+    if !ring.iter().zip(chain).all(|(usage, id)| &usage.entity == id) {
+        return None;
+    }
+    let lone = ring.len() == 1;
+    ring.into_iter().map(|usage| {
+        let fragment = match usage.fragment {
+            None => None,
+            Some(mut fragment) => {
+                fragment.ends = Some(line_fragment_ends(&usage.entity, fragment, &subset)?);
+                Some(fragment)
+            }
+        };
+        let distinct_ends = match curves.get(&usage.entity)? {
+            PlanarCurve::Line { start, end } => {
+                let a = start.get();
+                let b = end.get();
+                (b.u - a.u).hypot(b.v - a.v)
+            }
+            PlanarCurve::Arc { radius, start, end, .. } => {
+                2.0 * radius.get() * ((end.get() - start.get()) / 2.0).sin().abs()
+            }
+            _ => 0.0,
+        } > 8.0 * cadmpeg_parasolid::xt::emitted::carrier::LINEAR_RESOLUTION_MM;
+        Some(BoundaryUse {
+            entity: usage.entity,
+            fragment,
+            reversed: (!lone && distinct_ends).then_some(usage.reversed),
+        })
+    }).collect()
+}
+
+fn line_fragment_ends(
+    entity: &SketchEntityId,
+    fragment: cadmpeg_ir::design::selection::Fragment,
+    curves: &Curves<'_>,
+) -> Option<[cadmpeg_ir::units::FinitePoint2; 2]> {
+    use cadmpeg_ir::math::Point2;
+    use cadmpeg_ir::units::FinitePoint2;
+    let PlanarCurve::Line { start, end } = curves.get(entity)? else {
+        return None;
+    };
+    let a = start.get();
+    let b = end.get();
+    let (dx, dy) = (b.u - a.u, b.v - a.v);
+    let mut cuts = vec![0.0, 1.0];
+    for curve in curves.values() {
+        let PlanarCurve::Line { start, end } = curve else {
+            return None;
+        };
+        let c = start.get();
+        let d = end.get();
+        let (ex, ey) = (d.u - c.u, d.v - c.v);
+        let det = dx * ey - dy * ex;
+        if det == 0.0 {
+            continue;
+        }
+        let t = ((c.u - a.u) * ey - (c.v - a.v) * ex) / det;
+        let u = ((c.u - a.u) * dy - (c.v - a.v) * dx) / det;
+        if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+            cuts.push(t);
+        }
+    }
+    cuts.sort_by(f64::total_cmp);
+    cuts.dedup();
+    if cuts.len() - 1 != usize::try_from(fragment.count).ok()? {
+        return None;
+    }
+    let index = usize::try_from(fragment.index).ok()?;
+    let point = |t: f64| FinitePoint2::new(Point2::new(a.u + t * dx, a.v + t * dy));
+    Some([point(*cuts.get(index)?)?, point(*cuts.get(index + 1)?)?])
 }
 
 /// The curves of `state_zero`, where a curve of `live` closes in the whole

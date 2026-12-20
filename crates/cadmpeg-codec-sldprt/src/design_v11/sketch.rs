@@ -1248,8 +1248,16 @@ fn restate(
         .map(|(_, circle)| &circle.entity)
         .collect::<HashSet<_>>();
     sketch_entities.retain(|kept| !left_out.contains(&kept.id));
+    let curves = super::profile_check::curves(&record.id, &sketch_entities);
+    let loops = record.profiles.iter().map(|chain| {
+        let ids = chain.iter().map(|usage| usage.entity.clone()).collect::<Vec<_>>();
+        curves.as_ref().ok()
+            .and_then(|curves| super::profile_check::boundary(&record.id, &ids, curves))
+            .map_or(cadmpeg_ir::design::ops::sketch::SketchLoop::Unread,
+                cadmpeg_ir::design::ops::sketch::SketchLoop::Boundary)
+    }).collect();
     out.records.push(Sketch {
-        loops: Vec::new(),
+        loops,
         id: record.id.clone(),
         owner: owner.clone(),
         name: record.name.clone(),

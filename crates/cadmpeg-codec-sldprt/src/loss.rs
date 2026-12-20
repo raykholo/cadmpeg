@@ -218,6 +218,8 @@ pub(crate) enum SldprtLossCode {
     SketchArcRecordOffChord,
     /// A compact sketch profile failed neutral profile admission.
     SketchProfileRejected,
+    /// A stored chain has no proven closed boundary or traversal direction.
+    SketchBoundaryUnresolved,
     /// A closed compact line profile whose stored coordinates cross is kept as
     /// the record states it (DI-112).
     SketchProfileCrossingKept,
@@ -931,6 +933,7 @@ impl SldprtLossCode {
             Self::HistoryXmlNormalised => "history.xml-normalised",
             Self::HistorySummaryIgnored => "history.summary-ignored",
             Self::SketchProfileRejected => "sketch.profile-rejected",
+            Self::SketchBoundaryUnresolved => "sketch.boundary-unresolved",
             Self::SketchProfileCrossingKept => "sketch.profile-crossing-kept",
             Self::SketchListedLineConstructionAssumed => "sketch.listed-line-construction-assumed",
             Self::SketchBitmapOwnershipAssumed => "sketch.bitmap-ownership-assumed",
@@ -1342,6 +1345,7 @@ impl SldprtLossCode {
             | Self::SketchArcRecordOffChord
             | Self::SketchPlaneBindingAssumed
             | Self::SketchReuseContoursAssumed
+            | Self::SketchBoundaryUnresolved
             | Self::SketchProfileRejected
             | Self::SketchProfileCrossingKept
             | Self::SketchListedLineConstructionAssumed
@@ -1829,6 +1833,7 @@ impl SldprtLossCode {
             | Self::SketchArcRecordOffChord
             | Self::SketchPlaneBindingAssumed
             | Self::SketchReuseContoursAssumed
+            | Self::SketchBoundaryUnresolved
             | Self::SketchProfileRejected
             | Self::SketchProfileCrossingKept
             | Self::SketchListedLineConstructionAssumed
