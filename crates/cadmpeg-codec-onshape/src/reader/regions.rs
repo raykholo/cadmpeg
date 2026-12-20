@@ -350,17 +350,35 @@ fn face_region(
                 }
             }
             Err(reason) => {
-                let loops_refused = recovery
-                    .loops
-                    .get(&sketch_id[..])
-                    .is_some_and(Result::is_err);
-                if !(walkable
-                    && loops_refused
-                    && walk_boundary(&mut edges, solved, &peers, &mut recovery.budget)?)
-                {
-                    return Err(reason);
+                let arranged =
+                    arrangement_face(&edges, solved, &mut recovery.budget).map_err(|reason| {
+                        inputs.sampling_report.borrow_mut().push_coded(
+                            &sketch_id,
+                            crate::loss::OnshapeLossCode::RegionArrangementUnresolved,
+                            &reason,
+                        );
+                        reason
+                    })?;
+                if let Some(face) = arranged {
+                    inputs.sampling_report.borrow_mut().push_coded(
+                        &sketch_id,
+                        crate::loss::OnshapeLossCode::RegionArrangementInferred,
+                        "the sketch-region boundary follows the unique bounded arrangement face on the stored side of the named curve",
+                    );
+                    looped = Some(face);
+                } else {
+                    let loops_refused = recovery
+                        .loops
+                        .get(&sketch_id[..])
+                        .is_some_and(Result::is_err);
+                    if !(walkable
+                        && loops_refused
+                        && walk_boundary(&mut edges, solved, &peers, &mut recovery.budget)?)
+                    {
+                        return Err(reason);
+                    }
+                    boundary_inferred = true;
                 }
-                boundary_inferred = true;
             }
         }
     }
@@ -705,6 +723,210 @@ fn loop_face(
     Ok(Some(TrimmedRegion {
         outer: outer.oriented(true)?,
         holes,
+    }))
+}
+
+fn arrangement_face(
+    picks: &[Edge],
+    solved: &SolvedSketch,
+    budget: &mut Budget,
+) -> Mapping<Option<TrimmedRegion>> {
+    if picks.len() != 1 {
+        return Ok(None);
+    }
+    let mut curves = Vec::new();
+    for entity in solved.all_entities().filter(|entity| !entity.construction) {
+        budget.work(1)?;
+        if let Ok(edge) = Edge::new(entity.id.clone(), &entity.wire(&solved.id)) {
+            curves.push(edge);
+        }
+    }
+    arrangement_curves(picks, &curves, budget)
+}
+
+fn arrangement_curves(
+    picks: &[Edge],
+    curves: &[Edge],
+    budget: &mut Budget,
+) -> Mapping<Option<TrimmedRegion>> {
+    let roundoff = boundary_roundoff(curves);
+    let mut cuts: Vec<Vec<f64>> = curves.iter().map(|edge| edge.range.to_vec()).collect();
+    for (i, first) in curves.iter().enumerate() {
+        for (j, second) in curves.iter().enumerate().skip(i + 1) {
+            budget.work(1)?;
+            for point in intersections(first, second)? {
+                for (index, edge) in [(i, first), (j, second)] {
+                    let parameter = if let Some(conic) = edge.conic()? {
+                        let delta = [point[0] - conic.center[0], point[1] - conic.center[1]];
+                        let norm = conic.normalize(delta);
+                        edge.range[0]
+                            + (norm[1].atan2(norm[0]) - edge.range[0])
+                                .rem_euclid(std::f64::consts::TAU)
+                    } else {
+                        let delta = [edge.b[0] - edge.a[0], edge.b[1] - edge.a[1]];
+                        dot([point[0] - edge.a[0], point[1] - edge.a[1]], delta) / dot(delta, delta)
+                    };
+                    cuts.get_mut(index).ok_or(BUDGET_LOSS)?.push(parameter);
+                }
+            }
+        }
+    }
+    let mut pieces = Vec::new();
+    for (edge, mut parameters) in curves.iter().zip(cuts) {
+        parameters.sort_by(f64::total_cmp);
+        parameters.dedup_by(|a, b| (*a - *b).abs() <= ROUNDOFF_FACTOR * f64::EPSILON);
+        for pair in parameters.windows(2) {
+            budget.work(1)?;
+            let mut piece = edge.clone();
+            let range = [
+                *pair.first().ok_or(BUDGET_LOSS)?,
+                *pair.get(1).ok_or(BUDGET_LOSS)?,
+            ];
+            if edge.conic()?.is_some() {
+                piece.trim_conic(range);
+            } else {
+                piece.trim_line(range);
+            }
+            if distance(piece.a, piece.b) > roundoff || edge.closed {
+                pieces.push(piece);
+            }
+        }
+    }
+    let heading = |edge: &Edge, reverse: bool, end: bool| -> Mapping<f64> {
+        let vector = if let Some(conic) = edge.conic()? {
+            let t = *edge
+                .range
+                .get(usize::from(end != reverse))
+                .ok_or(BUDGET_LOSS)?;
+            let (a, b) = conic.vectors();
+            [
+                -a[0] * t.sin() + b[0] * t.cos(),
+                -a[1] * t.sin() + b[1] * t.cos(),
+            ]
+        } else {
+            [edge.b[0] - edge.a[0], edge.b[1] - edge.a[1]]
+        };
+        let sign = if reverse { -1.0 } else { 1.0 };
+        Ok((sign * vector[1]).atan2(sign * vector[0]))
+    };
+    let mut next = Vec::new();
+    for (i, edge) in pieces.iter().enumerate() {
+        for reverse in [false, true] {
+            let end = if reverse { edge.a } else { edge.b };
+            let incoming = heading(edge, reverse, true)? + std::f64::consts::PI;
+            let mut choices = Vec::new();
+            for (j, other) in pieces.iter().enumerate() {
+                budget.work(1)?;
+                for reversed in [false, true] {
+                    if i == j && reverse != reversed {
+                        continue;
+                    }
+                    let start = if reversed { other.b } else { other.a };
+                    if distance(end, start) <= roundoff {
+                        let turn = (incoming - heading(other, reversed, false)?)
+                            .rem_euclid(std::f64::consts::TAU);
+                        choices.push((turn, j * 2 + usize::from(reversed)));
+                    }
+                }
+            }
+            choices.sort_by(|a, b| a.0.total_cmp(&b.0));
+            if choices
+                .first()
+                .zip(choices.get(1))
+                .is_some_and(|(a, b)| (a.0 - b.0).abs() <= ROUNDOFF_FACTOR * f64::EPSILON)
+            {
+                return Err("the sketch arrangement has tied tangent continuations".into());
+            }
+            next.push(Some(
+                choices
+                    .first()
+                    .map_or(i * 2 + usize::from(!reverse), |choice| choice.1),
+            ));
+        }
+    }
+    let mut visited = BTreeSet::new();
+    let mut faces = Vec::new();
+    for seed in 0..next.len() {
+        if visited.contains(&seed) {
+            continue;
+        }
+        let mut at = seed;
+        let mut boundary = Vec::new();
+        let mut closed = false;
+        while visited.insert(at) {
+            budget.work(1)?;
+            boundary.push((pieces.get(at / 2).ok_or(BUDGET_LOSS)?.clone(), at % 2 != 0));
+            let Some(successor) = next.get(at).copied().flatten() else {
+                break;
+            };
+            at = successor;
+            if at == seed {
+                closed = true;
+                break;
+            }
+        }
+        if !closed {
+            continue;
+        }
+        let mut members = BTreeSet::new();
+        if boundary
+            .iter()
+            .any(|(edge, _)| !members.insert((edge.id.clone(), edge.range.map(f64::to_bits))))
+        {
+            continue;
+        }
+        let ring = Ring { edges: boundary };
+        if !ring.counterclockwise()? {
+            continue;
+        }
+        let matches = picks.iter().all(|pick| {
+            ring.edges
+                .iter()
+                .any(|(edge, reverse)| edge.id == pick.id && *reverse == (pick.side < 0))
+        });
+        if matches {
+            admit_ring(&ring, roundoff)?;
+            faces.push(ring);
+        }
+    }
+    if faces.len() > 1 {
+        return Err("the stored sketch-region side permits more than one bounded arrangement face; no intersection interval selects one face".into());
+    }
+    let Some(face) = faces.pop() else {
+        return Err("the named sketch edge has no bounded arrangement face on its stored side; extending source segments would add unstored geometry".into());
+    };
+    for piece in &pieces {
+        budget.work(face.edges.len())?;
+        if face
+            .edges
+            .iter()
+            .any(|(edge, _)| edge.id == piece.id && edge.range == piece.range)
+        {
+            continue;
+        }
+        let middle = if let Some(conic) = piece.conic()? {
+            let t = f64::midpoint(piece.range[0], piece.range[1]);
+            let (a, b) = conic.vectors();
+            [
+                conic.center[0] + a[0] * t.cos() + b[0] * t.sin(),
+                conic.center[1] + a[1] * t.cos() + b[1] * t.sin(),
+            ]
+        } else {
+            [
+                f64::midpoint(piece.a[0], piece.b[0]),
+                f64::midpoint(piece.a[1], piece.b[1]),
+            ]
+        };
+        if face.contains(middle)? {
+            return Err("the arrangement face contains a disconnected boundary or divider".into());
+        }
+    }
+    for (edge, _) in &face.edges {
+        budget.boundary(edge)?;
+    }
+    Ok(Some(TrimmedRegion {
+        outer: face.boundary(),
+        holes: Vec::new(),
     }))
 }
 
@@ -1864,6 +2086,7 @@ pub(super) fn curve_endpoints(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
     Ok([edge.a, edge.b])
 }
 
+#[derive(Clone)]
 struct Edge {
     id: SketchEntityId,
     a: [f64; 2],

@@ -920,3 +920,44 @@ fn a_region_query_that_lists_one_edge_of_no_closed_loop_refuses_with_its_reason(
         result.report().losses
     );
 }
+
+#[test]
+fn crossing_circle_and_chord_select_the_unique_face_on_each_side() {
+    for (side, divided) in [(-1, false), (1, false), (1, true)] {
+        let bytes = changed(|response| {
+            response["features"][0]["constraints"] = json!([]);
+            response["features"][0]["entities"] = json!([
+                {"btType":"BTMSketchCurve-4","entityId":"rim","geometry":{
+                    "btType":"BTCurveGeometryCircle-115","xCenter":0.0,"yCenter":0.0,
+                    "radius":0.005,"xDir":1.0,"yDir":0.0,"clockwise":false}},
+                {"btType":"BTMSketchCurveSegment-155","entityId":"chord",
+                    "startParam":-0.007,"endParam":0.007,"geometry":{
+                    "btType":"BTCurveGeometryLine-117","pntX":0.0,"pntY":0.0,
+                    "dirX":1.0,"dirY":0.0}}
+            ]);
+            if divided {
+                response["features"][0]["entities"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({
+                    "btType":"BTMSketchCurveSegment-155","entityId":"divider",
+                    "startParam":-0.007,"endParam":0.007,"geometry":{
+                    "btType":"BTCurveGeometryLine-117","pntX":0.0,"pntY":0.0,
+                    "dirX":0.0,"dirY":1.0}}));
+            }
+            let mut face = query::resolved(selected(response)).unwrap();
+            let mut edge = face["disambiguationData"][0]["entities"][0][0].clone();
+            edge.as_object_mut().unwrap().remove("disambiguationData");
+            edge["derivedFrom"]["sketchEntityId"] = json!("chord");
+            face["disambiguationData"][0]["entities"] = json!([[edge, side]]);
+            replace_query(selected(response), &face);
+        });
+        let result = review::decode(&bytes);
+        assert_region_picks(&result, &[2]);
+        assert!(has_loss(
+            &result,
+            OnshapeLossCode::RegionArrangementInferred
+        ));
+        review::validate(result);
+    }
+}

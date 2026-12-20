@@ -31,6 +31,8 @@ pub(super) enum OnshapeLossCode {
     SketchTextBaselineUnlinked,
     RegionCrossingOrderAssumed,
     RegionBoundaryInferred,
+    RegionArrangementInferred,
+    RegionArrangementUnresolved,
     RegionTiedLoopsAssumed,
     RegionAlternateUnread,
     RegionQueryEmpty,
@@ -103,6 +105,8 @@ impl OnshapeLossCode {
             Self::SketchTextAssumed => "sketch.text-assumed",
             Self::SketchPlaneAssumed => "sketch.plane-assumed",
             Self::RegionCrossingOrderAssumed => "sketch.region-crossing-order-assumed",
+            Self::RegionArrangementUnresolved => "sketch.region-arrangement-unresolved",
+            Self::RegionArrangementInferred => "sketch.region-arrangement-inferred",
             Self::RegionBoundaryInferred => "sketch.region-boundary-inferred",
             Self::RegionTiedLoopsAssumed => "sketch.region-tied-loops-assumed",
             Self::RegionAlternateUnread => "sketch.region-alternate-unread",
@@ -205,6 +209,14 @@ mod tests {
 
     #[test]
     fn external_loss_codes_are_pinned() {
+        assert_eq!(
+            OnshapeLossCode::RegionArrangementUnresolved.code(),
+            "sketch.region-arrangement-unresolved"
+        );
+        assert_eq!(
+            OnshapeLossCode::RegionArrangementInferred.code(),
+            "sketch.region-arrangement-inferred"
+        );
         assert_eq!(
             OnshapeLossCode::ExtrudeFaceOrientationAssumed.code(),
             "extrude.face-orientation-assumed"

@@ -1417,6 +1417,15 @@ and no other sketch curve has an end point inside the closed boundary. The
 reader records `sketch.region-boundary-inferred`. A walk through an arc,
 through a listed line, or into a dead end leaves the boundary open.
 
+When the whole-loop rule refuses a single directed edge, the reader also
+splits solved sketch curves at their intersections and walks the planar
+arrangement. It selects a bounded face only when that face is the unique face
+on the stored side of the named curve. It records
+`sketch.region-arrangement-inferred`. Tied tangent continuations, more than one
+candidate face, and a disconnected boundary inside the face refuse with
+`sketch.region-arrangement-unresolved`. This recovery does not assign an
+intersection interval when the stored data leaves more than one face possible.
+
 A solid extrude can select planar faces of an earlier body. `makeQuery`
 scripts with `CAP_FACE`, `SWEPT_FACE`, or `SPLIT` select the stored
 `deterministicIds` in the rollback state before the extrude. Each face pick
