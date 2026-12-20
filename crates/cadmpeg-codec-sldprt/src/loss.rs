@@ -260,6 +260,8 @@ pub(crate) enum SldprtLossCode {
     FeatureAnnotationsNativeRetained,
     /// The weldment feature has no complete design operation.
     FeatureWeldmentNativeRetained,
+    /// Weld bead operands have no established field mapping.
+    FeatureWeldBeadOperandsUnread,
     /// The coincident feature has no complete design operation.
     FeatureCoincidentNativeRetained,
     /// The imported-surface feature has no complete design operation.
@@ -967,6 +969,7 @@ impl SldprtLossCode {
             Self::FeatureSketchPictureNativeRetained => "feature.sketch-picture-native-retained",
             Self::FeatureAnnotationsNativeRetained => "feature.annotations-native-retained",
             Self::FeatureWeldmentNativeRetained => "feature.weldment-native-retained",
+            Self::FeatureWeldBeadOperandsUnread => "feature.weld-bead-operands-unread",
             Self::FeatureCoincidentNativeRetained => "feature.coincident-native-retained",
             Self::FeatureImportedSurfaceNativeRetained => {
                 "feature.imported-surface-native-retained"
@@ -1364,6 +1367,7 @@ impl SldprtLossCode {
             | Self::FeatureSketchPictureNativeRetained
             | Self::FeatureAnnotationsNativeRetained
             | Self::FeatureWeldmentNativeRetained
+            | Self::FeatureWeldBeadOperandsUnread
             | Self::FeatureCoincidentNativeRetained
             | Self::FeatureImportedSurfaceNativeRetained
             | Self::FeatureNetBlendInputsUnresolved
@@ -1852,6 +1856,7 @@ impl SldprtLossCode {
             | Self::FeatureSketchPictureNativeRetained
             | Self::FeatureAnnotationsNativeRetained
             | Self::FeatureWeldmentNativeRetained
+            | Self::FeatureWeldBeadOperandsUnread
             | Self::FeatureCoincidentNativeRetained
             | Self::FeatureImportedSurfaceNativeRetained
             | Self::FeatureNetBlendInputsUnresolved
@@ -2146,6 +2151,7 @@ mod tests {
                 "feature.sketch-picture-native-retained",
                 "feature.annotations-native-retained",
                 "feature.weldment-native-retained",
+                "feature.weld-bead-operands-unread",
                 "feature.coincident-native-retained",
                 "feature.imported-surface-native-retained",
                 "feature.wrap-scalar-retained",

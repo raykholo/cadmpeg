@@ -122,6 +122,13 @@ pub(super) fn project(
                 feature.id, record.kind
             )));
         }
+        if record.input_class.as_deref() == Some("moWeldBeadFeat_c") {
+            losses.push(SldprtLossCode::FeatureWeldBeadOperandsUnread.note(format!(
+                "feature {}: moWeldBeadFeat_c retains its native record; bead type, leg length, \
+                 path selections, intermittent length and pitch, and sides are unresolved.",
+                feature.id
+            )));
+        }
         if record.input_class.as_deref() == Some("moSplitBody_c") {
             losses.push(SldprtLossCode::SplitBodyOperandsUnread.note(format!(
                 "feature {}: moSplitBody_c source bodies, tools and retained pieces are unread.",
