@@ -650,6 +650,58 @@ fn null_curve_apex_edge_is_a_point_edge_of_a_solid() {
 }
 
 #[test]
+fn named_payload_apex_edge_is_a_point_edge_of_a_solid() {
+    let source = CONE_WITH_POINT_APEX_SAT;
+    crate::test_support::with_service_context(source, |ctx| {
+        let mut parsed = crate::sat::parse(ctx, source).expect("synthetic SAT stream");
+        let apex = parsed.records.iter_mut().find(|r| r.index == 14).unwrap();
+        let mut tokens = apex.tokens.to_vec();
+        tokens.insert(8, Token::SubIdent("point_carrier".into()));
+        apex.tokens = tokens.into();
+        let header = parsed.header.as_kernel_header();
+        let brep = super::decode_with_header(
+            ctx,
+            &parsed.records,
+            source,
+            Some(&header),
+            "stream",
+            FORMAT,
+            DecodePurpose::Model,
+        )
+        .expect("synthetic cone solid decodes");
+
+        assert_eq!(brep.bodies.len(), 1);
+        assert_eq!(brep.bodies[0].kind, cadmpeg_ir::topology::BodyKind::Solid);
+        let apex = edge_by_record(&brep, 14);
+        assert_eq!(
+            apex.ends.as_ref().unwrap().start,
+            apex.ends.as_ref().unwrap().end
+        );
+        assert_eq!(apex.param_range(), None);
+        let carrier = apex.curve().expect("apex edge carrier");
+        let curve = brep
+            .curves
+            .iter()
+            .find(|curve| &curve.id == carrier)
+            .expect("apex carrier curve");
+        let point = match curve.geometry {
+            cadmpeg_ir::geometry::CurveGeometry::Solved(
+                cadmpeg_ir::geometry::SolvedCurveGeometry::Degenerate(point),
+            ) => Some(point.point().get()),
+            _ => None,
+        }
+        .expect("apex carrier is a point");
+        assert!(
+            point.distance(Point3::new(0.0, 0.0, 10.0)) < 1.0e-12,
+            "{point:?}"
+        );
+        assert!(edge_by_record(&brep, 13).curve().is_some());
+        assert_eq!(brep.curves.len(), 2);
+    })
+    .expect("fixture is within the service input limit");
+}
+
+#[test]
 fn null_curve_edge_between_distinct_vertices_stays_curveless() {
     let source = String::from_utf8(CONE_WITH_POINT_APEX_SAT.to_vec())
         .expect("ASCII fixture")
@@ -1773,4 +1825,23 @@ fn decode_graph_purpose_parity_model_neutral_state_unit_history() {
     assert!(neutral.annotation_records.is_empty());
     assert!(state.annotation_records.is_empty());
     assert!(history.withheld.is_empty());
+}
+
+#[test]
+fn closed_outer_and_reversed_cavity_shell_uses_bound_a_solid() {
+    use cadmpeg_ir::topology::Sense::{Forward, Reversed};
+    let outer = EdgeId::from(id(FORMAT, 1));
+    let cavity = EdgeId::from(id(FORMAT, 2));
+    let apex = EdgeId::from(id(FORMAT, 3));
+    let uses = [
+        (&outer, Forward),
+        (&outer, Reversed),
+        (&cavity, Reversed),
+        (&cavity, Forward),
+        (&apex, Reversed),
+    ];
+    assert_eq!(
+        faced_body_kind(uses, |edge| edge == &apex),
+        cadmpeg_ir::topology::BodyKind::Solid
+    );
 }

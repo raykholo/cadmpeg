@@ -1267,7 +1267,7 @@ pub(super) fn attach_point_edge_carriers_dense(
             continue;
         }
         let record = records[pos].as_ref();
-        if matches!(record.tokens.get(8), Some(Token::Ref(curve)) if *curve < 0) {
+        if matches!(view.chunk(pos, record, 8), Some(Token::Ref(curve)) if *curve < 0) {
             if let Some(start) = view.ref_at(pos, record, 3) {
                 if Some(start) == view.ref_at(pos, record, 5) {
                     let index = view.indices[pos];

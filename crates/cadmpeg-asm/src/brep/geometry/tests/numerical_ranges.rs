@@ -145,3 +145,42 @@ fn numerical_audit_pcurve_ranges_keep_active_domain_and_nonzero_intervals() {
         Some(vec![[0., 1.]])
     );
 }
+
+#[test]
+fn reversed_line_pcurve_range_keeps_endpoint_order() {
+    use crate::sab::{Record, Token};
+    use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
+    use cadmpeg_ir::math::Point2;
+
+    let line = PcurveNurbs::from_lanes(
+        1,
+        vec![1., 1., 2., 2.],
+        vec![Point2::new(0., 0.), Point2::new(10., 0.)],
+        None,
+        false,
+    )
+    .unwrap();
+    let edge = Record {
+        index: 1,
+        name: "edge".into(),
+        tokens: vec![
+            Token::Ref(-1),
+            Token::Long(-1),
+            Token::Ref(-1),
+            Token::Ref(2),
+            Token::Double(-2.),
+            Token::Ref(3),
+            Token::Double(-1.),
+            Token::Ref(-1),
+            Token::Ref(4),
+            Token::True,
+        ]
+        .into(),
+        offset: 0,
+        len: 0,
+    };
+    assert_eq!(
+        super::super::pcurve_ranges_on_domain(&line, Some(&edge)),
+        Some(vec![[2., 1.], [1., 2.]])
+    );
+}
