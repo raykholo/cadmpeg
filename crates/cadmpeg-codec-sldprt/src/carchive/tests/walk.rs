@@ -127,17 +127,14 @@ fn the_parameter_classes_dispatch_and_unknown_classes_do_not() {
 }
 
 #[test]
-fn walk_version_prefers_the_declaration_then_the_offset_without_a_default() {
-    assert_eq!(super::super::walk_version(Some("15000"), &[]), Some(15_000));
+fn walk_version_prefers_the_stored_version_then_the_offset_without_a_default() {
+    assert_eq!(super::super::walk_version(Some(15_000), &[]), Some(15_000));
     let mut config = vec![0; 26];
     config[22..26].copy_from_slice(&12_000_u32.to_le_bytes());
     assert_eq!(super::super::walk_version(None, &config), Some(12_000));
     config[22..26].copy_from_slice(&5_000_u32.to_le_bytes());
     assert_eq!(super::super::walk_version(None, &config), None);
-    assert_eq!(
-        super::super::walk_version(Some("not a version"), &config),
-        None
-    );
+    assert_eq!(super::super::walk_version(Some(5_300), &config), Some(5_300));
 }
 
 #[test]

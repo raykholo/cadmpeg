@@ -4476,6 +4476,11 @@ A block-envelope part holds these streams in these forms:
 
 `swXmlContents/Features` is a UTF-8 XML document, the XML declaration and a carriage return and line feed, then a root element `swSolidWorks` in namespace `http://www.solidworks.com/sw2003/schema`. Its `swVersion` attribute is the part's version. Section names of the form `_MO_VERSION_<v>/...` supply decimal version tokens. The decoder reads these tokens with or without an envelope and reports each disagreement between tokens or with `swVersion`, naming the sources. The envelope takes precedence. Without an envelope, tokens that all select the same side of the 12000 padding boundary select that row; the first token supplies the reported storage version. Tokens that select different rows leave the row unknown. A storage-selected row is retained with an assumption loss when given-up sections can hold an envelope; the loss names those sections and the storage-name source. It holds `swHeader/swFile` (`swDocType`, `swCreationTime`, `swPath`), `swModelList/swModel` (`swName`, the active configuration's `swConfigurationName` and `swConfigurationId`), one `swConfigurationList/swConfiguration` per configuration (`swName`, `swID`, `swReference`) and `swExtFeatureList`.
 
+The configuration archive walk uses the stored part version (§8.2), including
+a version supplied by `_MO_VERSION_<v>` section names without an envelope.
+If neither source supplies a version, the configuration stream supplies its
+version when that field is readable. The walk does not invent a version.
+
 `swXmlContents/KeyWords`, or `swXmlContents/KeyWords__ZLB` in a compound-file part, holds the Keywords document after a lead byte `0x85` or `0x86`: the XML declaration, a carriage return and line feed, and the `Keywords` root element. Its child elements are grouped by tag in ascending tag order, and ordered within one tag by `id` compared as text.
 
 ## 9. Units

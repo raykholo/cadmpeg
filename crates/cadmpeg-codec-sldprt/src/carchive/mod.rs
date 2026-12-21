@@ -849,12 +849,12 @@ fn known_map(checkpoint: &reader::Checkpoint) -> BTreeMap<u32, String> {
         .collect()
 }
 
-/// The version the walk reads a configuration with: the declared `swVersion`
-/// when it is a number, else the u32 at offset 22 of the `Config-N` stream
+/// The version the walk reads a configuration with: the stored part version,
+/// else the u32 at offset 22 of the `Config-N` stream
 /// when it lies in 9000..=40000. `None` when the file declares neither: the
 /// walk does not substitute a grammar for an undeclared dialect.
-pub(crate) fn walk_version(declared: Option<&str>, config: &[u8]) -> Option<u32> {
-    if let Some(version) = declared.and_then(|value| value.trim().parse::<u32>().ok()) {
+pub(crate) fn walk_version(stored: Option<u32>, config: &[u8]) -> Option<u32> {
+    if let Some(version) = stored {
         return Some(version);
     }
     View::u32_le_at(config, 22).filter(|value| (9000..=40000).contains(value))

@@ -54,7 +54,7 @@ fn generated_part_object_streams_walk_to_their_end() {
     let resolved = payload("Contents/Config-0-ResolvedFeatures");
     let ctx = cadmpeg_core::decode::test_support::service_decode_context();
     let version =
-        crate::carchive::walk_version(crate::container::declared_sw_version(&scan), config);
+        crate::carchive::walk_version(crate::container::part_version(&scan), config);
     let count = crate::archive::resolved_count(resolved).expect("map count");
     let map = crate::archive::class_index_map(config, count, resolved, &ctx)
         .expect("class map")
@@ -895,4 +895,22 @@ fn a_part_that_holds_a_history_cadmpeg_wrote_decodes_as_its_native_tree() {
         "{}",
         ignored.message
     );
+}
+
+#[test]
+fn archive_walk_uses_storage_version_without_an_envelope() {
+    for version in [2_900_u32, 5_300, 14_200] {
+        let mut bytes = crate::test_support::container::outer_header();
+        bytes.extend(crate::test_support::container::make_block(
+            0x44,
+            &format!("_MO_VERSION_{version}/History"),
+            &[0; 4],
+        ));
+        let scan = crate::test_support::container::scan(&bytes);
+        assert_eq!(crate::container::declared_sw_version(&scan), None);
+        assert_eq!(
+            crate::carchive::walk_version(crate::container::part_version(&scan), &[]),
+            Some(version),
+        );
+    }
 }
