@@ -1148,6 +1148,61 @@ mod pass_tests {
         (result, findings, ctx.usage())
     }
 
+    /// Validation of a document with several design scopes returns, however
+    /// its passes meet on the pool's workers. The runs are in a child process,
+    /// which sets its own thread count and can be stopped when it hangs.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn validation_of_several_scopes_always_returns() {
+        const CHILD: &str = "CADMPEG_TEST_VALIDATE_SCOPES";
+        const ROUNDS: usize = 200;
+        const LIMIT: Duration = Duration::from_secs(120);
+        if std::env::var_os(CHILD).is_some() {
+            let mut ir = crate::validate::design::fixture::document();
+            let scope = ir.design.scopes[0].clone();
+            ir.design.scopes.extend(vec![scope; 63]);
+            let point = ir.geometry.points[0].clone();
+            ir.geometry
+                .points
+                .extend((0..super::EAGER_RECORDS).map(|at| {
+                    let mut point = point.clone();
+                    point.id = crate::validate::design::fixture::id("point", &at.to_string());
+                    point
+                }));
+            for _ in 0..ROUNDS {
+                let arena = DecodeArena::new();
+                let policy = DecodePolicy::default();
+                let ctx = DecodeContext::for_loaded_input(&arena, &policy, 1_000_000).unwrap();
+                super::validate_neutral_for_decode(&ctx, &ir).unwrap();
+            }
+            return;
+        }
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "validate::pass_tests::validation_of_several_scopes_always_returns",
+            ])
+            .env(CHILD, "1")
+            .env(cadmpeg_core::parallelism::THREADS_ENV, "32")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break Some(status);
+            }
+            if started.elapsed() > LIMIT {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let status = status.expect("validation did not return: its passes wait for each other");
+        assert!(status.success(), "{status}");
+    }
+
     /// Passes run on worker threads report the findings, charges and
     /// refusal of the serial run, in its order.
     #[test]
