@@ -517,6 +517,17 @@ fn unresolved_region_reason(
     }
 }
 
+fn unresolved_loop_indices<'a>(
+    profile: &'a crate::design::profiles::ProfileRef,
+    sketch: &crate::design::sketches::Sketch,
+) -> Option<&'a [u32]> {
+    use crate::design::profiles::{PlanarProfileRef, ProfileRef};
+    let ProfileRef::Planar(PlanarProfileRef::SketchProfiles { profiles, .. }) = profile else {
+        return None;
+    };
+    (sketch.profiles.len() != 1 || profiles.as_ref() != [0]).then_some(profiles.as_ref())
+}
+
 fn bind_one_extrude_profile_selection_indexed(
     extrusion: &mut Extrusion<'_>,
     inputs: &ExtrudeBindInputs<'_>,
@@ -1360,9 +1371,14 @@ fn bind_one_extrude_profile_selection_indexed(
             }
         }
 
-        let needs_cap = match (&*profile, planar_source) {
-            (ProfileRef::Planar(PlanarProfileRef::SketchRegions { regions, .. }), Some(sketch)) => {
-                regions.iter().any(|region| match region {
+        let unresolved_loops =
+            planar_source.and_then(|sketch| unresolved_loop_indices(profile, sketch));
+        let needs_cap = unresolved_loops.is_some()
+            || match (&*profile, planar_source) {
+                (
+                    ProfileRef::Planar(PlanarProfileRef::SketchRegions { regions, .. }),
+                    Some(sketch),
+                ) => regions.iter().any(|region| match region {
                     crate::design::profiles::SketchProfileRegion::Trimmed {
                         outer_boundary,
                         hole_boundaries,
@@ -1381,11 +1397,10 @@ fn bind_one_extrude_profile_selection_indexed(
                         .is_none()
                     }
                     crate::design::profiles::SketchProfileRegion::Loops { .. } => false,
-                })
-            }
-            (ProfileRef::Planar(PlanarProfileRef::Native(_)), _) => true,
-            _ => false,
-        };
+                }),
+                (ProfileRef::Planar(PlanarProfileRef::Native(_)), _) => true,
+                _ => false,
+            };
         if needs_cap {
             if let (Some(sketch), Some(state), Some(offsets)) = (
                 planar_source,
@@ -1397,7 +1412,7 @@ fn bind_one_extrude_profile_selection_indexed(
                     resolution.scope_histories,
                     resolution.histories,
                 );
-                let required = scope
+                let mut required = scope
                     .extrude_profile()
                     .and_then(|operand| {
                         let stream = native_stream(&scope.id)?;
@@ -1423,6 +1438,17 @@ fn bind_one_extrude_profile_selection_indexed(
                         )
                     })
                     .unwrap_or_default();
+                if let Some(indices) = unresolved_loops {
+                    required.clear();
+                    for index in indices {
+                        if let Some(loop_) = usize::try_from(*index)
+                            .ok()
+                            .and_then(|i| sketch.profiles.get(i))
+                        {
+                            required.extend(loop_.iter().map(|usage| usage.entity.clone()));
+                        }
+                    }
+                }
                 let mut proven = cap_regions::after_state_selection(
                     sketch,
                     resolution.scoped(histories),

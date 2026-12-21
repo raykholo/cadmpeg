@@ -392,3 +392,44 @@ fn after_state_cap_rejects_a_region_that_encloses_an_island() {
     .unwrap();
     assert!(selected.is_none());
 }
+
+#[test]
+fn only_unresolved_circle_loop_indices_enable_cap_fallback() {
+    use crate::design::profiles::{PlanarProfileRef, ProfileRef};
+    use crate::design::sketches::SketchEntityUse;
+
+    let mut sketch = xy_sketch();
+    let entities = [
+        circle("disc", (0.0, 0.0), 5.0),
+        circle("left", (-5.0, 0.0), 2.0),
+        circle("right", (5.0, 0.0), 2.0),
+    ];
+    sketch.profiles = entities
+        .iter()
+        .map(|entity| {
+            vec![SketchEntityUse {
+                entity: entity.id().clone(),
+                reversed: false,
+            }]
+        })
+        .collect();
+    let unresolved = ProfileRef::Planar(
+        PlanarProfileRef::sketch_profiles(sketch.id.clone(), vec![2, 0, 1]).unwrap(),
+    );
+    assert_eq!(
+        crate::design::profile_select::unresolved_loop_indices(&unresolved, &sketch),
+        Some([2, 0, 1].as_slice())
+    );
+    let resolved = ProfileRef::Planar(
+        PlanarProfileRef::sketch_regions(
+            sketch.id.clone(),
+            vec![SketchProfileRegion::loops(0, vec![]).unwrap()],
+        )
+        .unwrap(),
+    );
+    assert!(crate::design::profile_select::unresolved_loop_indices(&resolved, &sketch).is_none());
+    sketch.profiles.truncate(1);
+    let sole =
+        ProfileRef::Planar(PlanarProfileRef::sketch_profiles(sketch.id.clone(), vec![0]).unwrap());
+    assert!(crate::design::profile_select::unresolved_loop_indices(&sole, &sketch).is_none());
+}
