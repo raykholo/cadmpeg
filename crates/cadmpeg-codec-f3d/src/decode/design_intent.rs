@@ -972,6 +972,7 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
         scan,
         placements.given_up,
     )?);
+    design.sketch_derivations = sketch_derivations;
     let RelatedDesignOutcome {
         untyped_tracking_paths,
         losses: profile_losses,
@@ -1010,7 +1011,6 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
     design.sketch_curve_identities = sketch_curve_identities;
     design.sketch_surfaces = sketch_surfaces;
     design.sketch_geometry_groups = sketch_geometry_groups;
-    design.sketch_derivations = sketch_derivations;
     losses.extend(sketch_losses);
     crate::design::decode::placement_construction::coils::bind(
         scan,
@@ -1992,10 +1992,13 @@ pub(super) fn bind_work_construction_inputs(
     crate::design::decode::operands::work_constructions::bind_work_point_input_carriers(
         scan,
         scopes,
-        inputs.headers,
-        inputs.recipes,
-        inputs.edge_operands,
-        inputs.sketch_points,
+        crate::design::decode::operands::work_constructions::WorkPointCarrierInputs {
+            headers: inputs.headers,
+            recipes: inputs.recipes,
+            edge_operands: inputs.edge_operands,
+            sketch_points: inputs.sketch_points,
+            types: inputs.types,
+        },
         &mut losses,
     )?;
     crate::design::decode::operands::edge_operands::bind_vertex_recipe_candidates(
@@ -2017,6 +2020,7 @@ pub(super) struct WorkConstructionInputs<'a> {
     pub(super) recipes: &'a [crate::records::recipes::ConstructionRecipe],
     pub(super) edge_operands: &'a [crate::records::topology::edge_identity::DesignEdgeOperand],
     pub(super) sketch_points: &'a [crate::records::sketch_geometry::SketchPoint],
+    pub(super) types: &'a [crate::records::entity_header::SegmentType],
     pub(super) tags: &'a [PersistentSubentityTag],
     pub(super) timelines: &'a [DesignFeatureTimeline],
     pub(super) histories: &'a [AsmHistory],
@@ -2829,6 +2833,19 @@ fn extend_related_design_records(
     design.asm_face_boundaries = face_boundaries;
     design.design_edge_treatment_vertex_operands = treatment_vertex_res?;
     let (face_operands, face_operand_losses, face_history_losses) = face_res?;
+    crate::history::sketch_derivations::resolve_sketch_derivation_sources(
+        ctx,
+        scan,
+        &mut design.sketch_derivations,
+        &crate::history::sketch_derivations::SourceResolutionInputs {
+            scopes: &design.design_parameter_scopes,
+            timelines,
+            headers: &design.design_record_headers,
+            recipes: &prereqs.construction_recipes,
+            histories: &design.asm_histories,
+            scope_histories: &scope_histories,
+        },
+    )?;
     for history in &mut design.asm_histories {
         history.release_topologies();
     }
@@ -2861,6 +2878,7 @@ fn extend_related_design_records(
             recipes: &prereqs.construction_recipes,
             edge_operands: &design.design_edge_operands,
             sketch_points,
+            types: &prereqs.design_types,
             tags: geometry.persistent_subentity_tags,
             timelines,
             histories: &design.asm_histories,
