@@ -134,6 +134,8 @@ cut concatenate to the section's stream, which then ends early; the bytes from
 the cut to the section end are given up. A section cut at its first frame holds
 no stream and is given up whole.
 
+AppleDouble metadata companions are not SolidWorks model files. A `.sldprt` or `.sldasm` suffix on a companion does not identify a native model.
+
 ### 1.1 Outer header and block frame
 
 The file starts with an 8-byte header: `file_id` (u32), then `version` (u32 **big-endian**; observed value `0x00000004`). The decoder stores the word in the `outer_version` attribute. Every value decodes; another value applies the native block grammar as an assumption and charges `source.dialect-unverified`. A compound-file part has no outer header and no `outer_version` attribute. The rest is a sequence of compressed blocks.

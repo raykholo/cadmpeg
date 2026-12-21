@@ -201,6 +201,25 @@ fn a_native_prefix_states_version_four() {
     assert!(looks_like_sldprt(&ctx, &native).expect("probe"));
 }
 
+#[test]
+fn appledouble_metadata_is_not_a_solidworks_model() {
+    let mut source = Vec::new();
+    source.extend_from_slice(&0x0005_1607_u32.to_be_bytes());
+    source.extend_from_slice(&0x0002_0000_u32.to_be_bytes());
+    source.extend_from_slice(&[0_u8; 16]);
+    source.extend_from_slice(&0_u16.to_be_bytes());
+    let arena = DecodeArena::new();
+    let policy = DecodePolicy::default();
+    let (ctx, _) = DecodeContext::from_root_bytes(&source, &arena, &policy).expect("root");
+    assert!(!looks_like_sldprt(&ctx, &source).expect("probe"));
+    assert_eq!(
+        SldprtCodec
+            .detect(&ctx, cadmpeg_core::decode::View::over_retained(&source))
+            .expect("detect"),
+        Confidence::No
+    );
+}
+
 fn synthetic_compound_with_storage(name: &str) -> Vec<u8> {
     const FREE: u32 = 0xffff_ffff;
     const END: u32 = 0xffff_fffe;
