@@ -482,3 +482,19 @@ fn forms_the_history_drops_are_counted_once_per_member() {
         .iter()
         .all(|loss| loss.code != SldprtLossCode::HistoryXmlNormalised.kind()));
 }
+
+#[test]
+fn resolved_features_without_keywords_report_the_unread_archive_history() {
+    let decoded = decode("Contents/Config-0-ResolvedFeatures", &[0, 0, 0, 0]);
+    assert!(decoded.histories.is_empty());
+    assert!(decoded.given_up.is_empty());
+    assert_eq!(decoded.losses.len(), 1);
+    assert_eq!(
+        decoded.losses[0].code,
+        SldprtLossCode::HistoryKeywordsPayloadAbsent.kind()
+    );
+    let unrelated = decode("Contents/Preview", &[0, 0, 0, 0]);
+    assert!(unrelated.losses.is_empty());
+    let empty_keywords = decode("swXmlContents/KeyWords", b"<Keywords/>");
+    assert!(empty_keywords.losses.is_empty());
+}

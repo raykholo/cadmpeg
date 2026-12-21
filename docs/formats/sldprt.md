@@ -224,6 +224,8 @@ field@+22 == name_len       ; nibble-swapped section name follows at +26
 
 Each file has one cache-cell stride `S`; every `L` is an integer multiple (`L = N*S`, `N in 5..14`).
 
+A section-index name identifies a section; its cell contains no XML feature history payload.
+
 A valid cache cell satisfies `two_L == 2L`, `half_L == L//2`, `0 < name_len < 500`, and has a printable nibble-swapped name.
 
 The outer-header end or the exact end of a preceding validated block anchors

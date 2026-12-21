@@ -336,6 +336,21 @@ pub(crate) fn histories(
     let (summaries, sections): (Vec<_>, Vec<_>) = scan
         .sections()
         .partition(|section| section.holds_generated_summary());
+    if !sections.iter().any(|section| names_history(section.name()))
+        && sections.iter().any(|section| {
+            section.name().is_some_and(|name| {
+                crate::container::contains_ascii_case_insensitive(name, "resolvedfeatures")
+            })
+        })
+    {
+        losses.push(
+            crate::loss::SldprtLossCode::HistoryKeywordsPayloadAbsent.note(
+                "Admitted ResolvedFeatures sections have no accompanying Keywords payload. \
+             Construction history from feature-input archives alone is unread; \
+             section-index names do not supply XML payloads.",
+            ),
+        );
+    }
     if !summaries.is_empty() {
         losses.push(
             crate::loss::SldprtLossCode::HistorySummaryIgnored.note(format!(

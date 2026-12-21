@@ -146,6 +146,8 @@ pub(crate) enum SldprtLossCode {
     HistorySourceIdTagScoped,
     /// The stored marks do not fix the rollback position of the feature tree.
     HistoryRollbackUnread,
+    /// Feature-input sections have no accompanying Keywords payload.
+    HistoryKeywordsPayloadAbsent,
     /// A configuration stores states between features that its states
     /// between features do not state.
     HistoryStatesUnread,
@@ -1176,6 +1178,7 @@ impl SldprtLossCode {
             Self::HistoryConstructionOrderAssumed => "history.construction-order-assumed",
             Self::HistoryIncompleteReferences => "history.incomplete-references",
             Self::HistorySourceIdTagScoped => "history.source-id-tag-scoped",
+            Self::HistoryKeywordsPayloadAbsent => "history.keywords-payload-absent",
             Self::HistoryRollbackUnread => "history.rollback-unread",
             Self::HistoryStatesUnread => "history.states-unread",
             Self::HistoryRollbackMarkClassInferred => "history.rollback-mark-class-inferred",
@@ -1635,6 +1638,7 @@ impl SldprtLossCode {
             | Self::PmiSwiftFaceDocumentTailAssumed
             | Self::HistoryIncompleteReferences
             | Self::HistorySourceIdTagScoped
+            | Self::HistoryKeywordsPayloadAbsent
             | Self::HistoryRollbackUnread
             | Self::HistoryStatesUnread
             | Self::SketchHandleUnresolved
@@ -2198,6 +2202,7 @@ impl SldprtLossCode {
             | Self::HistoryConstructionOrderAssumed
             | Self::HistoryIncompleteReferences
             | Self::HistorySourceIdTagScoped
+            | Self::HistoryKeywordsPayloadAbsent
             | Self::HistoryRollbackUnread
             | Self::HistoryStatesUnread
             | Self::SketchHandleUnresolved
