@@ -365,3 +365,66 @@ fn rollback_loss_is_stated_once_for_a_body_in_several_states() {
         .count();
     assert_eq!(grouping, 1);
 }
+
+#[test]
+fn rollback_clockwise_arc_loop_and_closed_circle_keep_their_domains() {
+    let mut state = body(0.0);
+    state[0]["vertices"] = json!([
+        {"id":"a","point":[0.001,0.0,0.0]},
+        {"id":"b","point":[0.0,-0.001,0.0]}]);
+    state[0]["edges"] = json!([
+        {"id":"arc","vertices":["a","b"],
+        "curve":{"type":"CIRCLE","origin":[0.0,0.0,0.0],"normal":[0.0,0.0,1.0],"radius":0.001},
+        "geometry":{"startPoint":[0.001,0.0,0.0],
+        "midPoint":[0.001 * std::f64::consts::FRAC_1_SQRT_2,-0.001 * std::f64::consts::FRAC_1_SQRT_2,0.0],
+        "endPoint":[0.0,-0.001,0.0],"arcSweep":std::f64::consts::FRAC_PI_2,"arcIsClockwise":true}},
+        {"id":"return","vertices":["b","a"],
+        "curve":{"type":"LINE","origin":[0.0,-0.001,0.0],"direction":[1.0,1.0,0.0]}},
+        {"id":"closed","vertices":[],
+        "curve":{"type":"CIRCLE","origin":[0.0,0.0,0.0],"normal":[0.0,0.0,1.0],"radius":0.001},
+        "geometry":{"startPoint":[0.001,0.0,0.0],"endPoint":[0.001,0.0,0.0],
+        "arcSweep":std::f64::consts::TAU,"arcIsClockwise":false}}]);
+    state[0]["faces"][0]["loops"] = json!([{"isOuter":true,"coedges":[
+        {"edgeId":"arc","orientation":true},{"edgeId":"return","orientation":true}]}]);
+    let result = decode(&bundle(&[json!([]), json!([]), state]));
+    let records = result
+        .ir()
+        .design
+        .evaluations
+        .iter()
+        .map(|evaluation| &evaluation.content.as_ref().unwrap().delta.records)
+        .find(|records| !records.faces.is_empty())
+        .unwrap();
+    let rows = json::to_value(records).unwrap();
+    let edge = rows["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|edge| edge["carrier"]["param_range"].is_array())
+        .unwrap();
+    assert_eq!(
+        edge["carrier"]["param_range"],
+        json!([0.0, std::f64::consts::FRAC_PI_2])
+    );
+    let closed = records
+        .edges
+        .iter()
+        .find(|edge| edge.ends.is_none())
+        .unwrap();
+    assert!(json::to_value(closed).unwrap()["carrier"]["param_range"].is_null());
+    let uses = &records.coedges;
+    assert_eq!(uses.len(), 2);
+    let ends = |index: usize| {
+        records
+            .edges
+            .iter()
+            .find(|edge| edge.id == uses[index].edge)
+            .unwrap()
+            .ends
+            .as_ref()
+            .unwrap()
+    };
+    assert_eq!(ends(0).end, ends(1).start);
+    assert_eq!(ends(1).end, ends(0).start);
+    assert_eq!(rows["coedges"][0]["sense"], "forward");
+}

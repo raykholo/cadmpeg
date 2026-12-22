@@ -37,7 +37,7 @@ fn along([x, y, z]: [f64; 3], amount: f64, [dx, dy, dz]: [f64; 3]) -> [f64; 3] {
     [x + amount * dx, y + amount * dy, z + amount * dz]
 }
 
-fn roundoff(points: &[[f64; 3]]) -> f64 {
+pub(super) fn roundoff(points: &[[f64; 3]]) -> f64 {
     ROUNDOFF_FACTOR * f64::EPSILON * points.iter().flatten().map(|v| v.abs()).fold(1.0, f64::max)
 }
 

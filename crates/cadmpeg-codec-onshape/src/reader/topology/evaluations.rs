@@ -11,6 +11,7 @@ use super::{cross, optional_rows, point as xyz, rows, text, unit, vector, Inputs
 use crate::loss::OnshapeLossCode;
 use crate::reader::id;
 
+mod arcs;
 mod boundaries;
 
 impl Inputs<'_> {
@@ -229,7 +230,25 @@ fn records(
             let edge_id = id("edge", edge_native);
             let curve_id = id("curve", text(edge, "id")?);
             let curve = edge.get("curve").unwrap_or(&Value::Null);
-            let geometry = retained_carrier(curve, false, report, assumed);
+            let arc = if curve["type"] == "CIRCLE" && optional_rows(edge, "vertices")?.len() == 2 {
+                match arcs::carrier(edge) {
+                    Ok(arc) => Some(arc),
+                    Err(reason) => {
+                        report.push_coded(
+                            edge_native,
+                            OnshapeLossCode::EvaluationBoundaryPartial,
+                            reason,
+                        );
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            let geometry = arc.as_ref().map_or_else(
+                || retained_carrier(curve, false, report, assumed),
+                |(geometry, _)| geometry.clone(),
+            );
             let ends = match optional_rows(edge, "vertices")?
                 .iter()
                 .map(Value::as_str)
@@ -245,9 +264,13 @@ fn records(
                 _ => Value::Null,
             };
             let circle = geometry.pointer("/value/kind").and_then(Value::as_str) == Some("circle");
+            let closed_circle = circle
+                && optional_rows(edge, "vertices")?.is_empty()
+                && edge.pointer("/geometry/arcSweep").and_then(Value::as_f64)
+                    == Some(std::f64::consts::TAU);
             let ends = if ends.is_null() {
                 match stated_ends(edge)? {
-                    Some((start, end)) if !(circle && start == end) => {
+                    Some((start, end)) if !(closed_circle || circle && start == end) => {
                         let mut minted = Vec::new();
                         for (role, position) in [("start", start), ("end", end)] {
                             let native = format!("{edge_native}/{role}");
@@ -279,6 +302,9 @@ fn records(
             )?;
             let mut record = json!({"id":edge_id,"carrier":{"curve":curve_id}});
             if !ends.is_null() {
+                if let Some((_, sweep)) = arc {
+                    record["carrier"]["param_range"] = json!([0.0, sweep]);
+                }
                 record["ends"] = ends;
             }
             name("edge", &edge_id, edge_native);

@@ -1629,6 +1629,16 @@ has a separate boundary loss for its general region and shell grouping;
 that loss does not mark retained face loops or edge endpoints incomplete.
 A loss with the same subject and text in several states is reported once.
 
+A circle arc with two end vertices uses the direction from its center to
+`geometry.startPoint` as its reference direction. Its axis is `curve.normal`
+when `arcIsClockwise` is false and the opposite when true. A positive
+`arcSweep` of at most one turn gives the edge range `[0, arcSweep]` only
+when the start, midpoint, and end agree with that carrier and sweep within
+the reader's stored-point roundoff allowance. A contradiction keeps the
+previous carrier without a range and charges the boundary loss. A validated
+arc charges no assumed-reference-direction loss. A closed circle keeps no
+ends and no range.
+
 Coedges take `orientation` false as reversed and true as forward relative to
 the edge carrier. Uses of each edge form a radial ring in stored occurrence
 order. These readings charge `onshape/history.evaluation-coedge-sense-assumed`.
@@ -1640,7 +1650,7 @@ decode, with the subject `Part Studio rollback states`, when a state uses it:
 - A face takes the reversed sense where its `orientation` is `false`, and the
   forward sense otherwise. The relation of `orientation` to the surface normal
   is open in ONSHAPE-040. Loss: `onshape/history.evaluation-face-sense-assumed`.
-- A plane stores no in-plane axis, and a cylinder or circle stores no reference
+- A plane stores no in-plane axis, and a cylinder or untrimmed circle stores no reference
   direction. The reader takes the axis crossed with the x axis, or with the y
   axis where the absolute x component of the axis is 0.9 or more. Loss:
   `onshape/history.evaluation-reference-direction-assumed`.
