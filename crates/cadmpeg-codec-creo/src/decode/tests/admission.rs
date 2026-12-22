@@ -607,6 +607,38 @@ fn disagreeing_operation_states_do_not_fall_back_to_schema_operations() {
 }
 
 #[test]
+fn a_feature_with_a_surface_is_listed_when_its_operation_states_disagree() {
+    let mut visible = visibgeom_payload(1, 0);
+    visible.extend_from_slice(&[7, 0x22, 4, 0x01, 0, 0]);
+    let data = build_prt(
+        "c",
+        &[
+            ("VisibGeom", visible),
+            ("MdlStatus", b"\xe3Shell id 4\0\xe3Chamfer id 4\0".to_vec()),
+            ("AllFeatur", allfeatur_row(4, [0xeb, 0x04], 914, &[])),
+        ],
+    );
+    let result = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+
+    let feature = design::feature(result.ir(), 4);
+    assert!(matches!(
+        feature.definition.operation,
+        cadmpeg_ir::design::feature::FeatureOperation::Chamfer(_)
+    ));
+    assert_eq!(feature.name, None);
+    assert!(
+        result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.code
+                == crate::loss::CreoLossCode::FeatureStateSelectionUnresolved.kind())
+    );
+}
+
+#[test]
 fn decode_preserves_stored_feature_identifier_keyword() {
     let data = build_prt("c", &[("MdlStatus", b"Surface ID 45\0".to_vec())]);
 

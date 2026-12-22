@@ -1647,10 +1647,13 @@ color fit cannot replace the native value without an independent row identity.
 A positional `item_name` starts at the byte after the compact timestamp's
 `tm_year`. Repeated same-ID event names do
 not select a current native candidate; they project a common operation only when
-family, recipe, root schema class, and parent identifier agree.
+family, recipe, root schema class, and parent identifier agree. One identifier
+can have creation records with two feature types, each followed by a name of
+another family, with no deletion record between them.
 
-**Need.** Establish complete bounds and field types for each action-specific
-payload and its references. Agreement among same-ID names projects a common
+**Need.** Settle whether the later creation record replaces the earlier one,
+which would select the name that follows it. Establish complete bounds and field
+types for each action-specific payload and its references. Agreement among same-ID names projects a common
 operation, not a current candidate; a current candidate requires separate
 current-model ownership evidence.
 
