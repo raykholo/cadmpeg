@@ -591,9 +591,10 @@ fn archive_history_keeps_stored_order_and_identifiers() {
         .insert(20, ("moProfileFeature_c".into(), "First".into(), 41));
     walk.named_objects
         .insert(30, ("moLengthParameter_c".into(), "D1".into(), 43));
-    let history = super::super::archive_history::project("lane", &walk.named_objects)
-        .expect("projection")
-        .expect("history");
+    let history =
+        super::super::archive_history::project("lane", &Default::default(), &walk.named_objects)
+            .expect("projection")
+            .expect("history");
     assert_eq!(
         history
             .features
@@ -613,4 +614,49 @@ fn archive_history_keeps_stored_order_and_identifiers() {
         .features
         .iter()
         .all(|feature| feature.tree_parent.is_none()));
+}
+
+#[test]
+fn archive_history_suppression_requires_a_block_flag() {
+    use super::super::suppression::Flag;
+    let objects = [(20, ("moExtrusion_c".into(), "Boss".into(), 41))].into();
+    for (flag, expected) in [
+        (Flag::Built, Some(false)),
+        (Flag::Suppressed, Some(true)),
+        (Flag::Unread, None),
+    ] {
+        let flags = [(41, flag)].into();
+        let history = super::super::archive_history::project("lane", &flags, &objects)
+            .unwrap()
+            .unwrap();
+        assert_eq!(history.features[0].suppression_state(), expected);
+    }
+}
+
+#[test]
+fn configuration_archive_lists_share_feature_identities() {
+    let objects = [(20, ("moExtrusion_c".into(), "Boss".into(), 41))].into();
+    let mut histories = Vec::new();
+    for lane in ["lane:0", "lane:1"] {
+        let history = super::super::archive_history::project(lane, &Default::default(), &objects)
+            .unwrap()
+            .unwrap();
+        super::super::archive_history::merge(&mut histories, history).unwrap();
+    }
+    assert_eq!(histories.len(), 1);
+    assert_eq!(histories[0].features.len(), 1);
+}
+
+#[test]
+fn differing_configuration_flags_leave_base_suppression_unknown() {
+    use super::super::suppression::Flag;
+    let objects = [(20, ("moExtrusion_c".into(), "Boss".into(), 41))].into();
+    let mut histories = Vec::new();
+    for (lane, flag) in [("lane:0", Flag::Built), ("lane:1", Flag::Suppressed)] {
+        let history = super::super::archive_history::project(lane, &[(41, flag)].into(), &objects)
+            .unwrap()
+            .unwrap();
+        super::super::archive_history::merge(&mut histories, history).unwrap();
+    }
+    assert_eq!(histories[0].features[0].suppression_state(), None);
 }

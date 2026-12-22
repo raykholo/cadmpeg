@@ -192,4 +192,4 @@ pub(crate) mod split_body;
 
 pub(crate) mod walked_profiles;
 
-mod archive_history;
+pub(crate) mod archive_history;

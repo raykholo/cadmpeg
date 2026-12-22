@@ -76,7 +76,8 @@ impl Suppression {
                     feature.id.clone(),
                     Record {
                         object: feature.source_id.and_then(FeatureSource::value),
-                        suppressed: feature.suppressed,
+                        suppressed: feature.suppressed
+                            && !feature.properties.contains_key("archive.suppression"),
                     },
                 )
             })

@@ -992,6 +992,21 @@ pub(crate) fn project(
         containers.push(group);
         features.extend(members);
     }
+    let unknown_suppression = histories
+        .iter()
+        .flat_map(|history| &history.features)
+        .filter(|feature| feature.suppression_state().is_none())
+        .map(|feature| feature.id.as_str())
+        .collect::<HashSet<_>>();
+    for feature in &mut features {
+        if feature
+            .native_ref
+            .as_ref()
+            .is_some_and(|record| unknown_suppression.contains(record.as_str()))
+        {
+            feature.suppressed = None;
+        }
+    }
     for restated in &mut sketches.spatial {
         sheet_metal::mark_flat_sketches(
             &flat_sketches,

@@ -53,8 +53,7 @@ fn generated_part_object_streams_walk_to_their_end() {
     let config = payload("Contents/Config-0");
     let resolved = payload("Contents/Config-0-ResolvedFeatures");
     let ctx = cadmpeg_core::decode::test_support::service_decode_context();
-    let version =
-        crate::carchive::walk_version(crate::container::part_version(&scan), config);
+    let version = crate::carchive::walk_version(crate::container::part_version(&scan), config);
     let count = crate::archive::resolved_count(resolved).expect("map count");
     let map = crate::archive::class_index_map(config, count, resolved, &ctx)
         .expect("class map")
@@ -914,6 +913,64 @@ fn archive_walk_uses_storage_version_without_an_envelope() {
         assert_eq!(
             crate::carchive::walk_version(crate::container::part_version(&scan), &[]),
             Some(version),
+        );
+    }
+}
+
+#[test]
+fn archive_history_merges_configuration_lanes_and_keeps_unread_loss() {
+    use crate::loss::SldprtLossCode;
+    use crate::test_support::container::{make_block, outer_header, scan};
+    let original = written_cube();
+    let original_scan = scan(&original);
+    for unread_second in [false, true] {
+        let mut bytes = outer_header();
+        for section in original_scan.sections() {
+            let Some(name) = section.name() else {
+                continue;
+            };
+            if name.eq_ignore_ascii_case("swXmlContents/KeyWords") {
+                continue;
+            }
+            bytes.extend(make_block(0x44, name, section.payload()));
+            if matches!(
+                name,
+                "Contents/Config-0" | "Contents/Config-0-ResolvedFeatures"
+            ) {
+                let second = name.replace("Config-0", "Config-1");
+                let payload = if unread_second && name.ends_with("ResolvedFeatures") {
+                    &[]
+                } else {
+                    section.payload()
+                };
+                bytes.extend(make_block(0x44, &second, payload));
+            }
+        }
+        let scan = scan(&bytes);
+        let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+        let mut histories = Vec::new();
+        let mut losses =
+            vec![SldprtLossCode::HistoryKeywordsPayloadAbsent.note("Keywords payload absent")];
+        crate::resolved_features::assembly::lanes(
+            &ctx,
+            &scan,
+            &mut Default::default(),
+            &mut losses,
+            &mut histories,
+        )
+        .unwrap();
+        assert_eq!(histories.len(), 1);
+        let identities = histories[0]
+            .features
+            .iter()
+            .map(|feature| (feature.source_id, &feature.name))
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(identities.len(), histories[0].features.len());
+        assert_eq!(
+            losses
+                .iter()
+                .any(|loss| loss.code == SldprtLossCode::HistoryKeywordsPayloadAbsent.kind()),
+            unread_second
         );
     }
 }

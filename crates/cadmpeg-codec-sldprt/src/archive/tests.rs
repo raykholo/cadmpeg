@@ -428,3 +428,37 @@ fn a_reference_site_does_not_move_a_class_the_feature_stream_holds_at_its_index(
     held.push((13, opening));
     assert_eq!(end_with_features(&stream, &features_with(&held)), 15);
 }
+
+#[test]
+fn a_two_index_gap_does_not_supply_a_missing_class() {
+    let mut stream = named_part();
+    stream.extend(declaration("moContainer_c"));
+    stream.extend([0; 8]);
+    assert!(matches!(
+        scan_class_index(&stream, 9, &[], &test_context()).unwrap(),
+        ClassIndexScan::Reconciled(_)
+    ));
+    let ClassIndexScan::Ended { reached, classes } =
+        scan_class_index(&stream, 11, &[], &test_context()).unwrap()
+    else {
+        panic!("an unstated declaration cannot fill the gap");
+    };
+    assert_eq!(reached, 9);
+    assert!(classes.values().any(|class| class == "moContainer_c"));
+}
+
+#[test]
+fn declaration_search_includes_nested_and_string_body_positions() {
+    let mut stream = declaration("moPart_c");
+    stream.extend([0xff, 0xfe, 0xff, 20]);
+    stream.extend(declaration("moContainer_c"));
+    stream.extend([0; 40]);
+    stream.extend(declaration("moNested_c"));
+    assert_eq!(
+        declarations(&stream)
+            .iter()
+            .map(|found| found.name)
+            .collect::<Vec<_>>(),
+        ["moPart_c", "moContainer_c", "moNested_c"]
+    );
+}

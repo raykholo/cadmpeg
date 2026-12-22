@@ -171,6 +171,7 @@ pub(crate) fn lanes(
             .name()
             .is_some_and(|name| contains_ascii_case_insensitive(name, "resolvedfeatures"))
     });
+    let mut archive_lists_complete = true;
     let mut result = Vec::new();
     let mut exact = super::profiles::ExactProfiles::default();
     let mut mark_owners = crate::rollback::MarkOwners::new();
@@ -216,11 +217,15 @@ pub(crate) fn lanes(
             }));
             sheet_allowances.extend(allowances);
             if archive_history {
-                if let Some(history) = super::archive_history::project(&lane.id, &tails.named_objects)? {
+                let flags = super::suppression::flags(&lane, exact.flag_fields.get(&lane.id));
+                let history =
+                    super::archive_history::project(&lane.id, &flags, &tails.named_objects)?;
+                archive_lists_complete &= history.is_some() && read_to_end_unmoved;
+                if let Some(history) = history {
                     losses.push(SldprtLossCode::HistoryArchiveFeatureList.note(
-                        "Feature order, names and identifiers come from the feature-input archive. Keywords tree structure and XML-only properties are unavailable.",
+                        "Object tag positions give archive storage order; construction order is unverified. Names, identifiers and classes come from named headers. Keywords tree structure and XML-only properties are unavailable. Suppression is unknown where the feature block flag is unread or configuration flags disagree. Configuration lists share feature identities; their tree order is unverified.",
                     ));
-                    histories.push(history);
+                    super::archive_history::merge(histories, history)?;
                 }
             }
             let mut scales = super::scale_tail::lane_scales(tails.scales, &lane, losses);
@@ -319,7 +324,7 @@ pub(crate) fn lanes(
         super::parameter_classes::recover_lane_real_cells(&mut lane);
         result.push(lane);
     }
-    if archive_history && !histories.is_empty() && histories.len() == result.len() {
+    if archive_history && archive_lists_complete && !histories.is_empty() {
         losses.retain(|loss| loss.code != SldprtLossCode::HistoryKeywordsPayloadAbsent.kind());
     }
     Ok((
@@ -380,8 +385,7 @@ fn type_scalars_from_archive(
             false,
         ));
     };
-    let version =
-        crate::carchive::walk_version(crate::container::part_version(scan), config);
+    let version = crate::carchive::walk_version(crate::container::part_version(scan), config);
     let (map, confirmed, count, compound) =
         if let Some(count) = crate::archive::resolved_count(resolved) {
             match crate::carchive::configuration_map(ctx, config, resolved, version)? {
@@ -420,7 +424,7 @@ fn type_scalars_from_archive(
                         ArchiveTails::default(),
                         None,
                         false,
-                    ))
+                    ));
                 }
             }
         } else {

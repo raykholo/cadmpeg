@@ -459,6 +459,21 @@ pub(crate) struct Feature {
     pub(crate) content: Vec<FeatureContent>,
 }
 
+impl Feature {
+    pub(crate) fn suppression_state(&self) -> Option<bool> {
+        match self
+            .properties
+            .get("archive.suppression")
+            .map(String::as_str)
+        {
+            Some("unknown") => None,
+            Some("built") => Some(false),
+            Some("suppressed") => Some(true),
+            _ => Some(self.suppressed),
+        }
+    }
+}
+
 /// One ordered item inside a native feature XML element.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, cadmpeg_derive::DeserializeTagged)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]

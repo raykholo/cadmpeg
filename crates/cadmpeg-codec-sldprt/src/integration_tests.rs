@@ -961,3 +961,5 @@ fn stream_attribute_records_stay_beside_document_metadata() {
             .any(|attribute| attribute.id.as_str() == key.as_str())));
     assert_valid(&result);
 }
+
+mod archive_history;

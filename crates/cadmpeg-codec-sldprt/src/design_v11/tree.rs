@@ -182,7 +182,7 @@ pub(super) fn timeline(histories: &[FeatureHistory]) -> Result<Timeline, CodecEr
                         unstated: None,
                         id,
                         name: (!feature.name.is_empty()).then(|| feature.name.clone()),
-                        suppressed: Some(Dimension::Literal(feature.suppressed)),
+                        suppressed: feature.suppression_state().map(Dimension::Literal),
                         definition: FeatureDefinition {
                             operation,
                             assembly: None,
