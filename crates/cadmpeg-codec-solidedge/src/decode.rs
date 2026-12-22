@@ -35,6 +35,8 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
         }),
     );
     let mut stored_bodies = brep::StoredBodies::default();
+    let mut seen_design_body_keys = std::collections::BTreeSet::new();
+    let mut design_body_keys = std::collections::BTreeMap::new();
     let mut stored_resolutions = std::collections::BTreeMap::new();
     let drawing = crate::drawing::is_drawing(ctx, &snapshot)?;
     if !ctx.container_only() && drawing {
@@ -243,6 +245,13 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                 stored_bodies.keys.extend(brep::body_keys(&records, stream));
                 all_design_bodies_read &=
                     records.is_terminated() && !brep::has_construction_body(&records);
+                for (identifier, body) in brep::design_body_keys(&records, stream) {
+                    if seen_design_body_keys.insert(identifier) {
+                        design_body_keys.insert(identifier, body);
+                    } else {
+                        design_body_keys.remove(&identifier);
+                    }
+                }
                 stored_resolutions.extend(resolutions);
                 Ok::<_, CodecError>(())
             })?;
@@ -302,6 +311,13 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
             std::collections::BTreeMap::default(),
         ));
         ir.state_root_definition(ctx, root_definition(), ExternalDocument::default())?;
+        features::part_copy::resolve_bodies(
+            ctx,
+            &member,
+            &design_body_keys,
+            &mut ir,
+            &mut body.losses,
+        )?;
         features::state_current_bodies(&mut ir);
         for part in given_up {
             body.losses.push(part.commit(ctx, &mut ir, &mut fidelity)?);
