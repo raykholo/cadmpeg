@@ -32,13 +32,13 @@ fn missing_bodies_are_counted_when_one_body_survives() {
     let stream = BodyStream::new(
         &bytes,
         &header,
-        "Contents/Config-0-Partition".try_into().unwrap(),
+        "Contents/Config-0-Partition".to_owned().try_into().unwrap(),
     );
     let streams = [stream];
     let mut decoded = decode_bodies(
         &service_decode_context(),
         &streams,
-        &"Contents/Config-0-Partition".try_into().unwrap(),
+        &"Contents/Config-0-Partition".to_owned().try_into().unwrap(),
     )
     .unwrap();
     assert_eq!(decoded.bodies.len(), 3);
@@ -65,7 +65,7 @@ fn source_body_identities_are_scoped_to_each_stream() {
     let stream = BodyStream::new(
         &bytes,
         &header,
-        "Contents/Config-0-Partition".try_into().unwrap(),
+        "Contents/Config-0-Partition".to_owned().try_into().unwrap(),
     );
     let streams = [stream.clone(), stream];
     assert_eq!(stored_face_bodies(&streams).unwrap().len(), 6);
@@ -80,7 +80,7 @@ fn empty_bodies_and_missing_body_records_do_not_invent_a_count() {
     let stream = BodyStream::new(
         &bytes,
         &header,
-        "Contents/Config-0-Partition".try_into().unwrap(),
+        "Contents/Config-0-Partition".to_owned().try_into().unwrap(),
     );
     let mut decoded = Brep::default();
     super::super::append_missing_body_loss(&[stream], &mut decoded).unwrap();
@@ -93,7 +93,7 @@ fn empty_bodies_and_missing_body_records_do_not_invent_a_count() {
     let stream = BodyStream::new(
         &bytes,
         &header,
-        "Contents/Config-0-Partition".try_into().unwrap(),
+        "Contents/Config-0-Partition".to_owned().try_into().unwrap(),
     );
     super::super::append_missing_body_loss(&[stream], &mut decoded).unwrap();
     assert!(decoded.losses.is_empty());
@@ -112,7 +112,7 @@ fn region_ownership_counts_a_body_when_the_shell_body_is_null() {
     let stream = BodyStream::new(
         &bytes,
         &header,
-        "Contents/Config-0-Partition".try_into().unwrap(),
+        "Contents/Config-0-Partition".to_owned().try_into().unwrap(),
     );
     let mut decoded = Brep::default();
     super::super::append_missing_body_loss(&[stream], &mut decoded).unwrap();
@@ -135,7 +135,7 @@ fn conflicting_shell_and_region_owners_do_not_supply_a_body_count() {
     let stream = BodyStream::new(
         &bytes,
         &header,
-        "Contents/Config-0-Partition".try_into().unwrap(),
+        "Contents/Config-0-Partition".to_owned().try_into().unwrap(),
     );
     assert!(stored_face_bodies(&[stream]).unwrap().is_empty());
 }
