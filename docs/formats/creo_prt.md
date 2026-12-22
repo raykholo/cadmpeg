@@ -6173,9 +6173,20 @@ A class-`952` feature row with `feat_type_ptr.form` equal to `0` defines a
 flange wall. All rows for the feature must agree on the class and form.
 The owner-bound type-`10` dimension is read as the bend sweep in degrees and
 reports `creo/feature.flange-angle-assumed`. Repeated values must agree; an
-unread or conflicting value leaves the angle unread. The attachment, height,
-radius, relief, height datum, and direction remain unread and report
-`creo/feature.flange-operands-unresolved` (DE-49).
+unread or conflicting value leaves the angle unread.
+
+The first `attr_arr` element of a `dim_array` dimension separates the wall's
+own dimensions from the other dimensions that the flange owns. The wall
+dimensions have the element `0x121`. An owner-bound length dimension with that
+element states the wall height: type `1` measures it from the outer sharp
+corner and type `2` from the inner sharp corner. The owner-bound type-`3`
+dimension states the inside bend radius. All candidates for one operand must
+state one positive value, and all height candidates one type; otherwise the
+operand is unread. A read height or radius reports
+`creo/feature.flange-dimension-roles-assumed`.
+
+The attachment, width, relief, bend position, and direction remain unread and
+report `creo/feature.flange-operands-unresolved` (DE-49).
 
 ## 7. DEPDB layout
 

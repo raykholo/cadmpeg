@@ -48,7 +48,7 @@ fn flange_angle_assumed_uses_owner_type_and_consensus() {
     );
     let operation = flange_operation(&scan, 7).expect("flange");
     assert!(
-        matches!(operation, Operation::Flange { angle: Some(value) } if (value.get() - (-2.0_f64).to_radians()).abs() < 1.0e-12)
+        matches!(operation, Operation::Flange { angle: Some(value), .. } if (value.get() - (-2.0_f64).to_radians()).abs() < 1.0e-12)
     );
     assert_eq!(
         crate::loss::CreoLossCode::FeatureFlangeAngleAssumed
@@ -75,7 +75,76 @@ fn flange_keeps_missing_conflicting_and_unread_angles_unread() {
     ] {
         assert!(matches!(
             flange_operation(&scan(&[0], &dimensions), 7),
-            Some(Operation::Flange { angle: None })
+            Some(Operation::Flange { angle: None, .. })
+        ));
+    }
+}
+
+/// A flange of feature 7 whose dimensions have these types, attribute words,
+/// and values.
+fn dimensioned(rows: &[(u32, Option<u32>, Option<f64>)]) -> ContainerScan<'static> {
+    let mut scan = scan(&[0], &[]);
+    scan.features.dimensions = rows
+        .iter()
+        .map(|&(dim_type, attribute, value)| ModelDimension {
+            offset: 0,
+            dim_type,
+            attribute,
+            feature_id: Some(7),
+            value,
+        })
+        .collect();
+    scan
+}
+
+fn length(value: f64) -> PositiveLength {
+    PositiveLength::new(value).expect("length")
+}
+
+#[test]
+fn flange_height_type_selects_the_sharp_corner_of_the_wall_dimension() {
+    let other = (1, Some(0x101), Some(2.0));
+    for (dim_type, datum) in [(1, HeightDatum::OuterSharp), (2, HeightDatum::InnerSharp)] {
+        let scan = dimensioned(&[
+            other,
+            (dim_type, Some(0x121), Some(20.0)),
+            (3, Some(0x101), Some(1.0)),
+        ]);
+        let Some(Operation::Flange { height, radius, .. }) = flange_operation(&scan, 7) else {
+            panic!("flange");
+        };
+        assert_eq!(height, Some((length(20.0), datum)));
+        assert_eq!(radius, Some(length(1.0)));
+    }
+    assert_eq!(
+        crate::loss::CreoLossCode::FeatureFlangeDimensionRolesAssumed
+            .note("dimension roles")
+            .code
+            .to_string(),
+        "creo/feature.flange-dimension-roles-assumed"
+    );
+}
+
+#[test]
+fn flange_refuses_unmarked_conflicting_and_unread_dimensions() {
+    for rows in [
+        vec![(1, Some(0x101), Some(20.0)), (2, None, Some(20.0))],
+        vec![(1, Some(0x121), Some(20.0)), (1, Some(0x121), Some(25.0))],
+        vec![(1, Some(0x121), Some(20.0)), (2, Some(0x121), Some(20.0))],
+        vec![(1, Some(0x121), None), (3, Some(0x101), None)],
+        vec![
+            (1, Some(0x121), Some(-20.0)),
+            (3, Some(0x101), Some(1.0)),
+            (3, Some(0x101), Some(2.0)),
+        ],
+    ] {
+        assert!(matches!(
+            flange_operation(&dimensioned(&rows), 7),
+            Some(Operation::Flange {
+                height: None,
+                radius: None,
+                ..
+            })
         ));
     }
 }

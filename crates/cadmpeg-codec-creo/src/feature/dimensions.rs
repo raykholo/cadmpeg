@@ -92,6 +92,9 @@ pub(crate) struct ModelDimension {
     pub(crate) offset: usize,
     /// Stored `dim_type`.
     pub(crate) dim_type: u32,
+    /// First `attr_arr` element, or `None` when the array is empty or the
+    /// element is not a compact integer.
+    pub(crate) attribute: Option<u32>,
     /// Owning feature, or `None` for the null `feat_id`.
     pub(crate) feature_id: Option<u32>,
     /// `dim_dat_ptr.value` in the frame-slot scalar lane, or `None` when its
@@ -284,7 +287,7 @@ fn prototype_fields(view: &mut View<'_>) -> Option<(ModelDimension, Layout)> {
     framing(view)?;
     expect(view, &[0xf8])?;
     let attributes = view.counted(u64::from(compact(view)?), 1)?.get();
-    attribute_values(view, attributes)?;
+    let attribute = attribute_values(view, attributes)?;
     expect(view, b"\xe0\x00dim_dat_ptr\x00")?;
     labeled_byte(view, COMPOUND_OPEN)?;
     expect(view, b"\xe0\x02value\x00")?;
@@ -292,6 +295,7 @@ fn prototype_fields(view: &mut View<'_>) -> Option<(ModelDimension, Layout)> {
     let row = ModelDimension {
         offset,
         dim_type,
+        attribute,
         feature_id,
         value: value(view),
     };
@@ -355,11 +359,12 @@ fn positional_fields(view: &mut View<'_>, layout: Layout) -> Option<ModelDimensi
     } else {
         Some(compact(view)?)
     };
-    attribute_values(view, layout.attributes)?;
+    let attribute = attribute_values(view, layout.attributes)?;
     expect(view, &[COMPOUND_OPEN])?;
     Some(ModelDimension {
         offset,
         dim_type,
+        attribute,
         feature_id,
         value: value(view),
     })
@@ -367,15 +372,20 @@ fn positional_fields(view: &mut View<'_>, layout: Layout) -> Option<ModelDimensi
 
 /// Read `count` integer elements of `attr_arr`: compact integers,
 /// `c0..df XX YY`, `eb` with four bytes, and `e4` repeats, each after any
-/// `f5` prefixes.
-fn attribute_values(view: &mut View<'_>, count: usize) -> Option<()> {
-    for _ in 0..count {
+/// `f5` prefixes. The inner value is the first element when it is a compact
+/// integer; the outer `None` is a token outside this grammar.
+fn attribute_values(view: &mut View<'_>, count: usize) -> Option<Option<u32>> {
+    let mut first = None;
+    for index in 0..count {
         while view.unread().first() == Some(&ATTRIBUTE_PREFIX) {
             view.skip(1)?;
         }
         match view.unread().first()? {
             0x00..=0xbf => {
-                compact(view)?;
+                let element = compact(view)?;
+                if index == 0 {
+                    first = Some(element);
+                }
             }
             0xc0..=0xdf => view.skip(3)?,
             0xeb => view.skip(5)?,
@@ -383,7 +393,7 @@ fn attribute_values(view: &mut View<'_>, count: usize) -> Option<()> {
             _ => return None,
         }
     }
-    Some(())
+    Some(first)
 }
 
 /// Skip the optional `f1`, `f3`, or `f4 04` token.

@@ -1210,6 +1210,7 @@ fn binary_round_dimension_supplies_constant_radius() {
     let row = |value| crate::feature::dimensions::ModelDimension {
         offset: 0,
         dim_type: 3,
+        attribute: None,
         feature_id: Some(913),
         value,
     };
