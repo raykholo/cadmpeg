@@ -5,7 +5,9 @@ use std::io::Cursor;
 
 use cadmpeg_ir::codec::{Codec, DecodeOptions};
 use cadmpeg_ir::design::feature::FeatureOperation;
+use cadmpeg_ir::design::names::{NameKind, TopoName};
 use cadmpeg_ir::design::options::{Boolean, Targets};
+use cadmpeg_ir::design::selection::{PickTarget, Picks};
 
 use crate::body_records::DesignBody;
 use crate::features::{feature_id, Kind, Listed};
@@ -77,7 +79,7 @@ fn join_and_cut_targets_use_the_shared_input_body_proof() {
 }
 
 #[test]
-fn the_sole_body_record_states_the_target_of_a_listed_cut_after_a_pattern() {
+fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
     let cut = feature_id(2);
     let bytes = extent_document(
         "JMCutoutFunction",
@@ -112,6 +114,7 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_after_a_pattern() {
         entry(0, function("JMProtrusionFunction")),
         entry(1, Kind::Group),
         entry(2, function("JMCutoutFunction")),
+        entry(3, Kind::Group),
     ];
     let record = |creator, features: &[u32]| DesignBody {
         creator,
@@ -126,7 +129,7 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_after_a_pattern() {
             Some(record(0, &[0, 2])),
             [
                 &listed[..],
-                &[entry(3, function("JMBodyStateToggleAssocFunction"))],
+                &[entry(4, function("JMBodyStateToggleAssocFunction"))],
             ]
             .concat(),
             false,
@@ -156,4 +159,164 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_after_a_pattern() {
         );
         assert_eq!(losses.len(), usize::from(stated));
     }
+}
+
+/// The Boolean that each listed feature states, and the loss codes, after the
+/// records of `bodies` apply. A target reads as the objects that created the
+/// target bodies. `None` is a target that stays unread.
+fn recorded(
+    names: &[&str],
+    bodies: &[(u32, &[u32])],
+) -> (Vec<Option<Vec<u32>>>, Vec<Option<Boolean>>, Vec<String>) {
+    let bytes = extent_document(
+        "JMCutoutFunction",
+        &ProfileFrame {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            x_axis: [1.0, 0.0, 0.0],
+        },
+        &[
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::Line([0.01, 0.0, 0.01, 0.01]),
+            Member2d::Line([0.01, 0.01, 0.0, 0.01]),
+            Member2d::Line([0.0, 0.01, 0.0, 0.0]),
+        ],
+        Slots {
+            kind: Slot::Double(13.0),
+            side: Slot::Double(1.0),
+            third: Slot::Double(0.01),
+            angle: Slot::Empty,
+        },
+    );
+    let decoded = SolidEdgeCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    let mut ir = decoded.ir().clone();
+    let base = ir.design.features[0].clone();
+    ir.design.features.clear();
+    let mut listed = Vec::new();
+    for (object, name) in (0_u32..).zip(names) {
+        let mut feature = base.clone();
+        feature.id = feature_id(object);
+        let FeatureOperation::Extrude(op) = &mut feature.definition.operation else {
+            panic!("expected extrusion");
+        };
+        op.output = crate::extents::output(*name == CUT);
+        ir.design.features.push(feature);
+        listed.push(Listed {
+            object,
+            kind: Kind::Function(Some((*name).to_owned())),
+            suppressed: Some(false),
+        });
+    }
+    let bodies = bodies
+        .iter()
+        .map(|(creator, features)| DesignBody {
+            creator: *creator,
+            features: features.iter().copied().collect(),
+        })
+        .collect::<Vec<_>>();
+    let mut losses = Vec::new();
+    crate::body_targets::project_recorded(&listed, &bodies, &mut ir, &mut losses);
+    let booleans = ir
+        .design
+        .features
+        .iter()
+        .map(|feature| match &feature.definition.operation {
+            FeatureOperation::Extrude(op) => op.output.boolean.clone(),
+            _ => panic!("expected extrusion"),
+        })
+        .collect::<Vec<_>>();
+    let targets = booleans
+        .iter()
+        .map(|boolean| {
+            let Some(Boolean::Apply {
+                targets: Some(Targets::Selected(selection)),
+                ..
+            }) = boolean
+            else {
+                return None;
+            };
+            let Picks::Named(picks) = &selection.picks else {
+                return None;
+            };
+            Some(
+                (0_u32..)
+                    .take(names.len())
+                    .filter(|object| {
+                        picks.as_slice().iter().any(|pick| {
+                            matches!(
+                                &pick.target,
+                                PickTarget::Entity(TopoName::Generated {
+                                    kind: NameKind::Body,
+                                    feature,
+                                    ..
+                                }) if *feature == feature_id(*object)
+                            )
+                        })
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    let codes = losses.iter().map(|loss| loss.code.to_string()).collect();
+    (targets, booleans, codes)
+}
+
+const JOIN: &str = "JMProtrusionFunction";
+const CUT: &str = "JMCutoutFunction";
+const ASSUMED: &str = "feature.boolean-target-assumed";
+const UNREAD: &str = "feature.boolean-target-unread";
+
+#[test]
+fn each_cut_takes_the_body_whose_record_lists_it() {
+    let (targets, booleans, codes) =
+        recorded(&[JOIN, JOIN, CUT, CUT], &[(0, &[0, 2]), (1, &[1, 3])]);
+    assert_eq!(targets, [None, None, Some(vec![0]), Some(vec![1])]);
+    assert_eq!(booleans[0], Some(Boolean::NewBody));
+    assert_eq!(booleans[1], Some(Boolean::NewBody));
+    assert_eq!(codes.len(), 1);
+    assert!(codes[0].contains(ASSUMED));
+}
+
+#[test]
+fn a_cut_that_two_records_list_takes_both_bodies() {
+    let (targets, _, _) = recorded(&[JOIN, JOIN, CUT], &[(0, &[0, 2]), (1, &[1, 2])]);
+    assert_eq!(targets[2], Some(vec![0, 1]));
+}
+
+#[test]
+fn a_cut_that_splits_a_body_takes_the_body_that_it_split() {
+    // The cut 1 creates the second body; the cut 2 changes both parts.
+    let (targets, booleans, _) = recorded(&[JOIN, CUT, CUT], &[(0, &[0, 1, 2]), (1, &[0, 1, 2])]);
+    assert_eq!(targets, [None, Some(vec![0]), Some(vec![0, 1])]);
+    assert_eq!(booleans[0], Some(Boolean::NewBody));
+}
+
+#[test]
+fn a_cut_without_a_proved_record_stays_unread_with_a_loss() {
+    for (names, bodies) in [
+        // No record lists the cut.
+        (&[JOIN, JOIN, CUT][..], &[(0, &[0][..]), (1, &[1][..])][..]),
+        // The feature that created the listed body is not in the order.
+        (&[JOIN, JOIN, CUT][..], &[(0, &[0][..]), (9, &[2][..])][..]),
+        // A feature with an unread effect follows.
+        (
+            &[JOIN, JOIN, CUT, "JMBodyStateToggleAssocFunction"][..],
+            &[(0, &[0, 2][..]), (1, &[1][..])][..],
+        ),
+    ] {
+        let (targets, _, codes) = recorded(names, bodies);
+        assert_eq!(targets[2], None);
+        assert!(codes.iter().any(|code| code.contains(UNREAD)));
+    }
+}
+
+#[test]
+fn a_protrusion_that_created_a_body_makes_a_new_body_before_an_unread_effect() {
+    let (_, booleans, _) = recorded(
+        &[JOIN, JOIN, "JMMultibodyBooleanFunction"],
+        &[(0, &[0, 2]), (1, &[1])],
+    );
+    assert_eq!(booleans[1], Some(Boolean::NewBody));
 }

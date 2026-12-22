@@ -2,7 +2,10 @@
 #![allow(clippy::unwrap_used)]
 
 use super::{records, DesignBody};
-use crate::test_support::{body_record, part_owner_bodies};
+use crate::test_support::{
+    body_record, combined_body_record, named_creator_body_record, part_owner_bodies,
+    short_body_record,
+};
 
 fn design(creator: u32, features: &[u32]) -> DesignBody {
     DesignBody {
@@ -43,4 +46,51 @@ fn records_that_do_not_end_at_the_end_value_do_not_read() {
     assert_eq!(records(&bytes), None);
     bytes.truncate(at - 3);
     assert_eq!(records(&bytes), None);
+}
+
+#[test]
+fn a_record_without_a_form_states_the_creator_and_the_listed_features() {
+    let bytes = part_owner_bodies(
+        6,
+        &[
+            short_body_record(1, 10, &[10, 12, 13]),
+            short_body_record(2, 20, &[20]),
+        ],
+    );
+    assert_eq!(records(&bytes), Some(vec![design(10, &[10, 12, 13])]));
+}
+
+#[test]
+fn a_record_with_a_combined_body_keeps_the_place_of_the_next_record() {
+    let bytes = part_owner_bodies(
+        3,
+        &[
+            combined_body_record(10, &[10, 12], 12, 101),
+            body_record(1, 0x8000_000d, 11, &[11], "Body_B"),
+        ],
+    );
+    assert_eq!(
+        records(&bytes),
+        Some(vec![design(10, &[10, 12]), design(11, &[11])])
+    );
+}
+
+#[test]
+fn a_construction_record_with_a_named_creator_adds_no_design_body() {
+    let bytes = part_owner_bodies(
+        18,
+        &[
+            body_record(1, 0x0c, 10, &[10, 12], ""),
+            named_creator_body_record(20),
+            named_creator_body_record(21),
+        ],
+    );
+    assert_eq!(records(&bytes), Some(vec![design(10, &[10, 12])]));
+}
+
+#[test]
+fn a_record_with_another_marker_does_not_read() {
+    let mut record = short_body_record(1, 10, &[10]);
+    record[3] = 0x44;
+    assert_eq!(records(&part_owner_bodies(1, &[record])), None);
 }

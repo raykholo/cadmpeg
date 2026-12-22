@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Targets proved from body entries, body records and ordered feature effects.
+//! Targets read from body entries, body records and ordered feature effects.
 
 use cadmpeg_core::body_count::{single_body_before, BodyEffect};
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::options::Targets;
+use cadmpeg_ir::design::names::{NameKind, TopoName};
+use cadmpeg_ir::design::options::{Boolean, Targets};
+use cadmpeg_ir::design::selection::{Anchor, Members, PickTarget, Picked, Picks, Selection};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 
@@ -37,22 +39,7 @@ pub(crate) fn project(
         else {
             continue;
         };
-        let output = match &mut feature.definition.operation {
-            FeatureOperation::Extrude(op) => &mut op.output,
-            FeatureOperation::Revolve(op) => &mut op.output,
-            FeatureOperation::Sweep(op) => &mut op.output,
-            FeatureOperation::HelicalSweep(op) => &mut op.output,
-            FeatureOperation::Loft(op) => &mut op.output,
-            FeatureOperation::Hole(op) => {
-                op.targets = Some(Targets::All);
-                assumed += usize::from(recorded);
-                continue;
-            }
-            _ => continue,
-        };
-        if let Some(cadmpeg_ir::design::options::Boolean::Apply { targets, .. }) =
-            &mut output.boolean
-        {
+        if let Some(targets) = targets_of(&mut feature.definition.operation) {
             *targets = Some(Targets::All);
             assumed += usize::from(recorded);
         }
@@ -62,6 +49,174 @@ pub(crate) fn project(
             "{assumed} feature(s) take the one design body whose record lists them; the reader \
              assumes that no earlier pattern or protrusion made a second body at their position"
         )));
+    }
+}
+
+/// State the target of each active Boolean feature and hole of a document whose
+/// body entries do not prove one design body, from the design body records that
+/// list the feature.
+pub(crate) fn project_recorded(
+    listed: &[Listed],
+    bodies: &[DesignBody],
+    ir: &mut CadIr,
+    losses: &mut Vec<LossNote>,
+) {
+    if bodies.is_empty() {
+        return;
+    }
+    let known = listed
+        .iter()
+        .all(|entry| effect(entry) != BodyEffect::Unknown);
+    let (mut assumed, mut unlisted, mut unproved) = (0_usize, 0_usize, 0_usize);
+    for (index, entry) in listed.iter().enumerate() {
+        if entry.suppressed != Some(false) {
+            continue;
+        }
+        let Some(feature) = ir
+            .design
+            .features
+            .iter_mut()
+            .find(|f| f.id == feature_id(entry.object))
+        else {
+            continue;
+        };
+        let operation = &mut feature.definition.operation;
+        if targets_of(operation).is_none() {
+            continue;
+        }
+        match recorded(listed, index, bodies) {
+            Recorded::Creates if creates_body(entry) => {
+                if let Some(boolean @ Boolean::Apply { .. }) = boolean_of(operation) {
+                    *boolean = Boolean::NewBody;
+                    assumed += 1;
+                }
+            }
+            Recorded::Changes(selected) if known => {
+                if let Some(targets) = targets_of(operation) {
+                    *targets = Some(selected);
+                    assumed += 1;
+                }
+            }
+            Recorded::Unlisted => unlisted += 1,
+            _ => unproved += 1,
+        }
+    }
+    if assumed > 0 {
+        losses.push(SolidEdgeLossCode::FeatureBooleanTargetAssumed.note(format!(
+            "{assumed} feature(s) take the design bodies whose records list them, and a \
+             protrusion that created a listed body takes none; the reader assumes that no later \
+             feature joined or removed another input body"
+        )));
+    }
+    if unlisted > 0 {
+        losses.push(SolidEdgeLossCode::FeatureBooleanTargetUnread.note(format!(
+            "no design body record lists {unlisted} active Boolean feature(s) or hole(s); their \
+             target bodies are not transferred"
+        )));
+    }
+    if unproved > 0 {
+        losses.push(SolidEdgeLossCode::FeatureBooleanTargetUnread.note(format!(
+            "design body records list {unproved} active Boolean feature(s) or hole(s), but the \
+             feature order does not give one creator before the feature for each body, or a \
+             feature has an unread effect on bodies; their target bodies are not transferred"
+        )));
+    }
+}
+
+/// What the design body records state about one feature.
+enum Recorded {
+    /// The feature created a body and changed no other body.
+    Creates,
+    /// The feature changed these bodies.
+    Changes(Targets),
+    /// No record names the feature.
+    Unlisted,
+    /// A record names the feature, but not a body that exists before it.
+    Unproved,
+}
+
+/// The bodies that the feature at `index` changed. A body that a later feature
+/// created, or that the feature itself created, is not an input body.
+fn recorded(listed: &[Listed], index: usize, bodies: &[DesignBody]) -> Recorded {
+    let object = listed[index].object;
+    let mut creates = false;
+    let mut later = false;
+    let mut creators = Vec::new();
+    for body in bodies {
+        if body.creator == object {
+            creates = true;
+            continue;
+        }
+        if !body.features.contains(&object) {
+            continue;
+        }
+        match listed
+            .iter()
+            .position(|entry| entry.object == body.creator && entry.suppressed != Some(true))
+        {
+            Some(at) if at < index => creators.push(body.creator),
+            Some(_) => later = true,
+            None => return Recorded::Unproved,
+        }
+    }
+    if creators.is_empty() {
+        return if creates {
+            Recorded::Creates
+        } else if later {
+            Recorded::Unproved
+        } else {
+            Recorded::Unlisted
+        };
+    }
+    let picks = creators.into_iter().map(created_body).collect();
+    Members::new(picks).map_or(Recorded::Unproved, |picks| {
+        Recorded::Changes(Targets::Selected(Selection {
+            at: Anchor::Input,
+            picks: Picks::Named(picks),
+            native: None,
+        }))
+    })
+}
+
+/// The body that the feature `creator` created.
+fn created_body(creator: u32) -> Picked {
+    Picked {
+        target: PickTarget::Entity(TopoName::Generated {
+            kind: NameKind::Body,
+            feature: feature_id(creator),
+            role: None,
+            generator: None,
+            index: None,
+        }),
+        context: None,
+        native: None,
+        domain: None,
+        witness: None,
+        resolved: None,
+        resolution: None,
+    }
+}
+
+/// The Boolean of an operation that can have one.
+fn boolean_of(operation: &mut FeatureOperation) -> Option<&mut Boolean> {
+    match operation {
+        FeatureOperation::Extrude(op) => op.output.boolean.as_mut(),
+        FeatureOperation::Revolve(op) => op.output.boolean.as_mut(),
+        FeatureOperation::Sweep(op) => op.output.boolean.as_mut(),
+        FeatureOperation::HelicalSweep(op) => op.output.boolean.as_mut(),
+        FeatureOperation::Loft(op) => op.output.boolean.as_mut(),
+        _ => None,
+    }
+}
+
+/// The target slot of a hole or of an operation that combines with bodies.
+fn targets_of(operation: &mut FeatureOperation) -> Option<&mut Option<Targets>> {
+    match operation {
+        FeatureOperation::Hole(op) => Some(&mut op.targets),
+        other => match boolean_of(other)? {
+            Boolean::Apply { targets, .. } => Some(targets),
+            Boolean::NewBody => None,
+        },
     }
 }
 
@@ -116,8 +271,12 @@ fn effect(entry: &Listed) -> BodyEffect {
     }
     match &entry.kind {
         Kind::Folder(_) => BodyEffect::None,
+        // A construction object makes a construction body, not a design body.
         Kind::Other(class)
-            if matches!(class.as_str(), "CLSID_JProfile" | "ReferencePlaneObject") =>
+            if matches!(
+                class.as_str(),
+                "CLSID_JProfile" | "ReferencePlaneObject" | "CLSID_JMConstruction"
+            ) =>
         {
             BodyEffect::None
         }

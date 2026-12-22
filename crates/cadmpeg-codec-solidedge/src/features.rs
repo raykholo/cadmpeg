@@ -1264,9 +1264,15 @@ pub(crate) fn project<'a>(
             DesignEntries::Absent => stored.sole,
             DesignEntries::Unproved => false,
         };
+        let bodies = crate::body_records::design_bodies(&cluster, &types).unwrap_or_default();
         if one_design_body {
-            let record = crate::body_records::sole_design_body(&cluster, &types);
-            crate::body_targets::project(&listed, record.as_ref(), ir, losses);
+            let record = match bodies.as_slice() {
+                [body] => Some(body),
+                _ => None,
+            };
+            crate::body_targets::project(&listed, record, ir, losses);
+        } else {
+            crate::body_targets::project_recorded(&listed, &bodies, ir, losses);
         }
     }
     let pending = ir
