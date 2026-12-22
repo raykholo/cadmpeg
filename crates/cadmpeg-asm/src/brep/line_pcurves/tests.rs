@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Tests for line pcurves that tolerant coedges use past their knots.
 
-use crate::brep::{decode_with_purpose, id, DecodePurpose};
+use super::restate_line_pcurves;
+use crate::brep::{decode_with_purpose, id, AsmBrep, DecodePurpose};
 use crate::ids::IdFormat;
 use crate::sab::{Record, Token};
+use cadmpeg_ir::geometry::pcurve::PcurveGeometry;
+use cadmpeg_ir::ids::CoedgeId;
 
 const FORMAT: IdFormat = crate::asm_format!("f3d");
 
@@ -26,6 +29,40 @@ fn line_pcurve_uses(
     reversed: bool,
     uses: &[LineUseFixture],
 ) -> (Vec<f64>, Vec<[f64; 2]>) {
+    knots_and_ranges(&decoded_line_uses(knots, reversed, uses), uses.len())
+}
+
+/// The coedge of use `ordinal`.
+fn coedge_id(ordinal: usize) -> CoedgeId {
+    let index = 12 + 10 * i64::try_from(ordinal).expect("test value fits");
+    CoedgeId::mint(id(FORMAT, index).as_str()).expect("identity grammar")
+}
+
+/// The knots of the shared pcurve and the range of each of `uses` coedges.
+fn knots_and_ranges(brep: &AsmBrep, uses: usize) -> (Vec<f64>, Vec<[f64; 2]>) {
+    let [pcurve] = brep.pcurves.as_slice() else {
+        panic!("the faces share one pcurve");
+    };
+    let PcurveGeometry::Nurbs { nurbs } = &pcurve.geometry else {
+        panic!("an inline pcurve is a NURBS");
+    };
+    let ranges = (0..uses)
+        .map(|ordinal| {
+            let coedge = coedge_id(ordinal);
+            brep.coedges
+                .iter()
+                .find(|candidate| candidate.id == coedge)
+                .expect("coedge record decodes")
+                .pcurves[0]
+                .parameter_range
+                .expect("the use holds a range")
+                .endpoints()
+        })
+        .collect();
+    (nurbs.knots().to_vec(), ranges)
+}
+
+fn decoded_line_uses(knots: [f64; 2], reversed: bool, uses: &[LineUseFixture]) -> AsmBrep {
     let record = |index: i64, name: &str, tokens: Vec<Token>| Record {
         index: usize::try_from(index).expect("test value fits"),
         name: name.into(),
@@ -162,7 +199,7 @@ fn line_pcurve_uses(
         &cadmpeg_core::decode::DecodePolicy::service(),
     )
     .expect("fixture is within the service input limit");
-    let brep = decode_with_purpose(
+    decode_with_purpose(
         &ctx,
         &records,
         &bytes,
@@ -170,29 +207,7 @@ fn line_pcurve_uses(
         FORMAT,
         DecodePurpose::Model,
     )
-    .expect("the line pcurve fixture decodes");
-    let [pcurve] = brep.pcurves.as_slice() else {
-        panic!("the faces share one pcurve");
-    };
-    let cadmpeg_ir::geometry::pcurve::PcurveGeometry::Nurbs { nurbs } = &pcurve.geometry else {
-        panic!("an inline pcurve is a NURBS");
-    };
-    let ranges = (0..uses.len())
-        .map(|ordinal| {
-            let index = 12 + 10 * i64::try_from(ordinal).expect("test value fits");
-            let coedge = cadmpeg_ir::ids::CoedgeId::mint(id(FORMAT, index).as_str())
-                .expect("identity grammar");
-            brep.coedges
-                .iter()
-                .find(|candidate| candidate.id == coedge)
-                .expect("coedge record decodes")
-                .pcurves[0]
-                .parameter_range
-                .expect("the use holds a range")
-                .endpoints()
-        })
-        .collect();
-    (nurbs.knots().to_vec(), ranges)
+    .expect("the line pcurve fixture decodes")
 }
 
 fn tolerant(stated: [f64; 2], vertices: [f64; 2]) -> LineUseFixture {
@@ -273,4 +288,70 @@ fn a_shared_line_pcurve_spans_every_use_in_both_walk_orders() {
     let (knots, ranges) = line_pcurve_uses([0.0, 1.0], false, &[below(), outside()]);
     assert_eq!(knots, [-2.0, -2.0, 3.0, 3.0]);
     assert_eq!(ranges, [[-2.0, -1.0], [2.0, 3.0]]);
+}
+
+#[test]
+fn a_line_pcurve_stays_when_neither_interval_meets_the_vertices() {
+    let fixture = LineUseFixture {
+        stated: Some([2.0, 3.0]),
+        edge: [2.0, 3.0],
+        vertices: [5.0, 6.0],
+    };
+    let (knots, ranges) = line_pcurve_uses([0.0, 1.0], false, &[fixture]);
+    assert_eq!(knots, [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(ranges, [[0.0, 1.0]]);
+}
+
+#[test]
+fn a_line_pcurve_stays_when_both_orders_meet_the_vertices() {
+    // Both ends of the edge are at one point, and the stated interval is
+    // shorter than the allowance, so no vertex gives its direction.
+    let fixture = LineUseFixture {
+        stated: Some([2.0, 2.0005]),
+        edge: [2.0, 2.0005],
+        vertices: [2.0, 2.0],
+    };
+    let (knots, ranges) = line_pcurve_uses([0.0, 1.0], false, &[fixture]);
+    assert_eq!(knots, [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(ranges, [[0.0, 1.0]]);
+}
+
+#[test]
+fn a_shared_line_pcurve_keeps_its_span_for_a_use_without_a_range() {
+    let moved = || LineUseFixture {
+        stated: None,
+        edge: [2.0, 3.0],
+        vertices: [2.0, 3.0],
+    };
+    let ordinary = || LineUseFixture {
+        stated: None,
+        edge: [0.0, 1.0],
+        vertices: [0.0, 1.0],
+    };
+    let stated = [(coedge_id(0), [2.0, 3.0])];
+    let arena = cadmpeg_core::decode::DecodeArena::new();
+    let (ctx, _) = cadmpeg_core::decode::DecodeContext::from_root_bytes(
+        &[],
+        &arena,
+        &cadmpeg_core::decode::DecodePolicy::service(),
+    )
+    .expect("test decode context");
+
+    let mut brep = decoded_line_uses([0.0, 1.0], false, &[moved(), ordinary()]);
+    let whole = brep
+        .coedges
+        .iter_mut()
+        .find(|coedge| coedge.id == coedge_id(1))
+        .expect("coedge record decodes");
+    whole.pcurves[0].parameter_range = None;
+    let before = brep.pcurves.clone();
+    restate_line_pcurves(&ctx, &mut brep, &stated, None).expect("the pass runs");
+    assert_eq!(brep.pcurves, before);
+
+    // With a range on the other use, the same interval applies.
+    let mut brep = decoded_line_uses([0.0, 1.0], false, &[moved(), ordinary()]);
+    restate_line_pcurves(&ctx, &mut brep, &stated, None).expect("the pass runs");
+    let (knots, ranges) = knots_and_ranges(&brep, 2);
+    assert_eq!(knots, [0.0, 0.0, 3.0, 3.0]);
+    assert_eq!(ranges, [[2.0, 3.0], [0.0, 1.0]]);
 }

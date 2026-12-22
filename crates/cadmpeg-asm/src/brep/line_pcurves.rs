@@ -8,56 +8,72 @@
 //! pcurve record can serve several coedges, so the pass decides every use before
 //! it changes a carrier, and the carrier then spans all of them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::eval::decode::{pcurve_uv, surface_point};
 use cadmpeg_ir::eval::EvaluationFailure;
 use cadmpeg_ir::geometry::legacy_cache::FitTolerance;
-use cadmpeg_ir::geometry::pcurve::{PcurveGeometry, PcurveNurbs};
+use cadmpeg_ir::geometry::pcurve::{Pcurve, PcurveGeometry, PcurveNurbs};
 use cadmpeg_ir::geometry::procedural_curves::DirectedParameterRange;
+use cadmpeg_ir::geometry::SolvedSurfaceGeometry;
 use cadmpeg_ir::ids::CoedgeId;
 use cadmpeg_ir::math::{Point2, Point3};
 use cadmpeg_ir::scalar::PositiveLength;
-use cadmpeg_ir::topology::Sense;
 use cadmpeg_ir::units::{binding_allowance, COINCIDENCE_TOLERANCE};
 
 use super::{AsmBrep, FastMap};
 
 /// Round-off by which an interval may pass a knot and still lie in the span.
 const EPS_KNOT_SPAN: f64 = 1.0e-9;
+/// Share of the largest coordinate that binary64 evaluation can leave on a
+/// position: 2^-44, as the document checks take it.
+const EVALUATION_ROUNDING: f64 = 5.684_341_886_080_802e-14;
+
+/// A tolerant coedge whose stated pcurve interval leaves the knot span.
+struct Candidate {
+    coedge: usize,
+    pcurve: usize,
+    /// The stated values with the wrapper sign, in coedge order.
+    stated: [f64; 2],
+    /// The interval the use holds.
+    held: [f64; 2],
+}
 
 /// Restate the line pcurves of the tolerant coedges in `stated`. Each entry
 /// holds a coedge and the interval its record states, in coedge order.
+/// `resabs` is the stream's distance tolerance in centimetres.
 ///
 /// A use changes only when its stated interval, negated under a reversed
 /// wrapper, leaves the knot span, the line at that interval meets the edge
-/// vertices through the face surface, and the interval the use already holds
-/// does not.
+/// vertices through the face surface in one order, and the interval the use
+/// already holds meets them in neither. A carrier that a use without a range
+/// shares keeps its span, because that use takes the whole domain.
+///
+/// Both vertex tests bound the allowance of the document checks from the side
+/// that keeps the decoded use: the held interval is accepted at least wherever
+/// the checks accept it, and the stated interval only where they accept it.
 pub(super) fn restate_line_pcurves(
     ctx: &DecodeContext<'_>,
     out: &mut AsmBrep,
     stated: &[(CoedgeId, [f64; 2])],
+    resabs: Option<f64>,
 ) -> Result<(), CodecError> {
-    if stated.is_empty() {
+    let candidates = candidates(out, stated);
+    if candidates.is_empty() {
         return Ok(());
     }
+    let Some(floor) = PositiveLength::new(COINCIDENCE_TOLERANCE) else {
+        return Ok(());
+    };
+    let linear = resabs
+        .and_then(|value| PositiveLength::new(value * 10.0))
+        .filter(|linear| linear.get() > COINCIDENCE_TOLERANCE)
+        .unwrap_or(floor);
     let mut accepted = BTreeMap::new();
     let mut spans: BTreeMap<usize, [f64; 2]> = BTreeMap::new();
     {
-        let coedges: FastMap<&str, usize> = out
-            .coedges
-            .iter()
-            .enumerate()
-            .map(|(index, coedge)| (coedge.id.as_str(), index))
-            .collect();
-        let pcurves: FastMap<&str, usize> = out
-            .pcurves
-            .iter()
-            .enumerate()
-            .map(|(index, pcurve)| (pcurve.id.as_str(), index))
-            .collect();
         let loops: FastMap<&str, _> = out.loops.iter().map(|lp| (lp.id.as_str(), lp)).collect();
         let faces: FastMap<&str, _> = out.faces.iter().map(|f| (f.id.as_str(), f)).collect();
         let surfaces: FastMap<&str, _> = out.surfaces.iter().map(|s| (s.id.as_str(), s)).collect();
@@ -65,32 +81,9 @@ pub(super) fn restate_line_pcurves(
         let vertices: FastMap<&str, _> = out.vertices.iter().map(|v| (v.id.as_str(), v)).collect();
         let points: FastMap<&str, _> = out.points.iter().map(|p| (p.id.as_str(), p)).collect();
 
-        for (id, interval) in stated {
-            let Some(&coedge_index) = coedges.get(id.as_str()) else {
-                continue;
-            };
-            let coedge = &out.coedges[coedge_index];
-            let [use_] = coedge.pcurves.as_slice() else {
-                continue;
-            };
-            let Some(&pcurve_index) = pcurves.get(use_.pcurve.as_str()) else {
-                continue;
-            };
-            let pcurve = &out.pcurves[pcurve_index];
-            let Some(held) = use_.parameter_range.map(DirectedParameterRange::endpoints) else {
-                continue;
-            };
-            let PcurveGeometry::Nurbs { nurbs } = &pcurve.geometry else {
-                continue;
-            };
-            let (Some(line), Some(reversed)) = (Line::of(nurbs), pcurve.wrapper_reversed()) else {
-                continue;
-            };
-            let sign = if reversed { -1.0 } else { 1.0 };
-            let [first, last] = interval.map(|value| sign * value);
-            if first == last || (line.holds(first) && line.holds(last)) {
-                continue;
-            }
+        for candidate in candidates {
+            let coedge = &out.coedges[candidate.coedge];
+            let pcurve = &out.pcurves[candidate.pcurve];
             let Some(face) = loops
                 .get(coedge.owner_loop.as_str())
                 .and_then(|lp| faces.get(lp.face.as_str()))
@@ -121,19 +114,38 @@ pub(super) fn restate_line_pcurves(
             ) else {
                 continue;
             };
-            let Some(linear) = PositiveLength::new(COINCIDENCE_TOLERANCE) else {
-                continue;
+            let topology = [
+                edge.tolerance.map(PositiveLength::get),
+                start.tolerance.map(PositiveLength::get),
+                end.tolerance.map(PositiveLength::get),
+                face.tolerance.map(PositiveLength::get),
+            ];
+            let pcurve_fit = pcurve.fit_tolerance().map(FitTolerance::get);
+            let surface_fit = match surface.geometry.solved() {
+                Some(SolvedSurfaceGeometry::Nurbs(surface)) => {
+                    surface.cache_fit_tolerance().map(FitTolerance::get)
+                }
+                _ => None,
             };
-            let allowance = binding_allowance(
-                linear,
-                &[
-                    edge.tolerance.map(PositiveLength::get),
-                    start.tolerance.map(PositiveLength::get),
-                    end.tolerance.map(PositiveLength::get),
-                    face.tolerance.map(PositiveLength::get),
-                    pcurve.fit_tolerance().map(FitTolerance::get),
-                ],
-            );
+            let bound = |linear| {
+                binding_allowance(
+                    linear,
+                    &[
+                        topology[0],
+                        topology[1],
+                        topology[2],
+                        topology[3],
+                        pcurve_fit,
+                    ],
+                )
+            };
+            // The checks take the larger of the binding allowance and the
+            // tolerance in force plus the fits and the evaluation rounding. The
+            // binding allowance covers the tolerance in force, so the sum of the
+            // three is never below either.
+            let fits = pcurve_fit.unwrap_or(0.0) + surface_fit.unwrap_or(0.0);
+            let held_base = bound(linear) + fits;
+            let stated_base = bound(floor);
             let start = start_point.position().get();
             let end = end_point.position().get();
             let image = |parameter: f64| -> Result<Option<Point3>, CodecError> {
@@ -152,32 +164,42 @@ pub(super) fn restate_line_pcurves(
                     Err(_) => Ok(None),
                 }
             };
-            let meets =
-                |image: Point3, vertex: Point3| Point3::distance(image, vertex) <= allowance;
             // Whether the images at `range` meet the vertices in edge order,
             // and in the opposite order.
-            let orders = |range: [f64; 2]| -> Result<(bool, bool), CodecError> {
-                let (Some(a), Some(b)) = (image(range[0])?, image(range[1])?) else {
-                    return Ok((false, false));
+            let orders =
+                |range: [f64; 2], base: f64, rounding: f64| -> Result<(bool, bool), CodecError> {
+                    let (Some(a), Some(b)) = (image(range[0])?, image(range[1])?) else {
+                        return Ok((false, false));
+                    };
+                    let meets = |image: Point3, vertex: Point3| {
+                        let magnitude = [image.x, image.y, image.z, vertex.x, vertex.y, vertex.z]
+                            .into_iter()
+                            .fold(0.0_f64, |largest, value| largest.max(value.abs()));
+                        Point3::distance(image, vertex) <= base + rounding * magnitude
+                    };
+                    Ok((
+                        meets(a, start) && meets(b, end),
+                        meets(a, end) && meets(b, start),
+                    ))
                 };
-                Ok((
-                    meets(a, start) && meets(b, end),
-                    meets(a, end) && meets(b, start),
-                ))
-            };
-            if orders(held)? != (false, false) {
+            if orders(candidate.held, held_base, EVALUATION_ROUNDING)? != (false, false) {
                 continue;
             }
-            // The stated values, ordered by the vertex each one reaches. A
-            // closed edge reaches both orders; the coedge sense then decides.
-            let range = match orders([first, last])? {
-                (true, true) if coedge.sense == Sense::Reversed => [last, first],
-                (true, _) => [first, last],
+            // The stated values, ordered by the vertex each one reaches. Where
+            // both orders meet, as on a closed edge, the direction is unknown.
+            let [first, last] = candidate.stated;
+            let range = match orders(candidate.stated, stated_base, 0.0)? {
+                (true, false) => [first, last],
                 (false, true) => [last, first],
-                (false, false) => continue,
+                _ => continue,
             };
-            accepted.insert(coedge_index, range);
-            let span = spans.entry(pcurve_index).or_insert([line.first, line.last]);
+            let Some(line) = line_of(pcurve) else {
+                continue;
+            };
+            accepted.insert(candidate.coedge, range);
+            let span = spans
+                .entry(candidate.pcurve)
+                .or_insert([line.first, line.last]);
             *span = [
                 span[0].min(range[0]).min(range[1]),
                 span[1].max(range[0]).max(range[1]),
@@ -191,10 +213,10 @@ pub(super) fn restate_line_pcurves(
         }
     }
     for (pcurve, [low, high]) in spans {
-        let PcurveGeometry::Nurbs { nurbs } = &mut out.pcurves[pcurve].geometry else {
+        let Some(line) = line_of(&out.pcurves[pcurve]) else {
             continue;
         };
-        let Some(line) = Line::of(nurbs) else {
+        let PcurveGeometry::Nurbs { nurbs } = &mut out.pcurves[pcurve].geometry else {
             continue;
         };
         *nurbs = PcurveNurbs::from_lanes(
@@ -207,6 +229,70 @@ pub(super) fn restate_line_pcurves(
         .map_err(CodecError::malformed)?;
     }
     Ok(())
+}
+
+/// The stated uses that can change. This reads only coedges and pcurves, so a
+/// graph without such a use builds no further index.
+fn candidates(out: &AsmBrep, stated: &[(CoedgeId, [f64; 2])]) -> Vec<Candidate> {
+    if stated.is_empty() {
+        return Vec::new();
+    }
+    let coedges: FastMap<&str, usize> = out
+        .coedges
+        .iter()
+        .enumerate()
+        .map(|(index, coedge)| (coedge.id.as_str(), index))
+        .collect();
+    let pcurves: FastMap<&str, usize> = out
+        .pcurves
+        .iter()
+        .enumerate()
+        .map(|(index, pcurve)| (pcurve.id.as_str(), index))
+        .collect();
+    let mut candidates: Vec<Candidate> = stated
+        .iter()
+        .filter_map(|(id, interval)| {
+            let coedge = *coedges.get(id.as_str())?;
+            let [use_] = out.coedges[coedge].pcurves.as_slice() else {
+                return None;
+            };
+            let pcurve = *pcurves.get(use_.pcurve.as_str())?;
+            let held = use_.parameter_range?.endpoints();
+            let line = line_of(&out.pcurves[pcurve])?;
+            let sign = if out.pcurves[pcurve].wrapper_reversed()? {
+                -1.0
+            } else {
+                1.0
+            };
+            let [first, last] = interval.map(|value| sign * value);
+            (first != last && !(line.holds(first) && line.holds(last))).then_some(Candidate {
+                coedge,
+                pcurve,
+                stated: [first, last],
+                held,
+            })
+        })
+        .collect();
+    if candidates.is_empty() {
+        return candidates;
+    }
+    // A use without a range takes the whole domain of its carrier.
+    let whole_domain: BTreeSet<usize> = out
+        .coedges
+        .iter()
+        .flat_map(|coedge| &coedge.pcurves)
+        .filter(|use_| use_.parameter_range.is_none())
+        .filter_map(|use_| pcurves.get(use_.pcurve.as_str()).copied())
+        .collect();
+    candidates.retain(|candidate| !whole_domain.contains(&candidate.pcurve));
+    candidates
+}
+
+fn line_of(pcurve: &Pcurve) -> Option<Line> {
+    match &pcurve.geometry {
+        PcurveGeometry::Nurbs { nurbs } => Line::of(nurbs),
+        _ => None,
+    }
 }
 
 /// The two knots and poles of a straight pcurve.
