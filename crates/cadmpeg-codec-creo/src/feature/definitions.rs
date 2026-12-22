@@ -439,6 +439,9 @@ pub(crate) struct FeatureSegment {
     pub(crate) radius2_ref: Option<u32>,
     /// External segment identifier used by the order table.
     pub(crate) external_id: u32,
+    /// Stored construction class: the row's `type` carries the `c0 80` or
+    /// `c1 00` wrapper.
+    pub(crate) construction: bool,
     /// Exact positional row bytes from the optional type wrapper or family
     /// discriminator through the `e2` row close. Empty for a labeled
     /// prototype row.
@@ -2474,7 +2477,8 @@ fn segment_table_body(
             && payload.get(after_reference) == Some(&0xe2))
         .then_some((offset, after_reference))
     })?;
-    let named_values = |label: &[u8], count: usize| -> Option<(usize, [Option<u32>; 7])> {
+    let mut named_construction = false;
+    let mut named_values = |label: &[u8], count: usize| -> Option<(usize, [Option<u32>; 7])> {
         let offset = find_bytes(payload, label, cursor, close)?;
         let mut p = offset + label.len();
         if payload.get(p) == Some(&psb::token::ARRAY_OPEN) {
@@ -2483,6 +2487,7 @@ fn segment_table_body(
             p = next;
         }
         if label == b"type\0" && payload.get(p..p + 2) == Some(&[0xc0, 0x80]) {
+            named_construction = true;
             p += 2;
         }
         let values = segment_slots(payload, &mut p, count)?;
@@ -2528,7 +2533,7 @@ fn segment_table_body(
     .min()
     .unwrap_or(end);
     let mut rows = Vec::new();
-    if let Some(row) = named_row.and_then(typed_segment_row) {
+    if let Some(row) = named_row.and_then(|row| typed_segment_row(row, named_construction)) {
         rows.push(row);
     }
     let first_row = cursor;
@@ -2608,7 +2613,7 @@ fn segment_table_body(
             continue;
         };
         if payload.get(p) == Some(&0xe2) {
-            if let Some(mut row) = typed_segment_row(FeatureOpaqueSegment {
+            let row = FeatureOpaqueSegment {
                 kind,
                 directions,
                 point_ids: [point0, point1],
@@ -2620,7 +2625,8 @@ fn segment_table_body(
                 external_id,
                 body: Vec::new(),
                 offset: row_start,
-            }) {
+            };
+            if let Some(mut row) = typed_segment_row(row, kind_offset != row_start) {
                 match &mut row {
                     SegmentRow::Opaque(opaque) => {
                         opaque.body = payload[row_start..=p].to_vec();
@@ -2649,7 +2655,9 @@ fn segment_table_body(
     })
 }
 
-fn typed_segment_row(row: FeatureOpaqueSegment) -> Option<SegmentRow> {
+/// Type a framed row by its family. `construction` is the row's stored class,
+/// which the line, arc and point families keep.
+fn typed_segment_row(row: FeatureOpaqueSegment, construction: bool) -> Option<SegmentRow> {
     if row.kind == 10
         && row.directions == [Some(0); 3]
         && row.point_ids == [None, Some(1)]
@@ -2768,6 +2776,7 @@ fn typed_segment_row(row: FeatureOpaqueSegment) -> Option<SegmentRow> {
         radius_ref: row.radius_ref,
         radius2_ref: row.radius2_ref,
         external_id: row.external_id,
+        construction,
         body: row.body,
         offset: row.offset,
     }))
@@ -8110,6 +8119,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id: 7,
             body: Vec::new(),
             offset: 0,

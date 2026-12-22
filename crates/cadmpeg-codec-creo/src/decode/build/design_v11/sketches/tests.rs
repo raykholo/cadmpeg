@@ -458,3 +458,35 @@ fn a_section_curve_states_its_millimetre_geometry() {
         })
     );
 }
+
+#[test]
+fn construction_endpoint_requires_all_incident_curves() {
+    use super::construction_from_incidence;
+    assert_eq!(construction_from_incidence([]), None);
+    assert_eq!(construction_from_incidence([true]), Some(true));
+    assert_eq!(construction_from_incidence([true, true]), Some(true));
+    assert_eq!(construction_from_incidence([true, false]), None);
+    assert_eq!(construction_from_incidence([false]), None);
+}
+
+#[test]
+fn a_minted_end_is_construction_only_when_no_real_curve_ends_at_it() {
+    let line = |key, construction, ends| SectionEntity {
+        construction,
+        ..curve(
+            key,
+            SectionGeometry::Native {
+                native_kind: NonBlankString::new("line").expect("kind"),
+            },
+            ends,
+        )
+    };
+    let points = Points::new(&section_of(vec![
+        line("axis", true, &[1, 2]),
+        line("diagonal", true, &[2, 3]),
+        line("side", false, &[3, 4]),
+    ]))
+    .expect("points");
+    let classes = [1, 2, 3, 4].map(|point| points.minted[&minted(point)].construction);
+    assert_eq!(classes, [Some(true), Some(true), None, None]);
+}

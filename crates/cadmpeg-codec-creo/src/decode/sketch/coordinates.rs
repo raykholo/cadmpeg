@@ -1013,6 +1013,7 @@ mod tests {
                     vertical_horizontal: None,
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 7,
                     body: Vec::new(),
                     offset: 0,

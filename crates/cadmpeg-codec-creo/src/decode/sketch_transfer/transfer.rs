@@ -495,7 +495,6 @@ pub(in super::super) fn transfer_sketches(
                 unique_saved_ids: &unique_saved_ids,
                 ambiguous_segment_ids: &ambiguous_segment_ids,
                 complete_segment_table,
-                solved: &solved,
                 segment_geometries: &segment_geometries,
                 resolved_segment_geometries: &resolved_segment_geometries,
                 circle_geometries: &circle_geometries,
