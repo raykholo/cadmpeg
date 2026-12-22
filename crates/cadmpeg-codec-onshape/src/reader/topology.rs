@@ -530,6 +530,69 @@ impl<'a> Inputs<'a> {
             .map(|state| Rc::new(state.input))
     }
 
+    pub(crate) fn unique_created(
+        &self,
+        ordinal: usize,
+        feature: &Value,
+        producer: &str,
+        kind: OperandKind,
+    ) -> Mapping<String> {
+        let source = self
+            .features
+            .iter()
+            .take(ordinal)
+            .find(|f| f.get("featureId").and_then(Value::as_str) == Some(producer))
+            .ok_or("the created-by feature is unknown or not earlier")?;
+        if super::suppression(source)? {
+            return Err("the created-by feature is suppressed".into());
+        }
+        let state = self.load(ordinal, feature)?;
+        let candidates: Vec<_> = match kind {
+            OperandKind::Body => state.input.bodies.iter().collect(),
+            OperandKind::Face => state.faces.keys().collect(),
+            OperandKind::Edge => state.edges.keys().collect(),
+        };
+        let mut selected = candidates.into_iter().filter(|native| {
+            self.producer(ordinal, native, kind)
+                .is_ok_and(|id| id == producer)
+        });
+        let first = selected
+            .next()
+            .ok_or("the created-by query has no proven entity in the input state")?;
+        if selected.next().is_some() {
+            return Err(
+                "the created-by query selects more than one entity in the input state".into(),
+            );
+        }
+        Ok(first.clone())
+    }
+
+    pub(crate) fn body_scope_key(&self, ordinal: usize, feature: &Value, key: &str) -> Mapping<()> {
+        let mut normalized = feature.clone();
+        for parameter in normalized
+            .get_mut("parameters")
+            .and_then(Value::as_array_mut)
+            .ok_or("feature parameters are missing")?
+        {
+            if parameter.get("parameterId").and_then(Value::as_str) != Some(key) {
+                continue;
+            }
+            for query in parameter
+                .get_mut("queries")
+                .and_then(Value::as_array_mut)
+                .ok_or("scope queries are missing")?
+            {
+                if let Some(producer) = super::sketch::created_by(query, "BODY") {
+                    let body =
+                        self.unique_created(ordinal, feature, &producer, OperandKind::Body)?;
+                    *query = json!({"deterministicIds": [body]});
+                }
+            }
+        }
+        self.load(ordinal, feature)?
+            .body_scope_key(&normalized, key)
+    }
+
     pub(crate) fn producer(
         &self,
         ordinal: usize,
@@ -1220,10 +1283,6 @@ fn sample(edge: &Value) -> Mapping<EdgeSample> {
 }
 
 impl State {
-    pub(crate) fn body_scope(&self, feature: &Value) -> Mapping<()> {
-        self.body_scope_key(feature, "booleanScope")
-    }
-
     /// Proves that the scope names only bodies of the input state, each once.
     pub(crate) fn body_scope_key(&self, feature: &Value, key: &str) -> Mapping<()> {
         let bodies: BTreeSet<&str> = self.input.bodies.iter().map(String::as_str).collect();
