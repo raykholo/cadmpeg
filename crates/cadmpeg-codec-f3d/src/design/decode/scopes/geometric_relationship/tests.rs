@@ -30,6 +30,7 @@ const ASSET_B: u8 = 0x42;
 struct Variant {
     /// Whether the second operand's table also stores an entry.
     both_moved: bool,
+    matrix_locators: bool,
     /// Whether the first operand's table stores an entry.
     first_moved: bool,
     /// The relation code of the first constraint.
@@ -48,6 +49,7 @@ struct Variant {
 
 const VALID: Variant = Variant {
     both_moved: false,
+    matrix_locators: false,
     first_moved: true,
     code: 5,
     point_rules: [11, 11],
@@ -205,9 +207,18 @@ fn constraint(stream: &mut Stream, base: u32, angular_form: bool, variant: Varia
         } else {
             TABLE_B
         };
-        stream.closed(locator_index, (LOCATOR_TYPE, 5), locator::LEN, |bytes| {
+        let length = if variant.matrix_locators {
+            matrix_locator::LEN
+        } else {
+            locator::LEN
+        };
+        stream.closed(locator_index, (LOCATOR_TYPE, 5), length, |bytes| {
             put_reference(bytes, locator::OPERATION_TABLE, table);
-            bytes[locator::IDENTITY_FLAG] = 1;
+            if variant.matrix_locators {
+                put_reals(bytes, matrix_locator::TRANSFORM, &translation(2.0));
+            } else {
+                bytes[locator::IDENTITY_FLAG] = 1;
+            }
         });
     }
     for (selection_index, asset) in [
@@ -575,4 +586,54 @@ fn operand_occurrence_path_is_decoded_from_version_four_operation_tables() {
 
     let relationship = crate::xref::operation_pose::path_record_indices(&table_a);
     assert_eq!(relationship, Some(vec![12, 34]));
+}
+
+#[test]
+fn matrix_locator_keeps_its_operation_table() {
+    let mut stream = Stream::new();
+    stream.closed(LOCATOR_A, (LOCATOR_TYPE, 5), matrix_locator::LEN, |bytes| {
+        put_reference(bytes, locator::OPERATION_TABLE, TABLE_A);
+        put_reals(bytes, matrix_locator::TRANSFORM, &translation(2.0));
+    });
+    stream.types.insert(u64::from(TABLE_A), (TABLE_TYPE, 4));
+    let records = IndexedRecordOffsets::build(&stream.bytes);
+    let reader = Reader {
+        source: View::over_retained(&stream.bytes),
+        records: &records,
+        types: &stream.types,
+    };
+    assert_eq!(reader.locator_table(LOCATOR_A), Some(TABLE_A));
+}
+
+#[test]
+fn matrix_locator_rejects_invalid_transform_and_flag() {
+    for (flag, scale) in [(0, 2.0), (1, 1.0), (2, 1.0)] {
+        let mut stream = Stream::new();
+        stream.closed(LOCATOR_A, (LOCATOR_TYPE, 5), matrix_locator::LEN, |bytes| {
+            put_reference(bytes, locator::OPERATION_TABLE, TABLE_A);
+            bytes[locator::IDENTITY_FLAG] = flag;
+            let mut matrix = translation(2.0);
+            matrix[0] = scale;
+            put_reals(bytes, matrix_locator::TRANSFORM, &matrix);
+        });
+        stream.types.insert(u64::from(TABLE_A), (TABLE_TYPE, 4));
+        let records = IndexedRecordOffsets::build(&stream.bytes);
+        let reader = Reader {
+            source: View::over_retained(&stream.bytes),
+            records: &records,
+            types: &stream.types,
+        };
+        assert_eq!(reader.locator_table(LOCATOR_A), None);
+    }
+}
+
+#[test]
+fn matrix_group_and_point_locators_preserve_constraints() {
+    let identity = read_variant(VALID).unwrap();
+    let matrix = read_variant(Variant {
+        matrix_locators: true,
+        ..VALID
+    })
+    .unwrap();
+    assert_eq!(matrix, identity);
 }

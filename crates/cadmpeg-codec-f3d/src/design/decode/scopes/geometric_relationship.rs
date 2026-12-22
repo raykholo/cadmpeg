@@ -7,6 +7,7 @@ use cadmpeg_core::decode::View;
 
 use super::shared_frames::{marked_record_reference, rigid_transform_at};
 use crate::layout::{
+    assembly_wide_operand_path_matrix_locator as matrix_locator,
     geometric_relationship_angular_relation as angular, geometric_relationship_group as group,
     geometric_relationship_linear_relation as linear,
     geometric_relationship_operand_locator as locator, geometric_relationship_point as point,
@@ -138,11 +139,15 @@ impl<'a> Reader<'a, '_> {
     /// The operation table that an operand locator names.
     fn locator_table(&self, index: u32) -> Option<u32> {
         let bytes = self.frame(index)?;
-        if !self.has_type(index, LOCATOR_TYPE, 5)
-            || bytes.len() != locator::LEN
-            || bytes.get(locator::IDENTITY_FLAG) != Some(&IDENTITY_FLAG)
-        {
+        if !self.has_type(index, LOCATOR_TYPE, 5) {
             return None;
+        }
+        match *bytes.get(locator::IDENTITY_FLAG)? {
+            IDENTITY_FLAG if bytes.len() == locator::LEN => {}
+            0 if bytes.len() == matrix_locator::LEN => {
+                rigid_transform_at(bytes, matrix_locator::TRANSFORM)?;
+            }
+            _ => return None,
         }
         let table = marked_record_reference(bytes, locator::OPERATION_TABLE)?;
         (table != 0 && self.has_type(table, TABLE_TYPE, 4)).then_some(table)
