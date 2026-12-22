@@ -1002,7 +1002,10 @@ fn studio_in(
                             result = Some(bodies);
                             Ok(Operation::StoredGeometry)
                         }
-                        Err(_) => Err(reason.into()),
+                        Err(refusal) => Err(format!(
+                            "{reason}; its inserted bodies are not retained: {refusal}"
+                        )
+                        .into()),
                     }
                 }
             }

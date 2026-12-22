@@ -1241,3 +1241,31 @@ fn incomplete_namespace_does_not_enable_a_frozen_import() {
         assert!(has_unsupported(&report));
     }
 }
+
+#[test]
+fn a_missing_source_whose_insert_changes_a_body_names_both_facts() {
+    let bytes = changed(&fixture("derived"), |path, value| {
+        if path == HOST {
+            let parameter = &mut value["features"][2]["parameters"][1];
+            for key in ["documentId", "versionId", "elementId"] {
+                parameter.as_object_mut().unwrap().remove(key);
+            }
+            parameter["namespace"] = json!("e444444444444444444444444::m555555555555555555555555");
+        }
+        if path == "partstudios/studio/bodydetails/3.json" {
+            let bodies = value["bodies"].as_array_mut().unwrap();
+            bodies.remove(0);
+        }
+    });
+    let (_, report) = read(&bytes).unwrap();
+    assert!(
+        report.losses().iter().any(|loss| loss
+            .message
+            .contains("the referenced Part Studio is missing")
+            && loss
+                .message
+                .contains("its inserted bodies are not retained")),
+        "{:?}",
+        report.losses()
+    );
+}
