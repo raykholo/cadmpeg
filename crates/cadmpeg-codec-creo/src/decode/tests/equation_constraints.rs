@@ -1575,6 +1575,52 @@ fn equation_function_three_emits_parameterized_coordinate_distance() {
         SectionRelationKind::VerticalDistance { .. }
     ));
 
+    // Two line ends store point 2, so they are one point.
+    let line = |external_id, points| {
+        crate::feature::segment_rows::SegmentRow::Ordinary(
+            crate::feature::definitions::FeatureSegment {
+                kind: crate::feature::definitions::FeatureSegmentKind::Line(points),
+                directions: [None; 3],
+                center_id: None,
+                arc_orientation: None,
+                vertical_horizontal: None,
+                radius_ref: None,
+                radius2_ref: None,
+                external_id,
+                body: Vec::new(),
+                offset: 20,
+            },
+        )
+    };
+    let mut shared = definition.clone();
+    shared
+        .segments
+        .as_mut()
+        .expect("segments")
+        .rows
+        .insert(line(11, [2, 3]));
+    let shared_constraints = section_equation_unsigned_distance_constraints(&shared, &sketch)
+        .expect("section_equation_unsigned_distance_constraints admitted");
+    assert_eq!(shared_constraints.len(), 1);
+    assert_eq!(shared_constraints[0].0.kind, constraints[0].0.kind);
+
+    // A point entity and a line end on one point ID do not name one carrier.
+    let mut mixed = shared;
+    mixed.segments.as_mut().expect("segments").rows.insert(
+        crate::feature::segment_rows::SegmentRow::Point(
+            crate::feature::definitions::FeaturePointSegment {
+                point_id: 2,
+                external_id: 12,
+                offset: 30,
+            },
+        ),
+    );
+    assert!(
+        section_equation_unsigned_distance_constraints(&mixed, &sketch)
+            .expect("section_equation_unsigned_distance_constraints admitted")
+            .is_empty()
+    );
+
     let mut disabled = definition;
     disabled.relations = Some(crate::feature::definitions::FeatureRelationTable {
         rows_end: None,
