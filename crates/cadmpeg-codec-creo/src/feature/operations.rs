@@ -542,8 +542,31 @@ struct FeatureRecipeBinding {
     offset: usize,
 }
 
-fn recipe_bindings(payload: &[u8]) -> Vec<(u32, FeatureRecipeBinding)> {
-    let mut bindings = Vec::new();
+/// Longest recipe name that a feature name record is read with.
+const RECIPE_NAME_MAX_BYTES: usize = 64;
+
+/// One feature name record of a protrusion or cut: the display name and the
+/// recipe name that follow the feature identifier, root schema class, and
+/// parent feature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FeatureNameRecord {
+    /// Numeric feature identifier.
+    pub(crate) feature_id: u32,
+    /// Root feature-definition schema class, 916 or 917.
+    pub(crate) schema: SchemaClass,
+    /// Previous or parent feature identifier.
+    pub(crate) parent: u32,
+    /// Stored recipe name without its NUL terminator, not limited to the
+    /// recipes that [`FeatureRecipe`] admits.
+    pub(crate) recipe_name: Vec<u8>,
+    /// Byte offset of the record in the original stream.
+    pub(crate) offset: usize,
+}
+
+/// Decode every complete feature name record of one feature-state namespace, in
+/// byte order.
+pub(crate) fn name_records(payload: &[u8]) -> Vec<FeatureNameRecord> {
+    let mut records = Vec::new();
     for marker in 0..payload.len() {
         if payload.get(marker) != Some(&psb::token::ENTITY_REF) {
             continue;
@@ -574,22 +597,51 @@ fn recipe_bindings(payload: &[u8]) -> Vec<(u32, FeatureRecipeBinding)> {
         {
             continue;
         }
-        if let Some((_, recipe)) = FEATURE_RECIPES
+        let Some(tail) = payload.get(recipe_start..) else {
+            continue;
+        };
+        let Some(length) = tail
             .iter()
-            .find(|(name, _)| payload.get(recipe_start..recipe_start + name.len()) == Some(*name))
-        {
-            bindings.push((
-                feature_id,
+            .take(RECIPE_NAME_MAX_BYTES + 1)
+            .position(|byte| *byte == 0)
+        else {
+            continue;
+        };
+        let Some(recipe_name) = tail
+            .get(..length)
+            .filter(|name| !name.is_empty() && name.iter().all(u8::is_ascii_graphic))
+        else {
+            continue;
+        };
+        records.push(FeatureNameRecord {
+            feature_id,
+            schema: SchemaClass::from(schema_class),
+            parent: parent_feature_id,
+            recipe_name: recipe_name.to_vec(),
+            offset: marker,
+        });
+    }
+    records
+}
+
+fn recipe_bindings(payload: &[u8]) -> Vec<(u32, FeatureRecipeBinding)> {
+    name_records(payload)
+        .into_iter()
+        .filter_map(|record| {
+            let (_, recipe) = FEATURE_RECIPES.iter().find(|(name, _)| {
+                name.strip_suffix(b"\0".as_slice()) == Some(record.recipe_name.as_slice())
+            })?;
+            Some((
+                record.feature_id,
                 FeatureRecipeBinding {
                     recipe: *recipe,
-                    root_schema_class: SchemaClass::from(schema_class),
-                    parent_feature_id,
-                    offset: marker,
+                    root_schema_class: record.schema,
+                    parent_feature_id: record.parent,
+                    offset: record.offset,
                 },
-            ));
-        }
-    }
-    bindings
+            ))
+        })
+        .collect()
 }
 
 fn agreeing_recipe_binding(bindings: &[FeatureRecipeBinding]) -> Option<FeatureRecipeBinding> {
@@ -969,6 +1021,38 @@ mod tests {
             b"\xe3\x94",
         ] {
             assert!(audit_events(data).is_empty(), "{data:02x?}");
+        }
+    }
+
+    #[test]
+    fn name_records_read_any_complete_recipe_name() {
+        use super::name_records;
+        let data = b"\xf7\x01\x04\x83\x95\xf6\x02Sweep 1\0\xf6\x00featvarswp\0";
+        let records = name_records(data);
+        let [record] = records.as_slice() else {
+            panic!("one name record: {records:?}");
+        };
+        assert_eq!(record.feature_id, 4);
+        assert_eq!(record.parent, 2);
+        assert_eq!(record.recipe_name, b"featvarswp");
+    }
+
+    #[test]
+    fn name_records_refuse_incomplete_and_unbounded_recipe_names() {
+        use super::name_records;
+        let prefix = b"\xf7\x01\x04\x83\x95\xf6\x02Sweep 1\0\xf6\x00".as_slice();
+        for tail in [
+            // No terminator.
+            b"featvarswp".to_vec(),
+            // Empty.
+            b"\0".to_vec(),
+            // A control byte.
+            b"feat\x01\0".to_vec(),
+            // Longer than the bound.
+            [vec![b'a'; super::RECIPE_NAME_MAX_BYTES + 1], vec![0]].concat(),
+        ] {
+            let data = [prefix, &tail].concat();
+            assert!(name_records(&data).is_empty(), "{data:02x?}");
         }
     }
 

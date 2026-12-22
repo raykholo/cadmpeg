@@ -81,6 +81,9 @@ pub(super) fn project(
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
+    losses.extend(path_sweep_loss_notes(
+        timeline.iter().map(|record| &record.operation),
+    ));
     let walls = timeline
         .iter()
         .filter(|record| {
@@ -538,6 +541,39 @@ fn project_feature(
 
 #[cfg(test)]
 mod tests;
+
+/// The loss notes of the trajectory sweeps and blends among `operations`: every
+/// sweep assumes a constant section, and a sweep or blend without a name record
+/// rests on its feature form alone.
+fn path_sweep_loss_notes<'a>(
+    operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
+) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    let (mut sweeps, mut unwitnessed) = (0_usize, 0_usize);
+    for operation in operations {
+        match operation {
+            crate::decode::operation::Operation::Sweep(sweep) => {
+                sweeps += 1;
+                unwitnessed += usize::from(!sweep.witnessed);
+            }
+            crate::decode::operation::Operation::Blend(blend) => {
+                unwitnessed += usize::from(!blend.witnessed);
+            }
+            _ => {}
+        }
+    }
+    let mut notes = Vec::new();
+    if sweeps != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureSweepSectionConstantAssumed.note(format!(
+            "{sweeps} trajectory sweep feature(s) are stated with a constant section; no read field separates a constant section from a variable one."
+        )));
+    }
+    if unwitnessed != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureSweepBlendFormOnly.note(format!(
+            "{unwitnessed} trajectory sweep or blend feature(s) are read from the feature form alone, without a feature name record."
+        )));
+    }
+    notes
+}
 
 /// The loss notes of the flange features among `operations`: every flange
 /// keeps its attachment unread. A flange whose bend angle was read from a

@@ -26,6 +26,7 @@ pub(in super::super) fn feature_section_sweep_semantics_conflict(
     feature_id: u32,
 ) -> bool {
     feature_recipe_schema_conflict(scan, feature_id)
+        || feature_form_contradicts_recipe(scan, feature_id)
         || current_feature_operation(&scan.features.operations, feature_id).is_some_and(
             |operation| {
                 operation.recipe.is_conflicting()
@@ -43,7 +44,9 @@ pub(in super::super) fn admitted_feature_recipe(
     scan: &ContainerScan,
     feature_id: u32,
 ) -> Option<crate::feature::operations::FeatureRecipe> {
-    if feature_recipe_schema_conflict(scan, feature_id) {
+    if feature_recipe_schema_conflict(scan, feature_id)
+        || feature_form_contradicts_recipe(scan, feature_id)
+    {
         return None;
     }
     let stored = current_feature_recipe(&scan.features.operations, feature_id);
@@ -51,6 +54,29 @@ pub(in super::super) fn admitted_feature_recipe(
         (Some(stored), Some(formed)) => (stored == formed).then_some(stored),
         (stored, formed) => stored.or(formed),
     }
+}
+
+/// Whether a row states the form of a trajectory sweep or a blend beside a
+/// stored linear or rotational recipe.
+fn feature_form_contradicts_recipe(scan: &ContainerScan, feature_id: u32) -> bool {
+    current_feature_recipe(&scan.features.operations, feature_id).is_some()
+        && scan
+            .features
+            .rows
+            .iter()
+            .filter(|row| row.feature_id == feature_id)
+            .any(|row| {
+                matches!(
+                    row.root_schema_class,
+                    Some(SchemaClass::Protrusion | SchemaClass::Cut)
+                ) && matches!(
+                    row.feature_form(),
+                    Some(
+                        crate::feature::rows::TRAJECTORY_SWEEP_FORM
+                            | crate::feature::rows::BLEND_FORM
+                    )
+                )
+            })
 }
 
 /// The section-sweep recipe that every `AllFeatur` row of the feature states

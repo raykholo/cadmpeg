@@ -180,6 +180,8 @@ pub(super) struct Sweep {
     pub(super) effect: Effect,
     /// Whether the result is a solid or a sheet.
     pub(super) solid: Option<bool>,
+    /// Whether a feature name record states the sweep beside the feature form.
+    pub(super) witnessed: bool,
 }
 
 /// Sections joined into one solid or sheet.
@@ -190,6 +192,8 @@ pub(super) struct Blend {
     pub(super) effect: Effect,
     /// Whether the result is a solid or a sheet.
     pub(super) solid: Option<bool>,
+    /// Whether a feature name record states the blend beside the feature form.
+    pub(super) witnessed: bool,
 }
 
 /// The head and bottom of a hole.

@@ -1008,6 +1008,63 @@ fn protrusion_row_of_form(form: u8) -> Vec<u8> {
     )
 }
 
+/// A form-4 or form-8 protrusion row with a name record that states `recipe`.
+fn protrusion_row_with_recipe(form: u8, recipe: &str) -> Vec<u8> {
+    let mut status = b"Protrusion id 4\0\xf7\x01\x04\x83\x95\xf6\x01Sweep 1\0\xf6\x00".to_vec();
+    status.extend_from_slice(recipe.as_bytes());
+    status.push(0);
+    build_prt(
+        "c",
+        &[
+            (
+                "AllFeatur",
+                vec![4, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, form],
+            ),
+            ("MdlStatus", status),
+        ],
+    )
+}
+
+#[test]
+fn decode_reports_a_witnessed_sweep_without_the_form_only_loss() {
+    for (data, form_only) in [
+        (protrusion_row_of_form(4), true),
+        (protrusion_row_with_recipe(4, "featvarswp"), false),
+    ] {
+        let result = CreoCodec
+            .decode(&mut Cursor::new(data), &DecodeOptions::default())
+            .expect("decode");
+        let feature = design::feature(result.ir(), 4);
+        assert!(matches!(
+            feature.definition.operation,
+            FeatureOperation::Sweep(_)
+        ));
+        let reports = |text: &str| {
+            result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.message.contains(text))
+        };
+        assert!(reports("stated with a constant section"));
+        assert_eq!(reports("from the feature form alone"), form_only);
+    }
+}
+
+#[test]
+fn decode_keeps_a_sweep_form_native_beside_another_recipe() {
+    for recipe in ["protblend", "protextrude", "unknownrecipe"] {
+        let result = CreoCodec
+            .decode(
+                &mut Cursor::new(protrusion_row_with_recipe(4, recipe)),
+                &DecodeOptions::default(),
+            )
+            .expect("decode");
+        let feature = design::feature(result.ir(), 4);
+        assert_eq!(design::native_kind(feature), "creo:917", "{recipe}");
+    }
+}
+
 #[test]
 fn decode_types_a_trajectory_sweep_form_with_an_unread_path() {
     let result = CreoCodec

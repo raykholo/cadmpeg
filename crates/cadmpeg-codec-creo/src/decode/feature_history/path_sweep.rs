@@ -1,25 +1,54 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Trajectory sweeps and blends, which the feature form of a section-sweep
-//! row selects.
+//! row selects and the recipe name of a feature name record confirms.
 
 use cadmpeg_ir::design::ids::SketchId;
 
 use super::super::operation::{Blend, Operation, Sweep};
 use super::super::sketch_ids::model_sketch_id;
+use super::super::sketch_transfer::recipe::feature_section_sweep_semantics_conflict;
 use super::super::source_carriers::SourceUnitCarriers;
 use super::super::uniqueness::{exactly_one, unique_feature_profile_ref};
 use super::draft::section_sweep_boolean_operation;
 use crate::container::ContainerScan;
 use crate::feature::definitions::FeatureDefinition;
-use crate::feature::operations::CurveChainReference;
+use crate::feature::operations::{CurveChainReference, FeatureNameRecord};
 use crate::feature::rows::{unanimous_form, BLEND_FORM, TRAJECTORY_SWEEP_FORM};
 use crate::feature::schema::SchemaClass;
+
+/// The recipe name of a trajectory sweep protrusion or cut.
+const TRAJECTORY_SWEEP_RECIPE: &[u8] = b"featvarswp";
+/// The recipe name of a blend protrusion. No blend cut recipe name is known.
+const BLEND_PROTRUSION_RECIPE: &[u8] = b"protblend";
 
 /// The sections of a blend whose stored order does not change its solid.
 const BLEND_SECTIONS: usize = 2;
 
 /// The reference type of a curve chain in a model reference list.
 const CURVE_CHAIN_REFERENCE: u32 = 3;
+
+/// Whether the name records of the feature state its form: `Some(true)` when
+/// every record states `recipe` under the class of the rows, `Some(false)` when
+/// the feature has no record, and `None` when a record states another recipe or
+/// class.
+fn name_record_witness(
+    records: &[FeatureNameRecord],
+    feature_id: u32,
+    class: SchemaClass,
+    recipe: Option<&[u8]>,
+) -> Option<bool> {
+    let mut witnessed = false;
+    for record in records
+        .iter()
+        .filter(|record| record.feature_id == feature_id)
+    {
+        if record.schema != class || Some(record.recipe_name.as_slice()) != recipe {
+            return None;
+        }
+        witnessed = true;
+    }
+    Some(witnessed)
+}
 
 /// The sections that definitions owned by the feature state, in stored order.
 fn owned_sections<'a>(
@@ -61,11 +90,16 @@ pub(super) fn path_sweep_operation(
     feature_id: u32,
     schema_class: Option<SchemaClass>,
 ) -> Option<Operation> {
-    let kind = match schema_class? {
+    let class = schema_class?;
+    let kind = match class {
         SchemaClass::Protrusion => "Protrusion",
         SchemaClass::Cut => "Cut",
         _ => return None,
     };
+    if feature_section_sweep_semantics_conflict(scan, feature_id) {
+        return None;
+    }
+    let records = &scan.features.name_records;
     let effect = section_sweep_boolean_operation(None, kind, false, source_carriers.prior_body());
     match unanimous_form(&scan.features.rows, feature_id)? {
         TRAJECTORY_SWEEP_FORM => Some(Operation::Sweep(Sweep {
@@ -79,8 +113,16 @@ pub(super) fn path_sweep_operation(
             .filter(|sketch| source_carriers.section(sketch).is_some()),
             effect,
             solid: None,
+            witnessed: name_record_witness(
+                records,
+                feature_id,
+                class,
+                Some(TRAJECTORY_SWEEP_RECIPE),
+            )?,
         })),
         BLEND_FORM => {
+            let recipe = (class == SchemaClass::Protrusion).then_some(BLEND_PROTRUSION_RECIPE);
+            let witnessed = name_record_witness(records, feature_id, class, recipe)?;
             let sections = owned_sections(&scan.features.definitions, feature_id)
                 .into_iter()
                 .filter_map(|definition| model_sketch_id(scan, definition))
@@ -90,6 +132,7 @@ pub(super) fn path_sweep_operation(
                 sections,
                 effect,
                 solid: None,
+                witnessed,
             }))
         }
         _ => None,
@@ -98,9 +141,10 @@ pub(super) fn path_sweep_operation(
 
 #[cfg(test)]
 mod tests {
-    use super::path_section;
+    use super::{name_record_witness, path_section};
     use crate::feature::definitions::{DefinitionIdentity, FeatureDefinition};
-    use crate::feature::operations::CurveChainReference;
+    use crate::feature::operations::{CurveChainReference, FeatureNameRecord};
+    use crate::feature::schema::SchemaClass;
 
     fn definition(id: u32, owner: u32, name: &str) -> FeatureDefinition {
         let mut body = b"gsec_ptr\0\xe0\x0aname\0".to_vec();
@@ -136,6 +180,40 @@ mod tests {
             member_ids: vec![11, 12],
             offset: 0,
         }
+    }
+
+    fn record(schema: SchemaClass, recipe: &[u8]) -> FeatureNameRecord {
+        FeatureNameRecord {
+            feature_id: 7,
+            schema,
+            parent: 1,
+            recipe_name: recipe.to_vec(),
+            offset: 0,
+        }
+    }
+
+    #[test]
+    fn a_name_record_witnesses_refuses_or_is_absent() {
+        let sweep = record(SchemaClass::Protrusion, b"featvarswp");
+        let witness = |records: &[FeatureNameRecord]| {
+            name_record_witness(records, 7, SchemaClass::Protrusion, Some(b"featvarswp"))
+        };
+        assert_eq!(witness(&[]), Some(false));
+        assert_eq!(witness(&[sweep.clone(), sweep.clone()]), Some(true));
+        for other in [
+            record(SchemaClass::Protrusion, b"protblend"),
+            record(SchemaClass::Protrusion, b"protextrude"),
+            record(SchemaClass::Protrusion, b"unknownrecipe"),
+            record(SchemaClass::Cut, b"featvarswp"),
+        ] {
+            assert_eq!(witness(std::slice::from_ref(&other)), None, "{other:?}");
+            assert_eq!(witness(&[sweep.clone(), other]), None);
+        }
+        // No recipe name is known for this form, so any record refuses it.
+        assert_eq!(
+            name_record_witness(&[sweep], 7, SchemaClass::Protrusion, None),
+            None
+        );
     }
 
     #[test]

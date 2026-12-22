@@ -2246,3 +2246,11 @@ the assembly sections outside `NeuAsmSld.members`.
 **Known.** The decoder reads a `Hole` feature with its stored name, and its diameter, depth, head, bottom, and axis stay unread. The body holds no surface, edge, or datum cylinder that the feature owns. A hole feature of the same model that owns geometry reads fully.
 
 **Need.** A model with one hole, saved once as made, once with the hole feature suppressed, and once with the hole feature failed by deleting its placement reference, so that the changed bytes show which state the row stores.
+
+### DE-57. Constant and variable section of a trajectory sweep
+
+**Question.** Which stored field states that the section of a form-`4` sweep stays constant along its path, or changes?
+
+**Known.** `creo_prt.md` §6 reads feature form `4` with the recipe name `featvarswp` as a trajectory sweep and assumes a constant section. Neither the form nor the recipe name states which of the two it is. A variable section can follow additional trajectories or a `trajpar` section relation; their stored form in a sweep is not established, so their absence from the decoded records does not prove a constant section.
+
+**Need.** Two saves of one part along the same path with the same start section: one constant-section sweep and one variable-section sweep whose only change is one section dimension driven by a `trajpar` relation. Compare the feature rows, the choice fields, the owned section definitions and their relation tables, and the name records. A third save that varies the section with a second trajectory and no relation shows whether the two methods share a field.

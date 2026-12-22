@@ -5149,19 +5149,35 @@ body for subsequent Boolean classification.
 In a class-916 or class-917 positional feature row, feature form `1` selects a
 linear section sweep and feature form `2` selects a rotational section sweep.
 Feature form `4` selects a trajectory sweep and feature form `8` selects a
-blend, when every row of the feature states that form and no recipe is
-admitted. A trajectory sweep transfers as a sweep. Its path is inferred, with
-the loss `feature.sweep-path-inferred`, when its reference list holds one curve
+blend, when every row of the feature states that form and no linear or
+rotational recipe is stored. A linear or rotational recipe beside form `4` or
+`8` is a disagreement, and the operation stays native.
+
+The feature name record
+`f7 <record-ref> <feature-id> <schema-class> f6 <parent-id> <display-name> 00 f6 00 <recipe> 00`
+is a second witness of these two forms. The recipe name `featvarswp` states a
+trajectory sweep of either class, and `protblend` states an additive blend. The
+record confirms the form only when every name record of the feature states that
+recipe under the class of the rows. Another recipe name, another class, or
+records that differ leave the operation native. A feature with no name record
+is read from the form alone and is reported with
+`creo/feature.sweep-blend-form-only`. A name record without a row of the
+feature does not state a feature.
+
+A trajectory sweep transfers as a sweep of one constant section. The constant
+section is assumed, not read: `featvarswp` does not distinguish it from a
+variable section (`DE-57`), and every such sweep is reported with
+`creo/feature.sweep-section-constant-assumed`. Its path is inferred, with the
+loss `feature.sweep-path-inferred`, when its reference list holds one curve
 chain of another feature and exactly one section definition that the sweep does
 not own has the `gsec_ptr` name that the chain entry states. Otherwise the path
-is unread. A section entity of a trajectory sweep or a blend is a profile entity
-when a generated-table entry of the feature names it as source and resolves to a
-surface row of the feature. A blend
-transfers as a loft when the feature owns exactly two section definitions;
-their sketches are the loft sections and the feature owns them. The order of
-two sections does not change the solid. A blend with another number of owned
-sections stays native. No record read here states a section correspondence or
-an end condition.
+is unread. A section entity of a trajectory sweep or a blend is a profile
+entity when a generated-table entry of the feature names it as source and
+resolves to a surface row of the feature. A blend transfers as a loft when the
+feature owns exactly two section definitions; their sketches are the loft
+sections and the feature owns them. The order of two sections does not change
+the solid. A blend with another number of owned sections stays native. No
+record read here states a section correspondence or an end condition.
 
 The sketch plane of a later blend section can be a `NovisGeom` plane row whose
 positional `local_sys` chunk follows the compound close of the row. That chunk

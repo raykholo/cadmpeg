@@ -39,7 +39,7 @@ use crate::feature::definitions::FeatureDefinition;
 use crate::feature::dimensions::ModelDimension;
 use crate::feature::entity::{FeatureEntity, FeatureEntityReference, FeatureEntityTable};
 use crate::feature::operations::{
-    CurveChainReference, FeatureOperation, FeatureOperationState, FeatureRecipe,
+    CurveChainReference, FeatureNameRecord, FeatureOperation, FeatureOperationState, FeatureRecipe,
     FeatureReferenceName,
 };
 use crate::feature::rows::{
@@ -657,6 +657,9 @@ pub(crate) struct FeatureScan {
     pub(crate) section_transforms: Vec<FeatureSectionTransform>,
     /// Every stored feature-operation state from `MdlStatus` and `DEPDB_DATA`, in byte order.
     pub(crate) operation_states: Vec<FeatureOperationState>,
+    /// Every feature name record from `MdlStatus` and `DEPDB_DATA`, in byte
+    /// order. A record does not prove that its feature exists.
+    pub(crate) name_records: Vec<FeatureNameRecord>,
     /// Unambiguous or consensus feature-operation projection for each identifier.
     pub(crate) operations: Vec<FeatureOperation>,
     /// Features with a stored operation that the audit trail deletes and no
@@ -2663,6 +2666,21 @@ fn feature_operation_states(
     )
 }
 
+fn feature_name_records(
+    sections: &[ScannedSection<'_>],
+) -> Result<Vec<FeatureNameRecord>, CodecError> {
+    collect_section_records_result(
+        sections.iter().filter(|section| {
+            section.section.name() == "MdlStatus" || section.section.name() == "DEPDB_DATA"
+        }),
+        |bytes| Ok(feature::operations::name_records(bytes)),
+        |record, base| {
+            record.offset += base;
+        },
+        |record| record.offset,
+    )
+}
+
 fn feature_audit_events(
     sections: &[ScannedSection<'_>],
 ) -> Result<Vec<feature::operations::FeatureAuditEvent>, CodecError> {
@@ -3244,6 +3262,7 @@ pub(crate) fn scan_bytes<'a>(
     let face_components = topology::face_components(&curve_topology_rows)?;
     let datum_planes = datum_planes(sections, &mut local_work_cap_losses)?;
     let feature_operation_states = feature_operation_states(sections)?;
+    let feature_name_records = feature_name_records(sections)?;
     let model_dimensions = model_dimensions(sections)?;
     let mut feature_operations = feature::operations::project_states(&feature_operation_states);
     let feature_reference_names = feature_reference_names(sections);
@@ -3536,6 +3555,7 @@ pub(crate) fn scan_bytes<'a>(
             definitions: feature_definitions,
             section_transforms: feature_section_transforms,
             operation_states: feature_operation_states,
+            name_records: feature_name_records,
             operations: feature_operations,
             deleted_feature_ids,
             reference_names: feature_reference_names,
