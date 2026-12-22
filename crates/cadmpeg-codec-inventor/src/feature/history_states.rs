@@ -715,6 +715,8 @@ pub(crate) fn join(index: &StateIndex, inputs: &Inputs<'_>) -> Vec<FeatureHistor
         }
     }
     let mut records = Vec::new();
+    let mut solid_steps = Vec::new();
+    let mut checks = Vec::new();
     for node in inputs.nodes.nodes {
         let native = node.record.as_str();
         let Some(feature) = features.get(native) else {
@@ -758,6 +760,15 @@ pub(crate) fn join(index: &StateIndex, inputs: &Inputs<'_>) -> Vec<FeatureHistor
             None
         };
         let source_index = feature.header.source_index;
+        let solid = node.active()
+            && !node.flat_pattern
+            && link
+                .and_then(|id| links.get(id))
+                .is_some_and(|link| link.state == 0 && link.header_value == 0);
+        if solid {
+            solid_steps.push((node.ordinal, records.len()));
+        }
+        checks.push((check, key, stated));
         records.push(bind(
             index,
             FeatureHistoryState {
@@ -779,7 +790,75 @@ pub(crate) fn join(index: &StateIndex, inputs: &Inputs<'_>) -> Vec<FeatureHistor
             stated,
         ));
     }
+    solid_steps.sort_unstable();
+    if solid_steps.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        return records;
+    }
+    let steps = solid_steps
+        .iter()
+        .map(|(_, slot)| *slot)
+        .collect::<Vec<_>>();
+    if let Some((slot, ordinal)) = remaining_state(index, &records, &steps) {
+        let mut inferred = index.clone();
+        inferred.first.insert(records[slot].source_index, ordinal);
+        let (check, key, stated) = checks[slot];
+        records[slot] = bind(&inferred, records[slot].clone(), check, key, stated);
+    }
     records
+}
+
+fn remaining_state(
+    index: &StateIndex,
+    records: &[FeatureHistoryState],
+    steps: &[usize],
+) -> Option<(usize, u32)> {
+    let mut occupied = BTreeSet::new();
+    let mut missing = None;
+    for &slot in steps {
+        let record = &records[slot];
+        match record.binding {
+            Binding::Bound => {
+                if !occupied.insert(record.state_after?.ordinal) {
+                    return None;
+                }
+            }
+            Binding::Unbound {
+                reason: UnboundReason::NoTag,
+            } if !index.first.contains_key(&record.source_index) => {
+                if missing.replace(slot).is_some() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    let slot = missing?;
+    let mut remaining = index
+        .states
+        .iter()
+        .enumerate()
+        .filter_map(|(ordinal, state)| {
+            let ordinal = u32::try_from(ordinal).ok()?;
+            (!state.body_keys.is_empty() && !occupied.contains(&ordinal)).then_some(ordinal)
+        });
+    let ordinal = remaining.next()?;
+    if remaining.next().is_some() {
+        return None;
+    }
+    let order = steps
+        .iter()
+        .map(|&step| {
+            if step == slot {
+                Some(ordinal)
+            } else {
+                records[step].state_after.map(|state| state.ordinal)
+            }
+        })
+        .collect::<Option<Vec<_>>>()?;
+    order
+        .windows(2)
+        .all(|pair| pair[0] < pair[1])
+        .then_some((slot, ordinal))
 }
 
 /// Fill the states and the binding of one record.
@@ -960,6 +1039,7 @@ pub(crate) struct Projection {
     /// Features that retain a state from a naming tag with a stored schema
     /// other than the carrier schema, bound or not.
     pub(crate) schema_assumed: usize,
+    pub(crate) order_assumed: usize,
     /// History bodies of the joined features.
     pub(crate) bodies: super::history_bodies::Built,
     /// The classified effect of each joined feature's step on the part
@@ -973,6 +1053,7 @@ impl Projection {
             records: Vec::new(),
             unread,
             schema_assumed: 0,
+            order_assumed: 0,
             bodies: super::history_bodies::Built::default(),
             step_effects: BTreeMap::new(),
         }
@@ -1008,6 +1089,13 @@ pub(crate) fn project(
         "join Inventor features to history states",
     )?;
     let schema_assumed = schema_assumed(&records, &closed.index);
+    let order_assumed = records
+        .iter()
+        .filter(|record| {
+            matches!(record.binding, Binding::Bound)
+                && !closed.index.first.contains_key(&record.source_index)
+        })
+        .count();
     let bodies = super::history_bodies::build(ctx, carrier, closed, &records, inputs.nodes.nodes)?;
     let part_keys = super::step_effects::part_solid_keys(inputs.kernel_links, carrier);
     let step_effects = super::step_effects::classify(
@@ -1021,6 +1109,7 @@ pub(crate) fn project(
         records,
         unread: None,
         schema_assumed,
+        order_assumed,
         bodies,
         step_effects,
     })
@@ -1044,6 +1133,11 @@ pub(crate) fn unread_note(unread: Unread) -> LossNote {
 pub(crate) fn losses(projection: &Projection) -> Vec<LossNote> {
     use crate::loss::InventorLossCode;
     let mut notes = Vec::new();
+    if projection.order_assumed > 0 {
+        notes.push(InventorLossCode::FeatureHistoryStateOrderAssumed.note(
+            "Bound the sole untagged live solid step to the sole unused solid state; each other live solid step has a distinct bound state and both orders agree.",
+        ));
+    }
     if projection.schema_assumed > 0 {
         notes.push(InventorLossCode::KernelHistoryTagSchemaAssumed.note(format!(
             "{} feature(s) retain a history state from a naming tag whose stored schema differs from the carrier schema, including features that the body check leaves unbound; the state assumes that the tag still names the feature.",
