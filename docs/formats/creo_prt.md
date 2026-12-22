@@ -4287,6 +4287,10 @@ the inherited prototype without repeating its fields. That elided prototype
 contributes one entry to the declared count but does not create another segment
 entity. A positional segment table is complete when the elided prototype plus
 its complete replay rows equals the declared count.
+The prototype frame of a positional `segtab` can hold a row:
+`<table-class> fb e2 f7 <row-class> <row> ... f2 f7 <table-class> e2`. That row
+has the replay-row layout and is a segment of the section. It is the first
+declared entry, so no entry is elided.
 Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
 `type`. The wrapper does not change the following field layout. It states the
 row's construction class: a line, arc, or point row (types `2`, `3`, `5`) with
@@ -4762,6 +4766,12 @@ feature must select exactly one unlabeled instance. Definitions without this
 reciprocal unique join have no owner. They remain section definitions and
 retain their complete bounded body. Replay order does not define feature
 identity.
+
+A positional definition takes its table classes from the labelled section
+before it. A labelled `feat_defs_<id>` record that holds no `gsec2d_ptr`
+section and no table of a class, such as a placement template, does not
+replace that class. Such a record can stand between a labelled section and its
+positional instances.
 
 A section definition, labelled or replayed, that the joins above leave without
 an owner and whose placement record states a sketch-plane identifier is owned
@@ -6290,8 +6300,9 @@ or sibling section records are not segment rows.
 
 In an instantiated positional definition, the `S2D<N>` name terminator is
 followed immediately by the unlabeled `segtab_ptr` array body. Its `f8` extent
-bounds the section-entry table. Its first declared entry is the inherited
-prototype closed by `f2 f7 <table-class> e2`; subsequent entries are replay
+bounds the section-entry table. Its first declared entry is the row in the
+prototype frame, or an inherited prototype where that frame holds no row. The
+frame closes with `f2 f7 <table-class> e2`; subsequent entries are replay
 rows. Decoded line, arc, and point rows are the entries with segment type `2`,
 `3`, and `5`. A positional replay row body begins with its optional `c1 00`
 type wrapper or its segment-type field and includes the terminal `e2` row

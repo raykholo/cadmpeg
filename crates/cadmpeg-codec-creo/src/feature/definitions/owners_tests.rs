@@ -1222,3 +1222,26 @@ fn an_owner_names_a_definition_without_an_identifier_only_when_no_other_definiti
     };
     assert_eq!(ids(vec![with(None, Some(247)), bound]), [0, 247]);
 }
+
+#[test]
+fn positional_segment_table_reads_the_row_in_the_prototype_position() {
+    let mut payload = b"\xe3S2D0004\0\xf8\x03\xf7\x01\xfb\xe2\xf7\x02".to_vec();
+    payload.extend_from_slice(&[2, 0, 0, 0, 5, 6, 0xf6, 0, 0, 0xf6, 0xf6, 41, 0xe2]);
+    payload.extend_from_slice(b"\xf2\xf7\x01\xe2");
+    payload.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 42, 0xe2, 0xe3]);
+    payload.extend_from_slice(&[2, 0, 0, 0, 8, 9, 0xf6, 0, 0, 0xf6, 0xf6, 43, 0xe2]);
+
+    let segments =
+        { positional_segment_table(&payload, 0, payload.len()) }.expect("segment table admitted");
+
+    assert!(!segments.has_elided_prototype);
+    assert!(segments.is_complete());
+    assert_eq!(
+        segments
+            .rows
+            .ordinary()
+            .map(|row| row.external_id)
+            .collect::<Vec<_>>(),
+        [41, 42, 43]
+    );
+}

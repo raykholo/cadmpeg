@@ -2537,13 +2537,21 @@ fn segment_table_body(
         rows.push(row);
     }
     let first_row = cursor;
+    // A positional table can hold a row in the prototype position, before the
+    // close of the prototype frame. That row is a section segment.
+    let prototype_position_row = has_elided_prototype
+        .then(|| prototype_position_segment_row(payload, after_count, close))
+        .flatten();
+    let has_elided_prototype = has_elided_prototype && prototype_position_row.is_none();
     // The declared count of an elided-prototype table counts the prototype row
     // that the body does not carry. A declared count below that one row states
     // a body-row count the table cannot hold, and refuses the table.
-    let declared_body_rows = match prototype_row {
-        PrototypeRow::Elided => declared_count.checked_sub(1)?,
-        PrototypeRow::Present => declared_count,
+    let declared_body_rows = if has_elided_prototype {
+        declared_count.checked_sub(1)?
+    } else {
+        declared_count
     };
+    rows.extend(prototype_position_row);
     let Ok(row_limit) = usize::try_from(declared_body_rows) else {
         return None;
     };
@@ -2556,95 +2564,23 @@ fn segment_table_body(
         if row_start != next_row {
             first_unread.get_or_insert(next_row);
         }
-        let kind_offset = if matches!(
-            payload.get(cursor..cursor + 2),
-            Some([0xc0, 0x80] | [0xc1, 0x00])
-        ) {
-            cursor + 2
-        } else {
-            cursor
-        };
-        if payload.get(kind_offset).is_none_or(|kind| *kind > 0x7f)
-            || (row_start != first_row
-                && !matches!(preceding_byte(payload, row_start), Some(0xe2 | 0xe3)))
+        if row_start != first_row
+            && !matches!(preceding_byte(payload, row_start), Some(0xe2 | 0xe3))
         {
             cursor += 1;
             continue;
         }
-        let mut p = kind_offset;
-        let (kind_raw, next) = segment_int(payload, p);
-        p = next;
-        let Some(kind) = kind_raw else {
+        let Some((row, terminator)) = segment_row_at(payload, row_start) else {
             cursor += 1;
             continue;
         };
-        let Some(prefix) = segment_slots(payload, &mut p, 7) else {
-            cursor += 1;
-            continue;
-        };
-        let directions = [prefix[0], prefix[1], prefix[2]];
-        let point0 = prefix[3];
-        let point1 = prefix[4];
-        let center_id = prefix[5];
-        let arc_orientation = prefix[6];
-        let verhor_flag = payload.get(p) == Some(&0xf5);
-        let vertical_horizontal = if verhor_flag {
-            p += 1;
-            if segment_slots(payload, &mut p, 1).is_none() {
-                cursor += 1;
-                continue;
+        if let Some(row) = row {
+            rows.push(row);
+            if first_unread.is_none() {
+                next_row = terminator + 1;
             }
-            None
-        } else {
-            let Some(values) = segment_slots(payload, &mut p, 1) else {
-                cursor += 1;
-                continue;
-            };
-            values[0]
-        };
-        let Some(suffix) = segment_slots(payload, &mut p, 3) else {
-            cursor += 1;
-            continue;
-        };
-        let radius_ref = suffix[0];
-        let radius2_ref = suffix[1];
-        let Some(external_id) = suffix[2] else {
-            cursor += 1;
-            continue;
-        };
-        if payload.get(p) == Some(&0xe2) {
-            let row = FeatureOpaqueSegment {
-                kind,
-                directions,
-                point_ids: [point0, point1],
-                center_id,
-                arc_orientation,
-                vertical_horizontal,
-                radius_ref,
-                radius2_ref,
-                external_id,
-                body: Vec::new(),
-                offset: row_start,
-            };
-            if let Some(mut row) = typed_segment_row(row, kind_offset != row_start) {
-                match &mut row {
-                    SegmentRow::Opaque(opaque) => {
-                        opaque.body = payload[row_start..=p].to_vec();
-                    }
-                    SegmentRow::Ordinary(segment) => {
-                        segment.body = payload[row_start..=p].to_vec();
-                    }
-                    _ => {}
-                }
-                rows.push(row);
-                if first_unread.is_none() {
-                    next_row = p + 1;
-                }
-            }
-            cursor = p + 1;
-        } else {
-            cursor += 1;
         }
+        cursor = terminator + 1;
     }
     Some(FeatureSegmentTable {
         declared_count,
@@ -2653,6 +2589,75 @@ fn segment_table_body(
         rows: SegmentRows::from_parsed_rows(rows, first_unread.unwrap_or(next_row)),
         offset: table,
     })
+}
+
+/// The segment row stored between `<table class> fb e2 <row class>` and the
+/// close of a positional table's prototype frame.
+fn prototype_position_segment_row(
+    payload: &[u8],
+    after_count: usize,
+    close: usize,
+) -> Option<SegmentRow> {
+    (payload.get(after_count) == Some(&psb::token::ENTITY_REF)).then_some(())?;
+    let (_, after_table_class) = psb::reference_id(payload, after_count + 1).ok()?;
+    let row_class = after_table_class.checked_add(2)?;
+    (payload.get(after_table_class..row_class) == Some(&[0xfb, 0xe2])
+        && payload.get(row_class) == Some(&psb::token::ENTITY_REF))
+    .then_some(())?;
+    let (_, row_start) = psb::reference_id(payload, row_class + 1).ok()?;
+    let (row, terminator) = segment_row_at(payload, row_start)?;
+    row.filter(|_| terminator < close)
+}
+
+/// Read the positional segment row at `row_start`. Returns the typed row, when
+/// its kind admits one, and the offset of the `e2` that ends it.
+fn segment_row_at(payload: &[u8], row_start: usize) -> Option<(Option<SegmentRow>, usize)> {
+    let kind_offset = if matches!(
+        payload.get(row_start..row_start + 2),
+        Some([0xc0, 0x80] | [0xc1, 0x00])
+    ) {
+        row_start + 2
+    } else {
+        row_start
+    };
+    payload.get(kind_offset).filter(|kind| **kind <= 0x7f)?;
+    let (kind, mut p) = segment_int(payload, kind_offset);
+    let kind = kind?;
+    let prefix = segment_slots(payload, &mut p, 7)?;
+    let vertical_horizontal = if payload.get(p) == Some(&0xf5) {
+        p += 1;
+        segment_slots(payload, &mut p, 1)?;
+        None
+    } else {
+        segment_slots(payload, &mut p, 1)?[0]
+    };
+    let suffix = segment_slots(payload, &mut p, 3)?;
+    let external_id = suffix[2]?;
+    (payload.get(p) == Some(&0xe2)).then_some(())?;
+    let row = FeatureOpaqueSegment {
+        kind,
+        directions: [prefix[0], prefix[1], prefix[2]],
+        point_ids: [prefix[3], prefix[4]],
+        center_id: prefix[5],
+        arc_orientation: prefix[6],
+        vertical_horizontal,
+        radius_ref: suffix[0],
+        radius2_ref: suffix[1],
+        external_id,
+        body: Vec::new(),
+        offset: row_start,
+    };
+    let mut row = typed_segment_row(row, kind_offset != row_start);
+    match &mut row {
+        Some(SegmentRow::Opaque(opaque)) => {
+            opaque.body = payload[row_start..=p].to_vec();
+        }
+        Some(SegmentRow::Ordinary(segment)) => {
+            segment.body = payload[row_start..=p].to_vec();
+        }
+        _ => {}
+    }
+    Some((row, p))
 }
 
 /// Type a framed row by its family. `construction` is the row's stored class,
@@ -7256,6 +7261,11 @@ fn definitions_in_ranges(
             }
         }
         outlines.as_mut_slice().sort_by_key(|left| left.offset);
+        // A labelled record declares the replay schema when it holds a section.
+        // One that holds none, such as a placement template, keeps the schema
+        // of the section before it.
+        let declares_section =
+            !positional && find_bytes(payload, b"gsec2d_ptr\0", start, end).is_some();
         let variables = match variable_table(payload, start, end, &cache) {
             Some(variables) => Some(variables),
             None if positional => match replay_variable_class {
@@ -7266,7 +7276,7 @@ fn definitions_in_ranges(
             },
             None => None,
         };
-        if !positional {
+        if declares_section || (!positional && variables.is_some()) {
             replay_variable_class = variables.as_ref().and_then(|table| table.entity_ref);
         }
         let segments = match segment_table(payload, start, end) {
@@ -7289,8 +7299,10 @@ fn definitions_in_ranges(
             None => None,
         };
         if !positional {
-            replay_trim_entity_classes =
-                trim_table_header(payload, b"ent_tab\0", start, end).map(|header| header.classes);
+            let header = trim_table_header(payload, b"ent_tab\0", start, end);
+            if declares_section || header.is_some() {
+                replay_trim_entity_classes = header.map(|header| header.classes);
+            }
         }
         let trim_vertices =
             match trim_vertex_table(payload, start, end, segments.as_ref(), variables.as_ref()) {
@@ -7309,8 +7321,10 @@ fn definitions_in_ranges(
                 None => None,
             };
         if !positional {
-            replay_trim_vertex_classes =
-                trim_table_header(payload, b"vert_tab\0", start, end).map(|header| header.classes);
+            let header = trim_table_header(payload, b"vert_tab\0", start, end);
+            if declares_section || header.is_some() {
+                replay_trim_vertex_classes = header.map(|header| header.classes);
+            }
         }
         let order_table = match order_table(payload, start, end) {
             Some(table) => Some(table),
@@ -7320,7 +7334,7 @@ fn definitions_in_ranges(
             },
             None => None,
         };
-        if !positional {
+        if declares_section || (!positional && order_table.is_some()) {
             replay_order_class = order_table.as_ref().and_then(|table| table.entity_ref);
         }
         let section_3d = match section_3d(payload, start, end) {
@@ -7345,7 +7359,7 @@ fn definitions_in_ranges(
         } else {
             None
         };
-        if !positional {
+        if declares_section || (!positional && dimensions.is_some()) {
             replay_dimension_class = dimensions.as_ref().and_then(|table| table.entity_ref);
         }
         let mut relations = match relation_table(payload, start, end) {
@@ -7356,11 +7370,11 @@ fn definitions_in_ranges(
             },
             None => None,
         };
-        if !positional {
+        if declares_section || (!positional && relations.is_some()) {
             replay_relation_class = relations.as_ref().and_then(|table| table.entity_ref);
             replay_skamp_class = named_array_class(payload, b"skamp_ptr\0", start, schema_end);
             replay_triples_class = named_array_class(payload, b"triples_ptr\0", start, schema_end);
-        } else if let Some(table) = &mut relations {
+        } else if let Some(table) = relations.as_mut().filter(|_| positional) {
             if table
                 .skamps
                 .as_ref()
