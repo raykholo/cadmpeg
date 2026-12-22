@@ -6489,6 +6489,23 @@ fn saved_arc_scalar(
     decoded
 }
 
+/// Read a coordinate of a saved arc. In an arc record `dd` supplies the IEEE
+/// prefix `c0 0c`; the stored angles of the arc fix the sign.
+fn saved_arc_coordinate(
+    payload: &[u8],
+    offset: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> (Option<f64>, usize) {
+    if let Some(&[0xdd, a, b, c, d, e, f]) = payload.get(offset..end).and_then(|rest| rest.get(..7))
+    {
+        let value = f64::from_be_bytes([0xc0, 0x0c, a, b, c, d, e, f]);
+        // endian-exception: reconstructed-scalar
+        return (Some(value), offset + 7);
+    }
+    saved_section_scalar(payload, offset, end, cache)
+}
+
 /// Read a saved-arc parameter, an angle in radians. The single-byte literals
 /// are `11` pi, `12` pi/2, `13` 2 pi, `14` 3 pi/2, `15` -pi and `16` -pi/2;
 /// `<n> <literal>` replaces the last `n + 1` bytes of one.
@@ -6663,6 +6680,8 @@ fn saved_positional_generated_entities(
             let arc_row = matches!(segment.kind, FeatureSegmentKind::Arc(_));
             let (value, next) = if arc_row && filled >= 10 {
                 saved_arc_parameter(payload, cursor, row_end, cache)
+            } else if arc_row && filled != 3 && payload.get(cursor) == Some(&0xdd) {
+                saved_arc_coordinate(payload, cursor, row_end, cache)
             } else if arc_row && matches!(filled, 2 | 6 | 9) && payload.get(cursor) == Some(&0x18) {
                 // The third coordinate of a section point is zero.
                 (Some(0.0), cursor + 1)
@@ -6795,11 +6814,18 @@ fn saved_circular_entities(
                     .map_or(body_end, |row_start| {
                         saved_positional_body_end(payload, row_start)
                     });
-                let first = saved_named_scalars::<3>(payload, b"end1", body_start, body_end, cache)
-                    .unwrap_or([None; 3]);
-                let second =
-                    saved_named_scalars::<3>(payload, b"end2", body_start, body_end, cache)
-                        .unwrap_or([None; 3]);
+                let coordinates = |name| {
+                    saved_named_scalars_in::<3>(
+                        payload,
+                        name,
+                        (body_start, body_end),
+                        cache,
+                        saved_arc_coordinate,
+                    )
+                    .unwrap_or([None; 3])
+                };
+                let first = coordinates(b"end1".as_slice());
+                let second = coordinates(b"end2".as_slice());
                 let parameter = |name| {
                     saved_named_scalars_in::<1>(
                         payload,
@@ -7150,12 +7176,16 @@ fn positional_saved_section(
         saved_positional_generated_entities(payload, start, end, cache, order_table, segments);
     let conic = saved_conic_entities(payload, start, end, cache);
     entities.extend(conic);
-    // The first circle of a section stream is a labelled record, also inside a
-    // positional section.
+    // The first circle or arc of a section stream is a labelled record, also
+    // inside a positional section. The rows that follow an arc are read above.
+    let positional_offsets = entities
+        .iter()
+        .map(saved_entity_offset)
+        .collect::<BTreeSet<_>>();
     entities.extend(
         saved_circular_entities(payload, start, end, cache, order_table, segments)
             .into_iter()
-            .filter(|entity| matches!(entity, FeatureSavedEntity::Circle(_))),
+            .filter(|entity| !positional_offsets.contains(&saved_entity_offset(entity))),
     );
     entities.as_mut_slice().sort_by_key(saved_entity_offset);
     let offset = entities.first().map(saved_entity_offset)?;

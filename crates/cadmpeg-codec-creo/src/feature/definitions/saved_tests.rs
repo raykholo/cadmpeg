@@ -2,6 +2,7 @@
 
 use crate::feature::definitions::placement_instruction_rows;
 use crate::feature::definitions::positional_saved_section;
+use crate::feature::definitions::saved_arc_coordinate;
 use crate::feature::definitions::saved_arc_parameter;
 use crate::feature::definitions::saved_arc_scalar;
 use crate::feature::definitions::saved_circular_entities;
@@ -414,6 +415,16 @@ fn saved_section_dd_form_supplies_ieee_high_bytes() {
 }
 
 #[test]
+fn saved_arc_dd_coordinate_is_negative() {
+    let bytes = [0xdd, 0x48, 0xc6, 0x00, 0x1f, 0x0a, 0xbf];
+    let (value, next) =
+        saved_arc_coordinate(&bytes, 0, bytes.len(), &scalar::ScalarCache::default());
+    assert_eq!(next, 7);
+    let value = value.expect("coordinate");
+    assert!((value + 5.0 * std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-12);
+}
+
+#[test]
 fn saved_section_negative_dict_forms_supply_ieee_high_bytes() {
     for (bytes, head) in [
         ([0xb3, 1, 2, 3, 4, 5, 6], [0xbf, 0xe0]),
@@ -678,6 +689,17 @@ fn saved_arc_replay_uses_order_table_row_boundaries() {
         Some(&order),
         Some(&segments),
     );
+    // A positional section keeps the labelled arc and reads each row once.
+    let named_section = positional_saved_section(
+        &named_payload,
+        0,
+        named_payload.len(),
+        &scalar::ScalarCache::default(),
+        Some(&order),
+        Some(&segments),
+    )
+    .expect("positional saved section with a labelled arc");
+    assert_eq!(named_section.entities, named_entities);
     let [FeatureSavedEntity::Arc(named), FeatureSavedEntity::Arc(replay)] =
         named_entities.as_slice()
     else {
