@@ -1468,12 +1468,26 @@ unprojected parameter loss. Explicit `false` emits
 Region recovery trims line, circle, arc, and ellipse boundary edges against
 solving line and conic intersections using scale-aware tolerances, tangency
 constraints, `INTERSECT` side tags, `clockwise` direction reversal, and
-circle angle-seam crossings. Construction curves are rejected as physical
-region boundaries and cannot supply trimming intersections; degenerate or
-ambiguous intersections and overlapping interiors are refused. Repeated region
+circle angle-seam crossings. Construction curves are not physical region
+boundaries and supply no trimming intersections; degenerate or ambiguous
+intersections and overlapping interiors are refused. Repeated region
 deterministic IDs deduplicate when their resolved boundary loops agree and
 refuse when they conflict. Canonical circle-angle `ORDER` crossing selection
 records `sketch.region-crossing-order-assumed`.
+
+A region query can name a curve that is construction geometry in the solved
+sketch, as a boundary or as a trimming partner: the curve was changed after the
+pick. Such a curve no longer cuts the sketch, so the stored boundary does not
+state a present face. The reader arranges the present non-construction lines,
+circles and arcs and drops the construction curves of the query. The pick names
+the one present region that borders, on the stated side, every other curve that
+the query lists as a boundary. Stored trim vertices are not used. The reader
+records `sketch.region-construction-assumed` once for the selection. The
+selection stays refused when a listed curve is missing, when no listed curve
+bounds a present region, when no region or more than one region borders all the
+listed curves on their sides, when the sketch has a curve of another kind, or
+when its curves lie on one another or meet closer than the reader can separate.
+Descriptions of one deterministic id that give one region select it once.
 
 An `INTERSECT` vertex of a line boundary edge can name more than two sketch
 curves, as at a point where a mirrored copy and its source meet. The edge
