@@ -456,6 +456,14 @@ pub(super) fn datum_plane(feature: &Value, key: &str) -> Reading<Option<String>>
         .map(str::to_owned))
 }
 
+/// The bound of the second side of a two-sided extrude.
+fn second_bound(feature: &Value) -> Option<&str> {
+    (enabled(feature, "symmetric") != Ok(true)
+        && enabled(feature, "hasSecondDirection") == Ok(true))
+    .then(|| value(feature, "secondDirectionBound"))
+    .flatten()
+}
+
 /// The construction planes that bound an extrude, by the parameter that names them.
 pub(super) fn plane_bounds(
     feature: &Value,
@@ -471,6 +479,10 @@ pub(super) fn plane_bounds(
         (
             "endBoundEntityFace",
             value(feature, "endBound") == Some("UP_TO_SURFACE"),
+        ),
+        (
+            "secondDirectionBoundEntityFace",
+            second_bound(feature) == Some("UP_TO_SURFACE"),
         ),
         ("startOffsetEntity", start),
     ] {
@@ -751,6 +763,12 @@ pub(super) fn validate_dependencies(
                     "entities"
                 } || key == "endBoundEntityFace"
                     && value(source, "endBound") == Some("UP_TO_SURFACE")
+                    || key == "endBoundEntityBody"
+                        && value(source, "endBound") == Some("UP_TO_BODY")
+                    || key == "secondDirectionBoundEntityFace"
+                        && second_bound(source) == Some("UP_TO_SURFACE")
+                    || key == "secondDirectionBoundEntityBody"
+                        && second_bound(source) == Some("UP_TO_BODY")
                     || key == "startOffsetEntity"
                         && enabled(source, "startOffset")?
                         && value(source, "startOffsetBound") == Some("ENTITY")
@@ -843,10 +861,13 @@ pub(super) fn validate_dependencies(
                     Operation::Extrude { .. } | Operation::Revolve | Operation::Sweep,
                     "booleanScope",
                 )
+                | (Operation::Extrude { .. }, "endBoundEntityBody")
+                | (Operation::Extrude { .. }, "secondDirectionBoundEntityBody")
                 | (Operation::Hole, "scope") => Some(topology::OperandKind::Body),
                 (Operation::OffsetPlane, "entities")
                 | (Operation::Sketch, "sketchPlane")
                 | (Operation::Extrude { .. }, "endBoundEntityFace")
+                | (Operation::Extrude { .. }, "secondDirectionBoundEntityFace")
                 | (Operation::Extrude { .. }, "startOffsetEntity") => {
                     Some(topology::OperandKind::Face)
                 }
@@ -1364,6 +1385,18 @@ pub(super) fn map(
                     )?;
                     state.require_planes(&face)?;
                     End::Face(face)
+                }
+                Some("UP_TO_BODY") => {
+                    let state = scoped.map_or_else(|| load(inputs, ordinal, feature), Ok)?;
+                    state
+                        .body_scope_key(feature, "endBoundEntityBody")
+                        .map_err(|reason| {
+                            Refusal::new(
+                                Cause::Parameter("endBoundEntityBody".to_owned()),
+                                reason,
+                            )
+                        })?;
+                    End::Body
                 }
                 _ => return Err("this extrude bound is not supported yet".into()),
             };

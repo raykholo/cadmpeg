@@ -608,7 +608,8 @@ fn extrusion_span(source: &Source<'_>) -> Reading<cadmpeg_ir::design::ops::share
         match source.tag("secondDirectionBound") {
             Some("BLIND") => Limit::Amount(amount(
                 "secondDirectionDepth",
-                source.flag("secondDirectionOppositeDirection")? != reversed,
+                // A start amount is positive against the span direction.
+                source.second_travels_with_first(reversed)?,
             )?),
             Some("THROUGH_ALL") => Limit::ThroughAll,
             _ => return Err("sheet-metal second extrusion bound remains native".into()),

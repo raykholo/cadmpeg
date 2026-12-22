@@ -1237,6 +1237,37 @@ Surface extrusion and revolution use `bodyType: SURFACE` and
 `surfaceEntities`. `surfaceOperationType` selects `NEW` or `ADD`;
 `defaultSurfaceScope` and `booleanSurfaceScope` state the merge scope.
 
+### Extrude limits
+
+`endBound` states the limit along the extrude direction. With
+`hasSecondDirection` true and `symmetric` false, `secondDirectionBound` states
+the limit at the start of the span. `secondDirectionOppositeDirection` states
+the travel of the second side in the same sense as `oppositeDirection` states
+the travel of the first side. The two sides travel apart where the flags
+differ and travel the same way where they agree.
+An absent `secondDirectionOppositeDirection` reads as true, so the sides of
+an unreversed extrude travel apart. A `sheetMetalStart` extrusion reads the
+row in the same way.
+
+A `BLIND` second side states a start amount of `secondDirectionDepth`, which is
+positive where the two flags differ and negative where they agree.
+
+`UP_TO_SURFACE` selects faces and `UP_TO_BODY` selects bodies, through
+`endBoundEntityFace` and `endBoundEntityBody` for the first side and through
+`secondDirectionBoundEntityFace` and `secondDirectionBoundEntityBody` for the
+second. A construction plane selected without an offset is a plane limit. The
+selected ids resolve in the rollback state before the extrude, and their
+producers are dependencies of the feature. A target limit states no travel:
+the target fixes the position.
+
+`hasOffset` with `offsetDistance` and `offsetOppositeDirection`, and
+`hasSecondDirectionOffset` with `secondDirectionOffsetDistance` and
+`secondDirectionOffsetOppositeDirection`, move the target along the span. A
+true flag moves the limit past the target along the travel of its own side and
+a false flag stops it short. An offset is positive past the target of the end
+limit. An offset of the start limit is positive against the span direction, so
+it changes sign where the two sides travel the same way.
+
 ### Solid feature parameter forms
 
 `fillet` stores its edge query in `entities`, with `filletType` `EDGE`,
@@ -1400,8 +1431,8 @@ native because the flange width fields cannot state those bounds.
 and `IN_PLACE` keeps the fold tangent to the edge's side face. The decoder
 refuses a hem with no `hemAlignment` or another value as a native form.
 `oppositeDirection` controls the fold direction. A `sheetMetalStart` extrusion
-negates `secondDirectionDepth` when `secondDirectionOppositeDirection` differs
-from `oppositeExtrudeDirection`, as for an extrude.
+negates `secondDirectionDepth` when `secondDirectionOppositeDirection` agrees
+with `oppositeExtrudeDirection`, as for an extrude.
 
 `sheetMetalCornerBreak` selects corners with `entities`. `allowEdgeOverflow`
 must be false; `keepEdges` is then inactive. `blendType = FILLET` with

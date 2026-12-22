@@ -289,7 +289,7 @@ fn absent_or_unknown_hem_alignment_refuses_as_a_native_form() {
 #[test]
 fn sheet_metal_extrusion_second_direction_follows_its_own_flag() {
     for reversed in [false, true] {
-        for opposite in [false, true] {
+        for opposite in [Some(false), Some(true), None] {
             let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
                 if path.ends_with("/features.json") {
                     value["features"][1]["featureType"] = json!("sheetMetalStart");
@@ -305,9 +305,14 @@ fn sheet_metal_extrusion_second_direction_follows_its_own_flag() {
                         {"parameterId":"hasSecondDirection","value":true},
                         {"parameterId":"secondDirectionBound","value":"BLIND"},
                         {"parameterId":"secondDirectionDepth","expression":"10 mm"},
-                        {"parameterId":"secondDirectionOppositeDirection","value":opposite},
                         {"parameterId":"thickness","expression":"1 mm"}
                     ]);
+                    if let Some(opposite) = opposite {
+                        value["features"][1]["parameters"]
+                            .as_array_mut()
+                            .unwrap()
+                            .push(json!({"parameterId":"secondDirectionOppositeDirection","value":opposite}));
+                    }
                 }
             });
             let result = review::decode(&bytes);
@@ -315,15 +320,19 @@ fn sheet_metal_extrusion_second_direction_follows_its_own_flag() {
             assert_eq!(
                 operation["kind"],
                 "sheet_metal",
-                "{reversed} {opposite}: {:?}",
+                "{reversed} {opposite:?}: {:?}",
                 result.report().losses
             );
             let span = &operation["value"]["kind"]["value"]["extent"];
-            let second = if opposite == reversed { 10.0 } else { -10.0 };
+            let second = if opposite.unwrap_or(true) == reversed {
+                -10.0
+            } else {
+                10.0
+            };
             assert_eq!(
                 span["start"],
                 json!({"kind":"amount","value":{"kind":"literal","value":second}}),
-                "{reversed} {opposite}"
+                "{reversed} {opposite:?}"
             );
         }
     }
