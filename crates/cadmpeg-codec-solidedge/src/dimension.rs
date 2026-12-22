@@ -4,7 +4,8 @@
 use cadmpeg_core::decode::View;
 
 use crate::layout::{
-    dimension, dimension_compact, dimension_older_402, dimension_older_423, dimension_older_434,
+    dimension, dimension_compact, dimension_legacy_289, dimension_legacy_325, dimension_older_402,
+    dimension_older_423, dimension_older_434,
 };
 
 /// The offsets of one dimension layout: marker, target, repeated target and
@@ -69,7 +70,26 @@ fn read(bytes: &[u8], form: &Form) -> Option<f64> {
 
 /// The value of a dimension object's bytes, or `None` where no layout holds.
 pub(crate) fn value(bytes: &[u8]) -> Option<f64> {
-    FORMS.iter().find_map(|form| read(bytes, form))
+    FORMS.iter().find_map(|form| read(bytes, form)).or_else(|| {
+        let form = match bytes.len() {
+            325 => Form {
+                marker: dimension_legacy_325::MARKER,
+                marker_value: dimension_legacy_325::MARKER_VALUE,
+                target: dimension_legacy_325::TARGET,
+                target_repeat: dimension_legacy_325::TARGET_REPEAT,
+                value: dimension_legacy_325::VALUE,
+            },
+            289 => Form {
+                marker: dimension_legacy_289::MARKER,
+                marker_value: dimension_legacy_289::MARKER_VALUE,
+                target: dimension_legacy_289::TARGET,
+                target_repeat: dimension_legacy_289::TARGET_REPEAT,
+                value: dimension_legacy_289::VALUE,
+            },
+            _ => return None,
+        };
+        read(bytes, &form)
+    })
 }
 
 #[cfg(test)]
@@ -107,6 +127,25 @@ mod tests {
     fn a_target_that_does_not_repeat_holds_no_value() {
         for (size, p) in LAYOUTS {
             assert_eq!(value(&object(size, p, 0x2b, 0.0125)), None);
+        }
+    }
+    #[test]
+    fn legacy_dimensions_require_their_target_repeat_and_exact_length() {
+        for (size, target, repeat) in [(325, 96, 138), (289, 92, 126)] {
+            let mut bytes = vec![0; size];
+            bytes[target - 4..target].copy_from_slice(&1_u32.to_le_bytes());
+            bytes[target..target + 4].copy_from_slice(&42_u32.to_le_bytes());
+            bytes[repeat..repeat + 4].copy_from_slice(&42_u32.to_le_bytes());
+            bytes[repeat + 4..repeat + 12].copy_from_slice(&0.0125_f64.to_le_bytes());
+            assert_eq!(value(&bytes), Some(0.0125));
+            let mut longer = bytes.clone();
+            longer.push(0);
+            assert_eq!(value(&longer), None);
+            bytes[repeat..repeat + 4].copy_from_slice(&43_u32.to_le_bytes());
+            assert_eq!(value(&bytes), None);
+            bytes[repeat..repeat + 4].copy_from_slice(&42_u32.to_le_bytes());
+            bytes[target - 4..target].fill(0);
+            assert_eq!(value(&bytes), None);
         }
     }
 }
