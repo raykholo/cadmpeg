@@ -1561,13 +1561,22 @@ curves must be lines. Lines split where another line crosses, meets or overlaps
 them. The resulting net must be one connected piece, no line end may lie
 free, and each line piece must bound a face. A line piece that bounds no
 face can join an inner loop to an outer loop, and the filter then removes the
-face of the inner loop. The query selects the whole sketch when the
+face of the inner loop. The query selects every bounded face when the
 count of stored ids equals the count of bounded faces, `edges - vertices + 1`. A
 different count, a curve other than a line, a free line end, a line piece that
 bounds no face, several separate nets, or no stored ids keep the feature
 native. The count is the only check of
 the reading, so the decoder charges `sketch.region-tied-loops-assumed`. The
 decoder does not map a single id to a face.
+
+The selection is the union of the bounded faces. The decoder states it as the
+regions inside the walk around the outside of the net: one region without holes
+for each simple cycle of that walk. Two such cycles meet at most at a point.
+Each use is an interval of one source line. Where several lines run along one
+side, the decoder takes the fewest lines that cover the side, and at equal
+reach the earlier line of the sketch, so no two uses run along one stretch.
+A feature that takes the curves of the selection, such as a thin wall, takes
+every non-construction curve of the sketch.
 
 A revolve axis can be any solved sketch line, including a line a sketch mirror
 produced; a construction flag is not required.
