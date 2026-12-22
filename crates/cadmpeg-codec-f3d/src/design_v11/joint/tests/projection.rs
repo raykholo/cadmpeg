@@ -339,7 +339,7 @@ fn group_of(
     let FeatureOperation::RigidGroup(group) = feature.definition.operation else {
         panic!("a rigid group: {:?}", feature.definition.operation)
     };
-    group
+    *group
 }
 
 /// A root that places the linked design `linked` as `m1` and as `m2`. The
