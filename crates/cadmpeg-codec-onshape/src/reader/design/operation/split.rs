@@ -254,26 +254,10 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
                         context.state(source).as_deref(),
                     )?),
                     tools: if plane.is_some() {
-                        use cadmpeg_ir::design::construction::{
-                            Construction, ConstructionInput, InputReference,
-                        };
-                        SplitTool::Plane(Box::new(Construction {
-                            inputs: vec![ConstructionInput {
-                                role: None,
-                                reference: Some(InputReference::Picks(picks::selected_in(
-                                    source,
-                                    tool,
-                                    context.state(source).as_deref(),
-                                )?)),
-                                value: None,
-                                reversed: None,
-                            }],
-                            after: Vec::new(),
-                            solution: None,
-                            mode: None,
-                            resolved: None,
-                            resolved_in: std::collections::BTreeMap::new(),
-                        }))
+                        SplitTool::Plane(Box::new(
+                            picks::plane_construction(source, tool)?
+                                .ok_or("tool: the selected datum plane is unresolved")?,
+                        ))
                     } else {
                         SplitTool::Geometry {
                             tools: picks::selected_in(
