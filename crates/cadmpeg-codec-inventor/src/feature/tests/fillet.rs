@@ -364,3 +364,45 @@ fn projects_generated_fillet_and_chamfer() {
             && native == chamfer_properties[0].id())
     );
 }
+
+#[test]
+fn native_fillet_keeps_its_stated_result_without_readable_operands() {
+    let properties = vec![
+        test_property(
+            1,
+            PmDcFeaturePropertyKind::Enumeration {
+                family: PmDcFeatureEnumFamily::Fillet,
+                type_value: 2,
+                value: 0,
+            },
+        ),
+        test_property(
+            2,
+            PmDcFeaturePropertyKind::References {
+                family: PmDcFeatureReferenceFamily::ObjectCollection,
+                items: reference_list(&[4]),
+            },
+        ),
+        test_property(
+            3,
+            PmDcFeaturePropertyKind::SurfaceBody {
+                body: reference(30),
+            },
+        ),
+    ];
+    let feature = test_feature(100, 16, &[(11, 1), (15, 2)]);
+    let label = test_label(100, 7, FILLET_CLASS_ID, &[]);
+    let index = test_projection_index(&properties, &[], &[], &[], &[], &[], &[], &[]);
+    let arena = DecodeArena::new();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service())
+        .expect("projection context");
+    assert!(read_fillet(&ctx, &feature, &label, &index).is_none());
+    let result = native_fillet_result(&ctx, &feature, &label, &index)
+        .expect("stated result")
+        .expect("result projection");
+    assert_eq!(result.bodies[0].as_str(), properties[2].id());
+    let other = test_label(100, 7, CHAMFER_CLASS_ID, &[]);
+    assert!(native_fillet_result(&ctx, &feature, &other, &index).is_none());
+    let missing = test_feature(100, 16, &[(11, 1)]);
+    assert!(native_fillet_result(&ctx, &missing, &label, &index).is_none());
+}
