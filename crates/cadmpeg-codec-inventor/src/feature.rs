@@ -3051,7 +3051,9 @@ pub(crate) fn project(
 
                     node,
                     label,
-                    result: None,
+                    result: label
+                        .and_then(|label| native_fillet_result(ctx, feature, label, &index))
+                        .transpose()?,
                     neutral: false,
                 });
             }
@@ -5424,6 +5426,29 @@ fn versioned_result(
     } else {
         feature_result(ctx, source, slots.collection, index)
     }
+}
+
+fn native_fillet_result(
+    ctx: &DecodeContext<'_>,
+    source: &PmDcFeature,
+    label: &PmDcFeatureLabel,
+    index: &ProjectionIndex<'_>,
+) -> Option<Result<FeatureResult, CodecError>> {
+    if ![FILLET_CLASS_ID, CORNER_ROUND_CLASS_ID].contains(&label.class_id()) {
+        return None;
+    }
+    let form = slot_property(source, 11, index)?;
+    if !matches!(
+        form.kind,
+        PmDcFeaturePropertyKind::Enumeration {
+            family: PmDcFeatureEnumFamily::Fillet,
+            type_value: 2,
+            value: 0,
+        }
+    ) {
+        return None;
+    }
+    feature_result(ctx, source, 15, index)
 }
 
 fn feature_result(
