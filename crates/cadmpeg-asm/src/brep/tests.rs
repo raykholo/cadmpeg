@@ -8,7 +8,8 @@ use super::emit::{emit_attributes, emit_edges, CurveSenseRefs};
 use super::geometry::{
     analytic_procedural_surface, classify_body_kinds, collapsed_edges,
     edge_pcurve_parameter_ranges, faced_body_kind, is_asm_stream_delimiter, is_known_record_head,
-    pcurve_ranges_on_domain, point_vector, rational_four_arc_circle, straight_parameter_scale,
+    line_pcurve_over_coedge_interval, pcurve_ranges_on_domain, point_vector,
+    rational_four_arc_circle, straight_parameter_scale,
 };
 use super::records::{self, BodyNativeKey};
 use super::topology::{shell_faces, shell_wire_roots, subshell_ancestor_shells};
@@ -1776,4 +1777,49 @@ fn decode_graph_purpose_parity_model_neutral_state_unit_history() {
     assert!(neutral.annotation_records.is_empty());
     assert!(state.annotation_records.is_empty());
     assert!(history.withheld.is_empty());
+}
+
+#[test]
+fn a_pcurve_keeps_its_knots_unless_the_edge_states_the_coedge_interval() {
+    let edge = Record {
+        index: 1,
+        name: "edge".into(),
+        tokens: vec![
+            Token::Ref(-1),
+            Token::Long(-1),
+            Token::Ref(-1),
+            Token::Ref(2),
+            Token::Double(2.0),
+            Token::Ref(3),
+            Token::Double(3.0),
+            Token::Ref(-1),
+            Token::Ref(4),
+            Token::False,
+        ]
+        .into(),
+        offset: 0,
+        len: 0,
+    };
+    let pcurve = |degree: u32, knots: Vec<f64>, poles: usize| {
+        cadmpeg_ir::geometry::pcurve::PcurveNurbs::from_lanes(
+            degree,
+            knots,
+            (0..poles)
+                .map(|pole| cadmpeg_ir::math::Point2::new(f64::from(u8::from(pole > 0)), 0.0))
+                .collect(),
+            None,
+            false,
+        )
+        .expect("a valid pcurve")
+    };
+    let line = pcurve(1, vec![0.0, 0.0, 1.0, 1.0], 2);
+    assert!(line_pcurve_over_coedge_interval(&line, &edge, [2.0, 3.0]).is_some());
+    // The edge states another interval.
+    assert!(line_pcurve_over_coedge_interval(&line, &edge, [2.0, 3.5]).is_none());
+    // The knot span already holds the interval.
+    let long = pcurve(1, vec![0.0, 0.0, 4.0, 4.0], 2);
+    assert!(line_pcurve_over_coedge_interval(&long, &edge, [2.0, 3.0]).is_none());
+    // A curve of higher degree does not continue past its knots.
+    let curve = pcurve(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], 3);
+    assert!(line_pcurve_over_coedge_interval(&curve, &edge, [2.0, 3.0]).is_none());
 }

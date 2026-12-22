@@ -511,6 +511,76 @@ pub(super) fn pcurve_ranges_on_domain(
     Some(ranges)
 }
 
+/// Index of the start of a tolerant coedge's parameter interval: chunk 11
+/// after the reserved integer in the modern layout, chunk 10 without it.
+pub(super) fn tolerant_coedge_parameter_start(record: &Record) -> usize {
+    match record.chunk(9) {
+        Some(Token::Long(_)) => 11,
+        _ => 10,
+    }
+}
+
+/// A straight pcurve restated over a coedge use that leaves its knot span.
+///
+/// A one-span polynomial pcurve of degree 1 is a line, and its two poles give
+/// its point at every parameter. `interval` is the tolerant coedge's interval
+/// on the pcurve parameter. The result is present only when the edge states the
+/// same interval under one sign and that interval leaves the knot span. It
+/// holds the same line over a span that contains the interval, and the interval
+/// in edge order.
+pub(super) fn line_pcurve_over_coedge_interval(
+    candidate: &cadmpeg_ir::geometry::pcurve::PcurveNurbs,
+    edge: &Record,
+    interval: [f64; 2],
+) -> Option<(cadmpeg_ir::geometry::pcurve::PcurveNurbs, [f64; 2])> {
+    if candidate.degree() != 1 || candidate.weights().is_some() || candidate.periodic() {
+        return None;
+    }
+    let [start, end] = <[_; 2]>::try_from(candidate.control_points()).ok()?;
+    let (start, end) = (start.get(), end.get());
+    let first = *candidate.knots().get(1)?;
+    let last = *candidate.knots().get(2)?;
+    (first < last).then_some(())?;
+    let ordered = |[a, b]: [f64; 2]| [a.min(b), a.max(b)];
+    let stated = ordered(interval);
+    let range = edge_pcurve_parameter_ranges(edge)?
+        .into_iter()
+        .find(|range| {
+            ordered(*range).iter().zip(stated).all(|(value, stated)| {
+                (value - stated).abs()
+                    <= EPS_GEOMETRY_PCURVE_RANGES_ON_DOMAIN_E9 * stated.abs().max(1.0)
+            })
+        })?;
+    let inside = range.iter().all(|value| {
+        cadmpeg_ir::math::parameter_in_domain(
+            *value,
+            [first, last],
+            EPS_GEOMETRY_PCURVE_RANGES_ON_DOMAIN_E9,
+        )
+    });
+    if inside || range[0] == range[1] {
+        return None;
+    }
+    let low = first.min(range[0]).min(range[1]);
+    let high = last.max(range[0]).max(range[1]);
+    let point = |parameter: f64| {
+        let fraction = (parameter - first) / (last - first);
+        cadmpeg_ir::math::Point2::new(
+            start.u + fraction * (end.u - start.u),
+            start.v + fraction * (end.v - start.v),
+        )
+    };
+    cadmpeg_ir::geometry::pcurve::PcurveNurbs::from_lanes(
+        1,
+        vec![low, low, high, high],
+        vec![point(low), point(high)],
+        None,
+        false,
+    )
+    .ok()
+    .map(|line| (line, range))
+}
+
 /// Decode an analytic curve carrier.
 pub fn decode_curve(rec: &Record) -> Option<CurveGeometry> {
     decode_curve_carrier(rec, &collect_carrier(rec))

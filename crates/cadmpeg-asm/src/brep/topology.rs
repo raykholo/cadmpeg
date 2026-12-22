@@ -33,8 +33,10 @@ use super::{FastMap, FastSet};
 use super::attributes::unknown_record_id;
 use super::geometry::{
     analytic_procedural_surface, coedge_pcurve_ref, decode_curve, decode_surface,
-    pcurve_ranges_on_domain, procedural_surface_definition_is_exact_carrier, record_reversed,
-    reverse_procedural_curve_definition, sense_at, vertex_point_ref,
+    line_pcurve_over_coedge_interval, pcurve_ranges_on_domain,
+    procedural_surface_definition_is_exact_carrier, record_reversed,
+    reverse_procedural_curve_definition, sense_at, tolerant_coedge_parameter_start,
+    vertex_point_ref,
 };
 use super::{count_kind, AsmBrep, Carriers, DecodePurpose, WireShellTopology};
 
@@ -325,6 +327,26 @@ struct FaceWalkState<'a> {
     pending_intcurve_edges: &'a mut std::collections::BTreeMap<i64, Vec<i64>>,
 }
 
+/// The parameter interval that a tolerant coedge states for its inline pcurve.
+/// A reversed pcurve wrapper negates the coedge parameter.
+fn pcurve_coedge_interval(kind: RecordKind, coedge: &Record, pcurve: &Record) -> Option<[f64; 2]> {
+    if kind != RecordKind::TCoedge {
+        return None;
+    }
+    let sign = match (pcurve.chunk(3), pcurve.chunk(4)) {
+        (Some(Token::Long(0)), Some(Token::True)) => -1.0,
+        (Some(Token::Long(0)), Some(Token::False)) => 1.0,
+        _ => return None,
+    };
+    let start = tolerant_coedge_parameter_start(coedge);
+    match (coedge.chunk(start), coedge.chunk(start + 1)) {
+        (Some(Token::Double(first)), Some(Token::Double(last))) => {
+            Some([sign * first, sign * last])
+        }
+        _ => None,
+    }
+}
+
 fn walk_single_face(
     inputs: TopologyContext<'_, '_, '_>,
     face_pos: usize,
@@ -479,9 +501,18 @@ fn walk_single_face(
                                     else {
                                         return Ok(None);
                                     };
-                                    Ok(pcurve_ranges_on_domain(&decoded, edge)
-                                        .and_then(|ranges| ranges.into_iter().next())
-                                        .map(|range| (decoded, range)))
+                                    let line = edge
+                                        .zip(pcurve_coedge_interval(view.kinds[ce_pos], ce, prec))
+                                        .and_then(|(edge, interval)| {
+                                            line_pcurve_over_coedge_interval(
+                                                &decoded, edge, interval,
+                                            )
+                                        });
+                                    Ok(line.or_else(|| {
+                                        pcurve_ranges_on_domain(&decoded, edge)
+                                            .and_then(|ranges| ranges.into_iter().next())
+                                            .map(|range| (decoded, range))
+                                    }))
                                 })
                                 .transpose()?
                                 .flatten();
