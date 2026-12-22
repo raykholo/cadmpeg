@@ -861,7 +861,7 @@ pub(crate) fn project(
                 )));
                 continue;
             }
-            let profile = match read_profile(cluster, types, profile_id) {
+            let mut profile = match read_profile(cluster, types, profile_id) {
                 Ok(profile) => profile,
                 Err(reason) => {
                     if direct {
