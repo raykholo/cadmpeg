@@ -449,6 +449,15 @@ protrusion lists one.
 The identifier `0xFFFFFFFD` is read as an empty entry too, because its
 cluster bits name no cluster of the document. The decoder charges
 `sketch.empty-member-assumed`.
+The profile of a `JMRevolvedProtrusionFunction` feature can have exactly one
+such entry. The decoder then compares the ends of its curves when each curve
+is a line or an arc and no member is unread or deleted. If exactly two ends
+are unpaired, each other end meets one end, and the two unpaired ends lie on
+the revolution axis (§6.4), the decoder states a line between them. The
+distance tolerance is `1e-6` mm. No stored curve gives this line, so the
+decoder charges `sketch.axis-closure-derived`. In all other cases the sketch
+states the stored curves only. A profile that the navigator lists directly
+gets no such line.
 An identifier with the same cluster number as the first held item, that the
 cluster does not hold, and whose serial is in the free list of the space map
 (§3.1) names an object that the document deleted. The

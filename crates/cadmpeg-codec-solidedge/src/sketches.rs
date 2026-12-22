@@ -28,12 +28,12 @@ use cadmpeg_ir::scalar::{Angle, PositiveLength};
 use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector3};
 
 use crate::construction;
-use crate::extents::profile_selection;
+use crate::extents::{axis_at, model_point, profile_selection};
 use crate::features::{feature_id, function_span, Kind, Listed};
 use crate::layout::{
     arc_2d, bsp_curve_2d, circle_2d, extent_slots, helix_options, hole_2d, hole_slots, line_2d,
-    loft_slots, profile, profile_2d, profile_extended, sweep_list_entry, sweep_list_header,
-    sweep_profile_lists,
+    loft_slots, profile, profile_2d, profile_extended, revolve_slots, sweep_list_entry,
+    sweep_list_header, sweep_profile_lists,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
@@ -134,6 +134,9 @@ const MM_PER_M: f64 = 1000.0;
 const EPS_AXIS_UNIT: f64 = 1e-6;
 /// The stored axes of a frame have a dot product within this bound.
 const EPS_AXIS_ORTHO: f64 = 1e-6;
+/// Two profile ends meet, and an end is on the revolution axis, within this
+/// distance in millimetres.
+const EPS_AXIS_CLOSURE_MM: f64 = 1e-6;
 /// Bytes of one `f64`.
 const REAL: usize = 8;
 /// A member identifier that names no object (§5.1).
@@ -725,6 +728,70 @@ fn profile_words(
         .collect()
 }
 
+/// The line that closes `profile` along the axis of the revolved protrusion
+/// `object` (§5.1). `None` where the stored curves do not leave exactly one
+/// open chain with both ends on the axis, or where another member is missing.
+fn axis_closure(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    profile: &Profile,
+) -> Option<PlanarCurve> {
+    if profile.assumed_empty != 1 || profile.unread != 0 || profile.deleted != 0 {
+        return None;
+    }
+    let (function, name_end) = function_span(object)?;
+    if function != "JMRevolvedProtrusionFunction" {
+        return None;
+    }
+    let axis = axis_at(cluster, types, object, name_end, revolve_slots::AXIS).ok()?;
+    let mut ends = Vec::new();
+    for (_, curve) in &profile.curves {
+        match curve {
+            PlanarCurve::Line { start, end } => ends.extend([*start, *end]),
+            PlanarCurve::Arc {
+                center,
+                radius,
+                start,
+                end,
+            } => {
+                for angle in [start, end] {
+                    ends.push(FinitePoint2::new(Point2 {
+                        u: center.get().u + radius.get() * angle.get().cos(),
+                        v: center.get().v + radius.get() * angle.get().sin(),
+                    })?);
+                }
+            }
+            _ => return None,
+        }
+    }
+    let meet = |a: &FinitePoint2, b: &FinitePoint2| {
+        (a.get().u - b.get().u).hypot(a.get().v - b.get().v) <= EPS_AXIS_CLOSURE_MM
+    };
+    let mut open = Vec::new();
+    for point in &ends {
+        // Each end meets itself.
+        match ends.iter().filter(|other| meet(point, other)).count() {
+            1 if open.len() < 2 => open.push(*point),
+            2 => {}
+            _ => return None,
+        }
+    }
+    let [start, end] = open[..] else {
+        return None;
+    };
+    let centre = axis.origin.get();
+    let direction = Vector3::from(axis.direction);
+    let on_axis = |point: FinitePoint2| {
+        let model = model_point(&profile.frame, point.get().u, point.get().v);
+        Vector3::new(model.x - centre.x, model.y - centre.y, model.z - centre.z)
+            .cross(direction)
+            .norm()
+            <= EPS_AXIS_CLOSURE_MM
+    };
+    (on_axis(start) && on_axis(end)).then_some(PlanarCurve::Line { start, end })
+}
+
 /// State the profile of each listed feature as a design sketch owned by that
 /// feature. A profile that does not read adds `sketch.unread`; constraints
 /// and dimensions add one `sketch.relations-unread` note naming their count.
@@ -792,7 +859,7 @@ pub(crate) fn project(
                 )));
                 continue;
             }
-            let profile = match read_profile(cluster, types, profile_id) {
+            let mut profile = match read_profile(cluster, types, profile_id) {
                 Ok(profile) => profile,
                 Err(reason) => {
                     if direct {
@@ -871,6 +938,18 @@ pub(crate) fn project(
                      {ASSUMED_EMPTY_MEMBER:#x}; they are read as empty",
                     profile.assumed_empty
                 )));
+            }
+            if !direct {
+                if let Some(curve) = axis_closure(cluster, types, &object, &profile) {
+                    // The profile object has no curve, so its key is free.
+                    profile.curves.push((profile_id, curve));
+                    losses.push(SolidEdgeLossCode::SketchAxisClosureDerived.note(format!(
+                        "profile object {profile_id:#x} of feature object {:#x} is open between \
+                         two points on the revolution axis; the sketch states a line between them, \
+                         which the document does not store",
+                        entry.object
+                    )));
+                }
             }
             unstated = unstated
                 .checked_add(profile.unstated)

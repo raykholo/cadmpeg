@@ -762,3 +762,140 @@ fn an_arc_runs_in_its_stored_direction() {
         );
     }
 }
+
+/// A revolved protrusion of `members` about the line through (`axis_x`, 0, 0)
+/// along +y, in metres.
+fn revolved(members: &[Member2d], axis_x: f64) -> DecodeResult {
+    revolved_by("JMRevolvedProtrusionFunction", members, axis_x)
+}
+
+fn revolved_by(function: &str, members: &[Member2d], axis_x: f64) -> DecodeResult {
+    use crate::test_support::{extent_document, Slot, Slots};
+    decode(extent_document(
+        function,
+        &XY,
+        members,
+        Slots {
+            kind: Slot::Double(13.0),
+            side: Slot::Double(2.0),
+            third: Slot::Axis {
+                point: [axis_x, 0.0, 0.0],
+                direction: [0.0, 1.0, 0.0],
+            },
+            angle: Slot::Double(std::f64::consts::TAU),
+        },
+    ))
+}
+
+const AXIS_CLOSURE: &str = "sketch.axis-closure-derived";
+/// Two lines from the origin through (10, 0) to (0, 20) mm.
+const OPEN_CHAIN: [Member2d; 2] = [
+    Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+    Member2d::Line([0.01, 0.0, 0.0, 0.02]),
+];
+
+/// Assert that `result` states `stored` curves and one line on the y axis
+/// between v = 0 and v = `top`, in millimetres.
+fn assert_closed_on_axis(result: &DecodeResult, stored: usize, top: f64) {
+    assert_eq!(messages(result, AXIS_CLOSURE).len(), 1);
+    assert_eq!(messages(result, "sketch.empty-member-assumed").len(), 1);
+    let curves = curves(result);
+    assert_eq!(curves.len(), stored + 1);
+    let closing: Vec<_> = curves
+        .iter()
+        .filter_map(|curve| match curve {
+            PlanarCurve::Line { start, end } => Some((start.get(), end.get())),
+            _ => None,
+        })
+        .filter(|(start, end)| start.u.abs() <= EPS_MM && end.u.abs() <= EPS_MM)
+        .collect();
+    let [(start, end)] = closing[..] else {
+        panic!("expected one line on the axis");
+    };
+    assert!(start.v.min(end.v).abs() <= EPS_MM);
+    assert!((start.v.max(end.v) - top).abs() <= EPS_MM);
+}
+
+#[test]
+fn a_revolved_line_chain_closes_on_its_axis() {
+    let [first, second] = OPEN_CHAIN;
+    let result = revolved(&[first, second, Member2d::AssumedEmpty], 0.0);
+    assert_closed_on_axis(&result, 2, 20.0);
+    assert!(matches!(
+        result.ir().design.features[0].definition.operation,
+        FeatureOperation::Revolve(_)
+    ));
+}
+
+#[test]
+fn a_revolved_arc_closes_on_its_axis() {
+    let result = revolved(
+        &[
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::Arc([0.0, 0.0, 0.01, 0.0, FRAC_PI_2]),
+            Member2d::AssumedEmpty,
+        ],
+        0.0,
+    );
+    assert_closed_on_axis(&result, 2, 10.0);
+}
+
+#[test]
+fn a_revolved_profile_without_a_proven_axis_gap_states_its_stored_curves() {
+    let chain = |rest: Vec<Member2d>| OPEN_CHAIN.into_iter().chain(rest).collect::<Vec<_>>();
+    let spur = Member2d::Line([0.01, 0.0, 0.02, 0.0]);
+    for (case, members, axis_x, stored) in [
+        ("off the axis", chain(vec![Member2d::AssumedEmpty]), 0.03, 2),
+        ("no empty entry", chain(vec![]), 0.0, 2),
+        (
+            "two empty entries",
+            chain(vec![Member2d::AssumedEmpty, Member2d::AssumedEmpty]),
+            0.0,
+            2,
+        ),
+        (
+            "a deleted member",
+            chain(vec![Member2d::AssumedEmpty, Member2d::Deleted]),
+            0.0,
+            2,
+        ),
+        (
+            "a closed profile",
+            chain(vec![
+                Member2d::Line([0.0, 0.02, 0.0, 0.0]),
+                Member2d::AssumedEmpty,
+            ]),
+            0.0,
+            3,
+        ),
+        (
+            "a branch",
+            chain(vec![spur, Member2d::AssumedEmpty]),
+            0.0,
+            3,
+        ),
+        (
+            "a circle",
+            chain(vec![
+                Member2d::Circle([0.004, 0.004, 0.001]),
+                Member2d::AssumedEmpty,
+            ]),
+            0.0,
+            3,
+        ),
+    ] {
+        let result = revolved(&members, axis_x);
+        assert!(messages(&result, AXIS_CLOSURE).is_empty(), "{case}");
+        assert_eq!(curves(&result).len(), stored, "{case}");
+    }
+}
+
+#[test]
+fn only_a_revolved_protrusion_closes_its_profile_on_the_axis() {
+    for function in ["JMRevolvedCutoutFunction", EXTRUDE] {
+        let [first, second] = OPEN_CHAIN;
+        let result = revolved_by(function, &[first, second, Member2d::AssumedEmpty], 0.0);
+        assert!(messages(&result, AXIS_CLOSURE).is_empty(), "{function}");
+        assert_eq!(curves(&result).len(), 2, "{function}");
+    }
+}
