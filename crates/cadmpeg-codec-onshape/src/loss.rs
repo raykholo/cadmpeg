@@ -68,6 +68,7 @@ pub(super) enum OnshapeLossCode {
     EvaluationUnresolved,
     EvaluationBoundaryPartial,
     EvaluationFaceSenseAssumed,
+    EvaluationCoedgeSenseAssumed,
     EvaluationReferenceDirectionAssumed,
     EvaluationCylinderAxisAssumed,
     MemberUnreadable,
@@ -156,6 +157,7 @@ impl OnshapeLossCode {
             Self::ScopeMalformed => "history.scope-malformed",
             Self::EvaluationUnresolved => "history.evaluation-unresolved",
             Self::EvaluationBoundaryPartial => "history.evaluation-boundary-partial",
+            Self::EvaluationCoedgeSenseAssumed => "history.evaluation-coedge-sense-assumed",
             Self::EvaluationFaceSenseAssumed => "history.evaluation-face-sense-assumed",
             Self::EvaluationReferenceDirectionAssumed => {
                 "history.evaluation-reference-direction-assumed"

@@ -233,3 +233,53 @@ fn rollback_carriers_report_each_assumption_once() {
         assert_eq!(codes.iter().filter(|c| *c == code).count(), 1, "{codes:?}");
     }
 }
+
+#[test]
+fn rollback_stored_loops_keep_order_roles_and_repeated_edge_uses() {
+    let mut state = body(0.002);
+    state[0]["faces"][0]["loops"] = json!([{"isOuter":true,"coedges":[
+        {"edgeId":"side","orientation":true},
+        {"edgeId":"side","orientation":false}]}]);
+    let result = decode(&bundle(&[json!([]), json!([]), state]));
+    let records = result
+        .ir()
+        .design
+        .evaluations
+        .iter()
+        .map(|evaluation| &evaluation.content.as_ref().unwrap().delta.records)
+        .find(|records| !records.faces.is_empty())
+        .unwrap();
+    let rows = json::to_value(records).unwrap();
+    assert_eq!(rows["faces"][0]["loops"]["kind"], "classified");
+    assert_eq!(records.loops.len(), 1);
+    assert_eq!(records.coedges.len(), 2);
+    assert_eq!(rows["coedges"][0]["sense"], "forward");
+    assert_eq!(rows["coedges"][1]["sense"], "reversed");
+    assert_eq!(records.coedges[0].radial_next, records.coedges[1].id);
+    assert_eq!(records.coedges[1].radial_next, records.coedges[0].id);
+    assert!(records.shells[0].members.is_empty());
+}
+
+#[test]
+fn rollback_missing_edge_keeps_only_the_proven_loops() {
+    let mut state = body(0.002);
+    state[0]["faces"][0]["loops"] = json!([
+        {"isOuter":true,"coedges":[{"edgeId":"side","orientation":true}]},
+        {"isOuter":false,"coedges":[{"edgeId":"absent","orientation":false}]}]);
+    let result = decode(&bundle(&[json!([]), json!([]), state]));
+    let records = result
+        .ir()
+        .design
+        .evaluations
+        .iter()
+        .map(|evaluation| &evaluation.content.as_ref().unwrap().delta.records)
+        .find(|records| !records.faces.is_empty())
+        .unwrap();
+    assert!(records.faces[0].loops.is_partial());
+    assert_eq!(records.loops.len(), 1);
+    assert_eq!(records.coedges.len(), 1);
+    assert!(result.report().losses.iter().any(|loss| loss
+        .message
+        .contains("rollback face boundary is incomplete")
+        && loss.message.contains("subject: entry")));
+}
