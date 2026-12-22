@@ -14,6 +14,7 @@ pub(super) fn project(
     histories: &[FeatureHistory],
     scan: &ContainerScan<'_>,
     bodies: &[BodyId],
+    attributes: &[cadmpeg_ir::attributes::SourceAttribute],
     losses: &mut Vec<LossNote>,
 ) {
     for record in histories
@@ -38,11 +39,35 @@ pub(super) fn project(
         .into_iter()
         .map(|(site, _)| format!("@{site}"))
         .collect::<Vec<_>>();
-    if !imports_stated(records.len(), owns_current(bodies, &sites)) {
+    if !imports_stated(records.len(), owns_current(bodies, &sites))
+        && !bodies
+            .iter()
+            .any(|body| sites.iter().any(|site| body.as_str().ends_with(site)))
+    {
         return;
     }
     for record in records {
         stated_import(features, record.id.as_str(), losses);
+        let owned = attributes.iter().filter(|attribute| attribute.name.starts_with("SWIMPLICITBODYNAME_ID_U."))
+            .filter(|attribute| attribute.values.iter().flatten().any(|value| {
+                matches!(value, cadmpeg_ir::attributes::AttributeValue::String(name) if name == &record.name)
+            })).filter_map(|attribute| match &attribute.target.entity {
+                cadmpeg_ir::attributes::AttributeTarget::Body(body) if bodies.contains(body)
+                    && sites.iter().any(|site| body.as_str().ends_with(site)) => Some(body.clone()),
+                _ => None,
+            }).collect::<std::collections::BTreeSet<_>>();
+        if owned.is_empty() {
+            continue;
+        }
+        if let Some(FeatureOperation::Stored { bodies, .. }) = features
+            .iter_mut()
+            .find(|feature| {
+                feature.native_ref.as_ref().map(Identity::as_str) == Some(record.id.as_str())
+            })
+            .map(|feature| &mut feature.definition.operation)
+        {
+            *bodies = Some(owned.into_iter().collect());
+        }
     }
 }
 
@@ -68,7 +93,7 @@ fn stated_import(features: &mut [Feature], record: &str, losses: &mut Vec<LossNo
     }
     if state(&mut feature.definition.operation) {
         losses.push(SldprtLossCode::FeatureImportedOptionsUnread.note(format!(
-            "feature {}: import options remain unread; current bodies and native values are retained without a feature body binding.",
+            "feature {}: import options remain unread; current bodies and native values are retained.",
             feature.id
         )));
     }
