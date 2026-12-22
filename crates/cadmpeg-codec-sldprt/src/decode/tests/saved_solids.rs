@@ -90,6 +90,7 @@ fn a_body_left_out_or_derived_leaves_the_geometry_incomplete() {
     for code in [
         SldprtLossCode::TopologyOwnershipWithheld,
         SldprtLossCode::GeometryImportedBodiesNotTransferred,
+        SldprtLossCode::GeometryBodiesNotTransferred,
         SldprtLossCode::ConfigActivePartitionUnread,
     ] {
         let mut withheld = Brep::default();

@@ -1633,6 +1633,7 @@ fn states_each_body(decoded: &Brep) -> bool {
     let left_out = [
         SldprtLossCode::TopologyOwnershipWithheld,
         SldprtLossCode::GeometryImportedBodiesNotTransferred,
+        SldprtLossCode::GeometryBodiesNotTransferred,
         SldprtLossCode::ConfigActivePartitionUnread,
     ]
     .map(SldprtLossCode::kind);
