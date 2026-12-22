@@ -316,6 +316,12 @@ pub(crate) enum InventorLossCode {
     FeatureDeleteFaceOperandsNative,
     /// Fillet construction operands remain native.
     FeatureFilletOperandsNative,
+    /// Variable-fillet interpolation and auxiliary controls retain the edge-fillet reading.
+    FeatureVariableFilletControlsAssumed,
+    /// Station endpoints identify an edge without a stored selector.
+    FeatureVariableFilletEdgeAssumed,
+    /// Station endpoints cannot identify one open input edge.
+    FeatureVariableFilletEdgeNative,
     /// Chamfer construction operands remain native.
     FeatureChamferOperandsNative,
     /// Mirror operands differ from the identity-frame, zero-option construction.
@@ -861,6 +867,11 @@ impl InventorLossCode {
             Self::FeatureWorkAxisSpanNative => "feature.work-axis-span-native",
             Self::FeatureWorkPointOriginNative => "feature.work-point-origin-native",
             Self::FeatureWorkFrameAxesNative => "feature.work-frame-axes-native",
+            Self::FeatureVariableFilletEdgeAssumed => "feature.variable-fillet-edge-assumed",
+            Self::FeatureVariableFilletEdgeNative => "feature.variable-fillet-edge-native",
+            Self::FeatureVariableFilletControlsAssumed => {
+                "feature.variable-fillet-controls-assumed"
+            }
             Self::FeatureFilletOperandsNative => "feature.fillet-operands-native",
             Self::FeatureChamferOperandsNative => "feature.chamfer-operands-native",
             Self::FeatureRevolveOperandsNative => "feature.revolve-operands-native",
@@ -1134,6 +1145,9 @@ impl InventorLossCode {
             | Self::FeatureWorkAxisSpanNative
             | Self::FeatureWorkPointOriginNative
             | Self::FeatureWorkFrameAxesNative
+            | Self::FeatureVariableFilletEdgeAssumed
+            | Self::FeatureVariableFilletEdgeNative
+            | Self::FeatureVariableFilletControlsAssumed
             | Self::FeatureFilletOperandsNative
             | Self::FeatureChamferOperandsNative
             | Self::FeatureRevolveOperandsNative
