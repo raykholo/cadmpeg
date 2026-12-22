@@ -148,6 +148,8 @@ pub(crate) enum SldprtLossCode {
     HistoryRollbackUnread,
     /// Feature-input sections have no accompanying Keywords payload.
     HistoryKeywordsPayloadAbsent,
+    /// Feature history is projected from named archive objects without XML properties.
+    HistoryArchiveFeatureList,
     /// A configuration stores states between features that its states
     /// between features do not state.
     HistoryStatesUnread,
@@ -1181,6 +1183,7 @@ impl SldprtLossCode {
             Self::HistoryIncompleteReferences => "history.incomplete-references",
             Self::HistorySourceIdTagScoped => "history.source-id-tag-scoped",
             Self::HistoryKeywordsPayloadAbsent => "history.keywords-payload-absent",
+            Self::HistoryArchiveFeatureList => "history.archive-feature-list",
             Self::HistoryRollbackUnread => "history.rollback-unread",
             Self::HistoryStatesUnread => "history.states-unread",
             Self::HistoryRollbackMarkClassInferred => "history.rollback-mark-class-inferred",
@@ -1642,6 +1645,7 @@ impl SldprtLossCode {
             | Self::HistoryIncompleteReferences
             | Self::HistorySourceIdTagScoped
             | Self::HistoryKeywordsPayloadAbsent
+            | Self::HistoryArchiveFeatureList
             | Self::HistoryRollbackUnread
             | Self::HistoryStatesUnread
             | Self::SketchHandleUnresolved
@@ -2208,6 +2212,7 @@ impl SldprtLossCode {
             | Self::HistoryIncompleteReferences
             | Self::HistorySourceIdTagScoped
             | Self::HistoryKeywordsPayloadAbsent
+            | Self::HistoryArchiveFeatureList
             | Self::HistoryRollbackUnread
             | Self::HistoryStatesUnread
             | Self::SketchHandleUnresolved

@@ -1423,6 +1423,9 @@ pub(crate) fn named(r: &mut Reader<'_>) -> Res<V> {
     };
     if let (V::Str(text), Some(&(_, at))) = (&name, r.open.last()) {
         r.names.insert(at, text.clone());
+        if let Some((class, _)) = r.open.last() {
+            r.named_objects.insert(at, (class.to_string(), text.clone(), oid));
+        }
     }
     Ok(V::map([
         ("name", name),

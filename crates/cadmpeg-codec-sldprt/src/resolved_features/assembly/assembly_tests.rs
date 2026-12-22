@@ -74,6 +74,7 @@ fn configuration_names_strip_the_resolved_features_suffix() {
 /// A walk that read `parameters` and `marks` and ended.
 fn walk_of(parameters: Vec<ParameterRecord>, marks: Vec<MarkOwner>) -> Walk {
     Walk {
+        named_objects: Default::default(),
         status: Status::End,
         sketch_profiles: Vec::new(),
         sketch_planes: Vec::new(),
@@ -141,7 +142,7 @@ fn lanes_of(bytes: &[u8]) -> (Vec<crate::records::FeatureInputLane>, Vec<LossNot
     let mut annotations = Annotations::default();
     let mut losses = Vec::new();
     let (lanes, _, _, _, _, _, _, _) =
-        super::lanes(&ctx, &scan, &mut annotations, &mut losses, &mut [])
+        super::lanes(&ctx, &scan, &mut annotations, &mut losses, &mut Vec::new())
             .expect("lane assembly succeeds");
     (lanes, losses)
 }
@@ -527,7 +528,7 @@ fn a_macro_part_depth_stop_charges_the_archive_walk_loss() {
     let (ctx, _root) = DecodeContext::from_root_bytes(&bytes, &arena, &policy).unwrap();
     let mut annotations = Annotations::default();
     let mut losses = Vec::new();
-    super::lanes(&ctx, &scan, &mut annotations, &mut losses, &mut []).unwrap();
+    super::lanes(&ctx, &scan, &mut annotations, &mut losses, &mut Vec::new()).unwrap();
     assert!(losses.iter().any(|note| {
         note.code == SldprtLossCode::FeatureInputArchiveWalkStopped.kind()
             && note.message.contains("nesting limit")
@@ -579,4 +580,37 @@ fn a_mark_record_in_the_object_a_walk_stopped_in_spans_nothing() {
     assert_eq!((marks[0].at, marks[0].end), (100, 160));
     assert_eq!((marks[1].at, marks[1].end), (300, 300));
     assert_eq!(marks[1].owner.as_deref(), Some("Chamfer1"));
+}
+
+#[test]
+fn archive_history_keeps_stored_order_and_identifiers() {
+    let mut walk = walk_of(Vec::new(), Vec::new());
+    walk.named_objects
+        .insert(80, ("moExtrusion_c".into(), "Second".into(), 42));
+    walk.named_objects
+        .insert(20, ("moProfileFeature_c".into(), "First".into(), 41));
+    walk.named_objects
+        .insert(30, ("moLengthParameter_c".into(), "D1".into(), 43));
+    let history = super::super::archive_history::project("lane", &walk.named_objects)
+        .expect("projection")
+        .expect("history");
+    assert_eq!(
+        history
+            .features
+            .iter()
+            .map(|feature| feature.name.as_str())
+            .collect::<Vec<_>>(),
+        ["First", "Second"]
+    );
+    assert_eq!(
+        history.features[0]
+            .source_id
+            .and_then(crate::records::FeatureSource::value),
+        Some(41)
+    );
+    assert!(history.configurations.is_empty());
+    assert!(history
+        .features
+        .iter()
+        .all(|feature| feature.tree_parent.is_none()));
 }

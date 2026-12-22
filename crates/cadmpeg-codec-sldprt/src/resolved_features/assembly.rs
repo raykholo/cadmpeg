@@ -55,6 +55,7 @@ type ArchiveReadings = (
 struct ArchiveTails {
     cabinets: Vec<crate::carchive::reader::CabinetTail>,
     scales: Vec<crate::carchive::reader::ScaleTail>,
+    named_objects: HashMap<usize, (String, String, u32)>,
 }
 
 pub(crate) fn is_supplemental_config_lane(lane: &FeatureInputLane) -> bool {
@@ -156,8 +157,15 @@ pub(crate) fn lanes(
     scan: &ContainerScan,
     annotations: &mut Annotations,
     losses: &mut Vec<LossNote>,
-    histories: &mut [crate::records::FeatureHistory],
+    histories: &mut Vec<crate::records::FeatureHistory>,
 ) -> Result<AssembledLanes, cadmpeg_core::CodecError> {
+    let archive_history = histories.is_empty()
+        && !scan.sections().any(|section| {
+            section.name().is_some_and(|name| {
+                name.replace('\\', "/")
+                    .eq_ignore_ascii_case("swXmlContents/KeyWords")
+            })
+        });
     let has_explicit_lanes = scan.sections().any(|source| {
         source
             .name()
@@ -207,6 +215,14 @@ pub(crate) fn lanes(
                 body
             }));
             sheet_allowances.extend(allowances);
+            if archive_history {
+                if let Some(history) = super::archive_history::project(&lane.id, &tails.named_objects)? {
+                    losses.push(SldprtLossCode::HistoryArchiveFeatureList.note(
+                        "Feature order, names and identifiers come from the feature-input archive. Keywords tree structure and XML-only properties are unavailable.",
+                    ));
+                    histories.push(history);
+                }
+            }
             let mut scales = super::scale_tail::lane_scales(tails.scales, &lane, losses);
             if let Some(config_name) = configuration_name(section) {
                 if let Some(config) = scan.sections().find_map(|other| {
@@ -302,6 +318,9 @@ pub(crate) fn lanes(
         }
         super::parameter_classes::recover_lane_real_cells(&mut lane);
         result.push(lane);
+    }
+    if archive_history && !histories.is_empty() && histories.len() == result.len() {
+        losses.retain(|loss| loss.code != SldprtLossCode::HistoryKeywordsPayloadAbsent.kind());
     }
     Ok((
         result,
@@ -543,6 +562,7 @@ fn type_scalars_from_archive(
         &mut walk.fillet_zero_blocks,
     )));
     let tails = ArchiveTails {
+        named_objects: std::mem::take(&mut walk.named_objects),
         cabinets: std::mem::take(&mut walk.cabinet_tails),
         scales: std::mem::take(&mut walk.scale_tails),
     };

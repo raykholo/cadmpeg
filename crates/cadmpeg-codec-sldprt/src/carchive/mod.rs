@@ -50,6 +50,7 @@ pub(crate) enum Status {
 /// A walk of one `ResolvedFeatures` stream.
 #[derive(Debug, Clone)]
 pub(crate) struct Walk {
+    pub(crate) named_objects: std::collections::HashMap<usize, (String, String, u32)>,
     pub(crate) status: Status,
     /// Every object opened, in order.
     #[cfg(test)]
@@ -401,6 +402,7 @@ fn read<'b>(
         .filter_map(|(&index, name)| u16::try_from(index).ok().map(|tag| (tag, name.to_string())))
         .collect();
     let walk = Walk {
+        named_objects: r.named_objects.into_map(),
         stop_site,
         stop_at: r.p,
         counter: r.counter,

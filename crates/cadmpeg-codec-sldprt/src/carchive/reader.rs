@@ -628,6 +628,7 @@ pub(crate) struct Reader<'b> {
     active_face_refs: Vec<(usize, usize, Vec<WalkedFaceHop>)>,
     /// The name each named object's header gave, by the object's tag position.
     pub(crate) names: SharedMap<HashMap<usize, String>>,
+    pub(crate) named_objects: SharedMap<HashMap<usize, (String, String, u32)>>,
     /// The `moPMarkRecord_c` objects read, in stream order.
     pub(crate) marks: Vec<MarkOwner>,
     /// Whether a rule moved the read position over bytes it did not read, so
@@ -798,6 +799,7 @@ pub(crate) struct Snapshot {
     fr_ids: SharedMap<HashMap<usize, (u32, u32)>>,
     active_face_refs: Vec<(usize, usize, Vec<WalkedFaceHop>)>,
     names: SharedMap<HashMap<usize, String>>,
+    named_objects: SharedMap<HashMap<usize, (String, String, u32)>>,
     marks: usize,
     jumped: bool,
     native_body_lists: SharedMap<Vec<V>>,
@@ -857,6 +859,7 @@ impl<'b> Reader<'b> {
             fr_ids: SharedMap::default(),
             active_face_refs: Vec::new(),
             names: SharedMap::default(),
+            named_objects: SharedMap::default(),
             marks: Vec::new(),
             jumped: false,
             native_body_lists: SharedMap::default(),
@@ -965,6 +968,7 @@ impl<'b> Reader<'b> {
             fr_ids: self.fr_ids.clone(),
             active_face_refs: self.active_face_refs.clone(),
             names: self.names.clone(),
+            named_objects: self.named_objects.clone(),
             marks: self.marks.len(),
             jumped: self.jumped,
             native_body_lists: self.native_body_lists.clone(),
@@ -1013,6 +1017,7 @@ impl<'b> Reader<'b> {
         self.fr_ids = snapshot.fr_ids;
         self.active_face_refs = snapshot.active_face_refs;
         self.names = snapshot.names;
+        self.named_objects = snapshot.named_objects;
         self.marks.truncate(snapshot.marks);
         self.jumped = snapshot.jumped;
         self.native_body_lists = snapshot.native_body_lists;
