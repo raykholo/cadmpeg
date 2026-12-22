@@ -9181,7 +9181,26 @@ fn topology_suffix_with_face_ids(
         (Some(_), Some(_)) => return None,
         _ => {}
     }
-    legacy.map(|candidate| (candidate, false))
+    legacy
+        .or_else(|| topology_suffix_by_endpoint_frame(row, &candidates, &cache))
+        .map(|candidate| (candidate, false))
+}
+
+/// The one competing suffix whose preceding body is a complete endpoint frame.
+fn topology_suffix_by_endpoint_frame(
+    row: &[u8],
+    candidates: &[Option<TopologySuffixCandidate>],
+    cache: &scalar::ScalarCache,
+) -> Option<TopologySuffixCandidate> {
+    let mut complete = candidates.iter().flatten().copied().filter(|candidate| {
+        topology_prefix(row, 0, candidate.start).is_some_and(|prefix| {
+            matches!(prefix.type_byte, 0x00 | 0x01 | 0x06 | 0x08)
+                && scalar::decode_pcurve_scalar_frame(&row[prefix.end..candidate.start], cache)
+                    .is_some()
+        })
+    });
+    let candidate = complete.next()?;
+    complete.next().is_none().then_some(candidate)
 }
 
 fn topology_suffix_by_face_ids(
