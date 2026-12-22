@@ -58,15 +58,16 @@ impl EdgeRead {
 }
 
 /// A face of the body state that the feature takes in.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct InputFace {
+    pub(crate) sample: Option<cadmpeg_ir::geometry::InlineSurface>,
     pub(crate) id: HistoricalFaceId,
     /// Source index of the stored selector that names the face.
     pub(crate) selector: u32,
 }
 
 /// The face operand of a feature. `native` is the record that stores it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum FaceRead {
     /// The record stores the operand and it selects no face.
     Empty,

@@ -1624,6 +1624,9 @@ fn decode_container<'a>(
             &feature_inventory,
             read,
         ));
+        losses.extend(crate::feature::face_selection::partners::losses(
+            &feature_inventory,
+        ));
         losses.extend(crate::feature::face_selection::native_losses(
             &projected_operations,
         ));

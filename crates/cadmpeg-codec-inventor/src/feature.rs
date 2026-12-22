@@ -3441,6 +3441,7 @@ pub(crate) fn project(
     sheet_metal::inputs::project(ctx, &nodes, &mut operations, inventory)?;
     edge_selection::historical::project(ctx, &nodes, &mut operations, inventory, result_states)?;
     face_selection::project(ctx, &nodes, &mut operations, inventory)?;
+    face_selection::partners::project(ctx, &nodes, &mut operations, inventory, result_states)?;
     chamfer::oriented::project(
         ctx,
         &nodes,

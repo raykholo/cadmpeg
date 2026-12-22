@@ -177,6 +177,10 @@ pub(crate) enum InventorLossCode {
     FeatureFaceJoinThreadToleranceAssumed,
     /// A selected face rests on the assumption that its matched revision is the input face.
     FeatureFaceJoinInputRevisionAssumed,
+    /// A Shell infers removed faces through offset partners.
+    FeatureShellPartnersAssumed,
+    /// A Shell cannot infer removed faces through offset partners.
+    FeatureShellPartnersRefused,
     /// A selected face rests on a matching attribute that repeats on its owner.
     FeatureFaceJoinRepeatedAttribute,
     /// A selected face has a generated-name family that shares no feature with its selector.
@@ -758,6 +762,8 @@ impl InventorLossCode {
             Self::FeatureFaceJoinThreadToleranceAssumed => {
                 "feature.face-join-thread-tolerance-assumed"
             }
+            Self::FeatureShellPartnersAssumed => "feature.shell-partners-assumed",
+            Self::FeatureShellPartnersRefused => "feature.shell-partners-refused",
             Self::FeatureFaceJoinInputRevisionAssumed => "feature.face-join-input-revision-assumed",
             Self::FeatureFaceJoinRepeatedAttribute => "feature.face-join-repeated-attribute",
             Self::FeatureFaceJoinUnsharedFamily => "feature.face-join-unshared-family",
@@ -1043,6 +1049,8 @@ impl InventorLossCode {
             | Self::FeatureMoveFaceSelectionNative
             | Self::FeatureFaceJoinThreadRatioNonfinite
             | Self::FeatureFaceJoinThreadToleranceAssumed
+            | Self::FeatureShellPartnersAssumed
+            | Self::FeatureShellPartnersRefused
             | Self::FeatureFaceJoinInputRevisionAssumed
             | Self::FeatureFaceJoinRepeatedAttribute
             | Self::FeatureFaceJoinUnsharedFamily

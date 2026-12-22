@@ -1255,6 +1255,11 @@ Shell direction uses enumeration type 2. The most likely reading is that value 0
 
 An empty removed-face collection removes no face. Collection members are non-null and distinct by record index. The removed-face operands use the face-selection join defined above. The result object collection identifies the output bodies.
 
+When every listed removed-face selector is absent from its segment, Shell can infer the removed faces from a closed history chain. The input state ordinal is the bound output ordinal minus one. Each state must have exactly one body. The decoder reads all live input and output faces in state record order. Every surface must be a plane or a circular cylinder. It uses the stored face sense, carrier sense, and archive-to-mm scale. A kept input face must have exactly one output surface at the positive resolved wall thickness on the stored side, with the opposite outward sense. Planes must be parallel; cylinders must be coaxial. The comparisons reuse the face reader's 1e-9 direction tolerance and 1e-6 mm length tolerance. A face without a partner is assumed removed only when their count equals the listed selector count. More than one partner refuses inference. Unequal wall overrides and an unknown or symmetric side refuse inference.
+
+The decoder pairs the inferred faces in state record order with selectors in list order. This pairing and the removed-face inference charge `feature.shell-partners-assumed`. Each pick keeps the listed selector key, no resolved entity, and a surface-only witness in mm. Existing selector joins keep their prior witnesses. A stored selector that does not join, an unsupported surface, unequal counts, multiple bodies, an unread history state, or a work limit keeps the native operand and charges `feature.shell-partners-refused` with the reason. The Shell reader admits only a positive resolved thickness; an unresolved or non-positive thickness does not reach inference.
+
+
 A result object collection contains one or more distinct surface-body references in the same PmDc segment. This ordered surface-body list is the feature's native result-body identity. On a feature that cuts, joins, or intersects an existing body, the list also names the bodies the feature changes, so a body outside the list keeps its faces.
 
 Feature-label class identifiers `dea6a68f4c4b529188ca31b5630198c8`, `e99f832b7a4295a1d9763383bea17cce`, and `e6da3f26924b5dab8e1bc5a93fead7de` identify Move, MoveBody, and Rotate respectively. The class identifier, not the display name, identifies the operation.
@@ -1996,6 +2001,8 @@ The reader classifies the effect of a bound feature's step on the part solids fr
 A feature that stays native whose step the reader does not classify carries no `inventor:step_effect` option and reports no loss. The reader does not classify the step when the part's history chain is not read, the feature has no history state row or its row is not bound, no kernel-entity link states a part-solid key, its state after is the oldest state, the record archive does not read, a state holds no part-solid body record, or the classification passes its work cap. Features that project to a neutral operation are not stated.
 
 When the carrier has a `delta_state` record and the chain has no states, or the state scan passes its work limit, the reader gives up the chain as a `history-chain` part. The part starts at the first `delta_state` record and ends at the end of the kernel bytes. The features then have no history states. When the reader retains the whole carrier, the part keeps only its length and digest.
+
+Shell offset-partner inference reads the live revisions at the bound output ordinal and its preceding input ordinal. It does not change step binding or search another state. An absent binding or an ordinal without a preceding state refuses inference.
 
 ### 13.11 Part annotations
 

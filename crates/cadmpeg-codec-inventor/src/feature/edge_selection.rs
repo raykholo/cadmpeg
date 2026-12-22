@@ -27,6 +27,8 @@ pub(crate) mod historical;
 
 #[derive(Debug, Default)]
 pub(super) struct EdgeInventory {
+    pub(super) segment_sources: HashSet<(String, u32)>,
+    pub(super) shell_notes: std::cell::RefCell<Vec<cadmpeg_ir::report::loss::LossNote>>,
     pub(super) names: HashMap<(String, u32), Option<EdgeName>>,
     pub(super) geometry: HashMap<(String, u32), geometry::EdgeGeometry>,
     pub(super) generated_sources: Option<HashMap<u32, SourceNames>>,
@@ -571,6 +573,7 @@ pub(super) fn inventory(
             ..EdgeInventory::default()
         });
     }
+    let mut segment_sources = HashSet::new();
     let mut selectors = Vec::new();
     let mut stored_selectors = Vec::new();
     let mut face_selectors = Vec::new();
@@ -618,6 +621,9 @@ pub(super) fn inventory(
         );
         let mut face_sources = HashMap::<u32, usize>::new();
         for record in &table.records {
+            if let Ok(source) = historical::source(record.payload, version) {
+                segment_sources.insert((segment.pair.token.key().as_str().to_owned(), source));
+            }
             has_flange |= record.type_id == super::sheet_metal::flange::TYPE;
             sample_geometry |= record.type_id == super::sheet_metal::flange::TYPE
                 && super::sheet_metal::style::prefix_len(version).is_some();
@@ -711,6 +717,7 @@ pub(super) fn inventory(
             && !name_corners)
     {
         return Ok(EdgeInventory {
+            segment_sources,
             unavailable: Some(if tokens.len() == 1 {
                 Unavailable::Selectors
             } else {
@@ -724,6 +731,7 @@ pub(super) fn inventory(
         Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
         Err(_) => {
             return Ok(EdgeInventory {
+                segment_sources,
                 unavailable: Some(Unavailable::Archive),
                 ..EdgeInventory::default()
             });
@@ -732,6 +740,7 @@ pub(super) fn inventory(
     let unavailable = (!archive_complete).then_some(Unavailable::ArchiveIncomplete);
     let Some(token) = tokens.into_iter().next() else {
         return Ok(EdgeInventory {
+            segment_sources,
             unavailable: Some(Unavailable::Segments),
             ..EdgeInventory::default()
         });
@@ -771,6 +780,7 @@ pub(super) fn inventory(
     };
     if selectors.is_empty() || !names_joined(carrier.schema, has_flange) {
         return Ok(EdgeInventory {
+            segment_sources,
             generated_sources,
             generated_sources_complete,
             historical,
@@ -793,6 +803,8 @@ pub(super) fn inventory(
         HashMap::new()
     };
     Ok(EdgeInventory {
+        shell_notes: std::cell::RefCell::default(),
+        segment_sources,
         names: names
             .into_iter()
             .map(|(source, name)| ((token.clone(), source), name))

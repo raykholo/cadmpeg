@@ -6,6 +6,8 @@
 //! index and the key joins the selector to a matching attribute that the
 //! construction-history archive attaches to one face revision.
 
+pub(crate) mod partners;
+
 use std::collections::{HashMap, HashSet};
 
 use cadmpeg_asm::sab::{Record, Token};
@@ -832,6 +834,7 @@ pub(crate) fn project(
                         conflict |= kind == Kind::Thread
                             && !thread_surface_admitted(face.surface, diameter);
                         faces.push(InputFace {
+                            sample: None,
                             id: face_id(token, selector)?,
                             selector,
                         });
