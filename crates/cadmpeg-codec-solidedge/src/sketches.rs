@@ -27,11 +27,12 @@ use cadmpeg_ir::scalar::{Angle, PositiveLength};
 use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector3};
 
 use crate::construction;
-use crate::extents::profile_selection;
+use crate::extents::{axis_at, profile_selection};
 use crate::features::{feature_id, function_span, Kind, Listed};
 use crate::layout::{
     arc_2d, bsp_curve_2d, circle_2d, extent_slots, helix_options, hole_2d, hole_slots, line_2d,
-    loft_slots, profile, profile_2d, sweep_list_entry, sweep_list_header, sweep_profile_lists,
+    loft_slots, profile, profile_2d, revolve_slots, sweep_list_entry, sweep_list_header,
+    sweep_profile_lists,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
@@ -456,6 +457,75 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
     Ok(profile)
 }
 
+/// Close a revolved region on its stated axis when all readable curves form
+/// one open chain. Other missing members do not establish a closing curve.
+fn axis_closure(
+    profile: &Profile,
+    axis: &cadmpeg_ir::design::construction::AxisValue,
+) -> Option<PlanarCurve> {
+    if profile.unread != 0 || profile.deleted != 0 || profile.assumed_empty != 1 {
+        return None;
+    }
+    let mut ends = Vec::new();
+    for (_, curve) in &profile.curves {
+        match curve {
+            PlanarCurve::Line { start, end } => ends.extend([*start, *end]),
+            PlanarCurve::Arc {
+                center,
+                radius,
+                start,
+                end,
+            } => {
+                for angle in [start, end] {
+                    ends.push(FinitePoint2::new(Point2 {
+                        u: center.get().u + radius.get() * angle.get().cos(),
+                        v: center.get().v + radius.get() * angle.get().sin(),
+                    })?);
+                }
+            }
+            _ => return None,
+        }
+    }
+    let near = |a: FinitePoint2, b: FinitePoint2| {
+        (a.get().u - b.get().u).hypot(a.get().v - b.get().v) <= EPS_AXIS_CLOSURE_MM
+    };
+    let mut open = Vec::new();
+    for point in &ends {
+        match ends.iter().filter(|other| near(*point, **other)).count() {
+            1 => open.push(*point),
+            2 => {}
+            _ => return None,
+        }
+    }
+    let [start, end] = open.as_slice() else {
+        return None;
+    };
+    let frame = &profile.frame;
+    let origin = frame.origin.get();
+    let x = Vector3::from(frame.x_axis);
+    let y = Vector3::from(frame.y_axis);
+    let a = axis.origin.get();
+    let direction = Vector3::from(axis.direction);
+    for point in [start, end] {
+        let p = point.get();
+        let delta = Vector3::new(
+            origin.x + p.u * x.x + p.v * y.x - a.x,
+            origin.y + p.u * x.y + p.v * y.y - a.y,
+            origin.z + p.u * x.z + p.v * y.z - a.z,
+        );
+        if delta.cross(direction).norm() > EPS_AXIS_CLOSURE_MM {
+            return None;
+        }
+    }
+    Some(PlanarCurve::Line {
+        start: *start,
+        end: *end,
+    })
+}
+
+/// Distance in millimetres for joining profile ends and testing the axis.
+const EPS_AXIS_CLOSURE_MM: f64 = 1e-6;
+
 /// The member identifiers of a profile-2d object.
 fn member_ids(list: &Object<'_>) -> Option<Vec<u32>> {
     let bytes = list.bytes;
@@ -709,7 +779,7 @@ pub(crate) fn project(
                 )));
                 continue;
             }
-            let profile = match read_profile(cluster, types, profile_id) {
+            let mut profile = match read_profile(cluster, types, profile_id) {
                 Ok(profile) => profile,
                 Err(reason) => {
                     if direct {
@@ -728,6 +798,21 @@ pub(crate) fn project(
                     continue;
                 }
             };
+            if !direct {
+                if let Some((function, end)) = function_span(&object) {
+                    if function == "JMRevolvedProtrusionFunction" {
+                        if let Ok(axis) = axis_at(cluster, types, &object, end, revolve_slots::AXIS)
+                        {
+                            if let Some(curve) = axis_closure(&profile, &axis) {
+                                profile.curves.push((profile_id, curve));
+                                losses.push(SolidEdgeLossCode::SketchAxisClosureDerived.note(
+                                    "a closing line is derived between the two open profile ends on the stated revolve axis",
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
             if direct {
                 losses.push(SolidEdgeLossCode::SketchStandaloneAssumed.note(
                     "a navigator profile is read as a standalone sketch on its stored frame",

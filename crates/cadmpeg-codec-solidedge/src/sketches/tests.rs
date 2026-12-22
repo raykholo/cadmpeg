@@ -568,3 +568,99 @@ fn spline_builder_uses_the_record_layout() {
         Some(0.0)
     );
 }
+
+fn axis_region(members: &[Member2d], axis_x: f64) -> DecodeResult {
+    use crate::test_support::{extent_document, Slot, Slots};
+    decode(extent_document(
+        "JMRevolvedProtrusionFunction",
+        &XY,
+        members,
+        Slots {
+            kind: Slot::Double(13.0),
+            side: Slot::Double(2.0),
+            third: Slot::Axis {
+                point: [axis_x, 0.0, 0.0],
+                direction: [0.0, 1.0, 0.0],
+            },
+            angle: Slot::Double(std::f64::consts::TAU),
+        },
+    ))
+}
+
+#[test]
+fn a_revolved_arc_closes_on_its_axis() {
+    let result = axis_region(
+        &[
+            Member2d::Arc([0.0, 0.0, 0.01, 0.0, FRAC_PI_2]),
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::AssumedEmpty,
+        ],
+        0.0,
+    );
+    assert_eq!(messages(&result, "sketch.axis-closure-derived").len(), 1);
+    assert_eq!(curves(&result).len(), 3);
+    let closing = curves(&result)
+        .into_iter()
+        .find(|curve| match curve {
+            PlanarCurve::Line { start, end } => {
+                start.get().u.abs() < EPS_MM && end.get().u.abs() < EPS_MM
+            }
+            _ => false,
+        })
+        .unwrap();
+    let PlanarCurve::Line { start, end } = closing else {
+        unreachable!()
+    };
+    assert!(((start.get().v - end.get().v).abs() - 10.0).abs() < EPS_MM);
+}
+
+#[test]
+fn off_axis_and_deleted_members_do_not_derive_a_closing_line() {
+    for (member, axis_x) in [(Member2d::AssumedEmpty, 0.03), (Member2d::Deleted, 0.0)] {
+        let result = axis_region(
+            &[
+                Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+                Member2d::Line([0.01, 0.0, 0.0, 0.02]),
+                member,
+            ],
+            axis_x,
+        );
+        assert!(messages(&result, "sketch.axis-closure-derived").is_empty());
+        assert_eq!(curves(&result).len(), 2);
+    }
+}
+
+#[test]
+fn closed_and_ambiguous_axis_profiles_keep_their_curves() {
+    for members in [
+        vec![
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::Line([0.01, 0.0, 0.0, 0.0]),
+            Member2d::AssumedEmpty,
+        ],
+        vec![
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::Line([0.01, 0.0, 0.0, 0.02]),
+            Member2d::AssumedEmpty,
+            Member2d::AssumedEmpty,
+        ],
+    ] {
+        let result = axis_region(&members, 0.0);
+        assert!(messages(&result, "sketch.axis-closure-derived").is_empty());
+        assert_eq!(curves(&result).len(), 2);
+    }
+}
+
+#[test]
+fn a_revolved_line_chain_closes_on_the_axis() {
+    let result = axis_region(
+        &[
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::Line([0.01, 0.0, 0.0, 0.02]),
+            Member2d::AssumedEmpty,
+        ],
+        0.0,
+    );
+    assert_eq!(messages(&result, "sketch.axis-closure-derived").len(), 1);
+    assert_eq!(curves(&result).len(), 3);
+}
