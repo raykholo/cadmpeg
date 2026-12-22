@@ -297,6 +297,7 @@ fn dimension_identity_includes_its_feature_definition() {
         rows: (vec![crate::feature::definitions::FeatureCircleSegment {
             center_id: 7,
             radius_ref: 0,
+            construction: false,
             external_id: 42,
             offset: 20,
         }])
@@ -393,6 +394,7 @@ fn dimension_identity_includes_its_feature_definition() {
             crate::feature::definitions::FeatureCircleSegment {
                 center_id: 8,
                 radius_ref: 0,
+                construction: false,
                 external_id: 42,
                 offset: 21,
             },

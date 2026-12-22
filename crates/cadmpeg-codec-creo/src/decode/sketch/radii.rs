@@ -730,6 +730,7 @@ mod tests {
                 FeatureCircleSegment {
                     center_id: 1,
                     radius_ref: 0,
+                    construction: false,
                     external_id: 10,
                     offset: 0,
                 },

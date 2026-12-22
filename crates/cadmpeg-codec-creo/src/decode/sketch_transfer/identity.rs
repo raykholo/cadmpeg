@@ -491,6 +491,7 @@ mod tests {
         crate::feature::definitions::FeatureCircleSegment {
             center_id: 1,
             radius_ref: 2,
+            construction: false,
             external_id,
             offset: usize::try_from(external_id).expect("fixture index fits usize"),
         }

@@ -2073,6 +2073,7 @@ mod tests {
                 rows: (vec![crate::feature::definitions::FeatureCircleSegment {
                     center_id: 1,
                     radius_ref: 2,
+                    construction: false,
                     external_id: 10,
                     offset: 10,
                 }])

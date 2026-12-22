@@ -4311,13 +4311,16 @@ Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
 `type`. The wrapper does not change the following field layout. It states the
 row's construction class: a line, arc, or point row (types `2`, `3`, `5`) with
 either wrapper is construction, and a row with a plain `type` is real geometry.
-The class is independent of `ent_tab` membership, solved coordinates, and
-generated-profile membership. A compact
+A circle row (type `10`) can carry the same wrapper, and a wrapped circle is
+construction. The class is independent of `ent_tab` membership, solved
+coordinates, and generated-profile membership. `ent_tab` can list construction
+rows. A construction row joins no profile chain. A compact
 `ext_id` value of zero is an identifier; the `f6` control sentinel represents
 an absent value.
 The `c0 80` wrapper may also precede the named row's scalar `type`, with the
 same meaning. A section point is construction when at least one segment ends at
 it and every segment that ends at it is construction; otherwise its class is
+unstated. A row whose class is not read leaves the class of its points
 unstated. A type-`5` row that resolves to an unbounded reference line is
 construction. Segment
 layouts outside the defined families retain the same fields and count
@@ -4398,8 +4401,7 @@ one `var_arr` row with the point key and coordinate type, or repeated rows
 whose defined values agree.
 Complementary coordinate rows combine by point key. Conflicting values leave
 the point identity unresolved. Type-3 radius keys do not define section-point
-identities. It is construction geometry when its `ext_id` is
-absent from `ent_tab`.
+identities.
 Every `segtab` row remains a section design entity when its carrier coordinates
 are incomplete; incomplete coordinates affect evaluation, not entity identity
 or attached constraints.

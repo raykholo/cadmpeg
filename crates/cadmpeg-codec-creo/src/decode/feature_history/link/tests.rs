@@ -537,6 +537,7 @@ fn circle_section_definition(
                 crate::feature::definitions::FeatureCircleSegment {
                     center_id: 0,
                     radius_ref: 0,
+                    construction: false,
                     external_id: 11,
                     offset: 0,
                 },

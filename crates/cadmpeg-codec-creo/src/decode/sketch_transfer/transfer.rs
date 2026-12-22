@@ -23,7 +23,7 @@ use super::super::sketch::radii::{
 use super::super::sketch::skamp::section_segment_rows;
 use super::super::sketch_ids::{
     feature_definition_has_sketch_design, listed_section_feature_id, model_sketch_id,
-    sketch_constraint_id, sketch_entity_id, sketch_feature_id, sketch_native_ref,
+    sketch_constraint_id, sketch_entity_id, sketch_feature_id, sketch_native_ref, sketch_point_ref,
 };
 use super::super::uniqueness::unique_feature_section_transform;
 use super::entities::{transfer_section_entities, SectionEntityTransfer};
@@ -406,7 +406,8 @@ pub(in super::super) fn transfer_sketches(
         let mut profiles = resolved_profile_chains(ctx, definition, &sketch_id, &emitted)?;
         let mut generated_profile_geometries = Vec::new();
         for segment in &segments {
-            if !unique_segment_ids.contains(&segment.external_id)
+            if segment.construction
+                || !unique_segment_ids.contains(&segment.external_id)
                 || !emitted.contains(&segment.external_id)
             {
                 continue;
@@ -442,7 +443,7 @@ pub(in super::super) fn transfer_sketches(
             .iter()
             .flat_map(|table| table.rows.circles())
         {
-            if !unique_segment_ids.contains(&segment.external_id) {
+            if segment.construction || !unique_segment_ids.contains(&segment.external_id) {
                 continue;
             }
             let Some(geometry) = circle_geometries.get(&segment.offset) else {
@@ -891,6 +892,7 @@ pub(in super::super) fn transfer_sketches(
         )?;
         ctx.charge_entities(1, "admit Creo model sketches")?;
         let length_scale_mm = source_carriers.length_scale_mm();
+        let unstated_points = unstated_point_refs(definition, &sketch_id, &entities);
         source_carriers.admit_section(Section {
             id: sketch_id.clone(),
             frame,
@@ -899,6 +901,7 @@ pub(in super::super) fn transfer_sketches(
                 .map(|entity| SectionCurve::read(entity, length_scale_mm))
                 .collect::<Result<_, _>>()?,
             profiles,
+            unstated_points,
             relations: constraints
                 .into_iter()
                 .map(|constraint| SectionRelation::read(constraint, length_scale_mm))
@@ -920,6 +923,43 @@ pub(in super::super) fn transfer_sketches(
         }
     }
     Ok(coverage)
+}
+
+/// The point records where a segment ends that the emitted entities cannot
+/// speak for: a real line or arc that does not reference the point, and a row
+/// whose construction class is not read.
+fn unstated_point_refs(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    sketch_id: &SketchId,
+    entities: &[SectionEntity],
+) -> BTreeSet<String> {
+    let Some(table) = &definition.segments else {
+        return BTreeSet::new();
+    };
+    let reference_lines = entities
+        .iter()
+        .filter(|entity| matches!(entity.geometry, SectionGeometry::ReferenceLine { .. }))
+        .map(|entity| &entity.id)
+        .collect::<BTreeSet<_>>();
+    let real = table
+        .rows
+        .ordinary()
+        .filter(|segment| {
+            !segment.construction
+                && table.unique_segment(segment.external_id).is_some()
+                && sketch_entity_id(sketch_id, segment.external_id)
+                    .is_none_or(|id| !reference_lines.contains(&id))
+        })
+        .flat_map(|segment| segment.point_ids());
+    let bounded = table.rows.bounded_curves().flat_map(|row| row.point_ids);
+    let opaque = table
+        .rows
+        .opaque()
+        .flat_map(|row| row.point_ids.into_iter().flatten());
+    real.chain(bounded)
+        .chain(opaque)
+        .map(|point| sketch_point_ref(sketch_id, point))
+        .collect()
 }
 
 fn emitted_entity_views(

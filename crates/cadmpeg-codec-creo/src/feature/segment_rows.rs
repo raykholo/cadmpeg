@@ -139,6 +139,16 @@ impl SegmentRows {
         self.rows.get((*self.identities.get(&id)?)?)
     }
 
+    /// Whether the one row with this identifier is a construction line, arc,
+    /// point or circle.
+    pub(crate) fn is_construction(&self, id: u32) -> bool {
+        match self.get(id) {
+            Some(SegmentRow::Ordinary(row)) => row.construction,
+            Some(SegmentRow::Circle(row)) => row.construction,
+            _ => false,
+        }
+    }
+
     pub(crate) fn contains_id(&self, id: u32) -> bool {
         self.identities.contains_key(&id)
     }
@@ -255,6 +265,7 @@ mod tests {
             SegmentRow::Circle(FeatureCircleSegment {
                 center_id: 2,
                 radius_ref: 3,
+                construction: false,
                 external_id,
                 offset,
             })

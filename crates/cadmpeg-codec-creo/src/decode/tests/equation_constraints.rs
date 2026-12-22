@@ -339,6 +339,7 @@ fn equation_function_two_emits_radius_dimension_constraint_with_incomplete_segme
             rows: (vec![crate::feature::definitions::FeatureCircleSegment {
                 center_id: 11,
                 radius_ref: 42,
+                construction: false,
                 external_id: 13,
                 offset: 13,
             }])
@@ -1589,6 +1590,7 @@ fn equation_function_three_emits_parameterized_coordinate_distance() {
         crate::feature::segment_rows::SegmentRow::Ordinary(
             crate::feature::definitions::FeatureSegment {
                 kind: crate::feature::definitions::FeatureSegmentKind::Line(points),
+                construction: false,
                 directions: [None; 3],
                 center_id: None,
                 arc_orientation: None,

@@ -613,16 +613,22 @@ impl Points {
                 points.ends.insert((entity.id.clone(), index), point);
             }
         }
+        // Whether every curve that references a point is construction.
+        let mut classes = BTreeMap::<&SketchEntityId, bool>::new();
+        for curve in &section.curves {
+            for reference in &curve.stored.endpoint_refs {
+                if let Some((point, _)) = records.get(reference) {
+                    *classes.entry(point).or_insert(true) &= curve.stored.construction;
+                }
+            }
+        }
+        for reference in &section.unstated_points {
+            if let Some((point, _)) = records.get(reference) {
+                classes.insert(point, false);
+            }
+        }
         for (point, entity) in &mut points.minted {
-            let incident = section.curves.iter().filter(|curve| {
-                curve
-                    .stored
-                    .endpoint_refs
-                    .iter()
-                    .any(|reference| records.get(reference).is_some_and(|(id, _)| id == point))
-            });
-            entity.construction =
-                construction_from_incidence(incident.map(|curve| curve.stored.construction));
+            entity.construction = (classes.get(point) == Some(&true)).then_some(true);
         }
         Ok(points)
     }
@@ -1158,13 +1164,6 @@ fn kind_name(kind: &SectionRelationKind) -> &str {
         SectionRelationKind::Diameter { .. } => "diameter",
         SectionRelationKind::Native { native_kind, .. } => native_kind.as_str(),
     }
-}
-
-/// A point is construction when it ends at least one curve and every curve it
-/// ends is construction. Otherwise its class stays unstated.
-fn construction_from_incidence(states: impl IntoIterator<Item = bool>) -> Option<bool> {
-    let mut states = states.into_iter().peekable();
-    (states.peek().is_some() && states.all(|state| state)).then_some(true)
 }
 
 #[cfg(test)]

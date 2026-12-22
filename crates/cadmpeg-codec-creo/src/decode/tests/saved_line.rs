@@ -1226,6 +1226,7 @@ fn saved_circle_defines_full_section_geometry_with_incomplete_segment_table() {
     let circle = crate::feature::definitions::FeatureCircleSegment {
         center_id: 11,
         radius_ref: 12,
+        construction: false,
         external_id: 13,
         offset: 20,
     };

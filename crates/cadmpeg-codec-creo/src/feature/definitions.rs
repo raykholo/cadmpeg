@@ -469,6 +469,8 @@ pub(crate) struct FeatureCircleSegment {
     pub(crate) radius_ref: u32,
     /// External segment identifier used by section tables.
     pub(crate) external_id: u32,
+    /// Stored construction class, as on [`FeatureSegment::construction`].
+    pub(crate) construction: bool,
     /// Byte offset of the positional row in the original stream.
     pub(crate) offset: usize,
 }
@@ -2712,7 +2714,7 @@ fn segment_row_at(payload: &[u8], row_start: usize) -> Option<(Option<SegmentRow
 }
 
 /// Type a framed row by its family. `construction` is the row's stored class,
-/// which the line, arc and point families keep.
+/// which the line, arc, point and circle families keep.
 fn typed_segment_row(row: FeatureOpaqueSegment, construction: bool) -> Option<SegmentRow> {
     if row.kind == 10
         && row.directions == [Some(0); 3]
@@ -2725,6 +2727,7 @@ fn typed_segment_row(row: FeatureOpaqueSegment, construction: bool) -> Option<Se
             return Some(SegmentRow::Circle(FeatureCircleSegment {
                 center_id,
                 radius_ref,
+                construction,
                 external_id: row.external_id,
                 offset: row.offset,
             }));
