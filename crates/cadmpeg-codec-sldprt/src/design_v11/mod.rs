@@ -16,6 +16,7 @@
 //! and no configuration has a stated state.
 
 mod base_flange;
+mod body_targets;
 mod configurations;
 mod convert;
 mod driven;
@@ -622,6 +623,7 @@ pub(crate) fn project(
         folders.push(folder);
     }
     timeline.folders = folders;
+    body_targets::project(&mut timeline.features);
     let instances = &typed.sketches.block_instances;
     let restated = |feature: &FeatureId| instances.contains_key(feature);
     leave_timeline(

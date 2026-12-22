@@ -135,3 +135,10 @@ SolidWorks, Parasolid, and other product names are trademarks of their respectiv
 [repo]: https://github.com/cadmpeg/cadmpeg
 [spec]: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/sldprt.md
 [support]: https://github.com/cadmpeg/cadmpeg/blob/main/docs/format-support.md#solidworks-sldprt
+
+The decoder can state all input bodies as the target of an extrusion, revolution
+or hole when the shared ordered body-count proof establishes exactly one input
+body. An explicit resolved selection takes precedence. A separate solid result
+adds one body; a cut can split it; a join can merge bodies. Other body operations
+with no established count effect stop this proof. This proof does not decode the
+stored feature-scope or merge-result fields.
