@@ -406,6 +406,15 @@ pub(crate) fn feature_document_named(
     last: Option<u32>,
     names: &[(u32, &str)],
 ) -> Vec<u8> {
+    feature_document_streams(features, last, names, &[])
+}
+
+pub(crate) fn feature_document_streams(
+    features: &[Feature<'_>],
+    last: Option<u32>,
+    names: &[(u32, &str)],
+    extra: &[(&str, Vec<u8>)],
+) -> Vec<u8> {
     let mut classes = vec![
         "ReferencePlaneObject",
         "CLSID_JMPart",
@@ -544,8 +553,18 @@ pub(crate) fn feature_document_named(
         ));
     }
     if !names.is_empty() {
-        streams.push(("PartsLiteData", names_stream(names)));
+        let mut data = names_stream(names);
+        for (_, bytes) in extra.iter().filter(|(name, _)| *name == "PartsLiteData") {
+            data.extend_from_slice(bytes);
+        }
+        streams.push(("PartsLiteData", data));
     }
+    streams.extend(
+        extra
+            .iter()
+            .filter(|(name, _)| names.is_empty() || *name != "PartsLiteData")
+            .cloned(),
+    );
     document(&streams)
 }
 

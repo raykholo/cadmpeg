@@ -12,6 +12,7 @@ use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::selection::DefinitionRef;
 use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::ids::BodyId;
 use cadmpeg_ir::products::{ExternalDocument, ProductDefinition, Storage};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::FiniteReal;
@@ -96,7 +97,6 @@ pub(super) fn project(
             "associativity",
             "link health",
             "mirror controls",
-            "separate result body",
         ];
         if document.is_none() {
             unread.push("external document");
@@ -146,10 +146,10 @@ pub(super) fn project(
         };
         feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
         losses.push(SolidEdgeLossCode::FeaturePartCopyAssumed.note("part copy is read as a linked stored body; the first three double slots are assumed to be x, y and z scale factors; equal positive factors state uniform scale"));
-        losses.push(SolidEdgeLossCode::FeaturePartCopyUnread.note(format!(
-            "part-copy operands unread: {}; the feature has no separate result body",
-            unread.join(", ")
-        )));
+        losses.push(
+            SolidEdgeLossCode::FeaturePartCopyUnread
+                .note(format!("part-copy operands unread: {}", unread.join(", "))),
+        );
     }
     for entry in listed {
         if entry.kind != Kind::Function(Some("JMPartCopyFunction".to_owned())) {
@@ -164,4 +164,46 @@ pub(super) fn project(
         }
     }
     Ok(())
+}
+
+/// State the result body of a part copy that is the only feature that can
+/// change a body, when the document has one design body.
+pub(crate) fn resolve_bodies(designed: &[BodyId], ir: &mut CadIr, losses: &mut Vec<LossNote>) {
+    let root = ir
+        .model
+        .product_definitions
+        .iter()
+        .find(|definition| definition.is_root());
+    let sole_body = match root.map(|definition| definition.bodies.as_slice()) {
+        Some([body]) if designed.contains(body) => Some(body.clone()),
+        _ => None,
+    };
+    let mut changing = ir
+        .design
+        .features
+        .iter()
+        .enumerate()
+        .filter(|(_, feature)| !feature.definition.operation.cannot_change_state());
+    let sole_feature = match (changing.next(), changing.next()) {
+        (Some((position, _)), None) => Some(position),
+        _ => None,
+    };
+    for (position, feature) in ir.design.features.iter_mut().enumerate() {
+        if let FeatureOperation::Stored {
+            bodies,
+            origin: StoredOrigin::Linked(_),
+            ..
+        } = &mut feature.definition.operation
+        {
+            *bodies = sole_body
+                .clone()
+                .filter(|_| sole_feature == Some(position))
+                .map(|body| vec![body]);
+            if bodies.is_none() {
+                losses.push(SolidEdgeLossCode::FeaturePartCopyUnread.note(
+                    "part-copy result body is unresolved: another feature can change a body, or the document does not store one design body",
+                ));
+            }
+        }
+    }
 }

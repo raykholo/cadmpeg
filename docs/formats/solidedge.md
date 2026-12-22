@@ -750,7 +750,7 @@ A `CLSID_JMPartReference` names a `CLSID_JSite` with the `u32` at object offset 
 
 Read the double objects as in §6.1. Read the first three as x, y and z scale factors under `feature.part-copy-assumed`. Keep each readable factor as a native option. Equal positive factors also state `Link.scale`; unequal factors have no uniform scale. Keep the fourth double as `copy_double_4`, with no semantic assumption.
 
-If the first slot names a `CLSID_JMPartReference`, state `FeatureOperation::Stored` with `StoredOrigin::Linked`. Otherwise keep the native operation. The linked source picks, placement, associativity, mirror controls and separate result body are unread. Set `bodies` to `None` and mark the feature `unstated`. Never assign the final part body to this feature. Charge `feature.part-copy-unread` for the absent operands, including an unread document path or numeric slot. Omit a value that does not read. DR-1017 lists the saves needed to resolve these operands.
+If the first slot names a `CLSID_JMPartReference`, state `FeatureOperation::Stored` with `StoredOrigin::Linked`. Otherwise keep the native operation. The linked source picks, placement, associativity and mirror controls are unread. Mark the feature `unstated`. The document stores each body in its final state only. When the part copy is the only feature that can change body state and the root product definition has one body with the design role (§12.1), state that body in `bodies`. Otherwise the result body is unresolved. Charge `feature.part-copy-unread` for an unresolved result body and for the absent operands, including an unread document path or numeric slot. Omit a value that does not read. DR-1017 lists the saves needed to resolve these operands.
 
 ## 7. Holes, rounds, chamfers and thin walls
 
@@ -1850,7 +1850,7 @@ are little-endian.
 | 28 | `u32` feature name count `n` |
 | 32 | feature name: `n` UTF-16LE code units, ending with one NUL code unit |
 
-The feature name is the name of the feature that created the body. The
+The feature name is an internal name of the feature that created the body. The
 entry continues after the feature name. Offsets below count from the end of
 the feature name, `32 + 2n`.
 
@@ -1873,6 +1873,24 @@ while it is hidden. Bit `0x00100000` is clear in the entry of a body whose
 features are all suppressed; that entry has no ordinal field, its name count
 is at offset 24, and it is not read as a body entry. No other bit of the flag word changes with the display
 state. The state is the same for a construction body and for a design body.
+
+A Boolean feature and a hole store no target body that the decoder reads. The
+target is all bodies in the input state when that state has one design body.
+The decoder states this target when no feature is rolled back and one of these
+conditions holds:
+
+- The stream has one body entry and its kind is 1.
+- The stream has no body entry, and the document stores one body, in one
+  region, without the construction role.
+
+The creator is the first active listed feature that can change a body. It is a
+protrusion, base tab or base contour flange. The feature name of a body entry
+is not the item name of a listed feature (§4.3) and does not find the creator. A
+protrusion or a pattern after the creator keeps one design body when its input
+state has one design body and no later active feature has an unread effect on
+bodies. A cut, hole or thin wall can divide a body, but one design body in the
+final state shows that it did not add a design body. In all other cases the
+target stays unread.
 
 ### 12.3 Body records of CLSID_JMPartOwner
 
