@@ -892,13 +892,7 @@ mod tests {
         let entries = read_entries(&payload, 0, 2).expect("entries");
         assert_eq!(entries[0].class_id(), 533);
         assert_eq!(entries[0].source_entity_id(), None);
-        let table = FeatureEntityTable::new(
-            4,
-            81,
-            entries,
-            &std::collections::BTreeSet::new(),
-            0,
-        );
+        let table = FeatureEntityTable::new(4, 81, entries, &std::collections::BTreeSet::new(), 0);
         let tables = std::slice::from_ref(&table);
         assert_eq!(
             super::sketch_curve_sources(tables, 4, &[72, 71]),

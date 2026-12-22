@@ -3352,18 +3352,17 @@ pub(crate) fn scan_bytes<'a>(
         .as_mut_slice()
         .sort_by_key(|left| left.offset);
     let section_owner_ranges = section_owner_ranges(sections, &feature_rows)?;
-    let feature_definitions =
-        feature::definitions::name_definitions_by_owner(
-            feature::definitions::bind_curve_chain_owners(
-                feature::definitions::bind_section_owners(
-                    feature_definitions,
-                    &feature_operations,
-                    &section_owner_ranges,
-                ),
-                &curve_chain_references,
-                &feature_entity_tables,
+    let feature_definitions = feature::definitions::name_definitions_by_owner(
+        feature::definitions::bind_curve_chain_owners(
+            feature::definitions::bind_section_owners(
+                feature_definitions,
+                &feature_operations,
+                &section_owner_ranges,
             ),
-        );
+            &curve_chain_references,
+            &feature_entity_tables,
+        ),
+    );
     let mut relation_dimension_symbols = ExternalRelationSymbols::default();
     for dimension in feature_definitions
         .iter()

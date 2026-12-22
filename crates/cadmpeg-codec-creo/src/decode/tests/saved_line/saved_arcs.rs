@@ -92,8 +92,20 @@ fn saved_arc_joins_through_order_table() {
     // Stored parameters are the endpoint angles in order. A pair that states
     // the other order leaves the arc unread.
     for (parameters, read) in [
-        ([Some(3.0 * std::f64::consts::FRAC_PI_2), Some(std::f64::consts::PI)], true),
-        ([Some(std::f64::consts::PI), Some(3.0 * std::f64::consts::FRAC_PI_2)], false),
+        (
+            [
+                Some(3.0 * std::f64::consts::FRAC_PI_2),
+                Some(std::f64::consts::PI),
+            ],
+            true,
+        ),
+        (
+            [
+                Some(std::f64::consts::PI),
+                Some(3.0 * std::f64::consts::FRAC_PI_2),
+            ],
+            false,
+        ),
     ] {
         let mut stated = definition.clone();
         let Some(crate::feature::definitions::FeatureSavedEntity::Arc(arc)) = stated

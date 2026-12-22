@@ -408,12 +408,15 @@ pub(in crate::decode) fn saved_section_arc_carrier(
 /// endpoints, `t0` at `end1` and `t1` at `end2`. An absent parameter states
 /// nothing. A disagreement leaves the sense unread.
 fn saved_arc_parameters_agree(parameters: [Option<f64>; 2], angles: [f64; 2]) -> bool {
-    parameters.into_iter().zip(angles).all(|(parameter, angle)| {
-        parameter.is_none_or(|parameter| {
-            let turn = (parameter - angle).rem_euclid(std::f64::consts::TAU);
-            turn.min(std::f64::consts::TAU - turn) <= EPS_ARC_PARAMETER_ANGLE
+    parameters
+        .into_iter()
+        .zip(angles)
+        .all(|(parameter, angle)| {
+            parameter.is_none_or(|parameter| {
+                let turn = (parameter - angle).rem_euclid(std::f64::consts::TAU);
+                turn.min(std::f64::consts::TAU - turn) <= EPS_ARC_PARAMETER_ANGLE
+            })
         })
-    })
 }
 
 /// The arc facts recovered from a saved-section row.

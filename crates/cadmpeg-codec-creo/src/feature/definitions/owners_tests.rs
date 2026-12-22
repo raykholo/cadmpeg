@@ -20,16 +20,15 @@ use crate::feature::definitions::FeatureConicSegment;
 use crate::feature::definitions::FeatureDefinition;
 use crate::feature::definitions::FeatureOrderRow;
 use crate::feature::definitions::FeatureOrderTable;
-use crate::feature::definitions::FeatureSegment;
-use crate::feature::definitions::FeatureSegmentTable;
 use crate::feature::definitions::FeaturePointSegment;
 use crate::feature::definitions::FeatureSection3d;
 use crate::feature::definitions::FeatureSectionOrientation;
+use crate::feature::definitions::FeatureSegment;
 use crate::feature::definitions::FeatureSegmentKind;
+use crate::feature::definitions::FeatureSegmentTable;
 use crate::feature::definitions::FeatureTrimEntity;
 use crate::feature::definitions::FeatureTrimEntityTable;
 use crate::feature::definitions::TrimEntityKind;
-use crate::feature::segment_rows::SegmentRow;
 use crate::feature::entity::FeatureEntityTable;
 use crate::feature::entity::FeatureEntityTableEntry;
 use crate::feature::operations::CurveChainReference;
@@ -39,6 +38,7 @@ use crate::feature::operations::OperationKind;
 use crate::feature::operations::OperationName;
 use crate::feature::rows::FeatureGeometryTable;
 use crate::feature::rows::FeatureGeometryTableKind;
+use crate::feature::segment_rows::SegmentRow;
 use std::collections::BTreeSet;
 
 #[test]
@@ -1450,10 +1450,7 @@ fn a_curve_chain_gives_the_sketch_feature_the_section_that_draws_its_curves() {
     };
     let tables = [curve_table(67)];
 
-    assert_eq!(
-        owner_of(vec![path_sketch(68, "PATH")], &tables),
-        [Some(67)]
-    );
+    assert_eq!(owner_of(vec![path_sketch(68, "PATH")], &tables), [Some(67)]);
     // Another name, a second section of that name, a section that already
     // has the owner, and a table of another feature each leave the owners.
     assert_eq!(
@@ -1479,4 +1476,3 @@ fn a_curve_chain_gives_the_sketch_feature_the_section_that_draws_its_curves() {
         [Some(68)]
     );
 }
-
