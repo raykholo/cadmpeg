@@ -209,7 +209,23 @@ fn unresolved_dimension_companion_count(
             pair.governing_companion_record_index,
         ));
     }
-    for frame in sources.annotation_frames {
+    let related = sketches
+        .constraints
+        .iter()
+        .map(|constraint| constraint.native_ref.as_deref())
+        .chain(
+            sketches
+                .spatial_constraints
+                .iter()
+                .map(|constraint| constraint.native_ref.as_deref()),
+        )
+        .flatten()
+        .collect::<HashSet<_>>();
+    for frame in sources
+        .annotation_frames
+        .iter()
+        .filter(|frame| frame.typed_paired_flag().is_none() || related.contains(frame.id.as_str()))
+    {
         insert_typed((
             crate::ids::native_stream(&frame.id).unwrap_or(crate::ids::DEFAULT_STREAM),
             frame.governing_companion_record_index,
@@ -3005,7 +3021,7 @@ fn standalone(
         &mut decoded.records.design_parameter_scopes,
         &std::collections::BTreeMap::new(),
     )?;
-    decoded.body.losses.extend(owned);
+    decoded.body.losses.extend(owned.losses);
     let root_identity = crate::tree::state_root_definition(ctx, &mut decoded.ir)?;
     decoded.body.losses.extend(root_identity);
     crate::design::decode::units::state_document_units(

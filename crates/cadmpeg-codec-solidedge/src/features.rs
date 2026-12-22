@@ -3,7 +3,7 @@
 //! projected as one timeline of features that state their operation family
 //! and no operands.
 
-mod part_copy;
+pub(crate) mod part_copy;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +25,7 @@ use cadmpeg_ir::report::loss::LossNote;
 
 use crate::layout::{folder_object, function_object, group_feature_object, navigator_prefix};
 use crate::loss::SolidEdgeLossCode;
+use crate::parts_lite::DesignEntries;
 use crate::psm::{Cluster, Object, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
 
 /// The class of a feature stored as a part function.
@@ -1007,6 +1008,31 @@ fn copy_header(bytes: &[u8]) -> Option<(String, u32, u32)> {
     ))
 }
 
+/// Whether the cluster holds an object of an older operand class that the
+/// decoder reads with an assumed layout, and `read` accepts that layout's class.
+pub(crate) fn holds_assumed_class(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    read: impl Fn(&str) -> bool,
+) -> bool {
+    cluster.objects().any(|object| {
+        types
+            .assumed_class(object.form, object.flags)
+            .is_some_and(&read)
+    })
+}
+
+/// Charge `feature.legacy-operands-assumed` once for the document.
+pub(crate) fn charge_legacy_operands(losses: &mut Vec<LossNote>) {
+    let note = SolidEdgeLossCode::FeatureLegacyOperandsAssumed.note(
+        "older class names use the corresponding profile, curve, axis, pattern, dimension, \
+         hole-property and topology-proxy layouts, and the current suppression bit",
+    );
+    if losses.iter().all(|loss| loss.code != note.code) {
+        losses.push(note);
+    }
+}
+
 /// Read the feature order of the document and state it as one timeline on
 /// `definition`. A stream that does not parse adds `feature.storage-unread`.
 /// A document with feature objects and no navigator adds
@@ -1017,7 +1043,7 @@ pub(crate) fn project<'a>(
     snapshot: &DocStreams<'_, 'a>,
     cluster: View<'a>,
     definition: &ProductDefinitionId,
-    body_keys: &BTreeMap<u32, cadmpeg_ir::ids::BodyId>,
+    stored: &crate::brep::StoredBodies,
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
@@ -1112,10 +1138,8 @@ pub(crate) fn project<'a>(
             "feature order uses the predecessor chain and unique mirror or pattern carriers",
         ));
     }
-    if types.has_legacy_feature_storage() {
-        losses.push(SolidEdgeLossCode::FeatureLegacyOperandsAssumed.note(
-            "older class names use the corresponding profile, curve, axis, pattern, dimension, hole-property and topology-proxy layouts, and the current suppression bit",
-        ));
+    if types.has_legacy_feature_storage() || holds_assumed_class(&cluster, &types, |_| true) {
+        charge_legacy_operands(losses);
     }
     let mut notes = Vec::new();
     let wanted: BTreeSet<u32> = listed
@@ -1124,13 +1148,17 @@ pub(crate) fn project<'a>(
         .map(|entry| entry.object)
         .collect();
     let mut names = BTreeMap::new();
-    if !wanted.is_empty() {
-        if let Some(entry) = snapshot.stream(NAMES_STREAM) {
-            match snapshot.open(ctx, entry) {
-                Ok(stream) => names = item_names(stream.window(), &wanted),
-                Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
-                Err(_) => {}
+    let mut design_entries = DesignEntries::Absent;
+    if let Some(entry) = snapshot.stream(NAMES_STREAM) {
+        match snapshot.open(ctx, entry) {
+            Ok(stream) => {
+                if !wanted.is_empty() {
+                    names = item_names(stream.window(), &wanted);
+                }
+                design_entries = crate::parts_lite::design_entries(stream.window());
             }
+            Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
+            Err(_) => design_entries = DesignEntries::Unproved,
         }
     }
     let Some(Timeline {
@@ -1202,6 +1230,13 @@ pub(crate) fn project<'a>(
             unstated,
         });
     }
+    let targets_at_end = matches!(
+        container,
+        Container::Ordered {
+            rollback: Some(Rollback::End),
+            ..
+        }
+    );
     ir.design.containers.push(container);
     ir.design.features.extend(features);
     crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
@@ -1220,9 +1255,19 @@ pub(crate) fn project<'a>(
     crate::dressup::project(&cluster, &types, &listed, ir, losses);
     crate::construction_features::project(&cluster, &types, &listed, ir, losses);
     crate::reference_planes::project(&cluster, &types, &listed, ir, losses);
-    crate::scale::project(&cluster, &types, &listed, body_keys, ir, losses);
+    crate::scale::project(&cluster, &types, &listed, &stored.keys, ir, losses);
     crate::patterns::project(&cluster, &types, &listed, ir, losses);
     crate::sketches::name_untyped_profiles(&cluster, &types, &listed, ir);
+    if targets_at_end {
+        let one_design_body = match design_entries {
+            DesignEntries::Sole => true,
+            DesignEntries::Absent => stored.sole,
+            DesignEntries::Unproved => false,
+        };
+        if one_design_body {
+            crate::body_targets::project(&listed, ir);
+        }
+    }
     let pending = ir
         .design
         .features
