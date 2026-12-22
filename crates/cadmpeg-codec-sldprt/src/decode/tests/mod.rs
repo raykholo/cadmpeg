@@ -31,6 +31,7 @@ mod partition_merge;
 mod pcurves;
 mod ring_admission;
 mod round_trip;
+mod saved_solids;
 mod surface_curves;
 mod unstated_partitions;
 mod vertex_loop;

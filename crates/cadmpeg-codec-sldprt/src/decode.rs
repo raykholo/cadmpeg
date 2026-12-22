@@ -66,6 +66,8 @@ struct DecodedBrep {
     configuration_bodies: Vec<(usize, Vec<cadmpeg_ir::ids::BodyId>)>,
     /// The configurations whose partition the decode gave up.
     given_up_partitions: BTreeSet<usize>,
+    /// Whether the decode read each body that the sites store.
+    bodies_complete: bool,
     /// The solves of the active site's decode, which the replay of the saved
     /// states continues.
     solves: ReplaySolves,
@@ -1550,6 +1552,23 @@ fn states_content(decoded: &Brep) -> bool {
         || !decoded.bodies.is_empty()
 }
 
+/// Whether each body and each body boundary of `decoded` comes from a stored
+/// body record, with no body left out.
+fn states_each_body(decoded: &Brep) -> bool {
+    let left_out = [
+        SldprtLossCode::TopologyOwnershipWithheld,
+        SldprtLossCode::GeometryImportedBodiesNotTransferred,
+        SldprtLossCode::ConfigActivePartitionUnread,
+    ]
+    .map(SldprtLossCode::kind);
+    !decoded.stats.synthetic_body_grouping
+        && decoded.stats.unclaimed_faces == 0
+        && !decoded
+            .losses
+            .iter()
+            .any(|loss| left_out.contains(&loss.code))
+}
+
 /// Gives up the Parasolid site `part` whose entity records frame and state
 /// no content. A site that holds no entity record gives up nothing.
 fn give_up_unbuilt_site(
@@ -1650,6 +1669,7 @@ fn try_decode_brep(
                 brep: decoded,
                 configuration_bodies: Vec::new(),
                 given_up_partitions,
+                bodies_complete: false,
                 solves,
             },
             report,
@@ -1785,6 +1805,7 @@ fn try_decode_brep(
     ));
     merge_virtual_component_bodies(ctx, scan, placed_virtual, &mut decoded, given_up)?;
     given_up.append(&mut decoded.given_up);
+    let bodies_complete = given_up.is_empty() && states_each_body(&decoded);
     let report = build_geometry_report(
         ctx,
         scan,
@@ -1798,6 +1819,7 @@ fn try_decode_brep(
             brep: decoded,
             configuration_bodies,
             given_up_partitions,
+            bodies_complete,
             solves,
         },
         report,
@@ -2947,6 +2969,7 @@ fn build_ir(
         mut brep,
         configuration_bodies,
         given_up_partitions,
+        bodies_complete,
         solves,
     } = decoded.unwrap_or_else(|| DecodedBrep {
         given_up_partitions: partitions_given_up(scan, given_up),
@@ -3523,6 +3546,9 @@ fn build_ir(
         .is_some_and(|index| given_up_partitions.contains(&index));
     let (current_bodies, stored_bodies) =
         configuration_body_roles(&ir, &configuration_bodies, active_given_up);
+    let saved_solids = bodies_complete
+        .then(|| saved_solids(&ir, &configuration_bodies, &current_bodies))
+        .flatten();
     let stored_partitions = stored_body_partitions(&configuration_bodies, &stored_bodies);
     if solid {
         assign_configuration_bodies(
@@ -3961,6 +3987,7 @@ fn build_ir(
                 configuration_maps: &configuration_maps,
                 sheet_allowances: &sheet_allowances,
                 bodies: current_bodies,
+                saved_solids,
                 persistent: crate::design_v11::Persistent {
                     faces: &brep.native_face_identities,
                     wrapped: &wrapped,
@@ -4480,6 +4507,47 @@ fn active_partition_bodies(
     };
     let held = partition_bodies(configuration_bodies, |index| index == active);
     decoded.filter(|body| held.contains(body)).collect()
+}
+
+/// The number of solids that the partition of the active configuration holds.
+/// `None` where the partition is not established, where `current` holds other
+/// bodies than the partition, or where a body has no single kind or is not
+/// stated in full.
+fn saved_solids(
+    ir: &CadIr,
+    configuration_bodies: &[(usize, Vec<cadmpeg_ir::ids::BodyId>)],
+    current: &[cadmpeg_ir::ids::BodyId],
+) -> Option<usize> {
+    let section = ir
+        .source
+        .as_ref()?
+        .attributes
+        .get("active_parasolid_block")?;
+    let active = crate::container::configuration_index(section)?;
+    let mut partitions = configuration_bodies
+        .iter()
+        .filter(|(index, _)| *index == active);
+    let (Some((_, held)), None) = (partitions.next(), partitions.next()) else {
+        return None;
+    };
+    if held.is_empty()
+        || held.iter().collect::<HashSet<_>>() != current.iter().collect::<HashSet<_>>()
+    {
+        return None;
+    }
+    let mut solids = 0;
+    for id in current {
+        let body = ir.geometry.bodies.iter().find(|body| body.id == *id)?;
+        if body.unstated.is_some() {
+            return None;
+        }
+        match body.kind {
+            cadmpeg_ir::topology::BodyKind::Solid => solids += 1,
+            cadmpeg_ir::topology::BodyKind::Sheet | cadmpeg_ir::topology::BodyKind::Wire => {}
+            cadmpeg_ir::topology::BodyKind::General => return None,
+        }
+    }
+    Some(solids)
 }
 
 /// The bodies that only the partitions of configurations that are not active
