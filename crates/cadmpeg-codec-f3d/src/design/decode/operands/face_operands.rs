@@ -271,11 +271,8 @@ pub(crate) fn decode_face_operands(
             == crate::records::feature::scope::DesignFeatureKind::Emboss
             && group.role() == DesignOperandRole::ROLE_0X10
             && scope
-                .emboss_operand_construction()
-                .is_some_and(|construction| {
-                    group.record_index == construction.face_group.value
-                        && group.scope_reference_ordinal == 2
-                });
+                .emboss_construction()
+                .is_some_and(|construction| group.record_index == construction.face_group.value);
         let is_thread_face = scope.kind()
             == crate::records::feature::scope::DesignFeatureKind::Thread
             && group.role() == DesignOperandRole::ROLE_0X10;

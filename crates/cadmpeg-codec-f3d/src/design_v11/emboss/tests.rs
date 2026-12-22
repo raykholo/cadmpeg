@@ -326,3 +326,18 @@ fn unplaced_duplicate_roles_are_ambiguous() {
             .contains_key(&cadmpeg_ir::codec_name!("f3d:emboss_vertical_distance")));
     }
 }
+
+#[test]
+fn counted_emboss_groups_keep_all_profile_and_face_members() {
+    let mut document = document(true);
+    document.records.design_construction_operand_groups = vec![
+        group(5, 41, &[44, 45, 46], DesignOperandRole::PROFILE),
+        group(9, 48, &[51, 52], DesignOperandRole::ROLE_0X10),
+    ];
+    let stated = document.stated();
+    let operation = emboss(&stated);
+    assert_eq!(names(&operation.profile), [44, 45, 46]);
+    assert_eq!(names(operation.face.as_ref().unwrap()), [51, 52]);
+    assert!(!stated.lost("the profile"));
+    assert!(!stated.lost("the embossed face"));
+}

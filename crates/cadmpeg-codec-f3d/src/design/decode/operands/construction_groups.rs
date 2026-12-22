@@ -103,7 +103,7 @@ pub(crate) fn decode_construction_operand_groups(
             || scope.kind() == crate::records::feature::scope::DesignFeatureKind::UnStitch
             || scope.kind() == crate::records::feature::scope::DesignFeatureKind::Decal
             || (scope.kind() == crate::records::feature::scope::DesignFeatureKind::Emboss
-                && scope.emboss_operand_construction().is_some())
+                && scope.emboss_construction().is_some())
             || scope.kind() == crate::records::feature::scope::DesignFeatureKind::Thread
             || scope.kind() == crate::records::feature::scope::DesignFeatureKind::Hole
             || matches!(
@@ -145,7 +145,10 @@ pub(crate) fn decode_construction_operand_groups(
             {
                 continue;
             }
-            if scope.emboss_operand_construction().is_some() && !matches!(ordinal, 0 | 2) {
+            if scope
+                .emboss_construction()
+                .is_some_and(|construction| !construction.selects_group(record_index))
+            {
                 continue;
             }
             let (Ok(ordinal), Some(header)) =

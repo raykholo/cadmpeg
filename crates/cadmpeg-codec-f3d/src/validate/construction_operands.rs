@@ -441,7 +441,7 @@ pub(super) fn validate_construction_operand_groups(ctx: &Ctx, findings: &mut Vec
                 }
                 Some(design::DesignFeatureFamily::Emboss) =>
                 {
-                    scope.emboss_operand_construction().is_some_and(|construction| {
+                    scope.emboss_construction().is_some_and(|construction| {
                         (group.record_index == construction.profile_group.value
                             && group.role() == DesignOperandRole::PROFILE)
                             || (group.record_index == construction.face_group.value

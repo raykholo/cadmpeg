@@ -65,6 +65,10 @@ pub(crate) struct DesignEmbossConstruction {
 }
 
 impl DesignEmbossConstruction {
+    pub(crate) fn selects_group(&self, record: u32) -> bool {
+        record == self.profile_group.value || record == self.face_group.value
+    }
+
     pub(crate) fn scalar_owners(&self) -> [(Located<u32>, &'static str); 4] {
         [
             (self.depth_owner, "Depth"),
@@ -217,3 +221,31 @@ impl DesignEmbossConstruction {
 
 rewrite_native_scalar!(DesignEmbossControlWords);
 rewrite_native_record!(DesignEmbossConstruction, []; {control_words, native_pair, additional_native_pairs, depth_owner, auxiliary_group, horizontal_owner, rotation_owner, face_group, vertical_owner, profile_group, sketch_profile});
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadmpeg_core::serde_erase::json;
+
+    #[test]
+    fn operand_group_admission_uses_prefix_identity() {
+        for control_words in [cadmpeg_core::json!([7]), cadmpeg_core::json!([7, 9])] {
+            let construction: DesignEmbossConstruction = json::from_value(cadmpeg_core::json!({
+                "control_words": control_words,
+                "depth_owner": {"value": 60, "offset": 0},
+                "auxiliary_group": {"value": 72, "offset": 0},
+                "horizontal_owner": {"value": 63, "offset": 0},
+                "rotation_owner": {"value": 69, "offset": 0},
+                "face_group": {"value": 48, "offset": 0},
+                "vertical_owner": {"value": 66, "offset": 0},
+                "profile_group": {"value": 41, "offset": 0}
+            }))
+            .unwrap();
+            assert!(construction.selects_group(41));
+            assert!(construction.selects_group(48));
+            for record in [44, 51, 60, 63, 66, 69, 72] {
+                assert!(!construction.selects_group(record));
+            }
+        }
+    }
+}

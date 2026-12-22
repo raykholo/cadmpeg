@@ -463,7 +463,7 @@ pub(super) fn validate_face_operands<'a>(
                             {
                                 group.is_some_and(|group| {
                                     group.role() == DesignOperandRole::ROLE_0X10
-                                        && scope.emboss_operand_construction().is_some_and(|construction| {
+                                        && scope.emboss_construction().is_some_and(|construction| {
                                             group.record_index == construction.face_group.value
                                         })
                                 }) && operand.recipe_kind
