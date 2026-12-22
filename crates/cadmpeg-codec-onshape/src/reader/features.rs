@@ -1213,10 +1213,12 @@ pub(super) fn map(
                             || !history.variables().any(|p| p.name == *var)
                     })
                 });
+            let tabled = history.tabled(name, dimension).filter(|_| !suppressed);
             let cached = (!missing_reference)
                 .then(|| {
                     super::expression::stored(source, dimension)
                         .or_else(|| inputs.variable_value(name, dimension))
+                        .or(tabled)
                 })
                 .flatten();
             if !suppressed && evaluated.is_none() && cached.is_none() {
@@ -1224,6 +1226,7 @@ pub(super) fn map(
             }
             let native = text(feature, "featureId")?;
             let description = value(feature, "description").map(str::to_owned);
+            let row = Row::new(source, dimension, ordinal, ordinal).with_value(tabled);
             staged.parameters.push(Parameter {
                 id: parameter::mint(native)?,
                 owner: suppressed.then(|| parameter::owner(native)).transpose()?,
@@ -1234,7 +1237,7 @@ pub(super) fn map(
                     .map(|evaluated| evaluated.value)
                     .or(cached),
                 definition: stated,
-                row: Row::new(source, dimension, ordinal, ordinal),
+                row,
                 kind: Kind::Variable {
                     display_unit: evaluated.and_then(|evaluated| evaluated.display_unit),
                     description,
