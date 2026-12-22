@@ -81,6 +81,7 @@ pub(crate) fn feature_tree_node_role(
     reserved_feature_tree_node_role(feature, history_features)
         .or_else(|| native_object_class(feature.input_class.as_deref()?).tree_node())
         .or_else(|| scene_type_role(feature))
+        .or_else(|| folder_type_role(feature))
         .or_else(|| equation_container_role(feature))
         .or_else(|| cut_list_quantity_role(feature, history_features))
         .or_else(|| mate_reference_role(feature, history_features))
@@ -106,6 +107,21 @@ fn scene_type_role(feature: &Feature) -> Option<TreeNodeRole> {
         }
         "Point" | "PointLight" | "Punkt" => Some(TreeNodeRole::PointLight),
         "Spot" | "SpotLight" => Some(TreeNodeRole::SpotLight),
+        _ => None,
+    }
+}
+
+/// The role of a classless, empty record whose type token names a tree folder.
+///
+/// The source writes the materials token in every display language.
+fn folder_type_role(feature: &Feature) -> Option<TreeNodeRole> {
+    if !classless_builtin_node(feature) || !feature.xml_tag.eq_ignore_ascii_case("Feature") {
+        return None;
+    }
+    match feature.kind.as_str() {
+        "SOLIDWORKS Materials" => Some(TreeNodeRole::Materials),
+        "Lights and Cameras" => Some(TreeNodeRole::LightsAndCameras),
+        "Exploded Views" => Some(TreeNodeRole::ExplodedViews),
         _ => None,
     }
 }
