@@ -292,6 +292,7 @@ fn dimension_identity_includes_its_feature_definition() {
     definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (vec![crate::feature::definitions::FeatureCircleSegment {
             center_id: 7,

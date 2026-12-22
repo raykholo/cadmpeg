@@ -812,6 +812,7 @@ mod tests {
         definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: [segment(10), segment(11)]
                 .into_iter()
@@ -887,6 +888,7 @@ mod tests {
                 declared_count: u32::try_from(opaque_rows.len() + point_rows.len())
                     .expect("segment count"),
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (point_rows)
                     .into_iter()

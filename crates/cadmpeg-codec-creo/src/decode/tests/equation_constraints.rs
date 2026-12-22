@@ -175,6 +175,7 @@ fn equation_function_ten_transfers_axis_alignment_and_solves_missing_ordinate() 
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 3,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![point(10, 1), point(11, 2), point(12, 3)])
                 .into_iter()
@@ -333,6 +334,7 @@ fn equation_function_two_emits_radius_dimension_constraint_with_incomplete_segme
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![crate::feature::definitions::FeatureCircleSegment {
                 center_id: 11,
@@ -492,6 +494,7 @@ fn equation_function_zero_emits_polar_distance_constraint() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(10, [1, 3]), line(11, [2, 4])])
                 .into_iter()
@@ -690,6 +693,7 @@ fn equation_function_six_emits_fixed_distance_constraint() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(10, [10, 12]), line(11, [11, 13])])
                 .into_iter()
@@ -870,6 +874,7 @@ fn equation_functions_thirty_one_and_forty_two_emit_coordinate_constraints() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(30, [10, 12]), line(31, [11, 13])])
                 .into_iter()
@@ -1007,6 +1012,7 @@ fn equation_functions_thirty_one_and_forty_two_emit_coordinate_constraints() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(30, [10, 12])])
                 .into_iter()
@@ -1175,6 +1181,7 @@ fn equation_function_thirty_three_emits_equal_distance_pairs() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(10, [1, 2]), line(11, [3, 4])])
                 .into_iter()
@@ -1332,6 +1339,7 @@ fn equation_function_thirty_five_emits_point_on_line() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![
                 segment(
@@ -1504,6 +1512,7 @@ fn equation_function_three_emits_parameterized_coordinate_distance() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![crate::feature::definitions::FeatureSegment {
                 kind: crate::feature::definitions::FeatureSegmentKind::Line([1, 2]),
@@ -1713,6 +1722,7 @@ fn equation_function_forty_three_emits_parameterized_axis_distance() {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeatureSegment {
                     kind: crate::feature::definitions::FeatureSegmentKind::Line([1, 2]),

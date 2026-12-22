@@ -60,6 +60,7 @@ fn definition(circles: bool, selector: u32) -> FeatureDefinition {
         segments: Some(FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: rows.into_iter().collect(),
             offset: 360,

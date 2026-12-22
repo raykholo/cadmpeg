@@ -1245,3 +1245,28 @@ fn positional_segment_table_reads_the_row_in_the_prototype_position() {
         [41, 42, 43]
     );
 }
+
+#[test]
+fn positional_segment_table_is_elided_only_for_an_empty_prototype_frame() {
+    // Three rows are declared and two follow the frame.
+    let empty = positional_table_with_position(3, &[]);
+    let segments =
+        positional_segment_table(&empty, 0, empty.len()).expect("segment table admitted");
+    assert!(segments.has_elided_prototype);
+    assert!(segments.is_complete());
+
+    for position in [
+        // A partial row.
+        &[0xf7, 0x02, 2, 0, 0, 0, 5, 6, 0xf6, 0, 0, 0xf6, 0xf6, 41][..],
+        // Bytes that are not a row.
+        &[0x07][..],
+    ] {
+        let payload = positional_table_with_position(3, position);
+        let segments =
+            positional_segment_table(&payload, 0, payload.len()).expect("segment table admitted");
+
+        assert!(!segments.has_elided_prototype);
+        assert!(!segments.is_complete());
+        assert_eq!(segments.rows.ordinary().count(), 2);
+    }
+}

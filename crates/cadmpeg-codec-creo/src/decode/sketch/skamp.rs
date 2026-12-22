@@ -585,6 +585,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (rows)
                     .into_iter()

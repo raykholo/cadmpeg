@@ -409,6 +409,7 @@ fn incomplete_section_tables_keep_saved_endpoint_witnesses() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![crate::feature::definitions::FeatureSegment {
                 kind: crate::feature::definitions::FeatureSegmentKind::Line([21, 22]),
@@ -500,6 +501,7 @@ fn signed_distance_with_spanning_line_rejects_conflicting_fixed_coordinate() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line([1, 2])])
                 .into_iter()
@@ -642,6 +644,7 @@ fn resolved_section_points_propagate_orientation_and_explicit_signed_dimensions(
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 5,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![
                 crate::feature::definitions::FeatureSegment {

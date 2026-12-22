@@ -254,6 +254,7 @@ fn trim_vertex_uses_unique_shared_point_for_mixed_curves() {
     let segments = FeatureSegmentTable {
         declared_count: 2,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (vec![
             segment(FeatureSegmentKind::Line([1, 2]), 9),
@@ -360,6 +361,7 @@ fn trim_intersection_resolves_the_shared_point() {
     let segments = FeatureSegmentTable {
         declared_count: 2,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: vec![segment(9, [1, 2]), segment(10, [2, 3])]
             .into_iter()
@@ -405,6 +407,7 @@ fn trim_vertex_intersection_resolves_settled_carrier_pairs() {
     let segment_table = |rows: Vec<FeatureSegment>| FeatureSegmentTable {
         declared_count: u32::try_from(rows.len()).expect("fixture value fits u32"),
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (rows)
             .into_iter()
@@ -570,6 +573,7 @@ fn trim_vertex_intersection_requires_complete_pairwise_junctions() {
     let segments = FeatureSegmentTable {
         declared_count: 3,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (vec![segment([1, 2], 9), segment([3, 4], 10), segment([5, 6], 11)])
             .into_iter()
@@ -957,6 +961,7 @@ fn named_trim_vertex_resolves_a_shared_point_only_with_unique_segments() {
         let segments = FeatureSegmentTable {
             declared_count: u32::try_from(rows.len()).expect("fixture count fits"),
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: rows
                 .into_iter()

@@ -163,6 +163,7 @@ fn saved_line_joins_through_order_table() {
     coordinate_definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (vec![segment.clone()])
             .into_iter()
@@ -290,6 +291,7 @@ fn saved_line_joins_through_order_table() {
     constrained.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 0,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: crate::feature::segment_rows::SegmentRows::default(),
         offset: 0,
@@ -983,6 +985,7 @@ fn saved_line_joins_through_order_table() {
     completed.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (vec![segment.clone()])
             .into_iter()
@@ -1250,6 +1253,7 @@ fn saved_circle_defines_full_section_geometry_with_incomplete_segment_table() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![circle.clone()])
                 .into_iter()

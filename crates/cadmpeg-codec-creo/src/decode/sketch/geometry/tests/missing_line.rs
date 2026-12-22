@@ -35,6 +35,7 @@ fn fixture() -> crate::feature::definitions::FeatureDefinition {
         segments: Some(FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: vec![segment(42, 40, None), segment(43, 41, Some(1))]
                 .into_iter()

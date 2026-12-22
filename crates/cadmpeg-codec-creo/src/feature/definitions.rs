@@ -585,6 +585,8 @@ pub(crate) struct FeatureSegmentTable {
     /// Whether the declared count includes an inherited prototype omitted from
     /// the positional replay body.
     pub(crate) has_elided_prototype: bool,
+    /// Whether the table is a positional replay, with no labeled prototype.
+    pub(crate) positional: bool,
     /// Entity-table reference following the opener.
     pub(crate) entity_ref: Option<u32>,
     /// Source rows admitted by external identity across all segment families.
@@ -2457,7 +2459,7 @@ fn segment_table_body(
     end: usize,
     prototype_row: PrototypeRow,
 ) -> Option<FeatureSegmentTable> {
-    let has_elided_prototype = prototype_row == PrototypeRow::Elided;
+    let positional = prototype_row == PrototypeRow::Elided;
     if payload.get(cursor) != Some(&psb::token::ARRAY_OPEN) {
         return None;
     }
@@ -2538,27 +2540,33 @@ fn segment_table_body(
     }
     let first_row = cursor;
     // A positional table can hold a row in the prototype position, before the
-    // close of the prototype frame. That row is a section segment.
-    let prototype_position_row = has_elided_prototype
-        .then(|| prototype_position_segment_row(payload, after_count, close))
-        .flatten();
-    let has_elided_prototype = has_elided_prototype && prototype_position_row.is_none();
-    // The declared count of an elided-prototype table counts the prototype row
-    // that the body does not carry. A declared count below that one row states
-    // a body-row count the table cannot hold, and refuses the table.
-    let declared_body_rows = if has_elided_prototype {
-        declared_count.checked_sub(1)?
-    } else {
-        declared_count
+    // close of the prototype frame. That row is a section segment. The row is
+    // elided only when the frame holds nothing.
+    let frame = positional.then(|| prototype_frame(payload, after_count, close));
+    let has_elided_prototype = matches!(frame, Some(PrototypeFrame::Empty));
+    // The declared count counts the prototype position. When the rows after the
+    // frame do not include it, a declared count of zero states a body-row count
+    // the table cannot hold, and refuses the table. A frame that does not read
+    // keeps its declared entry, so the table stays incomplete.
+    let mut first_unread = None;
+    let declared_body_rows = match frame {
+        Some(PrototypeFrame::Empty) => declared_count.checked_sub(1)?,
+        Some(PrototypeFrame::Unread(offset)) => {
+            first_unread = Some(offset);
+            declared_count.checked_sub(1)?
+        }
+        Some(PrototypeFrame::Row(row)) => {
+            rows.push(row);
+            declared_count
+        }
+        None => declared_count,
     };
-    rows.extend(prototype_position_row);
     let Ok(row_limit) = usize::try_from(declared_body_rows) else {
         return None;
     };
     // The reader resumes at the next byte after a row it cannot read, so the
     // first unread row starts where the last row read before it ends.
     let mut next_row = first_row;
-    let mut first_unread = None;
     while cursor < region_end && rows.len() < row_limit {
         let row_start = cursor;
         if row_start != next_row {
@@ -2585,28 +2593,44 @@ fn segment_table_body(
     Some(FeatureSegmentTable {
         declared_count,
         has_elided_prototype,
+        positional,
         entity_ref,
         rows: SegmentRows::from_parsed_rows(rows, first_unread.unwrap_or(next_row)),
         offset: table,
     })
 }
 
-/// The segment row stored between `<table class> fb e2 <row class>` and the
-/// close of a positional table's prototype frame.
-fn prototype_position_segment_row(
-    payload: &[u8],
-    after_count: usize,
-    close: usize,
-) -> Option<SegmentRow> {
-    (payload.get(after_count) == Some(&psb::token::ENTITY_REF)).then_some(())?;
-    let (_, after_table_class) = psb::reference_id(payload, after_count + 1).ok()?;
-    let row_class = after_table_class.checked_add(2)?;
-    (payload.get(after_table_class..row_class) == Some(&[0xfb, 0xe2])
-        && payload.get(row_class) == Some(&psb::token::ENTITY_REF))
-    .then_some(())?;
-    let (_, row_start) = psb::reference_id(payload, row_class + 1).ok()?;
-    let (row, terminator) = segment_row_at(payload, row_start)?;
-    row.filter(|_| terminator < close)
+/// What a positional table stores between `<table class> fb e2` and the close
+/// of its prototype frame.
+enum PrototypeFrame {
+    /// Nothing: the first declared row is elided.
+    Empty,
+    /// The first declared row.
+    Row(SegmentRow),
+    /// Bytes that do not read as one segment row, from this offset.
+    Unread(usize),
+}
+
+fn prototype_frame(payload: &[u8], after_count: usize, close: usize) -> PrototypeFrame {
+    let body = (payload.get(after_count) == Some(&psb::token::ENTITY_REF))
+        .then(|| psb::reference_id(payload, after_count + 1).ok())
+        .flatten()
+        .and_then(|(_, after_class)| {
+            let body = after_class.checked_add(2)?;
+            (payload.get(after_class..body) == Some(&[0xfb, 0xe2])).then_some(body)
+        });
+    let Some(body) = body else {
+        return PrototypeFrame::Unread(after_count);
+    };
+    if body == close {
+        return PrototypeFrame::Empty;
+    }
+    let row = (payload.get(body) == Some(&psb::token::ENTITY_REF))
+        .then(|| psb::reference_id(payload, body + 1).ok())
+        .flatten()
+        .and_then(|(_, row_start)| segment_row_at(payload, row_start))
+        .and_then(|(row, terminator)| row.filter(|_| terminator < close));
+    row.map_or(PrototypeFrame::Unread(body), PrototypeFrame::Row)
 }
 
 /// Read the positional segment row at `row_start`. Returns the typed row, when

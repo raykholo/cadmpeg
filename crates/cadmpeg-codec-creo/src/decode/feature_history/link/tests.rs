@@ -542,6 +542,7 @@ fn circle_section_definition(
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: std::iter::once(crate::feature::segment_rows::SegmentRow::Circle(
                 crate::feature::definitions::FeatureCircleSegment {

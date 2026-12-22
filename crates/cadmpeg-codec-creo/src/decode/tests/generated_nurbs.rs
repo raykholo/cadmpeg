@@ -1005,6 +1005,7 @@ fn equation_function_thirteen_transfers_zero_auxiliary_same_coordinate() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(10, [1, 2])])
                 .into_iter()
@@ -1425,6 +1426,7 @@ fn section_axis_line_carrier_uses_equal_decoded_ordinates() {
         selector_definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![selector_segment.clone()])
                 .into_iter()

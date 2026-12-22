@@ -97,6 +97,7 @@ fn saved_arc_joins_through_order_table() {
     witness_definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: vec![crate::feature::segment_rows::SegmentRow::Ordinary(
             segment.clone(),
@@ -131,6 +132,7 @@ fn saved_arc_joins_through_order_table() {
     coordinate_definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (vec![segment.clone()])
             .into_iter()
@@ -189,6 +191,7 @@ fn saved_arc_joins_through_order_table() {
     let segment_table = crate::feature::definitions::FeatureSegmentTable {
         declared_count: 2,
         has_elided_prototype: true,
+        positional: true,
         entity_ref: None,
         rows: (vec![segment.clone()])
             .into_iter()
@@ -223,6 +226,30 @@ fn saved_arc_joins_through_order_table() {
     assert_eq!(
         semantic_saved_section_entities(&elided_prototype).count(),
         1
+    );
+
+    // A positional table that stores its first row declares no elided entry.
+    // Its saved record at the table origin is still the prototype.
+    let mut stored_first_row = elided_prototype.clone();
+    stored_first_row
+        .segments
+        .as_mut()
+        .expect("segment table")
+        .has_elided_prototype = false;
+    assert_eq!(
+        semantic_saved_section_entities(&stored_first_row).count(),
+        1
+    );
+
+    // A table with a labeled prototype keeps both saved records.
+    stored_first_row
+        .segments
+        .as_mut()
+        .expect("segment table")
+        .positional = false;
+    assert_eq!(
+        semantic_saved_section_entities(&stored_first_row).count(),
+        2
     );
 
     let mut complete_elided_prototype = elided_prototype.clone();
@@ -273,6 +300,7 @@ fn saved_arc_joins_through_order_table() {
     trimmed.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (vec![segment])
             .into_iter()

@@ -4291,7 +4291,14 @@ its complete replay rows equals the declared count.
 The prototype frame of a positional `segtab` can hold a row:
 `<table-class> fb e2 f7 <row-class> <row> ... f2 f7 <table-class> e2`. That row
 has the replay-row layout and is a segment of the section. It is the first
-declared entry, so no entry is elided.
+declared entry, so no entry is elided. The first entry is elided only when the
+frame holds nothing between `fb e2` and `f2 f7`. A frame that holds bytes which
+do not read as one row leaves the table incomplete. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`, every positional
+`segtab` holds this row, and one row less than the declared count follows the
+frame. The 44-row section of that file has a named table and a positional
+replay: the frame row of the replay states the same field values as the named
+prototype row.
 Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
 `type`. The wrapper does not change the following field layout. It states the
 row's construction class: a line, arc, or point row (types `2`, `3`, `5`) with
@@ -6704,9 +6711,9 @@ by a named-record opener and is not dictionary index `e0`.
 
 A saved entity identifier is an `order_table.int_id`; joining through that row's `ext_id` binds its evaluated geometry to the corresponding `segtab` entity. A join requires a complete order table whose rows pair the internal and external identifiers one to one. The internal identifier must occur on exactly one saved entity before this join applies. Saved rows sharing an internal identifier remain independent construction entities identified by their row offsets. A saved line with two complete section-space XY endpoints supplies that entity's line geometry when its `var_arr` endpoints are relation-backed. The saved-entity and solved-`segtab` sets are one-to-one by entity family. After explicit `order_table` joins, exactly one unmatched saved entity and one unmatched solved entity of the same family bind as the unique remaining pair; multiple unmatched pairs remain unresolved.
 
-When both `segtab` and `order_table` declare an elided prototype, the saved
-record at the saved-result table origin is that prototype if a later saved row
-has the same internal identifier. The prototype does not participate in the
+In a positional replay of `segtab` with an `order_table`, the saved
+record at the saved-result table origin is a prototype copy if a later saved row
+has the same internal identifier. That record does not participate in the
 entity join. A table-origin row without a later same-identifier instance
 remains an ordinary saved entity.
 
