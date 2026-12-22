@@ -768,9 +768,9 @@ order. A dotted result also enters that dictionary, once, after its last
 fragment. Type names share the string dictionary. Admitted type
 names are `Query`, `QueryType`, `EntityType` and `Id`.
 
-Each completed scalar, array or map enters the value dictionary after its
-children. A reference reuses that stored value and charges its expanded
-size. Typed wrappers preserve the enclosed value. The complete stream
+Each completed string, integer, array or map enters the value dictionary after
+its children. A boolean does not enter it. A reference index counts from zero.
+A reference reuses that stored value and charges its expanded size. Typed wrappers preserve the enclosed value. The complete stream
 contains one value. Query text can omit the `query=` prefix and can end
 with semicolons.
 
