@@ -598,6 +598,7 @@ pub(crate) enum InventorLossCode {
     /// A feature retains a history state from a naming tag whose stored schema differs from the carrier schema.
     KernelHistoryTagSchemaAssumed,
     /// Split and Base features have no bound history state.
+    FeatureHistoryStateOrderAssumed,
     FeatureHistoryStateUnbound,
     /// A history state could not be materialized or decoded to the body of a
     /// Base or Split feature.
@@ -960,6 +961,7 @@ impl InventorLossCode {
             Self::KernelHistoryUnclosed => "source.kernel-history-unclosed",
             Self::KernelHistoryBounded => "source.kernel-history-bounded",
             Self::KernelHistoryTagSchemaAssumed => "source.kernel-history-tag-schema-assumed",
+            Self::FeatureHistoryStateOrderAssumed => "feature.history-state-order-assumed",
             Self::FeatureHistoryStateUnbound => "feature.history-state-unbound",
             Self::FeatureHistoryBodyUndecoded => "feature.history-body-undecoded",
             Self::FeatureHistoryBodyNotClosed => "feature.history-body-not-closed",
@@ -1201,6 +1203,7 @@ impl InventorLossCode {
             | Self::FeatureTaggingNative
             | Self::KernelHistoryBounded
             | Self::KernelHistoryTagSchemaAssumed
+            | Self::FeatureHistoryStateOrderAssumed
             | Self::FeatureHistoryStateUnbound
             | Self::FeatureHistoryBodyUndecoded
             | Self::FeatureHistoryBodyNotClosed

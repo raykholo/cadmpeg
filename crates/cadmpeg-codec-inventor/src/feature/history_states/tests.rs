@@ -994,6 +994,7 @@ fn a_binding_through_a_tag_of_another_schema_states_the_assumption() {
         records: Vec::new(),
         unread: None,
         schema_assumed: 2,
+        order_assumed: 0,
         bodies: crate::feature::history_bodies::Built::default(),
         step_effects: BTreeMap::new(),
     });
@@ -1017,6 +1018,7 @@ fn losses_count_unbound_split_and_base_features_and_unread_chains() {
         records: vec![record, plain],
         unread: None,
         schema_assumed: 0,
+        order_assumed: 0,
         bodies: crate::feature::history_bodies::Built::default(),
         step_effects: BTreeMap::new(),
     });
@@ -1034,6 +1036,7 @@ fn losses_count_unbound_split_and_base_features_and_unread_chains() {
         records: Vec::new(),
         unread: None,
         schema_assumed: 0,
+        order_assumed: 0,
         bodies: crate::feature::history_bodies::Built::default(),
         step_effects: BTreeMap::new(),
     })
@@ -1072,4 +1075,89 @@ fn result_wrapper_link_supplies_a_non_base_feature_body_key() {
     );
     assert_eq!(records[0].binding, Binding::Bound);
     assert_eq!(records[0].body_key, Some(7));
+}
+
+fn ordered_binding_fixture() -> (StateIndex, Vec<FeatureHistoryState>) {
+    let index = StateIndex {
+        states: vec![
+            IndexedState {
+                state_id: 100,
+                body_keys: vec![],
+            },
+            IndexedState {
+                state_id: 200,
+                body_keys: vec![17],
+            },
+            IndexedState {
+                state_id: 300,
+                body_keys: vec![17],
+            },
+            IndexedState {
+                state_id: 400,
+                body_keys: vec![17],
+            },
+        ],
+        first: HashMap::from([(10, 1), (30, 3)]),
+        schema_mismatch: BTreeSet::new(),
+    };
+    let records = [10, 20, 30]
+        .into_iter()
+        .map(|source| bind(&index, blank(source), Check::None, None, None))
+        .collect();
+    (index, records)
+}
+
+#[test]
+fn remaining_solid_state_binds_only_in_feature_order() {
+    let (index, records) = ordered_binding_fixture();
+    assert_eq!(remaining_state(&index, &records, &[0, 1, 2]), Some((1, 2)));
+    assert_eq!(remaining_state(&index, &records, &[2, 1, 0]), None);
+    assert_eq!(remaining_state(&index, &records, &[1, 0, 2]), None);
+}
+
+#[test]
+fn remaining_solid_state_requires_one_missing_step_and_state() {
+    let (mut index, mut records) = ordered_binding_fixture();
+    assert_eq!(remaining_state(&index, &records, &[0, 2]), None);
+    records[2].binding = unbound(UnboundReason::NoTag);
+    index.first.remove(&30);
+    assert_eq!(remaining_state(&index, &records, &[0, 1, 2]), None);
+    let (mut index, records) = ordered_binding_fixture();
+    index.states.push(IndexedState {
+        state_id: 500,
+        body_keys: vec![17],
+    });
+    assert_eq!(remaining_state(&index, &records, &[0, 1, 2]), None);
+}
+
+#[test]
+fn remaining_solid_state_refuses_shared_states_and_failed_bindings() {
+    let (index, mut records) = ordered_binding_fixture();
+    records[2].state_after = records[0].state_after;
+    assert_eq!(remaining_state(&index, &records, &[0, 1, 2]), None);
+    let (index, mut records) = ordered_binding_fixture();
+    records[1].binding = unbound(UnboundReason::BodyKeyUnresolved);
+    assert_eq!(remaining_state(&index, &records, &[0, 1, 2]), None);
+}
+
+#[test]
+fn remaining_solid_state_refuses_a_present_but_invalid_tag() {
+    let (mut index, records) = ordered_binding_fixture();
+    index.first.insert(20, 99);
+    assert_eq!(remaining_state(&index, &records, &[0, 1, 2]), None);
+}
+
+#[test]
+fn ordered_state_binding_charges_its_assumption() {
+    let projection = Projection {
+        records: Vec::new(),
+        unread: None,
+        schema_assumed: 0,
+        order_assumed: 1,
+        bodies: super::super::history_bodies::Built::default(),
+        step_effects: BTreeMap::new(),
+    };
+    assert!(losses(&projection)
+        .iter()
+        .any(|note| { note.code.local_code() == "feature.history-state-order-assumed" }));
 }

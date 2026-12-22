@@ -553,6 +553,7 @@ fn a_second_named_body_gives_up_only_the_feature_that_cannot_keep_it() {
     );
     let notes = super::super::history_states::losses(&super::super::history_states::Projection {
         schema_assumed: 0,
+        order_assumed: 0,
         records: records.to_vec(),
         unread: None,
         bodies: built,
@@ -660,6 +661,7 @@ fn two_requests_give_distinct_history_bodies() {
 fn the_losses_name_each_count() {
     let notes = super::super::history_states::losses(&super::super::history_states::Projection {
         schema_assumed: 0,
+        order_assumed: 0,
         records: Vec::new(),
         unread: None,
         bodies: Built {
@@ -703,6 +705,7 @@ fn each_given_up_body_is_charged_by_its_id() {
     let body = |index| history_body_id(index).expect("id");
     let notes = super::super::history_states::losses(&super::super::history_states::Projection {
         schema_assumed: 0,
+        order_assumed: 0,
         records: Vec::new(),
         unread: None,
         bodies: Built {
