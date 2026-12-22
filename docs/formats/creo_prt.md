@@ -5233,8 +5233,11 @@ variable section (`DE-57`), and every such sweep is reported with
 `creo/feature.sweep-section-constant-assumed`. Its path is inferred, with the
 loss `feature.sweep-path-inferred`, when its reference list holds one curve
 chain of another feature and exactly one section definition that the sweep does
-not own has the `gsec_ptr` name that the chain entry states. Otherwise the path
-is unread. A section entity of a trajectory sweep or a blend is a profile
+not own has the `gsec_ptr` name that the chain entry states. The path is the
+section entities that draw the curves of the chain, in the order of their run.
+It is unread when a curve has no class-`533` entry or no segment row, or when
+the segments do not make one open or closed run by their point identifiers.
+A section entity of a trajectory sweep or a blend is a profile
 entity when a generated-table entry of the feature names it as source and
 resolves to a surface row of the feature. A blend transfers as a loft when the
 feature owns exactly two section definitions; their sketches are the loft

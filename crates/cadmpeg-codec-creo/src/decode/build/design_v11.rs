@@ -169,7 +169,7 @@ pub(super) fn project(
         |record| matches!(&record.operation, Operation::Sweep(sweep) if sweep.path.is_some()),
     ) {
         losses.push(crate::loss::CreoLossCode::FeatureSweepPathInferred.note(format!(
-            "The sweep path is the sketch that the one curve reference of the feature names; its role is not stored: {}",
+            "The sweep path is the curves that the one curve reference of the feature names; their role is not stored: {}",
             record.id
         )));
     }

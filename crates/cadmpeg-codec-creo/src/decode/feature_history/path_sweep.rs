@@ -4,14 +4,15 @@
 
 use cadmpeg_ir::design::ids::SketchId;
 
-use super::super::operation::{Blend, Operation, Sweep};
-use super::super::sketch_ids::model_sketch_id;
+use super::super::operation::{Blend, Operation, Sweep, SweepPath};
+use super::super::sketch_ids::{model_sketch_id, sketch_entity_id};
 use super::super::sketch_transfer::recipe::feature_section_sweep_semantics_conflict;
 use super::super::source_carriers::SourceUnitCarriers;
 use super::super::uniqueness::{exactly_one, unique_feature_profile_ref};
 use super::draft::section_sweep_boolean_operation;
 use crate::container::ContainerScan;
-use crate::feature::definitions::FeatureDefinition;
+use crate::feature::definitions::{FeatureDefinition, FeatureSegmentKind};
+use crate::feature::entity::sketch_curve_sources;
 use crate::feature::operations::{CurveChainReference, FeatureNameRecord};
 use crate::feature::rows::{unanimous_form, BLEND_FORM, TRAJECTORY_SWEEP_FORM};
 use crate::feature::schema::SchemaClass;
@@ -63,24 +64,100 @@ fn owned_sections<'a>(
     owned
 }
 
+/// The curves of the sketch that the sweep's reference list names, in the order
+/// of their run.
+fn sweep_path(
+    scan: &ContainerScan,
+    source_carriers: &SourceUnitCarriers,
+    feature_id: u32,
+) -> Option<SweepPath> {
+    let (chain, definition) = path_section(
+        &scan.features.curve_chain_references,
+        &scan.features.definitions,
+        feature_id,
+    )?;
+    let sketch = model_sketch_id(scan, definition)
+        .filter(|sketch| source_carriers.section(sketch).is_some())?;
+    let sources = sketch_curve_sources(
+        &scan.features.entity_tables,
+        chain.feature_id,
+        &chain.member_ids,
+    )?;
+    let segments = definition.segments.as_ref()?;
+    let ends = sources
+        .iter()
+        .map(|&source| {
+            segments
+                .unique_segment(source)
+                .filter(|segment| !matches!(segment.kind, FeatureSegmentKind::Point(_)))
+                .map(|segment| (source, segment.point_ids()))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let curves = connected_run(&ends)?
+        .into_iter()
+        .map(|source| sketch_entity_id(&sketch, source))
+        .collect::<Option<Vec<_>>>()?;
+    Some(SweepPath { sketch, curves })
+}
+
+/// Order curves that share end points into one open or closed run. A branch,
+/// a gap, or a second loop has none.
+fn connected_run(curves: &[(u32, [u32; 2])]) -> Option<Vec<u32>> {
+    let degree = |point: u32| {
+        curves
+            .iter()
+            .flat_map(|(_, ends)| ends)
+            .filter(|&&end| end == point)
+            .count()
+    };
+    let mut open_ends = 0_usize;
+    let mut start = None;
+    for &(_, ends) in curves {
+        for point in ends {
+            match degree(point) {
+                1 => {
+                    open_ends += 1;
+                    start.get_or_insert(point);
+                }
+                2 => {}
+                _ => return None,
+            }
+        }
+    }
+    matches!(open_ends, 0 | 2).then_some(())?;
+    let mut point = match start {
+        Some(point) => point,
+        None => curves.first()?.1[0],
+    };
+    let mut unused = curves.to_vec();
+    let mut run = Vec::new();
+    while let Some(index) = unused.iter().position(|(_, ends)| ends.contains(&point)) {
+        let (curve, [first, second]) = unused.remove(index);
+        run.push(curve);
+        point = if first == point { second } else { first };
+    }
+    unused.is_empty().then_some(run)
+}
+
 /// The section that the one curve chain of the sweep's reference list names.
 ///
 /// The list states the curves that the sweep refers to and the name of their
 /// sketch. It does not state their role, so the caller reports an inference.
 fn path_section<'a>(
-    references: &[CurveChainReference],
+    references: &'a [CurveChainReference],
     definitions: &'a [FeatureDefinition],
     feature_id: u32,
-) -> Option<&'a FeatureDefinition> {
+) -> Option<(&'a CurveChainReference, &'a FeatureDefinition)> {
     let chain = exactly_one(references.iter().filter(|chain| {
         chain.referencing_feature_id == feature_id
             && chain.feature_id != feature_id
             && chain.reference_type == CURVE_CHAIN_REFERENCE
     }))?;
-    exactly_one(definitions.iter().filter(|definition| {
+    let definition = exactly_one(definitions.iter().filter(|definition| {
         definition.identity.owner_feature_id() != Some(feature_id)
             && definition.section_name() == Some(chain.name_bytes.as_slice())
-    }))
+    }))?;
+    Some((chain, definition))
 }
 
 /// The sweep or blend of a protrusion or cut whose rows state its form.
@@ -104,13 +181,7 @@ pub(super) fn path_sweep_operation(
     match unanimous_form(&scan.features.rows, feature_id)? {
         TRAJECTORY_SWEEP_FORM => Some(Operation::Sweep(Sweep {
             profile: unique_feature_profile_ref(scan, source_carriers, feature_id),
-            path: path_section(
-                &scan.features.curve_chain_references,
-                &scan.features.definitions,
-                feature_id,
-            )
-            .and_then(|definition| model_sketch_id(scan, definition))
-            .filter(|sketch| source_carriers.section(sketch).is_some()),
+            path: sweep_path(scan, source_carriers, feature_id),
             effect,
             solid: None,
             witnessed: name_record_witness(
@@ -141,7 +212,7 @@ pub(super) fn path_sweep_operation(
 
 #[cfg(test)]
 mod tests {
-    use super::{name_record_witness, path_section};
+    use super::{connected_run, name_record_witness, path_section};
     use crate::feature::definitions::{DefinitionIdentity, FeatureDefinition};
     use crate::feature::operations::{CurveChainReference, FeatureNameRecord};
     use crate::feature::schema::SchemaClass;
@@ -220,7 +291,7 @@ mod tests {
     fn one_chain_names_the_path_section() {
         let definitions = [definition(1, 3, "Path"), definition(2, 7, "Profile")];
         let path = path_section(&[chain(7, "Path")], &definitions, 7).expect("path");
-        assert_eq!(path.identity.id(), 1);
+        assert_eq!(path.1.identity.id(), 1);
     }
 
     #[test]
@@ -232,5 +303,22 @@ mod tests {
         assert!(path_section(&[chain(7, "Other")], &definitions, 7).is_none());
         let repeated = [definition(1, 3, "Path"), definition(2, 4, "Path")];
         assert!(path_section(&[chain(7, "Path")], &repeated, 7).is_none());
+    }
+
+    #[test]
+    fn curves_that_share_end_points_form_one_run() {
+        assert_eq!(
+            connected_run(&[(9, [2, 3]), (5, [1, 2]), (8, [3, 4])]),
+            Some(vec![5, 9, 8])
+        );
+        assert_eq!(
+            connected_run(&[(5, [1, 2]), (9, [2, 3]), (8, [3, 1])]),
+            Some(vec![5, 9, 8])
+        );
+        assert_eq!(connected_run(&[(5, [1, 2]), (8, [3, 4])]), None);
+        assert_eq!(
+            connected_run(&[(5, [1, 2]), (9, [2, 3]), (8, [2, 4])]),
+            None
+        );
     }
 }
