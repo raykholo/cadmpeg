@@ -451,7 +451,7 @@ impl Net {
     /// The vertex a half edge starts at.
     fn tail(&self, half: usize) -> Option<usize> {
         let [start, end] = self.pieces.get(half / 2)?.ends?;
-        Some(if half % 2 == 0 { start } else { end })
+        Some(if half.is_multiple_of(2) { start } else { end })
     }
 
     /// The direction and signed curvature with which a half edge leaves its tail.
