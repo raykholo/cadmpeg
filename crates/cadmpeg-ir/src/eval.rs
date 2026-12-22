@@ -2025,7 +2025,11 @@ fn validated_nurbs_curve_weights(curve: &NurbsCurve) -> Option<ValidatedNurbsWei
     Some(ValidatedNurbsWeights::Rational(weights))
 }
 
-fn nurbs_curve_speed_bound_about(curve: &NurbsCurve, origin: Point3) -> Option<FiniteReal> {
+/// [`nurbs_curve_speed_bound`] with the control polygon measured from
+/// `origin`. An origin near the curve gives a rational curve a tighter bound.
+/// Absent for a weight that is not positive.
+#[doc(hidden)]
+pub fn nurbs_curve_speed_bound_about(curve: &NurbsCurve, origin: Point3) -> Option<FiniteReal> {
     speed_bound_by(
         curve.degree(),
         curve.knots(),

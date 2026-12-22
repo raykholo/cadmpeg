@@ -48,6 +48,7 @@ use super::{
 };
 
 mod consumed_owners;
+mod exterior_shells;
 mod gaps_and_stops;
 mod held_states;
 mod helix_axes;
@@ -638,6 +639,7 @@ fn walks(
                         unknowns: records.unknowns.clone(),
                         notes: records.notes.clone(),
                         helix_axes_assumed: records.helix_axes_assumed,
+                        exterior_shells_assumed: records.exterior_shells_assumed,
                         sequence: 0,
                         dirty: None,
                         prior: None,
@@ -674,6 +676,7 @@ fn records(records: Topology) -> StateRecords {
         unknowns: Vec::new(),
         notes: Vec::new(),
         helix_axes_assumed: 0,
+        exterior_shells_assumed: 0,
         sequence: 0,
         dirty: None,
         prior: None,
@@ -1643,6 +1646,7 @@ fn surface_state(bytes: Vec<u8>) -> (Design, Vec<Result<HistoryRead, String>>, U
                 unknowns: vec![unknown.clone(), unreferenced],
                 notes: Vec::new(),
                 helix_axes_assumed: 0,
+                exterior_shells_assumed: 0,
                 sequence: 0,
                 dirty: None,
                 prior: None,

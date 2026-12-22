@@ -44,6 +44,9 @@ pub(crate) enum InventorLossCode {
     /// A helix curve record stores the zero vector as its axis; the axis is
     /// stated as the unit normal of the radial plane.
     GeometryHelixAxisAssumed,
+    /// A solid region of several shells whose shell bounds do not identify the
+    /// exterior; its first stored shell is stated as the exterior.
+    TopologyExteriorShellAssumed,
     /// A tolerant coedge of save format 213 or 215 keeps its parameter interval; its
     /// extension fields are not read because the layout of that save format is
     /// unsettled (KE-07).
@@ -684,6 +687,7 @@ impl InventorLossCode {
             Self::SurfaceTorusSheetUnresolved => "surface.torus-sheet-unresolved",
             Self::SurfaceTorusSheetAssumed => "surface.torus-sheet-assumed",
             Self::GeometryHelixAxisAssumed => "geometry.helix-axis-assumed",
+            Self::TopologyExteriorShellAssumed => "topology.exterior-shell-assumed",
             Self::GeometryTolerantCoedgeExtensionUnsettled => {
                 "geometry.tolerant-coedge-extension-unsettled"
             }
@@ -1048,6 +1052,7 @@ impl InventorLossCode {
             | Self::UfrxTableMalformed
             | Self::AssemblyOccurrenceRecordUnread
             | Self::GeometryHelixAxisAssumed
+            | Self::TopologyExteriorShellAssumed
             | Self::GeometryTolerantCoedgeExtensionUnsettled
             | Self::GeometryTolerantCoedgeExtensionTailUnread
             | Self::SurfaceTorusSheetAssumed => LossTaxonomy::DecodeDiagnostic,
@@ -1330,6 +1335,7 @@ mod tests {
                 "surface.torus-sheet-unresolved",
                 "surface.torus-sheet-assumed",
                 "geometry.helix-axis-assumed",
+                "topology.exterior-shell-assumed",
                 "geometry.tolerant-coedge-extension-unsettled",
                 "geometry.tolerant-coedge-extension-tail-unread",
                 "topology.face-boundary-unstated",

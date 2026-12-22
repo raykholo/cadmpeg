@@ -1903,3 +1903,19 @@ fn appended_helix_axis_assumptions_report_one_loss_with_their_sum() {
     assert_eq!(losses.len(), 1);
     assert!(losses[0].message.starts_with("6 helix curve record(s) "));
 }
+
+#[test]
+fn an_appended_blob_keeps_its_assumed_exterior_shells() {
+    let mut brep = crate::brep::Brep::default();
+    let mut other = crate::brep::Brep::default();
+    other.asm.stats.exterior_shells_assumed = 1;
+    brep.append(other);
+    let losses = super::super::geometry_losses(&brep)
+        .into_iter()
+        .filter(|loss| loss.code == crate::loss::F3dLossCode::ExteriorShellAssumed.kind())
+        .collect::<Vec<_>>();
+    let [loss] = losses.as_slice() else {
+        panic!("one loss: {losses:#?}");
+    };
+    assert!(loss.message.starts_with("1 solid region(s) "));
+}

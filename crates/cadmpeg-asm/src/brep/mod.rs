@@ -27,6 +27,7 @@ pub mod given_up;
 pub mod key_maps;
 pub mod records;
 mod sheet_components;
+mod shell_roles;
 pub mod stats;
 mod subsets;
 use stats::Stats;
@@ -1115,6 +1116,9 @@ fn decode_graph(
         attach_point_edge_carriers_dense(&mut out, records, &view, &mut id_cache, format);
     }
     clamp_edge_ranges_to_carrier_domains(&mut out)?;
+    if topology == DecodePurpose::Model {
+        shell_roles::order_exterior_shells(ctx, &mut out)?;
+    }
     if matches!(purpose, Purpose::Neutral(_)) {
         out.face_sidedness.clear();
     }

@@ -44,6 +44,9 @@ pub(crate) struct Source {
     pub(super) unknowns: Vec<UnknownRecord>,
     pub(super) notes: Vec<Note>,
     pub(super) helix_axes_assumed: usize,
+    /// The solid regions of the state's graph that state the first stored
+    /// shell as the exterior.
+    pub(super) exterior_shells_assumed: usize,
 }
 
 pub(crate) type CompactStepPayload = (Box<StateDelta>, Target, usize);
@@ -125,6 +128,7 @@ impl WalkStepCompactor for StepCompactor<'_> {
                     unknowns: std::mem::take(&mut curr.unknowns),
                     notes: std::mem::take(&mut curr.notes),
                     helix_axes_assumed: curr.helix_axes_assumed,
+                    exterior_shells_assumed: curr.exterior_shells_assumed,
                 };
                 let target = if self.names.is_empty() {
                     target_from(self.names, &curr.records, Some(source))
@@ -868,6 +872,7 @@ impl<'c, 'r> Stepper<'c, 'r> {
             unknowns: state.unknowns.clone(),
             notes: state.notes.clone(),
             helix_axes_assumed: state.helix_axes_assumed,
+            exterior_shells_assumed: state.exterior_shells_assumed,
         }
     }
 

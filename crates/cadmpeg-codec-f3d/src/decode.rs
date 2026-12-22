@@ -6388,6 +6388,15 @@ fn geometry_losses(decoded: &Brep) -> Vec<cadmpeg_ir::report::loss::LossNote> {
             ),
         );
     }
+    if let Some(message) =
+        cadmpeg_asm::brep::stats::Stats::exterior_shell_message(s.exterior_shells_assumed)
+    {
+        push_loss_vec(
+            &mut losses,
+            F3dLossCode::ExteriorShellAssumed,
+            format_args!("{message}"),
+        );
+    }
     if s.other_records() > 0 {
         push_loss_vec(
             &mut losses,

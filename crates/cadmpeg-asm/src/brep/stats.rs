@@ -44,9 +44,24 @@ pub struct Stats {
     /// Helix curves whose record stores the zero vector as its axis and whose
     /// axis is stated as the unit vector of the stored `major x minor`.
     pub helix_axes_assumed: usize,
+    /// Solid regions of several shells whose geometry does not settle which
+    /// shell is the exterior. The first stored shell is stated as the exterior.
+    /// The serialized graph does not hold this count.
+    pub exterior_shells_assumed: usize,
 }
 
 impl Stats {
+    /// The loss message for [`Stats::exterior_shells_assumed`], when the count
+    /// is not zero.
+    #[must_use]
+    pub fn exterior_shell_message(count: usize) -> Option<String> {
+        (count != 0).then(|| {
+            format!(
+                "{count} solid region(s) of several shells have shell bounds that do not identify the exterior; the stored shell order is kept and the first shell is stated as the exterior."
+            )
+        })
+    }
+
     /// Total count represented by `missing_face_surface_kinds`.
     #[must_use]
     pub fn missing_face_surfaces(&self) -> usize {
@@ -105,37 +120,37 @@ impl Stats {
         self.other_record_kinds.values().sum()
     }
 
-    pub(super) fn merge(&mut self, other: &Self) {
-        macro_rules! add_counts {
-            ($($field:ident),+ $(,)?) => {
-                $(self.$field += other.$field;)+
-            };
-        }
-        add_counts!(
+    /// Add the counts of `other`. The pattern names each field, so that a new
+    /// count cannot be left out.
+    pub fn merge(&mut self, other: &Self) {
+        let Self {
+            missing_face_surface_kinds,
+            unknown_surface_kinds,
             mesh_surface_faces,
             nurbs_surfaces,
             nurbs_curves,
+            procedural_curve_kinds,
+            undecoded_pcurve_kinds,
             partial_procedural_supports,
+            other_record_kinds,
             helix_axes_assumed,
-        );
+            exterior_shells_assumed,
+        } = other;
+        self.mesh_surface_faces += mesh_surface_faces;
+        self.nurbs_surfaces += nurbs_surfaces;
+        self.nurbs_curves += nurbs_curves;
+        self.partial_procedural_supports += partial_procedural_supports;
+        self.helix_axes_assumed += helix_axes_assumed;
+        self.exterior_shells_assumed += exterior_shells_assumed;
         for (target, source) in [
             (
                 &mut self.missing_face_surface_kinds,
-                &other.missing_face_surface_kinds,
+                missing_face_surface_kinds,
             ),
-            (
-                &mut self.unknown_surface_kinds,
-                &other.unknown_surface_kinds,
-            ),
-            (
-                &mut self.procedural_curve_kinds,
-                &other.procedural_curve_kinds,
-            ),
-            (
-                &mut self.undecoded_pcurve_kinds,
-                &other.undecoded_pcurve_kinds,
-            ),
-            (&mut self.other_record_kinds, &other.other_record_kinds),
+            (&mut self.unknown_surface_kinds, unknown_surface_kinds),
+            (&mut self.procedural_curve_kinds, procedural_curve_kinds),
+            (&mut self.undecoded_pcurve_kinds, undecoded_pcurve_kinds),
+            (&mut self.other_record_kinds, other_record_kinds),
         ] {
             for (kind, count) in source {
                 *target.entry(kind.clone()).or_default() += count;
@@ -303,6 +318,7 @@ impl<'de> Deserialize<'de> for Stats {
             undecoded_pcurve_kinds: wire.undecoded_pcurve_kinds,
             partial_procedural_supports: wire.partial_procedural_supports,
             helix_axes_assumed: wire.helix_axes_assumed,
+            exterior_shells_assumed: 0,
             other_record_kinds: wire.other_record_kinds,
         })
     }

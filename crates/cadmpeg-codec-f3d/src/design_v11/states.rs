@@ -2952,6 +2952,23 @@ impl<'r> Reader<'r, '_> {
                 )));
             }
         }
+        let regions = records
+            .regions
+            .iter()
+            .filter(|region| region.stated_shells().nth(1).is_some())
+            .map(|region| region.id.as_str())
+            .collect::<HashSet<_>>();
+        if !regions.is_empty() && !stated(records, current, &regions).is_empty() {
+            for source in sources {
+                if let Some(message) = cadmpeg_asm::brep::stats::Stats::exterior_shell_message(
+                    source.exterior_shells_assumed,
+                ) {
+                    self.losses.push(
+                        F3dLossCode::ExteriorShellAssumed.note(format!("{evaluation}: {message}")),
+                    );
+                }
+            }
+        }
         let noted = sources
             .iter()
             .flat_map(|source| &source.notes)

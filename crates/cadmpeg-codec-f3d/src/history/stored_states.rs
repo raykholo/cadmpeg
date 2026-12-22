@@ -122,6 +122,9 @@ pub(crate) struct StateRecords {
     /// The helix records of the state's graph whose axis the decode states
     /// because they store the zero vector.
     pub(crate) helix_axes_assumed: usize,
+    /// The solid regions of the state's graph that state the first stored
+    /// shell as the exterior.
+    pub(crate) exterior_shells_assumed: usize,
     /// The number of the records among those the read decodes, the head
     /// first.
     pub(crate) sequence: u64,
@@ -1711,6 +1714,7 @@ fn prior_for_patch(state: &StateRecords) -> StateRecords {
         unknowns: Vec::new(),
         notes: Vec::new(),
         helix_axes_assumed: state.helix_axes_assumed,
+        exterior_shells_assumed: state.exterior_shells_assumed,
         sequence: state.sequence,
         dirty: None,
         prior: None,
@@ -2119,6 +2123,7 @@ impl StateDecoder<'_> {
         sequence: u64,
     ) -> Result<Result<StateRecords, String>, CodecError> {
         let helix_axes_assumed = asm.stats.helix_axes_assumed;
+        let exterior_shells_assumed = asm.stats.exterior_shells_assumed;
         let mut brep = Brep::from_asm(asm)?;
         brep.retain_bodies(ctx, kept)?;
         if let Some(namespace) = self.blob.namespace {
@@ -2143,6 +2148,7 @@ impl StateDecoder<'_> {
                     unknowns: brep.asm.unknowns,
                     notes,
                     helix_axes_assumed,
+                    exterior_shells_assumed,
                     sequence,
                     dirty: None,
                     prior: None,

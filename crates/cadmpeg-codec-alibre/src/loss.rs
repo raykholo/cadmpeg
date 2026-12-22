@@ -33,6 +33,9 @@ pub(crate) enum AlibreLossCode {
     /// A helix curve record stores the zero vector as its axis; the axis is
     /// stated as the unit normal of the radial plane.
     GeometryHelixAxisAssumed,
+    /// A solid region of several shells whose shell bounds do not identify the
+    /// exterior; its first stored shell is stated as the exterior.
+    TopologyExteriorShellAssumed,
     /// The header scale is not the centimetre the decoder reads lengths in.
     HeaderScaleUnverified,
     /// A header tolerance cannot supply a positive finite document tolerance.
@@ -151,6 +154,7 @@ impl AlibreLossCode {
             }
             Self::GeometryPcurveUndecoded => "geometry.pcurve-undecoded",
             Self::GeometryHelixAxisAssumed => "geometry.helix-axis-assumed",
+            Self::TopologyExteriorShellAssumed => "topology.exterior-shell-assumed",
             Self::HeaderScaleUnverified => "header.scale-unverified",
             Self::HeaderToleranceUnresolved => "header.tolerance-unresolved",
             Self::VertexToleranceUnresolved => "vertex.tolerance-unresolved",
@@ -218,6 +222,7 @@ impl AlibreLossCode {
             | Self::GeometryProceduralSurfaceFieldsUnprojected
             | Self::GeometryPcurveUndecoded
             | Self::GeometryHelixAxisAssumed
+            | Self::TopologyExteriorShellAssumed
             | Self::HeaderToleranceUnresolved
             | Self::VertexToleranceUnresolved
             | Self::EdgeToleranceUnresolved
@@ -289,6 +294,7 @@ impl AlibreLossCode {
                 LossTaxonomy::SourceDialectUnverified
             }
             Self::GeometryHelixAxisAssumed => LossTaxonomy::DecodeDiagnostic,
+            Self::TopologyExteriorShellAssumed => LossTaxonomy::DecodeDiagnostic,
             Self::TopologyFaceBoundaryUnstated => LossTaxonomy::TopologyNotTransferred,
             Self::ContainerNoncanonical | Self::SourceRecordNameUnresolved => {
                 LossTaxonomy::NoncanonicalSourceSyntax
@@ -371,6 +377,7 @@ mod tests {
                 "geometry.procedural-surface-fields-unprojected",
                 "geometry.pcurve-undecoded",
                 "geometry.helix-axis-assumed",
+                "topology.exterior-shell-assumed",
                 "header.scale-unverified",
                 "header.tolerance-unresolved",
                 "vertex.tolerance-unresolved",

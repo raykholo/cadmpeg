@@ -597,6 +597,7 @@ impl super::Sink for Releasing {
                 unknowns: records.unknowns.clone(),
                 notes: records.notes.clone(),
                 helix_axes_assumed: records.helix_axes_assumed,
+                exterior_shells_assumed: records.exterior_shells_assumed,
                 sequence: records.sequence,
                 dirty: None,
                 prior: None,

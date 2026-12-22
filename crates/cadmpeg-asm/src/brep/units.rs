@@ -658,34 +658,13 @@ impl TraceSummary {
     }
 }
 
-fn stats_add(dst: &mut Stats, src: &Stats) {
-    dst.mesh_surface_faces += src.mesh_surface_faces;
-    dst.nurbs_surfaces += src.nurbs_surfaces;
-    dst.nurbs_curves += src.nurbs_curves;
-    dst.partial_procedural_supports += src.partial_procedural_supports;
-    dst.helix_axes_assumed += src.helix_axes_assumed;
-    for (target, source) in [
-        (
-            &mut dst.missing_face_surface_kinds,
-            &src.missing_face_surface_kinds,
-        ),
-        (&mut dst.unknown_surface_kinds, &src.unknown_surface_kinds),
-        (&mut dst.procedural_curve_kinds, &src.procedural_curve_kinds),
-        (&mut dst.undecoded_pcurve_kinds, &src.undecoded_pcurve_kinds),
-        (&mut dst.other_record_kinds, &src.other_record_kinds),
-    ] {
-        for (kind, count) in source {
-            *target.entry(kind.clone()).or_default() += count;
-        }
-    }
-}
-
 fn stats_sub(dst: &mut Stats, src: &Stats) {
     dst.mesh_surface_faces -= src.mesh_surface_faces;
     dst.nurbs_surfaces -= src.nurbs_surfaces;
     dst.nurbs_curves -= src.nurbs_curves;
     dst.partial_procedural_supports -= src.partial_procedural_supports;
     dst.helix_axes_assumed -= src.helix_axes_assumed;
+    dst.exterior_shells_assumed -= src.exterior_shells_assumed;
     for (target, source) in [
         (
             &mut dst.missing_face_surface_kinds,
@@ -2583,7 +2562,7 @@ impl StreamUnits {
             } else {
                 self.complex_units.insert(label);
             }
-            stats_add(&mut self.clean_stats, &unit.stats);
+            self.clean_stats.merge(&unit.stats);
             if unit.open {
                 self.open_units.push(label);
             }

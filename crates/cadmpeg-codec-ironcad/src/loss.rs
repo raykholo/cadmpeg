@@ -25,6 +25,9 @@ pub(crate) enum IronCadLossCode {
     FaceBoundaryUnstated,
     SurfaceUntyped,
     HelixAxisAssumed,
+    /// A solid region of several shells whose shell bounds do not identify the
+    /// exterior; its first stored shell is stated as the exterior.
+    ExteriorShellAssumed,
     PlacementBoundByOrder,
     PlacementBoundByIdentity,
     PlacementUnbound,
@@ -90,6 +93,10 @@ impl IronCadLossCode {
                 LossTaxonomy::TopologyNotTransferred,
             ),
             Self::SurfaceUntyped => ("surface.untyped", LossTaxonomy::GeometryNotTransferred),
+            Self::ExteriorShellAssumed => (
+                "topology.exterior-shell-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::HelixAxisAssumed => (
                 "geometry.helix-axis-assumed",
                 LossTaxonomy::DecodeDiagnostic,

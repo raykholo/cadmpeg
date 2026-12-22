@@ -235,6 +235,7 @@ fn stepper_keeps_the_first_targets_head_revisions_across_steps() {
                 unknowns: Vec::new(),
                 notes: Vec::new(),
                 helix_axes_assumed: 0,
+                exterior_shells_assumed: 0,
                 sequence: 0,
                 dirty: None,
                 prior: None,

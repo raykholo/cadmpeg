@@ -121,6 +121,7 @@ pub(crate) struct StateRecords {
     pub(crate) unknowns: Vec<UnknownRecord>,
     pub(crate) provenance: Vec<AnnotationRecord>,
     pub(crate) helix_axes_assumed: usize,
+    pub(crate) exterior_shells_assumed: usize,
 }
 
 /// The history bodies of a part.
@@ -394,6 +395,7 @@ pub(crate) fn build(
                     let unknowns = std::mem::take(&mut brep.unknowns);
                     let provenance = std::mem::take(&mut brep.annotation_records);
                     let helix_axes_assumed = brep.stats.helix_axes_assumed;
+                    let exterior_shells_assumed = brep.stats.exterior_shells_assumed;
                     let state = transfer_inspection(state_ctx, brep)?;
                     let candidates = {
                         let bodies = BodyIndex::new(&state.geometry);
@@ -418,6 +420,7 @@ pub(crate) fn build(
                         unknowns,
                         provenance,
                         helix_axes_assumed,
+                        exterior_shells_assumed,
                     };
                     Ok((state, candidates))
                 })? {

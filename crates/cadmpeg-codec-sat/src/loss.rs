@@ -38,6 +38,9 @@ pub(crate) enum SatLossCode {
     /// A helix curve record stores the zero vector as its axis; the axis is
     /// stated as the unit normal of the radial plane.
     GeometryHelixAxisAssumed,
+    /// A solid region of several shells whose shell bounds do not identify the
+    /// exterior; its first stored shell is stated as the exterior.
+    TopologyExteriorShellAssumed,
     /// A native support pcurve has no surface in its construction chart.
     GeometrySupportChartUnresolved,
     /// A tolerant vertex has no positive finite evaluated tolerance.
@@ -84,6 +87,7 @@ impl SatLossCode {
             Self::GeometryProceduralSurfaceUntyped => "geometry.procedural-surface-untyped",
             Self::GeometryUseCurveIntervalInvalid => "geometry.use-curve-interval-invalid",
             Self::GeometryHelixAxisAssumed => "geometry.helix-axis-assumed",
+            Self::TopologyExteriorShellAssumed => "topology.exterior-shell-assumed",
             Self::GeometrySupportChartUnresolved => "geometry.support-chart-unresolved",
             Self::VertexToleranceUnresolved => "vertex.tolerance-unresolved",
             Self::EdgeToleranceUnresolved => "edge.tolerance-unresolved",
@@ -110,6 +114,7 @@ impl SatLossCode {
             Self::GeometryProceduralSurfaceUntyped
             | Self::GeometryUseCurveIntervalInvalid
             | Self::GeometryHelixAxisAssumed
+            | Self::TopologyExteriorShellAssumed
             | Self::GeometrySupportChartUnresolved
             | Self::EdgeToleranceUnresolved
             | Self::VertexToleranceUnresolved
@@ -142,6 +147,7 @@ impl SatLossCode {
             | Self::FramingRecordsUnread
             | Self::SourceStreamLayoutUnprojected => LossTaxonomy::GeometryNotTransferred,
             Self::GeometryHelixAxisAssumed => LossTaxonomy::DecodeDiagnostic,
+            Self::TopologyExteriorShellAssumed => LossTaxonomy::DecodeDiagnostic,
             Self::SourceDialectUnverified => LossTaxonomy::SourceDialectUnverified,
             Self::TopologyFaceBoundaryUnstated => LossTaxonomy::TopologyNotTransferred,
             Self::SourceRecordExtensionsUnprojected => LossTaxonomy::GeometryNotTransferred,
@@ -243,6 +249,7 @@ mod tests {
                 "geometry.procedural-surface-untyped",
                 "geometry.use-curve-interval-invalid",
                 "geometry.helix-axis-assumed",
+                "topology.exterior-shell-assumed",
                 "geometry.support-chart-unresolved",
                 "vertex.tolerance-unresolved",
                 "edge.tolerance-unresolved",

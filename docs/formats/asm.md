@@ -230,6 +230,11 @@ as a shell in the same region. Connectivity uses shared edge and vertex
 identities. Coincident positions do not join components. Each face keeps its
 native record identity; the lump and body ownership stay unchanged.
 
+A lump chains its shells and stores no shell role. The order of the chain does
+not state the exterior shell of a solid. A void shell lies inside the exterior
+shell, so the exterior shell of a solid lump with several shells is the shell
+that encloses the others.
+
 Authoritative binding links:
 
 | Link               | Field              |

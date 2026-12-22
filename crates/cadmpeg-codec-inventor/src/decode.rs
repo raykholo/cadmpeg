@@ -1207,6 +1207,7 @@ fn decode_container<'a>(
                     &feature_inventory,
                 );
                 losses.extend(state_helix_losses(&decoded_states));
+                losses.extend(state_shell_losses(&decoded_states));
             }
             losses.extend(crate::feature::body_selection::native_losses(
                 &results,
@@ -4136,6 +4137,21 @@ fn state_helix_losses(
         })
 }
 
+/// The history states that state the first stored shell of a region as its
+/// exterior.
+fn state_shell_losses(
+    states: &std::collections::BTreeMap<u32, crate::feature::history_bodies::StateRecords>,
+) -> impl Iterator<Item = LossNote> + '_ {
+    states.iter().filter_map(|(ordinal, state)| {
+        cadmpeg_asm::brep::stats::Stats::exterior_shell_message(state.exterior_shells_assumed).map(
+            |message| {
+                InventorLossCode::TopologyExteriorShellAssumed
+                    .note(format!("history state {ordinal}: {message}"))
+            },
+        )
+    })
+}
+
 /// The losses of the kernel transfer that its stats count.
 fn select_spindle_sheets(
     ctx: &DecodeContext<'_>,
@@ -4196,6 +4212,11 @@ fn kernel_stats_losses(stats: &cadmpeg_asm::brep::stats::Stats) -> Vec<LossNote>
                 stats.unknown_surface_faces()
             )),
         );
+    }
+    if let Some(message) =
+        cadmpeg_asm::brep::stats::Stats::exterior_shell_message(stats.exterior_shells_assumed)
+    {
+        losses.push(InventorLossCode::TopologyExteriorShellAssumed.note(message));
     }
     if stats.helix_axes_assumed != 0 {
         losses.push(InventorLossCode::GeometryHelixAxisAssumed.note(format!(

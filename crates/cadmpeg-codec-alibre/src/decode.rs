@@ -352,6 +352,11 @@ fn from_kernel(
             stats.undecoded_pcurve_refs()
         )));
     }
+    if let Some(message) =
+        cadmpeg_asm::brep::stats::Stats::exterior_shell_message(stats.exterior_shells_assumed)
+    {
+        losses.push(AlibreLossCode::TopologyExteriorShellAssumed.note(message));
+    }
     if stats.helix_axes_assumed > 0 {
         losses.push(AlibreLossCode::GeometryHelixAxisAssumed.note(format!(
             "{} helix curve record(s) store the zero vector as the axis; stored center, major, minor and pitch vectors, apex factor and interval retained; axis stated as the unit vector of the stored major x minor",
