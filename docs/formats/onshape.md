@@ -1548,6 +1548,7 @@ or when it has no nonempty stored loop. Boundary losses name each affected
 face or omitted edge and state the fields the exporter must store. Each body
 has a separate boundary loss for its general region and shell grouping;
 that loss does not mark retained face loops or edge endpoints incomplete.
+A loss with the same subject and text in several states is reported once.
 
 Coedges take `orientation` false as reversed and true as forward relative to
 the edge carrier. Uses of each edge form a radial ring in stored occurrence

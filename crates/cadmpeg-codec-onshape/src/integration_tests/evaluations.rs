@@ -340,3 +340,19 @@ fn rollback_point_vertex_is_shared_between_states() {
     assert!(next.records.vertices.is_empty());
     assert!(next.removed.is_empty());
 }
+
+#[test]
+fn rollback_loss_is_stated_once_for_a_body_in_several_states() {
+    let result = decode(&bundle_of(
+        "hole-forms",
+        &[json!([]), json!([]), body(0.002), body(0.002), body(0.002)],
+    ));
+    assert_eq!(result.ir().design.evaluations.len(), 3);
+    let grouping = result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.message.contains("one general region and shell"))
+        .count();
+    assert_eq!(grouping, 1);
+}

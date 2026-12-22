@@ -29,6 +29,7 @@ impl Inputs<'_> {
             .filter_map(|state| json::to_value(&state.at).ok())
             .collect();
         let mut emitted: Vec<Value> = Vec::new();
+        let earlier_notes = self.sampling_report.borrow().notes.len();
         let mut assumed = BTreeSet::new();
         let mut base: Option<(String, Resolved, Names)> = None;
         let mut previous = json!({"kind":"start","value":id("container", "Part Studio")});
@@ -120,6 +121,13 @@ impl Inputs<'_> {
                 detail,
             );
         }
+        let mut stated = BTreeSet::new();
+        let mut position = 0;
+        self.sampling_report.borrow_mut().notes.retain(|note| {
+            position += 1;
+            position <= earlier_notes
+                || stated.insert((note.code.to_string(), note.message.clone()))
+        });
         Ok(())
     }
 }
