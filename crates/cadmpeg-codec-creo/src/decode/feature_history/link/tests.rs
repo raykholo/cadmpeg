@@ -411,6 +411,7 @@ fn profile_segment_ids_match_profile_entities() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 9,
         body: Vec::new(),
         offset: 0,

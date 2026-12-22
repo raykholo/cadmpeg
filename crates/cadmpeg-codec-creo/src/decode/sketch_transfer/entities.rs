@@ -103,7 +103,6 @@ pub(super) struct SectionEntityTransfer<'a> {
     pub unique_saved_ids: &'a BTreeSet<u32>,
     pub ambiguous_segment_ids: &'a BTreeSet<u32>,
     pub complete_segment_table: bool,
-    pub solved: &'a BTreeSet<u32>,
     pub segment_geometries: &'a BTreeMap<usize, Option<SectionGeometry>>,
     pub resolved_segment_geometries: &'a BTreeMap<usize, Option<SectionGeometry>>,
     pub circle_geometries: &'a BTreeMap<usize, SectionGeometry>,
@@ -133,7 +132,6 @@ pub(super) fn transfer_section_entities(
         unique_saved_ids,
         ambiguous_segment_ids,
         complete_segment_table,
-        solved,
         segment_geometries,
         resolved_segment_geometries,
         circle_geometries,
@@ -193,9 +191,9 @@ pub(super) fn transfer_section_entities(
                 Exactness::Derived
             },
         )?;
-        let construction = matches!(geometry, SectionGeometry::ReferenceLine { .. })
-            || !unique_segment_ids.contains(&segment.external_id)
-            || (!solved.contains(&segment.external_id) && !profile_entities.contains(&id));
+        // An unbounded reference line cannot bound a profile.
+        let construction =
+            segment.construction || matches!(geometry, SectionGeometry::ReferenceLine { .. });
         let point_ids = segment.point_ids();
         let reverse = [point_ids[1], point_ids[0]];
         let endpoints = match (&geometry, segment.kind) {
@@ -264,7 +262,7 @@ pub(super) fn transfer_section_entities(
             SectionEntity {
                 id,
                 geometry,
-                construction: true,
+                construction: segment.construction,
                 endpoint_refs,
                 native_ref: Some(native_ref),
             },

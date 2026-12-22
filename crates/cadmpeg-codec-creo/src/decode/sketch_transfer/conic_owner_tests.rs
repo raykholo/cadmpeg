@@ -136,7 +136,6 @@ fn emit(definition: &FeatureDefinition) -> Vec<SectionEntity> {
                 unique_saved_ids: &empty_ids,
                 ambiguous_segment_ids: &ambiguous,
                 complete_segment_table: table.is_complete(),
-                solved: &empty_ids,
                 segment_geometries: &empty_solved_geometries,
                 resolved_segment_geometries: &empty_solved_geometries,
                 circle_geometries: &empty_geometries,
@@ -156,6 +155,93 @@ fn emit(definition: &FeatureDefinition) -> Vec<SectionEntity> {
     assert!(ir.geometry.curves.is_empty());
     assert!(ir.geometry.surfaces.is_empty());
     entities
+}
+
+/// The entity of one line row whose class is `construction`, with `geometry`
+/// as its evaluated carrier.
+fn line_row_entity(construction: bool, geometry: Option<SectionGeometry>) -> SectionEntity {
+    let definition = definition(false, 3);
+    let segment = FeatureSegment {
+        kind: FeatureSegmentKind::Line([1, 2]),
+        directions: [None; 3],
+        center_id: None,
+        arc_orientation: None,
+        vertical_horizontal: None,
+        radius_ref: None,
+        radius2_ref: None,
+        construction,
+        external_id: 7,
+        body: Vec::new(),
+        offset: 600,
+    };
+    let geometries = BTreeMap::from([(segment.offset, geometry)]);
+    let empty_geometries = BTreeMap::new();
+    let empty_ids = BTreeSet::new();
+    let scan = crate::test_support::empty_container_scan();
+    let mut ir = cadmpeg_ir::document::CadIr::empty();
+    let sketch = SketchId::mint("creo:model:sketch#71").expect("valid sketch");
+    let mut losses = Vec::new();
+    let mut carriers = crate::decode::source_carriers::SourceUnitCarriers::default();
+    let (entities, _) = crate::decode::with_service_context(|ctx| {
+        transfer_section_entities(
+            ctx,
+            SectionEntityTransfer {
+                scan: &scan,
+                ir: &mut ir,
+                annotations: &mut cadmpeg_ir::AnnotationBuilder::new(),
+                definition: &definition,
+                transform: None,
+                sketch_id: &sketch,
+                segments: &[&segment],
+                unique_segment_ids: &BTreeSet::from([7]),
+                unique_saved_ids: &empty_ids,
+                ambiguous_segment_ids: &empty_ids,
+                complete_segment_table: true,
+                segment_geometries: &geometries,
+                resolved_segment_geometries: &geometries,
+                circle_geometries: &empty_geometries,
+                point_geometries: &empty_geometries,
+                centered_line_geometries: &empty_geometries,
+                reference_line_geometries: &empty_geometries,
+                materialized_saved_section_external_ids: &empty_ids,
+                profiles: Vec::new(),
+                profile_entities: &BTreeSet::new(),
+                losses: &mut losses,
+                source_carriers: &mut carriers,
+            },
+        )
+    })
+    .expect("transfer section");
+    entities
+        .into_iter()
+        .find(|entity| entity.id.as_str().ends_with(":7"))
+        .expect("the entity of the line row")
+}
+
+#[test]
+fn a_line_row_states_its_stored_class_with_or_without_a_carrier() {
+    let line = SectionGeometry::line(
+        cadmpeg_ir::math::Point2::new(0.0, 0.0),
+        cadmpeg_ir::math::Point2::new(2.0, 0.0),
+    )
+    .expect("valid source line");
+    for class in [false, true] {
+        assert_eq!(
+            line_row_entity(class, Some(line.clone())).construction,
+            class
+        );
+        assert_eq!(line_row_entity(class, None).construction, class);
+    }
+}
+
+#[test]
+fn an_unbounded_reference_line_is_construction() {
+    let axis = SectionGeometry::reference_line(
+        cadmpeg_ir::math::Point2::new(0.0, 0.0),
+        cadmpeg_ir::math::Point2::new(1.0, 0.0),
+    )
+    .expect("valid reference line");
+    assert!(line_row_entity(false, Some(axis)).construction);
 }
 
 #[test]
@@ -178,6 +264,7 @@ fn unplaced_section_keeps_local_line_and_reports_missing_model_curve() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 7,
         body: Vec::new(),
         offset: 600,
@@ -211,7 +298,6 @@ fn unplaced_section_keeps_local_line_and_reports_missing_model_curve() {
                 unique_saved_ids: &empty_ids,
                 ambiguous_segment_ids: &empty_ids,
                 complete_segment_table: true,
-                solved: &empty_ids,
                 segment_geometries: &geometries,
                 resolved_segment_geometries: &geometries,
                 circle_geometries: &empty_geometries,

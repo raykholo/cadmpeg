@@ -18,6 +18,7 @@ fn fixture() -> crate::feature::definitions::FeatureDefinition {
         vertical_horizontal,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id,
         body: Vec::new(),
         offset,

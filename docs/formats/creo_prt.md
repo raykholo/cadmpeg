@@ -4190,11 +4190,19 @@ contributes one entry to the declared count but does not create another segment
 entity. A positional segment table is complete when the elided prototype plus
 its complete replay rows equals the declared count.
 Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
-`type`. The wrapper does not change the following field layout. A compact
+`type`. The wrapper does not change the following field layout. It states the
+row's construction class: a line, arc, or point row (types `2`, `3`, `5`) with
+either wrapper is construction, and a row with a plain `type` is real geometry.
+The class is independent of `ent_tab` membership, solved coordinates, and
+generated-profile membership. A compact
 `ext_id` value of zero is an identifier; the `f6` control sentinel represents
 an absent value.
-The `c0 80` wrapper may also precede the named row's scalar `type`. Segment
-Segment layouts outside the defined families retain the same fields and count
+The `c0 80` wrapper may also precede the named row's scalar `type`, with the
+same meaning. A section point is construction when at least one segment ends at
+it and every segment that ends at it is construction; otherwise its class is
+unstated. A type-`5` row that resolves to an unbounded reference line is
+construction. Segment
+layouts outside the defined families retain the same fields and count
 toward table completeness, but do not define neutral geometry.
 `ext_id` is the neutral section-entity identity when exactly one `segtab` row
 stores that value. Rows sharing an `ext_id` remain independent construction
@@ -4297,7 +4305,7 @@ When `ent_tab` is absent, emitted line and arc `segtab` rows use their two
 `pointid` values as the incidence graph. A connected component is a profile
 loop only when every point has degree two and traversal consumes every row and
 returns to its starting point. Open, branched, isolated, and incompletely
-decoded components remain construction geometry. For `arcorient=0`, profile
+decoded components do not form a profile loop. For `arcorient=0`, profile
 traversal reverses the analytic arc when it runs from the first `pointid` to
 the second.
 
@@ -6367,7 +6375,7 @@ A resolved `gsec3d` frame places every complete `var_arr` section point in model
 
 The placed section is the owning sweep feature's profile input. For `protextrude`, the resolved section normal is the model-space sweep direction. Each solved sketch entity references the model-space carrier produced from the same `segtab` row.
 
-`ent_tab` membership identifies solved trimmed section entities. `segtab` entities outside `ent_tab` are construction or envelope entities.
+`ent_tab` membership identifies solved trimmed section entities. It does not state the construction class, which the `segtab` type wrapper carries.
 
 The positional `ent_tab.chains` opener is `f8 <bucket_count> f7
 <table_class> fb e2`. Its first entry in a bucket repeats the entry class as
