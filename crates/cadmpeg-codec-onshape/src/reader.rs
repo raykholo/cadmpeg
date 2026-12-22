@@ -1028,8 +1028,12 @@ fn studio_in(
         };
         if dependencies.producers.is_empty()
             && dependencies.identities.is_empty()
-            && feature.get("featureType").and_then(Value::as_str) == Some("sweep")
-            && sweep::validate_record(feature).is_ok()
+            && (feature.get("featureType").and_then(Value::as_str) == Some("sweep")
+                && sweep::validate_record(feature).is_ok()
+                || matches!(
+                    feature.get("featureType").and_then(Value::as_str),
+                    Some("split" | "splitPart")
+                ))
         {
             let mut charged = Report::default();
             if let Ok(resolved) = features::validate_dependencies(

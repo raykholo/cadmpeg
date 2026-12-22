@@ -153,6 +153,20 @@ pub(super) fn selected_in<O: MemberOrder>(
     state: Option<&InputState>,
 ) -> Reading<Selection<O>> {
     if let Some(native) = features::datum_plane(source.record, key)? {
+        use cadmpeg_ir::design::selection::PrincipalEntity;
+        let principal = match native.as_str() {
+            "Top" => Some(PrincipalEntity::XyPlane),
+            "Front" => Some(PrincipalEntity::XzPlane),
+            "Right" => Some(PrincipalEntity::YzPlane),
+            _ => None,
+        };
+        if let Some(entity) = principal {
+            source.usage.account(&[key]);
+            return Ok(selection(vec![pick(PickTarget::Principal {
+                entity,
+                container: None,
+            })])?);
+        }
         if source
             .dependencies
             .get(key)
@@ -162,7 +176,10 @@ pub(super) fn selected_in<O: MemberOrder>(
             let feature =
                 cadmpeg_ir::design::ids::FeatureId::mint(crate::reader::id("feature", &native))
                     .map_err(|_| "invalid datum plane feature")?;
-            return Ok(selection(vec![pick(PickTarget::Feature(feature))])?);
+            return Ok(selection(vec![pick(PickTarget::Datum {
+                feature,
+                part: None,
+            })])?);
         }
     }
     let ids = ids(source, key)?;
