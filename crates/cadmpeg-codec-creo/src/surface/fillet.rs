@@ -66,8 +66,6 @@ fn constant_bits(selector: u8) -> Option<u64> {
         0x0e => Some(0x3fe0_0000_0000_0000),
         0x0f => Some(0x3ff0_0000_0000_0000),
         0x10 => Some(0xbff0_0000_0000_0000),
-        0x11 => Some(std::f64::consts::PI.to_bits()),
-        0x13 => Some(std::f64::consts::TAU.to_bits()),
         0x18 => Some(0),
         _ => None,
     }
@@ -124,9 +122,12 @@ fn decode_scalar_run(
             let tail = view.take(tail_len)?;
             raw.get_mut(8 - tail_len..)?.copy_from_slice(tail);
         }
-        0x04 | 0x05 | 0x0d | 0x0e | 0x0f | 0x10 | 0x11 | 0x13 | 0x18 => {
+        0x04 | 0x05 | 0x0d | 0x0e | 0x0f | 0x10 | 0x18 => {
             raw = constant_bits(head)?.to_be_bytes();
         }
+        // Angular literals: single-byte forms only, not `00..=02` selectors.
+        0x11 => raw = std::f64::consts::PI.to_bits().to_be_bytes(),
+        0x13 => raw = std::f64::consts::TAU.to_bits().to_be_bytes(),
         0x19..=0x4a => decode_grouped_ieee(head, &mut view, &mut raw)?,
         0x4b..=0xdf => {
             raw[..2].copy_from_slice(&fillet_dict_head(head)?.to_be_bytes());
@@ -493,5 +494,8 @@ mod tests {
             values,
             [std::f64::consts::PI, 0.0, std::f64::consts::TAU, 1.0]
         );
+        for selector_form in [[0x00, 0x11, 0x42], [0x00, 0x13, 0x42]] {
+            assert_eq!(read_scalars(&selector_form, 0, 1), None);
+        }
     }
 }
