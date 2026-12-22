@@ -102,6 +102,16 @@ impl<'a> Owners<'a> {
         let joins = joins(scan)?;
         for section in sections {
             let join = joins.get(&section.id);
+            let blend = timeline.iter().find(|record| {
+                matches!(&record.operation, Operation::Blend(blend) if blend.sections.contains(&section.id))
+            });
+            if let Some(blend) = blend {
+                let unlisted = sketch_feature_id(&section.id)
+                    .ok_or_else(|| CodecError::malformed("Creo section identity is malformed"))?;
+                owners.unlisted.insert(unlisted, blend.id.clone());
+                owners.sketches.insert(&section.id, blend.id.clone());
+                continue;
+            }
             let holder = timeline
                 .iter()
                 .find(|record| {

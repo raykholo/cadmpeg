@@ -5114,6 +5114,14 @@ body for subsequent Boolean classification.
 
 In a class-916 or class-917 positional feature row, feature form `1` selects a
 linear section sweep and feature form `2` selects a rotational section sweep.
+Feature form `4` selects a trajectory sweep and feature form `8` selects a
+blend, when every row of the feature states that form and no recipe is
+admitted. A trajectory sweep transfers as a sweep with an unread path. A blend
+transfers as a loft when the feature owns exactly two section definitions;
+their sketches are the loft sections and the feature owns them. The order of
+two sections does not change the solid. A blend with another number of owned
+sections stays native. Neither form states a path, a section correspondence,
+or an end condition.
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,
@@ -5125,13 +5133,15 @@ angular dimension of the feature: the `dim_array` element whose `dim_type` is
 `21` and whose `feat_id` is the feature identifier. A `FROM_NONE | TO_ANGLE`
 mode whose feature has exactly one such dimension, with value 360, is a
 complete 360-degree revolution; its direction does not change the swept
-region. A one-sided angle below 360 also requires the standard direction; a
+region. A one-sided angle below 360 also requires the standard direction. Its
+magnitude is the dimension value and transfers while the axis is unread,
+because the sense of the axis fixes the direction of the angle. A
 symmetric angle has half the value on each side. Two-sided angles require both
 side values. A reference mode requires its typed reference and placement.
 Standard direction is separate from the mode. The same mode inside a bounded
 DEPDB rotational definition does not gain a magnitude from its recipe or
-repetition. A neutral angular extent requires complete, agreeing owned
-magnitude/reference and direction states. State order does not select one
+repetition. A neutral angular extent beside a resolved axis requires
+complete, agreeing owned magnitude/reference and direction states. State order does not select one
 termination over another.
 For a complete full-turn revolution, every `srf_array` row whose `feat_id`
 selects the feature must transfer to one carrier before generated carriers can

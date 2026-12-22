@@ -49,8 +49,8 @@ use crate::decode::analytic::planes::{
 };
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::{
-    Chamfer, CoordinateFrame, Edges, Effect, Extrude, Faces, Hole, HoleForm, HolePlacement,
-    Operation, PlaneFrame, Profile, Revolve, Round, SweepTravel, Thicken,
+    Blend, Chamfer, CoordinateFrame, Edges, Effect, Extrude, Faces, Hole, HoleForm, HolePlacement,
+    Operation, PlaneFrame, Profile, Revolve, Round, Sweep, SweepTravel, Thicken,
 };
 use crate::decode::sketch_transfer::recipe::{
     feature_recipe, feature_recipe_effect, feature_section_sweep_semantics_conflict,
@@ -647,6 +647,13 @@ pub(in super::super) fn schema_operation(
         });
     }
     let recipe = feature_recipe(scan, feature_id);
+    if recipe.is_none() {
+        if let Some(operation) =
+            super::path_sweep::path_sweep_operation(scan, source_carriers, feature_id, schema_class)
+        {
+            return Ok(operation);
+        }
+    }
     let generic_sweep_without_recipe = matches!(kind, "Protrusion" | "Cut") && recipe.is_none();
     if schema_class == Some(SchemaClass::Protrusion)
         && !generic_sweep_without_recipe
@@ -1077,6 +1084,12 @@ pub(in super::super) fn preceding_features_establish_body(features: &[FeatureRec
                     effect: Effect::NewBody,
                     ..
                 }) | Operation::Revolve(Revolve {
+                    effect: Effect::NewBody,
+                    ..
+                }) | Operation::Sweep(Sweep {
+                    effect: Effect::NewBody,
+                    ..
+                }) | Operation::Blend(Blend {
                     effect: Effect::NewBody,
                     ..
                 })

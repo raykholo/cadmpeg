@@ -994,3 +994,52 @@ fn decode_types_schema_less_datum_plane_names() {
         assert!(design::datum_plane(feature).is_some());
     }
 }
+
+fn protrusion_row_of_form(form: u8) -> Vec<u8> {
+    build_prt(
+        "c",
+        &[
+            (
+                "AllFeatur",
+                vec![4, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, form],
+            ),
+            ("MdlStatus", b"Protrusion id 4\0".to_vec()),
+        ],
+    )
+}
+
+#[test]
+fn decode_types_a_trajectory_sweep_form_with_an_unread_path() {
+    let result = CreoCodec
+        .decode(
+            &mut Cursor::new(protrusion_row_of_form(4)),
+            &DecodeOptions::default(),
+        )
+        .expect("decode");
+    let feature = design::feature(result.ir(), 4);
+    let FeatureOperation::Sweep(sweep) = &feature.definition.operation else {
+        panic!("a sweep: {:#?}", feature.definition.operation);
+    };
+    assert_eq!(sweep.path.picks, Picks::Unread);
+    assert_eq!(sweep.output.boolean, Some(Boolean::NewBody));
+    assert_eq!(
+        wire::coverage_count(
+            result.report(),
+            crate::coverage::TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT.as_str()
+        ),
+        1
+    );
+}
+
+#[test]
+fn decode_keeps_a_blend_form_without_two_owned_sections_native() {
+    let result = CreoCodec
+        .decode(
+            &mut Cursor::new(protrusion_row_of_form(8)),
+            &DecodeOptions::default(),
+        )
+        .expect("decode");
+    let feature = design::feature(result.ir(), 4);
+
+    assert_eq!(design::native_kind(feature), "creo:917");
+}

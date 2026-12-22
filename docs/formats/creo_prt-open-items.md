@@ -1095,8 +1095,14 @@ angle value differs only in the `dim_type` `21` dimension. A partial angle also
 leaves the internal-centerline axis path unresolved when the section holds no
 unique `u=0` line, and the full-turn carrier axis rule does not apply to it.
 
+A one-sided partial angle transfers its magnitude with an unread axis. The end
+cap of the generated solid fixes the rotation sense geometrically; no rule
+reads that sense yet.
+
 **Need.** Identify the direction state and the side-value and reference
-owners before constructing a partial angular interval. Missing values do not
+owners before constructing a directed partial angular interval. Save one
+270-degree revolve, flip its direction, and save it again; compare the two
+feature rows. Missing values do not
 imply zero, a partial turn, or a full turn. Preserve the complete raw choice
 vectors.
 
@@ -1115,6 +1121,12 @@ current `AllFeatur` row, a schema-class prefix, or a resolved recipe. The
 display name alone does not establish suppression or the current operation.
 
 **Need.** Establish complete named and positional creation-array and event ownership, including repeated feature identifiers in separate events. Bind the current form independently of first or last audit occurrence, display text, and other child rows. Keep historical fields distinct from current recipe and dependency authority.
+
+Feature form `4` is a trajectory sweep and form `8` a blend. The path reference
+of a form-`4` row, the cross-section circle in its owned definition, and the
+section order, start points, and end conditions of a form-`8` row are not read.
+Save one trajectory sweep twice, changing only the selected path, and one blend
+twice, changing only the start point of one section.
 
 Save separate models with one linear sweep, one rotational sweep,
 one trajectory sweep, and one blend. Keep the section profile and placement

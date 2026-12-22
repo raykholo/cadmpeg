@@ -191,6 +191,8 @@ pub(super) fn mark_inferred(
         .filter(|record| match &record.operation {
             Operation::Extrude(extrude) => extrude.effect.is_inferred(),
             Operation::Revolve(revolve) => revolve.effect.is_inferred(),
+            Operation::Sweep(sweep) => sweep.effect.is_inferred(),
+            Operation::Blend(blend) => blend.effect.is_inferred(),
             _ => false,
         })
         .map(|record| &record.id)
@@ -432,6 +434,8 @@ fn project_feature(
         let destination = match &mut projected.operation {
             FeatureOperation::Extrude(value) => Some(&mut value.source_settings),
             FeatureOperation::Revolve(value) => Some(&mut value.source_settings),
+            FeatureOperation::Sweep(value) => Some(&mut value.source_settings),
+            FeatureOperation::Loft(value) => Some(&mut value.source_settings),
             FeatureOperation::Datum(value) => Some(&mut value.source_settings),
             FeatureOperation::Hole(value) => Some(&mut value.source_settings),
             FeatureOperation::Fillet(value) => Some(&mut value.source_settings),
