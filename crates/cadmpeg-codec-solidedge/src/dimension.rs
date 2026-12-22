@@ -129,23 +129,41 @@ mod tests {
             assert_eq!(value(&object(size, p, 0x2b, 0.0125)), None);
         }
     }
-    #[test]
-    fn legacy_dimensions_require_their_target_repeat_and_exact_length() {
-        for (size, target, repeat) in [(325, 96, 138), (289, 92, 126)] {
-            let mut bytes = vec![0; size];
-            bytes[target - 4..target].copy_from_slice(&1_u32.to_le_bytes());
-            bytes[target..target + 4].copy_from_slice(&42_u32.to_le_bytes());
-            bytes[repeat..repeat + 4].copy_from_slice(&42_u32.to_le_bytes());
-            bytes[repeat + 4..repeat + 12].copy_from_slice(&0.0125_f64.to_le_bytes());
-            assert_eq!(value(&bytes), Some(0.0125));
-            let mut longer = bytes.clone();
-            longer.push(0);
-            assert_eq!(value(&longer), None);
-            bytes[repeat..repeat + 4].copy_from_slice(&43_u32.to_le_bytes());
-            assert_eq!(value(&bytes), None);
-            bytes[repeat..repeat + 4].copy_from_slice(&42_u32.to_le_bytes());
-            bytes[target - 4..target].fill(0);
-            assert_eq!(value(&bytes), None);
+    fn assert_legacy_form(size: usize, target: usize, repeat: usize) {
+        let mut bytes = vec![0; size];
+        bytes[target - 4..target].copy_from_slice(&1_u32.to_le_bytes());
+        bytes[target..target + 4].copy_from_slice(&42_u32.to_le_bytes());
+        bytes[repeat..repeat + 4].copy_from_slice(&42_u32.to_le_bytes());
+        bytes[repeat + 4..repeat + 12].copy_from_slice(&0.0125_f64.to_le_bytes());
+        assert_eq!(value(&bytes), Some(0.0125));
+        for length in [size - 1, size + 1] {
+            let mut changed = bytes.clone();
+            changed.resize(length, 0);
+            assert_eq!(value(&changed), None);
         }
+        for stored in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut changed = bytes.clone();
+            changed[repeat + 4..repeat + 12].copy_from_slice(&stored.to_le_bytes());
+            assert_eq!(value(&changed), None);
+        }
+        let mut changed = bytes.clone();
+        changed[target..target + 4].fill(0);
+        changed[repeat..repeat + 4].fill(0);
+        assert_eq!(value(&changed), None);
+        bytes[repeat..repeat + 4].copy_from_slice(&43_u32.to_le_bytes());
+        assert_eq!(value(&bytes), None);
+        bytes[repeat..repeat + 4].copy_from_slice(&42_u32.to_le_bytes());
+        bytes[target - 4..target].fill(0);
+        assert_eq!(value(&bytes), None);
+    }
+
+    #[test]
+    fn legacy_325_dimension_requires_its_length_marker_targets_and_finite_value() {
+        assert_legacy_form(325, 96, 138);
+    }
+
+    #[test]
+    fn legacy_289_dimension_requires_its_length_marker_targets_and_finite_value() {
+        assert_legacy_form(289, 92, 126);
     }
 }
