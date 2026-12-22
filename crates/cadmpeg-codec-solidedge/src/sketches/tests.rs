@@ -803,7 +803,7 @@ fn a_revolved_arc_closes_on_its_axis() {
         })
         .unwrap();
     let PlanarCurve::Line { start, end } = closing else {
-        unreachable!()
+        panic!("expected a closing line");
     };
     assert!(((start.get().v - end.get().v).abs() - 10.0).abs() < EPS_MM);
 }
