@@ -3278,6 +3278,11 @@ pub(crate) fn scan_bytes<'a>(
         |_| true,
     )?;
     let (feature_definitions, raw_replay_definitions) = feature_definitions_and_replays(sections)?;
+    let feature_definitions = feature::definitions::release_contradicted_label_owners(
+        feature_definitions,
+        &raw_replay_definitions,
+        &feature_geometry_tables,
+    );
     let feature_definitions =
         feature::definitions::bind_definition_owners(feature_definitions, &feature_geometry_tables);
     let mut feature_definitions = feature::definitions::bind_trimmed_definition_owners(

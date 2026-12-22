@@ -4762,7 +4762,10 @@ ambiguous.
 
 An instantiated positional definition begins at
 `e0 01 feat_id 00 <canonical-reference> e0 00 ref_model_info 00`. The reference
-is its owning modeling feature identifier. This boundary ends the preceding
+names its owning modeling feature, except where the datum tables contradict it:
+the section's sketch plane is a datum only of other features, and a datum of the
+named feature is the sketch plane of another section. Such a record does not
+name the owner; the datum table that holds the sketch plane does. This boundary ends the preceding
 labelled template or positional instance.
 
 An unlabeled positional definition begins at `e3 S2D<digits> 00`. The next

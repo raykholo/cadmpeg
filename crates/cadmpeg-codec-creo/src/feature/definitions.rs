@@ -7890,6 +7890,66 @@ pub(crate) fn bind_definition_owners(
     definitions
 }
 
+/// Drop the owner that a `feat_id / ref_model_info` record states when the
+/// datum tables contradict it: the section's sketch plane is a datum of other
+/// features only, while a datum of the stated feature is the sketch plane of
+/// another section. [`bind_definition_owners`] then reads the owner from the
+/// datum tables.
+pub(crate) fn release_contradicted_label_owners(
+    mut definitions: Vec<FeatureDefinition>,
+    replays: &[FeatureDefinition],
+    geometry_tables: &[FeatureGeometryTable],
+) -> Vec<FeatureDefinition> {
+    let sketch_plane = |definition: &FeatureDefinition| {
+        definition
+            .section_3d
+            .as_ref()
+            .and_then(|section| section.sketch_plane_entity_id)
+    };
+    let datum_owners = |plane: u32| {
+        geometry_tables
+            .iter()
+            .filter(|table| {
+                table
+                    .kind
+                    .datum_ids()
+                    .is_some_and(|ids| ids.contains(&plane))
+            })
+            .map(|table| table.feature_id)
+            .collect::<BTreeSet<_>>()
+    };
+    let other_planes = definitions
+        .iter()
+        .chain(replays)
+        .filter_map(sketch_plane)
+        .collect::<BTreeSet<_>>();
+    for definition in &mut definitions {
+        if !definition.body.starts_with(b"\xe0\x01feat_id\0") {
+            continue;
+        }
+        let (Some(stated), Some(plane)) = (
+            definition.identity.owner_feature_id(),
+            sketch_plane(definition),
+        ) else {
+            continue;
+        };
+        let owners = datum_owners(plane);
+        if owners.is_empty() || owners.contains(&stated) {
+            continue;
+        }
+        if other_planes
+            .iter()
+            .any(|&other| other != plane && datum_owners(other).contains(&stated))
+        {
+            definition.identity = DefinitionIdentity::Parsed {
+                schema_id: None,
+                owner_feature_id: None,
+            };
+        }
+    }
+    definitions
+}
+
 /// Bind instantiated saved sections through the exact set of trimmed section
 /// entities copied into the owning feature's generated-entity table. Schema
 /// identifiers remain unchanged; only the omitted canonical owner is filled.

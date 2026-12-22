@@ -8,6 +8,7 @@ use crate::feature::definitions::definitions;
 use crate::feature::definitions::name_definitions_by_owner;
 use crate::feature::definitions::positional_replay_definitions;
 use crate::feature::definitions::positional_segment_table;
+use crate::feature::definitions::release_contradicted_label_owners;
 use crate::feature::definitions::segment_table;
 use crate::feature::definitions::segment_table_body;
 use crate::feature::definitions::DefinitionIdentity;
@@ -1270,4 +1271,66 @@ fn positional_segment_table_is_elided_only_for_an_empty_prototype_frame() {
         assert!(!segments.is_complete());
         assert_eq!(segments.rows.ordinary().count(), 2);
     }
+}
+
+fn section_on_plane(plane: u32, label_owner: Option<u32>) -> FeatureDefinition {
+    let mut definition = pending_replay(&[]);
+    definition.section_3d = Some(FeatureSection3d {
+        sketch_plane_entity_id: Some(plane),
+        sketch_plane_flip: None,
+        reference_planes: crate::feature::definitions::ReferencePlanes::Named(Vec::new()),
+        reference_plane_datum_geometry_id: None,
+        orientation: FeatureSectionOrientation::default(),
+        dimension_ids: Vec::new(),
+        offset: 1,
+    });
+    if let Some(owner) = label_owner {
+        definition.identity = DefinitionIdentity::Parsed {
+            schema_id: std::num::NonZeroU32::new(owner),
+            owner_feature_id: Some(owner),
+        };
+        definition.body = b"\xe0\x01feat_id\0".to_vec();
+    }
+    definition
+}
+
+fn datum_table(feature_id: u32, datum: u32) -> FeatureGeometryTable {
+    FeatureGeometryTable {
+        feature_id,
+        kind: FeatureGeometryTableKind::DatumIds(Some(vec![datum])),
+        count: 1,
+        entity_class: 87,
+        offset: 2,
+    }
+}
+
+#[test]
+fn a_stated_owner_that_the_datum_tables_contradict_is_read_from_them() {
+    // The record states feature 10. Its section lies on a datum of feature 20,
+    // and the datum of feature 10 carries the other section.
+    let tables = [datum_table(10, 11), datum_table(20, 21)];
+    let other = [section_on_plane(11, None)];
+
+    let released =
+        release_contradicted_label_owners(vec![section_on_plane(21, Some(10))], &other, &tables);
+    assert_eq!(released[0].identity.owner_feature_id(), None);
+    assert_eq!(released[0].identity.schema_id(), None);
+    let bound = bind_definition_owners(released, &tables);
+    assert_eq!(bound[0].identity.owner_feature_id(), Some(20));
+}
+
+#[test]
+fn a_stated_owner_stays_without_a_contradiction() {
+    let tables = [datum_table(10, 11), datum_table(20, 21)];
+    let other = [section_on_plane(11, None)];
+
+    // The section lies on the datum of the stated feature.
+    let kept =
+        release_contradicted_label_owners(vec![section_on_plane(11, Some(10))], &other, &tables);
+    assert_eq!(kept[0].identity.owner_feature_id(), Some(10));
+    // No other section lies on a datum of the stated feature, so a sketch on
+    // the datum of another feature is possible.
+    let kept =
+        release_contradicted_label_owners(vec![section_on_plane(21, Some(10))], &[], &tables);
+    assert_eq!(kept[0].identity.owner_feature_id(), Some(10));
 }
