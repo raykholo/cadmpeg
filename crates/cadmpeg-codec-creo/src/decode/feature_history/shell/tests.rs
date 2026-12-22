@@ -315,3 +315,68 @@ fn an_offset_or_unowned_referenced_face_leaves_the_removed_face_unread() {
     unresolved_link.scan.features.entity_tables[0].entries[0] = entry(40, 12);
     assert_eq!(removed(&unresolved_link), Faces::Unread);
 }
+
+#[test]
+fn a_face_reference_without_any_offset_link_leaves_the_removed_face_unread() {
+    let mut fixture = removed_face_scan();
+    fixture.scan.features.entity_tables[0].entries.drain(..2);
+    fixture.scan.features.entity_tables[1] = crate::feature::entity::FeatureEntityTable::new(
+        3,
+        29,
+        vec![plain_entry(15)],
+        &std::collections::BTreeSet::new(),
+        0,
+    )
+    .with_surface_ids([15]);
+    assert_eq!(removed(&fixture), Faces::Unread);
+}
+
+#[test]
+fn an_unlinked_face_of_a_second_producer_leaves_the_removed_face_unread() {
+    let mut fixture = removed_face_scan();
+    // Feature 4 makes surfaces 13 and 16. The shell offsets 13 only.
+    for row in &mut fixture.scan.surfaces.rows {
+        if row.id == 13 || row.id == 16 {
+            row.feature_id = 4;
+        }
+    }
+    for (feature_id, ids) in [(3, vec![11, 15]), (4, vec![13, 16])] {
+        fixture
+            .scan
+            .features
+            .entity_tables
+            .retain(|table| table.feature_id != feature_id);
+        fixture.scan.features.entity_tables.push(
+            crate::feature::entity::FeatureEntityTable::new(
+                feature_id,
+                29,
+                ids.iter().copied().map(plain_entry).collect(),
+                &std::collections::BTreeSet::new(),
+                0,
+            )
+            .with_surface_ids(ids),
+        );
+    }
+    assert_eq!(removed(&fixture), Faces::Unread);
+}
+
+#[test]
+fn a_shell_operation_states_the_referenced_removed_face() {
+    let fixture = removed_face_scan();
+    let operation = crate::decode::with_service_context(|ctx| {
+        crate::decode::feature_history::draft::schema_operation(
+            ctx,
+            &fixture.scan,
+            &fixture.ir,
+            &fixture.carriers,
+            17,
+            Some(crate::feature::schema::SchemaClass::Shell),
+            "Shell",
+        )
+    })
+    .expect("shell operation");
+    assert!(matches!(
+        operation,
+        crate::decode::operation::Operation::Shell { removed, .. } if removed == generated_face(15)
+    ));
+}

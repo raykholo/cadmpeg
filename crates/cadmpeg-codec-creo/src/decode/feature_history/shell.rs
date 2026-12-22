@@ -75,8 +75,9 @@ pub(super) fn removed_faces(scan: &ContainerScan, feature_id: u32) -> Result<Fac
     }))
 }
 
-/// The preceding surface of the only related-form class-214 entry, where it is
-/// also the only result surface of its producer that no class-210 entry links.
+/// The preceding surface of the only related-form class-214 entry, where the
+/// table holds a class-210 link and it is the only result surface without one
+/// among the producers of the named and the linked surfaces.
 fn referenced_removed_face(scan: &ContainerScan, feature_id: u32) -> Option<u32> {
     let entries = || {
         scan.features
@@ -100,19 +101,31 @@ fn referenced_removed_face(scan: &ContainerScan, feature_id: u32) -> Option<u32>
             .then(|| entry.related_entity_id())
             .flatten()
     }))?;
-    if offset.contains(&removed) {
+    if offset.is_empty() || offset.contains(&removed) {
         return None;
     }
-    let results = feature_result_surface_ids(
-        &scan.features.entity_tables,
-        &scan.surfaces.rows,
-        preceding(removed)?.feature_id,
-    )?;
-    (results.contains(&removed)
-        && results
+    let removed_producer = preceding(removed)?.feature_id;
+    let mut producers = BTreeSet::from([removed_producer]);
+    for id in &offset {
+        producers.insert(preceding(*id)?.feature_id);
+    }
+    for producer in producers {
+        let results = feature_result_surface_ids(
+            &scan.features.entity_tables,
+            &scan.surfaces.rows,
+            producer,
+        )?;
+        if producer == removed_producer && !results.contains(&removed) {
+            return None;
+        }
+        if results
             .iter()
-            .all(|id| *id == removed || offset.contains(id)))
-    .then_some(removed)
+            .any(|id| *id != removed && !offset.contains(id))
+        {
+            return None;
+        }
+    }
+    Some(removed)
 }
 
 /// Infer the wall side from oriented source-unit carriers and the wall dimension.

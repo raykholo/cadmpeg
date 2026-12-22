@@ -1291,7 +1291,8 @@ result surface to its preceding surface, and a related-form class-214 entry
 with a non-surface entity whose related identifier names one unlinked preceding
 surface. The decoder reads one such entry as the removed face. The form that
 states two or more removed faces is not known, and neither is the form of a
-shell whose removed face has a producer with other unlinked result surfaces.
+shell whose named or linked surfaces have a producer with another unlinked result
+surface.
 
 **Need (removed faces).** In a version whose row stores no `geoms_affected`
 roster, save one shell of a rectangular block with one removed face, then the
