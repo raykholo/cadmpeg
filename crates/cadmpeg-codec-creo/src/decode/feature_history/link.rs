@@ -152,7 +152,7 @@ pub(in super::super) fn retained_table_circle_is_generated_profile(
             definition
                 .order_table
                 .iter()
-                .flat_map(|order| order.rows.iter().map(|row| row.external_id)),
+                .flat_map(|order| order.stored_rows().map(|row| row.external_id)),
         )
         .collect::<BTreeSet<_>>();
     retained_table_circle_source(feature_id, source_entity_id, &section_ids, tables, rows)

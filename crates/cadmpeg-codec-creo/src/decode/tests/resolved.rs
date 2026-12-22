@@ -435,6 +435,7 @@ fn incomplete_section_tables_keep_saved_endpoint_witnesses() {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![crate::feature::definitions::FeatureOrderRow {
                 external_id: 3,
                 internal_id: 3,
@@ -965,6 +966,7 @@ fn resolved_section_points_propagate_orientation_and_explicit_signed_dimensions(
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![crate::feature::definitions::FeatureOrderRow {
             external_id: 10,
             internal_id: 10,

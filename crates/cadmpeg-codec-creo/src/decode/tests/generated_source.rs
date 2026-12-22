@@ -78,6 +78,7 @@ fn generated_source_ids_bind_carriers_independently_of_table_position() {
         declared_count: 2,
         has_prototype: false,
         entity_ref: Some(3),
+        first_row: None,
         rows: vec![
             crate::feature::definitions::FeatureOrderRow {
                 external_id: 8,

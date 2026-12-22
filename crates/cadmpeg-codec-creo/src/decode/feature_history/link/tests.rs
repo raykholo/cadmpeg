@@ -366,6 +366,7 @@ fn ordered_binding_fixture() -> (
         declared_count: 1,
         has_prototype: false,
         entity_ref: Some(3),
+        first_row: None,
         rows: vec![crate::feature::definitions::FeatureOrderRow {
             external_id: 9,
             internal_id: 1,

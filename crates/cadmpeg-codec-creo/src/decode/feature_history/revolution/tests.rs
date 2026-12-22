@@ -117,6 +117,7 @@ fn saved_spline_definition() -> crate::feature::definitions::FeatureDefinition {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![crate::feature::definitions::FeatureOrderRow {
                 external_id: 7,
                 internal_id: 1,

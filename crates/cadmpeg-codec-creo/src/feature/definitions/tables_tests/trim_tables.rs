@@ -986,3 +986,38 @@ fn named_trim_vertex_resolves_a_shared_point_only_with_unique_segments() {
         );
     }
 }
+
+#[test]
+fn order_tables_read_the_first_declared_row() {
+    let rows = b"\x0a\x02\x01\xe2\x0b\x03\x00";
+    let named = b"order_table\0\xf8\x03\xf7\x42\xfb\xe2\
+        \xe0\x01ext_id\0\x09\xe0\x01int_id\0\x01\xe0\x01bitmask\0\x00\xf1\xf7\x42\xe2";
+    let mut named = named.to_vec();
+    named.extend_from_slice(rows);
+    let positional = b"prefix\xf8\x03\xf7\x42\xfb\xe2\xf7\x43\x09\x01\x00\xf1\xf7\x42\xe2";
+    let mut positional = positional.to_vec();
+    positional.extend_from_slice(rows);
+    for table in [
+        order_table(&named, 0, named.len()).expect("named order table"),
+        positional_order_table(&positional, 0, positional.len(), 66)
+            .expect("positional order table"),
+    ] {
+        assert!(table.is_complete());
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.stored_rows().count(), 3);
+        assert_eq!(table.external_id(1), Some(9));
+        assert_eq!(table.internal_id(9), Some(1));
+    }
+}
+
+#[test]
+fn a_following_row_that_contradicts_the_first_row_refuses_the_join() {
+    // The second row pairs external identifier 9 with internal identifier 2.
+    let payload = b"prefix\xf8\x03\xf7\x42\xfb\xe2\xf7\x43\x09\x01\x00\xf1\xf7\x42\xe2\
+        \x09\x02\x01\xe2\x0b\x03\x00";
+    let table = positional_order_table(payload, 0, payload.len(), 66).expect("order table");
+
+    assert!(!table.is_complete());
+    assert!(table.rows.is_empty());
+    assert_eq!(table.external_id(1), None);
+}

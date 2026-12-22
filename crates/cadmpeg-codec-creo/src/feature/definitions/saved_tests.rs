@@ -60,6 +60,7 @@ fn generated_row(
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![FeatureOrderRow {
             external_id: 42,
             internal_id: 7,
@@ -592,6 +593,7 @@ fn saved_arc_replay_uses_order_table_row_boundaries() {
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![FeatureOrderRow {
             external_id: 42,
             internal_id: 7,
@@ -696,6 +698,7 @@ fn saved_arc_replay_retains_a_structurally_terminated_scalar_prefix() {
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![FeatureOrderRow {
             external_id: 42,
             internal_id: 7,
@@ -758,6 +761,7 @@ fn saved_generated_line_requires_its_orientation_invariant() {
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![FeatureOrderRow {
             external_id: 43,
             internal_id: 8,
@@ -1248,6 +1252,7 @@ fn generated_header_row(
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![FeatureOrderRow {
             external_id: 42,
             internal_id: 7,

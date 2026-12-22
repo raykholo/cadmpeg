@@ -73,6 +73,7 @@ fn saved_line_joins_through_order_table() {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![crate::feature::definitions::FeatureOrderRow {
                 external_id: 42,
                 internal_id: 3,
@@ -1267,6 +1268,7 @@ fn saved_circle_defines_full_section_geometry_with_incomplete_segment_table() {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![crate::feature::definitions::FeatureOrderRow {
                 external_id: 13,
                 internal_id: 7,

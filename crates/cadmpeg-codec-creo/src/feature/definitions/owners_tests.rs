@@ -95,6 +95,7 @@ fn pending_replay(external_ids: &[u32]) -> FeatureDefinition {
             declared_count: u32::try_from(external_ids.len()).expect("fixture value fits u32"),
             has_prototype: false,
             entity_ref: Some(1),
+            first_row: None,
             rows: external_ids
                 .iter()
                 .enumerate()

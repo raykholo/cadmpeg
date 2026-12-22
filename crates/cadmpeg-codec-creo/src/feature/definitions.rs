@@ -796,13 +796,21 @@ pub(crate) struct FeatureOrderTable {
     pub(crate) has_prototype: bool,
     /// Entity-table class reference following the opener.
     pub(crate) entity_ref: Option<u32>,
-    /// Complete positional triples in stored order.
+    /// The first declared row, stored with named fields or before the close
+    /// of the positional prototype frame.
+    pub(crate) first_row: Option<FeatureOrderRow>,
+    /// The positional triples after the first row, in stored order.
     pub(crate) rows: Vec<FeatureOrderRow>,
     /// Byte offset of the `order_table` label in the original stream.
     pub(crate) offset: usize,
 }
 
 impl FeatureOrderTable {
+    /// Every row read, the first declared row included.
+    pub(crate) fn stored_rows(&self) -> impl Iterator<Item = &FeatureOrderRow> {
+        self.first_row.iter().chain(&self.rows)
+    }
+
     /// Whether every entry declared by the table opener was decoded.
     pub(crate) fn is_complete(&self) -> bool {
         usize::try_from(self.declared_count).ok()
@@ -829,8 +837,7 @@ impl FeatureOrderTable {
     fn only_partner(&self, key: u32, pair: impl Fn(&FeatureOrderRow) -> (u32, u32)) -> Option<u32> {
         self.is_complete().then_some(())?;
         let mut partners = self
-            .rows
-            .iter()
+            .stored_rows()
             .map(pair)
             .filter(|&(candidate, _)| candidate == key)
             .map(|(_, partner)| partner);
@@ -3138,7 +3145,12 @@ fn trim_vertex_entry_bounds(
     let entities_start = cursor;
     let mut value_count = 0usize;
     let mut vertex_id = None;
-    while cursor < end && payload.get(cursor) != Some(&0) {
+    // The row ends at a zero attribute byte. A zero before that byte, after
+    // two entity identifiers, is vertex identifier zero.
+    while cursor < end
+        && (payload.get(cursor) != Some(&0)
+            || (value_count >= 2 && cursor + 1 < end && payload.get(cursor + 1) == Some(&0)))
+    {
         let (value, next) = segment_int(payload, cursor);
         vertex_id = Some(value?);
         (next <= end).then_some(())?;
@@ -4033,6 +4045,15 @@ impl OrderPairs {
     }
 }
 
+fn order_row(values: [Option<u32>; 3], offset: usize) -> Option<FeatureOrderRow> {
+    Some(FeatureOrderRow {
+        external_id: values[0]?,
+        internal_id: values[1]?,
+        bitmask: values[2]?,
+        offset,
+    })
+}
+
 fn order_table(payload: &[u8], start: usize, end: usize) -> Option<FeatureOrderTable> {
     let view = View::over_retained(payload).child(start, end)?;
     let table = find_bytes(payload, b"order_table\0", start, end)?;
@@ -4054,17 +4075,26 @@ fn order_table(payload: &[u8], start: usize, end: usize) -> Option<FeatureOrderT
     let close = find_bytes(payload, &[0xf1, psb::token::ENTITY_REF], cursor, end)?;
     let prototype = (|| {
         let mut field = cursor;
-        for label in [b"ext_id\0".as_slice(), b"int_id\0", b"bitmask\0"] {
+        let mut values = [None; 3];
+        let mut row_offset = None;
+        for (value, label) in
+            values
+                .iter_mut()
+                .zip([b"ext_id\0".as_slice(), b"int_id\0", b"bitmask\0"])
+        {
             let offset = find_bytes(payload, label, field, close)?;
-            let (_, next) = segment_int(payload, offset + label.len());
+            let (read, next) = segment_int(payload, offset + label.len());
             (next > offset + label.len() && next <= close).then_some(())?;
+            row_offset.get_or_insert(offset + label.len());
+            *value = read;
             field = next;
         }
         match view.child(field, close)?.window() {
-            [] => Some(false),
-            b"\xe0\x01rg_ref_id\0\xf6" => Some(true),
+            [] => Some(()),
+            b"\xe0\x01rg_ref_id\0\xf6" => Some(()),
             _ => None,
-        }
+        }?;
+        Some(order_row(values, row_offset?))
     })();
     let Ok((_, next)) = psb::reference_id(payload, close + 2) else {
         return None;
@@ -4075,6 +4105,10 @@ fn order_table(payload: &[u8], start: usize, end: usize) -> Option<FeatureOrderT
     }
     let mut rows = Vec::new();
     let mut pairs = OrderPairs::default();
+    let first_row = prototype
+        .clone()
+        .flatten()
+        .filter(|row| pairs.admit(row.external_id, row.internal_id, row.bitmask));
     // A decoded prototype row is one of the declared rows. A declared count of
     // zero with the prototype row present states a body-row count the table
     // cannot hold, and refuses the table.
@@ -4134,6 +4168,7 @@ fn order_table(payload: &[u8], start: usize, end: usize) -> Option<FeatureOrderT
         declared_count,
         has_prototype: prototype.is_some(),
         entity_ref,
+        first_row,
         rows,
         offset: table,
     })
@@ -4158,9 +4193,12 @@ fn positional_order_table(
     let prototype = (|| {
         (payload.get(cursor) == Some(&psb::token::ENTITY_REF)).then_some(())?;
         let (_, mut prototype) = psb::reference_id(payload, cursor + 1).ok()?;
-        for _ in 0..3 {
-            let (_, next) = segment_int(payload, prototype);
+        let row_offset = prototype;
+        let mut values = [None; 3];
+        for value in &mut values {
+            let (read, next) = segment_int(payload, prototype);
             (next > prototype).then_some(())?;
+            *value = read;
             prototype = next;
         }
         let mut tail = view.child(prototype, end)?;
@@ -4172,14 +4210,22 @@ fn positional_order_table(
             .then_some(())?;
         let (class, after_reference) = psb::reference_id(payload, prototype + 2).ok()?;
         (class == table_class && payload.get(after_reference) == Some(&0xe2)).then_some(())?;
-        Some((after_reference + 1, null_reference))
+        Some((
+            after_reference + 1,
+            null_reference,
+            order_row(values, row_offset),
+        ))
     })();
     // The declared count of a positional order table counts its prototype row.
     // A declared count of zero with the prototype row present states a body-row
     // count the table cannot hold, and refuses the table. Each row consumes at
     // least one byte before its 0xe2 separator, so the row count cannot exceed
     // the unread bytes in the table window.
-    let row_limit = match prototype.filter(|&(rows_start, _)| rows_start < end) {
+    let has_prototype = prototype.is_some();
+    let row_limit = match prototype
+        .as_ref()
+        .filter(|(rows_start, ..)| *rows_start < end)
+    {
         Some(_) => {
             let declared_body_rows = declared_count.checked_sub(1)?;
             let Ok(row_limit) = usize::try_from(declared_body_rows) else {
@@ -4190,8 +4236,10 @@ fn positional_order_table(
         None => 0,
     };
     let mut rows = Vec::new();
-    let (mut cursor, null_reference) = prototype.unwrap_or((end, false));
+    let (mut cursor, null_reference, first_row) = prototype.unwrap_or((end, false, None));
     let mut pairs = OrderPairs::default();
+    let first_row =
+        first_row.filter(|row| pairs.admit(row.external_id, row.internal_id, row.bitmask));
     while cursor < end && rows.len() < row_limit {
         let row_offset = cursor;
         let (external_id, next) = segment_int(payload, cursor);
@@ -4236,8 +4284,9 @@ fn positional_order_table(
     }
     Some(FeatureOrderTable {
         declared_count,
-        has_prototype: prototype.is_some(),
+        has_prototype,
         entity_ref: Some(table_class),
+        first_row,
         rows,
         offset: table,
     })
@@ -6442,7 +6491,7 @@ fn saved_positional_generated_entities(
         return Vec::new();
     };
     let mut generated_segments = BTreeMap::new();
-    for row in &order_table.rows {
+    for row in order_table.stored_rows() {
         if order_table.internal_id(row.external_id) != Some(row.internal_id)
             || order_table.external_id(row.internal_id) != Some(row.external_id)
         {
@@ -7912,7 +7961,7 @@ pub(crate) fn bind_replay_definition_owners(
             let trimmed_external_ids = unique_trimmed_external_ids(definition);
             let mut order_external_ids = BTreeSet::new();
             if let Some(table) = &definition.order_table {
-                for row in &table.rows {
+                for row in table.stored_rows() {
                     order_external_ids.insert(row.external_id);
                 }
             }
@@ -8557,6 +8606,20 @@ mod tests {
 
         let mut offset = 0;
         assert_eq!(super::segment_slots(&payload, &mut offset, 1), None);
+    }
+
+    #[test]
+    fn trim_vertex_entry_reads_vertex_identifier_zero() {
+        let row = [6, 9, 0, 0, 0xe2];
+        assert_eq!(
+            super::trim_vertex_entry(&row, 0, row.len()),
+            Some((vec![6, 9], 0, 4))
+        );
+        // Without the attribute byte the row is not complete.
+        for short in [&[6, 9, 0, 0xe2][..], &[6, 0, 0, 0xe2][..], &[6, 9, 0][..]] {
+            assert_eq!(super::trim_vertex_entry(short, 0, short.len()), None);
+        }
+        assert_eq!(super::trim_vertex_entry(&row, 0, 3), None);
     }
 
     #[test]
