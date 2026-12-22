@@ -178,7 +178,7 @@ impl<'a> LaneScanCache<'a> {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct CachedLaneContext<'cache, 'frames> {
     pub(crate) cache: Option<&'cache LaneScanCache<'cache>>,
-    pub(crate) exact: Option<&'cache super::profiles::ExactProfiles>,
+    pub(crate) exact: Option<&'frames super::profiles::ExactProfiles>,
     pub(crate) plane_frames:
         Option<&'frames HashMap<usize, HashMap<u32, super::curves::SketchPlaneFrame>>>,
 }

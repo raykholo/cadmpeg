@@ -1572,13 +1572,13 @@ fn place_walked_texts(
         .id
         .rsplit_once('#')
         .map_or(lane.id.as_str(), |(_, key)| key);
-    for &at in walked.iter().filter(|at| span.contains(at)) {
+    for at in walked.iter().copied().filter(|at| span.contains(at)) {
         let Ok(id) = SketchEntityId::mint(format!(
             "sldprt:model:sketch-entity#markers:{lane_key}:text:{at}"
         )) else {
             continue;
         };
-        if entities.iter().any(|entity| entity.id == id) {
+        if entities.iter().any(|entity| entity.id() == &id) {
             continue;
         }
         entities.push(SketchEntity::new(
@@ -5523,6 +5523,7 @@ mod detached_legacy_sketch_tests {
         for sketch in &mut sketches {
             sketch.native_ref = None;
         }
+        sketch_entities.sort_by(|left, right| left.id().cmp(right.id()));
         ir.model.sketches = sketches;
         ir.model.sketch_entities = sketch_entities;
         let report = cadmpeg_ir::validate::validate_neutral(&ir, Vec::new()).unwrap();
