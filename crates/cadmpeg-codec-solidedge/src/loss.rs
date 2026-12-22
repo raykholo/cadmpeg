@@ -73,6 +73,7 @@ pub(crate) enum SolidEdgeLossCode {
     SketchStandaloneAssumed,
     SketchRelationsUnread,
     SketchEmptyMemberAssumed,
+    SketchAxisClosureDerived,
     SketchPolynomialAssumed,
     SketchArcDirectionAssumed,
     SketchDeletedMemberAssumed,
@@ -566,6 +567,10 @@ impl SolidEdgeLossCode {
             ),
             Self::SketchArcDirectionAssumed => (
                 "sketch.arc-direction-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::SketchAxisClosureDerived => (
+                "sketch.axis-closure-derived",
                 LossTaxonomy::DecodeDiagnostic,
             ),
             Self::SketchEmptyMemberAssumed => (

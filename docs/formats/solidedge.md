@@ -449,6 +449,13 @@ protrusion lists one.
 The identifier `0xFFFFFFFD` is read as an empty entry too, because its
 cluster bits name no cluster of the document. The decoder charges
 `sketch.empty-member-assumed`.
+For a consumed revolved profile with exactly one such entry, no unread or
+deleted curves, and only line and arc members, the decoder checks the curve
+ends. If exactly two ends are unpaired, all other ends pair once, and both
+unpaired ends lie on the stated revolution axis, it states a closing line
+between them. The distance tolerance is `1e-6` millimetres. The line is derived
+from the profile ends and axis, with `sketch.axis-closure-derived`. An empty
+entry alone does not state a closing curve.
 An identifier with the same cluster number as the first held item, that the
 cluster does not hold, and whose serial is in the free list of the space map
 (§3.1) names an object that the document deleted. The
