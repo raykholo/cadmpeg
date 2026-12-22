@@ -518,9 +518,18 @@ A `BTMIndividualQuery-138` whose `queryString` is exactly
 `BTMIndividualSketchRegionQuery-140` of that feature with that
 `filterInnerLoops` value; white space between tokens is free. Any other string
 of a `BTMIndividualQuery-138` that carries deterministic ids stays a refused
-region subset. A plain `sketchEntityQuery` selects a sketch entity as the
-compressed `SKETCH_ENTITY` query does, for hole locations, revolve axes and
-other sketch entity picks.
+region subset.
+
+A query with no deterministic ids and the same region text selects the same
+regions, also when `btType` is absent. The text names a sketch of this Part
+Studio that precedes the consuming feature; a missing or later sketch is
+refused. The inner loop rule is the same as for a query with ids. A filtered
+selection over tied source loops needs the stored region count, so it is
+refused without ids. A query list that is empty selects nothing.
+
+A plain `sketchEntityQuery` selects a sketch entity as the compressed
+`SKETCH_ENTITY` query does, for hole locations, revolve axes and other sketch
+entity picks.
 
 A sketch's optional `plane` object stores its attachment frame and is the
 frame of that sketch whenever it is present. `origin` uses

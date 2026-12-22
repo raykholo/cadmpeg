@@ -9,6 +9,8 @@ use super::refusal::{Reading, Refusal};
 
 mod script;
 
+pub(super) use script::sketch_region;
+
 const BYTES: usize = 1024 * 1024;
 const CACHE_BYTES: usize = 4 * BYTES;
 // resource-cap: MAX_PARTS = 2

@@ -238,7 +238,16 @@ fn decode_profile(feature: &Value, key: &str, inputs: &topology::Inputs<'_>) -> 
                 | "BTMIndividualCreatedByQuery-137"
         )
     ) {
-        return Err("the sketch query is not supported yet".into());
+        return Err(if query
+            .get("queryString")
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.contains("qSketchRegion"))
+        {
+            "the qSketchRegion query form is not supported yet"
+        } else {
+            "the sketch query is not supported yet"
+        }
+        .into());
     }
     let sketch_id = id("sketch", text(query, "featureId")?);
     let sketches = inputs.sketches.borrow();
@@ -288,13 +297,18 @@ fn single_region_subset(query: &Value, inputs: &topology::Inputs<'_>) -> Reading
     Ok(Profile::Sketch(sketch))
 }
 
-/// A plain `BTMIndividualQuery-138` whose string is `qSketchRegion(id + "<sketch>", <flag>)` as the
-/// `BTMIndividualSketchRegionQuery-140` that states the same sketch and flag.
+/// A plain `BTMIndividualQuery-138`, or a query without a type and ids, whose string is
+/// `qSketchRegion(id + "<sketch>", <flag>)` as the `BTMIndividualSketchRegionQuery-140` that states
+/// the same sketch and flag.
 fn region_query(query: &Value) -> Cow<'_, Value> {
-    let parsed = (query.get("btType").and_then(Value::as_str) == Some("BTMIndividualQuery-138"))
+    let plain = match query.get("btType").and_then(Value::as_str) {
+        Some(kind) => kind == "BTMIndividualQuery-138",
+        None => super::query::needs_deterministic_ids(query),
+    };
+    let parsed = plain
         .then(|| query.get("queryString").and_then(Value::as_str))
         .flatten()
-        .and_then(sketch_region_string);
+        .and_then(super::query::sketch_region);
     let Some((sketch, filter_inner_loops)) = parsed else {
         return Cow::Borrowed(query);
     };
@@ -303,32 +317,6 @@ fn region_query(query: &Value) -> Cow<'_, Value> {
     region["featureId"] = Value::from(sketch);
     region["filterInnerLoops"] = Value::from(filter_inner_loops);
     Cow::Owned(region)
-}
-
-/// The sketch feature id and the flag of `query = qSketchRegion(id + "<sketch>", <flag>);`.
-fn sketch_region_string(string: &str) -> Option<(String, bool)> {
-    let rest = string.trim().strip_prefix("query")?.trim_start();
-    let rest = rest.strip_prefix('=')?.trim_start();
-    let rest = rest.strip_prefix("qSketchRegion")?.trim_start();
-    let rest = rest.strip_prefix('(')?.trim_start();
-    let rest = rest.strip_prefix("id")?.trim_start();
-    let rest = rest.strip_prefix('+')?.trim_start();
-    let rest = rest.strip_prefix('"')?;
-    let (sketch, rest) = rest.split_once('"')?;
-    if sketch.is_empty() || sketch.contains('\\') {
-        return None;
-    }
-    let rest = rest.trim_start().strip_prefix(',')?.trim_start();
-    let (flag, rest) = if let Some(rest) = rest.strip_prefix("true") {
-        (true, rest)
-    } else {
-        (false, rest.strip_prefix("false")?)
-    };
-    let rest = rest.trim_start().strip_prefix(')')?.trim_start();
-    rest.trim_start_matches(';')
-        .trim()
-        .is_empty()
-        .then(|| (sketch.to_owned(), flag))
 }
 
 /// A sketch-region query whose query string selects every region of its sketch. Its

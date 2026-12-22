@@ -276,3 +276,26 @@ fn a_make_id_sketch_query_preserves_the_named_feature_and_entity() {
     ))
     .is_err());
 }
+
+#[test]
+fn region_text_states_one_sketch_and_one_flag() {
+    for text in [
+        "query = qSketchRegion(id + \"source-sketch\", true);",
+        "query=qSketchRegion(id+\"source-sketch\",true)",
+        " query = qSketchRegion( id + \"source-sketch\" , true ) ;; ",
+    ] {
+        assert_eq!(
+            query::sketch_region(text),
+            Some(("source-sketch".to_owned(), true)),
+            "{text}"
+        );
+    }
+    for text in [
+        "query=qSketchRegion(id+\"\",true);",
+        "query=qSketchRegion(id+\"source-sketch\",1);",
+        "query=qSketchRegion(id+\"source-sketch\"+\"x\",true);",
+        "query=qSketchRegion(id+\"source-sketch\",true);query=qSketchRegion(id+\"b\",true);",
+    ] {
+        assert_eq!(query::sketch_region(text), None, "{text}");
+    }
+}

@@ -96,6 +96,28 @@ fn tokens(source: &str) -> Reading<Vec<Token>> {
     Ok(out)
 }
 
+/// The sketch feature id and the flag of `query = qSketchRegion(id + "<sketch>", <flag>);`.
+pub(in crate::reader) fn sketch_region(source: &str) -> Option<(String, bool)> {
+    let mut parsed = tokens(source).ok()?;
+    while parsed.last() == Some(&Token::Punct(';')) {
+        parsed.pop();
+    }
+    let [Token::Word(query), Token::Punct('='), Token::Word(call), Token::Punct('('), Token::Word(id), Token::Punct('+'), Token::Text(sketch), Token::Punct(','), Token::Word(flag), Token::Punct(')')] =
+        parsed.as_slice()
+    else {
+        return None;
+    };
+    if query != "query" || call != "qSketchRegion" || id != "id" || sketch.is_empty() {
+        return None;
+    }
+    let filter = match flag.as_str() {
+        "true" => true,
+        "false" => false,
+        _ => return None,
+    };
+    Some((sketch.clone(), filter))
+}
+
 struct Parser {
     tokens: Vec<Token>,
     at: usize,

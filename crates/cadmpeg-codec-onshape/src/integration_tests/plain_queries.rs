@@ -221,3 +221,132 @@ fn two_named_sketch_lines_do_not_supply_one_revolve_axis() {
     );
     validate(result);
 }
+
+#[test]
+fn region_text_without_ids_selects_the_named_sketch() {
+    let string = "query = qSketchRegion(id + \"Base sketch\", false);";
+    let with_ids = plate(&json!({
+        "btType": "BTMIndividualSketchRegionQuery-140",
+        "featureId": "Base sketch",
+        "filterInnerLoops": false,
+        "deterministicIds": ["JGC"],
+        "queryString": string,
+    }));
+    let expected = design_operation(with_ids.ir(), "Plate");
+    assert_eq!(expected["kind"], "extrude");
+    for query in [
+        json!({"queryString": string}),
+        json!({"btType": "BTMIndividualQuery-138", "deterministicIds": [], "queryString": string}),
+        json!({
+            "btType": "BTMIndividualSketchRegionQuery-140",
+            "featureId": "Base sketch",
+            "filterInnerLoops": false,
+            "deterministicIds": [],
+            "queryString": string,
+        }),
+    ] {
+        let result = plate(&query);
+        let operation = design_operation(result.ir(), "Plate");
+        assert_eq!(operation["kind"], "extrude", "{:?}", result.report().losses);
+        assert_eq!(operation["value"]["profile"], expected["value"]["profile"]);
+        validate(result);
+    }
+}
+
+#[test]
+fn untyped_region_text_with_ids_stays_a_refused_subset() {
+    let result = plate(&json!({
+        "deterministicIds": ["JGC"],
+        "queryString": "query = qSketchRegion(id + \"Base sketch\", false);",
+    }));
+    assert!(
+        not_supported(&result, "deterministic sketch-region subsets"),
+        "{:?}",
+        result.report().losses
+    );
+    validate(result);
+}
+
+#[test]
+fn other_region_text_without_ids_names_the_refused_form() {
+    for string in [
+        "query = qUnion([qSketchRegion(id + \"Base sketch\", false)]);",
+        "query = qSketchRegion(id + \"Base sketch\");",
+        "query = qSketchRegion(\"Base sketch\", false);",
+    ] {
+        let result = plate(&json!({"queryString": string}));
+        assert!(
+            not_supported(&result, "the qSketchRegion query form is not supported yet"),
+            "{string}: {:?}",
+            result.report().losses
+        );
+        validate(result);
+    }
+}
+
+#[test]
+fn region_text_requires_an_earlier_sketch_in_the_same_history() {
+    for later in [false, true] {
+        let result = decode(&changed(&fixture("plate-fillet"), |path, value| {
+            if !path.ends_with("features.json") {
+                return;
+            }
+            value["features"][1]["parameters"][2]["queries"][0] = json!({
+                "queryString": "query=qSketchRegion(id+\"unavailable-sketch\",false);"
+            });
+            if later {
+                let mut sketch = value["features"][0].clone();
+                sketch["featureId"] = json!("unavailable-sketch");
+                value["features"].as_array_mut().unwrap().push(sketch);
+            }
+        }));
+        assert_ne!(design_operation(result.ir(), "Plate")["kind"], "extrude");
+        assert!(
+            not_supported(
+                &result,
+                "the selected sketch has no resolved geometry and plane"
+            ),
+            "{:?}",
+            result.report().losses
+        );
+        validate(result);
+    }
+}
+
+#[test]
+fn region_text_without_ids_preserves_multiple_region_filtering() {
+    for filter in [false, true] {
+        let result = decode(&changed(
+            &fixture("default-plane-regions"),
+            |path, value| {
+                if path.ends_with("features.json") {
+                    crate::test_support::regions::frame(value, false);
+                    value["features"][1]["parameters"][2]["queries"][0] = json!({
+                        "queryString": format!(
+                            "query=qSketchRegion(id+\"drawn-profile\",{filter});"
+                        )
+                    });
+                }
+            },
+        ));
+        assert_eq!(
+            design_operation(result.ir(), "raised-plate")["kind"],
+            "extrude",
+            "{:?}",
+            result.report().losses
+        );
+        let operation = design_operation(result.ir(), "raised-plate");
+        let target = &operation["value"]["profile"]["picks"]["value"][0]["target"];
+        assert_eq!(
+            target["kind"],
+            if filter { "sketch_region" } else { "sketch" }
+        );
+        if filter {
+            assert_eq!(
+                target["value"]["region"]["holes"].as_array().unwrap().len(),
+                1
+            );
+        }
+        validate(result);
+    }
+}
