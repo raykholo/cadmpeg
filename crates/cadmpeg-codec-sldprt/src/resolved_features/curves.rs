@@ -170,6 +170,12 @@ pub(super) fn resolve_two_center_semicircle_profile(
     let record_refs = [first_record.id(), second_record.id()];
     let mut curve_entities = Vec::new();
     for entity in entities.iter() {
+        if matches!(entity.geometry.definition(),
+            SketchGeometryDefinition::Native { native_kind }
+                if native_kind.as_str() == "sldprt:sketch-text")
+        {
+            continue;
+        }
         if matches!(
             *entity.geometry.definition(),
             SketchGeometryDefinition::Line { .. }

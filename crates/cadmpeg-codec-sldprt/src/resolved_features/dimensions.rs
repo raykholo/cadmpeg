@@ -1766,7 +1766,8 @@ pub(crate) fn project_marker_dimensioned_circles(
             entity.sketch == *sketch_id
                 && matches!(
                     entity.geometry.definition(),
-                    SketchGeometryDefinition::Native { .. }
+                    SketchGeometryDefinition::Native { native_kind }
+                        if native_kind.as_str() != "sldprt:sketch-text"
                 )
         }))
         .collect::<Vec<_>>();

@@ -326,7 +326,12 @@ impl SideGenerators {
             .collect::<Vec<_>>();
         stream.sort_unstable_by_key(|marker| marker.offset());
         let record_ids = stream.iter().map(|marker| marker.id()).collect::<Vec<_>>();
-        for entity in entities.iter().filter(|entity| !entity.construction) {
+        for entity in entities.iter().filter(|entity| {
+            !entity.construction
+                && !matches!(entity.geometry.definition(),
+                    SketchGeometryDefinition::Native { native_kind }
+                        if native_kind.as_str() == "sldprt:sketch-text")
+        }) {
             let admitted = match entity.geometry.definition() {
                 SketchGeometryDefinition::Line { .. } | SketchGeometryDefinition::Point { .. } => {
                     true

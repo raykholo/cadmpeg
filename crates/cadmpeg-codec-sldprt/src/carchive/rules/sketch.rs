@@ -2208,6 +2208,7 @@ pub(crate) fn dimentityhelp(r: &mut Reader<'_>) -> Res<V> {
 
 /// `moDimText_c` (`dimtext`).
 pub(crate) fn dimtext(reader: &mut Reader<'_>) -> Res<V> {
+    let at = reader.open.last().map_or(reader.p, |(_, at)| *at);
     let kind = reader.cstring()?;
     let pos = f64s(reader, 3)?;
     reader.u32()?;
@@ -2247,6 +2248,7 @@ pub(crate) fn dimtext(reader: &mut Reader<'_>) -> Res<V> {
     if reader.eq(reader.p, &[0xff, 0xfe, 0xff]) {
         reader.cstring()?;
         reader.expect_bytes(&[1, 0, 0, 0, 1, 0, 0, 0], "text 1 1")?;
+        reader.texts.push(at);
         return Ok(V::map([("text", V::Str(kind)), ("pos", pos)]));
     }
     reader.st.sk.set_byref(true);
@@ -2285,6 +2287,7 @@ pub(crate) fn dimtext(reader: &mut Reader<'_>) -> Res<V> {
     blob(reader)?;
     reader.cstring()?;
     reader.expect_bytes(&[1, 0, 0, 0, 1, 0, 0, 0], "text 1 1")?;
+    reader.texts.push(at);
     Ok(V::map([
         ("text", V::Str(kind)),
         ("pos", pos),

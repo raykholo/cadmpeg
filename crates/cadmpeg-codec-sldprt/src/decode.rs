@@ -1310,8 +1310,9 @@ pub(crate) fn append_design_losses(
         .iter()
         .filter(|entity| {
             matches!(
-                *entity.geometry.definition(),
-                SketchGeometryDefinition::Native { .. }
+                entity.geometry.definition(),
+                SketchGeometryDefinition::Native { native_kind }
+                    if native_kind.as_str() != "sldprt:sketch-text"
             )
         })
         .count()
@@ -4108,6 +4109,7 @@ fn build_ir(
     plane_bindings.extend(
         crate::resolved_features::profiles::project_marker_backed_sketches_with_cache(
             crate::resolved_features::lane_cache::CachedLaneContext {
+                exact: Some(&exact_profiles),
                 cache: Some(&lane_cache),
                 plane_frames: None,
             },
@@ -4214,6 +4216,7 @@ fn build_ir(
         crate::resolved_features::lane_cache::CachedLanes {
             lanes: sketch_lanes,
             context: crate::resolved_features::lane_cache::CachedLaneContext {
+                exact: Some(&exact_profiles),
                 cache: Some(&lane_cache),
                 plane_frames: None,
             },
@@ -4356,6 +4359,7 @@ fn build_ir(
         crate::resolved_features::lane_cache::CachedLanes {
             lanes: &all_lanes,
             context: crate::resolved_features::lane_cache::CachedLaneContext {
+                exact: Some(&exact_profiles),
                 cache: Some(&lane_cache),
                 plane_frames: None,
             },
@@ -4392,6 +4396,7 @@ fn build_ir(
         crate::resolved_features::lane_cache::CachedLanes {
             lanes: &all_lanes,
             context: crate::resolved_features::lane_cache::CachedLaneContext {
+                exact: Some(&exact_profiles),
                 cache: Some(&lane_cache),
                 plane_frames: None,
             },
@@ -4428,6 +4433,7 @@ fn build_ir(
             crate::resolved_features::lane_cache::CachedLanes {
                 lanes: &all_lanes,
                 context: crate::resolved_features::lane_cache::CachedLaneContext {
+                    exact: Some(&exact_profiles),
                     cache: Some(&lane_cache),
                     plane_frames: None,
                 },

@@ -656,6 +656,7 @@ fn a_text_on_a_path_finds_its_frame_after_a_line_reference_gap() {
         let mut reader = reader_over(&ctx, &bytes);
         super::rules::sketch::dimtext(&mut reader).expect("text on a path");
         assert_eq!(reader.p, bytes.len(), "gap {gap}");
+        assert_eq!(reader.texts, vec![0]);
     }
 }
 
@@ -878,4 +879,36 @@ fn a_pattern_seed_is_named_by_the_object_its_map_index_opened() {
             other_sources: false,
         }]
     );
+}
+
+#[test]
+fn a_completed_text_survives_a_later_walk_stop() {
+    let mut object = vec![1, 0x80];
+    object.extend(text_head(0));
+    object.extend(text_after_characters());
+    object.extend(TEXT);
+    object.extend([1, 0, 0, 0, 1, 0, 0, 0]);
+    let map = BTreeMap::from([(1, "moDimText_c".to_owned())]);
+    let complete = stream(2, &object);
+    assert_eq!(walk_with_known(&complete, &map).texts, vec![6]);
+    object.extend([2, 0x80]);
+    let stopped = walk_with_known(&stream(2, &object), &map);
+    assert!(matches!(stopped.status, Status::Stop(_)));
+    assert_eq!(stopped.texts, vec![6]);
+    let mut incomplete = complete;
+    incomplete.pop();
+    assert!(walk_with_known(&incomplete, &map).texts.is_empty());
+}
+
+#[test]
+fn restoring_a_snapshot_removes_speculative_texts() {
+    let arena = DecodeArena::new();
+    let (ctx, _) =
+        DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::desktop()).expect("context");
+    let mut reader = reader_over(&ctx, &[]);
+    reader.texts.push(6);
+    let saved = reader.snapshot();
+    reader.texts.push(20);
+    reader.restore(saved);
+    assert_eq!(reader.texts, vec![6]);
 }

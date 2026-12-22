@@ -902,6 +902,7 @@ pub(crate) fn project_configuration_sketch_states_with_cache(
                 ),
             )]);
             let cached_context = crate::resolved_features::lane_cache::CachedLaneContext {
+                exact: Some(exact),
                 cache,
                 plane_frames: Some(&shared_plane_frames),
             };

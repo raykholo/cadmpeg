@@ -627,3 +627,19 @@ fn a_relation_row_without_a_constraint_raises_the_unprojected_count() {
         1
     );
 }
+
+#[test]
+fn sketch_text_adds_no_design_loss() {
+    let mut ir = CadIr::empty();
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    let mut before = super::empty_report(true);
+    append_design_losses(&ctx, &ir, &mut before).unwrap();
+    ir.model.sketch_entities.push(SketchEntity::new(
+        SketchEntityId::mint("synthetic:test:entity#text").unwrap(),
+        SketchId::mint("synthetic:test:sketch#text").unwrap(),
+        SketchGeometry::native(cadmpeg_core::nonblank_literal!("sldprt:sketch-text")),
+    ));
+    let mut after = super::empty_report(true);
+    append_design_losses(&ctx, &ir, &mut after).unwrap();
+    assert_eq!(before.losses, after.losses);
+}

@@ -342,6 +342,7 @@ pub(crate) struct Reader<'b> {
     pub(crate) profile_inputs: Vec<(String, String)>,
     /// The seed lists of the feature patterns read, in stream order.
     pub(crate) pattern_seeds: Vec<PatternSeedList>,
+    pub(crate) texts: Vec<usize>,
 }
 
 /// A feature pattern's seed list as the walk read it (sldprt.md §2.3).
@@ -391,6 +392,7 @@ pub(crate) struct Snapshot {
     marks: Vec<MarkOwner>,
     profile_inputs: Vec<(String, String)>,
     pattern_seeds: usize,
+    texts: usize,
 }
 
 impl<'b> Reader<'b> {
@@ -425,6 +427,7 @@ impl<'b> Reader<'b> {
             positions: HashMap::new(),
             profile_inputs: Vec::new(),
             pattern_seeds: Vec::new(),
+            texts: Vec::new(),
         }
     }
 
@@ -448,6 +451,7 @@ impl<'b> Reader<'b> {
             marks: self.marks.clone(),
             profile_inputs: self.profile_inputs.clone(),
             pattern_seeds: self.pattern_seeds.len(),
+            texts: self.texts.len(),
         }
     }
 
@@ -472,6 +476,7 @@ impl<'b> Reader<'b> {
         self.positions.retain(|index, _| *index < counter);
         self.profile_inputs = snapshot.profile_inputs;
         self.pattern_seeds.truncate(snapshot.pattern_seeds);
+        self.texts.truncate(snapshot.texts);
     }
 
     pub(crate) fn object_list_storage(&self, count: u32) -> Res<Vec<V>> {
