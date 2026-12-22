@@ -75,6 +75,8 @@ pub(crate) enum SolidEdgeLossCode {
     SketchEmptyMemberAssumed,
     SketchPolynomialAssumed,
     SketchDeletedMemberAssumed,
+    SketchPatternProfileAssumed,
+    SketchPatternLinkNotTransferred,
     FeatureExtentUnread,
     FeatureRevolveSenseAssumed,
     FeatureProfileSideAssumed,
@@ -556,6 +558,14 @@ impl SolidEdgeLossCode {
             Self::SketchEmptyMemberAssumed => (
                 "sketch.empty-member-assumed",
                 LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::SketchPatternProfileAssumed => (
+                "sketch.pattern-profile-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::SketchPatternLinkNotTransferred => (
+                "sketch.pattern-link-not-transferred",
+                LossTaxonomy::FeatureHistoryRetained,
             ),
             Self::SketchStandaloneAssumed => {
                 ("sketch.standalone-assumed", LossTaxonomy::DecodeDiagnostic)
