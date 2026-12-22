@@ -801,9 +801,10 @@ pub(super) fn validate_dependencies(
                 let selected = if key == "sketchPlane" && history.plane(&producer).is_ok() {
                     producer.clone()
                 } else {
+                    let state = inputs.load(ordinal, source_feature)?;
                     inputs.unique_created(
+                        &state,
                         ordinal,
-                        source_feature,
                         &producer,
                         if key == "sketchPlane" {
                             topology::OperandKind::Face
@@ -1160,7 +1161,7 @@ pub(super) fn map(
     }
     let scoped = if present_scope(feature, "booleanScope")? {
         let state = load(inputs, ordinal, feature)?;
-        inputs.body_scope_key(ordinal, feature, "booleanScope")?;
+        inputs.body_scope_key(&state, ordinal, feature, "booleanScope")?;
         Some(state)
     } else {
         None
@@ -1622,7 +1623,8 @@ fn hole(
         inputs,
     )?;
     if present_scope(feature, "scope")? {
-        inputs.body_scope_key(ordinal, feature, "scope")?;
+        let state = load(inputs, ordinal, feature)?;
+        inputs.body_scope_key(&state, ordinal, feature, "scope")?;
     }
     match value(feature, "style") {
         Some("SIMPLE") => {}

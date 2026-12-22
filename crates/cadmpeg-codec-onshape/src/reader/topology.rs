@@ -530,10 +530,11 @@ impl<'a> Inputs<'a> {
             .map(|state| Rc::new(state.input))
     }
 
+    /// The one entity of the loaded input `state` that `producer` created.
     pub(crate) fn unique_created(
         &self,
+        state: &State,
         ordinal: usize,
-        feature: &Value,
         producer: &str,
         kind: OperandKind,
     ) -> Mapping<String> {
@@ -546,7 +547,6 @@ impl<'a> Inputs<'a> {
         if super::suppression(source)? {
             return Err("the created-by feature is suppressed".into());
         }
-        let state = self.load(ordinal, feature)?;
         let candidates: Vec<_> = match kind {
             OperandKind::Body => state.input.bodies.iter().collect(),
             OperandKind::Face => state.faces.keys().collect(),
@@ -567,7 +567,13 @@ impl<'a> Inputs<'a> {
         Ok(first.clone())
     }
 
-    pub(crate) fn body_scope_key(&self, ordinal: usize, feature: &Value, key: &str) -> Mapping<()> {
+    pub(crate) fn body_scope_key(
+        &self,
+        state: &State,
+        ordinal: usize,
+        feature: &Value,
+        key: &str,
+    ) -> Mapping<()> {
         let mut normalized = feature.clone();
         for parameter in normalized
             .get_mut("parameters")
@@ -583,14 +589,12 @@ impl<'a> Inputs<'a> {
                 .ok_or("scope queries are missing")?
             {
                 if let Some(producer) = super::sketch::created_by(query, "BODY") {
-                    let body =
-                        self.unique_created(ordinal, feature, &producer, OperandKind::Body)?;
+                    let body = self.unique_created(state, ordinal, &producer, OperandKind::Body)?;
                     *query = json!({"deterministicIds": [body]});
                 }
             }
         }
-        self.load(ordinal, feature)?
-            .body_scope_key(&normalized, key)
+        state.body_scope_key(&normalized, key)
     }
 
     pub(crate) fn producer(

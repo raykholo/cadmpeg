@@ -535,9 +535,10 @@ pub(super) fn map(
             {
                 json!({"featureId": producer})
             } else {
+                let state = inputs.load(ordinal, feature)?;
                 let face = inputs.unique_created(
+                    &state,
                     ordinal,
-                    feature,
                     &producer,
                     topology::OperandKind::Face,
                 )?;
