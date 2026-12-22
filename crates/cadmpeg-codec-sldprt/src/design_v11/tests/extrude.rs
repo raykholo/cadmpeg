@@ -618,6 +618,31 @@ fn a_drafted_extrude_retains_its_angle_and_reports_the_unread_sense() {
 }
 
 #[test]
+fn drafted_bosses_and_cuts_keep_the_angle_binding_without_a_sense() {
+    for op in [BooleanOp::Join, BooleanOp::Cut] {
+        for angle in ["5deg", "10deg"] {
+            let result = boss(
+                &[("Depth", "10mm"), ("D3", angle)],
+                None,
+                |objects, record| {
+                    objects.operations.insert(record.to_owned(), op);
+                },
+            );
+            assert!(matches!(
+                result
+                    .extrude
+                    .native_options
+                    .get(&cadmpeg_ir::codec_name!("sldprt:draft_angle")),
+                Some(NativeOption::Angle(angle)) if result.is(angle, "D3")
+            ));
+            assert!(result.extrude.draft.is_none());
+            assert!(result.noted(SldprtLossCode::DesignExtrudeDraftSenseUnread));
+            assert!(result.unread("the draft of an extrude"));
+        }
+    }
+}
+
+#[test]
 fn a_draft_whose_text_is_no_angle_is_unread_unless_it_holds_the_depth() {
     let boss = ended(&[("D1", "10"), ("D3", "slope")], None);
     assert!(boss.extrude.native_options.is_empty());
