@@ -39,7 +39,8 @@ use crate::feature::definitions::FeatureDefinition;
 use crate::feature::dimensions::ModelDimension;
 use crate::feature::entity::{FeatureEntity, FeatureEntityReference, FeatureEntityTable};
 use crate::feature::operations::{
-    FeatureOperation, FeatureOperationState, FeatureRecipe, FeatureReferenceName,
+    CurveChainReference, FeatureOperation, FeatureOperationState, FeatureRecipe,
+    FeatureReferenceName,
 };
 use crate::feature::rows::{
     FeatureAffectedIds, FeatureChoice, FeatureChoiceField, FeatureGeometryTable,
@@ -663,6 +664,8 @@ pub(crate) struct FeatureScan {
     pub(crate) deleted_feature_ids: Vec<u32>,
     /// Feature names joined to model feature identifiers by reference data.
     pub(crate) reference_names: Vec<FeatureReferenceName>,
+    /// Curve chains in the reference lists of features, from reference data.
+    pub(crate) curve_chain_references: Vec<CurveChainReference>,
     /// Named records in the implicit `AllFeatur` walker-order entity table.
     pub(crate) entities: Vec<FeatureEntity>,
     /// Canonical `f7` references between implicit `AllFeatur` entities.
@@ -2630,6 +2633,21 @@ fn feature_reference_names(sections: &[ScannedSection<'_>]) -> Vec<FeatureRefere
     records
 }
 
+fn curve_chain_references(sections: &[ScannedSection<'_>]) -> Vec<CurveChainReference> {
+    let mut records = Vec::new();
+    for section in sections
+        .iter()
+        .filter(|section| section.section.name() == "MdlRefInfo")
+    {
+        let decoded = feature::operations::curve_chain_references(section.region);
+        records.extend(decoded.into_iter().map(|mut record| {
+            record.offset += section.section.offset();
+            record
+        }));
+    }
+    records
+}
+
 fn feature_operation_states(
     sections: &[ScannedSection<'_>],
 ) -> Result<Vec<FeatureOperationState>, CodecError> {
@@ -3045,12 +3063,13 @@ pub(crate) fn scan_bytes<'a>(
     surface_rows.as_mut_slice().sort_by_key(|left| left.offset);
     let (cross_rows_per_section, cross_section_surface_rows) =
         cross_section_surface_rows_per_section(sections, &mut local_work_cap_losses);
-    let (_, nonvisible_surface_parameters) = surface_parameters_for_section_rows(
-        ctx,
-        nonvisible_geometry_sections.iter(),
-        &nonvisible_rows_per_section,
-        &mut local_work_cap_losses,
-    )?;
+    let (nonvisible_params_per_section, nonvisible_surface_parameters) =
+        surface_parameters_for_section_rows(
+            ctx,
+            nonvisible_geometry_sections.iter(),
+            &nonvisible_rows_per_section,
+            &mut local_work_cap_losses,
+        )?;
     let (model_params_per_section, surface_parameters) = surface_parameters_for_section_rows(
         ctx,
         model_geometry_sections.iter(),
@@ -3349,7 +3368,7 @@ pub(crate) fn scan_bytes<'a>(
     )?;
     let feature_revolution_extents =
         feature::rows::revolution_extents(&feature_rows, &model_dimensions);
-    let feature_section_transforms = placement::resolve(
+    let mut feature_section_transforms = placement::resolve(
         &feature_definitions,
         &placement::PlacementSources {
             datums: &datum_planes,
@@ -3363,6 +3382,29 @@ pub(crate) fn scan_bytes<'a>(
         },
         &feature_entity_tables,
     );
+    let blend_features = feature_rows
+        .iter()
+        .map(|row| row.feature_id)
+        .filter(|&id| {
+            feature::rows::unanimous_form(&feature_rows, id) == Some(feature::rows::BLEND_FORM)
+        })
+        .collect::<BTreeSet<_>>();
+    if !blend_features.is_empty() {
+        let sketch_planes = plane_local_systems_for_section_data(
+            ctx,
+            nonvisible_geometry_sections.iter(),
+            &nonvisible_rows_per_section,
+            &nonvisible_params_per_section,
+            &mut local_work_cap_losses,
+        )?;
+        placement::place_later_blend_sections(
+            &mut feature_section_transforms,
+            &feature_definitions,
+            &blend_features,
+            &datum_planes,
+            &sketch_planes,
+        );
+    }
     let (feature_entities, feature_entity_references) = feature_entity_graph(sections)?;
     let deleted_feature_ids = omit_deleted_operations(
         &mut feature_operations,
@@ -3497,6 +3539,7 @@ pub(crate) fn scan_bytes<'a>(
             operations: feature_operations,
             deleted_feature_ids,
             reference_names: feature_reference_names,
+            curve_chain_references: curve_chain_references(sections),
             entities: feature_entities,
             entity_references: feature_entity_references,
             entity_tables: feature_entity_tables,

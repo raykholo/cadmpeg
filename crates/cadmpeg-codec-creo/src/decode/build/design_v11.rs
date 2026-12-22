@@ -160,6 +160,27 @@ pub(super) fn project(
             )),
         );
     }
+    for record in timeline.iter().filter(
+        |record| matches!(&record.operation, Operation::Sweep(sweep) if sweep.path.is_some()),
+    ) {
+        losses.push(crate::loss::CreoLossCode::FeatureSweepPathInferred.note(format!(
+            "The sweep path is the sketch that the one curve reference of the feature names; its role is not stored: {}",
+            record.id
+        )));
+    }
+    for transform in scan
+        .features
+        .section_transforms
+        .iter()
+        .filter(|transform| transform.axes_inferred)
+    {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureBlendSectionAxesInferred.note(format!(
+                "A later blend section takes the in-plane axes of the placed section: FeatDefs offset {}",
+                transform.offset
+            )),
+        );
+    }
     for record in timeline
         .iter()
         .filter(|record| matches!(record.operation, Operation::Shell { side: Some(_), .. }))

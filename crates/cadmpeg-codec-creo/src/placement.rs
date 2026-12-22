@@ -17,7 +17,7 @@ use crate::surface::{
 use crate::vecmath::{add, dot, local_system_lanes, normalize, scale, unit_length};
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::units::UnitVector3;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Tolerance of every placement quantity this module reconstructs by arithmetic.
 const EPS_PLACEMENT_GEOMETRY: f64 = 1.0e-9;
@@ -39,6 +39,8 @@ pub(crate) struct FeatureSectionTransform {
     v_axis: [f64; 3],
     /// Byte offset of the source `gsec3d_ptr` record.
     pub(crate) offset: usize,
+    /// Whether the in-plane axes are those of another section of the blend.
+    pub(crate) axes_inferred: bool,
 }
 
 impl FeatureSectionTransform {
@@ -76,6 +78,7 @@ impl FeatureSectionTransform {
                 u_axis,
                 v_axis,
                 offset,
+                axes_inferred: false,
             })
     }
 
@@ -1415,6 +1418,138 @@ pub(crate) fn resolve(
     }
     result.as_mut_slice().sort_by_key(|left| left.offset);
     result
+}
+
+/// The plane-surface reference rows of a section, with their flips.
+fn surface_reference_set(
+    section: &crate::feature::definitions::FeatureSection3d,
+) -> Option<BTreeMap<u32, Option<BinaryFlag>>> {
+    const SURFACE_REFERENCE_TYPE: u32 = 5;
+    let ReferencePlanes::Positional(rows) = &section.reference_planes else {
+        return None;
+    };
+    Some(
+        rows.iter()
+            .filter(|row| {
+                row.reference_type == Some(SURFACE_REFERENCE_TYPE)
+                    && row.external_reference_id.is_none()
+                    && row.sub_index.is_none()
+            })
+            .map(|row| (row.plane_entity_id, row.reference_flip))
+            .collect(),
+    )
+}
+
+/// The frame of a later blend section from the one placed section of the blend.
+///
+/// The stored sketch plane gives the normal and the offset. Both sections refer
+/// to the same two datum planes, which are normal to the sketch plane and hold
+/// the first origin, so the origin is the point where the three planes meet. No
+/// record read here states the in-plane axes; those of the first section apply.
+fn later_blend_section(
+    definition: &FeatureDefinition,
+    first_definition: &FeatureDefinition,
+    first: &FeatureSectionTransform,
+    datums: &[DatumPlaneRecord],
+    sketch_planes: &[PlaneLocalSystem],
+) -> Option<FeatureSectionTransform> {
+    let section = definition.section_3d.as_ref()?;
+    let references = surface_reference_set(section)?;
+    (references.len() == 2
+        && surface_reference_set(first_definition.section_3d.as_ref()?)? == references)
+        .then_some(())?;
+    let sketch_id = section.sketch_plane_entity_id?;
+    let frame = exactly_one(
+        sketch_planes
+            .iter()
+            .filter(|plane| plane.surface_id == sketch_id),
+    )?
+    .frame();
+    let normal: [f64; 3] = frame.normal()?;
+    let offset = dot(normal, frame.origin?);
+    ((dot(normal, first.normal()).abs() - 1.0).abs() <= EPS_PLACEMENT_EXACT_GEOMETRY)
+        .then_some(())?;
+    let mut reference_normals = Vec::new();
+    for id in references.keys() {
+        let datum = exactly_one(datums.iter().filter(|datum| datum.id == *id))?.plane();
+        let reference = datum.normal();
+        let distance = dot(reference, first.origin) - datum.offset();
+        (dot(reference, normal).abs() <= EPS_PLACEMENT_EXACT_GEOMETRY
+            && distance.abs() <= EPS_PLACEMENT_EXACT_GEOMETRY * datum.offset().abs().max(1.0))
+        .then_some(())?;
+        reference_normals.push(reference);
+    }
+    let [one, other] = reference_normals.as_slice() else {
+        return None;
+    };
+    (dot(*one, *other).abs() < 1.0 - EPS_PLACEMENT_EXACT_GEOMETRY).then_some(())?;
+    let origin = add(
+        first.origin,
+        scale(normal, offset - dot(normal, first.origin)),
+    );
+    // A second transform for one feature would leave both ambiguous.
+    let placed = FeatureSectionTransform::new(
+        definition.identity.id(),
+        None,
+        origin,
+        first.u_axis,
+        first.v_axis,
+        section.offset,
+    )?;
+    Some(FeatureSectionTransform {
+        axes_inferred: true,
+        ..placed
+    })
+}
+
+/// Place the unplaced sections of each blend that has one placed section.
+pub(crate) fn place_later_blend_sections(
+    transforms: &mut Vec<FeatureSectionTransform>,
+    definitions: &[FeatureDefinition],
+    blend_features: &BTreeSet<u32>,
+    datums: &[DatumPlaneRecord],
+    sketch_planes: &[PlaneLocalSystem],
+) {
+    let placed = |transforms: &[FeatureSectionTransform], definition: &FeatureDefinition| {
+        definition.section_3d.as_ref().is_some_and(|section| {
+            transforms.iter().any(|transform| {
+                transform.definition_id == definition.identity.id()
+                    && transform.offset == section.offset
+            })
+        })
+    };
+    let mut later = Vec::new();
+    for &feature_id in blend_features {
+        let Some(first) = exactly_one(
+            transforms
+                .iter()
+                .filter(|transform| transform.feature_id == Some(feature_id)),
+        ) else {
+            continue;
+        };
+        let Some(first_definition) = exactly_one(definitions.iter().filter(|definition| {
+            definition.identity.id() == first.definition_id
+                && definition
+                    .section_3d
+                    .as_ref()
+                    .is_some_and(|section| section.offset == first.offset)
+        })) else {
+            continue;
+        };
+        later.extend(
+            definitions
+                .iter()
+                .filter(|definition| {
+                    definition.identity.owner_feature_id() == Some(feature_id)
+                        && !placed(transforms, definition)
+                })
+                .filter_map(|definition| {
+                    later_blend_section(definition, first_definition, first, datums, sketch_planes)
+                }),
+        );
+    }
+    transforms.extend(later);
+    transforms.as_mut_slice().sort_by_key(|left| left.offset);
 }
 
 #[cfg(test)]

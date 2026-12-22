@@ -1457,6 +1457,17 @@ pub(crate) struct DefinitionBodyPosition<'a> {
 pub(crate) struct SourcePosition(usize);
 
 impl FeatureDefinition {
+    /// The name that the `gsec_ptr` record of a labelled section states.
+    pub(crate) fn section_name(&self) -> Option<&[u8]> {
+        const NAME: &[u8] = b"\xe0\x0aname\0";
+        let end = self.body.len();
+        let section = find_bytes(&self.body, b"gsec_ptr\0", 0, end)?;
+        let start = find_bytes(&self.body, NAME, section, end)? + NAME.len();
+        let name = self.body.get(start..)?;
+        let length = name.iter().position(|&byte| byte == 0)?;
+        name.get(..length).filter(|name| !name.is_empty())
+    }
+
     pub(crate) fn body_position(
         &self,
         relative: usize,
@@ -2446,8 +2457,17 @@ fn positional_segment_table(
         .map_or(end, |window_end| window_end.min(end));
     let name_end = find_bytes(payload, b"S2D", start, name_search_end)?;
     let nul = payload[name_end..end].iter().position(|&byte| byte == 0)?;
-    let cursor = nul + name_end + 1;
+    let mut cursor = nul + name_end + 1;
+    // The name can be followed by a reference to the table class, which the
+    // table then states again after its row count.
+    let mut leading_class = None;
+    if payload.get(cursor) == Some(&psb::token::ENTITY_REF) {
+        let (class, next) = psb::reference_id(payload, cursor + 1).ok()?;
+        leading_class = Some(class);
+        cursor = next;
+    }
     segment_table_body(payload, cursor, cursor, end, PrototypeRow::Elided)
+        .filter(|table| leading_class.is_none_or(|class| table.entity_ref == Some(class)))
 }
 
 /// Whether a segment table's declared count includes an elided prototype row.
@@ -7065,6 +7085,13 @@ fn positional_saved_section(
         saved_positional_generated_entities(payload, start, end, cache, order_table, segments);
     let conic = saved_conic_entities(payload, start, end, cache);
     entities.extend(conic);
+    // The first circle of a section stream is a labelled record, also inside a
+    // positional section.
+    entities.extend(
+        saved_circular_entities(payload, start, end, cache, order_table, segments)
+            .into_iter()
+            .filter(|entity| matches!(entity, FeatureSavedEntity::Circle(_))),
+    );
     entities.as_mut_slice().sort_by_key(saved_entity_offset);
     let offset = entities.first().map(saved_entity_offset)?;
     Some(FeatureSavedSection { entities, offset })

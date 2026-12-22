@@ -173,8 +173,10 @@ pub(super) struct Revolve {
 /// A section moved along one path.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Sweep {
-    /// The record of the section the feature owns. The path is not read.
+    /// The record of the section the feature owns.
     pub(super) profile: Profile,
+    /// The section that the sweep's curve reference names, inferred as the path.
+    pub(super) path: Option<SketchId>,
     pub(super) effect: Effect,
     /// Whether the result is a solid or a sheet.
     pub(super) solid: Option<bool>,

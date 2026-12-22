@@ -7,28 +7,19 @@ use cadmpeg_ir::design::ids::SketchId;
 use super::super::operation::{Blend, Operation, Sweep};
 use super::super::sketch_ids::model_sketch_id;
 use super::super::source_carriers::SourceUnitCarriers;
-use super::super::uniqueness::unique_feature_profile_ref;
+use super::super::uniqueness::{exactly_one, unique_feature_profile_ref};
 use super::draft::section_sweep_boolean_operation;
 use crate::container::ContainerScan;
 use crate::feature::definitions::FeatureDefinition;
-use crate::feature::rows::FeatureRow;
+use crate::feature::operations::CurveChainReference;
+use crate::feature::rows::{unanimous_form, BLEND_FORM, TRAJECTORY_SWEEP_FORM};
 use crate::feature::schema::SchemaClass;
-
-const TRAJECTORY_SWEEP_FORM: u32 = 4;
-const BLEND_FORM: u32 = 8;
 
 /// The sections of a blend whose stored order does not change its solid.
 const BLEND_SECTIONS: usize = 2;
 
-/// The feature form that every row of the feature states.
-fn unanimous_form(rows: &[FeatureRow], feature_id: u32) -> Option<u32> {
-    let mut forms = rows
-        .iter()
-        .filter(|row| row.feature_id == feature_id)
-        .map(FeatureRow::feature_form);
-    let first = forms.next()??;
-    forms.all(|form| form == Some(first)).then_some(first)
-}
+/// The reference type of a curve chain in a model reference list.
+const CURVE_CHAIN_REFERENCE: u32 = 3;
 
 /// The sections that definitions owned by the feature state, in stored order.
 fn owned_sections<'a>(
@@ -41,6 +32,26 @@ fn owned_sections<'a>(
         .collect::<Vec<_>>();
     owned.sort_by_key(|definition| definition.offset);
     owned
+}
+
+/// The section that the one curve chain of the sweep's reference list names.
+///
+/// The list states the curves that the sweep refers to and the name of their
+/// sketch. It does not state their role, so the caller reports an inference.
+fn path_section<'a>(
+    references: &[CurveChainReference],
+    definitions: &'a [FeatureDefinition],
+    feature_id: u32,
+) -> Option<&'a FeatureDefinition> {
+    let chain = exactly_one(references.iter().filter(|chain| {
+        chain.referencing_feature_id == feature_id
+            && chain.feature_id != feature_id
+            && chain.reference_type == CURVE_CHAIN_REFERENCE
+    }))?;
+    exactly_one(definitions.iter().filter(|definition| {
+        definition.identity.owner_feature_id() != Some(feature_id)
+            && definition.section_name() == Some(chain.name_bytes.as_slice())
+    }))
 }
 
 /// The sweep or blend of a protrusion or cut whose rows state its form.
@@ -59,6 +70,13 @@ pub(super) fn path_sweep_operation(
     match unanimous_form(&scan.features.rows, feature_id)? {
         TRAJECTORY_SWEEP_FORM => Some(Operation::Sweep(Sweep {
             profile: unique_feature_profile_ref(scan, source_carriers, feature_id),
+            path: path_section(
+                &scan.features.curve_chain_references,
+                &scan.features.definitions,
+                feature_id,
+            )
+            .and_then(|definition| model_sketch_id(scan, definition))
+            .filter(|sketch| source_carriers.section(sketch).is_some()),
             effect,
             solid: None,
         })),
@@ -80,34 +98,61 @@ pub(super) fn path_sweep_operation(
 
 #[cfg(test)]
 mod tests {
-    use super::unanimous_form;
-    use crate::feature::rows::FeatureRow;
-    use crate::feature::schema::SchemaClass;
+    use super::path_section;
+    use crate::feature::definitions::{DefinitionIdentity, FeatureDefinition};
+    use crate::feature::operations::CurveChainReference;
 
-    fn row(feature_id: u32, form: u8) -> FeatureRow {
-        let mut body = b"\xe3\xf6\x83\x95\xe1".to_vec();
-        body.push(form);
-        FeatureRow {
-            feature_id,
-            root_schema_class: Some(SchemaClass::Protrusion),
-            stream_offset: 0,
-            body: body.try_into().expect("two-byte row"),
-            body_offset: 100,
-            offset: 99,
+    fn definition(id: u32, owner: u32, name: &str) -> FeatureDefinition {
+        let mut body = b"gsec_ptr\0\xe0\x0aname\0".to_vec();
+        body.extend_from_slice(name.as_bytes());
+        body.push(0);
+        FeatureDefinition {
+            identity: DefinitionIdentity::Parsed {
+                schema_id: std::num::NonZeroU32::new(id),
+                owner_feature_id: Some(owner),
+            },
+            body,
+            parameter_frames: Vec::new(),
+            outlines: Vec::new(),
+            variables: None,
+            segments: None,
+            trim_entities: None,
+            trim_vertices: None,
+            order_table: None,
+            section_3d: None,
+            dimensions: None,
+            relations: None,
+            saved_section: None,
+            offset: 0,
+        }
+    }
+
+    fn chain(referencing_feature_id: u32, name: &str) -> CurveChainReference {
+        CurveChainReference {
+            referencing_feature_id,
+            feature_id: 3,
+            reference_type: 3,
+            name_bytes: name.as_bytes().to_vec(),
+            member_ids: vec![11, 12],
+            offset: 0,
         }
     }
 
     #[test]
-    fn one_form_over_every_row_is_read() {
-        assert_eq!(
-            unanimous_form(&[row(7, 4), row(7, 4), row(8, 8)], 7),
-            Some(4)
-        );
+    fn one_chain_names_the_path_section() {
+        let definitions = [definition(1, 3, "Path"), definition(2, 7, "Profile")];
+        let path = path_section(&[chain(7, "Path")], &definitions, 7).expect("path");
+        assert_eq!(path.identity.id(), 1);
     }
 
     #[test]
-    fn rows_that_state_two_forms_or_no_row_state_none() {
-        assert_eq!(unanimous_form(&[row(7, 4), row(7, 8)], 7), None);
-        assert_eq!(unanimous_form(&[row(8, 8)], 7), None);
+    fn a_path_needs_one_chain_and_one_section_of_its_name() {
+        let definitions = [definition(1, 3, "Path")];
+        assert!(path_section(&[], &definitions, 7).is_none());
+        assert!(path_section(&[chain(8, "Path")], &definitions, 7).is_none());
+        assert!(path_section(&[chain(7, "Path"), chain(7, "Path")], &definitions, 7).is_none());
+        assert!(path_section(&[chain(7, "Other")], &definitions, 7).is_none());
+        let repeated = [definition(1, 3, "Path"), definition(2, 4, "Path")];
+        assert!(path_section(&[chain(7, "Path")], &repeated, 7).is_none());
     }
 }

@@ -1125,11 +1125,16 @@ display name alone does not establish suppression or the current operation.
 
 **Need.** Establish complete named and positional creation-array and event ownership, including repeated feature identifiers in separate events. Bind the current form independently of first or last audit occurrence, display text, and other child rows. Keep historical fields distinct from current recipe and dependency authority.
 
-Feature form `4` is a trajectory sweep and form `8` a blend. The path reference
-of a form-`4` row, the cross-section circle in its owned definition, and the
-section order, start points, and end conditions of a form-`8` row are not read.
-Save one trajectory sweep twice, changing only the selected path, and one blend
-twice, changing only the start point of one section.
+Feature form `4` is a trajectory sweep and form `8` a blend. No stored field is
+known to state the role of the curve chain in the reference list of a form-`4`
+feature, the in-plane axes of a later form-`8` section, or the section order,
+start points, and end conditions of a blend. The join from the chain to a section
+uses the sketch name, and no join from the curve identifiers to section segments
+is known.
+Save one trajectory sweep twice, changing only the selected path; one with a
+section that refers to the curves of a second sketch; one blend twice, changing
+only the start point of one section; and one blend twice, changing only the
+orientation reference of the second section.
 
 Save separate models with one linear sweep, one rotational sweep,
 one trajectory sweep, and one blend. Keep the section profile and placement

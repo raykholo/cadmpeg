@@ -251,6 +251,10 @@ pub(crate) enum CreoLossCode {
     FeatureChamferDistanceAssumed,
     /// A partial revolve's axis and rotation sense follow its generated faces.
     FeatureRevolveSenseInferred,
+    /// A sweep path is the sketch that its curve reference names.
+    FeatureSweepPathInferred,
+    /// A later blend section has the in-plane axes of the placed section.
+    FeatureBlendSectionAxesInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
@@ -473,6 +477,8 @@ impl CreoLossCode {
             Self::FeatureRecognizedIncomplete => "feature.recognized-incomplete",
             Self::FeatureChamferDistanceAssumed => "feature.chamfer-distance-assumed",
             Self::FeatureRevolveSenseInferred => "feature.revolve-sense-inferred",
+            Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
+            Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
@@ -634,6 +640,8 @@ impl CreoLossCode {
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureRevolveSenseInferred
+            | Self::FeatureSweepPathInferred
+            | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
@@ -797,6 +805,8 @@ impl CreoLossCode {
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureRevolveSenseInferred
+            | Self::FeatureSweepPathInferred
+            | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
@@ -1013,6 +1023,8 @@ mod tests {
                 "feature.recognized-incomplete",
                 "feature.chamfer-distance-assumed",
                 "feature.revolve-sense-inferred",
+                "feature.sweep-path-inferred",
+                "feature.blend-section-axes-inferred",
                 "feature.shell-direction-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
@@ -1105,6 +1117,18 @@ mod tests {
         assert_eq!(
             super::CreoLossCode::FeatureRevolveSenseInferred.code(),
             "feature.revolve-sense-inferred"
+        );
+    }
+
+    #[test]
+    fn sweep_and_blend_inference_losses_have_stable_codes() {
+        assert_eq!(
+            super::CreoLossCode::FeatureSweepPathInferred.code(),
+            "feature.sweep-path-inferred"
+        );
+        assert_eq!(
+            super::CreoLossCode::FeatureBlendSectionAxesInferred.code(),
+            "feature.blend-section-axes-inferred"
         );
     }
 

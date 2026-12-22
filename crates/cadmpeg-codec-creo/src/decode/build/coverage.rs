@@ -232,8 +232,8 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
                 ),
             ],
         ),
-        // The path of a sweep and the order and coupling of blend sections are
-        // not read, so each is incomplete.
+        // The orientation of a sweep and the order and coupling of blend
+        // sections are not read, so each is incomplete.
         Operation::Sweep(_) => {
             tally.count(key::TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT);
         }

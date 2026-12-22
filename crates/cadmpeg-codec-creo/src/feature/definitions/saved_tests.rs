@@ -1391,3 +1391,27 @@ fn named_saved_line_fields_stop_at_the_next_entity_label() {
     assert_eq!(line.references, [42, 43]);
     assert_eq!(line.endpoints, [[Some(8.0); 3]; 2]);
 }
+
+#[test]
+fn positional_section_reads_its_labelled_circle() {
+    let payload = b"\xe3\xe0\x00entity(circle)\0\
+            \xe0\x01id\0\x02\xe0\x02center\0\xf1\xf8\x03\x18\xe5\
+            \xe0\x02radius\0\x2f\x00\x00";
+
+    let section = positional_saved_section(
+        payload,
+        0,
+        payload.len(),
+        &scalar::ScalarCache::default(),
+        None,
+        None,
+    )
+    .expect("positional saved section");
+
+    let [FeatureSavedEntity::Circle(circle)] = section.entities.as_slice() else {
+        panic!("one saved circle");
+    };
+    assert_eq!(circle.entity_id, 2);
+    assert_eq!(circle.center, [Some(0.0); 3]);
+    assert_eq!(circle.radius, Some(2.0));
+}

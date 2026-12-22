@@ -4299,6 +4299,8 @@ do not read as one row leaves the table incomplete. In
 frame. The 44-row section of that file has a named table and a positional
 replay: the frame row of the replay states the same field values as the named
 prototype row.
+The section name before a positional `segtab` can be followed by
+`f7 <table-class>`. The array header then states the same table class.
 Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
 `type`. The wrapper does not change the following field layout. It states the
 row's construction class: a line, arc, or point row (types `2`, `3`, `5`) with
@@ -4716,7 +4718,18 @@ those current-model records keeps the feature.
 The three identifiers before the name and the two closing identifiers are
 compact integers. The repeated closing identifiers delimit the name entry and
 must equal its opening `own-ref-id`. The feature identifier joins the stored
-name to the corresponding independently identified model feature. Multiple names for one feature define a
+name to the corresponding independently identified model feature. The
+`f7 <class>` value varies with the schema stream.
+
+A reference list of one feature opens as
+`<feature-id> f6 [f7 <class>] f8 <count> f7 <array-class> fb e3 f7 <array-class + 1>`.
+Its entries have the name-entry layout above, without the `f7` header after the
+first entry. One attribute byte follows an entry, and `f8 <count> <ids>` can
+follow that byte. An entry of reference type `3` with such an array names a
+curve chain: the feature identifier and name of a sketch, and the identifiers of
+its curves. The entry does not state the role of the chain.
+
+Multiple names for one feature define a
 display name only when their bytes agree.
 
 The current-state record's root schema class selects the operation definition.
@@ -5137,12 +5150,28 @@ In a class-916 or class-917 positional feature row, feature form `1` selects a
 linear section sweep and feature form `2` selects a rotational section sweep.
 Feature form `4` selects a trajectory sweep and feature form `8` selects a
 blend, when every row of the feature states that form and no recipe is
-admitted. A trajectory sweep transfers as a sweep with an unread path. A blend
+admitted. A trajectory sweep transfers as a sweep. Its path is inferred, with
+the loss `feature.sweep-path-inferred`, when its reference list holds one curve
+chain of another feature and exactly one section definition that the sweep does
+not own has the `gsec_ptr` name that the chain entry states. Otherwise the path
+is unread. A section entity of a trajectory sweep or a blend is a profile entity
+when a generated-table entry of the feature names it as source and resolves to a
+surface row of the feature. A blend
 transfers as a loft when the feature owns exactly two section definitions;
 their sketches are the loft sections and the feature owns them. The order of
 two sections does not change the solid. A blend with another number of owned
-sections stays native. Neither form states a path, a section correspondence,
-or an end condition.
+sections stays native. No record read here states a section correspondence or
+an end condition.
+
+The sketch plane of a later blend section can be a `NovisGeom` plane row whose
+positional `local_sys` chunk follows the compound close of the row. That chunk
+has the layout of a visible positional plane local system and supplies the
+normal and offset. Such a section is placed when one section of the blend has a
+frame, both sections state the same two type-`5` reference planes with the same
+flips, and both planes are datum planes that are normal to the sketch plane and
+hold the first origin. The origin is the meet of the three planes. The in-plane
+axes are those of the placed section, with the loss
+`feature.blend-section-axes-inferred`.
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,
@@ -5647,8 +5676,9 @@ A binding requires a complete counted frame and exactly one prototype in the row
 `local_sys` of the bound prototype supplies the datum origin, normal, and
 in-plane reference direction by the same rule as a visible first-instance
 plane row; a local system that this rule does not admit states no plane. A
-`NovisGeom` plane row without a prototype states only two scalar slots and no
-frame; the feature then states no plane. A `parent_table` of the feature, with
+`NovisGeom` plane row without a prototype states only two scalar slots before
+its compound close; this rule reads no frame from such a row, and the feature
+then states no plane. A `parent_table` of the feature, with
 its `creo:parents` option, names the parent features. It does not state how the plane depends on
 them, so the picks of the datum input stay unread.
 A class-923 feature that states no plane by these rules carries the loss
@@ -6731,6 +6761,9 @@ closed one-entity profile when a same-feature generated cylinder binds that
 identity. Without that generated-cylinder binding, it remains construction
 geometry.
 
+The first circle of a section stream is a labelled `entity(circle)` record, also
+when the section around it is positional. That record belongs to the saved
+entities of the section whose bytes hold it.
 A saved line, arc, or circle with complete section-space geometry and an
 `order_table` join defines a neutral sketch entity under that row's `ext_id`.
 Every saved-section row remains a sketch design entity when its analytic

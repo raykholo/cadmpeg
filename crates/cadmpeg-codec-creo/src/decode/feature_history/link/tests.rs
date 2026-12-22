@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::super::link::{
     link_feature_sketch_history, ordered_family_surface_bindings_for_feature, profile_segment_ids,
     retained_table_circle_is_generated_profile, retained_table_circle_source,
-    section_entity_is_generated_profile,
+    section_entity_generates_path_face, section_entity_is_generated_profile,
 };
 
 fn section_scan() -> crate::container::ContainerScan<'static> {
@@ -584,4 +584,61 @@ fn retained_table_circle_reads_the_complete_owned_section() {
     assert!(!admitted(false, Some(7)));
     assert!(!admitted(true, None));
     assert!(!admitted(true, Some(8)));
+}
+
+#[test]
+fn a_path_feature_face_marks_its_source_entity_as_profile() {
+    let table = crate::feature::entity::FeatureEntityTable::new(
+        7,
+        29,
+        [31, 32]
+            .into_iter()
+            .map(
+                |entity_id| crate::feature::entity::FeatureEntityTableEntry {
+                    payload: crate::feature::entity::entry_payload(200, Some(11), None, None),
+                    entity_id,
+                    prefixed: false,
+                    offset: 0,
+                    end_offset: 0,
+                },
+            )
+            .collect(),
+        &std::collections::BTreeSet::new(),
+        0,
+    )
+    .with_surface_ids([31, 32]);
+    let surfaces = [31, 32].map(|id| crate::surface::SurfaceRow {
+        id,
+        kind: crate::surface::SurfaceKind::Spline,
+        feature_id: 7,
+        reversed: false,
+        boundary_type: crate::surface::BoundaryType::Code00,
+        next_surface: 0,
+        offset: 0,
+    });
+    let row = |form: u8| {
+        let mut body = b"\xe3\xf6\x83\x95\xe1".to_vec();
+        body.push(form);
+        crate::feature::rows::FeatureRow {
+            feature_id: 7,
+            root_schema_class: Some(crate::feature::schema::SchemaClass::Protrusion),
+            stream_offset: 0,
+            body: body.try_into().expect("two-byte row"),
+            body_offset: 100,
+            offset: 99,
+        }
+    };
+    let marked = |form, source| {
+        section_entity_generates_path_face(
+            &[row(form)],
+            Some(7),
+            source,
+            std::slice::from_ref(&table),
+            &surfaces,
+        )
+    };
+    assert!(marked(4, 11));
+    assert!(marked(8, 11));
+    assert!(!marked(1, 11));
+    assert!(!marked(4, 12));
 }

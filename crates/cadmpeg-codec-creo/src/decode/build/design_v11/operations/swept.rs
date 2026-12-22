@@ -176,7 +176,18 @@ pub(super) fn sweep(
         partial: true,
         operation: FeatureOperation::Sweep(Box::new(Sweep {
             section: SweepSection::Profile(selections::profile(&value.profile, holder, stated)),
-            path: selections::unread(),
+            path: value
+                .path
+                .as_ref()
+                .filter(|sketch| {
+                    stated.owners.owner(sketch).is_some_and(|owner| {
+                        owner == holder || stated.names.precedes(owner, holder)
+                    })
+                })
+                .and_then(|sketch| {
+                    selections::named(vec![selections::picked(PickTarget::Sketch(sketch.clone()))])
+                })
+                .unwrap_or_else(selections::unread),
             controls: SweepControls {
                 orientation: None,
                 twist: None,

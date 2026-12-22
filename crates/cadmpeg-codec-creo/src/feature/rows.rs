@@ -1895,6 +1895,21 @@ pub(crate) fn revolution_extents(
     result
 }
 
+/// The feature form of a trajectory sweep.
+pub(crate) const TRAJECTORY_SWEEP_FORM: u32 = 4;
+/// The feature form of a blend.
+pub(crate) const BLEND_FORM: u32 = 8;
+
+/// The feature form that every row of the feature states.
+pub(crate) fn unanimous_form(rows: &[FeatureRow], feature_id: u32) -> Option<u32> {
+    let mut forms = rows
+        .iter()
+        .filter(|row| row.feature_id == feature_id)
+        .map(FeatureRow::feature_form);
+    let first = forms.next()??;
+    forms.all(|form| form == Some(first)).then_some(first)
+}
+
 /// The one-sided angle of a feature below a full turn, in degrees. Every row
 /// of the feature must select the same angle. The sense is not part of it.
 pub(crate) fn partial_revolution_degrees(
