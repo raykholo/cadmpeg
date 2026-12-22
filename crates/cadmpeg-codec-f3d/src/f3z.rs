@@ -110,7 +110,7 @@ pub(crate) fn decode<'a>(
     ctx: &DecodeContext<'a>,
     scan: &ContainerScan<'a>,
 ) -> Result<Decoded, CodecError> {
-    decode_with_compact(ctx, scan, false)
+    decode_with_compact(ctx, scan, true)
 }
 
 pub(crate) fn decode_full<'a>(

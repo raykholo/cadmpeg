@@ -2880,7 +2880,7 @@ pub(crate) fn start_standalone<'h>(
         std::mem::take(&mut buffers.solved),
         ctx,
         scan,
-        NativeCompact::Standalone,
+        NativeCompact::Off,
     )?;
     let body_tails = projection_tails(ctx, scan, &mut decoded);
     decoded.records.compact_histories(
@@ -2918,7 +2918,6 @@ pub(crate) fn finish_standalone(
     drop(histories);
     decoded.clear_projection_inputs();
     decoded.retain_image(source_image)?;
-    compact_source_backed_native(&mut decoded.ir, &mut decoded.source_fidelity);
     Ok(decoded.into_decoded())
 }
 
