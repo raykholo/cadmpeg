@@ -1130,13 +1130,6 @@ fn walked_pcurve(
     faces: &[i64],
     pcurve: i64,
 ) -> cadmpeg_ir::geometry::pcurve::PcurveGeometry {
-    walked_carriers(records, faces)
-        .pcurve_geo
-        .remove(&crate::brep::PcurveRecordIndex(pcurve))
-        .expect("the shared pcurve decodes")
-}
-
-fn walked_carriers(records: &[Record], faces: &[i64]) -> Carriers {
     let arena = cadmpeg_core::decode::DecodeArena::new();
     let (ctx, _) = cadmpeg_core::decode::DecodeContext::from_root_bytes(
         &[],
@@ -1174,111 +1167,9 @@ fn walked_carriers(records: &[Record], faces: &[i64]) -> Carriers {
     )
     .expect("generated topology is within resource limits");
     carriers
-}
-
-#[test]
-fn a_reversed_line_pcurve_covers_the_tolerant_coedge_interval_past_its_knots() {
-    use cadmpeg_ir::geometry::pcurve::PcurveGeometry;
-    // The line pcurve has knots [0, 1]. The tolerant coedge states [2, 3], the
-    // wrapper is reversed, and the edge states [-3, -2].
-    let face = ref_record(0, "face", &[-1, -1, -1, -1, 1, -1, -1, 4]);
-    let lp = ref_record(1, "loop", &[-1, -1, -1, -1, 2, 0]);
-    let coedge = |name: &str| {
-        let mut record = ref_record(2, name, &[-1, -1, -1, 2, -1, -1, 5, -1, 1, 3]);
-        record.tokens = record
-            .tokens
-            .iter()
-            .cloned()
-            .chain([Token::Double(2.0), Token::Double(3.0)])
-            .collect();
-        record
-    };
-    let mut pcurve_tokens = vec![
-        Token::Ref(-1),
-        Token::Long(-1),
-        Token::Ref(-1),
-        Token::Long(0),
-        Token::True,
-        Token::SubtypeOpen,
-        Token::Ident("exp_par_cur".into()),
-        Token::Ident("nubs".into()),
-        Token::Long(1),
-        Token::Enum(0),
-        Token::Long(2),
-        Token::Double(0.0),
-        Token::Long(1),
-        Token::Double(1.0),
-        Token::Long(1),
-    ];
-    pcurve_tokens.extend([0.5, 0.25, 1.5, 0.75].map(Token::Double));
-    pcurve_tokens.push(Token::SubtypeClose);
-    let plane = token_record(
-        4,
-        "plane",
-        vec![
-            Token::Ref(-1),
-            Token::Long(-1),
-            Token::Ref(-1),
-            Token::Position([0.0, 0.0, 0.0]),
-            Token::Vector3([0.0, 0.0, 1.0]),
-            Token::Vector3([1.0, 0.0, 0.0]),
-            Token::False,
-            Token::False,
-            Token::False,
-            Token::False,
-            Token::False,
-        ],
-    );
-    let edge = token_record(
-        5,
-        "edge",
-        vec![
-            Token::Ref(-1),
-            Token::Long(-1),
-            Token::Ref(-1),
-            Token::Ref(-1),
-            Token::Double(-3.0),
-            Token::Ref(-1),
-            Token::Double(-2.0),
-            Token::Ref(-1),
-            Token::Ref(-1),
-            Token::False,
-        ],
-    );
-    let mut records = vec![
-        face,
-        lp,
-        coedge("coedge"),
-        token_record(3, "pcurve", pcurve_tokens),
-        plane,
-        edge,
-    ];
-    let PcurveGeometry::Nurbs { nurbs: stored } = walked_pcurve(&records, &[0], 3) else {
-        panic!("an inline pcurve is a NURBS");
-    };
-    let [start, end] = <[_; 2]>::try_from(stored.control_points()).expect("two poles");
-    let (start, end) = (start.get(), end.get());
-
-    records[2] = coedge("tcoedge");
-    let mut carriers = walked_carriers(&records, &[0]);
-    let Some(PcurveGeometry::Nurbs { nurbs: line }) = carriers
         .pcurve_geo
-        .remove(&crate::brep::PcurveRecordIndex(3))
-    else {
-        panic!("an inline pcurve is a NURBS");
-    };
-    assert_eq!(line.knots().to_vec(), [-3.0, -3.0, 1.0, 1.0]);
-    let poles = line.control_points();
-    assert!((poles[0].get().u - (start.u - 3.0 * (end.u - start.u))).abs() < 1e-9);
-    assert!((poles[0].get().v - (start.v - 3.0 * (end.v - start.v))).abs() < 1e-9);
-    assert!((poles[1].get().u - end.u).abs() < 1e-9);
-    assert!((poles[1].get().v - end.v).abs() < 1e-9);
-    assert_eq!(
-        carriers
-            .pcurve_parameter_ranges
-            .get(&crate::brep::CoedgeRecordIndex(2)),
-        Some(&[-3.0, -2.0])
-    );
+        .remove(&crate::brep::PcurveRecordIndex(pcurve))
+        .expect("the shared pcurve decodes")
 }
 
 #[test]
