@@ -423,7 +423,7 @@ fn station_on_endpoint(
     point: FinitePoint3,
     edge: &crate::feature::edge_selection::geometry::EdgeGeometry,
 ) -> bool {
-    const EPS_STATION_ENDPOINT_MM: f64 = 1.0e-5;
+    use crate::feature::edge_selection::geometry::EPS_STATION_ENDPOINT_MM;
     [edge.start, edge.end]
         .iter()
         .any(|end| point.as_raw().distance(*end.as_raw()) <= EPS_STATION_ENDPOINT_MM)

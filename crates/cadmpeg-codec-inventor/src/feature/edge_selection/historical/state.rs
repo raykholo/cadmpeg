@@ -25,7 +25,7 @@ const MAX_INPUT_STATES: usize = 8;
 
 /// Cap of live records that the state walk of one part inspects.
 // resource-cap: MAX_INPUT_STATE_WORK = 4
-const MAX_INPUT_STATE_WORK: usize = 1 << 22;
+pub(super) const MAX_INPUT_STATE_WORK: usize = 1 << 22;
 
 /// Depth of the record window of one input edge: the edge, its vertices and
 /// carrier, the points of the vertices, and the coedges, loops, and faces that

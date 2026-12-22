@@ -18,6 +18,7 @@ use crate::feature::operation::{Operation, Operations};
 use crate::pmdc::{state_content_header, u32_list_with_context, Cursor, PmDcReference};
 
 mod state;
+mod stations;
 
 /// The largest generator array that the reader admits in a direct edge selector.
 // resource-cap: MAX_SELECTOR_GENERATORS = 1
@@ -358,6 +359,7 @@ pub(crate) fn project(
     inventory: &crate::feature::FeatureInventory,
     states: Option<&dyn ResultStates>,
 ) -> Result<(), CodecError> {
+    stations::project(ctx, nodes, operations, inventory, states)?;
     join_input_states(ctx, nodes, operations, inventory, states)?;
     if inventory.edge_inputs.historical.is_empty()
         && inventory.edge_inputs.input_state.borrow().is_empty()

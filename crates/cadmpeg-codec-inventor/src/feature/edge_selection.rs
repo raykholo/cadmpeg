@@ -27,6 +27,8 @@ pub(crate) mod historical;
 
 #[derive(Debug, Default)]
 pub(super) struct EdgeInventory {
+    pub(super) segment_sources: HashSet<u32>,
+    pub(super) station_notes: std::cell::RefCell<Vec<cadmpeg_ir::report::loss::LossNote>>,
     pub(super) names: HashMap<(String, u32), Option<EdgeName>>,
     pub(super) geometry: HashMap<(String, u32), geometry::EdgeGeometry>,
     pub(super) generated_sources: Option<HashMap<u32, SourceNames>>,
@@ -571,11 +573,13 @@ pub(super) fn inventory(
             ..EdgeInventory::default()
         });
     }
+    let mut segment_sources = HashSet::new();
     let mut selectors = Vec::new();
     let mut stored_selectors = Vec::new();
     let mut face_selectors = Vec::new();
     let mut sample_geometry = false;
     let mut has_flange = false;
+    let mut has_variable_fillet = false;
     let mut tokens = HashSet::new();
     for segment in &document.segments {
         if segment.kind != SegmentKind::PmDc {
@@ -618,6 +622,14 @@ pub(super) fn inventory(
         );
         let mut face_sources = HashMap::<u32, usize>::new();
         for record in &table.records {
+            if let Ok(source) = historical::source(record.payload, version) {
+                segment_sources.insert(source);
+            }
+            has_variable_fillet |= record.type_id
+                == [
+                    0x50, 0xa8, 0x7a, 0xca, 0xd2, 0x11, 0x52, 0x2d, 0x00, 0x08, 0x3e, 0xab, 0x1b,
+                    0x14, 0xdc, 0x09,
+                ];
             has_flange |= record.type_id == super::sheet_metal::flange::TYPE;
             sample_geometry |= record.type_id == super::sheet_metal::flange::TYPE
                 && super::sheet_metal::style::prefix_len(version).is_some();
@@ -708,7 +720,8 @@ pub(super) fn inventory(
         || (stored_selectors.is_empty()
             && face_selectors.is_empty()
             && (selectors.is_empty() || !names_joined(carrier.schema, has_flange))
-            && !name_corners)
+            && !name_corners
+            && !has_variable_fillet)
     {
         return Ok(EdgeInventory {
             unavailable: Some(if tokens.len() == 1 {
@@ -775,6 +788,7 @@ pub(super) fn inventory(
             generated_sources_complete,
             historical,
             historical_generators,
+            segment_sources,
             selectors: state_selectors,
             state_join,
             unavailable,
@@ -798,6 +812,8 @@ pub(super) fn inventory(
             .map(|(source, name)| ((token.clone(), source), name))
             .collect(),
         geometry,
+        segment_sources,
+        station_notes: std::cell::RefCell::default(),
         selectors: state_selectors,
         state_join,
         generated_sources,
@@ -1081,6 +1097,7 @@ pub(crate) fn native_losses(
 ) -> Vec<cadmpeg_ir::report::loss::LossNote> {
     let operations = nodes.operations;
     let mut losses = empty_item_losses(inventory, nodes);
+    losses.extend(inventory.edge_inputs.station_notes.borrow().iter().cloned());
     losses.extend(empty_set_losses(inventory, operations));
     losses.extend(historical::native_losses(operations));
     losses.extend(historical::pieces_losses(inventory, operations));

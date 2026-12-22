@@ -1376,7 +1376,17 @@ must equal the sole member of the set edge collection. Several edges are
 refused because chain order is not proved.
 
 The edge uses the existing persistent edge selection path and input-state
-witness. A station is stated as a CADIR point only when it equals a picked
+witness. When the listed selector source index is absent from the segment
+and the feature is bound to its input state, the first and last stations
+are read as the two vertices of the picked edge. The decoder accepts exactly
+one input-state edge with those endpoints, in either order, within 1e-5 mm,
+and charges `feature.variable-fillet-edge-assumed`. Closed endpoints, several
+matching edges, and no match retain the operand with
+`feature.variable-fillet-edge-native` and the reason `closed-edge`,
+`multiple-matches`, or `no-match`. An unavailable input state uses
+`unbound-input-state` or `unbound-or-unread-input-state`. A stored selector
+keeps the persistent-selection rule even when its join fails. Interior
+stations do not select the edge. A station is stated as a CADIR point only when it equals a picked
 input-edge endpoint within 1e-5 mm. Other points are refused; an interior
 curve membership proof is not implemented. One station, an invalid list
 count, unresolved operands, and unproved chain order retain the feature

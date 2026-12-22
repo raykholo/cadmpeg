@@ -21,6 +21,8 @@ use cadmpeg_ir::units::UnitVector3;
 
 use super::{generated, is_edge, matched_qualified, EdgeName, Selector};
 
+pub(crate) const EPS_STATION_ENDPOINT_MM: f64 = 1.0e-5;
+
 const CM_TO_MM: f64 = 10.0;
 const EPS_EDGE_REVISION_POINT_MM: f64 = 1.0e-5;
 /// Unit length of the ellipse axis and its orthogonality to the major axis.
