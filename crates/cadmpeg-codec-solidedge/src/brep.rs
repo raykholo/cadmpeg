@@ -212,9 +212,8 @@ pub(crate) struct StoredBodies {
 /// Whether a body of the partition has the construction role.
 pub(crate) fn has_construction_body(records: &PrimaryRecords<'_>) -> bool {
     let nodes: Nodes<'_> = records.nodes().map(|node| (node.index(), node)).collect();
-    let roles = role_values(&nodes);
     nodes.values().any(|node| {
-        node.kind() == kind::BODY && body_role(&roles, node.index()) == Some(ROLE_CONSTRUCTION)
+        node.kind() == kind::BODY && body_role(&nodes, node.index()) == Some(ROLE_CONSTRUCTION)
     })
 }
 
@@ -236,11 +235,10 @@ pub(crate) fn body_keys(records: &PrimaryRecords<'_>, stream: u32) -> BTreeMap<u
 /// The bodies of the partition that have the design role.
 pub(crate) fn design_bodies(records: &PrimaryRecords<'_>, stream: u32) -> Vec<BodyId> {
     let nodes: Nodes<'_> = records.nodes().map(|node| (node.index(), node)).collect();
-    let roles = role_values(&nodes);
     nodes
         .values()
         .filter(|node| {
-            node.kind() == kind::BODY && body_role(&roles, node.index()) == Some(ROLE_DESIGN)
+            node.kind() == kind::BODY && body_role(&nodes, node.index()) == Some(ROLE_DESIGN)
         })
         .map(|node| body_id(stream, node.index()))
         .collect()
