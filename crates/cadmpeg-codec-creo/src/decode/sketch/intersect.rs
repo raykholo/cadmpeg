@@ -608,8 +608,8 @@ pub(in crate::decode) fn trimmed_section_segment_geometry_with_missing_line(
         {
             return None;
         }
-        let start_angle = second[1].atan2(second[0]);
-        let mut end_angle = first[1].atan2(first[0]);
+        let start_angle = first[1].atan2(first[0]);
+        let mut end_angle = second[1].atan2(second[0]);
         while end_angle <= start_angle {
             end_angle += std::f64::consts::TAU;
         }

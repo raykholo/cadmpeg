@@ -21,6 +21,8 @@ use crate::decode::sketch_transfer::identity::{
 };
 use crate::decode::sketch_transfer::loci::section_saved_entity;
 
+/// Largest angle between a stored arc parameter and its endpoint.
+const EPS_ARC_PARAMETER_ANGLE: f64 = 1.0e-6;
 const EPS_POINT_NONZERO: f64 = 1.0e-12;
 const EPS_RADIUS_AGREEMENT: f64 = 1.0e-9;
 const EPS_DENOMINATOR_NONZERO: f64 = 1.0e-12;
@@ -92,8 +94,8 @@ pub(in crate::decode) fn section_arc_geometry(
     {
         return None;
     }
-    let start = second_offset[1].atan2(second_offset[0]);
-    let mut end = first_offset[1].atan2(first_offset[0]);
+    let start = first_offset[1].atan2(first_offset[0]);
+    let mut end = second_offset[1].atan2(second_offset[0]);
     while end <= start {
         end += std::f64::consts::TAU;
     }
@@ -402,6 +404,18 @@ pub(in crate::decode) fn saved_section_arc_carrier(
     SectionArcCarrier::new([center_u, center_v], radius)
 }
 
+/// Whether the stored parameters of a saved arc are the angles of its
+/// endpoints, `t0` at `end1` and `t1` at `end2`. An absent parameter states
+/// nothing. A disagreement leaves the sense unread.
+fn saved_arc_parameters_agree(parameters: [Option<f64>; 2], angles: [f64; 2]) -> bool {
+    parameters.into_iter().zip(angles).all(|(parameter, angle)| {
+        parameter.is_none_or(|parameter| {
+            let turn = (parameter - angle).rem_euclid(std::f64::consts::TAU);
+            turn.min(std::f64::consts::TAU - turn) <= EPS_ARC_PARAMETER_ANGLE
+        })
+    })
+}
+
 /// The arc facts recovered from a saved-section row.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::decode) struct SavedSectionArc {
@@ -446,11 +460,12 @@ pub(in crate::decode) fn saved_section_arc(
     {
         return None;
     }
-    let start = second[1].atan2(second[0]);
-    let mut end = first[1].atan2(first[0]);
+    let start = first[1].atan2(first[0]);
+    let mut end = second[1].atan2(second[0]);
     while end <= start {
         end += std::f64::consts::TAU;
     }
+    saved_arc_parameters_agree(arc.parameters, [start, end]).then_some(())?;
     Some(SavedSectionArc {
         center: carrier.center,
         radius: carrier.radius,
@@ -547,11 +562,12 @@ pub(in crate::decode) fn saved_section_entity_geometry(
             {
                 return None;
             }
-            let start_angle = second[1].atan2(second[0]);
-            let mut end_angle = first[1].atan2(first[0]);
+            let start_angle = first[1].atan2(first[0]);
+            let mut end_angle = second[1].atan2(second[0]);
             while end_angle <= start_angle {
                 end_angle += std::f64::consts::TAU;
             }
+            saved_arc_parameters_agree(arc.parameters, [start_angle, end_angle]).then_some(())?;
             Some((
                 arc.entity_id,
                 SectionGeometry::arc(

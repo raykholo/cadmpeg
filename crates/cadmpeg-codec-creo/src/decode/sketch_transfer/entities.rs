@@ -203,7 +203,6 @@ pub(super) fn transfer_section_entities(
             || !unique_segment_ids.contains(&segment.external_id)
             || matches!(geometry, SectionGeometry::ReferenceLine { .. });
         let point_ids = segment.point_ids();
-        let reverse = [point_ids[1], point_ids[0]];
         let endpoints = match (&geometry, segment.kind) {
             (SectionGeometry::Native { native_kind }, _) if native_kind == "line" => {
                 &point_ids[..1]
@@ -213,8 +212,11 @@ pub(super) fn transfer_section_entities(
             {
                 &point_ids[..1]
             }
-            (_, crate::feature::definitions::FeatureSegmentKind::Arc(_)) => &reverse[..],
-            (_, crate::feature::definitions::FeatureSegmentKind::Line(_)) => &point_ids[..],
+            (
+                _,
+                crate::feature::definitions::FeatureSegmentKind::Line(_)
+                | crate::feature::definitions::FeatureSegmentKind::Arc(_),
+            ) => &point_ids[..],
             (_, crate::feature::definitions::FeatureSegmentKind::Point(_)) => &point_ids[..1],
         };
         let endpoint_refs = admitted_endpoint_refs(sketch_id, endpoints.iter().copied());
@@ -251,10 +253,9 @@ pub(super) fn transfer_section_entities(
             Exactness::ByteExact,
         )?;
         let point_ids = segment.point_ids();
-        let reverse = [point_ids[1], point_ids[0]];
         let endpoints = match segment.kind {
-            crate::feature::definitions::FeatureSegmentKind::Arc(_) => &reverse[..],
-            crate::feature::definitions::FeatureSegmentKind::Line(_) => &point_ids[..],
+            crate::feature::definitions::FeatureSegmentKind::Line(_)
+            | crate::feature::definitions::FeatureSegmentKind::Arc(_) => &point_ids[..],
             crate::feature::definitions::FeatureSegmentKind::Point(_) => &point_ids[..1],
         };
         let endpoint_refs = admitted_endpoint_refs(sketch_id, endpoints.iter().copied());

@@ -85,10 +85,27 @@ fn saved_arc_joins_through_order_table() {
             center: cadmpeg_ir::units::FinitePoint2::new(cadmpeg_ir::math::Point2::new(0.0, 0.0))
                 .expect("finite center fixture"),
             radius: cadmpeg_ir::scalar::PositiveLength::new(2.0).expect("positive length fixture"),
-            start_angle: Angle::new(std::f64::consts::PI).expect("finite angle fixture"),
-            end_angle: Angle::new(3.0 * std::f64::consts::FRAC_PI_2).expect("finite angle fixture"),
+            start_angle: Angle::new(-std::f64::consts::FRAC_PI_2).expect("finite angle fixture"),
+            end_angle: Angle::new(std::f64::consts::PI).expect("finite angle fixture"),
         })
     );
+    // Stored parameters are the endpoint angles in order. A pair that states
+    // the other order leaves the arc unread.
+    for (parameters, read) in [
+        ([Some(3.0 * std::f64::consts::FRAC_PI_2), Some(std::f64::consts::PI)], true),
+        ([Some(std::f64::consts::PI), Some(3.0 * std::f64::consts::FRAC_PI_2)], false),
+    ] {
+        let mut stated = definition.clone();
+        let Some(crate::feature::definitions::FeatureSavedEntity::Arc(arc)) = stated
+            .saved_section
+            .as_mut()
+            .and_then(|section| section.entities.first_mut())
+        else {
+            panic!("saved arc fixture");
+        };
+        arc.parameters = parameters;
+        assert_eq!(saved_section_arc(&stated, &segment).is_some(), read);
+    }
     assert_eq!(
         saved_section_segment_point_coordinates(&definition, &segment)
             .map(std::iter::Iterator::collect::<Vec<_>>),

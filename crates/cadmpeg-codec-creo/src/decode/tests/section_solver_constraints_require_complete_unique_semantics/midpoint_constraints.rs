@@ -499,7 +499,7 @@ fn section_solver_midpoints_preserve_saved_geometry_and_coordinate_constraints()
         .0
         .kind,
         SectionRelationKind::Midpoint {
-            point: SectionLocus::End(
+            point: SectionLocus::Start(
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:13".to_string())
                     .expect("valid test fixture")
             ),

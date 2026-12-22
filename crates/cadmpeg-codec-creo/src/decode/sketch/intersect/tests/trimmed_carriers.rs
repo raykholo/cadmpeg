@@ -300,8 +300,8 @@ fn arc_carriers_use_trim_vertices() {
             SectionGeometry::arc(
                 cadmpeg_ir::math::Point2::new(0.0, 0.0),
                 Length::new(2.0).expect("finite length fixture"),
-                Angle::new(-std::f64::consts::FRAC_PI_2).expect("finite angle fixture"),
-                Angle::new(std::f64::consts::PI).expect("finite angle fixture")
+                Angle::new(std::f64::consts::PI).expect("finite angle fixture"),
+                Angle::new(3.0 * std::f64::consts::FRAC_PI_2).expect("finite angle fixture")
             )
             .expect("valid test fixture")
         )
@@ -406,8 +406,8 @@ fn arc_carriers_use_trim_vertices() {
             SectionGeometry::arc(
                 cadmpeg_ir::math::Point2::new(0.0, 0.0),
                 Length::new(2.0).expect("finite length fixture"),
-                Angle::new(-std::f64::consts::FRAC_PI_2).expect("finite angle fixture"),
-                Angle::new(std::f64::consts::PI).expect("finite angle fixture")
+                Angle::new(std::f64::consts::PI).expect("finite angle fixture"),
+                Angle::new(3.0 * std::f64::consts::FRAC_PI_2).expect("finite angle fixture")
             )
             .expect("valid test fixture")
         )
