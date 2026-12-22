@@ -2,8 +2,8 @@
 //! Section sketch entity emission and placed section curves.
 
 use super::super::feature_history::link::{
-    retained_table_circle_is_generated_profile, section_entity_generates_path_face,
-    section_entity_is_generated_profile, section_generated_profile_surface_kinds,
+    section_entity_generates_path_face, section_entity_is_generated_profile,
+    section_generated_profile_surface_kinds,
 };
 use super::super::native::annotate;
 use super::super::sketch::geometry::{saved_profile_chains, saved_section_entity_geometry};
@@ -104,6 +104,10 @@ pub(super) struct SectionEntityTransfer<'a> {
     pub unique_saved_ids: &'a BTreeSet<u32>,
     pub ambiguous_segment_ids: &'a BTreeSet<u32>,
     pub complete_segment_table: bool,
+    /// The circle that [`retained_table_circle_profile_source`] names.
+    ///
+    /// [`retained_table_circle_profile_source`]: super::super::feature_history::link::retained_table_circle_profile_source
+    pub retained_circle_source: Option<u32>,
     pub segment_geometries: &'a BTreeMap<usize, Option<SectionGeometry>>,
     pub resolved_segment_geometries: &'a BTreeMap<usize, Option<SectionGeometry>>,
     pub circle_geometries: &'a BTreeMap<usize, SectionGeometry>,
@@ -133,6 +137,7 @@ pub(super) fn transfer_section_entities(
         unique_saved_ids,
         ambiguous_segment_ids,
         complete_segment_table,
+        retained_circle_source,
         segment_geometries,
         resolved_segment_geometries,
         circle_geometries,
@@ -681,13 +686,7 @@ pub(super) fn transfer_section_entities(
                     &scan.surfaces.rows,
                 )
             }) || matches!(geometry, SectionGeometry::Circle { .. })
-                && retained_table_circle_is_generated_profile(
-                    complete_segment_table,
-                    definition,
-                    external_id,
-                    &scan.features.entity_tables,
-                    &scan.surfaces.rows,
-                )
+                && retained_circle_source == Some(external_id)
         });
         let Some(curve_id) = typed_sketch_section_curve_id(sketch_id, &suffix) else {
             continue;

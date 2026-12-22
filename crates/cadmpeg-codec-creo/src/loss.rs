@@ -257,6 +257,9 @@ pub(crate) enum CreoLossCode {
     FeatureBlendSectionAxesInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
+    /// A sweep profile circle is the only source of the sweep table that the
+    /// section holds.
+    FeatureSweepProfileInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -485,6 +488,7 @@ impl CreoLossCode {
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
+            Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -650,6 +654,7 @@ impl CreoLossCode {
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureSweepProfileInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -817,6 +822,7 @@ impl CreoLossCode {
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureSweepProfileInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1037,6 +1043,7 @@ mod tests {
                 "feature.sweep-path-inferred",
                 "feature.blend-section-axes-inferred",
                 "feature.shell-direction-inferred",
+                "feature.sweep-profile-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",

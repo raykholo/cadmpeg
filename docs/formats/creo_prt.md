@@ -5610,7 +5610,8 @@ Every other class-`200` entry is non-surface and names a source. When the
 `segtab` table is complete and exactly one of those sources is a `segtab` or
 `order_table` external identifier of the section, and that entity is a circle,
 it is the closed one-entity profile of the sweep. A source that the section does
-not hold selects no profile entity.
+not hold selects no profile entity. The cylinder itself names no source, so
+this profile is inferred by elimination.
 
 A blind class-917 circular section sweep instead has four entries with classes
 `204, 203, 200, 200`. The first two entries are the cap uses. Exactly one cap

@@ -129,21 +129,19 @@ pub(in super::super) fn generated_profile_entry_is_admissible(
         })
 }
 
-/// Whether a complete section's circle is the source of the one cylinder of a
-/// sweep table that also retains sources the section no longer holds.
-pub(in super::super) fn retained_table_circle_is_generated_profile(
+/// The source of the one cylinder of a complete section's sweep table that also
+/// retains sources the section no longer holds. A circle of the section with
+/// this identifier is the sweep's profile.
+pub(in super::super) fn retained_table_circle_profile_source(
     segment_table_complete: bool,
     definition: &crate::feature::definitions::FeatureDefinition,
-    source_entity_id: u32,
     tables: &[crate::feature::entity::FeatureEntityTable],
     rows: &[crate::surface::SurfaceRow],
-) -> bool {
+) -> Option<u32> {
     if !segment_table_complete {
-        return false;
+        return None;
     }
-    let Some(feature_id) = definition.identity.owner_feature_id() else {
-        return false;
-    };
+    let feature_id = definition.identity.owner_feature_id()?;
     let section_ids = definition
         .segments
         .iter()
@@ -155,46 +153,38 @@ pub(in super::super) fn retained_table_circle_is_generated_profile(
                 .flat_map(|order| order.stored_rows().map(|row| row.external_id)),
         )
         .collect::<BTreeSet<_>>();
-    retained_table_circle_source(feature_id, source_entity_id, &section_ids, tables, rows)
+    retained_table_circle_source(feature_id, &section_ids, tables, rows)
 }
 
-/// The table form of [`retained_table_circle_is_generated_profile`]: two owned
-/// cap planes, then one owned source-less cylinder among rowless sources of
-/// which exactly one is in `section_ids`.
+/// The table form of [`retained_table_circle_profile_source`]: two owned cap
+/// planes, then one owned source-less cylinder among rowless sources of which
+/// exactly one is in `section_ids`.
 fn retained_table_circle_source(
     feature_id: u32,
-    source_entity_id: u32,
     section_ids: &BTreeSet<u32>,
     tables: &[crate::feature::entity::FeatureEntityTable],
     rows: &[crate::surface::SurfaceRow],
-) -> bool {
-    let Some(table) = exactly_one(tables.iter().filter(|table| {
+) -> Option<u32> {
+    let table = exactly_one(tables.iter().filter(|table| {
         table.feature_id == feature_id && table.surface_ids_iter().next().is_some()
-    })) else {
-        return false;
-    };
+    }))?;
     let [first, second, rest @ ..] = table.entries.as_slice() else {
-        return false;
+        return None;
     };
-    let Some(cylinder) = exactly_one(
+    let cylinder = exactly_one(
         rest.iter()
             .filter(|entry| entry.source_entity_id().is_none()),
-    ) else {
-        return false;
-    };
-    let Some(profile) = exactly_one(rest.iter().filter(|entry| {
+    )?;
+    let profile = exactly_one(rest.iter().filter(|entry| {
         entry
             .source_entity_id()
             .is_some_and(|source| section_ids.contains(&source))
-    })) else {
-        return false;
-    };
+    }))?;
     if table.table_class_id != 29
         || first.class_id() != 204
         || second.class_id() != 203
         || first.source_entity_id().is_some()
         || second.source_entity_id().is_some()
-        || profile.source_entity_id() != Some(source_entity_id)
         || !rest.iter().all(|entry| entry.class_id() == 200)
         || !rest
             .iter()
@@ -207,9 +197,9 @@ fn retained_table_circle_source(
                 .any(|prior| prior.entity_id == entry.entity_id)
         })
     {
-        return false;
+        return None;
     }
-    [
+    let owned = [
         (first, crate::surface::SurfaceKind::Plane),
         (second, crate::surface::SurfaceKind::Plane),
         (cylinder, crate::surface::SurfaceKind::Cylinder),
@@ -219,7 +209,8 @@ fn retained_table_circle_source(
         table.contains_surface_id(entry.entity_id)
             && crate::surface::unique_surface_row(rows, entry.entity_id)
                 .is_some_and(|row| row.feature_id == feature_id && row.kind == kind)
-    })
+    });
+    owned.then(|| profile.source_entity_id()).flatten()
 }
 
 pub(in super::super) fn section_entity_is_generated_profile(

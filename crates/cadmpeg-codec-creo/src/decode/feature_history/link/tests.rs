@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::link::{
     link_feature_sketch_history, ordered_family_surface_bindings_for_feature, profile_segment_ids,
-    retained_table_circle_is_generated_profile, retained_table_circle_source,
+    retained_table_circle_profile_source, retained_table_circle_source,
     section_entity_generates_path_face, section_entity_is_generated_profile,
 };
 
@@ -467,7 +467,10 @@ fn retained_table_circle_binds_the_one_source_the_section_holds() {
     let (table, rows) = retained_circle_fixture();
     let tables = std::slice::from_ref(&table);
     let section = std::collections::BTreeSet::from([0, 11]);
-    assert!(retained_table_circle_source(7, 11, &section, tables, &rows));
+    assert_eq!(
+        retained_table_circle_source(7, &section, tables, &rows),
+        Some(11)
+    );
     // The strict two-cap and rowless forms do not admit this table.
     assert!(!circular_profile_admitted(tables, &rows));
 }
@@ -482,49 +485,34 @@ fn retained_table_circle_refuses_an_unproven_source() {
             .collect::<std::collections::BTreeSet<_>>()
     };
     // A second source the section holds competes for the cylinder.
-    assert!(!retained_table_circle_source(
-        7,
-        11,
-        &ids(&[3, 11]),
-        tables,
-        &rows
-    ));
-    // The asked entity is not the source the section holds.
-    assert!(!retained_table_circle_source(
-        7,
-        3,
-        &ids(&[11]),
-        tables,
-        &rows
-    ));
+    assert_eq!(
+        retained_table_circle_source(7, &ids(&[3, 11]), tables, &rows),
+        None
+    );
+    // The source the section holds is the only one named.
+    assert_eq!(
+        retained_table_circle_source(7, &ids(&[3]), tables, &rows),
+        Some(3)
+    );
     // No source is in the section.
-    assert!(!retained_table_circle_source(
-        7,
-        11,
-        &ids(&[0]),
-        tables,
-        &rows
-    ));
+    assert_eq!(
+        retained_table_circle_source(7, &ids(&[0]), tables, &rows),
+        None
+    );
     // A second source-less entry leaves the cylinder unselected.
     let mut competing = table.clone();
     competing.entries[2] = competing.entries[5].clone();
     competing.entries[2].entity_id = 41;
-    assert!(!retained_table_circle_source(
-        7,
-        11,
-        &ids(&[11]),
-        std::slice::from_ref(&competing),
-        &rows
-    ));
+    assert_eq!(
+        retained_table_circle_source(7, &ids(&[11]), std::slice::from_ref(&competing), &rows),
+        None
+    );
     // A materialized retired source is not a retained state.
     let materialized = table.clone().with_surface_ids([29, 30, 32, 41]);
-    assert!(!retained_table_circle_source(
-        7,
-        11,
-        &ids(&[11]),
-        std::slice::from_ref(&materialized),
-        &rows
-    ));
+    assert_eq!(
+        retained_table_circle_source(7, &ids(&[11]), std::slice::from_ref(&materialized), &rows),
+        None
+    );
 }
 
 fn circle_section_definition(
@@ -572,18 +560,17 @@ fn retained_table_circle_reads_the_complete_owned_section() {
     let (table, rows) = retained_circle_fixture();
     let tables = std::slice::from_ref(&table);
     let admitted = |complete, owner| {
-        retained_table_circle_is_generated_profile(
+        retained_table_circle_profile_source(
             complete,
             &circle_section_definition(owner, 1),
-            11,
             tables,
             &rows,
         )
     };
-    assert!(admitted(true, Some(7)));
-    assert!(!admitted(false, Some(7)));
-    assert!(!admitted(true, None));
-    assert!(!admitted(true, Some(8)));
+    assert_eq!(admitted(true, Some(7)), Some(11));
+    assert_eq!(admitted(false, Some(7)), None);
+    assert_eq!(admitted(true, None), None);
+    assert_eq!(admitted(true, Some(8)), None);
 }
 
 #[test]

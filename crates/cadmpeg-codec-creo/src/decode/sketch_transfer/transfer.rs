@@ -4,7 +4,7 @@
 use super::super::coverage::SketchSegmentTransferCoverage;
 use super::super::feature_history::dimensions::planned_feature_dimension_parameter_ids;
 use super::super::feature_history::link::{
-    retained_table_circle_is_generated_profile, section_entity_is_generated_profile,
+    retained_table_circle_profile_source, section_entity_is_generated_profile,
     section_generated_profile_surface_kinds,
 };
 use super::super::native::annotate;
@@ -431,6 +431,12 @@ pub(in super::super) fn transfer_sketches(
                 generated_profile_geometries.push((segment.external_id, geometry.clone()));
             }
         }
+        let retained_circle_source = retained_table_circle_profile_source(
+            complete_segment_table,
+            definition,
+            &scan.features.entity_tables,
+            &scan.surfaces.rows,
+        );
         for segment in definition
             .segments
             .iter()
@@ -452,13 +458,8 @@ pub(in super::super) fn transfer_sketches(
                 expected_kinds,
                 &scan.features.entity_tables,
                 &scan.surfaces.rows,
-            ) || retained_table_circle_is_generated_profile(
-                complete_segment_table,
-                definition,
-                segment.external_id,
-                &scan.features.entity_tables,
-                &scan.surfaces.rows,
-            ) {
+            ) || retained_circle_source == Some(segment.external_id)
+            {
                 generated_profile_geometries.push((segment.external_id, geometry.clone()));
             }
         }
@@ -495,6 +496,7 @@ pub(in super::super) fn transfer_sketches(
                 unique_saved_ids: &unique_saved_ids,
                 ambiguous_segment_ids: &ambiguous_segment_ids,
                 complete_segment_table,
+                retained_circle_source,
                 segment_geometries: &segment_geometries,
                 resolved_segment_geometries: &resolved_segment_geometries,
                 circle_geometries: &circle_geometries,
@@ -508,6 +510,33 @@ pub(in super::super) fn transfer_sketches(
                 source_carriers,
             },
         )?;
+        if let Some(external_id) = retained_circle_source {
+            let id = sketch_entity_id(&sketch_id, external_id);
+            let stated = entities.iter().any(|entity| {
+                Some(&entity.id) == id.as_ref()
+                    && !entity.construction
+                    && matches!(entity.geometry, SectionGeometry::Circle { .. })
+            });
+            if stated
+                && !section_entity_is_generated_profile(
+                    complete_segment_table,
+                    definition.identity.owner_feature_id(),
+                    external_id,
+                    &[crate::surface::SurfaceKind::Cylinder],
+                    &scan.features.entity_tables,
+                    &scan.surfaces.rows,
+                )
+            {
+                losses.push(
+                    crate::loss::CreoLossCode::FeatureSweepProfileInferred.note(format!(
+                        "Circle {external_id} of feature definition {} is taken as the sweep \
+                         profile because it is the only source of the sweep table that the \
+                         section holds",
+                        definition.identity.id()
+                    )),
+                );
+            }
+        }
         for (external_id, offset) in solver_only_section_entities(definition) {
             let Some(id) = sketch_entity_id(&sketch_id, external_id) else {
                 continue;
