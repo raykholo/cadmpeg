@@ -331,6 +331,73 @@ fn dummy_plane_query_with_an_unlisted_face_id_places_the_sketch_on_its_plane() {
 }
 
 #[test]
+fn plain_created_plane_matches_dummy_and_follows_offset() {
+    for height in [7, 13] {
+        let make = |plain: bool| {
+            changed(&offset_bundle(false, "OFFSET"), |path, value| {
+                if path.ends_with("features.json") {
+                    value["features"][0]["parameters"][2]["expression"] =
+                        json!(format!("{height} mm"));
+                    value["features"][1]["parameters"][0]["queries"] = json!([{
+                        "queryString": if plain {
+                            "query=qCreatedBy(makeId(\"raised-datum\"),EntityType.FACE);"
+                        } else {
+                            "query=dummyQuery(id+\"raised-datum.planeOp\",EntityType.FACE);"
+                        },
+                        "deterministicIds": ["unstored-plane-face"]
+                    }]);
+                }
+            })
+        };
+        let (plain, report) = read(&make(true)).unwrap();
+        let (dummy, _) = read(&make(false)).unwrap();
+        let compressed = changed(&make(true), |path, value| {
+            if path.ends_with("features.json") {
+                value["features"][1]["parameters"][0]["queries"][0]["queryString"] =
+                    json!("query=qCompressed(1.0,\"%M4Sa$entityTypeS4$FACESb$historyTypeS8$CREATIONSb$operationIdA1S14$raised-datum.planeOpS9$queryTypeS5$DUMMY\",id);");
+            }
+        });
+        let (compressed, _) = read(&compressed).unwrap();
+        assert_eq!(sketch_frame(&plain), sketch_frame(&compressed));
+        assert_eq!(
+            design_kinds(&plain),
+            ["datum", "sketch", "extrude"],
+            "{:?}",
+            report.losses()
+        );
+        assert_eq!(sketch_frame(&plain), sketch_frame(&dummy));
+        assert_eq!(sketch_frame(&plain)["origin"]["z"], json!(height as f64));
+    }
+}
+
+#[test]
+fn plain_created_plane_requires_an_earlier_unsuppressed_plane() {
+    for case in ["unknown", "later", "suppressed"] {
+        let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
+            if !path.ends_with("features.json") {
+                return;
+            }
+            value["features"][1]["parameters"][0]["queries"] = json!([{
+                "queryString": format!("query=qCreatedBy(makeId(\"{}\"),EntityType.FACE);",
+                    if case == "unknown" { "missing" } else { "raised-datum" })
+            }]);
+            if case == "suppressed" {
+                value["features"][0]["suppressed"] = json!(true);
+            }
+            if case == "later" {
+                value["features"].as_array_mut().unwrap().swap(0, 1);
+            }
+        });
+        let (model, report) = read(&bytes).unwrap();
+        assert!(
+            !design_kinds(&model).iter().any(|kind| kind == "sketch"),
+            "{case}: {:?}",
+            report.losses()
+        );
+    }
+}
+
+#[test]
 fn compressed_created_plane_query_retains_stored_sketch_attachment() {
     let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
         if path.ends_with("features.json") {
