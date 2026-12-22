@@ -4760,6 +4760,17 @@ follow that byte. An entry of reference type `3` with such an array names a
 curve chain: the feature identifier and name of a sketch, and the identifiers of
 its curves. The entry does not state the role of the chain.
 
+The entity table of the sketch feature holds one entry of class `533` for each
+such curve identifier. The entry body opens with the compact identifier of the
+section entity that draws the curve, then `f6`. The join holds only for an entry
+of the named feature. A curve chain entry also identifies the `AllFeatur` row of
+the feature that it names, when no other record names that feature.
+
+The section of a curve chain is the one section definition that has the
+`gsec_ptr` name of the chain entry and the section entities of all its curves.
+The sketch feature of the chain owns it. A datum table of the sketch feature can
+hold the sketch plane; the datum in that table does not own the section.
+
 Multiple names for one feature define a
 display name only when their bytes agree.
 
