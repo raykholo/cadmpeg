@@ -4,7 +4,8 @@
 use super::super::coverage::SketchSegmentTransferCoverage;
 use super::super::feature_history::dimensions::planned_feature_dimension_parameter_ids;
 use super::super::feature_history::link::{
-    section_entity_is_generated_profile, section_generated_profile_surface_kinds,
+    retained_table_circle_is_generated_profile, section_entity_is_generated_profile,
+    section_generated_profile_surface_kinds,
 };
 use super::super::native::annotate;
 use super::super::sketch::coordinates::resolved_section_coordinates;
@@ -449,6 +450,12 @@ pub(in super::super) fn transfer_sketches(
                 definition.identity.owner_feature_id(),
                 segment.external_id,
                 expected_kinds,
+                &scan.features.entity_tables,
+                &scan.surfaces.rows,
+            ) || retained_table_circle_is_generated_profile(
+                complete_segment_table,
+                definition,
+                segment.external_id,
                 &scan.features.entity_tables,
                 &scan.surfaces.rows,
             ) {
