@@ -815,6 +815,10 @@ pub(crate) enum Slot {
     Dim(f64),
     /// A `CLSID_JDim` with this value, in the layout with `p` = 144.
     DimCompact(f64),
+    DimPrefix {
+        target_offset: usize,
+        value: f64,
+    },
     /// A `CLSID_JDim` whose repeated target differs from its target.
     DimBroken(f64),
     /// A `CLSID_JMRefAxis` through `point` along `direction`.
@@ -860,6 +864,10 @@ fn slot_object(id: u32, slot: Slot) -> Option<Object> {
         Slot::Double(value) => (14, value.to_le_bytes().to_vec()),
         Slot::Dim(value) => (15, dim_body(148, 7, 7, value)),
         Slot::DimCompact(value) => (15, dim_body(144, 7, 7, value)),
+        Slot::DimPrefix {
+            target_offset,
+            value,
+        } => (15, dim_body(target_offset, 7, 7, value)),
         Slot::DimBroken(value) => (15, dim_body(148, 7, 8, value)),
         Slot::Axis { point, direction } => {
             let mut body = vec![0_u8; 61 - 8];
@@ -981,10 +989,50 @@ pub(crate) fn extent_document_with_streams(
     slots: Slots,
     streams: &[(&str, Vec<u8>)],
 ) -> Vec<u8> {
+    extent_document_with_classes(
+        function,
+        frame,
+        members,
+        slots,
+        streams,
+        &EXTENT_CLASSES,
+        legacy::ProfileForm::Current,
+    )
+}
+
+fn extent_document_with_classes(
+    function: &str,
+    frame: &ProfileFrame,
+    members: &[Member2d],
+    slots: Slots,
+    streams: &[(&str, Vec<u8>)],
+    classes: &[&str],
+    profile_form: legacy::ProfileForm,
+) -> Vec<u8> {
     let mut body = part_body_with_profile(function, 72, EXTENT_SET + 1);
     let end = body.len() - 72 - 4;
     body.resize(end + 216 + 4, 0);
     let mut extra = profile_group(EXTENT_SET, frame, 1, 200, members);
+    if !matches!(profile_form, legacy::ProfileForm::Current) {
+        let profile = extra
+            .iter_mut()
+            .find(|object| object.id == EXTENT_SET + 1)
+            .unwrap();
+        profile.body = legacy::profile_body(frame, EXTENT_SET + 2, 1);
+        if matches!(profile_form, legacy::ProfileForm::WrongMarkers) {
+            put_words(&mut profile.body, 300, &[0]);
+        }
+        if matches!(profile_form, legacy::ProfileForm::Both) {
+            put_words(&mut profile.body, 127, &[EXTENT_SET + 2]);
+            put_words(&mut profile.body, 148, &[EXTENT_SET + 3]);
+            extra.push(Object {
+                id: EXTENT_SET + 3,
+                form: 7,
+                flags: 0,
+                body: profile_2d_body(&[]),
+            });
+        }
+    }
     let table = [
         (100, slots.kind),
         (128, slots.side),
@@ -1021,7 +1069,7 @@ pub(crate) fn extent_document_with_streams(
             }
         }
     }
-    let mut classes = EXTENT_CLASSES.to_vec();
+    let mut classes = classes.to_vec();
     if matches!(slots.third, Slot::ExternalKeyPoint) {
         classes.push("CLSID_JExtRefObject");
     }
@@ -1496,3 +1544,5 @@ pub(crate) fn assembly_copy_body(name: &str, reference: u32, plane: u32) -> Vec<
     body.extend_from_slice(&plane.to_le_bytes());
     body
 }
+
+pub(crate) mod legacy;
