@@ -25,6 +25,7 @@ mod loop_chain;
 mod lost_faces;
 mod merges;
 mod metadata_fallback;
+mod missing_bodies;
 mod nurbs_surfaces;
 mod offset_support;
 mod partition_merge;

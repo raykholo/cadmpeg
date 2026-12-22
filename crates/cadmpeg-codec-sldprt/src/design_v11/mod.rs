@@ -1035,7 +1035,20 @@ pub(crate) fn project(
             && matches!(&entity.definition, cadmpeg_ir::design::ops::sketch::EntityDefinition::Defined { form, .. }
                 if matches!(form.as_ref(), cadmpeg_ir::design::ops::sketch::EntityForm::BlockInstance(block) if block.angle.is_some() && block.scale.is_some()))
     }).filter_map(|entity| entity.native_ref.as_ref().map(cadmpeg_ir::ids::Identity::as_str)).collect();
-    imported::project(&mut features, histories, losses);
+    let local_sites = scan.map_or_else(Vec::new, |scan| {
+        crate::decode::all_local_body_streams(scan)
+            .into_iter()
+            .map(|(site, _)| format!("@{site}"))
+            .collect::<Vec<_>>()
+    });
+    imported::project(
+        &mut features,
+        histories,
+        &local_sites,
+        &bodies,
+        &ir.model.attributes,
+        losses,
+    );
     mirrored::project(&mut features, histories, losses);
     sheet_native::project(&mut features, histories, losses);
     native_values::project(

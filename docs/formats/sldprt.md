@@ -419,6 +419,10 @@ consistent scaling equations, and exact EOF closure. Opaque prefix, residual, an
 zero or `ff` bytes are valid opaque values. Their values do not select
 directory membership.
 
+A face-bearing BODY is identified by the BODY reference of its SHELL, or by
+that SHELL's REGION when the SHELL body reference is null; non-null SHELL and
+REGION body references must agree.
+
 ### 1.5 Parts
 
 Each part below has its own framing, and its end follows from that framing.
@@ -3519,12 +3523,13 @@ feature. `Contents/Config-<N>-StockBodies` holds source bodies for Insert Part
 and Mirror Part features. The section name supplies the stock-body role.
 Both sections carry partition transmit headers and use independent site
 namespaces. Stock bodies remain derived-feature inputs. Configuration body
-membership comes from the current partition. The stock-body role also applies
+membership comes from the current partition and its final feature-local bodies. The stock-body role also applies
 to the corresponding compound stream, with ASCII case-insensitive section
 names and either path separator.
 
 `Config-<N>-FeatureBodies/LocalBodies` holds the bodies an Imported feature owns. It starts with a
-`u32` LE count, which equals the stream count, i.e. one body per feature.
+`u32` LE feature count. Each feature entry stores its name and body framing.
+Each chained Parasolid transmission holds one body.
 
 Per feature, an MFC CString name (`ff fe ff`, a length byte, UTF-16LE), followed by one of two
 framings:
@@ -3546,9 +3551,30 @@ LocalBodies streams are present, the empty partition can stand without a
 `Config-<N>-Deltas` stream.
 
 **The bodies are independent.** Each stream reuses the same small attribute ids; each stream is its
-own site, never a partition with its deltas. A partition that carries geometry
-is the result of the features that follow the import, and its LocalBodies are then that
-import's input, not the part.
+own site, never a partition with its deltas. A feature entry's CString names
+the owning imported feature. The transmission order is local to that entry. A partition that carries geometry holds results
+of subsequent features. The local transmissions retain the imported states;
+current membership requires a relation that establishes survival, supersession,
+consumption and deletion for each body.
+
+A body stores its persistent integer identity in the whole `ATOM_ID_2001`
+list. `SW_INTERNAL_BODY_NAME` can carry a GUID for that body. A face stores
+its persistent identity in the whole `FACE_ID_2001` list. A later operation
+can change the body identity and keep the identities of faces that it does
+not change. A local body is superseded when a current Partition body carries
+its body identity, or when only that local body's face identities overlap
+with those of the Partition body. Distinct body-identity and face-identity
+matches that select different local bodies leave membership unresolved.
+`SDL/TYSA_NAME` supplies a display name; its absence supplies no identity.
+`SWIMPLICITBODYNAME_ID_U` names the feature that produced the stored body
+state. Body selections of later features can name consumed or deleted bodies.
+
+The decoder admits final local transmissions only from the active
+configuration. It keeps each transmission's geometry, name, colour and
+visibility in its own site namespace. It binds admitted imported bodies to
+their owning imported feature when the stored feature name resolves. Repeated
+stored identities, ambiguous face overlaps and unresolved membership retain
+`geometry.imported-bodies-not-transferred` diagnostics.
 
 **Tolerance fields.** The FACE, EDGE and VERTEX `tolerance` fields hold the
 missing-tolerance sentinel of [`parasolid.md`](parasolid.md) §5.1 or a real
