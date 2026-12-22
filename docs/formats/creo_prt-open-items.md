@@ -1128,9 +1128,23 @@ display name alone does not establish suppression or the current operation.
 Feature form `4` is a trajectory sweep and form `8` a blend. No stored field is
 known to state the role of the curve chain in the reference list of a form-`4`
 feature, the in-plane axes of a later form-`8` section, or the section order,
-start points, and end conditions of a blend. The join from the chain to a section
-uses the sketch name, and no join from the curve identifiers to section segments
-is known.
+start points, and end conditions of a blend.
+No stored field is known to tie the section of a form-`4` sweep to the start of
+its path. The sketch plane of the section is a datum of a feature that the sweep
+owns. A labelled definition before the section holds placement instructions of
+type `7360` whose first geometry operand is the path sketch feature or one of
+its curves; no read states which end of the path they select.
+
+Save one trajectory sweep whose path starts away from the model origin with a
+first segment that is parallel to no model axis, with a circle section offset
+from the start point by two different distances. Save it again with only the
+start point moved to the other end of the path. Compare the sketch-plane datum,
+the section frames, and the type-`7360` rows.
+
+The saved-section scalar lane reads `dd` as `40 0c`, and the endpoints of a
+saved arc read it as `c0 0c`. No read here states the sign for a saved line or a
+centre. Save one section with a line at a negative coordinate between 3.5 and 4.
+
 Save one trajectory sweep twice, changing only the selected path; one with a
 section that refers to the curves of a second sketch; one blend twice, changing
 only the start point of one section; and one blend twice, changing only the
