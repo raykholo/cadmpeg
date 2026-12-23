@@ -452,6 +452,7 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
         | Operation::DatumPlane(Some(_))
         | Operation::CoordinateSystem(Some(_))
         | Operation::StoredGeometry
+        | Operation::DatumPoints(_)
         | Operation::Shell { .. }
         | Operation::TreeNode(_)
         | Operation::Helix(Helix {
