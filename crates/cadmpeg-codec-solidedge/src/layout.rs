@@ -1926,6 +1926,8 @@ pub(crate) mod attached_contour_slots {
     pub(crate) const RELIEF_WIDTH: usize = 376;
     /// Offset of `relief_length` (`u32`, little-endian). Spec §15.8.
     pub(crate) const RELIEF_LENGTH: usize = 404;
+    /// Offset of `corner_relief` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const CORNER_RELIEF: usize = 432;
     /// Offset of `miter_position` (`u32`, little-endian). Spec §15.8.
     pub(crate) const MITER_POSITION: usize = 460;
     /// Offset of `miter_type_1` (`u32`, little-endian). Spec §15.8.

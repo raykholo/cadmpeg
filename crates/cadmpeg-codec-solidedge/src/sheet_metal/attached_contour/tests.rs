@@ -16,7 +16,8 @@ use cadmpeg_ir::topology::Unstated;
 
 use crate::loss::SolidEdgeLossCode;
 use crate::test_support::{
-    attached_contour_document, AttachedContour, EdgeSpec, Member2d, ProfileFrame, Slot,
+    attached_contour_document, related_contour_document, variable_table, AttachedContour, EdgeSpec,
+    Member2d, ProfileFrame, Slot,
 };
 use crate::SolidEdgeCodec;
 
@@ -65,6 +66,7 @@ fn slots() -> Vec<(usize, Slot)> {
         (348, Slot::Double(51.0)),
         (376, Slot::Double(0.004)),
         (404, Slot::Double(0.005)),
+        (432, Slot::Double(56.0)),
         (460, Slot::Double(44.0)),
         (828, Slot::Double(175.0)),
     ]
@@ -287,7 +289,7 @@ fn relief_type_53_states_no_relief() {
 
 #[test]
 fn a_missing_scalar_slot_is_unread_and_the_flange_is_still_stated() {
-    for after in [152, 264, 292, 348, 376, 404] {
+    for after in [152, 264, 292, 348, 376, 404, 432] {
         let result = decode_slots(&with(after, Slot::Empty));
         assert_eq!(flange(&result).0, 1, "{after}");
         assert_eq!(count(&result, UNREAD), 1, "{after}");
@@ -531,4 +533,158 @@ fn a_flange_without_a_corner_treatment_slot_assumes_none() {
     assert_eq!(option(&result, "corner_treatment"), None);
     assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (0, 3));
     assert_eq!(result.ir().design.features[0].unstated, None);
+}
+
+/// The objects that hold the relief width and the relief length of the document
+/// in a [`variable_table`].
+const WIDTH_VARIABLE: u32 = 1006;
+const LENGTH_VARIABLE: u32 = 1007;
+
+/// A flange with the relief dimensions `width` and `length`, in metres, in a
+/// document whose rule states a relief width of 1 mm and a length of zero.
+fn decode_related(width: f64, length: f64, relations: &[(usize, u32)]) -> DecodeResult {
+    let mut slots = slots();
+    slots.retain(|(at, _)| ![376, 404].contains(at));
+    slots.extend([(376, Slot::Double(width)), (404, Slot::Double(length))]);
+    let records: Vec<(u32, f64)> = (2..=13)
+        .map(|index| (index, if index == 7 { 0.0 } else { 0.001 }))
+        .collect();
+    let spec = AttachedContour {
+        frame: &XZ,
+        members: &upright(),
+        first: &[FIRST],
+        on_plane: false,
+        more: &[],
+        slots: &slots,
+    };
+    let bytes = related_contour_document(
+        &spec,
+        relations,
+        &[("CustomPropertyVariableInfo", variable_table(12, &records))],
+    );
+    SolidEdgeCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap()
+}
+
+/// The stated width and depth of the relief, in millimetres.
+fn relief(result: &DecodeResult) -> (Option<f64>, Option<f64>) {
+    let relief = flange(result).3.relief.as_ref().unwrap();
+    [&relief.width, &relief.depth]
+        .map(|dimension| {
+            dimension.as_ref().map(|dimension| {
+                let Dimension::Literal(value) = dimension else {
+                    panic!("expected a literal length");
+                };
+                value.get()
+            })
+        })
+        .into()
+}
+
+fn overrides() -> NativeOption {
+    NativeOption::Bool(Dimension::Literal(true))
+}
+
+#[test]
+fn a_relief_that_follows_the_document_is_stated_by_the_rule_without_a_loss() {
+    let result = decode_related(0.001, 0.0, &[(376, WIDTH_VARIABLE), (404, LENGTH_VARIABLE)]);
+    assert_eq!(relief(&result), (None, None));
+    let rule = &result.ir().design.sheet_metal_rules[0];
+    let Some(Dimension::Literal(width)) = &rule.bend.relief.as_ref().unwrap().width else {
+        panic!("expected the relief width of the rule");
+    };
+    assert!((width.get() - 1.0).abs() <= EPS_VALUE);
+    for name in [
+        "relief_length",
+        "relief_width_overrides_rule",
+        "relief_length_overrides_rule",
+    ] {
+        assert_eq!(option(&result, name), None, "{name}");
+    }
+    assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (0, 2));
+    assert_eq!(result.ir().design.features[0].unstated, None);
+}
+
+#[test]
+fn a_zero_relief_length_of_the_flange_stays_native_with_a_loss() {
+    let result = decode_related(0.001, 0.0, &[(376, WIDTH_VARIABLE)]);
+    assert_eq!(relief(&result), (None, None));
+    let Some(NativeOption::Length(Dimension::Literal(length))) = option(&result, "relief_length")
+    else {
+        panic!("expected the stored relief length");
+    };
+    assert!(length.get().abs() <= EPS_VALUE);
+    assert_eq!(option(&result, "relief_width_overrides_rule"), None);
+    assert_eq!(
+        option(&result, "relief_length_overrides_rule"),
+        Some(&overrides())
+    );
+    assert_eq!(count(&result, UNREAD), 1);
+    assert_eq!(result.ir().design.features[0].unstated, None);
+}
+
+#[test]
+fn a_relation_to_another_object_is_not_the_document_value() {
+    // 0.0015 m is 1.5 mm and 0.0025 m is 2.5 mm.
+    let result = decode_related(0.0015, 0.0025, &[(376, LENGTH_VARIABLE), (404, 77)]);
+    let (Some(width), Some(depth)) = relief(&result) else {
+        panic!("expected the values of the flange");
+    };
+    assert!((width - 1.5).abs() <= EPS_VALUE);
+    assert!((depth - 2.5).abs() <= EPS_VALUE);
+    for name in [
+        "relief_width_overrides_rule",
+        "relief_length_overrides_rule",
+    ] {
+        assert_eq!(option(&result, name), Some(&overrides()), "{name}");
+    }
+    assert_eq!(count(&result, UNREAD), 0);
+}
+
+#[test]
+fn a_negative_relief_length_marks_the_flange_incomplete() {
+    let result = decode_slots(&with(404, Slot::Double(-0.001)));
+    assert_eq!(count(&result, UNREAD), 1);
+    assert_eq!(
+        result.ir().design.features[0].unstated,
+        Some(Unstated::Members)
+    );
+}
+
+#[test]
+fn a_corner_relief_of_a_flange_that_meets_no_other_flange_charges_no_loss() {
+    for kind in [54, 55, 56, 142] {
+        let result = decode_slots(&with(432, Slot::Double(f64::from(kind))));
+        assert_eq!(
+            option(&result, "corner_relief"),
+            Some(&integer(i64::from(kind)))
+        );
+        assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (0, 2));
+        assert_eq!(result.ir().design.features[0].unstated, None);
+    }
+}
+
+#[test]
+fn a_corner_relief_of_a_flange_on_two_edges_is_reported_and_keeps_the_flange_complete() {
+    for (kind, assumed) in [(54, 3), (55, 3), (56, 2), (142, 3)] {
+        let result = decode(&AttachedContour {
+            frame: &XZ,
+            members: &upright(),
+            first: &[FIRST],
+            on_plane: false,
+            more: &[SECOND],
+            slots: &with(432, Slot::Double(f64::from(kind))),
+        });
+        assert_eq!(count(&result, ASSUMED), assumed, "{kind}");
+        assert_eq!(count(&result, UNREAD), 0, "{kind}");
+        assert_eq!(result.ir().design.features[0].unstated, None);
+    }
+}
+
+#[test]
+fn an_unlisted_corner_relief_kind_is_unread() {
+    let result = decode_slots(&with(432, Slot::Double(57.0)));
+    assert_eq!(option(&result, "corner_relief"), Some(&integer(57)));
+    assert_eq!(count(&result, UNREAD), 1);
 }

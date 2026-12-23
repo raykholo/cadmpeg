@@ -31,7 +31,7 @@ use crate::psm::{Cluster, TypeTable};
 mod side;
 
 /// The function of a base contour flange.
-const FUNCTION: &str = "JMBaseContourFlangeFunction";
+pub(super) const FUNCTION: &str = "JMBaseContourFlangeFunction";
 
 /// The extent kind of a finite extent.
 const KIND_FINITE: f64 = 13.0;

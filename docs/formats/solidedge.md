@@ -3263,7 +3263,10 @@ for automatic end-plate trim and `254` for no automatic trim.
 The option mask uses bit `1` to include relief in the flange width, bit `2`
 to apply miter and bit `4` to apply automatic trim. The corner-relief kind
 uses `54` for bend-only relief, `55` for bend-and-face relief, `56` for rip
-relief and `142` for chained relief.
+relief and `142` for chained relief. The kind `56` is a corner without a
+relief. The corner relief cuts the sheet only where two flanges meet at a
+corner. In a flange that meets no other flange the kind changes no shape, and
+it does not make the feature incomplete.
 
 The dimension side is `97` for the inner sharp and `98` for the outer sharp.
 Each sharp is the intersection of the corresponding base and flange faces.
@@ -3275,7 +3278,9 @@ of the edge. The side value `2` turns the flange towards the normal of the
 base face and the side value `1` turns it against that normal. The material
 side is `1` for material inside, `2` for material outside and `9` for bend
 outside. The flange stores no thickness side. The relief type is `53` for no
-relief, `51` for a square relief and `52` for a round relief.
+relief, `51` for a square relief and `52` for a round relief. With the type
+`53` the relief width and the relief length keep their values and have no
+effect.
 
 The extent kind `140` is the part of the edge that remains after a setback
 from each end. The `CLSID_JDim` at offset 492 stores the setback from the
@@ -3419,11 +3424,12 @@ these object identifiers after the end of its function name:
 The slots at offsets 292 to 572 have the sequence of the slots at offsets 320
 to 712 of an attached contour flange (§15.8), without the four slots at offsets
 348, 376, 404 and 432 of that flange. Those four slots hold the relief type,
-the relief width, the relief length and a code that is not read. A base contour
-flange thus stores no bend relief. It starts a body, so no sheet exists at the
-ends of its bends that a relief can notch, and each bend has the full width of
-the flange. It stores no edge, thus it has no width along an edge. The extent
-distance at offset 208 is its full size along the bends.
+the relief width, the relief length and the corner relief kind. A base contour
+flange thus stores no bend relief and no corner relief kind. It starts a body,
+so no sheet exists at the ends of its bends that a relief can notch, and each
+bend has the full width of the flange. It stores no edge, thus it has no width
+along an edge. The extent distance at offset 208 is its full size along the
+bends.
 
 The miter position code `44` is a flange without a miter, as in §15.8. The
 decoder does not read the type, side and angle slots of the miter with that
@@ -3629,6 +3635,7 @@ after the end of its function name:
 | 348 | `Double Value Object` relief type |
 | 376 | `Double Value Object` relief width |
 | 404 | `Double Value Object` relief length |
+| 432 | `Double Value Object` corner relief kind |
 | 460 | `Double Value Object` miter position code |
 | 488 | `Double Value Object` first miter type code |
 | 516 | `Double Value Object` second miter type code |
@@ -3641,7 +3648,8 @@ after the end of its function name:
 | 884 | `Double Value Object` corner gap |
 
 The slots at offsets 180 to 292 have the order of the slots at offsets 152 to
-264 of a base contour flange (§15.5). The relief types are those of §15.3.
+264 of a base contour flange (§15.5). The relief types and the corner relief
+kinds are those of §15.3.
 The profile starts at an end of an edge, in a plane normal to that edge.
 Where offset 96 names the proxy of the first edge, the proxy at offset 740
 holds one record for each further edge and the identifier is zero where the
@@ -3678,7 +3686,7 @@ a wall. The relief type does not change a corner where two edges meet.
 The slot at offset 828 of a feature can name no object. The decoder assumes
 that such a flange has no corner treatment.
 
-The codes at offsets 320, 432, 600, 628, 712 and 772 are not read.
+The codes at offsets 320, 600, 628, 712 and 772 are not read.
 
 A flange that stores no edge has the extent kind `13`. It runs the distance at
 offset 236 from the profile plane, and the projection side at offset 208 gives
@@ -3698,14 +3706,39 @@ width is the extent of the notch along the edge. The relief length is the depth
 of the notch, counted from the start of the bend. A round relief adds a half
 circle of diameter equal to the width beyond that depth (§15.3).
 
+A relief width or a relief length follows the document when an `Assoc subsystem
+Standard Relation implementation` object (§15.3) names the flange object at
+offset 99 and the document variable object at offset 127. The variable is the
+relief width of §15.1 index 6 for offset 376 and the relief length of §15.1
+index 7 for offset 404. The flange object then holds a copy of the document
+value. A document relief length of zero is valid: the notch ends at the start of
+the bend. The decoder states no width or length for a value that follows the
+document. The rule states it, and the feature charges no loss. A relation to
+another object is not the document value, and the decoder states the value that
+the flange object holds. A value without a relation to the variable is set on
+the flange, and the native option `relief_width_overrides_rule` or
+`relief_length_overrides_rule` states this where the document has a rule. A zero
+that does not follow the document has no field in the relief of the IR. It stays
+a native option, charges `sheet-metal.contour-flange-unread` and does not mark
+the feature incomplete.
+
+Offset 432 stores the corner relief kind, and the decoder states it as the
+native option `corner_relief`. A flange that is the only bent feature of the
+part and has at most one edge meets no other flange, so its kind changes no
+shape and charges no loss. In another flange the kinds `54`, `55` and `142`
+charge `sheet-metal.contour-flange-attachment-assumed`, because the decoder does
+not establish whether two flanges meet at a corner. The kind does not mark the
+feature incomplete.
+
 `sheet-metal.contour-flange-attachment-assumed` reports the assumed width, the
-assumed side and the assumed projection sides. Other extent kinds and side
-codes leave the width or the side unstated. The codes stay native options. CADIR
-states no miter and no corner treatment for a contour flange. The miter position
-and the corner treatment code are native options. For a miter, the type codes,
-side codes and angles are native options too, and for an open or closed corner
-the gap is. A miter or a corner treatment marks the feature incomplete and
-charges `sheet-metal.contour-flange-unread`. The neutral factor is also a native
+assumed side, the assumed projection sides and a corner relief that can cut a
+corner. Other extent kinds and side codes leave the width or the side unstated.
+The codes stay native options. CADIR states no miter and no corner treatment
+for a contour flange. The miter position and the corner treatment code are
+native options. For a miter, the type codes, side codes and angles are native
+options too, and for an open or closed corner the gap is. A miter or a corner
+treatment marks the feature incomplete and charges
+`sheet-metal.contour-flange-unread`. The neutral factor is also a native
 option. A field that does not read marks the feature incomplete and charges
 `sheet-metal.contour-flange-unread`. A profile, a first edge or the distance of
 a flange without an edge that does not read leaves the feature unresolved with

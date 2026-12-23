@@ -30,7 +30,7 @@ use crate::proxy::{sheet_edges, UNREAD_EDGE_RECORD};
 use crate::psm::{Cluster, Object, TypeTable};
 
 /// The function of a hem.
-const FUNCTION: &str = "JMHemAssocFunction";
+pub(super) const FUNCTION: &str = "JMHemAssocFunction";
 /// The class of an edge selection.
 const PROXY_CLASS: &str = "CLSID_JMTopologyProxy";
 

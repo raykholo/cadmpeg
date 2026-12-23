@@ -2521,6 +2521,7 @@ Parsed by:
 | 348 | 4 | `relief_type` | `u32` | little | spec | \| 348 \| `Double Value Object` relief type \| |
 | 376 | 4 | `relief_width` | `u32` | little | spec | \| 376 \| `Double Value Object` relief width \| |
 | 404 | 4 | `relief_length` | `u32` | little | spec | \| 404 \| `Double Value Object` relief length \| |
+| 432 | 4 | `corner_relief` | `u32` | little | spec | \| 432 \| `Double Value Object` corner relief kind \| |
 | 460 | 4 | `miter_position` | `u32` | little | spec | \| 460 \| `Double Value Object` miter position code \| |
 | 488 | 4 | `miter_type_1` | `u32` | little | spec | \| 488 \| `Double Value Object` first miter type code \| |
 | 516 | 4 | `miter_type_2` | `u32` | little | spec | \| 516 \| `Double Value Object` second miter type code \| |
@@ -2546,7 +2547,8 @@ Unstated regions:
 - `296..348` (52 B): Other feature fields.
 - `352..376` (24 B): Other feature fields.
 - `380..404` (24 B): Other feature fields.
-- `408..460` (52 B): Other feature fields.
+- `408..432` (24 B): Other feature fields.
+- `436..460` (24 B): Other feature fields.
 - `464..488` (24 B): Other feature fields.
 - `492..516` (24 B): Other feature fields.
 - `520..544` (24 B): Other feature fields.

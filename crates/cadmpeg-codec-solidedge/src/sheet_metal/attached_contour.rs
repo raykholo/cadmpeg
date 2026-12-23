@@ -5,12 +5,16 @@
 //! profile, the edges or the extent, the sheet thickness, the inside bend
 //! radius and the bend relief. `CadIr` has no miter or corner treatment for
 //! this operation, so both stay native options and mark the feature incomplete.
+//! The corner relief kind is a native option too. It changes no shape where the
+//! flange meets no other flange.
 //!
 //! A feature whose profile, first edge or distance does not read stays
 //! unresolved. A
 //! slot that does not read adds `sheet-metal.contour-flange-unread` and leaves
 //! its field unstated. Stored lengths are metres; the design states
 //! millimetres.
+
+use std::collections::BTreeSet;
 
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::construction::FrameValue;
@@ -25,14 +29,15 @@ use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
 use cadmpeg_ir::design::options::{
     NativeOption, NativeOptions, SymmetricMeasure, Thickness, WallSide,
 };
-use cadmpeg_ir::design::selection::OrderedSelection;
+use cadmpeg_ir::design::selection::{OrderedSelection, Picks};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::{Angle, FiniteReal, Length, NonNegativeLength};
+use cadmpeg_ir::scalar::{Angle, FiniteReal, Length, NonNegativeLength, PositiveLength};
 use cadmpeg_ir::topology::Unstated;
 
-use super::{code_of, features_of, millimetres, option_key, positive};
+use super::flange::relations;
+use super::{code_of, features_of, millimetres, option_key, positive, ReliefVariables};
 use crate::extents::{
     double_slot, is, measure_slot, model_point, named, profile_selection, sketch_frame, slot,
 };
@@ -47,6 +52,13 @@ use crate::psm::{Cluster, Object, TypeTable};
 const FUNCTION: &str = "JMContourFlangeFunction";
 /// The class of an edge selection.
 const PROXY_CLASS: &str = "CLSID_JMTopologyProxy";
+/// The functions of the features that can meet the flange at a corner.
+const BENT_FUNCTIONS: [&str; 4] = [
+    FUNCTION,
+    super::flange::FUNCTION,
+    super::contour::FUNCTION,
+    super::hem::FUNCTION,
+];
 
 /// The extent kind of a flange that runs a distance from the profile plane.
 const KIND_FINITE: i64 = 13;
@@ -63,6 +75,11 @@ const BOTH_SIDES: i64 = 3;
 const RELIEF_SQUARE: f64 = 51.0;
 const RELIEF_ROUND: f64 = 52.0;
 const RELIEF_NONE: f64 = 53.0;
+/// The corner relief kinds (§15.3).
+const CORNER_RELIEF_BEND_ONLY: i64 = 54;
+const CORNER_RELIEF_BEND_AND_FACE: i64 = 55;
+const CORNER_RELIEF_NONE: i64 = 56;
+const CORNER_RELIEF_CHAINED: i64 = 142;
 /// The miter position of a flange without a miter (§15.8).
 const MITER_NONE: i64 = 44;
 /// The corner treatments (§15.8).
@@ -83,17 +100,25 @@ struct Reader<'a, 'b> {
     object: &'a Object<'b>,
     end: usize,
     entry: u32,
+    /// The own object and the variable object of each relation.
+    relations: &'a BTreeSet<(u32, u32)>,
+    /// The losses of fields that the feature does not hold.
     unread: Vec<LossNote>,
+    /// The losses of fields that the feature holds only as native options.
+    native: Vec<LossNote>,
 }
 
 impl<'a> Reader<'a, '_> {
+    fn note(&self, reason: &str) -> LossNote {
+        SolidEdgeLossCode::SheetMetalContourFlangeUnread.note(format!(
+            "the contour flange of feature object {:#x} does not state a field: {reason}",
+            self.entry
+        ))
+    }
+
     fn report(&mut self, reason: &str) {
-        self.unread.push(
-            SolidEdgeLossCode::SheetMetalContourFlangeUnread.note(format!(
-                "the contour flange of feature object {:#x} does not state a field: {reason}",
-                self.entry
-            )),
-        );
+        let note = self.note(reason);
+        self.unread.push(note);
     }
 
     fn take<T>(&mut self, result: Result<T, String>) -> Option<T> {
@@ -307,7 +332,70 @@ impl<'a> Reader<'a, '_> {
         true
     }
 
-    fn relief(&mut self) -> Option<Relief> {
+    /// The corner relief kind, as a native option. `true` where the kind cuts
+    /// a corner between two flanges.
+    fn corner_relief(&mut self, options: &mut NativeOptions) -> bool {
+        match self.code(
+            slots::CORNER_RELIEF,
+            "corner_relief",
+            "corner relief kind",
+            options,
+        ) {
+            None | Some(CORNER_RELIEF_NONE) => false,
+            Some(CORNER_RELIEF_BEND_ONLY | CORNER_RELIEF_BEND_AND_FACE | CORNER_RELIEF_CHAINED) => {
+                true
+            }
+            Some(code) => {
+                self.report(&format!(
+                    "the corner relief kind {code} is not 54, 55, 56 or 142"
+                ));
+                false
+            }
+        }
+    }
+
+    /// One dimension of the relief. `None` without a loss where a relation
+    /// binds it to `variable`, the document variable of the rule: it follows
+    /// the rule. A zero stays the native option `name`.
+    fn relief_length(
+        &mut self,
+        after: usize,
+        what: &str,
+        name: &str,
+        variable: Option<u32>,
+        options: &mut NativeOptions,
+    ) -> Option<Dimension<PositiveLength>> {
+        if let Some(variable) = variable {
+            let own = slot(self.object, self.end, after);
+            if own.is_ok_and(|own| self.relations.contains(&(own, variable))) {
+                return None;
+            }
+        }
+        let metres = self.double(after, what)?;
+        if variable.is_some() {
+            if let Some(key) = option_key(&format!("{name}_overrides_rule")) {
+                options.insert(key, NativeOption::Bool(Dimension::Literal(true)));
+            }
+        }
+        if metres == 0.0 {
+            if let (Some(key), Some(zero)) = (option_key(name), millimetres(0.0)) {
+                options.insert(key, NativeOption::Length(Dimension::Literal(zero)));
+            }
+            let note = self.note(&format!(
+                "the {what} is zero, which the relief cannot hold; it stays a native option"
+            ));
+            self.native.push(note);
+            return None;
+        }
+        let length = positive(metres);
+        if length.is_none() {
+            self.report(&format!("the {what} {metres} is not positive"));
+        }
+        length
+    }
+
+    /// The bend relief. `rule` names the document variables of the stated rule.
+    fn relief(&mut self, rule: ReliefVariables, options: &mut NativeOptions) -> Option<Relief> {
         let code = self.double(slots::RELIEF_TYPE, "relief type")?;
         let shape = if is(code, RELIEF_NONE) {
             return None;
@@ -319,19 +407,23 @@ impl<'a> Reader<'a, '_> {
             self.report(&format!("the relief type {code} is not 51, 52 or 53"));
             None
         };
-        let mut length = |after, what: &str| {
-            let metres = self.double(after, what)?;
-            let length = positive(metres);
-            if length.is_none() {
-                self.report(&format!("the {what} {metres} is not positive"));
-            }
-            length
-        };
         Some(Relief {
             shape,
-            width: length(slots::RELIEF_WIDTH, "relief width"),
+            width: self.relief_length(
+                slots::RELIEF_WIDTH,
+                "relief width",
+                "relief_width",
+                rule.width,
+                options,
+            ),
             width_ratio: None,
-            depth: length(slots::RELIEF_LENGTH, "relief length"),
+            depth: self.relief_length(
+                slots::RELIEF_LENGTH,
+                "relief length",
+                "relief_length",
+                rule.length,
+                options,
+            ),
         })
     }
 }
@@ -364,7 +456,15 @@ fn attachment(frame: &FrameValue, edge: &EdgeLine) -> Option<Vector3> {
         .find(|end| (*end - origin).dot(normal).abs() <= EPS_ATTACHMENT)
 }
 
-fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<LossNote>), String> {
+/// The operation and its assumptions. `variables` names the relief variables of
+/// the document, and `alone` is whether no other feature of the part bends the
+/// sheet.
+fn flange(
+    reader: &mut Reader<'_, '_>,
+    variables: ReliefVariables,
+    alone: bool,
+    ir: &CadIr,
+) -> Result<(SheetMetal, Vec<LossNote>), String> {
     let entry = reader.entry;
     let profile = slot(reader.object, reader.end, slots::PROFILE)?;
     let sketch = crate::sketches::stated_sketch(ir, &feature_id(entry), profile, "contour flange")?;
@@ -407,7 +507,7 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
         if to_end && run.is_some() {
             assume(
                 "the extent kind 14 is read as the full length of each edge; the codes at \
-                 offsets 320, 432, 600, 628, 712 and 772 are not read",
+                 offsets 320, 600, 628, 712 and 772 are not read",
             );
             width = Some(FlangeWidth::Full);
         } else if to_end {
@@ -515,7 +615,22 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
     ) {
         native_options.insert(key, NativeOption::Real(Dimension::Literal(factor)));
     }
-    let relief = reader.relief();
+    let rule = if ir.design.sheet_metal_rules.is_empty() {
+        ReliefVariables::default()
+    } else {
+        variables
+    };
+    let relief = reader.relief(rule, &mut native_options);
+    let one_edge = match &edges {
+        None => true,
+        Some(edges) => matches!(&edges.picks, Picks::Named(picks) if picks.as_slice().len() == 1),
+    };
+    if reader.corner_relief(&mut native_options) && !(alone && one_edge) {
+        assume(
+            "the corner relief kind is a native option; whether the flange meets another flange \
+             at a corner that it cuts is not established",
+        );
+    }
     reader.miter(&mut native_options);
     if !reader.corner(&mut native_options) {
         assume("the feature stores no corner treatment and none is assumed");
@@ -551,9 +666,15 @@ pub(crate) fn project(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     listed: &[Listed],
+    variables: ReliefVariables,
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
 ) {
+    let relations = relations(cluster, types);
+    let bent: usize = BENT_FUNCTIONS
+        .iter()
+        .map(|function| features_of(cluster, types, listed, function).len())
+        .sum();
     for (entry, object, end) in features_of(cluster, types, listed, FUNCTION) {
         let mut reader = Reader {
             cluster,
@@ -561,11 +682,14 @@ pub(crate) fn project(
             object: &object,
             end,
             entry,
+            relations: &relations,
             unread: Vec::new(),
+            native: Vec::new(),
         };
-        let read = flange(&mut reader, ir);
+        let read = flange(&mut reader, variables, bent == 1, ir);
         let incomplete = !reader.unread.is_empty();
         losses.append(&mut reader.unread);
+        losses.append(&mut reader.native);
         match read {
             Ok((operation, mut assumed)) => {
                 losses.append(&mut assumed);

@@ -39,7 +39,7 @@ use crate::proxy::{edge_line, sheet_edges, UNREAD_EDGE_RECORD};
 use crate::psm::{Cluster, Object, TypeTable};
 
 /// The function of a flange.
-const FUNCTION: &str = "JMMultiFlangeFunction";
+pub(super) const FUNCTION: &str = "JMMultiFlangeFunction";
 /// The class of an edge selection.
 const PROXY_CLASS: &str = "CLSID_JMTopologyProxy";
 /// The class of the object that binds a flange value to a document variable.
@@ -101,20 +101,29 @@ fn reported(losses: &mut Losses<'_>, object: u32, reason: &str) {
         )));
 }
 
-/// The flange object identifiers that a relation binds to a document
-/// variable.
-fn bound_objects(cluster: &Cluster<'_>, types: &TypeTable) -> BTreeSet<u32> {
+/// The flange object identifier and the variable object identifier of each
+/// relation (§15.3).
+pub(super) fn relations(cluster: &Cluster<'_>, types: &TypeTable) -> BTreeSet<(u32, u32)> {
     cluster
         .objects()
         .filter(|object| {
             object.bytes.len() == standard_relation::LEN
                 && types.class_name(object.form, object.flags) == Some(RELATION_CLASS)
         })
-        .filter(|object| {
-            View::u32_le_at(object.bytes, standard_relation::VARIABLE_OBJECT)
-                .is_some_and(|variable| variable != 0)
+        .filter_map(|object| {
+            let own = View::u32_le_at(object.bytes, standard_relation::OWN_OBJECT)?;
+            let variable = View::u32_le_at(object.bytes, standard_relation::VARIABLE_OBJECT)?;
+            (variable != 0).then_some((own, variable))
         })
-        .filter_map(|object| View::u32_le_at(object.bytes, standard_relation::OWN_OBJECT))
+        .collect()
+}
+
+/// The flange object identifiers that a relation binds to a document
+/// variable.
+fn bound_objects(cluster: &Cluster<'_>, types: &TypeTable) -> BTreeSet<u32> {
+    relations(cluster, types)
+        .into_iter()
+        .map(|(own, _)| own)
         .collect()
 }
 

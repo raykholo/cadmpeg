@@ -1646,7 +1646,8 @@ pub(crate) fn project<'a>(
     crate::sheet_metal::flange::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::hem::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::contour::project(&cluster, &types, &listed, ir, losses);
-    crate::sheet_metal::attached_contour::project(&cluster, &types, &listed, ir, losses);
+    let relief = crate::sheet_metal::relief_variables(ctx, snapshot)?;
+    crate::sheet_metal::attached_contour::project(&cluster, &types, &listed, relief, ir, losses);
     crate::sheet_metal::unfold::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::corner::project(&cluster, &types, &listed, ir, losses);
     crate::lofts::project(&cluster, &types, &listed, ir, losses);

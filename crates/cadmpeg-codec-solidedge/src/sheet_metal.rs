@@ -76,6 +76,8 @@ const METHOD_BEND_ALLOWANCE: f64 = 2.0;
 
 /// The stored value of each variable index.
 type Variables = [Option<f64>; SLOTS];
+/// The object that holds each variable index.
+type VariableObjects = [Option<u32>; SLOTS];
 
 fn rule_id() -> SheetMetalRuleId {
     SheetMetalRuleId::from(cadmpeg_ir::ids::Identity::compose(
@@ -96,8 +98,8 @@ fn expected_key(index: u32) -> Option<u32> {
     }
 }
 
-/// The values of the variable table `bytes`, by index.
-fn variables(bytes: &[u8]) -> Result<Variables, String> {
+/// The values and the objects of the variable table `bytes`, by index.
+fn variables(bytes: &[u8]) -> Result<(Variables, VariableObjects), String> {
     let count = View::u32_le_at(bytes, header::COUNT)
         .ok_or_else(|| "the table has no record count".to_owned())?;
     let version = View::u32_le_at(bytes, header::VERSION)
@@ -116,6 +118,7 @@ fn variables(bytes: &[u8]) -> Result<Variables, String> {
         ));
     }
     let mut found: Variables = [None; SLOTS];
+    let mut objects: VariableObjects = [None; SLOTS];
     for ordinal in 0..count {
         let at = header::LEN + ordinal * record::LEN;
         let index = View::u32_le_at(bytes, at + record::INDEX)
@@ -138,17 +141,47 @@ fn variables(bytes: &[u8]) -> Result<Variables, String> {
         let value = View::f64_le_at(bytes, at + record::VALUE)
             .filter(|value| value.is_finite())
             .ok_or_else(|| format!("record {ordinal} does not hold a finite value"))?;
-        let Some(slot) = usize::try_from(index)
+        let Some((slot, holder)) = usize::try_from(index)
             .ok()
-            .and_then(|index| found.get_mut(index))
+            .and_then(|index| found.get_mut(index).zip(objects.get_mut(index)))
         else {
             continue;
         };
         if slot.replace(value).is_some() {
             return Err(format!("index {index} is listed twice"));
         }
+        *holder = Some(object);
     }
-    Ok(found)
+    Ok((found, objects))
+}
+
+/// The objects of the document variables that state the bend relief (§15.1).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ReliefVariables {
+    width: Option<u32>,
+    length: Option<u32>,
+}
+
+/// The relief variables of the document. A table that does not read names none;
+/// [`project_rule`] reports it.
+pub(crate) fn relief_variables<'a>(
+    ctx: &DecodeContext<'a>,
+    snapshot: &DocStreams<'_, 'a>,
+) -> Result<ReliefVariables, CodecError> {
+    let Some(entry) = snapshot.stream(STREAM) else {
+        return Ok(ReliefVariables::default());
+    };
+    let stream = match snapshot.open(ctx, entry) {
+        Ok(stream) => stream,
+        Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
+        Err(_) => return Ok(ReliefVariables::default()),
+    };
+    Ok(variables(stream.window())
+        .map(|(_, objects)| ReliefVariables {
+            width: objects[RELIEF_WIDTH],
+            length: objects[RELIEF_LENGTH],
+        })
+        .unwrap_or_default())
 }
 
 fn millimetres(metres: f64) -> Option<Length> {
@@ -312,7 +345,7 @@ pub(crate) fn project_rule<'a>(
         }
     };
     let mut notes = Vec::new();
-    match variables(stream.window()).and_then(|values| rule(&values, definition, &mut notes)) {
+    match variables(stream.window()).and_then(|(values, _)| rule(&values, definition, &mut notes)) {
         Ok(Some(rule)) => {
             ctx.charge_entities(1, "project Solid Edge sheet-metal rule")?;
             losses.extend(notes);

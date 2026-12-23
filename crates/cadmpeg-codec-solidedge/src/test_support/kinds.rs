@@ -2,6 +2,7 @@
 //! Synthetic hem, contour flange, unfold, refold and close-corner documents
 //! (`docs/formats/solidedge.md` §15.4 to §15.8).
 
+use super::flange::{relation_body, RELATION_FORM};
 use super::{
     feature_with_streams, number_profile_classes, part_body, profile_2d_body, profile_group,
     put_reals, put_words, slot_object, Member2d, Object, ProfileFrame, Slot, EXTENT_CLASSES,
@@ -33,6 +34,8 @@ const PROXY_FORM: u16 = 17;
 /// The first slot object and the edge proxy of a kind document.
 const SLOT_OBJECT: u32 = 400;
 const PROXY_OBJECT: u32 = 380;
+/// The first relation object of an attached contour flange document.
+const RELATION_OBJECT: u32 = 600;
 /// Bytes of the slot area after the function name.
 const AREA: usize = 324;
 /// Bytes after the function name of the edge and profile slots.
@@ -255,6 +258,16 @@ pub(crate) struct AttachedContour<'a> {
 
 /// A document with one `JMContourFlangeFunction` feature, object 10.
 pub(crate) fn attached_contour_document(spec: &AttachedContour<'_>) -> Vec<u8> {
+    related_contour_document(spec, &[], &[])
+}
+
+/// The document of [`attached_contour_document`] with the streams `streams`
+/// and one relation for each pair of a slot offset and a variable object.
+pub(crate) fn related_contour_document(
+    spec: &AttachedContour<'_>,
+    relations: &[(usize, u32)],
+    streams: &[(&str, Vec<u8>)],
+) -> Vec<u8> {
     let mut body = part_body("JMContourFlangeFunction");
     let end = body.len();
     body.resize(end + 888, 0);
@@ -289,5 +302,16 @@ pub(crate) fn attached_contour_document(spec: &AttachedContour<'_>) -> Vec<u8> {
             extra.push(object);
         }
     }
-    feature_with_streams(body, extra, &KIND_CLASSES, &[])
+    for (index, (after, variable)) in relations.iter().enumerate() {
+        let own = spec.slots.iter().position(|(at, _)| at == after).unwrap();
+        extra.push(Object {
+            id: RELATION_OBJECT + u32::try_from(index).unwrap(),
+            form: RELATION_FORM,
+            flags: 0,
+            body: relation_body(SLOT_OBJECT + u32::try_from(own).unwrap(), *variable),
+        });
+    }
+    let mut classes = KIND_CLASSES.to_vec();
+    classes.push("Assoc subsystem Standard Relation implementation");
+    feature_with_streams(body, extra, &classes, streams)
 }
