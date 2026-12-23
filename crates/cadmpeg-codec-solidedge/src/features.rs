@@ -23,13 +23,18 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 
-use crate::layout::{folder_object, function_object, group_feature_object, navigator_prefix};
+use crate::construction_features::OFFSET_FUNCTION;
+use crate::layout::{
+    construction_object, folder_object, function_object, group_feature_object, navigator_prefix,
+};
 use crate::loss::SolidEdgeLossCode;
 use crate::parts_lite::DesignEntries;
 use crate::psm::{Cluster, Object, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
 
 /// The class of a feature stored as a part function.
 const PART_CLASS: &str = "CLSID_JMPart";
+/// The class of a feature that makes a construction body.
+const CONSTRUCTION_CLASS: &str = "CLSID_JMConstruction";
 /// The class of a feature stored as a mirror copy or pattern.
 const GROUP_CLASS: &str = "CLSID_JMGroup";
 /// The class of a feature-tree folder.
@@ -83,7 +88,8 @@ pub(crate) struct Listed {
     pub(crate) suppressed: Option<bool>,
 }
 
-/// The state-word bit of a part function that states it suppressed (§4.3).
+/// The state-word bit of a part function or construction that states it
+/// suppressed (§4.3, §12.1).
 const SUPPRESSED_BIT: u32 = 0x10;
 /// The stream that names the feature-tree items (§4.3).
 const NAMES_STREAM: &str = "PartsLiteData";
@@ -107,6 +113,9 @@ pub(crate) enum Kind {
     /// A part function and its function name; `None` where the stored block
     /// does not read.
     Function(Option<String>),
+    /// A construction and its function name; `None` where the stored block
+    /// does not read.
+    Construction(Option<String>),
     /// A mirror copy or pattern.
     Group,
     /// A feature-tree folder and its member object identifiers; `None` where
@@ -480,12 +489,17 @@ fn listed(cluster: &Cluster<'_>, types: &TypeTable, entries: &[u32]) -> Option<V
         };
         let kind = match class {
             PART_CLASS => Kind::Function(function_name(&object)),
+            CONSTRUCTION_CLASS => {
+                Kind::Construction(construction_span(&object).map(|(name, _)| name))
+            }
             GROUP_CLASS => Kind::Group,
             FOLDER_CLASS => Kind::Folder(folder_members(&object)),
             other => Kind::Other(other.to_owned()),
         };
         let suppressed = match class {
             PART_CLASS => View::u32_le_at(object.bytes, function_object::STATE)
+                .map(|state| state & SUPPRESSED_BIT != 0),
+            CONSTRUCTION_CLASS => View::u32_le_at(object.bytes, construction_object::STATE)
                 .map(|state| state & SUPPRESSED_BIT != 0),
             GROUP_CLASS => View::u32_le_at(object.bytes, group_feature_object::SUPPRESSED)
                 .and_then(|state| match state {
@@ -532,11 +546,20 @@ fn function_name(object: &Object<'_>) -> Option<String> {
 /// The function name of a `CLSID_JMPart` object and the object offset after
 /// its counted name, including the zero byte (§4.2).
 pub(crate) fn function_span(object: &Object<'_>) -> Option<(String, usize)> {
-    let bytes = object.bytes;
-    let block = usize::try_from(View::u32_le_at(bytes, function_object::BLOCK_COUNT)?).ok()?;
-    let count_at = function_object::BLOCK_COUNT
-        .checked_add(4)?
-        .checked_add(block)?;
+    counted_name(object.bytes, function_object::BLOCK_COUNT)
+}
+
+/// The function name of a `CLSID_JMConstruction` object and the object offset
+/// after its counted name, including the zero byte (§12.1).
+pub(crate) fn construction_span(object: &Object<'_>) -> Option<(String, usize)> {
+    counted_name(object.bytes, construction_object::BLOCK_COUNT)
+}
+
+/// The counted name after the counted block at `block_at`, and the offset
+/// after its zero byte.
+fn counted_name(bytes: &[u8], block_at: usize) -> Option<(String, usize)> {
+    let block = usize::try_from(View::u32_le_at(bytes, block_at)?).ok()?;
+    let count_at = block_at.checked_add(4)?.checked_add(block)?;
     let count = usize::try_from(View::u32_le_at(bytes, count_at)?).ok()?;
     let start = count_at.checked_add(4)?;
     let end = start.checked_add(count)?;
@@ -580,15 +603,19 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
         Kind::Other(class) if class == "CLSID_JProfile" => Some(OperationFamily::Sketch),
         Kind::Function(Some(function)) => function_family(function),
         Kind::Other(class) if class == "ReferencePlaneObject" => Some(OperationFamily::Datum),
-        Kind::Function(None) | Kind::Other(_) => None,
+        Kind::Construction(Some(function)) if function == OFFSET_FUNCTION => {
+            Some(OperationFamily::Offset)
+        }
+        Kind::Function(None) | Kind::Construction(_) | Kind::Other(_) => None,
         Kind::Folder(_) | Kind::Unreadable => return None,
     };
     if let Some(family) = family {
         return Some((FeatureOperation::unresolved(family), None));
     }
     let name = match kind {
-        Kind::Function(Some(function)) => function.as_str(),
+        Kind::Function(Some(function)) | Kind::Construction(Some(function)) => function.as_str(),
         Kind::Function(None) => PART_CLASS,
+        Kind::Construction(None) => CONSTRUCTION_CLASS,
         Kind::Other(class) => class.as_str(),
         Kind::Group | Kind::Folder(_) | Kind::Unreadable => return None,
     };
@@ -1260,7 +1287,9 @@ pub(crate) fn project<'a>(
     crate::sketches::name_untyped_profiles(&cluster, &types, &listed, ir);
     if targets_at_end {
         let one_design_body = match design_entries {
-            DesignEntries::Sole => true,
+            DesignEntries::Sole { constructions } => {
+                constructions == crate::construction_features::active(&listed).count()
+            }
             DesignEntries::Absent => stored.sole,
             DesignEntries::Unproved => false,
         };

@@ -1063,6 +1063,7 @@ bytes of the identifier give the geometry class:
 | `72 C7 D4 1D 15 3A` | vertex | `f64` point (3) |
 | `92 DA 66 66 16 3A` | circular edge | `u8` `15`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0` |
 | `BE DA BE 91 16 3A` | cylindrical face | `u8` `23`, `f64` point on the axis (3), `f64` unit axis (3), `f64` radius vector (3) |
+| `A0 09 1D 96 16 3A` | face with another surface | `u8` `24`; the surface fields are not read |
 | `16 66 43 6B 16 3A` | circular arc | `u8` `16`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0`, `f64` end angle |
 
 A proxy that selects several edges holds one geometry class identifier and one
@@ -1073,6 +1074,12 @@ is a pick without geometry, named by the object identifier of the proxy and the
 zero-based index of the record, and the feature charges
 `feature.selection-unread`. A flange or a hem charges
 `sheet-metal.flange-field-unread` or `sheet-metal.hem-field-unread` instead.
+
+A proxy that selects several faces holds one geometry class identifier and one
+geometry record for each face. Two records can state the same cylinder, because
+two faces can lie on one cylinder. The decoder states one pick for each record,
+named by the object identifier of the proxy and the zero-based index of the
+record. A record of an edge or a vertex leaves the face selection unread.
 
 The fields at record offsets 1, 25 and 49 have the same positions as
 the center, normal and radius vector of the arc record in §15.6. The arc
@@ -1983,27 +1990,49 @@ The feature that creates a construction body is an object of class
 converted to a design body, and a `JMBodyStateToggleAssocFunction` feature is
 added. The class of the object does not state the role of the body.
 
+A `CLSID_JMConstruction` object stores one word more than a `CLSID_JMPart`
+object (§4.2) before its state word. The fields that follow have the order of
+the `CLSID_JMPart` object:
+
+| Offset | Field |
+| ---: | --- |
+| 12 | `u32` state word |
+| 136 | `u32` byte count `L`; `L` bytes, a `u32` byte count and the function name follow, as in §4.2 |
+
+The decoder reads bit `0x10` of the state word as the suppressed state and
+charges `feature.construction-state-assumed`: the bit is the one of a
+`CLSID_JMPart` object (§4.3).
+
 A construction object with the counted ASCII function name
 `JMOffsetSurfaceAssocFunc` stores an offset surface. The count includes the
-terminal zero byte. After the name, these slots hold object identifiers:
+terminal zero byte. The slot at 40 bytes after the name is the predecessor
+(§4.2); it does not name the source of the offset. These slots hold object
+identifiers of the offset:
 
 | Offset after name | Field |
 | ---: | --- |
-| 40 | source feature |
 | 68 | face topology proxy |
+| 96 | side `Double Value Object` |
 | 124 | distance dimension |
 
-The source must have class `CLSID_JMPart` or `CLSID_JMConstruction`.
-The face reference must have class `CLSID_JMTopologyProxy`. The distance
-reference must resolve to a finite dimension or scalar through the measure
-reader. A missing or invalid operand leaves the operation unresolved and
-charges `feature.construction-offset-unread`. The feature has unstated
-members when an operand or face membership is unresolved. The
-reader retains the source and proxy as a native selection. It reads the
-dimension in metres as the offset distance along the surface normals and
-the operation as a copy offset. This reading charges
-`feature.construction-offset-assumed`: face membership, direction selection
-and output closure remain unresolved.
+The face reference must have class `CLSID_JMTopologyProxy`. The proxy holds
+one geometry record for each selected face (§7.6), and the construction body
+has one face for each record. The distance reference must resolve to a finite
+dimension or scalar through the measure reader. It is in metres. Side `1`
+offsets the faces against their outward normals. The decoder reads side `2`
+along them, as the extent side of §6.2. A distance of zero copies the faces in
+place, and the side then has no effect.
+A missing or invalid face or distance operand leaves the operation unresolved,
+marks the feature members unstated and charges
+`feature.construction-offset-unread`. When the side does not read, the decoder
+states the offset along the outward normals.
+
+The decoder reads the operation as a copy of the faces that makes a body of
+its own, combines with no other body, and is a solid where its faces enclose a
+volume. This reading charges `feature.construction-offset-assumed`. The
+operation does not change a design body, and a feature after it that needs the
+surface names it in its own operands. A face record without a decoded carrier
+marks the feature members unstated and charges `feature.selection-unread`.
 
 ### 12.2 Body entries of PartsLiteData
 
@@ -2052,9 +2081,16 @@ target is all bodies in the input state when that state has one design body.
 The decoder states this target when no feature is rolled back and one of these
 conditions holds:
 
-- The stream has one body entry and its kind is 1.
+- The stream has one body entry of kind 1, each other body entry has kind 2, and
+  the number of entries of kind 2 is the number of construction features that
+  are not suppressed.
 - The stream has no body entry, and the document stores one body, in one
   region, without the construction role.
+
+A construction body is in the state after the first active construction
+feature. All bodies are then not the target, so that the target of that feature
+and of each feature after it stays unread. An offset surface (§12.1) keeps the
+number of design bodies.
 
 The creator is the first active listed feature that can change a body. It is a
 protrusion, base tab or base contour flange. The feature name of a body entry

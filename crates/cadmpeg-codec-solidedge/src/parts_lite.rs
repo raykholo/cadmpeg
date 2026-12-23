@@ -68,9 +68,11 @@ pub(crate) fn entries(bytes: &[u8]) -> BTreeMap<u32, Entry> {
 pub(crate) enum DesignEntries {
     /// The stream holds no body entry.
     Absent,
-    /// The one body entry states the first design body.
-    Sole,
-    /// The entries state another body, or one of them does not read.
+    /// One body entry states the first design body, and each other body entry
+    /// states a construction body.
+    Sole { constructions: usize },
+    /// The entries state another design body or no design body, or one of
+    /// them does not read.
     Unproved,
 }
 
@@ -79,14 +81,16 @@ pub(crate) fn design_entries(bytes: &[u8]) -> DesignEntries {
     let mut marker = [0_u8; 8];
     marker[..4].copy_from_slice(&entry::MAGIC_VALUE);
     marker[4..].copy_from_slice(&entry::MARKER_WORD_VALUE.to_le_bytes());
-    let mut found = DesignEntries::Absent;
+    let mut design = false;
+    let mut constructions = 0_usize;
     let mut from = 0;
     while let Some(start) = next_entry(bytes, from, marker) {
         match View::u32_le_at(bytes, start + entry::KIND) {
-            Some(KIND_DESIGN)
-                if found == DesignEntries::Absent && body_entry(bytes, start).is_some() =>
-            {
-                found = DesignEntries::Sole;
+            Some(KIND_DESIGN) if !design && body_entry(bytes, start).is_some() => {
+                design = true;
+            }
+            Some(KIND_CONSTRUCTION) if body_entry(bytes, start).is_some() => {
+                constructions += 1;
             }
             Some(KIND_DESIGN | KIND_ADDED_DESIGN | KIND_CONSTRUCTION) | None => {
                 return DesignEntries::Unproved;
@@ -95,7 +99,11 @@ pub(crate) fn design_entries(bytes: &[u8]) -> DesignEntries {
         }
         from = start + 1;
     }
-    found
+    match (design, constructions) {
+        (true, constructions) => DesignEntries::Sole { constructions },
+        (false, 0) => DesignEntries::Absent,
+        (false, _) => DesignEntries::Unproved,
+    }
 }
 
 /// The start of the first entry marker at or after `from`.
@@ -213,15 +221,30 @@ mod tests {
     #[test]
     fn one_design_entry_states_one_design_body() {
         let bytes = body_entry(0x0010_0800, 1, 1, "Body");
-        assert_eq!(design_entries(&bytes), DesignEntries::Sole);
+        assert_eq!(
+            design_entries(&bytes),
+            DesignEntries::Sole { constructions: 0 }
+        );
         assert_eq!(design_entries(b""), DesignEntries::Absent);
     }
 
     #[test]
-    fn additional_design_and_construction_entries_prevent_proof() {
-        for kind in [2, 15] {
+    fn construction_entries_keep_the_sole_design_body() {
+        let mut bytes = body_entry(0x0010_0800, 2, 2, "Surface");
+        assert_eq!(design_entries(&bytes), DesignEntries::Unproved);
+        bytes.extend(body_entry(0x0010_0800, 1, 1, "Body"));
+        bytes.extend(body_entry(0x0010_0800, 2, 3, "Surface"));
+        assert_eq!(
+            design_entries(&bytes),
+            DesignEntries::Sole { constructions: 2 }
+        );
+    }
+
+    #[test]
+    fn another_design_entry_and_a_short_construction_entry_prevent_proof() {
+        for (flags, kind) in [(0x0010_0800, 1), (0x0010_0800, 15), (0x0000_0800, 2)] {
             let mut bytes = body_entry(0x0010_0800, 1, 1, "Body");
-            bytes.extend(body_entry(0x0010_0800, kind, 2, "Other"));
+            bytes.extend(body_entry(flags, kind, 2, "Other"));
             assert_eq!(design_entries(&bytes), DesignEntries::Unproved);
         }
     }

@@ -6,13 +6,19 @@ use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::options::Targets;
 use cadmpeg_ir::document::CadIr;
 
+use crate::construction_features::OFFSET_FUNCTION;
 use crate::features::{feature_id, Kind, Listed};
 
 /// State the target of each Boolean feature and hole of a document that has one
-/// design body in its final state.
+/// design body in its final state. After an active construction the state also
+/// holds a construction body, so that all bodies are not the target.
 pub(crate) fn project(listed: &[Listed], ir: &mut CadIr) {
     let proved = proofs(listed);
+    let constructed = crate::construction_features::active(listed).next();
     for (entry, single) in listed.iter().zip(proved) {
+        if constructed.is_some_and(|first| first.object == entry.object) {
+            break;
+        }
         if !single || entry.suppressed.is_none() {
             continue;
         }
@@ -88,6 +94,9 @@ fn effect(entry: &Listed) -> BodyEffect {
         {
             BodyEffect::None
         }
+        // The counted bodies are design bodies; an offset copy makes a
+        // construction body.
+        Kind::Construction(Some(name)) if name == OFFSET_FUNCTION => BodyEffect::None,
         Kind::Group => BodyEffect::MayMergeOrRemove,
         Kind::Function(Some(name)) => match name.as_str() {
             "JMProtrusionFunction"
@@ -149,5 +158,27 @@ mod tests {
         let mut cut_first = listed;
         cut_first.swap(0, 2);
         assert_eq!(super::proofs(&cut_first), [false; 4]);
+    }
+
+    #[test]
+    fn an_offset_construction_keeps_the_design_body_count() {
+        use crate::features::{Kind, Listed};
+
+        let entry = |object, kind| Listed {
+            object,
+            kind,
+            suppressed: Some(false),
+        };
+        let construction = |name: &str| Kind::Construction(Some(name.to_owned()));
+        let part = |name: &str| Kind::Function(Some(name.to_owned()));
+        let mut listed = [
+            entry(0, part("JMProtrusionFunction")),
+            entry(1, construction(super::OFFSET_FUNCTION)),
+            entry(2, part("JMCutoutFunction")),
+            entry(3, part("JMProtrusionFunction")),
+        ];
+        assert_eq!(super::proofs(&listed), [false, true, true, true]);
+        listed[1].kind = construction("JMMysteryFunction");
+        assert_eq!(super::proofs(&listed), [false, true, false, false]);
     }
 }

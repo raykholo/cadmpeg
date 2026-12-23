@@ -4155,6 +4155,38 @@ source = "spec"
 anchor = "stores the `ReferencePlaneObject` identifier 68 bytes after the end of its"
 
 [[record]]
+name = "construction_object"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features.rs"
+section = "12.1"
+anchor = "A `CLSID_JMConstruction` object stores one word more than a `CLSID_JMPart`"
+size = 140
+
+[[record.gap]]
+offset = 0
+size = 12
+note = "The object frame (§3.1) and one word."
+
+[[record.field]]
+name = "state"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` state word |"
+
+[[record.gap]]
+offset = 16
+size = 120
+note = "The prefix between the state word and the function block count."
+
+[[record.field]]
+name = "block_count"
+offset = 136
+type = "u32"
+source = "spec"
+anchor = "| 136 | `u32` byte count `L`;"
+
+[[record]]
 name = "construction_offset_slots"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/construction_features.rs"
@@ -4165,20 +4197,8 @@ note = "Offsets start after the function name, including its zero byte."
 
 [[record.gap]]
 offset = 0
-size = 40
-note = "Fields before the source identifier."
-
-[[record.field]]
-name = "source"
-offset = 40
-type = "u32"
-source = "spec"
-anchor = "| 40 | source feature |"
-
-[[record.gap]]
-offset = 44
-size = 24
-note = "Fields before the face proxy identifier."
+size = 68
+note = "Fields before the face proxy identifier, with the predecessor slot (§4.2)."
 
 [[record.field]]
 name = "faces"
@@ -4189,7 +4209,19 @@ anchor = "| 68 | face topology proxy |"
 
 [[record.gap]]
 offset = 72
-size = 52
+size = 24
+note = "Fields before the side identifier."
+
+[[record.field]]
+name = "side"
+offset = 96
+type = "u32"
+source = "spec"
+anchor = "| 96 | side `Double Value Object` |"
+
+[[record.gap]]
+offset = 100
+size = 24
 note = "Fields before the distance dimension identifier."
 
 [[record.field]]
