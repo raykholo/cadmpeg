@@ -601,120 +601,21 @@ fn stated_seeds(
     listed_seeds(cluster, types, listed, group, &ids, assumed)
 }
 
-/// The picked features of a mirror group whose function name ends at `end`,
-/// for a group with a seed that is a feature copy, and the copies that the
-/// seeds name (§8.2).
-fn picked_seeds(
-    cluster: &Cluster<'_>,
-    types: &TypeTable,
-    listed: &[Listed],
-    group: &Object<'_>,
-    stored: &[u32],
-    end: usize,
-) -> Result<(Vec<u32>, String), String> {
-    let mut copies = Vec::new();
-    for &seed in stored {
-        let Err(reason) = seed_of(cluster, types, listed, group.id, seed) else {
-            continue;
-        };
-        let part = cluster
-            .object(seed)
-            .filter(|part| types.class_name(part.form, part.flags) == Some(PART_CLASS))
-            .filter(|_| listed.iter().all(|entry| entry.object != seed))
-            .ok_or(reason)?;
-        if function_span(&part).is_some_and(|(function, _)| function == FAST_PATTERN_FUNCTION) {
-            return Err(format!(
-                "the seed {seed:#x} is the function part of a fast pattern and is no copy"
-            ));
-        }
-        copies.push(seed);
-    }
-    if copies.is_empty() {
-        return Err("no seed is a feature copy".to_owned());
-    }
-    let at = end
-        .checked_add(group_mirror_slots::TAG)
-        .ok_or_else(|| "the picked-feature list offset overflows".to_owned())?;
-    let picks = object_list(group, at, "picked-feature")?
-        .into_iter()
-        .map(|id| seed_of(cluster, types, listed, group.id, id))
-        .collect::<Result<Vec<_>, _>>()?;
-    if let Some(seed) = stored
-        .iter()
-        .find(|seed| !copies.contains(seed) && !picks.contains(seed))
-    {
-        return Err(format!("the picked features leave out the seed {seed:#x}"));
-    }
-    let sources = picks
-        .iter()
-        .copied()
-        .filter(|pick| !stored.contains(pick))
-        .collect::<BTreeSet<_>>();
-    let all_groups = sources.iter().all(|&id| {
-        listed
-            .iter()
-            .any(|entry| entry.object == id && entry.kind == Kind::Group)
-    });
-    if sources.is_empty() || sources.len() > copies.len() || !all_groups {
-        return Err(format!(
-            "{} picked features that are not seeds do not state the source of {} feature copies",
-            sources.len(),
-            copies.len()
-        ));
-    }
-    let mut stated = Vec::new();
-    for copy in copies {
-        let owners = copying_groups(cluster, types, listed, group.id, copy);
-        let position = match owners.as_slice() {
-            [] => None,
-            [(owner, sets)] if sources.contains(owner) => sets
-                .iter()
-                .position(|parts| parts.contains(&copy))
-                .and_then(|index| index.checked_add(1))
-                .map(|position| (position, owner)),
-            _ => {
-                return Err(format!(
-                    "the result groups and the picked features name different sources for the \
-                     seed {copy:#x}"
-                ))
-            }
-        };
-        stated.push(match position {
-            Some((position, owner)) => {
-                format!("the seed {copy:#x} is in copy {position} of the group {owner:#x}")
-            }
-            None => format!("the source of the seed {copy:#x} does not read"),
-        });
-    }
-    Ok((picks, stated.join(", ")))
-}
-
-/// The mirror of a group, and the assumption that states its copied seeds
-/// (§8.2). Each other assumption adds a loss to `assumed`.
+/// The mirror of a group (§8.2). Each assumption adds a loss to `assumed`.
 fn read_mirror(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     listed: &[Listed],
     group: &Object<'_>,
     assumed: &mut Vec<LossNote>,
-) -> Result<(FeatureOperation, Option<String>), String> {
+) -> Result<FeatureOperation, String> {
     let stored = group_operands::read(group)?.seeds;
     if stored.is_empty() {
         return Err("the mirror has no seed".to_owned());
     }
     let end = counted_name_end(group.bytes, MIRROR_FUNCTION)
         .ok_or_else(|| "the group stores no single mirror function name".to_owned())?;
-    let mut seed_groups = Vec::new();
-    let read = stated_seeds(cluster, types, listed, group.id, &stored, &mut seed_groups);
-    let (ids, copied) = match read {
-        Ok(ids) => {
-            assumed.append(&mut seed_groups);
-            (ids, None)
-        }
-        Err(reason) => picked_seeds(cluster, types, listed, group, &stored, end)
-            .map(|(ids, copies)| (ids, Some(copies)))
-            .map_err(|picks| format!("{reason}; picked features: {picks}"))?,
-    };
+    let ids = stated_seeds(cluster, types, listed, group.id, &stored, assumed)?;
     let (plane, class) = named(
         cluster,
         types,
@@ -728,7 +629,7 @@ fn read_mirror(
         plane: crate::reference_planes::plane(&plane)?,
         stitch_tolerance: None,
     });
-    Ok((pattern(seeds(&ids)?, layout), copied))
+    Ok(pattern(seeds(&ids)?, layout))
 }
 
 /// The mirror of a group that stores its seeds and plane after its own
@@ -858,7 +759,6 @@ pub(crate) fn project(
             .has_legacy_feature_storage()
             .then(|| mirror_group_of(group.bytes))
             .flatten();
-        let mut copied_seeds = None;
         let mut assumed = Vec::new();
         let (read, what) = if let Some(end) = counted_name_end(group.bytes, SMART_PATTERN_FUNCTION)
         {
@@ -887,12 +787,7 @@ pub(crate) fn project(
                         "mirror",
                     ),
                     None => (
-                        read_mirror(cluster, types, listed, &group, &mut assumed).map(
-                            |(operation, copies)| {
-                                copied_seeds = copies;
-                                operation
-                            },
-                        ),
+                        read_mirror(cluster, types, listed, &group, &mut assumed),
                         "mirror",
                     ),
                 },
@@ -901,14 +796,6 @@ pub(crate) fn project(
         match read {
             Ok(operation) => {
                 losses.append(&mut assumed);
-                if let Some(copies) = copied_seeds {
-                    losses.push(SolidEdgeLossCode::FeaturePatternSeedAssumed.note(format!(
-                        "the mirror feature object {:#x}: {copies}; the mirror is read as a \
-                         mirror of its picked features, which can repeat more than the named \
-                         copies",
-                        entry.object
-                    )));
-                }
                 if what == "fast mirror" {
                     losses.push(SolidEdgeLossCode::FeatureMirrorLayoutAssumed.note(
                         "the fast-mirror seeds and function plane are read as a mirror pattern",

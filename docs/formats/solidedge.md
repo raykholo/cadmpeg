@@ -1661,27 +1661,13 @@ pattern made (§8.3). A copy stands for the group that made it, because the
 navigator lists no feature for the copy. When all copies of one group are seeds,
 they give that group as one seed.
 
-The picked features name what the user selected. A picked feature that is also a
-seed selects that feature. A picked group that is not a seed selects copies that
-the group made. When a seed is an unlisted `CLSID_JMPart` and the seeds do not
-read as above, the mirror repeats its picked features under these conditions:
-
-- each picked feature is a readable feature that the navigator lists before the
-  mirror;
-- the picked features include each listed seed;
-- each other picked feature is a group, and there are no more of them than
-  copied seeds;
-- no result group gives a copied seed to a group that is not picked, or to two
-  groups.
-
-`feature.pattern-seed-assumed` states this reading. It names the occurrence that
-holds each copied seed, or states that the source of the seed does not read. The
-statement can repeat more copies than the seeds name. When a condition fails,
-the mirror stays unresolved. A seed that is the `JMFastPatternFunction` part of
-a fast pattern is no copy and leaves the mirror unresolved. Any other seed
-outside the feature list also leaves the mirror unresolved, and the loss names
-the class of the seed. Links to several parts do not establish which part result
-the mirror uses.
+When only some of the copies of one group are seeds, the mirror stays
+unresolved. The picked features name the whole group in this case, and a mirror
+of them repeats more copies than the seeds name. A seed that is the
+`JMFastPatternFunction` part of a fast pattern is no copy and leaves the mirror
+unresolved. Any other seed outside the feature list also leaves the mirror
+unresolved, and the loss names the class of the seed. Links to several parts do
+not establish which part result the mirror uses.
 
 The mirror plane is a `ReferencePlaneObject`, the plane about which the seed
 is mirrored. Its object stores three `f64` at offset 13, a point on the plane,
