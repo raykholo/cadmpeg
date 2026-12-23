@@ -2183,8 +2183,9 @@ differ?
 
 **Known.** `creo_prt.md` §8.12 "The `LargeText` section stores the relations"
 reads `=`, `*`, `/`, unary `-`, numeric constants, symbol references, and
-`SMT_THICKNESS`. A positional `gsec3d_ptr` states no `dim_id_tab` the decoder
-reads.
+`SMT_THICKNESS`. The decoder reads the `dim_id_tab` of a positional
+`gsec3d_ptr` to find the owner of a class-911 section; it does not join the rows
+of that section to relations.
 
 **Need.** Save one part whose relations use `+`, binary `-`, `^`, a
 parenthesized sum, one built-in function with two arguments, `if`/`endif`, a
@@ -2319,7 +2320,7 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Question.** Which bytes place the section of a class-911 hole feature whose positional definition stores no section placement record, and which coordinate system its section-location frame belongs to?
 
-**Known.** `creo_prt.md` §8.2 reads a positional section placement from a `07 S2D<N> 00` or `07 NONAME 00` record, and reads the section-location frame of a bounded `e3 S2D<digits> 00` definition. A hole-profile definition can store the frame and no placement record: the bytes between its two `e1` closes carry a class reference and an array of section-entity rows instead of the flip, sketch-plane and reference-row fields. The decoder reads no sketch plane, plane flip or reference rows for it, so it states no section transform. The definition has no owner of its own; its class-911 feature identifier and its `S2D` name do not select the owning feature, and the labelled sibling record of the same class carries no `local_sys` or `transf` field. The frame of such a definition is a rotation with a zero origin, and the same placement states no relation to the hole's own position, which the hole feature stores separately and the decoder leaves unread.
+**Known.** `creo_prt.md` §8.2 reads a positional section placement from a `07 S2D<N> 00` or `07 NONAME 00` record, and reads the section-location frame of a bounded `e3 S2D<digits> 00` definition. A hole-profile definition can store the frame and no placement record: the bytes between its two `e1` closes carry a class reference and an array of section-entity rows instead of the flip, sketch-plane and reference-row fields. The decoder reads no sketch plane, plane flip or reference rows for it, so it states no section transform. Its class-911 schema identifier and its `S2D` name do not select the owning feature, so the definition has an owner only through its generated entities or its `dim_id_tab`, and the labelled sibling record of the same class carries no `local_sys` or `transf` field. The frame of such a definition is a rotation with a zero origin, and the same placement states no relation to the hole's own position, which the hole feature stores separately and the decoder leaves unread.
 
 **Need.** A model with one hole whose placement is edited: save the hole on a face, then the same hole moved by a known offset, then on a different face. Compare the stored section frame with the hole placement records. A frame that changes with the hole states the section placement; a frame that stays constant states hole-local coordinates, and the hole placement record then supplies the model transform.
 
@@ -2392,6 +2393,6 @@ a radial envelope and a referenced planar envelope, a half-round boss pointing a
 
 **Question.** Which depth option does a class-911 `depth_choice` state when the row is not a form-1 row with `d0 10 00 00`, and where is its depth value?
 
-**Known.** `creo_prt.md` §6 reads the through-all depth of a form-1 hole. A linear extrusion with a blind depth stores `depth_choice` `c4 10 00 00`. A form-2 hole, which has an entry profile or a drill point, also stores `c4 10 00 00`. A form-2 counterbore row with this value has a four-value dimension table whose last linear value is not used by the decoder and can exceed the thickness of the drilled solid. No record ties `c4 10 00 00` in a form-2 row to a blind or a through-all option. A depth that the decoder measures on the generated geometry is reported with `creo/feature.hole-depth-computed`.
+**Known.** `creo_prt.md` §6 reads the through-all depth of a form-1 hole. A linear extrusion with a blind depth stores `depth_choice` `c4 10 00 00`. A form-2 hole, which has an entry profile or a drill point, also stores `c4 10 00 00`. A form-2 counterbore row with this value has a four-value dimension table whose last linear value is the length of the hole profile from its entry, by the relations of the section (`creo_prt.md` §6). This length can exceed the thickness of the drilled solid, so the decoder states it as a depth and not as through all, and reports the choice of the row with `creo/feature.hole-length-inferred`. No record ties `c4 10 00 00` in a form-2 row to a blind or a through-all option. A depth that the decoder measures on the generated geometry is reported with `creo/feature.hole-depth-computed`.
 
 **Need.** Saves of one plate with one hole, each save changing only the depth control: a simple hole blind to a depth less than the thickness; the same hole blind to a depth equal to the thickness; through all; to next; to a selected face. The same five saves for a standard hole with a counterbore. Compare `depth_choice` and the dimension table of each save.

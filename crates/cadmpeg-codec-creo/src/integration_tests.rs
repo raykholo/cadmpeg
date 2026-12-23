@@ -2,6 +2,7 @@
 //! End-to-end Creo decode contracts.
 
 mod blend_steps;
+mod extrude_steps;
 mod general_tolerance;
 mod nist_sections;
 mod pmi;

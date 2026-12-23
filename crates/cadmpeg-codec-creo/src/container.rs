@@ -2818,6 +2818,15 @@ fn omit_deleted_operations(
     omitted
 }
 
+/// The `dim_array` elements by identifier, the slot of each element.
+fn numbered_model_dimensions(sections: &[ScannedSection<'_>]) -> Vec<(u32, ModelDimension)> {
+    sections
+        .iter()
+        .filter(|section| matches!(section.section.name(), "FullMData" | "BasFullData"))
+        .flat_map(|section| feature::dimensions::numbered_dimensions(section.region))
+        .collect()
+}
+
 fn model_dimensions(sections: &[ScannedSection<'_>]) -> Result<Vec<ModelDimension>, CodecError> {
     collect_section_records_result(
         sections
@@ -2840,11 +2849,7 @@ fn model_relations(sections: &[ScannedSection<'_>]) -> Option<ModelRelations> {
     if found.next().is_some() {
         relations.statements = None;
     }
-    relations.model_dimensions = sections
-        .iter()
-        .filter(|section| matches!(section.section.name(), "FullMData" | "BasFullData"))
-        .flat_map(|section| feature::dimensions::numbered_dimensions(section.region))
-        .collect();
+    relations.model_dimensions = numbered_model_dimensions(sections);
     Some(relations)
 }
 
@@ -3479,6 +3484,11 @@ pub(crate) fn scan_bytes<'a>(
     let replay_definitions = feature::definitions::bind_replay_definition_owners(
         raw_replay_definitions,
         &feature_entity_tables,
+        &claimed_definition_owners,
+    );
+    let replay_definitions = feature::definitions::bind_listed_dimension_owners(
+        replay_definitions,
+        &numbered_model_dimensions(sections),
         &claimed_definition_owners,
     );
     let replay_definitions =

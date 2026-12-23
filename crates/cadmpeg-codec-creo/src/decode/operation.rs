@@ -233,6 +233,8 @@ pub(super) enum HoleDepth {
     Stored(NonZeroLength),
     /// A depth measured on the geometry of the hole.
     Computed(NonZeroLength),
+    /// A dimension table row that the section relations select as the length.
+    SectionLength(NonZeroLength),
     /// The feature row selects the through-all depth.
     ThroughAll,
 }
@@ -505,7 +507,10 @@ impl Operation {
                 if let Some(diameter) = &mut hole.diameter {
                     scale_positive_length(diameter, scale)?;
                 }
-                if let HoleDepth::Stored(depth) | HoleDepth::Computed(depth) = &mut hole.depth {
+                if let HoleDepth::Stored(depth)
+                | HoleDepth::Computed(depth)
+                | HoleDepth::SectionLength(depth) = &mut hole.depth
+                {
                     scale_nonzero_length(depth, scale)?;
                 }
             }

@@ -861,7 +861,7 @@ fn patches_meeting_different_planes_give_no_circles() {
 
 /// A counterbore whose cylinders each meet the shoulder plane and one end
 /// plane. The entry plane is at height 10, the shoulder at 7, the exit at 0.
-fn two_circle_counterbore() -> (
+pub(super) fn two_circle_counterbore() -> (
     crate::container::ContainerScan<'static>,
     cadmpeg_ir::document::CadIr,
 ) {

@@ -269,6 +269,19 @@ pub(super) fn project(
             )),
         );
     }
+    for record in timeline.iter().filter(|record| {
+        matches!(
+            &record.operation,
+            Operation::Hole(hole) if matches!(hole.depth, HoleDepth::SectionLength(_))
+        )
+    }) {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureHoleLengthInferred.note(format!(
+                "The hole length is the last dimension row, selected by the section relations; no stored field names the length: {}",
+                record.id
+            )),
+        );
+    }
     ir.design.names = names.table(ctx, ir)?;
     Ok(())
 }
