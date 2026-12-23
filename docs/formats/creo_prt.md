@@ -2340,6 +2340,22 @@ unit length and is perpendicular to the radius vector over the domain.
 The `shrsrf_data` field identifies a separate serialization form; its name
 alone does not define an inline spline triplet or a shared-object target.
 
+A fillet carrier's boundaries give edge curves where the topology states which
+one an edge runs along. An edge whose one `crv_array` row alone joins a fillet
+face and a plane face takes the single carrier boundary that lies in the
+plane, with every other control point strictly on one side. An edge between
+two fillet faces takes the angular (`u`) boundary at the angle that its
+two-chart UV samples hold on each face; every sample must hold that angle, one
+end of each carrier's `u` domain must equal it, and the two boundaries must
+coincide. Two half tubes coincide on both angular boundaries, so coincidence
+alone does not select a seam. Otherwise the curve stays untransferred. No
+record names that boundary, so the fit is an assumption, reported with
+`creo/geometry.fillet-boundary-curve-inferred`.
+
+A face loop of two NURBS arcs in one plane is closed and simple when each arc
+runs between the two vertices with every interior pole on its own side of the
+chord, advancing along it, and the two control polygons together are convex.
+
 Surface contours define trims independently of the carrier equation. Each
 contour has an external or internal traversal role and an ordered boundary
 cycle. Feature affected-geometry, affected-edge, contour-ID and generated-entity
