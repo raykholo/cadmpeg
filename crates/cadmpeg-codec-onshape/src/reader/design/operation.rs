@@ -786,8 +786,14 @@ fn geometry_limit(
             .map(LimitOffset::Translated)
         })
         .transpose()?;
+    let surface = bound == "UP_TO_SURFACE";
+    let default = if surface {
+        picks::default_plane(source, key)?
+    } else {
+        None
+    };
     // A default or construction plane has no boundary and one intersection.
-    let unbounded = features::datum_plane(source.record, key)?.is_some();
+    let unbounded = default.is_some() || picks::names_datum(source, key, context)?;
     let plane = if offset.is_none() {
         picks::datum_construction(source, key)?
     } else {
@@ -797,14 +803,13 @@ fn geometry_limit(
         return Ok(Limit::ToPlane(plane));
     }
     Ok(Limit::ToGeometry {
-        target: match picks::datum_native(source, key)? {
+        target: match default
+            .map_or_else(|| picks::datum_native(source, key), |plane| Ok(Some(plane)))?
+        {
             Some(target) => target,
             None => {
                 let state = context.state(source);
-                if bound == "UP_TO_SURFACE"
-                    && !unbounded
-                    && !picks::planar(source, key, state.as_deref())?
-                {
+                if surface && !unbounded && !picks::planar(source, key, state.as_deref())? {
                     *assumed = Some((
                         OnshapeLossCode::ExtrudeFirstIntersectionAssumed,
                         FIRST_INTERSECTION,
@@ -814,7 +819,7 @@ fn geometry_limit(
             }
         },
         offset,
-        extend: (bound == "UP_TO_SURFACE" && !unbounded).then_some(Dimension::Literal(true)),
+        extend: (surface && !unbounded).then_some(Dimension::Literal(true)),
         far: None,
     })
 }

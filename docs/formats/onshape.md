@@ -330,7 +330,12 @@ open in ONSHAPE-4065F.
 
 A default plane or a construction plane has no boundary and meets the travel
 once. A limit that selects one has no `extend` field and charges neither loss,
-with and without an offset.
+with and without an offset. The query names a default plane by its
+`deterministicIds` entry, its creation query or its `planeOp` `dummyQuery`, and
+the limit keeps a pick of the principal plane. The query names a construction
+plane by its `planeOp` `dummyQuery` or by the creation query of a
+resolved plane feature. A creation query of another feature names a body face,
+which keeps the extension reading.
 
 A face selection that names a face of the consuming feature's rollback
 response carries the face surface as a witness. The surface `origin` in
@@ -1316,6 +1321,14 @@ in the coordinates of the placed part and charges
 `assembly.mate-frame-assumed` (ONSHAPE-011). An empty `mateLimits` object
 states no limits. `mateConnectorsQuery` is a connector selection, not a
 quantity. Neither charges a limit loss.
+Three `parameters` lists can state the rows of a mate: the list of the mate
+feature in the assembly definition, the list in its `featureData`, and the list
+in the assembly feature response. The decoder reads them in this order, and the
+last list that states a `parameterId` gives its row. An earlier row has no
+effect, also where the last row cannot be read. A row that one list states
+stands. Where the lists state different quantities for a limit or offset row
+that has an effect on the mate type, or for its switch, the decoder charges
+`assembly.mate-limits-assumed` with the parameter names (ONSHAPE-011).
 `limitsEnabled` controls all limit rows. When false, stored bounds have no
 effect. `mateOffsetEnabled` controls all offset rows in the same way. Nullable
 quantity rows use `isNull` for absent bounds, with `expression`, `value`, and

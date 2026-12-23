@@ -143,6 +143,12 @@ which connector end owns the bound sign. Bounds use the first-to-second
 reading and charge `assembly.mate-limits-assumed`. No captured file establishes
 an enabled bound.
 
+Note: The assembly definition and the feature response can both state a mate
+parameter. The last list that states a row wins, in the order definition row
+list, `featureData` row list, feature response. Different limit or offset rows
+charge `assembly.mate-limits-assumed`. No stored data states which list is
+current.
+
 Note: Nested frames use the part-local reading and charge
 `assembly.mate-frame-assumed`. Unresolved solved sense charges
 `assembly.mate-frame-unresolved`; a planar mate then retains its native
@@ -324,7 +330,7 @@ Need: Save an extrude toward a cylinder that the complete profile meets twice, w
 
 Conflict: The two intersections of one surface give different lengths.
 
-Note: The decoder reads the face as extended and charges `extrude.face-extension-assumed`. It reads the first intersection and charges `extrude.first-intersection-assumed` where the face is not a stored plane.
+Note: A default plane or a construction plane has no boundary and one intersection, so it charges neither loss. For another face, the decoder reads the face as extended and charges `extrude.face-extension-assumed`. It reads the first intersection and charges `extrude.first-intersection-assumed` where the face is not a stored plane.
 
 ## ONSHAPE-044 — Legacy symmetric extrusion cap evidence
 

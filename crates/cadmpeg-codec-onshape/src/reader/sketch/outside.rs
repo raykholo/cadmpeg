@@ -258,7 +258,7 @@ impl<'a, 'b> Outside<'a, 'b> {
 }
 
 /// The default plane that `query` names.
-fn default_plane(query: &Value) -> Option<&'static str> {
+pub(in crate::reader) fn default_plane(query: &Value) -> Option<&'static str> {
     let named = |name: &str| {
         DEFAULT_PLANE_IDS
             .into_iter()

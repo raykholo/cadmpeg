@@ -23,7 +23,7 @@ use super::{
 };
 
 mod face;
-mod outside;
+pub(super) mod outside;
 mod record;
 pub(in crate::reader) use face::FaceEdge;
 use outside::{Outside, Trace};

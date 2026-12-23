@@ -311,3 +311,126 @@ fn a_second_side_body_keeps_its_producer_beside_an_up_to_next_end() {
     );
     validate(result);
 }
+
+const EXTENT_LOSSES: [&str; 2] = [
+    "extrude.face-extension-assumed",
+    "extrude.first-intersection-assumed",
+];
+
+/// An extrude whose two sides end at the face that `query` names, with an
+/// offset from each where `offset` is true.
+fn to_faces(datum: bool, query: &Value, offset: bool) -> cadmpeg_ir::codec::DecodeResult {
+    decode(&two_sided(
+        datum,
+        &[
+            json!({"parameterId":"endBound","value":"UP_TO_SURFACE"}),
+            json!({"parameterId":"endBoundEntityFace","queries":[query]}),
+            json!({"parameterId":"hasOffset","value":offset}),
+            json!({"parameterId":"offsetDistance","expression":"1 mm"}),
+            json!({"parameterId":"offsetOppositeDirection","value":false}),
+            json!({"parameterId":"hasSecondDirection","value":true}),
+            json!({"parameterId":"secondDirectionBound","value":"UP_TO_SURFACE"}),
+            json!({"parameterId":"secondDirectionBoundEntityFace","queries":[query]}),
+            json!({"parameterId":"hasSecondDirectionOffset","value":offset}),
+            json!({"parameterId":"secondDirectionOffsetDistance","expression":"2 mm"}),
+            json!({"parameterId":"secondDirectionOffsetOppositeDirection","value":false}),
+        ],
+    ))
+}
+
+fn extent_losses(result: &cadmpeg_ir::codec::DecodeResult) -> Vec<&str> {
+    result
+        .report()
+        .losses
+        .iter()
+        .map(|loss| loss.code.local_code())
+        .filter(|code| EXTENT_LOSSES.contains(code))
+        .collect()
+}
+
+#[test]
+fn each_spelling_of_a_default_plane_ends_a_side_without_an_extension() {
+    for query in [
+        json!({"btType":"BTMIndividualQuery-138","deterministicIds":["JDC"]}),
+        json!({"queryString":"query=qCreatedBy(makeId(\"Top\"),EntityType.FACE);",
+            "deterministicIds":["JDC"]}),
+        json!({"queryString":"query=qCreatedBy(makeId(\"Top\"),EntityType.FACE);"}),
+        json!({"btType":"BTMIndividualCreatedByQuery-137","featureId":"Top"}),
+        json!({"queryString":"query=dummyQuery(id+\"Top.planeOp\",EntityType.FACE);",
+            "deterministicIds":["JDC"]}),
+    ] {
+        for offset in [false, true] {
+            let result = to_faces(false, &query, offset);
+            let span = &design_operation(result.ir(), "Sides")["value"]["span"];
+            for side in ["start", "end"] {
+                let limit = &span[side];
+                assert_eq!(
+                    limit["kind"],
+                    "to_geometry",
+                    "{query}: {:?}",
+                    result.report().losses
+                );
+                assert_eq!(
+                    limit["value"]["target"]["picks"]["value"][0]["target"]["kind"], "principal",
+                    "{query}"
+                );
+                assert_eq!(limit["value"]["extend"], Value::Null, "{query}");
+                assert_eq!(limit["value"]["offset"].is_null(), !offset, "{query}");
+            }
+            assert!(extent_losses(&result).is_empty(), "{query}");
+            validate(result);
+        }
+    }
+}
+
+#[test]
+fn the_creation_query_of_a_construction_plane_states_no_extension() {
+    let query = json!({"queryString":"query=qCreatedBy(makeId(\"offset\"),EntityType.FACE);",
+        "deterministicIds":["synthetic-plane"]});
+    let result = to_faces(true, &query, true);
+    let span = &design_operation(result.ir(), "Sides")["value"]["span"];
+    for side in ["start", "end"] {
+        assert_eq!(
+            span[side]["kind"],
+            "to_geometry",
+            "{:?}",
+            result.report().losses
+        );
+        assert_eq!(span[side]["value"]["extend"], Value::Null, "{side}");
+    }
+    assert!(extent_losses(&result).is_empty());
+    validate(result);
+}
+
+#[test]
+fn the_creation_query_of_a_body_face_keeps_the_extension_assumption() {
+    let query = json!({"queryString":"query=qCreatedBy(makeId(\"Plate\"),EntityType.FACE);",
+        "deterministicIds":["far-face"]});
+    let result = to_faces(false, &query, true);
+    let span = &design_operation(result.ir(), "Sides")["value"]["span"];
+    for side in ["start", "end"] {
+        assert_eq!(
+            span[side]["value"]["extend"],
+            json!({"kind":"literal","value":true}),
+            "{side}"
+        );
+    }
+    assert!(extent_losses(&result).contains(&EXTENT_LOSSES[0]));
+    validate(result);
+}
+
+#[test]
+fn a_creation_query_without_an_id_that_names_no_default_plane_stays_unread() {
+    for (datum, producer) in [(true, "offset"), (false, "Plate"), (false, "absent")] {
+        let query = json!({"queryString":
+            format!("query=qCreatedBy(makeId(\"{producer}\"),EntityType.FACE);")});
+        let result = to_faces(datum, &query, false);
+        assert_eq!(
+            design_operation(result.ir(), "Sides")["kind"],
+            "unresolved",
+            "{producer}"
+        );
+        assert!(extent_losses(&result).is_empty(), "{producer}");
+        validate(result);
+    }
+}

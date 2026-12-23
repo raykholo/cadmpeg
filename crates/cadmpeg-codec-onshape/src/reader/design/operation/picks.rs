@@ -403,6 +403,44 @@ fn plane_target(source: &Source<'_>, key: &str) -> Reading<Option<PickTarget>> {
     }))
 }
 
+/// The default plane that the one query under `key` names by its id, its
+/// creation query or its plane operation.
+pub(super) fn default_plane<O: MemberOrder>(
+    source: &Source<'_>,
+    key: &'static str,
+) -> Reading<Option<Selection<O>>> {
+    let [query] = features::queries(source.record, key)? else {
+        return Ok(None);
+    };
+    let Some(entity) =
+        crate::reader::sketch::outside::default_plane(query).and_then(principal_entity)
+    else {
+        return Ok(None);
+    };
+    source.usage.account(&[key]);
+    Ok(Some(selection(vec![pick(PickTarget::Principal {
+        entity,
+        container: None,
+    })])?))
+}
+
+/// Whether the one query under `key` names a plane operation, or the creation
+/// of a construction plane that the history holds.
+pub(super) fn names_datum(
+    source: &Source<'_>,
+    key: &'static str,
+    context: &Context<'_, '_>,
+) -> Reading<bool> {
+    if features::datum_plane(source.record, key)?.is_some() {
+        return Ok(true);
+    }
+    let [query] = features::queries(source.record, key)? else {
+        return Ok(false);
+    };
+    Ok(crate::reader::sketch::created_by(query, "FACE")
+        .is_some_and(|producer| context.history.plane(&producer).is_ok()))
+}
+
 /// The plane coincident with `target`.
 fn coincident_plane(target: PickTarget) -> Reading<Construction<kinds::Plane>> {
     Ok(Construction {
