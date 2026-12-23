@@ -3,6 +3,7 @@
 
 mod blend_steps;
 mod general_tolerance;
+mod nist_sections;
 mod pmi;
 
 use cadmpeg_test_support::EditableDecodeResult;
@@ -68,6 +69,8 @@ fn nist_ctc_01_brep_agrees_with_its_step_twin() {
     nist_ctc_01_disjoint_planar_regions_keep_their_bores(&result);
     nist_ctc_01_closed_solid_volume_accounts_for_native_blind_cut(&result);
     nist_ctc_01_extrusions_reach_their_cap_planes(result.ir());
+    nist_sections::nist_ctc_01_extrusions_reach_their_cap_planes(result.ir());
+    nist_sections::nist_ctc_01_nameless_sections_state_their_frames(result.ir());
     pmi::nist_ctc_01_transfers_geometric_tolerance_types_and_magnitudes(result.ir());
     nist_ctc_01_definition_states_its_general_tolerance(result.ir());
 }
