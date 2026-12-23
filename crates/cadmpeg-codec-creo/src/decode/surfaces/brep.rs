@@ -59,6 +59,7 @@ mod cone_generator;
 mod cylinder_intersection;
 mod fillet_intersection;
 mod regions;
+mod ruled_boundaries;
 mod sampled_curve;
 
 const EPS_PARAMETER_AGREE: f64 = 1.0e-9;
@@ -3840,6 +3841,18 @@ pub(in super::super) fn transfer_native_brep(
     );
     let mut surface_positions = model_surfaces.into_positions();
     let namespaces = NativeSurfaceNamespaces::new(scan);
+    let mut ruled_boundaries = ruled_boundaries::collect(scan, &edge_vertices, solved_vertices);
+    ruled_boundaries.retain(|(_, face), _| {
+        surface_positions
+            .named(namespaces.prefix(*face), *face)
+            .and_then(NamedSurfaces::unique)
+            .is_some_and(|position| {
+                matches!(
+                    ir.geometry.surfaces[position].geometry,
+                    SurfaceGeometry::Procedural { .. }
+                )
+            })
+    });
     let mut revolution_ranges = BTreeMap::new();
     let mut refused_revolution_ranges = BTreeSet::new();
     let mut proved_generators = BTreeSet::new();
@@ -3860,6 +3873,75 @@ pub(in super::super) fn transfer_native_brep(
                 Some(SolvedCurveGeometry::Unknown { .. })
             )
         });
+        let ruled_boundary = [first, second]
+            .into_iter()
+            .find_map(|face| ruled_boundaries.get(&(row.id, face.get())))
+            .filter(|boundary| {
+                unresolved
+                    || position.is_some_and(|position| {
+                        boundary.is_on_circle(
+                            source_carriers.curve_geometry(&ir.geometry.curves[position]),
+                        )
+                    })
+            });
+        if let Some(boundary) = ruled_boundary {
+            let id = crate::identity::compose_checked::<CurveId>(
+                &crate::identity::VISIBGEOM_CURVE,
+                row.id,
+            )?;
+            let circular = matches!(
+                boundary.geometry.solved(),
+                Some(SolvedCurveGeometry::Circle(_))
+            );
+            let range = circular
+                .then(|| cadmpeg_ir::topology::IncreasingParameterInterval::new(boundary.range))
+                .flatten();
+            if let Some(position) = position {
+                let candidate = &mut ir.geometry.curves[position];
+                source_carriers.replace_curve_geometry(
+                    ctx,
+                    candidate,
+                    boundary.geometry.clone(),
+                )?;
+                candidate.parameter_range = range;
+            } else {
+                ctx.charge_entities(1, "admit Creo model curves")?;
+                model_curves.admit(id.as_str(), ir.geometry.curves.len());
+                source_carriers.admit_curve(
+                    ctx,
+                    ir,
+                    Curve {
+                        id: id.clone(),
+                        geometry: boundary.geometry.clone(),
+                        parameter_range: range,
+                        source_object: Some(SourceObjectAssociation {
+                            geometry_role: None,
+                            format: cadmpeg_ir::codec_id!("creo"),
+                            object_id: crate::identity::source_object_id_checked(format_args!(
+                                "VisibGeom:{}",
+                                row.id
+                            ))?,
+                            instance_path: Vec::new(),
+                        }),
+                    },
+                )?;
+            }
+            annotate(
+                annotations,
+                &id,
+                "VisibGeom",
+                cadmpeg_core::decode::u64_from_index(row.offset),
+                "ruled_surface_boundary",
+                Exactness::Derived,
+            )?;
+            model_curve_counts.insert(row.id, 1);
+            if let Some(range) = range {
+                revolution_ranges.insert(row.id, range);
+            } else {
+                proved_generators.insert(row.id);
+            }
+            continue;
+        }
         if unresolved
             && !scan.surfaces.withholds_curve_charts(row.id)
             && !scan.curves.ambiguous_two_chart_curve_ids.contains(&row.id)
@@ -5245,6 +5327,18 @@ pub(in super::super) fn transfer_native_brep(
                             },
                         )
                     });
+                    let pcurve_geometry = ruled_boundaries
+                        .get(&(half_edge.curve_id, *face_id))
+                        .and_then(|boundary| {
+                            let [start, end] = boundary.path;
+                            Some((
+                                line_pcurve(start, end)?,
+                                Some([0.0, 1.0]),
+                                boundary.offset,
+                                "ruled_chart_pcurve",
+                            ))
+                        })
+                        .or(pcurve_geometry);
                     let intersection_pcurve =
                         proved_cylinder_intersections.contains(&half_edge.curve_id);
                     let sampled_chart_is_available = matches!(
