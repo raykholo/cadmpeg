@@ -442,6 +442,73 @@ source = "spec"
 anchor = "The `u32`\nat object offset 8 is the member count `c`."
 
 [[record]]
+name = "item_attribute"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/folder_names.rs"
+section = "4.3"
+anchor = "the class `AttrSetValues` and belong to objects of cluster 0. An attribute object"
+size = 30
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "The object frame (§3.1)."
+
+[[record.field]]
+name = "owner"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "| 8 | `u32` identifier of the owner object |"
+
+[[record.gap]]
+offset = 12
+size = 2
+note = "§4.3 states no field at these bytes."
+
+[[record.field]]
+name = "size"
+offset = 14
+type = "u32"
+source = "spec"
+anchor = "| 14 | `u32` byte count from offset 18 to the end of the object |"
+
+[[record.field]]
+name = "name_offset"
+offset = 18
+type = "u16"
+source = "spec"
+anchor = "| 18 | `u16` offset of the internal name: `12`, or `0` for no name |"
+
+[[record.field]]
+name = "zeros"
+offset = 20
+type = "u32"
+source = "spec"
+anchor = "| 20 | `u32` `0` before the number offset |"
+
+[[record.field]]
+name = "number_offset"
+offset = 24
+type = "u16"
+source = "spec"
+anchor = "| 24 | `u16` offset of the item number |"
+
+[[record.field]]
+name = "end_offset"
+offset = 26
+type = "u16"
+source = "spec"
+anchor = "| 26 | `u16` offset after the item number |"
+
+[[record.field]]
+name = "zero"
+offset = 28
+type = "u16"
+source = "spec"
+anchor = "| 28 | `u16` `0` before the values |"
+
+[[record]]
 name = "profile"
 note = "A navigator profile uses the same frame and member-list fields as a consumed profile; trailing bytes are not interpreted."
 kind = "byte"

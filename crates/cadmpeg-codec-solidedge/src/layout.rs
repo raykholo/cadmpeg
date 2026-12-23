@@ -156,6 +156,28 @@ pub(crate) mod folder_object {
     pub(crate) const MEMBER_COUNT: usize = 8;
 }
 
+/// Byte offsets for the `item_attribute` record.
+///
+/// Spec §4.3. Record length 30 B.
+pub(crate) mod item_attribute {
+    /// Record length in bytes. Spec §4.3.
+    pub(crate) const LEN: usize = 30;
+    /// Offset of `owner` (`u32`, little-endian). Spec §4.3.
+    pub(crate) const OWNER: usize = 8;
+    /// Offset of `size` (`u32`, little-endian). Spec §4.3.
+    pub(crate) const SIZE: usize = 14;
+    /// Offset of `name_offset` (`u16`, little-endian). Spec §4.3.
+    pub(crate) const NAME_OFFSET: usize = 18;
+    /// Offset of `zeros` (`u32`, little-endian). Spec §4.3.
+    pub(crate) const ZEROS: usize = 20;
+    /// Offset of `number_offset` (`u16`, little-endian). Spec §4.3.
+    pub(crate) const NUMBER_OFFSET: usize = 24;
+    /// Offset of `end_offset` (`u16`, little-endian). Spec §4.3.
+    pub(crate) const END_OFFSET: usize = 26;
+    /// Offset of `zero` (`u16`, little-endian). Spec §4.3.
+    pub(crate) const ZERO: usize = 28;
+}
+
 /// Byte offsets for the `profile` record.
 ///
 /// Spec §5.1. Record length 304 B.

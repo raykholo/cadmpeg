@@ -687,3 +687,120 @@ fn a_pattern_group_without_a_carrier_is_a_folder_and_names_its_assumption() {
     assert!(text.contains("1 pattern group(s) with no carrier list parts"));
     assert!(!text.contains("have no place"));
 }
+
+/// An older document with the pattern groups 60 over 7 and 9, and 61 over 11
+/// and 13, and the attribute objects `attributes`.
+fn older_pattern_groups(attributes: &[Vec<u8>]) -> cadmpeg_ir::codec::DecodeResult {
+    use test_support::{cluster_and_map, document, part_body, type_table, Object};
+
+    let part = |id: u32, function, previous: u32| {
+        let mut body = part_body(function);
+        body.resize(body.len() + 40, 0);
+        body.extend_from_slice(&previous.to_le_bytes());
+        Object {
+            id,
+            form: 0,
+            flags: 0,
+            body,
+        }
+    };
+    let group = |id: u32, members: [u32; 2], previous: u32| {
+        let mut body = 29_u32.to_le_bytes().to_vec();
+        body.extend_from_slice(b"JMUserDefinedPatternFunction\0");
+        body.resize(body.len() + 32, 0);
+        for word in [0x8000_0010, 2, 0x8000_0000, members[0]] {
+            body.extend_from_slice(&u32::to_le_bytes(word));
+        }
+        body.resize(body.len() + 16, 0);
+        body.extend_from_slice(&members[1].to_le_bytes());
+        body.resize(body.len() + 24, 0);
+        body.extend_from_slice(&previous.to_le_bytes());
+        Object {
+            id,
+            form: 1,
+            flags: 0,
+            body,
+        }
+    };
+    let (cluster, map) = cluster_and_map(&[
+        part(5, "JMProtrusionFunction", 0),
+        part(7, "JMHoleFunction", 5),
+        part(9, "JMHoleFunction", 7),
+        part(11, "JMHoleFunction", 9),
+        part(13, "JMHoleFunction", 11),
+        group(60, [7, 9], 5),
+        group(61, [11, 13], 60),
+    ]);
+    let attributes: Vec<Object> = (0x4000..)
+        .zip(attributes)
+        .map(|(id, body)| Object {
+            id,
+            form: 2,
+            flags: 0,
+            body: body.clone(),
+        })
+        .collect();
+    let mut streams = vec![
+        ("PSMcluster0", cluster),
+        ("PSMspacemap/0x00000000", map),
+        (
+            "PSMtypetable",
+            type_table(&["PartObject", "GrouFeatureObject", "AttrSetValues"], &[]),
+        ),
+    ];
+    if !attributes.is_empty() {
+        let (cluster, map) = cluster_and_map(&attributes);
+        streams.push(("Unclustered Dynamic Attributes", cluster));
+        streams.push(("PSMspacemap/0x00004000", map));
+    }
+    decode(document(&streams))
+}
+
+#[test]
+fn an_older_pattern_folder_takes_the_internal_name_of_its_group() {
+    use cadmpeg_ir::design::container::Container;
+    use test_support::item_attribute;
+
+    let read = |attributes: &[Vec<u8>]| {
+        let result = older_pattern_groups(attributes);
+        let (Container::Ordered { folders, .. }, _) = timeline_of(&result) else {
+            panic!("the timeline is an ordered container");
+        };
+        let folders: Vec<_> = folders
+            .iter()
+            .map(|folder| (folder.name.clone(), folder.first, folder.last))
+            .collect();
+        let count = |code| test_support::messages(&result, code).len();
+        (
+            folders,
+            count("feature.folder-name-assumed"),
+            count("feature.folder-name-unread"),
+        )
+    };
+    let named = |name: &str| Some(name.to_owned());
+    // The members are the timeline features 1 and 2, then 3 and 4.
+    assert_eq!(
+        read(&[
+            item_attribute(5, None, 1),
+            item_attribute(60, Some("UserDefinedPattern_1"), 1),
+            item_attribute(61, None, 2),
+        ]),
+        (
+            vec![
+                (named("UserDefinedPattern_1"), 1, 2),
+                (named("UserDefinedPattern_2"), 3, 4),
+            ],
+            1,
+            0
+        )
+    );
+    assert_eq!(
+        read(&[item_attribute(60, Some("UserDefinedPattern_1"), 1)]),
+        (
+            vec![(named("UserDefinedPattern_1"), 1, 2), (None, 3, 4)],
+            1,
+            1
+        )
+    );
+    assert_eq!(read(&[]), (vec![(None, 1, 2), (None, 3, 4)], 0, 1));
+}

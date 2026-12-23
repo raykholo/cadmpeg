@@ -130,3 +130,26 @@ pub(crate) fn names_stream(names: &[(u32, &str)]) -> Vec<u8> {
     }
     bytes
 }
+
+/// The bytes after the frame of an attribute object of `owner` (§4.3) with
+/// the internal name `name` and the number `number`. The object ends with 9
+/// unused bytes.
+pub(crate) fn item_attribute(owner: u32, name: Option<&str>, number: u32) -> Vec<u8> {
+    let mut values = Vec::new();
+    if let Some(name) = name {
+        values.extend_from_slice(name.as_bytes());
+        values.push(0);
+    }
+    let number_at = u16::try_from(12 + values.len()).unwrap();
+    values.extend_from_slice(&number.to_le_bytes());
+    values.extend_from_slice(&[b'z'; 9]);
+    let mut body = owner.to_le_bytes().to_vec();
+    body.extend_from_slice(&[0; 2]);
+    body.extend_from_slice(&u32::try_from(12 + values.len()).unwrap().to_le_bytes());
+    let name_at = if name.is_some() { 12_u16 } else { 0 };
+    for word in [name_at, 0, 0, number_at, number_at + 4, 0] {
+        body.extend_from_slice(&word.to_le_bytes());
+    }
+    body.extend_from_slice(&values);
+    body
+}

@@ -530,6 +530,38 @@ zero, then the `u32` identifier of the object that the name belongs to. The
 name of a folder is the name of the record that carries the identifier of its
 `CLSID_JMFeatureGroup` object. A folder that has not been renamed stores its default name.
 
+A pattern group that the decoder states as a folder (§4.2) has no name record.
+Its internal name is in the stream `Unclustered Dynamic Attributes`. This stream
+is a cluster (§3.1) with the space map `PSMspacemap/0x00004000`. Its objects have
+the class `AttrSetValues` and belong to objects of cluster 0. An attribute object
+has this layout:
+
+| Offset | Field |
+| ---: | --- |
+| 8 | `u32` identifier of the owner object |
+| 14 | `u32` byte count from offset 18 to the end of the object |
+| 18 | `u16` offset of the internal name: `12`, or `0` for no name |
+| 20 | `u32` `0` before the number offset |
+| 24 | `u16` offset of the item number |
+| 26 | `u16` offset after the item number |
+| 28 | `u16` `0` before the values |
+
+The three offsets count from object offset 18, and the values start at object
+offset 30. The internal name is ASCII text with one zero byte. The item number
+is a `u32` directly after the name, or at the start of the values when there is
+no name. The bytes after the number are not used and can hold remains of other
+data. The item number counts the items of one kind. The internal name of a
+pattern group is `UserDefinedPattern_` and its item number.
+
+The decoder names the folder with the internal name of the group that owns the
+attribute object. When that object stores only the number, the decoder makes the
+internal name from the number. It charges `feature.folder-name-assumed` once for
+the document, because the internal name can differ from the name that the feature
+tree shows (DR-4619). A group with no attribute object or with more than one, and
+a group whose name another object also has, gets no name. A folder without a
+name keeps its members, and the decoder charges `feature.folder-name-unread`
+once for the document.
+
 ## 5. Sketches
 
 ### 5.1 Profile objects

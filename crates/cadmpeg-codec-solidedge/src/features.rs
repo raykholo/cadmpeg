@@ -3,6 +3,7 @@
 //! projected as one timeline of features that state their operation family
 //! and no operands.
 
+mod folder_names;
 pub(crate) mod part_copy;
 pub(crate) mod part_groups;
 mod unlisted;
@@ -1575,6 +1576,14 @@ pub(crate) fn project<'a>(
             Err(_) => design_entries = DesignEntries::Unproved,
         }
     }
+    folder_names::add(
+        ctx,
+        snapshot,
+        (&cluster, &types),
+        &wanted,
+        &mut names,
+        losses,
+    )?;
     let Some(Timeline {
         features,
         folders,

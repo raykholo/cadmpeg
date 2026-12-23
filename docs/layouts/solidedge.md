@@ -195,6 +195,28 @@ Unstated regions:
 
 - `0..8` (8 B): The object frame (§3.1).
 
+## `item_attribute`
+
+Spec §4.3 · layout: byte offsets · size: 30 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/folder_names.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `owner` | `u32` | little | spec | \| 8 \| `u32` identifier of the owner object \| |
+| 14 | 4 | `size` | `u32` | little | spec | \| 14 \| `u32` byte count from offset 18 to the end of the object \| |
+| 18 | 2 | `name_offset` | `u16` | little | spec | \| 18 \| `u16` offset of the internal name: `12`, or `0` for no name \| |
+| 20 | 4 | `zeros` | `u32` | little | spec | \| 20 \| `u32` `0` before the number offset \| |
+| 24 | 2 | `number_offset` | `u16` | little | spec | \| 24 \| `u16` offset of the item number \| |
+| 26 | 2 | `end_offset` | `u16` | little | spec | \| 26 \| `u16` offset after the item number \| |
+| 28 | 2 | `zero` | `u16` | little | spec | \| 28 \| `u16` `0` before the values \| |
+
+Unstated regions:
+
+- `0..8` (8 B): The object frame (§3.1).
+- `12..14` (2 B): §4.3 states no field at these bytes.
+
 ## `profile`
 
 Spec §5.1 · layout: byte offsets · size: 304 B

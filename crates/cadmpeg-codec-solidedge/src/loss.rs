@@ -74,6 +74,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureRollbackUnread,
     FeatureFolderUnread,
     FeatureFolderNameUnread,
+    FeatureFolderNameAssumed,
     FeatureSuppressionUnread,
     SketchUnread,
     SketchStandaloneAssumed,
@@ -421,6 +422,10 @@ impl SolidEdgeLossCode {
             Self::FeatureFolderNameUnread => (
                 "feature.folder-name-unread",
                 LossTaxonomy::MetadataNotTransferred,
+            ),
+            Self::FeatureFolderNameAssumed => (
+                "feature.folder-name-assumed",
+                LossTaxonomy::DecodeDiagnostic,
             ),
             Self::FeatureSuppressionUnread => (
                 "feature.suppression-unread",

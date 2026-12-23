@@ -429,6 +429,14 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** A sheet-metal part with a material thickness from the gage table, then a copy with only the thickness changed. Compare the owner and the part.
 
+### DR-4619. Displayed name of an older pattern group
+
+**Question.** Where does an older document store the name that the feature tree shows for a pattern group, and does a rename change the internal name?
+
+**Known.** Section 4.3 states the attribute object that holds the internal name and the item number of a group. In a document whose `PartsLiteData` stream names the items, the number in the default name of an item equals its item number. An older pattern group has no name record in that stream. The decoder uses the internal name and charges `feature.folder-name-assumed`. When the attribute object stores only the number, the decoder makes the name from the number under the same code. The condition that selects the form without a name is not known.
+
+**Need.** Save an older part with two user-defined patterns, then a copy with only one pattern renamed in the feature tree. Compare the attribute objects, the group objects and `PartsLiteData`. Repeat with a sheet-metal part.
+
 ### DR-3811. Empty profile-side selection with several profiles
 
 **Question.** Does a null profile-side slot always mean no profile-side selection?
