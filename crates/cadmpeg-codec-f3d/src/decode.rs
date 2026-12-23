@@ -2992,8 +2992,10 @@ fn standalone(
         ctx,
         scan,
         &mut decoded.ir,
+        &decoded.records.component_paths,
         &mut decoded.body.losses,
     )?;
+    decoded.records.component_paths = Vec::new();
     let (_, operation_protected) = crate::xref_compose::operation_pose::project_protected(
         ctx,
         &mut decoded.ir,
@@ -3158,8 +3160,10 @@ pub(crate) fn decode_archive_member<'a>(
         ctx,
         scan,
         &mut decoded.ir,
+        &decoded.records.component_paths,
         &mut decoded.body.losses,
     )?;
+    decoded.records.component_paths = Vec::new();
     decoded.scene_sources = crate::scene::sources(ctx, scan, &decoded.ir)?;
     Ok(decoded)
 }
