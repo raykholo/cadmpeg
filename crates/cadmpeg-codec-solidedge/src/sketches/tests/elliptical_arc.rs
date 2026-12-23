@@ -55,7 +55,7 @@ fn assert_near(actual: [f64; 2], expected: [f64; 2]) {
 fn an_elliptical_arc_runs_from_its_stored_axis() {
     for (direction, range, directions) in [
         (1, [0.0, FRAC_PI_2], 0),
-        (0, [FRAC_PI_2, 0.0], 0),
+        (0, [-3.0 * FRAC_PI_2, 0.0], 0),
         (2, [0.0, FRAC_PI_2], 1),
     ] {
         let result = with_arc([0.01, 0.02, 0.0, 0.004, 0.5, 0.0, FRAC_PI_2], direction);
