@@ -138,7 +138,7 @@ pub(crate) struct State {
     absent_edges: BTreeMap<String, String>,
     absent_faces: BTreeMap<String, String>,
     complete_vertices: bool,
-    vertices: BTreeSet<String>,
+    vertices: BTreeMap<String, Value>,
 }
 pub(crate) struct Inputs<'a> {
     bundle: &'a Bundle<'a>,
@@ -161,6 +161,8 @@ pub(crate) struct Inputs<'a> {
     pub(super) sketches: std::cell::RefCell<Vec<super::sketch::SolvedSketch>>,
     /// The stored states before the edge blends, by their positions.
     blend_states: std::cell::RefCell<BTreeMap<usize, Rc<InputState>>>,
+    /// The references of the construction planes, by the positions of the features.
+    pub(super) plane_references: std::cell::RefCell<BTreeMap<usize, super::planes::References>>,
 }
 
 fn rollback_indices(bundle: &Bundle<'_>, prefix: &str) -> Mapping<BTreeSet<usize>> {
@@ -297,6 +299,7 @@ impl<'a> Inputs<'a> {
             assumed_states: std::cell::RefCell::default(),
             sketches: std::cell::RefCell::default(),
             blend_states: std::cell::RefCell::default(),
+            plane_references: std::cell::RefCell::default(),
         }
     }
 
@@ -1128,7 +1131,7 @@ fn load_response(
     let mut live_faces = BTreeSet::new();
     let mut edges = BTreeMap::new();
     let mut bodies = BTreeSet::new();
-    let mut vertices = BTreeSet::new();
+    let mut vertices = BTreeMap::new();
     let mut complete_vertices = true;
     let mut samples = Vec::new();
     for body in rows(response, "bodies")? {
@@ -1148,7 +1151,10 @@ fn load_response(
         let mut body_vertices = BTreeSet::new();
         for vertex in optional_rows(body, "vertices")? {
             let vertex_id = text(vertex, "id")?;
-            if !vertices.insert(vertex_id.to_owned()) || !body_vertices.insert(vertex_id.to_owned())
+            if vertices
+                .insert(vertex_id.to_owned(), vertex.clone())
+                .is_some()
+                || !body_vertices.insert(vertex_id.to_owned())
             {
                 return Err("bodydetails repeats an input vertex id".into());
             }
@@ -1725,7 +1731,75 @@ impl State {
                 },
             );
         }
-        self.vertices.contains(id).then_some("point")
+        self.vertices.contains_key(id).then_some("point")
+    }
+
+    pub(in crate::reader) fn lists_face(&self, id: &str) -> bool {
+        self.faces.contains_key(id)
+    }
+
+    /// A point and the unit direction of the line that carries the edge, in millimetres.
+    pub(in crate::reader) fn edge_line(&self, id: &str) -> Mapping<([f64; 3], [f64; 3])> {
+        let curve = self
+            .edges
+            .get(id)
+            .and_then(|edge| edge.get("curve"))
+            .ok_or("the edge carrier is missing")?;
+        let read = |key, factor| {
+            vector(
+                curve
+                    .get(key)
+                    .ok_or("the edge line has no origin or direction")?,
+                factor,
+            )
+        };
+        Ok((read("origin", 1000.0)?, unit(read("direction", 1.0)?)?))
+    }
+
+    /// The end points of the edge in millimetres, each with the stored unit tangent there.
+    pub(in crate::reader) fn edge_ends(&self, id: &str) -> Mapping<Vec<([f64; 3], [f64; 3])>> {
+        let geometry = self
+            .edges
+            .get(id)
+            .and_then(|edge| edge.get("geometry"))
+            .ok_or("the edge has no stored end points")?;
+        let read = |key, factor| {
+            vector(
+                geometry
+                    .get(key)
+                    .ok_or("the edge has no stored end points or end tangents")?,
+                factor,
+            )
+        };
+        [("startPoint", "startVector"), ("endPoint", "endVector")]
+            .into_iter()
+            .map(|(point, tangent)| Ok((read(point, 1000.0)?, unit(read(tangent, 1.0)?)?)))
+            .collect()
+    }
+
+    /// The position of the vertex in millimetres: its stored point, or the end point of an
+    /// edge that lists the vertex.
+    pub(in crate::reader) fn vertex_point(&self, id: &str) -> Mapping<[f64; 3]> {
+        if let Some(point) = self.vertices.get(id).and_then(|vertex| vertex.get("point")) {
+            return vector(point, 1000.0);
+        }
+        for edge in self.edges.values() {
+            let Some([start, end]) = edge
+                .get("vertices")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+            else {
+                continue;
+            };
+            for (vertex, key) in [(start, "startPoint"), (end, "endPoint")] {
+                if vertex.as_str() == Some(id) {
+                    if let Some(point) = edge.get("geometry").and_then(|g| g.get(key)) {
+                        return vector(point, 1000.0);
+                    }
+                }
+            }
+        }
+        Err("the selected vertex has no stored position".into())
     }
 
     /// The stored orientation of the face: `false` reverses its surface normal.
@@ -1942,7 +2016,7 @@ impl State {
             absent_edges: BTreeMap::new(),
             absent_faces: BTreeMap::new(),
             complete_vertices: true,
-            vertices: BTreeSet::new(),
+            vertices: BTreeMap::new(),
             edges: edges
                 .into_iter()
                 .filter_map(|edge| Some((edge.get("id")?.as_str()?.to_owned(), edge)))

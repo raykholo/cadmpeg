@@ -668,7 +668,7 @@ pub(super) fn path(path: &Entities, context: &Context<'_, '_>) -> Mapping<Ordere
 }
 
 /// Whether the design states the sketch `sketch` earlier in the timeline.
-fn stated_before(sketch: &str, context: &Context<'_, '_>) -> Mapping<()> {
+pub(super) fn stated_before(sketch: &str, context: &Context<'_, '_>) -> Mapping<()> {
     if !context.sketches.contains(sketch) {
         return Err("the profile sketch is not stated in the design");
     }

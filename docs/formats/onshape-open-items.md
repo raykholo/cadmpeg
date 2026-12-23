@@ -106,7 +106,7 @@ Need: Build offset planes on planar faces with each orientation value, attach as
 
 Conflict: Reversing the support normal changes the offset side. The surface normal and orientation value leave the in-plane axis unresolved.
 
-Note: A face-supported offset plane resolves its origin and normal when a sketch on the plane stores an attachment whose normal, taken as the support normal, places the plane at the signed offset from the face. The decoder takes the stored x axis of that sketch as the in-plane axis and charges `plane.in-plane-axis-assumed`. Otherwise the feature stays Native with `plane.not-supported`. A `CURVE_POINT` plane at the end of a helix uses the same sketch x-axis assumption and charges `onshape/plane.in-plane-axis-assumed`.
+Note: A face-supported offset plane resolves its origin and normal when a sketch on the plane stores an attachment whose normal, taken as the support normal, places the plane at the signed offset from the face. The decoder takes the stored x axis of that sketch as the in-plane axis and charges `plane.in-plane-axis-assumed`. Otherwise the feature stays Native with `plane.not-supported`. A `CURVE_POINT` plane at the end of a helix uses the same sketch x-axis assumption and charges `onshape/plane.in-plane-axis-assumed`. A construction plane on selected references does the same.
 
 ## ONSHAPE-040 — Face sketch attachment sense against face orientation
 
@@ -327,6 +327,18 @@ Need: Pattern one asymmetric body over a partial angle about a circular edge, wi
 Conflict: The wrong sense places the instances of a partial turn on the other side of the seed.
 
 Note: The decoder reads the edge on a full-turn circular pattern only.
+
+## ONSHAPE-046 — Frame of a construction plane on selected references
+
+Question: Which normal sense, in-plane origin and in-plane axis does a `PLANE_POINT`, `LINE_POINT`, `CURVE_POINT`, `THREE_POINT` or `MID_PLANE` cPlane take, and which bisector does a `MID_PLANE` of two inclined planes take?
+
+Known: The selected references determine the position and the normal line of the plane, except for two inclined planes, which have two bisector planes. A sketch on the plane stores an attachment frame that is coplanar with the plane.
+
+Need: For each type, place an asymmetric sketch on the plane and save. Repeat with the references selected in another order, with a reversed face or line, and with `flipNormal` and `flipAlignment` changed separately. For `MID_PLANE`, use two planes at 60 degrees. Compare the sketch attachment frames with the references.
+
+Conflict: The normal sense selects the side of an offset plane and the kept side of a split. The two bisectors are perpendicular.
+
+Note: Without a stored sketch frame, the decoder takes the normal of the first plane, the stored direction of the line, the stored curve tangent, or the right-hand normal of the three points in selection order, and charges `plane.frame-assumed`. It states no bisector and charges `plane.frame-unresolved`.
 
 ## ONSHAPE-4440 — Flange alignment face and height datum
 

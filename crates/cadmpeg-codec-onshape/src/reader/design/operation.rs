@@ -374,7 +374,10 @@ fn read<'a>(
                 });
             }
             Some("cPlane") if source.tag("cplaneType") != Some("OFFSET") => {
-                let assumed = matches!(&source.read, Read::Plane(plane) if plane.axis_assumed);
+                let assumed = match &source.read {
+                    Read::Plane(plane) => plane.assumed,
+                    _ => None,
+                };
                 return planes::project(source, context)
                     .map(|operation| {
                         let framed = matches!(
@@ -384,10 +387,9 @@ fn read<'a>(
                                 DatumElement::Plane(plane) if plane.resolved.is_some()
                             )
                         );
-                        let loss = (assumed && framed).then_some((
-                            OnshapeLossCode::PlaneAxisAssumed,
-                            crate::reader::planes::HELIX_END_AXIS_ASSUMED,
-                        ));
+                        let loss = assumed
+                            .filter(|_| framed)
+                            .map(crate::reader::planes::Assumed::loss);
                         (operation, loss)
                     })
                     .map_err(|refusal| unresolved(source, refusal));
@@ -497,14 +499,7 @@ fn read<'a>(
             .map(|datum| {
                 (
                     FeatureOperation::Datum(Box::new(datum)),
-                    plane.axis_assumed.then_some((
-                        OnshapeLossCode::PlaneAxisAssumed,
-                        if plane.reversed {
-                            crate::reader::planes::FLIPPED_FACE_ASSUMED
-                        } else {
-                            crate::reader::planes::FACE_AXIS_ASSUMED
-                        },
-                    )),
+                    plane.assumed.map(crate::reader::planes::Assumed::loss),
                 )
             })
             .map_err(|refusal| unresolved(source, refusal)),
