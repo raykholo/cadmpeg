@@ -1771,6 +1771,13 @@ rail `u` is the fraction of the length. The surface joins the rail points of
 equal `u` with a straight line. An edge at constant `u` is thus a straight line,
 and an edge at `v = 0` or `v = 1` is the rail.
 
+The chart path of an edge is the one the curve row stores for that face. A curve
+row without an `fc` prefix that takes its sample count from a counted row of the
+same feature and type is read both as an endpoint pair and as two samples. Both
+readings state one edge when they give the same curve and the same path. Readings
+that differ, or one that leaves the solved vertices, state no edge of that
+face.
+
 A repeated `tab_cyl` cubic-curve replay has this structure:
 
 ```text
