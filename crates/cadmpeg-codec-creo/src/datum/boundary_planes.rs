@@ -61,7 +61,7 @@ pub(crate) fn scan(
 ) -> Result<Vec<BoundaryPlane>, CodecError> {
     let all_rows: Vec<_> = crate::surface::counted_row_bounds(payload)
         .into_iter()
-        .map(|(row, _)| row)
+        .map(|counted| counted.row)
         .collect();
     let rows = all_rows
         .iter()

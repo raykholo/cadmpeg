@@ -974,6 +974,36 @@ fn datum_whose_counted_surface_frame_is_incomplete_stays_unplaced() {
 }
 
 #[test]
+fn datum_reads_its_prototype_beside_an_unoriented_plane_slot() {
+    let scan = |orientation: u8| {
+        let mut payload = b"srf_array\0\xf8\x02".to_vec();
+        payload.extend_from_slice(&[7, 0x22, 4, 0x01, 0, 0]);
+        payload.extend_from_slice(b"srf_prim_ptr(plane)\0\xe0\x02local_sys\0\xf9\x04\x03");
+        payload.extend_from_slice(&[0x0f, 0x18, 0xe6, 0x0f, 0x18, 0x10, 0x18, 0xe6]);
+        payload.extend_from_slice(b"\xe0\x00parent_feats\0\xf8\x01\x04\xe3");
+        payload.extend_from_slice(&[8, 0x22, 5, orientation, 0xf6, 0x00]);
+        payload.extend_from_slice(&[0x18, 0xe6, 0x18, 0xe7, 0x05, 0xe3]);
+        payload.extend_from_slice(&[0x0f, 0x18, 0xe5, 0x10, 0x18, 0xe5, 0x10, 0x18, 0xe6]);
+        payload.extend_from_slice(&[0xe1, 0xe3, 0x00, 0xe1, 0xf6, 0xf6]);
+        payload.extend_from_slice(b"crv_array\0\xf3\xf8\0");
+        crate::container::scan_bytes_ok(crate::test_support::build_prt(
+            "c",
+            &[("ND:0:NovisGeom:0", payload)],
+        ))
+    };
+    assert_eq!(
+        datum_operation(&scan(0x00), 4),
+        Operation::DatumPlane(PlaneFrame::new(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        ))
+    );
+    // `02` is no orientation, so the array lacks one of its two slots.
+    assert_eq!(datum_operation(&scan(0x02), 4), Operation::DatumPlane(None));
+}
+
+#[test]
 fn datum_with_duplicate_nonvisible_plane_identifiers_stays_unplaced() {
     let mut scan = nonvisible_plane_scan();
     let second = scan

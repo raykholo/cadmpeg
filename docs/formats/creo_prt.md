@@ -643,9 +643,23 @@ start a sibling surface row. The count is the frame's slot extent; a slot may
 have no materialized fixed-prefix row header. Every unique validated row inside
 the frame is retained when the validated-row count does not exceed the stored
 count. More validated headers than slots makes the frame invalid and withholds
-all rows from it. A frame is complete only when its number of unique validated
-rows equals the stored count. Datum and prototype joins require a complete
-frame and do not use rows from an incomplete frame.
+all rows from it. A frame is complete only when its unique validated rows and
+its unoriented plane slots together equal the stored count. Datum and prototype
+joins require a complete frame and do not use rows from an incomplete frame.
+
+An unoriented plane slot follows a row close `e3` and has this header and
+envelope:
+
+```
+<geom_id_ci> 22 <feat_id_ci> 00 f6 00 18 e6 18 e7 05 [f7 <reference_ci>] e3
+```
+
+Its `orient` is `00`, its `boundary_type` is null, its `next_geom_ptr` is `0`,
+and its ten envelope values are zero. A plane local system follows. The slot
+fills one place of the count and ends the row before it. It is not a surface
+row: it has no face side. A header with orientation `00` and any other boundary
+byte, next pointer, type, or envelope is not such a slot. The role of the plane
+is open (GS-40).
 
 A positional surface parameter body ends at its compound close, the next validated surface-row header, or a named-record header. A named-record boundary has `e0`, a field-type byte in `00..24`, a nonempty ASCII identifier beginning with a letter, and a null terminator. An `e0` byte inside an opaque numeric or pointer token is not a boundary.
 

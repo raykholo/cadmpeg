@@ -147,16 +147,13 @@ pub(crate) fn planes(payload: &[u8]) -> Vec<DatumPlaneRecord> {
     let rows = crate::surface::counted_row_bounds(payload);
     let cache = scalar::ScalarCache::from_section_checked(payload);
     let mut planes = Vec::new();
-    for (index, (row, frame_end)) in rows.iter().enumerate().filter(|(_, (row, _))| {
-        row.id != 0
-            && row.kind == SurfaceKind::Plane
-            && row.boundary_type == crate::surface::BoundaryType::Code01
-            && row.next_surface == 0
+    for counted in rows.iter().filter(|counted| {
+        counted.row.id != 0
+            && counted.row.kind == SurfaceKind::Plane
+            && counted.row.boundary_type == crate::surface::BoundaryType::Code01
+            && counted.row.next_surface == 0
     }) {
-        let row_end = rows
-            .get(index + 1)
-            .map_or(*frame_end, |(next, _)| (*frame_end).min(next.offset));
-        if let Some(plane) = positional_plane(payload, row, row_end, &cache) {
+        if let Some(plane) = positional_plane(payload, &counted.row, counted.end, &cache) {
             planes.push(plane);
         }
     }
