@@ -21,20 +21,37 @@ fn binding_with_regions(
     role: DesignOperandRole,
     curve_selection_count: usize,
     operands: [u32; 3],
-) -> (
-    Vec<cadmpeg_ir::report::loss::LossNote>,
-    crate::records::topology::construction::DesignConstructionOperandGroup,
-    cadmpeg_ir::design::ids::SketchId,
-    Option<PlanarProfileRef>,
-    Vec<crate::records::topology::entity_selection::DesignProfileCurveSelection>,
-) {
-    let (archive, _, headers, entities) =
+) -> Binding {
+    bind_fixture(
         crate::test_support::multiple_profiles::fixture_with_curve_region_operands(
             1,
             Some((flags, tail_length)),
             selected,
             operands,
-        );
+        ),
+        role,
+        curve_selection_count,
+    )
+}
+
+type Binding = (
+    Vec<cadmpeg_ir::report::loss::LossNote>,
+    crate::records::topology::construction::DesignConstructionOperandGroup,
+    cadmpeg_ir::design::ids::SketchId,
+    Option<PlanarProfileRef>,
+    Vec<crate::records::topology::entity_selection::DesignProfileCurveSelection>,
+);
+
+fn bind_fixture(
+    (archive, _, headers, entities): (
+        Vec<u8>,
+        DesignParameterScope,
+        Vec<crate::records::decal::DesignRecordHeader>,
+        Vec<crate::records::entity_header::DesignEntityHeader>,
+    ),
+    role: DesignOperandRole,
+    curve_selection_count: usize,
+) -> Binding {
     let mut profile_group = group();
     profile_group.id = format!("{STREAM}:construction-group#9");
     profile_group.operand_role =
@@ -415,4 +432,54 @@ fn loft_curve_region_evidence_retains_selected_loops_and_unresolved_members() {
             .collect::<Vec<_>>();
         assert_eq!(selected, loops);
     }
+}
+
+/// The binding of a Revolve whose counted selection has the boundary `rings`.
+fn binding_with_rings(rings: &[crate::test_support::multiple_profiles::MemberRing]) -> Binding {
+    bind_fixture(
+        crate::test_support::multiple_profiles::fixture_with_member_rings(
+            1,
+            Some(([0, 0], 93)),
+            Some(rings),
+            [0, 2, 3],
+        ),
+        DesignOperandRole::PROFILE,
+        0,
+    )
+}
+
+fn stale_identities(losses: &[cadmpeg_ir::report::loss::LossNote]) -> bool {
+    losses
+        .iter()
+        .any(|loss| loss.code.local_code() == "feature.profile-region-identities-stale")
+}
+
+#[test]
+fn revolve_selection_with_a_removed_curve_takes_the_region_of_the_surviving_curves() {
+    let (losses, _, sketch, profile, _) = binding_with_rings(&[(vec![(12, 0), (99, 0)], true)]);
+    let Some(PlanarProfileRef::SketchRegions { regions, .. }) = profile else {
+        panic!("selected atomic region");
+    };
+    let [SketchProfileRegion::Trimmed {
+        outer_boundary,
+        hole_boundaries,
+    }] = regions.as_slice()
+    else {
+        panic!("one trimmed disc");
+    };
+    assert!(hole_boundaries.is_empty());
+    let inner = crate::ids::neutral_sketch_curve_id(&sketch, 12, 116);
+    assert!(outer_boundary.iter().all(|use_| use_.entity == inner));
+    assert!(stale_identities(&losses));
+}
+
+#[test]
+fn revolve_selection_with_a_wholly_removed_loop_stays_native() {
+    let (losses, group, sketch, profile, _) =
+        binding_with_rings(&[(vec![(12, 0), (99, 0)], true), (vec![(98, 0)], false)]);
+    assert_eq!(
+        profile,
+        Some(PlanarProfileRef::sketch_selection(sketch, vec![group.id]).unwrap())
+    );
+    assert!(!stale_identities(&losses));
 }

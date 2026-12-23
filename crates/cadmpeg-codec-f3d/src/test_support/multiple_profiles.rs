@@ -57,9 +57,33 @@ pub(crate) fn fixture_with_curve_region_operands(
     Vec<DesignRecordHeader>,
     Vec<DesignEntityHeader>,
 ) {
+    let rings = loops.map(|loops| {
+        loops
+            .iter()
+            .map(|&(primary, secondary, outer)| (vec![(primary, secondary)], outer))
+            .collect::<Vec<_>>()
+    });
+    fixture_with_member_rings(count, flags, rings.as_deref(), operands)
+}
+
+/// The primary and secondary identity of each member of one boundary loop,
+/// and whether the loop is an exterior one.
+pub(crate) type MemberRing = (Vec<(u64, u64)>, bool);
+
+pub(crate) fn fixture_with_member_rings(
+    count: u32,
+    flags: Option<([u8; 2], usize)>,
+    rings: Option<&[MemberRing]>,
+    operands: [u32; 3],
+) -> (
+    Vec<u8>,
+    DesignParameterScope,
+    Vec<DesignRecordHeader>,
+    Vec<DesignEntityHeader>,
+) {
     fixture_with_nested_records(count, flags, &|bytes, record| {
-        if let Some(loops) = loops {
-            region_selection(bytes, record, loops, operands);
+        if let Some(rings) = rings {
+            region_selection(bytes, record, rings, operands);
         }
     })
 }
@@ -176,12 +200,7 @@ pub(crate) fn fixture_with_nested_records(
     (zip.finish().unwrap().into_inner(), scope, headers, entities)
 }
 
-fn region_selection(
-    bytes: &mut Vec<u8>,
-    record: u32,
-    loops: &[(u64, u64, bool)],
-    operands: [u32; 3],
-) {
+fn region_selection(bytes: &mut Vec<u8>, record: u32, loops: &[MemberRing], operands: [u32; 3]) {
     indexed_header(bytes, *b"308", record + 1);
     bytes.extend_from_slice(&[0; 14]);
     bytes.extend_from_slice(&[1, 1, 1, 0, 0, 0]);
@@ -197,16 +216,18 @@ fn region_selection(
     bytes.extend_from_slice(&[0; 6]);
     bytes.extend_from_slice(&1u32.to_le_bytes());
     bytes.extend_from_slice(&u32::try_from(loops.len()).unwrap().to_le_bytes());
-    for &(primary, secondary, outer) in loops {
-        bytes.extend_from_slice(&1u32.to_le_bytes());
-        bytes.extend_from_slice(&3u32.to_le_bytes());
-        bytes.extend_from_slice(&primary.to_le_bytes());
-        bytes.extend_from_slice(&secondary.to_le_bytes());
-        for value in operands {
-            bytes.extend_from_slice(&value.to_le_bytes());
+    for (members, outer) in loops {
+        bytes.extend_from_slice(&u32::try_from(members.len()).unwrap().to_le_bytes());
+        for (primary, secondary) in members {
+            bytes.extend_from_slice(&3u32.to_le_bytes());
+            bytes.extend_from_slice(&primary.to_le_bytes());
+            bytes.extend_from_slice(&secondary.to_le_bytes());
+            for value in operands {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+            bytes.extend_from_slice(&[0; 8]);
         }
-        bytes.extend_from_slice(&[0; 8]);
-        bytes.push(u8::from(outer));
+        bytes.push(u8::from(*outer));
     }
     bytes.extend_from_slice(&0u32.to_le_bytes());
     indexed_header(bytes, *b"263", record + 3);

@@ -7221,7 +7221,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                                 if selected.is_some() {
                                     return Ok((selected, None));
                                 }
-                                region_members::resolve_assumed_boundary(
+                                let assumed = region_members::resolve_assumed_boundary(
                                     stream,
                                     &profile,
                                     source,
@@ -7235,7 +7235,26 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                                                 && revolution.stored.turns_full()
                                         })
                                         .and_then(|revolution| revolution.axis.as_ref()),
-                                )
+                                )?;
+                                if assumed.0.is_some() {
+                                    return Ok(assumed);
+                                }
+                                let surviving = region_members::removed_curves::resolve_surviving(
+                                    stream,
+                                    &profile,
+                                    source,
+                                    resolution.curve_identities,
+                                    resolution.sketch_entities,
+                                    scoped,
+                                )?;
+                                let stale = surviving.is_some().then(|| {
+                                    inferred.insert(group.id.clone());
+                                    crate::loss::F3dLossCode::FeatureProfileRegionIdentitiesStale.note(format!(
+                                        "Revolve profile group {} takes the regions that the surviving curves of its region selection bound, because the selection names curves that its Sketch no longer holds.",
+                                        group.id
+                                    ))
+                                });
+                                Ok::<_, CodecError>((surviving, stale))
                             });
                             let (selected, bridge) = resolved?;
                             losses.extend(bridge);
