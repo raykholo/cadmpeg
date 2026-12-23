@@ -741,18 +741,15 @@ pub(crate) fn choice_fields(
             if choice.payload[offset] != psb::token::NAMED_RECORD {
                 continue;
             }
-            let Some(nul) = choice.payload[offset + 2..]
-                .iter()
-                .position(|&byte| byte == 0)
-                .map(|relative| offset + 2 + relative)
-            else {
+            // The name ends at the first byte that is not graphic, which must
+            // be its NUL. A search for the NUL itself would cross the rest of
+            // the span from every header byte.
+            let name = &choice.payload[offset + 2..];
+            let Some(length) = name.iter().position(|byte| !byte.is_ascii_graphic()) else {
                 continue;
             };
-            if choice.payload[offset + 2..nul]
-                .iter()
-                .all(u8::is_ascii_graphic)
-            {
-                headers.push((offset, nul + 1));
+            if name.get(length) == Some(&0) {
+                headers.push((offset, offset + 2 + length + 1));
             }
         }
         for (index, &(header, value_start)) in headers.iter().enumerate() {
