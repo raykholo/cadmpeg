@@ -83,6 +83,37 @@ fn named_datum_row_decodes_one_geometry_table() {
     );
 }
 
+fn datum_ids_of(entries: &[u8]) -> Option<Vec<u32>> {
+    let mut row = named_datum_row();
+    row.body = [
+        b"\xe0\x00dtm_id_tab\0\xf2\xf8\x02\xf7\x57\xfb\xe2".as_slice(),
+        entries,
+    ]
+    .concat()
+    .try_into()
+    .expect("datum row");
+    let tables = super::super::geometry_tables(std::slice::from_ref(&row))
+        .expect("labelled datum table decodes");
+    tables[0].kind.datum_ids().map(<[u32]>::to_vec)
+}
+
+#[test]
+fn labelled_datum_table_reads_a_positional_second_entry() {
+    assert_eq!(
+        datum_ids_of(b"\xe0\x01dtm_id\0\x4c\xe0\x01dim_id\0\xf6\xf1\xf7\x57\xe2\x4e\xf6"),
+        Some(vec![76, 78])
+    );
+}
+
+#[test]
+fn labelled_datum_table_refuses_an_entry_of_another_class() {
+    assert_eq!(
+        datum_ids_of(b"\xe0\x01dtm_id\0\x4c\xe0\x01dim_id\0\xf6\xf1\xf7\x58\xe2\x4e\xf6"),
+        None
+    );
+    assert_eq!(datum_ids_of(b"\xe0\x01dtm_id\0\x4c"), None);
+}
+
 #[test]
 fn overlapping_replay_arrays_are_not_a_pair() {
     // Array ends can pass the next opener because an id byte may itself be an
