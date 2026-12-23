@@ -504,7 +504,6 @@ Need: Extrude texts that hold characters with counters, separate dots, nested ou
 Conflict: A font that draws an outline inside a counter, such as a dotted zero, gives a face that the filtered query excludes and a whole-text profile includes.
 
 Note: The decoder selects the whole text when the region ids count the outer outlines of its characters, and for a selection of every region only when no character has a counter (`onshape.md`, sketch-region queries). It charges `sketch.region-text-outlines-assumed`.
-Note: The decoder selects the whole text when the region ids count the outer outlines of its characters (`onshape.md`, sketch-region queries), and charges `sketch.region-text-outlines-assumed`.
 
 ## ONSHAPE-063 — Ids of sketch curves that no stored query names
 
