@@ -190,6 +190,8 @@ pub(crate) const FEATDEFS_SAVED_SPLINE: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "featdefs", "saved_spline");
 pub(crate) const FEATDEFS_SAVED_SPLINE_CURVE: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "featdefs", "saved_spline_curve");
+pub(crate) const ACTENTITY_CURVE: IdentityNamespace =
+    cadmpeg_ir::identity_namespace!("creo", "actentity", "curve");
 pub(crate) const FEATDEFS_SAVED_DUMMY: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "featdefs", "saved_dummy");
 pub(crate) const FEATDEFS_SECTION_CURVE: IdentityNamespace =
