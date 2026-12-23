@@ -230,16 +230,20 @@ fn spline_curve(bytes: &[u8], at: usize) -> Option<NurbsCurve> {
 /// as its endpoints when its knots clamp it to them.
 fn spline_witness(curve: NurbsCurve) -> Witness {
     let knots = curve.knots();
-    let order = usize::try_from(curve.degree()).map_or(usize::MAX, |degree| degree + 1);
-    let clamped = [
-        knots.get(..order),
-        knots
-            .len()
-            .checked_sub(order)
-            .and_then(|at| knots.get(at..)),
-    ]
-    .into_iter()
-    .all(|end| end.is_some_and(|end| end.windows(2).all(|pair| pair[0] == pair[1])));
+    let order = usize::try_from(curve.degree())
+        .ok()
+        .and_then(|degree| degree.checked_add(1));
+    let clamped = order.is_some_and(|order| {
+        [
+            knots.get(..order),
+            knots
+                .len()
+                .checked_sub(order)
+                .and_then(|at| knots.get(at..)),
+        ]
+        .into_iter()
+        .all(|end| end.is_some_and(|end| end.windows(2).all(|pair| pair[0] == pair[1])))
+    });
     let points = curve.control_points();
     let endpoints = points
         .first()

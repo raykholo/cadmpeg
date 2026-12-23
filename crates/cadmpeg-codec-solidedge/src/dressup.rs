@@ -124,15 +124,20 @@ const CHAMFER_EQUAL: f64 = 41.0;
 const CHAMFER_DISTANCE_ANGLE: f64 = 42.0;
 const CHAMFER_TWO_DISTANCES: f64 = 43.0;
 
+/// What the thread of a tapped hole leaves to a loss.
+enum ThreadLoss {
+    /// The stored thread is not read.
+    Unread,
+    /// The feature states its stored thread depth as a blind length.
+    DepthAssumed,
+}
+
 /// What one feature reads as.
 struct Read {
     operation: FeatureOperation,
     /// The operation states an unread selection.
     selection_unread: bool,
-    /// The feature is tapped and its thread is not stated.
-    thread_unread: bool,
-    /// The feature states its stored thread depth as a blind length.
-    thread_depth_assumed: bool,
+    thread_loss: Option<ThreadLoss>,
     /// The hole drills to both sides and the operation states one of them.
     second_side_unstated: bool,
 }
@@ -511,8 +516,7 @@ fn hole(
         })
     };
     let mut thread = None;
-    let mut thread_unread = false;
-    let mut thread_depth_assumed = false;
+    let mut thread_loss = None;
     let head = match code {
         HOLE_SIMPLE => HoleHead::Plain,
         HOLE_COUNTERSINK => {
@@ -538,10 +542,10 @@ fn hole(
         HOLE_COUNTERBORE => counterbore()?,
         HOLE_TAPPED => {
             thread = thread_spec(&prop);
-            thread_unread = thread.is_none();
-            thread_depth_assumed = thread
-                .as_ref()
-                .is_some_and(|thread| thread.length.is_some());
+            thread_loss = match &thread {
+                None => Some(ThreadLoss::Unread),
+                Some(thread) => thread.length.is_some().then_some(ThreadLoss::DepthAssumed),
+            };
             if head_diameter > 0.0 && head_depth > 0.0 {
                 counterbore()?
             } else {
@@ -613,8 +617,7 @@ fn hole(
             source_settings: BTreeMap::new(),
         })),
         selection_unread: false,
-        thread_unread,
-        thread_depth_assumed,
+        thread_loss,
         second_side_unstated: both,
     })
 }
@@ -699,8 +702,7 @@ fn round(
             source_settings: BTreeMap::new(),
         })),
         selection_unread,
-        thread_unread: false,
-        thread_depth_assumed: false,
+        thread_loss: None,
         second_side_unstated: false,
     })
 }
@@ -766,8 +768,7 @@ fn chamfer(
             source_settings: BTreeMap::new(),
         })),
         selection_unread: !stated || has_reference,
-        thread_unread: false,
-        thread_depth_assumed: false,
+        thread_loss: None,
         second_side_unstated: false,
     })
 }
@@ -818,8 +819,7 @@ fn thinwall(
             source_settings: BTreeMap::new(),
         })),
         selection_unread: true,
-        thread_unread: false,
-        thread_depth_assumed: false,
+        thread_loss: None,
         second_side_unstated: false,
     })
 }
@@ -892,12 +892,14 @@ pub(crate) fn project(
                 }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = read.operation;
-                    if read.thread_unread || read.second_side_unstated {
+                    let thread_unread = matches!(read.thread_loss, Some(ThreadLoss::Unread));
+                    if thread_unread || read.second_side_unstated {
                         feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
                     }
                     selections += usize::from(read.selection_unread);
-                    threads += usize::from(read.thread_unread);
-                    depths += usize::from(read.thread_depth_assumed);
+                    threads += usize::from(thread_unread);
+                    depths +=
+                        usize::from(matches!(read.thread_loss, Some(ThreadLoss::DepthAssumed)));
                 }
             }
             Err(reason) => losses.push(SolidEdgeLossCode::FeatureDressupUnread.note(format!(
