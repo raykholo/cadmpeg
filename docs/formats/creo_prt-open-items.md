@@ -1325,6 +1325,14 @@ No single save changes only the attachment edge, so no stored field is proved to
 
 **Need.** Save a flat wall with one flange. Change only its attachment edge to a different edge of the same face, then to an edge of another face, and compare the roster and the feature production for the field that follows the edge. Repeat with a sketched flange section. Save the flange with each height datum option in turn, keeping height 20, to map the type and attribute word to the option. Save a flange with the bend radius set by the flange and not by the sheet, and compare its type-`3` element and attribute word. Save a corner relief of each shape with the same size to learn which elements the shape disables. Change only bend direction in a separate save.
 
+### SP-48. Sketch plane of a sweep that is not on its stored plane
+
+**Question.** Which record states the current sketch plane of a linear sweep whose `gsec3d.plane_id` names a plane parallel to the start cap at another station?
+
+**Known.** `creo_prt.md` §6 places such a section on the class-`204` start cap, which the generated-entity table names by identifier, and reports `feature.section-plane-inferred`. The stored datum does not hold the cap. Whether the feature states an offset start from that datum, or the datum is stale, is not read. A two-sided sweep whose stored plane is between the caps is not placed.
+
+**Need.** One plate with one square boss on one end face, saved; then that boss mirrored to the other end face, saved. Compare `gsec3d.plane_id`, the datum rows that it names, and the generated-entity table of the second boss.
+
 ### SP-4065. Extrusion travel direction and profile-relative start offset
 
 **Question.** Which stored fields state the travel direction and the
