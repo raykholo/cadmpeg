@@ -586,23 +586,6 @@ Unstated regions:
 
 - `0..32` (32 B): Other feature fields.
 
-## `mirror_group`
-
-Spec §8.2 · layout: byte offsets · size: 329 B
-
-Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
-
-| Offset | Size | Field | Type | Endian | Src | Meaning |
-| -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 92 | 4 | `seed_count` | `u32` | little | spec | \| 92 \| `u32` seed count `c` \| |
-| 96 | 4 | `first_seed` | `u32` | little | spec | \| 96 \| `c` `u32` seed feature identifiers \| |
-
-Unstated regions:
-
-- `0..92` (92 B): §8.2 states no field before the seed count.
-- `100..329` (229 B): §8.2 states the copy list identifier at 106 + 4·c and the mirror plane identifier at 325 + 4·c, after the seed list, and no other field.
-
 ## `reference_plane`
 
 Spec §8.2 · layout: byte offsets · size: 61 B
@@ -2427,6 +2410,7 @@ Parsed by:
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 68 | 4 | `profile` | `u32` | little | spec | \| 68 \| the `CLSID_JProfile` open profile (§5.3) \| |
+| 96 | 4 | `thickness` | `u32` | little | spec | \| 96 \| `Double Value Object` sheet thickness \| |
 | 124 | 4 | `thickness_side` | `u32` | little | spec | \| 124 \| `Double Value Object` thickness side \| |
 | 152 | 4 | `kind` | `u32` | little | spec | \| 152 \| `Double Value Object` extent kind, `13` for a finite extent (§6.2) \| |
 | 180 | 4 | `projection_side` | `u32` | little | spec | \| 180 \| `Double Value Object` projection side \| |
@@ -2437,7 +2421,8 @@ Parsed by:
 Unstated regions:
 
 - `0..68` (68 B): Other feature fields.
-- `72..124` (52 B): Other feature fields.
+- `72..96` (24 B): Other feature fields.
+- `100..124` (24 B): Other feature fields.
 - `128..152` (24 B): Other feature fields.
 - `156..180` (24 B): Other feature fields.
 - `184..208` (24 B): Other feature fields.
@@ -3038,20 +3023,59 @@ Unstated regions:
 
 - `0..40` (40 B): Offsets start after the counted function name.
 
-## `result_group`
+## `group_occurrences`
 
-Spec §8.3 · layout: byte offsets · size: 110 B
+Spec §8.3 · layout: byte offsets · size: 52 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/features/unlisted.rs`
+- `crates/cadmpeg-codec-solidedge/src/patterns/group_operands.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 106 | 4 | `identifier` | `u32` | little | spec | its result group at object offset 106 + 4·`c`. |
+| 40 | 4 | `first_count` | `u32` | little | spec | \| 40 \| `u32` first occurrence count \| |
+| 44 | 4 | `second_count` | `u32` | little | spec | \| 44 \| `u32` second occurrence count \| |
+| 48 | 4 | `first_occurrence` | `u32` | little | spec | \| 48 \| `n` occurrence records of 20 bytes \| |
 
 Unstated regions:
 
-- `0..106` (106 B): §8.2 states the seed count and the seed list; each seed moves the identifier by four bytes.
+- `0..40` (40 B): §8.3 states no field before the occurrence counts.
+
+## `group_seed_list`
+
+Spec §8.3 · layout: byte offsets · size: 12 B
+
+Offsets start after the last occurrence record.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns/group_operands.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 4 | 4 | `seed_count` | `u32` | little | spec | \| 4 \| `u32` seed count `c` \| |
+| 8 | 4 | `first_seed` | `u32` | little | spec | \| 8 \| `c` `u32` seed identifiers \| |
+
+Unstated regions:
+
+- `0..4` (4 B): The zero word before the seed count.
+
+## `group_result_list`
+
+Spec §8.3 · layout: byte offsets · size: 14 B
+
+Offsets start after the last seed identifier.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns/group_operands.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 5 | 4 | `result_count` | `u32` | little | spec | \| 5 \| `u32` result-group count, at most `n` − 1 \| |
+| 10 | 4 | `first_result` | `u32` | little | spec | \| 10 \| `u32` result-group identifiers, 13 bytes apart \| |
+
+Unstated regions:
+
+- `0..5` (5 B): §8.3 states no field before the result-group count.
+- `9..10` (1 B): §8.3 states no field between the count and the first identifier.
 
 ## `section_view_owner`
 

@@ -60,8 +60,12 @@ then suppress its owner. Compare the external-reference objects and the rebuilt
 limits.
 Extent kind `15` uses a start reference plane at +268 and an end reference
 plane at +296, or zero at +296 and an end-face topology proxy at +240.
-The side slot holds `1` or `2`. The end reference plane
+The side slot holds `1` or `2`, or names no object. The end reference plane
 can be tilted. The decoder charges `feature.limit-planes-assumed` (§6.2).
+The meaning of the side for two planes that cross inside the profile is open;
+the decoder keeps the stored order with `feature.limit-order-assumed`. Save one
+extent between crossing planes with side `1` and with side `2`, and compare the
+walls.
 Need the persistent reference from the end-face proxy to its upstream face
 under parameter edits and feature suppression.
 Hole extent kind `14` uses the §6.2 next-face reading with
@@ -397,7 +401,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which relation identifies a listed feature or body for a mirror seed outside the feature list?
 
-**Known.** Mirror seed slots can name `CLSID_JMPart`, `JDocStore` or `NameServer` objects. An unlisted part that the copy list of an earlier mirror names is a copy that this mirror made (§8.2). The decoder states the earlier mirror as the seed when all of its copies are seeds. CADIR has no pick for one copy of an implicit mirror with several seeds, so a seed list with only some of the copies stays unresolved. Another unlisted part can reference more than one part. These links do not establish a unique feature result. The decoder keeps such a mirror unresolved and names the seed class in its loss. It does not search arbitrary links for a substitute seed.
+**Known.** Mirror seed slots can name `CLSID_JMPart`, `JDocStore` or `NameServer` objects. An unlisted part that a result group of an earlier mirror or pattern names is a copy that this group made (§8.3). The decoder states the earlier group as the seed when all of its copies are seeds. CADIR has no pick for one copy of an implicit group. For a seed list with only some of the copies, the decoder states the picked features and charges `feature.pattern-seed-assumed`, so the statement can repeat more than the named copies. A mirror that picks a fast pattern names the function part of that pattern as its seed; the decoder keeps such a mirror unresolved. Another unlisted part can reference more than one part. These links do not establish a unique feature result. The decoder keeps such a mirror unresolved and names the seed class in its loss. It does not search arbitrary links for a substitute seed.
 
 **Need.** Save a base document with two listed protrusions. Save a mirror of only the first feature, then a copy with only its seed changed to the second feature. Save a separate copy with only the seed selection changed to the body. Repeat with fast mirror. Compare the seed class, direct links and feature-list membership after each edit.
 

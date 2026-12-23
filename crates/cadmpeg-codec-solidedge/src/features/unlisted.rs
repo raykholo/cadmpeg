@@ -11,11 +11,9 @@ use super::{
     carrier_candidates, counted_name_end, function_name, function_span, Kind, Listed, GROUP_CLASS,
     OWNER_CLASS, PART_CLASS,
 };
-use crate::layout::{
-    feature_predecessor, mirror_group, part_owner_body_entry, result_group, section_view_owner,
-};
+use crate::layout::{feature_predecessor, part_owner_body_entry, section_view_owner};
 use crate::loss::SolidEdgeLossCode;
-use crate::patterns::SMART_PATTERN_FUNCTION;
+use crate::patterns::{group_operands, SMART_PATTERN_FUNCTION};
 use crate::psm::{Cluster, Object, TypeTable};
 
 /// The entries that one byte of the block before the entry table covers (§12.3).
@@ -106,7 +104,7 @@ fn followers(mut chain: BTreeSet<u32>, mut parts: BTreeMap<u32, u32>) -> BTreeSe
     found
 }
 
-/// The result group of a group that states its seeds, and each part that the
+/// The result groups of a group that states its seeds, and each part that a
 /// result group names and that follows a seed or another result in the
 /// predecessor chain.
 fn seed_results(
@@ -114,29 +112,20 @@ fn seed_results(
     types: &TypeTable,
     group: &Object<'_>,
 ) -> Option<BTreeSet<u32>> {
-    let count = usize::try_from(View::u32_le_at(group.bytes, mirror_group::SEED_COUNT)?).ok()?;
-    let seeds_size = count.checked_mul(4)?;
-    let seeds = group
-        .bytes
-        .get(mirror_group::FIRST_SEED..mirror_group::FIRST_SEED.checked_add(seeds_size)?)?;
-    let chain: BTreeSet<u32> = (0..count)
-        .filter_map(|index| View::u32_le_at(seeds, index * 4))
-        .collect();
-    let result = of_class(
-        cluster,
-        types,
-        View::u32_le_at(
-            group.bytes,
-            result_group::IDENTIFIER.checked_add(seeds_size)?,
-        )?,
-        GROUP_CLASS,
-    )?;
-    let parts = named(cluster, types, &result, PART_CLASS)
-        .into_values()
-        .filter_map(|part| Some((part.id, predecessor(&part)?)))
-        .collect();
-    let mut found = followers(chain, parts);
-    found.insert(result.id);
+    let operands = group_operands::read(group).ok()?;
+    let mut groups = BTreeSet::new();
+    let mut parts = BTreeMap::new();
+    for id in operands.results {
+        let result = of_class(cluster, types, id, GROUP_CLASS)?;
+        parts.extend(
+            named(cluster, types, &result, PART_CLASS)
+                .into_values()
+                .filter_map(|part| Some((part.id, predecessor(&part)?))),
+        );
+        groups.insert(result.id);
+    }
+    let mut found = followers(operands.seeds.into_iter().collect(), parts);
+    found.append(&mut groups);
     Some(found)
 }
 

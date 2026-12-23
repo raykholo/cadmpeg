@@ -98,6 +98,8 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureKeyPointSidesAssumed,
     FeatureExternalVertexAssumed,
     FeatureLimitPlanesAssumed,
+    FeatureLimitOrderAssumed,
+    FeaturePatternSeedAssumed,
     FeatureProfileCombinationAssumed,
     FeaturePlaneConstructionAssumed,
     FeaturePlaneUnread,
@@ -138,6 +140,7 @@ pub(crate) enum SolidEdgeLossCode {
     SheetMetalHemFieldUnread,
     SheetMetalContourFlangeUnread,
     SheetMetalContourFlangeAttachmentAssumed,
+    SheetMetalContourThicknessAssumed,
     SheetMetalBendOperandUnread,
     SheetMetalCornerFieldUnread,
     SheetMetalLoftedFlangeAssumed,
@@ -462,6 +465,14 @@ impl SolidEdgeLossCode {
                 "feature.limit-planes-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
+            Self::FeaturePatternSeedAssumed => (
+                "feature.pattern-seed-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureLimitOrderAssumed => (
+                "feature.limit-order-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::FeatureKeyPointPickAssumed => (
                 "feature.key-point-pick-assumed",
                 LossTaxonomy::DecodeDiagnostic,
@@ -599,6 +610,10 @@ impl SolidEdgeLossCode {
             Self::SheetMetalContourFlangeUnread => (
                 "sheet-metal.contour-flange-unread",
                 LossTaxonomy::RecordNotTyped,
+            ),
+            Self::SheetMetalContourThicknessAssumed => (
+                "sheet-metal.contour-thickness-assumed",
+                LossTaxonomy::DecodeDiagnostic,
             ),
             Self::SheetMetalContourFlangeAttachmentAssumed => (
                 "sheet-metal.contour-flange-attachment-assumed",

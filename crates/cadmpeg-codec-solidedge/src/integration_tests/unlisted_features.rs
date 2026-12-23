@@ -94,12 +94,16 @@ fn group_results(seeds: u32, results: &[(usize, u32)]) -> Vec<u8> {
     let mut objects: Vec<_> = (1..=3).map(|id| object(id, 0, vec![0; 8])).collect();
     let mut listed: Vec<u32> = (10..10 + seeds).collect();
     let mut group = vec![0; 200];
+    // Two occurrences, the seed included.
+    put(&mut group, 40, 2);
+    put(&mut group, 44, 1);
     put(&mut group, 92, seeds);
     for (index, &id) in listed.iter().enumerate() {
         let previous = if index == 0 { 0 } else { id - 1 };
         objects.push(object(id, 1, chained("JMCutoutFunction", previous)));
         put(&mut group, 96 + 4 * index, id);
     }
+    put(&mut group, 101 + 4 * listed.len(), 1);
     put(&mut group, 106 + 4 * listed.len(), 40);
     objects.push(object(20, 2, group));
     listed.push(20);

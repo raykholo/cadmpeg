@@ -22,6 +22,7 @@ const EPS_VALUE: f64 = 1e-9;
 
 const EXTRUDE: &str = "JMProtrusionFunction";
 const CUTOUT: &str = "JMCutoutFunction";
+const SHEET_CUTOUT: &str = "JMSheetMetalCutoutFunction";
 const REVOLVE: &str = "JMRevolvedProtrusionFunction";
 
 /// A profile on the XY plane with normal +Z.
@@ -580,7 +581,7 @@ fn a_first_cutout_keeps_its_cut() {
 
 #[test]
 fn consecutive_profiles_share_the_shifted_extent() {
-    for function in [EXTRUDE, CUTOUT] {
+    for function in [EXTRUDE, CUTOUT, SHEET_CUTOUT] {
         for (count, profile_side) in [
             (1, Slot::Double(1.0)),
             (2, Slot::Double(2.0)),
@@ -846,7 +847,7 @@ fn tilted_limits_faces_and_shifted_profiles() {
                 &square(),
                 [root, tilted],
                 EndLimits {
-                    side,
+                    side: Some(side),
                     plane: false,
                     face: true,
                 },
@@ -877,7 +878,7 @@ fn tilted_limits_faces_and_shifted_profiles() {
                 &square(),
                 [root, tilted],
                 EndLimits {
-                    side: 2.0,
+                    side: Some(2.0),
                     plane,
                     face,
                 },
@@ -886,8 +887,140 @@ fn tilted_limits_faces_and_shifted_profiles() {
             assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
         }
     }
+}
+
+/// The x components of the start and end plane normals.
+fn limit_normals(result: &DecodeResult) -> [f64; 2] {
+    let Some(Span::Between { start, end }) = &extrude_of(result).span else {
+        panic!("expected limits")
+    };
+    [start, end].map(|limit| {
+        let Limit::ToPlane(plane) = limit.as_ref() else {
+            panic!("expected a plane")
+        };
+        Vector3::from(plane.resolved.as_ref().unwrap().normal).x
+    })
+}
+
+fn between_with_side(planes: [([f64; 3], [f64; 3]); 2], side: Option<f64>) -> DecodeResult {
+    decode(crate::test_support::limit_extent_document(
+        CUTOUT,
+        &XY,
+        &square(),
+        planes,
+        EndLimits {
+            side,
+            plane: true,
+            face: false,
+        },
+        1,
+    ))
+}
+
+#[test]
+fn the_lower_plane_starts_the_extent_with_any_side() {
+    // Over the square the tilted plane runs from 0 mm to -7.5 mm in the first
+    // case and from 7.5 mm to 0 mm in the second. It touches the root plane at
+    // one edge of the square.
+    let root = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    for (point, normals) in [([0.0; 3], [0.6, 0.0]), ([0.01, 0.0, 0.0], [0.0, 0.6])] {
+        let tilted = (point, [0.6, 0.0, 0.8]);
+        for planes in [[root, tilted], [tilted, root]] {
+            for side in [None, Some(1.0), Some(2.0)] {
+                let result = between_with_side(planes, side);
+                assert_eq!(limit_normals(&result), normals);
+                assert!(codes(&result).contains(&"feature.limit-planes-assumed".to_owned()));
+                assert!(!codes(&result).contains(&"feature.limit-order-assumed".to_owned()));
+                assert_eq!(design_errors(&result), Vec::<String>::new());
+            }
+        }
+    }
+}
+
+#[test]
+fn planes_that_cross_in_the_profile_keep_their_stored_order_as_an_assumption() {
+    // The tilted plane runs from 4 mm to -3.5 mm over the square.
+    let root = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
     let crossing = ([0.0, 0.0, 0.004], [0.6, 0.0, 0.8]);
-    assert!(codes(&between([root, crossing])).contains(&"feature.extent-unread".to_owned()));
+    for (planes, normals) in [
+        ([root, crossing], [0.0, 0.6]),
+        ([crossing, root], [0.6, 0.0]),
+    ] {
+        for side in [None, Some(1.0), Some(2.0)] {
+            let result = between_with_side(planes, side);
+            assert_eq!(limit_normals(&result), normals);
+            assert!(codes(&result).contains(&"feature.limit-order-assumed".to_owned()));
+            assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+            assert_eq!(design_errors(&result), Vec::<String>::new());
+        }
+    }
+}
+
+#[test]
+fn an_arc_and_a_spline_order_the_planes_with_the_material_they_bound() {
+    // The arc bulges to x = 6 mm and the spline to x = 7.5 mm. The tilted
+    // plane stays above the profile where it meets the root plane beyond the
+    // bulge, and crosses the arc where it meets the root plane at x = 4 mm.
+    const BULGE: [[f64; 2]; 4] = [[0., -0.005], [0.01, -0.005], [0.01, 0.005], [0., 0.005]];
+    const CLAMPED: [(u32, f64); 2] = [(4, 0.), (4, 1.)];
+    let chord = Member2d::Line([0., 0.005, 0., -0.005]);
+    let root = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let radius = (0.005_f64.powi(2) + 0.006_f64.powi(2)) / 0.012;
+    let half = 0.005_f64.atan2(radius - 0.006);
+    let arc = Member2d::Arc([0.006 - radius, 0., radius, -half, half]);
+    let spline = Member2d::Spline(&BULGE, &CLAMPED);
+    for (curve, meets, assumed) in [
+        (arc, 0.008, false),
+        (arc, 0.004, true),
+        (spline, 0.012, false),
+    ] {
+        let tilted = ([meets, 0.0, 0.0], [0.6, 0.0, 0.8]);
+        let result = decode(crate::test_support::limit_extent_document(
+            CUTOUT,
+            &XY,
+            &[chord, curve],
+            [tilted, root],
+            EndLimits::PLANE,
+            1,
+        ));
+        assert_eq!(
+            codes(&result).contains(&"feature.limit-order-assumed".to_owned()),
+            assumed
+        );
+        if !assumed {
+            assert_eq!(limit_normals(&result), [0.0, 0.6]);
+        }
+    }
+}
+
+#[test]
+fn an_end_face_needs_the_side() {
+    let result = decode(crate::test_support::limit_extent_document(
+        CUTOUT,
+        &XY,
+        &square(),
+        [([0.0; 3], [0.0, 0.0, 1.0]); 2],
+        EndLimits {
+            side: None,
+            plane: false,
+            face: true,
+        },
+        1,
+    ));
+    assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
+}
+
+#[test]
+fn a_height_range_orders_two_planes() {
+    use super::{plane_order, PlaneOrder};
+    assert_eq!(plane_order(0.0, 2.0), Some(PlaneOrder::Stored));
+    assert_eq!(plane_order(-2.0, 0.0), Some(PlaneOrder::Reversed));
+    assert_eq!(plane_order(-1.0, 2.0), Some(PlaneOrder::Unproved));
+    assert_eq!(plane_order(0.0, 0.0), None);
+    assert_eq!(
+        plane_order(f64::INFINITY, f64::NEG_INFINITY),
+        Some(PlaneOrder::Unproved)
+    );
 }
 
 #[test]
@@ -898,7 +1031,7 @@ fn missing_end_limits_leave_the_plane_extent_unresolved() {
         &square(),
         [([0.0; 3], [0.0, 0.0, 1.0]); 2],
         EndLimits {
-            side: 2.0,
+            side: Some(2.0),
             plane: false,
             face: false,
         },
@@ -1421,15 +1554,29 @@ fn a_sheet_metal_cutout_reads_as_a_cutout_by_assumption() {
             .count()
     };
     for (kind, side, depth) in [
+        (13.0, 1.0, Slot::Dim(0.004)),
         (13.0, 2.0, Slot::Dim(0.004)),
         (14.0, 1.0, Slot::Empty),
+        (14.0, 6.0, Slot::Empty),
         (16.0, 2.0, Slot::Empty),
+        (16.0, 6.0, Slot::Empty),
     ] {
-        let sheet = extrusion("JMSheetMetalCutoutFunction", kind, side, depth);
+        let sheet = extrusion(SHEET_CUTOUT, kind, side, depth);
         let cut = extrusion(CUTOUT, kind, side, depth);
         assert!(is_cut(extrude_of(&sheet)));
         assert_eq!(extrude_of(&sheet), extrude_of(&cut));
         assert_eq!((assumed(&sheet), assumed(&cut)), (1, 0));
         assert!(design_errors(&sheet).is_empty());
+        assert!(!codes(&sheet).contains(&"feature.extent-unread".to_owned()));
     }
+}
+
+#[test]
+fn a_sheet_metal_cutout_of_an_unknown_kind_stays_unresolved() {
+    let result = extrusion(SHEET_CUTOUT, 99.0, 1.0, Slot::Empty);
+    assert!(matches!(
+        result.ir().design.features[0].definition.operation,
+        FeatureOperation::Unresolved { .. }
+    ));
+    assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
 }

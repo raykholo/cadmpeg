@@ -398,6 +398,24 @@ mod tests {
     }
 
     #[test]
+    fn sheet_metal_cutouts_keep_the_one_body_of_a_contour_flange() {
+        let listed = [
+            "JMBaseContourFlangeFunction",
+            "JMSheetMetalCutoutFunction",
+            "JMSheetMetalCutoutFunction",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| crate::features::Listed {
+            object: u32::try_from(i).unwrap(),
+            kind: crate::features::Kind::Function(Some(name.to_owned())),
+            suppressed: Some(false),
+        })
+        .collect::<Vec<_>>();
+        assert_eq!(super::proofs(&listed), [false, true, true]);
+    }
+
+    #[test]
     fn a_construction_keeps_the_design_body_count() {
         use crate::features::{Kind, Listed};
 
