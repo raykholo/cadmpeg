@@ -1342,12 +1342,14 @@ read as linear and true as smooth, with `history.fillet-interpolation-assumed`
 (ONSHAPE-051).
 
 The fillet stays native, and the reason names the parameter, for a vertex that
-is not an end of a selected edge, two items that name one vertex, an edge
-without two distinct end vertex ids, a `vertexRadius` formula, a zero radius at
-both ends of an edge, an item parameter outside this form, a non-empty
-`pointOnEdgeSettings`, and a cross section other than `CIRCULAR`. A feature
-parameter outside this form charges `history.parameter-not-projected`. The
-history replay refuses a variable fillet.
+is not an end of a selected edge, an item that does not name exactly one vertex,
+two items that name one vertex, an edge without two distinct end vertex ids, a
+`vertexRadius` formula, a zero radius at both ends of an edge, an item parameter
+outside this form, a true `tangentPropagation`, `isAsymmetric`, or
+`vertexFlipAsymmetric`, a `blendControlType` other than `RADIUS`, a non-empty
+`pointOnEdgeSettings`, and a cross section other than `CIRCULAR`. Each other
+feature parameter that the reader does not read charges
+`history.parameter-not-projected`. The history replay refuses a variable fillet.
 
 `deleteBodies` stores its body query in `entities`. The
 `compositePartOption` value `DELETE` removes the selected bodies;
