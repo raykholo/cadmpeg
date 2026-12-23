@@ -828,6 +828,49 @@ shape of the wall or of the plate is not decoded, which includes a decode withou
 the shape does not agree. In the unfolded state the bend zone is flat with developed length
 `a (r + kfactor t)`, so `kfactor` is measured from the inside face.
 
+### Sheet metal base walls and folds
+
+A `PartDesign::FeaturePython` or `Part::FeaturePython` object whose `App::PropertyPythonObject`
+`Proxy` names module `SheetMetalBaseCmd` and class `SMBaseBend` is a base wall. `BendSketch` links the
+profile sketch as a whole. `Thickness`, `Radius`, and `Length` are positive lengths. `Length` is the
+extent along the sketch normal, against it where `Reverse` is `true`, and the total extent about the
+sketch plane where `MidPlane` is `true`. The operation is a sheet metal contour flange with no attached
+edge.
+
+A `Proxy` that names module `SheetMetalFoldCmd` and class `SMFoldWall` is a fold. `BendLine` links a sketch
+with one line, `angle` is the deflection in degrees, more than 0 and at most 180, `radius` is the inner
+bend radius, `kfactor` is a number without a unit, and `unfold` shows the sheet flat. The operation is a sheet
+metal bend. Its native option `fcstd:kfactor` (Real) holds the neutral factor. The bend takes the length
+`angle × (radius + kfactor × thickness)` of the flat sheet.
+
+`Thickness`, `angle`, `radius`, and `kfactor` are parameters of the feature, as are `Length` and `Radius`.
+
+The properties do not state these facts, and the decoder reads them from the body that the object
+stores, within 1e-5 mm for a position and 1e-6 for the sine of an angle:
+
+- **Side of a base wall.** Let `n` be the sketch normal and `d` the direction of the first profile
+  curve, which is a line. Flat faces at 0 and `Thickness` along `n × d` give the left side, at 0 and
+  −`Thickness` the right side, and at ±`Thickness`/2 a symmetric thickness.
+- **Radius of a base wall.** A cylinder of `Radius` along `n` whose axis is `Radius` from the nearer of
+  those two faces states the inner radius, and `Radius` from the farther one the outer radius. A
+  profile of one line has no bend: the radius side is absent, and the decoder charges
+  `feature.operand-not-transferred`.
+- **Fixed side of a fold.** A flat face in the sketch plane lies on one side of the line. That side
+  stays put. `invertbend` does not state it: files with opposite values hold the same solid.
+- **Line face of a fold.** With `m` the outward normal of that flat face, a cylinder of `radius` along the
+  line has its axis at `radius` along `m` where the line lies on the inner face, and at `radius` plus the
+  thickness against `m` where it lies on the outer face. The sheet has a flat face that is the line's
+  face turned by `angle` about that axis.
+- **Position of a fold.** The axis lies 0, half, or all of the flat length of the bend from the line,
+  toward the fixed side. The bend zone is then on the moving side, centered, or on the fixed side.
+
+The object keeps its native operation, and the decoder charges the blocking loss
+`feature.sheet-metal-not-transferred` with the cause, where the stored body does not show one of these facts or contradicts a property. The
+same applies to a base wall that has a `BaseFeature`, whose profile is not one open chain of lines and
+arcs, or whose first curve is no line; to a fold that is unfolded, is no Body member, or whose sketch does not
+hold exactly one line; to an object with a `Placement` other than the identity; and to a decode that does
+not read the stored body.
+
 ## 9. Product structure
 
 The native `product_nodes` arena retains groups, parts, link groups, and placed link objects exactly
@@ -1257,6 +1300,9 @@ The stored shape makes a sketch when these conditions are true:
 If a condition is false, the text keeps its native kind, and `design.text-outline-unstated` names
 the condition. A text that is not such a profile keeps its native kind without this loss.
 A sheet-metal wall is the exception: §8 gives its neutral operation.
+A base wall or a fold of the sheet metal add-on (§8, "Sheet metal base walls and folds") whose
+properties are read has a sheet metal operation, or `feature.sheet-metal-not-transferred` in place of
+`feature.native-kind-retained`.
 A native member can be the Tip. Intermediate shapes follow the same state and native-payload
 rules as other members; a state does not list a body absent from its geometry.
 A body displays its active `Tip` result through its own `Shape`, with visibility set by the body's

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Typed design operations projected from decoded `FreeCAD` features.
 
+mod bend_wall;
 mod combine;
 mod copy;
 mod curve;
@@ -48,6 +49,7 @@ use cadmpeg_ir::design::selection::{
     Anchor, DatumPart, MemberOrder, Members, NativeOwner, OrderedSelection, PickTarget, Picked,
     Picks, PrincipalEntity, RuleTerm, Selection, SelectionRule,
 };
+use cadmpeg_ir::document::Topology;
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{Angle, Length};
@@ -207,6 +209,8 @@ pub(super) struct Context<'a> {
     pub(super) scope: &'a super::sketches::Scope<'a>,
     pub(super) targets: &'a super::sketches::Targets,
     pub(super) texts: &'a super::text_outlines::TextOutlines,
+    /// The current geometry, which holds the body that a feature stores.
+    pub(super) geometry: &'a Topology,
 }
 
 impl Context<'_> {
@@ -277,8 +281,10 @@ pub(super) fn project(
         ReadOperation::Section(read) => curve::section(read, stating, losses),
         ReadOperation::Projection(read) => curve::projection(read, stating, losses),
         ReadOperation::BendWall(read) => {
-            sheet_metal::wall(read.wall.as_ref().ok()?, stating, losses)
+            bend_wall::wall(read.wall.as_ref().ok()?, stating, losses)
         }
+        ReadOperation::BaseWall(read) => sheet_metal::base_wall(read, stating, losses)?,
+        ReadOperation::Fold(read) => sheet_metal::fold(read, stating, losses)?,
     };
     if stating.named_only.get() {
         stating.note(&["operand that no state holds"], losses);
