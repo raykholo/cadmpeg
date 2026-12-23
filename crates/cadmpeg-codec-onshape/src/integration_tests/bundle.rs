@@ -1241,10 +1241,8 @@ fn ellipses_and_elliptical_arcs_keep_axes_units_bounds_and_endpoint_loci() {
             .iter()
             .find_map(|(_, _, _, range)| range.as_ref())
             .unwrap();
-        assert_eq!(
-            [range[0].get(), range[1].get()],
-            if clockwise { [-2.4, -0.2] } else { [0.2, 2.4] }
-        );
+        // A record states either sense; the parameters count one way.
+        assert_eq!([range[0].get(), range[1].get()], [0.2, 2.4]);
     }
 }
 
@@ -1288,8 +1286,10 @@ fn an_ellipse_stored_smaller_radius_first_keeps_its_curve() {
         assert_eq!(*radii, [6.0, 2.0]);
         assert!(major[0].abs() < 1e-15 && (major[1] - 1.0).abs() < 1e-15);
         let quarter = std::f64::consts::FRAC_PI_2;
-        let stored = if clockwise { [-2.4, -0.2] } else { [0.2, 2.4] };
-        assert_eq!([start.get(), end.get()], stored.map(|end| end - quarter));
+        assert_eq!(
+            [start.get(), end.get()],
+            [0.2, 2.4].map(|end| end - quarter)
+        );
         review::validate(result);
     }
 }

@@ -608,7 +608,7 @@ A constraint operand names a point by its stored `startPointId`, `endPointId`
 or `centerId`. A line or arc that stores no `startPointId` or `endPointId`, and
 a circle, arc or ellipse that stores no `centerId`, names that point by its
 `entityId` followed by `.start`, `.end` or `.center`. The start and end of a
-clockwise arc follow the rule of the stored ids. A stored id with the same
+clockwise circular arc follow the rule of the stored ids. A stored id with the same
 spelling takes precedence.
 
 The offset tool stores one `OFFSET` record for each offset curve after the
@@ -781,15 +781,26 @@ the decoder takes its angles from the solved points that `startPointId` and
 `endPointId` name. An `skEllipticalArc` states no radii, and an
 `skSplineSegment` states no control points. The decoder keeps the listed radii
 or control points when the solved end points agree with them. A solved
-`skEllipticalArc` can reach its end points only when its parameters count
-counterclockwise from the major axis, although `features.json` states
-`clockwise`; the decoder then reads the arc counterclockwise. A line segment or
+`skEllipticalArc` whose end points lie on it in one sense only gives the sense
+in which its parameters count. A line segment or
 circular arc without a solved row keeps the geometry of `features.json` without
 a loss when the solved points of its ends, and of the centre of an arc, lie
 where that geometry puts them. A solved entity that is otherwise missing, has
 another form, or does not agree keeps the geometry of `features.json` and
 charges `sketch.solution-unread`. A suppressed sketch without a solved row
 charges no loss.
+
+The parameters of a circular arc count from the direction `xDir`, `yDir`
+counterclockwise, or clockwise where `clockwise` is `true`. The parameters of an
+elliptical arc count counterclockwise in both cases: the point at parameter `t`
+is the center plus `radius * cos(t)` along that direction and
+`minorRadius * sin(t)` along its left normal, with either radius the larger one.
+`startPointId` is at `startParam` and `endPointId` at `endParam`. The decoder
+reads an elliptical arc that states `clockwise` counterclockwise and charges
+`sketch.ellipse-sense-assumed`, unless its solved end points prove the sense.
+The side of a region boundary or of a thin wall on an ellipse so read, or on a
+closed ellipse that states `clockwise`, is not read, and the feature that needs
+it is not converted.
 
 The top-level `sketches` array in `sketches.json` contains sketch rows.
 Each row identifies its sketch through `featureId`.
@@ -940,8 +951,9 @@ placement. `midplane` selects a symmetric `thickness`. Otherwise,
 is directed along its stored direction. The direction of a line with
 `endParam < startParam` is open (ONSHAPE-007). A one-sided thin wall on such a
 line takes its side from the stored line direction and charges
-`extrude.thin-not-supported`. A closed circular or elliptical carrier's
-`clockwise` field establishes its sense. The `MODEL` domain binds the
+`extrude.thin-not-supported`. A closed circular carrier's
+`clockwise` field establishes its sense, as does `clockwise: false` on a closed
+elliptical carrier. The `MODEL` domain binds the
 feature to its Part Studio model. A thin extrusion whose design feature the
 projection refuses, or which is in a Part Studio without a design layer, also
 charges `extrude.thin-not-supported`.
