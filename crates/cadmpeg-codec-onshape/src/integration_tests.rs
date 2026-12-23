@@ -14,6 +14,7 @@ mod design_layer;
 mod ellipse_regions;
 mod face_frames;
 mod face_sketch;
+mod input_picks;
 mod limit_targets;
 mod loft;
 mod mate_limits;
