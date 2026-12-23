@@ -543,9 +543,7 @@ fn source_curves<'a>(
             .iter()
             .map(|usage| {
                 sketch
-                    .entities
-                    .iter()
-                    .find(|entity| entity.id == usage.entity)
+                    .entity(usage.entity.as_str())
                     .map(|entity| (entity, Some(usage.interval)))
                     .ok_or_else(|| "a source region curve is missing".to_owned())
             })

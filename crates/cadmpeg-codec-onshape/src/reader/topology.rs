@@ -88,7 +88,7 @@ pub(crate) enum OperandKind {
 }
 
 /// The sampled geometry of one edge of a stored state, in millimetres.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(in crate::reader) struct EdgeSample {
     pub(in crate::reader) edge: String,
     pub(in crate::reader) interior: [f64; 3],
@@ -157,6 +157,8 @@ pub(crate) struct Inputs<'a> {
     pub(super) sampling_report: std::cell::RefCell<super::Report>,
     assumed_states: std::cell::RefCell<BTreeSet<usize>>,
     pub(super) sketches: std::cell::RefCell<Vec<super::sketch::SolvedSketch>>,
+    /// Whether the design already states the sketches, so that they gain no more curves.
+    pub(super) sketches_stated: std::cell::Cell<bool>,
     /// The stored states before the edge blends, by their positions.
     blend_states: std::cell::RefCell<BTreeMap<usize, Rc<InputState>>>,
 }
@@ -294,6 +296,7 @@ impl<'a> Inputs<'a> {
             sampling_report: std::cell::RefCell::default(),
             assumed_states: std::cell::RefCell::default(),
             sketches: std::cell::RefCell::default(),
+            sketches_stated: std::cell::Cell::default(),
             blend_states: std::cell::RefCell::default(),
         }
     }
@@ -314,6 +317,25 @@ impl<'a> Inputs<'a> {
         };
         let value = value * factor;
         value.is_finite().then_some(value)
+    }
+
+    /// Whether a query of a feature names the whole of the sketch with the id `sketch`.
+    pub(super) fn selects_whole_sketch(&self, sketch: &str) -> bool {
+        self.features
+            .iter()
+            .filter_map(|feature| feature.get("parameters").and_then(Value::as_array))
+            .flatten()
+            .filter_map(|parameter| parameter.get("queries").and_then(Value::as_array))
+            .flatten()
+            .any(|query| {
+                matches!(
+                    query.get("btType").and_then(Value::as_str),
+                    Some("BTMIndividualSketchRegionQuery-140" | "BTMIndividualCreatedByQuery-137")
+                ) && query
+                    .get("featureId")
+                    .and_then(Value::as_str)
+                    .is_some_and(|native| super::id("sketch", native) == sketch)
+            })
     }
 
     pub(crate) fn sketch_plane(&self, native: &str) -> Mapping<Option<Value>> {
@@ -1215,7 +1237,7 @@ fn intersection_sample(edge: &Value, faces: &BTreeMap<String, Value>) -> Option<
     Some(result)
 }
 
-fn sample(edge: &Value) -> Mapping<EdgeSample> {
+pub(in crate::reader) fn sample(edge: &Value) -> Mapping<EdgeSample> {
     let curve = edge
         .get("curve")
         .ok_or("the input edge has no analytic curve")?;
@@ -1585,6 +1607,30 @@ impl State {
             );
         }
         self.vertices.contains(id).then_some("point")
+    }
+
+    /// The stored edges of the loops of `face_id`, each once.
+    pub(in crate::reader) fn face_edges(&self, face_id: &str) -> Mapping<Vec<Value>> {
+        let face = self
+            .faces
+            .get(face_id)
+            .ok_or("the sketched face is missing from its input state")?;
+        let mut seen = BTreeSet::new();
+        let mut edges = Vec::new();
+        for lp in rows(face, "loops")? {
+            for coedge in rows(lp, "coedges")? {
+                let id = text(coedge, "edgeId")?;
+                if seen.insert(id) {
+                    edges.push(
+                        self.edges
+                            .get(id)
+                            .ok_or("a face loop refers to a missing input edge")?
+                            .clone(),
+                    );
+                }
+            }
+        }
+        Ok(edges)
     }
 
     pub(crate) fn face_frame(&self, face_id: &str) -> Mapping<Value> {

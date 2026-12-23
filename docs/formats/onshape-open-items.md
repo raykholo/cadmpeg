@@ -304,6 +304,18 @@ state after each feature, and compare the cap distance with `depth`.
 Note: Without a confirming state the decoder charges
 `history.symmetric-depth-assumed` once for the feature.
 
+## ONSHAPE-046 — Region boundary on the edges of the sketched face
+
+Question: How does a region query name a region that edges of the sketched face close, and which face edges does the sketch take?
+
+Known: A sketch stores `disableImprinting`. A region query can list one untrimmed sketch edge that closes no loop with the other sketch curves. The rollback state before the sketch stores the loops of the sketched face with a carrier for each edge. No stored field links the query to those edges.
+
+Need: On one rectangular face, save a sketch with one line across the face, and extrude the region on each side, with `disableImprinting` false and true. Compare the query text and the final body with the stored face loops. Repeat with a face that has a hole in the selected region, and with a sketch loop that crosses the face boundary.
+
+Conflict: Without the face edges the query names no closed region. When the face edges divide a region that the sketch curves close, the query can name the whole region or a part of it.
+
+Note: The decoder uses the face edges when `disableImprinting` is `false` or absent and the sketch curves leave the region open, and charges `sketch.region-face-edge-assumed`. A region that the face edges divide keeps the feature native. Where the face edges are unread, a region that the sketch curves close is read as whole, with the same loss.
+
 ## ONSHAPE-4440 — Flange alignment face and height datum
 
 Question: Which face of a `sheetMetalFlange` does `flangeAlignment` `OUTER` or `INNER` keep on the selected edge, and from which point does `distance` run?

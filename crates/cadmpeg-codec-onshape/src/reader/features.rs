@@ -234,6 +234,10 @@ pub(super) fn profile(
         return profile.clone();
     }
     let profile = decode_profile(feature, key, inputs)
+        .and_then(|profile| {
+            super::regions::admit_whole(&profile, inputs)?;
+            Ok(profile)
+        })
         .map_err(|refusal| Refusal::new(Cause::Profile, refusal));
     inputs
         .profiles

@@ -19,6 +19,7 @@ use cadmpeg_ir::units::{FinitePoint3, FiniteVector3};
 use serde_json::Value;
 
 use super::super::{id, topology, Mapping};
+use super::face::FaceEdge;
 
 /// The model-space frame of a placed sketch, in millimetres.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -476,11 +477,21 @@ pub(in crate::reader) struct SolvedSketch {
     pub(in crate::reader) relations: Vec<SolvedRelation>,
     /// Whether `relations` lacks a stored constraint.
     pub(in crate::reader) unread: bool,
+    /// The edges of the body face that the sketch lies on, or the reason they are unread. Empty
+    /// for a sketch on a plane.
+    pub(in crate::reader) face: Mapping<Vec<FaceEdge>>,
 }
 
 impl SolvedSketch {
     pub(in crate::reader) fn entity(&self, id: &str) -> Option<&SolvedEntity> {
-        self.all_entities().find(|entity| entity.id.as_str() == id)
+        self.all_entities()
+            .chain(self.region_face_edges().map(|edge| &edge.curve))
+            .find(|entity| entity.id.as_str() == id)
+    }
+
+    /// The edges of the sketched face that a region of the sketch runs along.
+    pub(in crate::reader) fn region_face_edges(&self) -> impl Iterator<Item = &FaceEdge> {
+        self.face.iter().flatten().filter(|edge| edge.bounds_region)
     }
 
     /// The stored entities, then the midpoint carriers.
