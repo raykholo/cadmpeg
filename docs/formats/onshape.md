@@ -761,6 +761,12 @@ or a FeatureScript plane with origin, normal and x axis. It leaves the face
 dependency unresolved and charges `onshape/history.sketch-face-producer-unresolved`
 once for the sketch. This placement does not follow edits of the support face.
 Without a stated plane, the reader keeps the existing refusal.
+The query of a sketch face can name only features that come after the sketch.
+Such a feature did not make the face that the sketch selects. When the sketch
+states a plane, the reader keeps the stored face id of the state before the
+sketch and the earlier feature that the rollback states prove produced it,
+requires the stated plane on that face, and charges `history.producer-assumed`
+(ONSHAPE-064).
 A sketch without a `plane` object on a created datum plane takes its frame
 from its `sketchMatrix` row, which is coplanar with that datum plane.
 When that row is absent or does not give a frame on the datum plane, the decoder
@@ -2028,7 +2034,10 @@ unprojected parameter loss. Explicit `false` emits
 Region recovery trims line, circle, arc, and ellipse boundary edges against
 solving line and conic intersections using scale-aware tolerances, tangency
 constraints, `INTERSECT` side tags, `clockwise` direction reversal, and
-circle angle-seam crossings. Construction curves are not physical region
+circle angle-seam crossings. A stored tangent constraint puts the line at one
+radius from the conic center. The limit of that equality is 64 units of one plus
+the ratio of the largest coordinate to the larger radius, because the coordinate
+differences round at the size of the coordinates. Construction curves are not physical region
 boundaries and supply no trimming intersections; degenerate or ambiguous
 intersections and overlapping interiors are refused. Two circle carriers
 intersect on their radical line. The roundoff limit of the two circles is 64
@@ -2107,6 +2116,13 @@ curve of another kind, or when two sketch curves lie on one another. Points
 within 1e-6 mm are one vertex. A wider gap refuses, and the loss states the gap
 between the open curve end and the nearest other curve in millimetres. Two
 vertices closer than 1e-3 mm also refuse, with their distance.
+
+A region query can list several whole, untrimmed curves that do not close a
+ring by themselves, such as curves of an outer loop and of a hole. The pick is
+the one face of the same arrangement that borders every listed curve on its
+stated side and has at least one further curve. The face edges below apply to it. The reader records
+`sketch.region-boundary-inferred` and `sketch.region-arrangement-assumed`. When
+no face or more than one face borders all the listed curves, the query refuses.
 
 A sketch on a body face takes the edges of that face when `disableImprinting`
 is `false` or absent. The edges are those of the loops of the face in the

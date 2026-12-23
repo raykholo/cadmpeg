@@ -215,6 +215,7 @@ fn face_region(
     let mut edges = Vec::new();
     let mut joins: Vec<Option<[Join; 2]>> = Vec::new();
     let mut outside = true;
+    let mut trimmed = false;
     let mut trimmed_conic = false;
     let mut crossing_order_assumed = false;
     let boundaries = rows(disambiguation, "entities")?;
@@ -267,6 +268,7 @@ fn face_region(
                     .is_none_or(Value::is_null),
                 _ => false,
             };
+        trimmed |= has_trim;
         let conic_trim = if has_trim && !is_line {
             let mut base = Edge::new(curve.clone(), &entity)?;
             if let Some(edge_peers) = peers.get(&curve) {
@@ -365,13 +367,17 @@ fn face_region(
                 if let ([listed], true, false) =
                     (edges.as_slice(), trimmed_conic, boundary_inferred)
                 {
-                    looped = Some(closing::region(solved, listed, recovery).map_err(|open| {
-                        if open == BUDGET_LOSS {
-                            open
-                        } else {
-                            format!("{OPEN_BOUNDARY}; {open}")
-                        }
-                    })?);
+                    looped = Some(
+                        closing::region(solved, std::slice::from_ref(listed), recovery).map_err(
+                            |open| {
+                                if open == BUDGET_LOSS {
+                                    open
+                                } else {
+                                    format!("{OPEN_BOUNDARY}; {open}")
+                                }
+                            },
+                        )?,
+                    );
                     arrangement_assumed = true;
                 }
             }
@@ -388,13 +394,14 @@ fn face_region(
                     else {
                         return Err(reason);
                     };
-                    let closed = closing::region(solved, listed, recovery).map_err(|open| {
-                        if open == BUDGET_LOSS {
-                            open
-                        } else {
-                            format!("{reason}; {open}")
-                        }
-                    })?;
+                    let closed = closing::region(solved, std::slice::from_ref(listed), recovery)
+                        .map_err(|open| {
+                            if open == BUDGET_LOSS {
+                                open
+                            } else {
+                                format!("{reason}; {open}")
+                            }
+                        })?;
                     looped = Some(closed);
                 }
                 boundary_inferred = true;
@@ -415,7 +422,34 @@ fn face_region(
         for edge in &edges {
             recovery.budget.boundary(edge)?;
         }
-        region(edges)?
+        // Whole curves that list a part of a boundary name the one face of the sketch that
+        // borders all of them on their stated sides.
+        let listed = (edges.len() > 1 && !trimmed && !boundary_inferred).then(|| edges.clone());
+        match (region(edges), listed) {
+            (Err(reason), Some(listed)) => {
+                let face = closing::region(solved, &listed, recovery).map_err(|open| {
+                    if open == BUDGET_LOSS {
+                        open
+                    } else {
+                        format!("{reason}; {open}")
+                    }
+                })?;
+                // A face whose every curve is listed is no partial listing: a curve of it
+                // is trimmed, and the query does not state where.
+                if face
+                    .outer
+                    .iter()
+                    .chain(face.holes.iter().flatten())
+                    .all(|usage| listed.iter().any(|edge| edge.id == usage.entity))
+                {
+                    return Err(reason);
+                }
+                boundary_inferred = true;
+                arrangement_assumed = true;
+                face
+            }
+            (region, _) => region?,
+        }
     };
     Ok(FaceRegion {
         sketch: solved.id.clone(),
@@ -2817,9 +2851,20 @@ fn tangent_contact(first: &Edge, second: &Edge) -> Mapping<Option<[f64; 2]>> {
             }
             let t = -dot(offset, delta) / length;
             let normal_distance = cross(offset, delta).abs() / length.sqrt();
+            // The differences of sketch coordinates round at the size of the coordinates,
+            // which the division by a small radius magnifies.
+            let extent = line
+                .a
+                .into_iter()
+                .chain(line.b)
+                .chain(conic.center)
+                .map(f64::abs)
+                .fold(1.0_f64, f64::max);
+            let slack =
+                roundoff * (normal_distance + 1.0 + extent / conic.radii[0].max(conic.radii[1]));
             if !t.is_finite()
                 || !normal_distance.is_finite()
-                || (normal_distance - 1.0).abs() > roundoff * (normal_distance + 1.0)
+                || (normal_distance - 1.0).abs() > slack
             {
                 return Err(
                     "the stored tangent constraint contradicts its line and conic carriers".into(),

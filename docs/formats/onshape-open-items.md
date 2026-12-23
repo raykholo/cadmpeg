@@ -529,3 +529,15 @@ Need: Offset a curve of an earlier sketch and an edge of a body, save, and find 
 Conflict: Without the source curve the solved offset curve has no checked distance or side, and CADIR `Offset` pairs curves of one sketch.
 
 Note: The design states the record native and charges `sketch.constraint-not-supported`.
+
+## ONSHAPE-064 — Face query that names a later feature
+
+Question: Why can the query of a sketch face name an operation of a feature that comes after the sketch, and which face does Onshape keep for it?
+
+Known: Such a query is a disambiguated face query. The state before the sketch holds the stored deterministic id of the face, and the stored sketch attachment lies on that face.
+
+Need: Make a sketch on a face, then split or sweep that face with a feature before the sketch and drag the feature after the sketch. Save, and compare the stored query, the deterministic id and the sketch plane.
+
+Conflict: A query that Onshape resolves to another face moves the sketch.
+
+Note: The decoder keeps the stored face id and the rollback producer and charges `history.producer-assumed`.
