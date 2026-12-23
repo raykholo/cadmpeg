@@ -1082,7 +1082,7 @@ impl Blend<'_> {
     }
 
     /// The edges that the finished body settles.
-    fn from_body(&self) -> Option<Inference> {
+    fn body_inference(&self) -> Option<Inference> {
         let edges = replaced_edges(self.solid, &self.made, self.treatment?)?;
         let listed = agreed_feature_geometry_ids(
             &self.scan.features.affected_ids,
@@ -1157,12 +1157,12 @@ fn inference(
         return Some(confirmed);
     }
     let Some(given) = edge_refs(scan, number) else {
-        return blend.from_body();
+        return blend.body_inference();
     };
     // Contours that do not read name no face of a given edge.
     let by_body = taken
         .is_none()
-        .then(|| blend.from_body())
+        .then(|| blend.body_inference())
         .flatten()
         .filter(|body| body.picks.len() == given.len())
         .map(|body| Inference {
