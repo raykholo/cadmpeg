@@ -748,7 +748,7 @@ fn item_name_after_reference(
     separator: usize,
     feature_id: u32,
 ) -> Option<usize> {
-    let from = family_start.saturating_sub(1);
+    let from = family_start.checked_sub(1).unwrap_or(family_start);
     let marker = from
         + payload
             .get(from..separator)?
