@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::super::parameter_scope::parse_parameter_scope_with_type_guid;
 use super::super::path_feature::{
     exact_path_feature_construction, marker_one_revolve_assumed_length,
     referenced_revolve_reference_loss,
@@ -11,11 +10,9 @@ use crate::records::feature::path_features::{
 };
 use crate::records::feature::scope::DesignParameterScope;
 use crate::records::parameters::DesignParameterOwner;
-use crate::records::references::DesignClassTag;
 use crate::test_support::{indexed_header, lp_utf16};
 use cadmpeg_core::serde_erase::json;
 
-const REVOLVE_TYPE_GUID: &str = "E3849A15-2FC6-42A0-AF3A-2F1D7273B406";
 const SCOPE: u32 = 70;
 const ANGLE: u32 = 95;
 const STREAM: &str = "f3d:Design/BulkStream.dat";
@@ -178,19 +175,7 @@ impl Fixture {
 
     fn scope(bytes: &[u8]) -> DesignParameterScope {
         let records = crate::design::test_support::indexed_record_offsets_for_test(bytes);
-        let class_tag = DesignClassTag::try_from("331".to_owned()).unwrap();
-        let mut scope = parse_parameter_scope_with_type_guid(
-            bytes,
-            &records,
-            SCOPE,
-            &class_tag,
-            0,
-            Some(REVOLVE_TYPE_GUID),
-        )
-        .unwrap()
-        .expect("Revolve scope");
-        scope.id = format!("{STREAM}:design-parameter-scope#0");
-        scope
+        super::parse_revolve_scope(bytes, &records, SCOPE, STREAM)
     }
 
     fn decode(&self) -> Option<DesignRevolveConstruction> {
