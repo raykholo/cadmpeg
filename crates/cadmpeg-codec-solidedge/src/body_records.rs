@@ -85,12 +85,14 @@ impl BodyRecords {
 /// The body records of a document. `None` where no record set reads, or where
 /// more than one does.
 pub(crate) fn body_records(cluster: &Cluster<'_>, types: &TypeTable) -> Option<BodyRecords> {
+    let older_form = types.has_legacy_feature_storage();
     let mut sets = cluster
         .objects()
         .filter(|object| types.class_name(object.form, object.flags) == Some(OWNER_CLASS))
         .filter_map(|object| {
             records(object.bytes).or_else(|| {
-                older::records(object.bytes).map(|design| BodyRecords {
+                let design = older_form.then(|| older::records(object.bytes)).flatten()?;
+                Some(BodyRecords {
                     design,
                     ..BodyRecords::default()
                 })
