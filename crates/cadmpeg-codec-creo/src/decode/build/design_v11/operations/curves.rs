@@ -65,7 +65,7 @@ pub(super) fn through_points(
             let resolved = Some(point.position);
             SplinePoint {
                 point: match picks {
-                    Some(picks) => selections::built(
+                    Some(picks) => cadmpeg_ir::design::construction::Construction::new(
                         vec![ConstructionInput {
                             role: None,
                             reference: Some(InputReference::Picks(picks)),
