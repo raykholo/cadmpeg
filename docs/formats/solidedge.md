@@ -2301,8 +2301,9 @@ shows the copy in place of the body of the referenced document, and charges
 `assembly.instance-body-assumed` (DR-1286). A body of the embedded document
 whose links do not read, or whose occurrence is not transferred, belongs to
 an embedded definition that no occurrence places, and charges
-`assembly.embedded-body-unlinked`. The decoder does not read the features of
-the embedded document.
+`assembly.embedded-body-unlinked`. The decoder does not state the features of
+the embedded document. It reads the cutout that a multi-part feature names
+(§9.19).
 
 ### 9.19 Multi-part features
 
@@ -2342,20 +2343,55 @@ form of the item:
 | 0 | `u32` |
 | 4 | `u32` identifier of the `CLSID_JMWeldFeature` object of the embedded document |
 
+The `u32` at offset 8 of the `CLSID_JReferenceEngine` object is the identifier
+`N` of a `CLSID_JSite` object. The storage `JSite<N>` holds the embedded
+document, with its own type table, space maps and clusters (§3).
+
 A `u32` count and that number of operand pairs follow the items. A pair is a
 `u32` key and a `u32` object identifier. The `u32` code-unit count and the
 UTF-16LE name of the feature follow the pairs. The bytes after the name are not
 read.
 
-The decoder states the feature with a native operation. The occurrences that
-the items name are its participants. Its native options hold the identifiers of
-the items and the keys and objects of the pairs. The decoder does not read the
-meaning of the keys (DR-4491) and charges `assembly.feature-unread`. The same
-loss names an occurrence that the document does not state. The stored
-placements and the bodies of the referenced documents do not change.
+A `CLSID_JMWeldFeature` object stores its function name in the form of a
+construction object (§4.2). The function `JMWeldExtrudedCutoutFunction` is an
+extruded cutout. It stores its profile, extent kind, side, profile side and
+depth at the offsets of a cutout with one profile (§6.1). The names of its
+profile and its values are identifiers of the embedded document. The embedded
+document stores the profile a second time, on the same frame.
 
-The features of one assembly are in a group without an order. The decoder does
-not read their suppressed state and charges `feature.suppression-unread`.
+The decoder reads the keys of the pairs by comparison with these slots:
+
+| Key | Operand |
+| ---: | --- |
+| 2 | the profile |
+| 4 | the extent kind |
+| 5 | the side |
+| 17 | the profile side |
+
+The decoder states the feature as a cut of the profile of key `2`, with the
+extent of the embedded cutout. The occurrences that the items name are its
+participants. The cut changes these instances and not the referenced documents.
+The decoder charges `assembly.feature-operands-assumed` for its reading of the
+operands. The stored placements and the bodies of the referenced documents
+do not change. The features of one assembly are in a group without an order.
+The decoder does not read their suppressed state and charges
+`feature.suppression-unread`.
+
+The feature stays native in these conditions:
+
+- An operand pair and its slot do not have the same value, or only one of them
+  names a value.
+- The two profiles do not have the same frame, or the embedded cutout has
+  several profiles.
+- The extent kind is not `13`, `14` or `16`.
+- The embedded feature has another function, or the embedded document does not
+  read.
+
+A native feature keeps its participants. Its native options hold the
+identifiers of the items, the keys and objects of the pairs, the function and
+the profile. The decoder charges `assembly.feature-unread`. The same loss names
+a pair with another key, an item of another form, and an occurrence that the
+document does not state (DR-4491).
 
 ## 10. Kernel stream map
 

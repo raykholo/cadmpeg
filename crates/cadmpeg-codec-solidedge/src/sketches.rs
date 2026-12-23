@@ -33,7 +33,7 @@ use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector2, UnitVector3};
 use crate::construction;
 use crate::construction_features::EXTRUDE_FUNCTION;
 use crate::extents::profile_selection;
-use crate::features::{construction_function, feature_id, function_span, Kind, Listed};
+use crate::features::{construction_function, feature_id, function_span, multi_part, Kind, Listed};
 use crate::layout::{
     arc_2d, bsp_curve_2d, circle_2d, construction_extrude_slots, elliptical_arc_2d, extent_slots,
     helix_options, hole_2d, hole_slots, line_2d, loft_slots, profile, profile_2d, profile_extended,
@@ -915,17 +915,24 @@ pub(crate) fn project(
             &entry.kind,
             Kind::Construction(Some(name)) if name == EXTRUDE_FUNCTION
         );
-        if !direct && !surface && !matches!(&entry.kind, Kind::Function(Some(_))) {
+        let multi_part = matches!(&entry.kind, Kind::Other(class) if class == multi_part::CLASS);
+        if !direct && !surface && !multi_part && !matches!(&entry.kind, Kind::Function(Some(_))) {
             continue;
         }
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        if !direct && !surface && types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+        if !direct
+            && !surface
+            && !multi_part
+            && types.class_name(object.form, object.flags) != Some(PART_CLASS)
+        {
             continue;
         }
         let words = if direct {
             vec![Ok(entry.object)]
+        } else if multi_part {
+            vec![multi_part::profile(object.bytes).ok_or(())]
         } else if surface {
             vec![construction_function(object.bytes)
                 .and_then(|(_, end)| end.checked_add(construction_extrude_slots::PROFILE))

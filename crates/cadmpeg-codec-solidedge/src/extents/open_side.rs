@@ -214,11 +214,15 @@ fn open_chain(
     Ok(result)
 }
 
+/// The side of an open profile as a native option, empty for a closed profile,
+/// and the parts of it that are assumed.
+pub(super) type Side = (BTreeMap<CodecName, NativeOption>, Assumed);
+
 /// State the side that [`read`] gives on the native options `target` of a
 /// feature, and charge its assumptions or its absence (§6.2). `charge_chains`
 /// says that the material of several chains is an assumption for the feature.
 pub(super) fn state(
-    side: Result<(BTreeMap<CodecName, NativeOption>, Assumed), String>,
+    side: Result<Side, String>,
     object: u32,
     charge_chains: bool,
     target: &mut NativeOptions,
@@ -256,10 +260,9 @@ pub(super) fn read(
     end: usize,
     profiles: &[u32],
     run: &ProfileRun<'_>,
-) -> Result<(BTreeMap<CodecName, NativeOption>, Assumed), String> {
-    let mut options = BTreeMap::new();
+) -> Result<Side, String> {
     let Some(open) = open_chain(ir, cluster, types, profiles)? else {
-        return Ok((options, Assumed::default()));
+        return Ok((BTreeMap::new(), Assumed::default()));
     };
     if run.stored != run.sketches.len() {
         return Err("not every profile reads".into());
@@ -278,18 +281,38 @@ pub(super) fn read(
         multi_profile_slots::PROFILE_SIDE,
         "open-profile side",
     )?;
+    selected(open, value, run.cut)
+}
+
+/// The side that the stored profile-side `value` selects on `open`. `cut` says
+/// that the feature removes material.
+fn selected(open: OpenSide, value: f64, cut: bool) -> Result<Side, String> {
     let stored_right = is(value, 2.0);
     if !stored_right && !is(value, 1.0) {
         return Err("the open-profile side value is not 1 or 2".into());
     }
     // Several open profiles of a cutout remove their left for both values (§6.2).
-    let right = stored_right && !(run.cut && open.assumed.separate);
+    let right = stored_right && !(cut && open.assumed.separate);
     let side = if right == open.reverse { LEFT } else { RIGHT };
     let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), KEY)
         .ok_or("invalid open-profile side key")?;
     let text = NonBlankString::new(side.to_owned()).ok_or("empty open-profile side token")?;
-    options.insert(key, NativeOption::Text(Dimension::Literal(text)));
+    let options = BTreeMap::from([(key, NativeOption::Text(Dimension::Literal(text)))]);
     Ok((options, open.assumed))
+}
+
+/// The side of `profile` in a cutout whose stored profile side is `value`.
+pub(super) fn read_value(
+    ir: &CadIr,
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    profile: u32,
+    value: impl FnOnce() -> Result<f64, String>,
+) -> Result<Side, String> {
+    match open_chain(ir, cluster, types, &[profile])? {
+        Some(open) => selected(open, value()?, true),
+        None => Ok((BTreeMap::new(), Assumed::default())),
+    }
 }
 
 #[cfg(test)]

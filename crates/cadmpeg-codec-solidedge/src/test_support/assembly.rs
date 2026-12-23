@@ -662,20 +662,22 @@ pub(crate) fn assembly_document_with_relation_classes(
     ))
 }
 
-/// As [`assembly_document`], with the objects `extra`. The form of an extra
-/// object is the place of its class in `classes`.
+/// As [`assembly_document`], with the objects `extra` and the streams
+/// `streams`. The form of an extra object is the place of its class in
+/// `classes`.
 pub(crate) fn assembly_document_with_objects(
     occurrences: &[OccurrenceSpec],
     sites: &[SiteSpec<'_>],
     classes: &[&str],
     mut extra: Vec<Object>,
+    streams: Vec<(String, Vec<u8>)>,
 ) -> Vec<u8> {
     let base = u16::try_from(ASSEMBLY_CLASSES.len()).unwrap();
     for object in &mut extra {
         object.form += base;
     }
     let ids: Vec<u32> = occurrences.iter().map(|spec| spec.id).collect();
-    document_of(&assembly_streams_with_classes(
+    let mut files = assembly_streams_with_classes(
         &ids,
         occurrences,
         sites,
@@ -683,7 +685,9 @@ pub(crate) fn assembly_document_with_objects(
         extra,
         None,
         &[&ASSEMBLY_CLASSES[..], classes].concat(),
-    ))
+    );
+    files.extend(streams);
+    document_of(&files)
 }
 
 pub(crate) fn assembly_document_unprefixed(

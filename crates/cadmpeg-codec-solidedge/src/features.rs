@@ -3,7 +3,7 @@
 //! projected as one timeline of features that state their operation family
 //! and no operands.
 
-mod multi_part;
+pub(crate) mod multi_part;
 pub(crate) mod part_copy;
 pub(crate) mod part_groups;
 mod unlisted;
@@ -1530,7 +1530,12 @@ pub(crate) fn project<'a>(
         }
         Navigator::Absent => {
             assembly_copies(&cluster, &types, definition, ir, losses);
-            multi_part::project(ctx, &cluster, &types, definition, ir, losses)?;
+            let source = multi_part::Source {
+                snapshot,
+                cluster: &cluster,
+                types: &types,
+            };
+            multi_part::project(ctx, &source, definition, ir, losses)?;
             if has_feature_objects(&cluster, &types) {
                 losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note(
                     "the document has feature objects and no part feature navigator; the feature \

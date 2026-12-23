@@ -558,8 +558,8 @@ Compare the slots, the proxy records and the construction bodies.
 
 ### DR-4491. Multi-part feature operands
 
-**Question.** What does each operand key of a multi-part feature name, which functions can its embedded feature have, and where is its suppressed state?
+**Question.** Which other operand keys and functions does a multi-part feature have, and where is its suppressed state?
 
-**Known.** §9.19 gives the items and the operand pairs. The `References` items are the selected occurrences. One item names the feature of the embedded document. The meaning of the pair keys is not read. The first word of the fourth key part and the bytes after the feature name are open.
+**Known.** §9.19 gives the items, the operand pairs and the link to the feature of the embedded document. Keys `2`, `4`, `5` and `17` name the profile, the extent kind, the side and the profile side of an extruded cutout through all material. The key of a finite depth, of a limit and of other options is not established. The function names and slots of an assembly hole and of a revolved cutout are not established. The first word of the fourth key part and the bytes after the feature name are open. The `References` items are the selected occurrences (§9.19).
 
-**Need.** Save an assembly cutout through two parts with a finite depth. Change only its depth, then only its extent kind, then only its side, and compare the pairs with the objects of the embedded feature. Suppress the feature and compare the objects of both documents. Add a part that is in a subassembly and compare its item. Repeat with an assembly hole and an assembly revolved cutout.
+**Need.** Save an assembly cutout through two parts with a finite depth. Change only its depth, then only its extent kind, then only its side, and compare the pairs with the slots of the embedded feature. Suppress the feature and compare the objects of both documents. Add a part that is in a subassembly and compare its item. Repeat with an assembly hole and an assembly revolved cutout.
