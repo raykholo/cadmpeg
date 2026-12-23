@@ -2226,7 +2226,9 @@ The direct `fillet_srf` form has the three spline fields and `par_v_0` and
 closing `0xe3` precede an inline spline sequence in the order contact spline
 (`pnt_spline`), centre spline (`ctr_spline`), and unit-tangent spline
 (`tan_spline`), followed by `par_v_0`, `par_v_1`, `offset_type` (`0x00`), and
-a closing `0xe3`. Each spline carries its `<id> <type> 0xe2 <flip> <tan_cond>`
+a closing `0xe3`. That `0xe3` ends the row body. A named record inside the
+body, such as the `tangts` field of the contact spline, or after it, such as
+the array that follows the last row, does not end it. Each spline carries its `<id> <type> 0xe2 <flip> <tan_cond>`
 header, an optional `0xfc <n>` point-count override (inheriting `n` from the
 preceding `fillet_srf` instance when omitted), `3*n` control points, endpoint
 or per-point tangent vectors (`3*2` for `tan_cond` in `{0, 3}`, or `3*n` for

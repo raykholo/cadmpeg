@@ -672,3 +672,69 @@ fn positional_fillet_keeps_the_native_sweep_angle_through_a_long_arc() {
         Ok(())
     });
 }
+
+#[test]
+fn last_positional_fillet_row_ends_at_its_own_close_before_a_following_named_record() {
+    let params = [0.0, 0.5, 1.0];
+    let ctr_points = [[0.0, 2.0, 2.0], [5.0, 2.0, 2.0], [10.0, 2.0, 2.0]];
+    let pnt_points = [[0.0, 0.0, 2.0], [5.0, 0.0, 2.0], [10.0, 0.0, 2.0]];
+    let tan_points = [[1.0, 0.0, 0.0]; 3];
+    let envelope = [0.0, 0.0, FRAC_PI_2, 1.0, 0.0, 0.0, 0.0, 10.0, 2.0, 2.0];
+    let row = build_synthetic_positional_fillet_row(
+        &envelope,
+        None,
+        &pnt_points,
+        &ctr_points,
+        &tan_points,
+        &params,
+    );
+    let following = b"\xe0\x00crv_array\0\xf3\xf8\x06";
+
+    let mut payload = row.clone();
+    payload.extend_from_slice(following);
+    let records = parameter_records(&payload);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].boundary, SurfaceBodyBoundary::CompoundClose);
+    assert!(records[0].positional_fillet_carrier().is_some());
+    assert_eq!(
+        records[0].body_offset + records[0].body.len(),
+        row.len(),
+        "the following record is not part of the row"
+    );
+
+    // A body that is cut before its close is not completed by the record after it.
+    let mut cut = row[..row.len() - 2].to_vec();
+    cut.extend_from_slice(following);
+    let records = parameter_records(&cut);
+    assert_eq!(records.len(), 1);
+    assert!(records[0].positional_fillet_carrier().is_none());
+}
+
+#[test]
+fn positional_fillet_with_named_tangents_is_not_cut_at_that_record() {
+    let params = [0.0, 0.5, 1.0];
+    let ctr_points = [[0.0, 2.0, 2.0], [5.0, 2.0, 2.0], [10.0, 2.0, 2.0]];
+    let pnt_points = [[0.0, 0.0, 2.0], [5.0, 0.0, 2.0], [10.0, 0.0, 2.0]];
+    let tan_points = [[1.0, 0.0, 0.0]; 3];
+    let envelope = [0.0, 0.0, FRAC_PI_2, 1.0, 0.0, 0.0, 0.0, 10.0, 2.0, 2.0];
+    let mut row = build_synthetic_positional_fillet_row(
+        &envelope,
+        None,
+        &pnt_points,
+        &ctr_points,
+        &tan_points,
+        &params,
+    );
+    let mut tangents = Vec::new();
+    push_points(&mut tangents, &[[10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]);
+    let at = row
+        .windows(tangents.len())
+        .position(|bytes| bytes == tangents)
+        .expect("tangents of the first spline");
+    row.splice(at..at, *b"\xe0\x02tangts\0\xf9\x02\x03");
+
+    let records = parameter_records(&row);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].boundary, SurfaceBodyBoundary::CompoundClose);
+    assert!(records[0].positional_fillet_carrier().is_some());
+}

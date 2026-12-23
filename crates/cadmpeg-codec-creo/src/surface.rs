@@ -6033,30 +6033,29 @@ pub(crate) fn parameter_records_for_rows_cached(
         } else {
             SurfaceBodyBoundary::SectionEnd
         };
-        let named_boundary = (row.kind == SurfaceKind::Fillet)
-            .then(|| named_record_boundary(row.kind, &payload[*body_start..body_end], cache))
-            .flatten();
         let linear = row.kind == SurfaceKind::Extrusion(ExtrusionVariant::Linear);
         let ruled_body = linear
             .then(|| ruled_spline::decode(&payload[*body_start..body_end], ruled_point_count))
             .flatten();
         let mut spline_boundary = SurfaceBodyBoundary::CompoundClose;
+        // A positional body states its own end. A named record after that end
+        // is not part of the row, and its tangents can be a named record, so
+        // the positional grammar is read before a named prototype.
         let (fillet_carrier, fillet_body_end) = if row.kind == SurfaceKind::Fillet {
-            if let Some(relative) = named_boundary {
-                let carrier =
-                    fillet::decode_named_fillet_prototype_body(&payload[*body_start..body_end]);
+            let bytes = &payload[*body_start..body_end];
+            if let Some((carrier, relative_end)) =
+                fillet::decode_positional_fillet_body(bytes, fillet_point_count)
+            {
+                fillet_point_count = Some(carrier.params.len());
+                (Some(carrier), Some(body_start + relative_end))
+            } else if let Some(relative) = named_record_boundary(row.kind, bytes, cache) {
+                let carrier = fillet::decode_named_fillet_prototype_body(bytes);
                 if let Some(ref carrier) = carrier {
                     fillet_point_count = Some(carrier.params.len());
                 }
                 body_end = body_start + relative;
                 spline_boundary = SurfaceBodyBoundary::NamedRecord;
                 (carrier, Some(body_end))
-            } else if let Some((carrier, relative_end)) = fillet::decode_positional_fillet_body(
-                &payload[*body_start..body_end],
-                fillet_point_count,
-            ) {
-                fillet_point_count = Some(carrier.params.len());
-                (Some(carrier), Some(body_start + relative_end))
             } else {
                 (None, None)
             }
