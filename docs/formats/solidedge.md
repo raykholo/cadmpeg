@@ -319,10 +319,24 @@ feature is a native operation. See DR-4065A.
 
 A `CLSID_JMPart` or `CLSID_JMGroup` object can be absent from all sections.
 The carrier part of a listed group (§4.2) and the results of a listed group
-(§8.3) belong to that group. The decoder charges `feature.unlisted` for each
+(§8.3) belong to that group. A part that the section view owner holds is a
+section view and not a feature. The decoder charges `feature.unlisted` for each
 other absent object and names its function. When the document stores a body
 without the construction role (§12.1) and no active listed feature can change
 a body, the decoder charges `feature.body-source-unread`.
+
+The section view owner is the `CLSID_JMPartOwner` object with the name
+`SECTIONVIEWMANAGER`:
+
+| Offset | Field |
+| ---: | --- |
+| 12 | `u32` `19`, the byte count of the name with its zero byte |
+| 16 | ASCII `SECTIONVIEWMANAGER` and one zero byte |
+| 44 | `u32` count `N` of section views |
+
+`ceil(N / 8)` bytes follow the count. `N` entries of 16 bytes with the layout
+of §12.3 follow. Each entry names one `CLSID_JMPart` object, which has no
+function name.
 
 A feature is an object of class `CLSID_JMPart` or
 `CLSID_JMGroup`. A feature-tree folder is an object of class
@@ -846,7 +860,8 @@ function or pattern feature in the feature order (§4) creates the part body.
 The extent kind is a `Double Value Object`. Value `13` is a finite extent,
 value `14` ends at the next face, value `15` runs between two limiting
 planes or a start plane and an end face, and value `16` is an extent through
-all material. Value `17` is a full turn of a revolved feature (§6.4). For kind `15`, slot +268 names the start
+all material. Value `17` is a full turn of a revolved feature (§6.4).
+For kind `15`, slot +268 names the start
 `ReferencePlaneObject` (§8.2); this can be the profile plane. Slot +296 names
 an end reference plane, which can be tilted to the profile plane. Otherwise,
 +296 is zero and +240 names an end-face `CLSID_JMTopologyProxy`. Slot +128 holds
@@ -1517,6 +1532,12 @@ identifiers are not fixed. A result part has the function of its seed. Its
 predecessor slot (§4.2) names the last seed or another result. The next listed
 feature names the last result as its predecessor. The results are not
 feature-tree items.
+
+A group that stores `JMSmartPatternFunction` (§8.1) has one result group for
+each instance that it adds to the seed. The offsets of their identifiers in the
+pattern group are not fixed. Each result group that the pattern group names has
+the layout above, and no navigator section lists it. The results of all
+instances form one predecessor chain that starts at a listed feature.
 
 ## 9. Assembly occurrences
 
@@ -2444,9 +2465,10 @@ conditions holds:
   body, in one region, without the construction role.
 
 A construction body is in the state after the first active construction
-feature. All bodies are then not the target, so that the target of that feature
-and of each feature after it stays unread. An offset surface (§12.1) keeps the
-number of design bodies.
+feature. All bodies are then not the target of that feature and of each feature
+after it. The design body records state their targets by the rules below. A
+document without these records leaves their targets unread. A
+`CLSID_JMConstruction` object keeps the number of design bodies.
 
 The creator is the first active listed feature that can change a body. It is a
 protrusion, base tab or base contour flange. The feature name of a body entry
@@ -2469,9 +2491,11 @@ or hole that the record lists takes that body when all of these conditions hold:
 This reading assumes that no earlier pattern or protrusion made a second body at
 the position of the feature. It charges `feature.boolean-target-assumed`.
 
-When the body entries do not prove one design body, the design body records
-state the targets of the active Boolean features and holes. The creator of a
-body is the feature object of its record. These rules apply in this order:
+The design body records state the targets of the active Boolean features and
+holes when the body entries do not prove one design body, and of those after an
+active construction feature. The creator of a body is the feature object of its
+record. A record with the creator form 2 (§12.3) names no feature object as its
+creator. These rules apply in this order:
 
 - A record that lists the feature, whose creator is another feature earlier in
   the navigator order, states a target body. The target is the set of all such
@@ -2487,11 +2511,12 @@ that the cut divided the body of that other record. The target is that body. A
 record whose creator is later in the order than the feature states a body that
 did not exist at the position of the feature, and gives no target.
 
-The first rule does not apply when a record that lists the feature has a creator
-that is suppressed or is not in the navigator order, when two target bodies have
-one creator, or when a listed feature has an unread effect on bodies. A
-`CLSID_JMConstruction` object has no effect on design bodies. The target then
-stays unread with `feature.boolean-target-unread`. The reading assumes that
+The first rule does not apply when a record that lists the feature names its
+creator by text, when that creator is suppressed or is not in the navigator
+order, when two target bodies have one creator, or when a listed feature has an
+unread effect on bodies. The target then stays unread with
+`feature.boolean-target-unread`. A `CLSID_JMConstruction` object has no effect
+on design bodies. The reading assumes that
 no later feature joined or removed another input body. It charges
 `feature.boolean-target-assumed`.
 
@@ -2548,8 +2573,14 @@ These fields follow the creator form, in this order:
 
 A record with marker `0x86` has bit `0x0400` of the record form set. It is the
 body that a multi-body Boolean feature changed. Its additional lists name that
-feature and the other bodies. A record with marker `0x9c` is a construction body
-that a mirror made. Its list names the `CLSID_JMConstruction` object.
+feature and the other bodies. A record of kind 2 with marker `0x9c` is a
+construction body that a mirror made. Its list names the `CLSID_JMConstruction`
+object. A record of kind 1 with marker `0x9c` is a design body that a part copy
+made. Its list names the part copy feature (§6.6).
+
+The creator form 2 occurs in records of both kinds and with other markers. The
+decoder does not interpret its text. The record then states the features of the
+body but not the feature object that created it.
 
 The feature object identifiers name the features of the body. In a document
 with one design body, the list of that body holds its protrusions, cutouts,

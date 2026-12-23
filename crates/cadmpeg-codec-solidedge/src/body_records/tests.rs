@@ -9,7 +9,7 @@ use crate::test_support::{
 
 fn design(creator: u32, features: &[u32]) -> DesignBody {
     DesignBody {
-        creator,
+        creator: Some(creator),
         features: features.iter().copied().collect(),
     }
 }
@@ -81,11 +81,27 @@ fn a_construction_record_with_a_named_creator_adds_no_design_body() {
         18,
         &[
             body_record(1, 0x0c, 10, &[10, 12], ""),
-            named_creator_body_record(20),
-            named_creator_body_record(21),
+            named_creator_body_record(2, 20),
+            named_creator_body_record(2, 21),
         ],
     );
     assert_eq!(records(&bytes), Some(vec![design(10, &[10, 12])]));
+}
+
+#[test]
+fn a_design_record_with_a_named_creator_keeps_the_record_set() {
+    let bytes = part_owner_bodies(
+        3,
+        &[
+            body_record(1, 0x0c, 10, &[10, 12], ""),
+            named_creator_body_record(1, 12),
+        ],
+    );
+    let named = DesignBody {
+        creator: None,
+        features: [12].into(),
+    };
+    assert_eq!(records(&bytes), Some(vec![design(10, &[10, 12]), named]));
 }
 
 #[test]

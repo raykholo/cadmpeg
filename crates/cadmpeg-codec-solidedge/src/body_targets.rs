@@ -10,9 +10,34 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 
 use crate::body_records::DesignBody;
-use crate::construction_features::OFFSET_FUNCTION;
 use crate::features::{feature_id, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
+
+/// State the target of each Boolean feature and hole. `one_design_body` states
+/// that the body entries prove one design body in the final state, and `bodies`
+/// are the design body records.
+pub(crate) fn state(
+    listed: &[Listed],
+    one_design_body: bool,
+    bodies: &[DesignBody],
+    ir: &mut CadIr,
+    losses: &mut Vec<LossNote>,
+) {
+    if one_design_body {
+        let record = match bodies {
+            [body] => Some(body),
+            _ => None,
+        };
+        project(listed, record, ir, losses);
+        if crate::construction_features::active(listed)
+            .next()
+            .is_none()
+        {
+            return;
+        }
+    }
+    project_recorded(listed, bodies, ir, losses);
+}
 
 /// State the target of each Boolean feature and hole of a document that has one
 /// design body in its final state. `record` is the body record of that body.
@@ -59,10 +84,9 @@ pub(crate) fn project(
     }
 }
 
-/// State the target of each active Boolean feature and hole of a document whose
-/// body entries do not prove one design body, from the design body records that
-/// list the feature.
-pub(crate) fn project_recorded(
+/// State the target of each active Boolean feature and hole that the body
+/// entries do not prove, from the design body records that list the feature.
+fn project_recorded(
     listed: &[Listed],
     bodies: &[DesignBody],
     ir: &mut CadIr,
@@ -72,7 +96,7 @@ pub(crate) fn project_recorded(
         return;
     }
     let recorded_creator = |entry: &Listed| {
-        creates_body(entry) && bodies.iter().any(|body| body.creator == entry.object)
+        creates_body(entry) && bodies.iter().any(|body| body.creator == Some(entry.object))
     };
     let known = listed
         .iter()
@@ -91,7 +115,7 @@ pub(crate) fn project_recorded(
             continue;
         };
         let operation = &mut feature.definition.operation;
-        if targets_of(operation).is_none() {
+        if matches!(targets_of(operation), None | Some(Some(Targets::All))) {
             continue;
         }
         match recorded(listed, index, bodies) {
@@ -153,18 +177,21 @@ fn recorded(listed: &[Listed], index: usize, bodies: &[DesignBody]) -> Recorded 
     let mut later = false;
     let mut creators = Vec::new();
     for body in bodies {
-        if body.creator == object {
+        if body.creator == Some(object) {
             creates = true;
             continue;
         }
         if !body.features.contains(&object) {
             continue;
         }
+        let Some(creator) = body.creator else {
+            return Recorded::Unproved;
+        };
         match listed
             .iter()
-            .position(|entry| entry.object == body.creator && entry.suppressed != Some(true))
+            .position(|entry| entry.object == creator && entry.suppressed != Some(true))
         {
-            Some(at) if at < index => creators.push(body.creator),
+            Some(at) if at < index => creators.push(creator),
             Some(_) => later = true,
             None => return Recorded::Unproved,
         }
@@ -234,7 +261,7 @@ fn targets_of(operation: &mut FeatureOperation) -> Option<&mut Option<Targets>> 
 /// body, and no listed feature has an unread effect on bodies.
 fn holds_one_body(listed: &[Listed], record: &DesignBody) -> bool {
     effects_after_first(listed).is_some_and(|(first, effects)| {
-        listed[first].object == record.creator && !effects.contains(&BodyEffect::Unknown)
+        record.creator == Some(listed[first].object) && !effects.contains(&BodyEffect::Unknown)
     })
 }
 
@@ -290,18 +317,14 @@ fn effect(entry: &Listed) -> BodyEffect {
     }
     match &entry.kind {
         Kind::Folder(_) => BodyEffect::None,
-        // A construction object makes a construction body, not a design body.
         Kind::Other(class)
-            if matches!(
-                class.as_str(),
-                "CLSID_JProfile" | "ReferencePlaneObject" | "CLSID_JMConstruction"
-            ) =>
+            if matches!(class.as_str(), "CLSID_JProfile" | "ReferencePlaneObject") =>
         {
             BodyEffect::None
         }
-        // The counted bodies are design bodies; an offset copy makes a
+        // The counted bodies are design bodies; a construction object makes a
         // construction body.
-        Kind::Construction(Some(name)) if name == OFFSET_FUNCTION => BodyEffect::None,
+        Kind::Construction(_) => BodyEffect::None,
         Kind::Group => BodyEffect::MayMergeOrRemove,
         Kind::Function(Some(name)) => match name.as_str() {
             "JMProtrusionFunction"
@@ -375,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn an_offset_construction_keeps_the_design_body_count() {
+    fn a_construction_keeps_the_design_body_count() {
         use crate::features::{Kind, Listed};
 
         let entry = |object, kind| Listed {
@@ -383,16 +406,19 @@ mod tests {
             kind,
             suppressed: Some(false),
         };
-        let construction = |name: &str| Kind::Construction(Some(name.to_owned()));
+        let construction = |name: Option<&str>| Kind::Construction(name.map(str::to_owned));
         let part = |name: &str| Kind::Function(Some(name.to_owned()));
         let mut listed = [
             entry(0, part("JMProtrusionFunction")),
-            entry(1, construction(super::OFFSET_FUNCTION)),
+            entry(1, construction(Some("JMOffsetSurfaceAssocFunc"))),
             entry(2, part("JMCutoutFunction")),
             entry(3, part("JMProtrusionFunction")),
         ];
         assert_eq!(super::proofs(&listed), [false, true, true, true]);
-        listed[1].kind = construction("JMMysteryFunction");
-        assert_eq!(super::proofs(&listed), [false, true, false, false]);
+        for name in [Some("JMMysteryFunction"), None] {
+            listed[1].kind = construction(name);
+            assert_eq!(super::proofs(&listed), [false, true, true, true]);
+        }
+        assert!(!super::can_change_body(&listed[1..2]));
     }
 }

@@ -48,7 +48,7 @@ const FAST_PATTERN_FUNCTION: &str = "JMFastPatternFunction";
 const FAST_MIRROR_FUNCTION: &str = "JMFastMirrorFunction";
 /// The functions that a group stores in its own object (§8.1), with their zero
 /// bytes.
-const SMART_PATTERN_FUNCTION: &[u8] = b"JMSmartPatternFunction\0";
+pub(crate) const SMART_PATTERN_FUNCTION: &[u8] = b"JMSmartPatternFunction\0";
 const USER_PATTERN_FUNCTION: &[u8] = b"JMUserDefinedPatternFunction\0";
 /// The first and the last word of a counted object list (§8.1).
 const LIST_TAG: u32 = 0x8000_0010;

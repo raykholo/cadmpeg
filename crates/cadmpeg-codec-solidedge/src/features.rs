@@ -36,8 +36,6 @@ use crate::psm::{Cluster, Object, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TA
 
 /// The class of a feature stored as a part function.
 const PART_CLASS: &str = "CLSID_JMPart";
-/// The class of a feature that makes a construction body.
-const CONSTRUCTION_CLASS: &str = "CLSID_JMConstruction";
 /// The class of a feature stored as a mirror copy or pattern.
 pub(crate) const GROUP_CLASS: &str = "CLSID_JMGroup";
 /// The class of a feature-tree folder.
@@ -383,7 +381,7 @@ fn chain_assumption(cluster: &Cluster<'_>, types: &TypeTable, listed: &[Listed])
         "feature order uses the predecessor chain and unique mirror or pattern carriers".to_owned();
     if listed
         .iter()
-        .any(|entry| matches!(&entry.kind, Kind::Other(class) if class == CONSTRUCTION_CLASS))
+        .any(|entry| matches!(entry.kind, Kind::Construction(_)))
     {
         text.push_str(
             "; the chain passes through construction objects, whose predecessor is read after \
@@ -591,11 +589,11 @@ fn sections_offset(bytes: &[u8]) -> Option<usize> {
     skip_list(bytes, &mut at)?;
     skip_list(bytes, &mut at)?;
     skip(bytes, &mut at, BLOCK_BEFORE_NAME)?;
-    if !counted_name(bytes, &mut at, NAVIGATOR_NAME) {
+    if !skip_name(bytes, &mut at, NAVIGATOR_NAME) {
         return None;
     }
     let mut solver = at.checked_add(BLOCK_BEFORE_SOLVER)?;
-    if counted_name(bytes, &mut solver, SOLVER_NAME) {
+    if skip_name(bytes, &mut solver, SOLVER_NAME) {
         at = solver;
     }
     skip(bytes, &mut at, BLOCK_AFTER_NAME)?;
@@ -604,7 +602,7 @@ fn sections_offset(bytes: &[u8]) -> Option<usize> {
 }
 
 /// Whether the counted name `name` stands at `*at`; advances past it.
-fn counted_name(bytes: &[u8], at: &mut usize, name: &[u8]) -> bool {
+fn skip_name(bytes: &[u8], at: &mut usize, name: &[u8]) -> bool {
     let mut end = *at;
     let counted = word(bytes, &mut end)
         .and_then(|length| usize::try_from(length).ok())
@@ -1639,18 +1637,7 @@ pub(crate) fn project<'a>(
             DesignEntries::Unproved => false,
         };
         let bodies = crate::body_records::design_bodies(&cluster, &types).unwrap_or_default();
-        let constructed = crate::construction_features::active(&listed)
-            .next()
-            .is_some();
-        if one_design_body && (bodies.is_empty() || !constructed) {
-            let record = match bodies.as_slice() {
-                [body] => Some(body),
-                _ => None,
-            };
-            crate::body_targets::project(&listed, record, ir, losses);
-        } else {
-            crate::body_targets::project_recorded(&listed, &bodies, ir, losses);
-        }
+        crate::body_targets::state(&listed, one_design_body, &bodies, ir, losses);
     }
     let pending = ir
         .design
