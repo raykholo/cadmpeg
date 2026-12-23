@@ -1168,6 +1168,13 @@ of `dd` in a saved line, a saved centre, a spline or conic end, or a `t0` or
 `t1` slot. Save one section with a line and a circle centre at a negative
 coordinate between 3.5 and 4.
 
+`creo_prt.md` §6 "`ActEntity` stores datum points and composite datum curves" reads the datum point table and
+a composite curve of one component. No read record ties that curve to a feature
+or to the path of a sweep, and the positional forms of a second component and of
+a second composite are not read. Save one part with two datum curves through
+points, one of them with two segments of different kinds, and one sweep along
+each curve.
+
 Save separate models with one linear sweep, one rotational sweep,
 one trajectory sweep, and one blend. Keep the section profile and placement
 fixed. Change only the feature family, then only its end condition. Compare

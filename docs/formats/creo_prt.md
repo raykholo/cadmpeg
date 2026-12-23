@@ -351,6 +351,7 @@ banner and is not a current product-release discriminator.
 | `NovisGeom`                      | Invisible and construction PSB geometry.                                                                             |
 | `AllFeatur`                      | Feature rows, generated-entity tables, affected-geometry identifiers, feature references, and DEPDB section recipes. |
 | `FeatDefs`                       | Feature definitions, section recipes, placement records, outlines, dimensions, and saved section entities.           |
+| `ActEntity`                      | Datum points and composite datum curves.                                                                             |
 | `Geomlists`                      | Body-count and quilt-discriminator fields.                                                                           |
 | Legacy ASCII `Sld_GeomDepend`    | The `first_quilt_ptr` quilt-discriminator field in the persistence object tree.                                      |
 | `ActDatums`                      | Active datum-plane and datum-cylinder geometry under `act_datum_geoms → srf_array`.                                  |
@@ -6487,6 +6488,32 @@ the radius unread. A read height or radius reports
 
 The attachment, width, relief, bend position, and direction remain unread and
 report `creo/feature.flange-operands-unresolved` (DE-49).
+
+### Datum points and datum curves
+
+`ActEntity` stores datum points and composite datum curves. Scalar arrays use
+the `fillet_srf` stream encoding of the curved-edge fillet carrier.
+
+The datum point table starts with one named `entity_ptr(point)` record with the
+fields `id`, `type` = 1, `gen_info`, `flip`, `pnt` = `f8 03` and three scalars,
+`ref_id` and `feat_id`, then `f1 f7 <ref> e3 21`, the NUL-terminated point name
+and display bytes that end at `e2 10`. A table of one point ends with `f2`. A
+table of more points continues with the class record `e0 00 entity(point) 00 f1
+e3 f7 <ref>` and positional rows
+`<id> 01 e2 02 <flip> <3 scalars> <ref_id> <feat_id> e3 21 <name> 00 <display>`.
+Each row has the display bytes of the named record. `e3` follows a row that has
+a successor and `f2` follows the last row. `pnt` is the model-space position and
+`feat_id` is the datum point feature that owns the point.
+
+A composite datum curve starts with the named `entity_ptr(compcrv)` record.
+Its `comprefs` array names its components. A composite with one component stores
+it as the named `entity(spline)` record that follows: `id` equal to the
+`component_ptr`, `type` = 12, `gen_info`, `flip`, `tan_cond` = 0, `i_pnts` =
+`f9 <n> 03` and the interpolated points, `end_tangts` = `f9 02 03` and the two
+end derivatives, and `params` = `f8 <n>` and strictly increasing parameters.
+The curve is the clamped cubic spline through the points at those parameters
+with those end derivatives. The record does not name the feature that owns the
+curve or a sweep that follows it.
 
 ## 7. DEPDB layout
 
