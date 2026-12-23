@@ -960,7 +960,7 @@ fn a_to_angle_dimension_below_360_degrees_states_its_magnitude() {
     assert!(result
         .ir()
         .native
-        .namespace_any("creo")
+        .namespace("creo")
         .expect("Native namespace")
         .arenas()
         .get("feature_revolution_extents")
