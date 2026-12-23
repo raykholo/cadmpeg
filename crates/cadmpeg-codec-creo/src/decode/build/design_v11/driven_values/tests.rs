@@ -73,6 +73,7 @@ fn chamfer() -> Operation {
 fn shell() -> Operation {
     Operation::Shell {
         removed: Faces::Unread,
+        removed_from_reference: false,
         thickness: PositiveLength::new(2.0),
         side: None,
     }
