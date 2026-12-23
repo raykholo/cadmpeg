@@ -1581,6 +1581,19 @@ occurrence of the GUID `{0145EEC0-1602-11CE-B7EE-08003601E53B}` in it. With
 | `E` + 30 | `u32` second count |
 | `E` + 34 | `f64` first spacing, or the angle between instances |
 | `E` + 42 | `f64` second spacing |
+| `E` + 74 | `u32` occurrence count `n` |
+| `E` + 78 | `n` occurrence entries |
+
+An occurrence entry has 12 bytes: two `u16` instance indices, and a `u32`
+suppression state at 4 and again at 8, `0` for an active occurrence. `n` is the
+first count of a circular pattern and the product of the two counts of a
+rectangular pattern. A pattern with an occurrence that is not active stays
+unresolved and reports `feature.pattern-unread`.
+
+The `JMFastPatternFunction` part stores a `u32` seed count 120 bytes after its
+function name, the `u32` `0x80000000` at 124, and the seed identifiers from 128
+on, 20 bytes apart. The group names only one of these seeds. A pattern with more
+than one seed stays unresolved and reports `feature.pattern-unread`.
 
 An older object of class `Rectangular Pattern Object` can store each of these
 fields 8 bytes earlier: the kind at `E` + 6, the counts at `E` + 18 and

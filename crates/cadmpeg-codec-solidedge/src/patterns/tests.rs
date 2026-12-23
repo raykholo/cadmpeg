@@ -16,8 +16,8 @@ use cadmpeg_ir::design::selection::{PickTarget, Picks};
 use crate::features::feature_id;
 use crate::test_support::{
     copied_seed_document, mirror_document, mirror_document_listing, mirror_of_mirror_document,
-    older_pattern_document, pattern_document, CopiedSeedSpec, Member2d, MirrorSpec, PatternSpec,
-    ProfileFrame, COPIES, FIRST_COPY, SECOND_MIRROR, SOURCES,
+    older_pattern_document, pattern_document, pattern_document_listing, CopiedSeedSpec, Member2d,
+    MirrorSpec, PatternSpec, ProfileFrame, COPIES, FIRST_COPY, SECOND_MIRROR, SOURCES,
 };
 use crate::SolidEdgeCodec;
 
@@ -965,4 +965,77 @@ fn a_mirror_of_a_fast_pattern_function_part_stays_unresolved() {
     }));
     assert!(unresolved(&result));
     assert!(unread(&result));
+}
+
+/// Three instances in one row and two in the other, with the occurrence
+/// entries and the part seeds that the document stores.
+fn listing(occurrences: &[([u16; 2], u32)], seeds: &[u32]) -> DecodeResult {
+    decode(pattern_document_listing(
+        &PatternSpec {
+            frame: &XY,
+            seed: 10,
+            kind: 1,
+            counts: [3, 2],
+            steps: [0.010, 0.008],
+            geometry: &[
+                Member2d::Line([0.005, 0.005, 0.035, 0.005]),
+                Member2d::Line([0.005, 0.005, 0.005, 0.021]),
+            ],
+            guid: true,
+        },
+        occurrences,
+        seeds,
+    ))
+}
+
+/// The occurrence entries of [`listing`], with the state `state` at `(2, 1)`.
+fn occurrences(state: u32) -> [([u16; 2], u32); 6] {
+    [
+        ([0, 0], 0),
+        ([1, 0], 0),
+        ([2, 0], 0),
+        ([0, 1], 0),
+        ([1, 1], 0),
+        ([2, 1], state),
+    ]
+}
+
+#[test]
+fn a_pattern_with_a_suppressed_occurrence_stays_unresolved() {
+    let result = listing(&occurrences(1), &[]);
+    assert!(unresolved(&result));
+    assert!(unread(&result));
+}
+
+#[test]
+fn a_circular_pattern_with_a_suppressed_occurrence_stays_unresolved() {
+    let result = decode(pattern_document_listing(
+        &PatternSpec {
+            frame: &XY,
+            seed: 10,
+            kind: 2,
+            counts: [3, 0],
+            steps: [FRAC_PI_3, 0.0],
+            geometry: &[Member2d::Arc([0.0, 0.0, 0.01, 0.0, TAU])],
+            guid: true,
+        },
+        &[([0, 0], 0), ([1, 0], 1), ([2, 0], 0)],
+        &[],
+    ));
+    assert!(unresolved(&result));
+    assert!(unread(&result));
+}
+
+#[test]
+fn a_fast_pattern_of_two_seeds_stays_unresolved() {
+    let result = listing(&[], &[13, 10]);
+    assert!(unresolved(&result));
+    assert!(unread(&result));
+}
+
+#[test]
+fn a_pattern_of_one_listed_seed_with_active_occurrences_reads() {
+    let result = listing(&occurrences(0), &[10]);
+    assert_seed(pattern(&result));
+    assert!(!unread(&result));
 }
