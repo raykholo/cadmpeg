@@ -550,6 +550,42 @@ Unstated regions:
 - `0..106` (106 B): §8.1 states no field before the fast-pattern part identifier.
 - `110..337` (227 B): §8.1 states no field between the fast-pattern part identifier and the seed.
 
+## `smart_pattern_slots`
+
+Spec §8.1 · layout: byte offsets · size: 120 B
+
+Offsets start after the function name, including its zero byte.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `profile` | `u32` | little | spec | \| 68 \| `u32` identifier of the `CLSID_JProfile` object \| |
+| 116 | 4 | `seeds` | `u32` | little | spec | \| 116 \| counted object list of the seed features \| |
+
+Unstated regions:
+
+- `0..68` (68 B): Other feature fields.
+- `72..116` (44 B): Other feature fields.
+
+## `user_pattern_slots`
+
+Spec §8.1 · layout: byte offsets · size: 36 B
+
+Offsets start after the function name, including its zero byte.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 32 | 4 | `members` | `u32` | little | spec | object list of its member features 32 bytes after the end of its function name. |
+
+Unstated regions:
+
+- `0..32` (32 B): Other feature fields.
+
 ## `mirror_group`
 
 Spec §8.2 · layout: byte offsets · size: 329 B
@@ -1748,7 +1784,7 @@ Unstated regions:
 
 ## `fast_mirror_slots`
 
-Spec §8.2 · layout: byte offsets · size: 72 B
+Spec §8.2 · layout: byte offsets · size: 92 B
 
 Offsets start after the function name, including its zero byte.
 
@@ -1758,10 +1794,12 @@ Parsed by:
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 68 | 4 | `plane` | `u32` | little | spec | stores the `ReferencePlaneObject` identifier 68 bytes after the end of its |
+| 88 | 4 | `seeds` | `u32` | little | spec | mirror part stores a counted object list (§8.1) of its seeds 88 bytes after |
 
 Unstated regions:
 
 - `0..68` (68 B): Other function slots are not read.
+- `72..88` (16 B): Other function slots are not read.
 
 ## `construction_object`
 
@@ -2371,6 +2409,47 @@ Unstated regions:
 - `184..208` (24 B): Other feature fields.
 - `212..236` (24 B): Other feature fields.
 - `240..264` (24 B): Other feature fields.
+
+## `attached_contour_slots`
+
+Spec §15.8 · layout: byte offsets · size: 744 B
+
+Offsets are relative to the end of the function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sheet_metal/attached_contour.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `profile` | `u32` | little | spec | \| 68 \| the `CLSID_JProfile` open profile (§5.3) \| |
+| 96 | 4 | `edge` | `u32` | little | spec | \| 96 \| the `CLSID_JMTopologyProxy` of the first edge (§7.6) \| |
+| 124 | 4 | `thickness_side` | `u32` | little | spec | \| 124 \| `Double Value Object` side code; `3` is stored \| |
+| 152 | 4 | `thickness` | `u32` | little | spec | \| 152 \| `Double Value Object` sheet thickness \| |
+| 180 | 4 | `kind` | `u32` | little | spec | \| 180 \| `Double Value Object` extent kind \| |
+| 208 | 4 | `projection_side` | `u32` | little | spec | \| 208 \| `Double Value Object` side code; `2` is stored \| |
+| 236 | 4 | `distance` | `u32` | little | spec | \| 236 \| extent distance; zero where the extent kind is `14` \| |
+| 264 | 4 | `radius` | `u32` | little | spec | \| 264 \| `Double Value Object` inside bend radius \| |
+| 292 | 4 | `neutral_factor` | `u32` | little | spec | \| 292 \| `Double Value Object` neutral factor \| |
+| 348 | 4 | `relief_type` | `u32` | little | spec | \| 348 \| `Double Value Object` relief type \| |
+| 376 | 4 | `relief_width` | `u32` | little | spec | \| 376 \| `Double Value Object` relief width \| |
+| 404 | 4 | `relief_length` | `u32` | little | spec | \| 404 \| `Double Value Object` relief length \| |
+| 740 | 4 | `more_edges` | `u32` | little | spec | \| 740 \| the `CLSID_JMTopologyProxy` of the further edges (§7.6) \| |
+
+Unstated regions:
+
+- `0..68` (68 B): Other feature fields.
+- `72..96` (24 B): Other feature fields.
+- `100..124` (24 B): Other feature fields.
+- `128..152` (24 B): Other feature fields.
+- `156..180` (24 B): Other feature fields.
+- `184..208` (24 B): Other feature fields.
+- `212..236` (24 B): Other feature fields.
+- `240..264` (24 B): Other feature fields.
+- `268..292` (24 B): Other feature fields.
+- `296..348` (52 B): Other feature fields.
+- `352..376` (24 B): Other feature fields.
+- `380..404` (24 B): Other feature fields.
+- `408..740` (332 B): Other feature fields.
 
 ## `unfold_slots`
 

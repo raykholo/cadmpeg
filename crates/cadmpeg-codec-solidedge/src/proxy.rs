@@ -307,7 +307,31 @@ pub(crate) fn edge_selection<O: MemberOrder>(proxy: &Object<'_>) -> (Selection<O
 pub(crate) fn sheet_edges<O: MemberOrder>(
     proxy: &Object<'_>,
 ) -> Result<(Selection<O>, bool), String> {
-    let (selection, stated) = edge_selection(proxy);
+    joined_sheet_edges(std::slice::from_ref(proxy))
+}
+
+/// The edges that several proxies of one flange select, in proxy order, and
+/// whether each record reads. Proxies without a readable record are an error.
+pub(crate) fn joined_sheet_edges<O: MemberOrder>(
+    proxies: &[Object<'_>],
+) -> Result<(Selection<O>, bool), String> {
+    let mut picks: Vec<Picked> = Vec::new();
+    let mut unread = Vec::new();
+    let mut complete = true;
+    for proxy in proxies {
+        let (read, mut other) = edge_picks(proxy);
+        complete &= other.is_empty() && !read.is_empty();
+        for pick in read {
+            if !picks.contains(&pick) {
+                picks.push(pick);
+            }
+        }
+        unread.append(&mut other);
+    }
+    if !picks.is_empty() {
+        picks.append(&mut unread);
+    }
+    let (selection, stated) = selection(picks, complete);
     if matches!(selection.picks, Picks::Named(_)) {
         Ok((selection, stated))
     } else {

@@ -1271,6 +1271,60 @@ source = "spec"
 anchor = "| 337 | `u32` identifier of the seed feature |"
 
 [[record]]
+name = "smart_pattern_slots"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+section = "8.1"
+anchor = "A pattern group can store the function `JMSmartPatternFunction` in its own"
+size = 120
+note = "Offsets start after the function name, including its zero byte."
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "Other feature fields."
+
+[[record.field]]
+name = "profile"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "| 68 | `u32` identifier of the `CLSID_JProfile` object |"
+
+[[record.gap]]
+offset = 72
+size = 44
+note = "Other feature fields."
+
+[[record.field]]
+name = "seeds"
+offset = 116
+type = "u32"
+source = "spec"
+anchor = "| 116 | counted object list of the seed features |"
+
+[[record]]
+name = "user_pattern_slots"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+section = "8.1"
+anchor = "A group with the function `JMUserDefinedPatternFunction` stores the counted"
+size = 36
+note = "Offsets start after the function name, including its zero byte."
+
+[[record.gap]]
+offset = 0
+size = 32
+note = "Other feature fields."
+
+[[record.field]]
+name = "members"
+offset = 32
+type = "u32"
+source = "spec"
+anchor = "object list of its member features 32 bytes after the end of its function name."
+
+[[record]]
 name = "mirror_group"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
@@ -4185,7 +4239,7 @@ kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
 section = "8.2"
 anchor = "A fast-mirror group stores its `JMFastMirrorFunction` part identifier at"
-size = 72
+size = 92
 note = "Offsets start after the function name, including its zero byte."
 
 [[record.gap]]
@@ -4199,6 +4253,18 @@ offset = 68
 type = "u32"
 source = "spec"
 anchor = "stores the `ReferencePlaneObject` identifier 68 bytes after the end of its"
+
+[[record.gap]]
+offset = 72
+size = 16
+note = "Other function slots are not read."
+
+[[record.field]]
+name = "seeds"
+offset = 88
+type = "u32"
+source = "spec"
+anchor = "mirror part stores a counted object list (§8.1) of its seeds 88 bytes after"
 
 [[record]]
 name = "construction_object"
@@ -5662,6 +5728,171 @@ offset = 264
 type = "u32"
 source = "spec"
 anchor = "| 264 | `Double Value Object` neutral factor |"
+
+[[record]]
+name = "attached_contour_slots"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/attached_contour.rs"
+section = "15.8"
+anchor = "`JMContourFlangeFunction`"
+size = 744
+note = "Offsets are relative to the end of the function name."
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "Other feature fields."
+
+[[record.field]]
+name = "profile"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "| 68 | the `CLSID_JProfile` open profile (§5.3) |"
+
+[[record.gap]]
+offset = 72
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "edge"
+offset = 96
+type = "u32"
+source = "spec"
+anchor = "| 96 | the `CLSID_JMTopologyProxy` of the first edge (§7.6) |"
+
+[[record.gap]]
+offset = 100
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "thickness_side"
+offset = 124
+type = "u32"
+source = "spec"
+anchor = "| 124 | `Double Value Object` side code; `3` is stored |"
+
+[[record.gap]]
+offset = 128
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "thickness"
+offset = 152
+type = "u32"
+source = "spec"
+anchor = "| 152 | `Double Value Object` sheet thickness |"
+
+[[record.gap]]
+offset = 156
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "kind"
+offset = 180
+type = "u32"
+source = "spec"
+anchor = "| 180 | `Double Value Object` extent kind |"
+
+[[record.gap]]
+offset = 184
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "projection_side"
+offset = 208
+type = "u32"
+source = "spec"
+anchor = "| 208 | `Double Value Object` side code; `2` is stored |"
+
+[[record.gap]]
+offset = 212
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "distance"
+offset = 236
+type = "u32"
+source = "spec"
+anchor = "| 236 | extent distance; zero where the extent kind is `14` |"
+
+[[record.gap]]
+offset = 240
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "radius"
+offset = 264
+type = "u32"
+source = "spec"
+anchor = "| 264 | `Double Value Object` inside bend radius |"
+
+[[record.gap]]
+offset = 268
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "neutral_factor"
+offset = 292
+type = "u32"
+source = "spec"
+anchor = "| 292 | `Double Value Object` neutral factor |"
+
+[[record.gap]]
+offset = 296
+size = 52
+note = "Other feature fields."
+
+[[record.field]]
+name = "relief_type"
+offset = 348
+type = "u32"
+source = "spec"
+anchor = "| 348 | `Double Value Object` relief type |"
+
+[[record.gap]]
+offset = 352
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "relief_width"
+offset = 376
+type = "u32"
+source = "spec"
+anchor = "| 376 | `Double Value Object` relief width |"
+
+[[record.gap]]
+offset = 380
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "relief_length"
+offset = 404
+type = "u32"
+source = "spec"
+anchor = "| 404 | `Double Value Object` relief length |"
+
+[[record.gap]]
+offset = 408
+size = 332
+note = "Other feature fields."
+
+[[record.field]]
+name = "more_edges"
+offset = 740
+type = "u32"
+source = "spec"
+anchor = "| 740 | the `CLSID_JMTopologyProxy` of the further edges (§7.6) |"
 
 [[record]]
 name = "unfold_slots"

@@ -382,6 +382,8 @@ byte. The function names are:
 | `JMBaseTabFunction` | sheet-metal base tab |
 | `JMFlangeFunction` | sheet-metal flange |
 | `JMMultiFlangeFunction` | sheet-metal flange |
+| `JMBaseContourFlangeFunction` | sheet-metal contour flange that starts a body |
+| `JMContourFlangeFunction` | sheet-metal contour flange on edges of a sheet |
 | `JMBodyStateToggleAssocFunction` | conversion of a construction body to a design body |
 
 A `CLSID_JMGroup` feature is a mirror copy or a pattern.
@@ -554,8 +556,8 @@ A `CLSID_JMPart` feature with function `JMProtrusionFunction`,
 `JMCutoutFunction`, `JMRevolvedProtrusionFunction`, `JMRevolvedCutoutFunction` or
 `JMBaseTabFunction` stores the identifier of its profile as the `u32` 72
 bytes after the end of its function name (§4.2). A feature with function
-`JMHoleFunction`, `JMFlangeFunction`, `JMBaseContourFlangeFunction` or
-`JMFastPatternFunction` stores it 68 bytes after the end of its function
+`JMHoleFunction`, `JMFlangeFunction`, `JMBaseContourFlangeFunction`,
+`JMContourFlangeFunction` or `JMFastPatternFunction` stores it 68 bytes after the end of its function
 name. A feature with function `JMHelixProtrusionFunction` stores it 128 bytes
 after the end of its function name. The identifier names a
 `CLSID_JProfile` object, or a `CLSID_JPatternProfile` object for a pattern
@@ -1281,6 +1283,27 @@ the profile normal `A` (§5.1).
 
 All values are in profile coordinates, metres and radians.
 
+A counted object list has a 12-byte header: the `u32` `0x80000010`, the `u32`
+entry count `n`, and the `u32` `0x80000000`. `n` entries of 20 bytes follow
+it. An entry is a `u32` object identifier and a 16-byte class identifier.
+
+A pattern group can store the function `JMSmartPatternFunction` in its own
+object. The name follows its `u32` byte count, which includes the zero byte.
+The offset of the name in the object is not fixed. The group stores
+these fields after the end of the name:
+
+| Bytes after the name | Field |
+| ---: | --- |
+| 68 | `u32` identifier of the `CLSID_JProfile` object |
+| 116 | counted object list of the seed features |
+
+The profile has one `CLSID_JPattern2d` member with the parameters above. The
+first count includes the seed.
+
+A group with the function `JMUserDefinedPatternFunction` stores the counted
+object list of its member features 32 bytes after the end of its function name.
+A seed entry that names such a group stands for its members in list order.
+
 ### 8.2 Mirror features
 
 A mirror is a `CLSID_JMGroup` entry of the navigator whose group object
@@ -1299,6 +1322,13 @@ stores the `ReferencePlaneObject` identifier 68 bytes after the end of its
 function name, including its zero byte. The reader assumes these operands
 state one mirror of the seed and reports `feature.mirror-layout-assumed`.
 An unread seed or plane slot leaves the group unresolved.
+
+A group whose slot at offset 337 names no listed feature can carry the
+seeds in its mirror part. The
+mirror part stores a counted object list (§8.1) of its seeds 88 bytes after
+the end of its function name. The reader uses this list under the same
+assumption. A user-defined pattern group in a mirror seed list stands for its
+members (§8.1).
 
 The copy list is a `CLSID_JMGroup` object that the navigator does not list. It
 names `c` `CLSID_JMPart` objects, one for each seed. Each part is the copy of
@@ -3202,3 +3232,47 @@ as native options. Each one that does not read adds
 `sheet-metal.corner-field-unread`.
 
 Lengths are metres.
+
+### 15.8 Attached contour flange
+
+A `CLSID_JMPart` feature with function `JMContourFlangeFunction` sweeps an open
+profile along edges of an existing sheet. It stores these object identifiers
+after the end of its function name:
+
+| Bytes after the name | Object |
+| ---: | --- |
+| 68 | the `CLSID_JProfile` open profile (§5.3) |
+| 96 | the `CLSID_JMTopologyProxy` of the first edge (§7.6) |
+| 124 | `Double Value Object` side code; `3` is stored |
+| 152 | `Double Value Object` sheet thickness |
+| 180 | `Double Value Object` extent kind |
+| 208 | `Double Value Object` side code; `2` is stored |
+| 236 | extent distance; zero where the extent kind is `14` |
+| 264 | `Double Value Object` inside bend radius |
+| 292 | `Double Value Object` neutral factor |
+| 348 | `Double Value Object` relief type |
+| 376 | `Double Value Object` relief width |
+| 404 | `Double Value Object` relief length |
+| 740 | the `CLSID_JMTopologyProxy` of the further edges (§7.6) |
+
+The slots at offsets 180 to 292 have the order of the slots at offsets 152 to
+264 of a base contour flange (§15.5). The relief types are those of §15.3.
+The profile starts at an end of the first edge, in a plane normal to that edge.
+The proxy at offset 740 holds one record for each further edge. The identifier
+is zero where the flange has one edge.
+
+The extent kind `14` runs the flange along the full length of each edge. The
+decoder states this width when the first edge is parallel to the profile normal
+and has an end on the profile plane.
+
+The side codes `3` at offset 124 and `2` at offset 208 put the sheet thickness
+to the right of the profile, seen against the profile normal and
+walked from the edge. The decoder states this side when the first written curve
+of the profile is a line that starts at the end of the first edge.
+
+`sheet-metal.contour-flange-attachment-assumed` reports the assumed width and
+the assumed side. Other extent kinds and side codes leave the width or the side
+unstated. The codes stay native options. The neutral factor is also a native
+option. A field that does not read marks the feature incomplete and charges
+`sheet-metal.contour-flange-unread`. A profile or a first edge that does not
+read leaves the feature unresolved with the same code.
