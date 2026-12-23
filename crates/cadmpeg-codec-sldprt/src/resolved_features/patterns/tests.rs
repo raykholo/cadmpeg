@@ -8,8 +8,8 @@ use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 use super::{mirror_plane_tail_end, pattern_operands, PatternDirection, PatternOperands};
 use crate::records::{
     Feature, FeatureHistory, FeatureInputClass, FeatureInputComponentPathEntry,
-    FeatureInputGeneratedSurfaceIdentity, FeatureInputLane, FeatureInputName, FeatureSource,
-    ObjectId,
+    FeatureInputGeneratedSurfaceIdentity, FeatureInputLane, FeatureInputName,
+    FeatureInputSurfaceSelection, FeatureInputSurfaceSelectionKind, FeatureSource, ObjectId,
 };
 use crate::resolved_features::reference_geometry::explicit_reference_plane_frame;
 
@@ -48,6 +48,7 @@ struct Part {
     payload: Vec<u8>,
     classes: Vec<FeatureInputClass>,
     identities: Vec<FeatureInputGeneratedSurfaceIdentity>,
+    surfaces: Vec<FeatureInputSurfaceSelection>,
 }
 
 impl Part {
@@ -57,7 +58,39 @@ impl Part {
             payload: vec![FILLER; 1000],
             classes: Vec::new(),
             identities: Vec::new(),
+            surfaces: Vec::new(),
         }
+    }
+
+    /// A component vector of the pattern at `offset`.
+    fn surface(mut self, offset: usize) -> Self {
+        self.surfaces.push(FeatureInputSurfaceSelection {
+            id: format!("surface-{offset}"),
+            parent: "lane".into(),
+            ordinal: 0,
+            offset: u64::try_from(offset).unwrap(),
+            selector: 0,
+            kind: FeatureInputSurfaceSelectionKind::Component,
+            object_name_ref: "name".into(),
+            feature_ref: format!("feature-{PATTERN}"),
+            producer_feature_refs: Vec::new(),
+            terminal_feature_ref: None,
+            components: vec![FeatureInputComponentPathEntry {
+                instance: Some(1),
+                type_signature: [0; 12].into(),
+                local_id: Some(u32::try_from(offset).unwrap()),
+            }],
+        });
+        self
+    }
+
+    /// The offsets of the vectors that the plane reference holds.
+    fn plane_faces(self) -> Vec<u64> {
+        let mut faces = Vec::new();
+        self.operands(|operands, _| {
+            faces.extend(operands.plane_faces.iter().map(|face| face.offset));
+        });
+        faces
     }
 
     /// Write `bytes` at `offset` of the payload.
@@ -126,7 +159,7 @@ impl Part {
             relation_instances: Vec::new(),
             body_selections: Vec::new(),
             edge_selections: Vec::new(),
-            surface_selections: Vec::new(),
+            surface_selections: self.surfaces,
             generated_surface_identities: self.identities,
             references: Vec::new(),
             sketch_entities: Vec::new(),
@@ -533,4 +566,84 @@ fn a_mirror_plane_block_ends_after_its_closing_zero_bytes() {
     assert_eq!(mirror_plane_tail_end(&tail), Some(end));
     tail[end - 1] = 1;
     assert_eq!(mirror_plane_tail_end(&tail), None);
+}
+
+/// A class declaration.
+fn class(name: &str) -> Vec<u8> {
+    let mut bytes = vec![0xff, 0xff, 1, 0];
+    bytes.extend(u16::try_from(name.len()).unwrap().to_le_bytes());
+    bytes.extend(name.as_bytes());
+    bytes
+}
+
+/// The end of a body mirror's body list, the u32 `1`, the plane reference
+/// `objects` and the head of its handle block with the kind byte `kind`.
+fn plane_reference(objects: &[u8], kind: u8) -> Vec<u8> {
+    let mut bytes = vec![0xff; 4];
+    bytes.extend([0; 8]);
+    bytes.extend(1_u32.to_le_bytes());
+    bytes.extend(objects);
+    bytes.extend([2, 0, 0, 0, kind, 0, 0]);
+    bytes
+}
+
+/// The instance tokens of a face reference, its entity and its instance.
+const FACE_TOKENS: [u8; 6] = [0x04, 0x8c, 0x9f, 0x87, 0x2d, 0x80];
+/// Where the plane reference stands in the tests, after a body's vector.
+const REFERENCE: usize = 400;
+const BODY_VECTOR: usize = 350;
+
+/// The body mirror with `reference` at `REFERENCE`, a body's component vector
+/// and the vector that the reference holds.
+fn body_mirror(reference: &[u8]) -> Part {
+    Part::new("moMirrorSolid_c")
+        .at(REFERENCE, reference)
+        .surface(BODY_VECTOR)
+        .surface(REFERENCE + reference.len() - 7 + 102)
+}
+
+#[test]
+fn a_body_mirror_names_the_face_of_its_plane_reference() {
+    let reference = plane_reference(&FACE_TOKENS, 0x40);
+    assert_eq!(body_mirror(&reference).plane_faces(), [524]);
+
+    let declared = [
+        class("moSingleFaceRef_w"),
+        class("moCompFace_c"),
+        vec![0x2d, 0x80],
+    ]
+    .concat();
+    let reference = plane_reference(&declared, 0x40);
+    let faces = body_mirror(&reference).plane_faces();
+    assert_eq!(faces.len(), 1);
+    assert_ne!(faces, [350]);
+}
+
+#[test]
+fn a_body_mirror_without_a_face_reference_names_no_plane_face() {
+    let body_handle = plane_reference(&FACE_TOKENS, 0);
+    assert!(body_mirror(&body_handle).plane_faces().is_empty());
+    let plane = [class("moPlaneRef_w"), FACE_TOKENS[2..].to_vec()].concat();
+    let plane = plane_reference(&plane, 0x40);
+    assert!(body_mirror(&plane).plane_faces().is_empty());
+    assert!(Part::new("moMirrorSolid_c")
+        .surface(BODY_VECTOR)
+        .plane_faces()
+        .is_empty());
+}
+
+#[test]
+fn two_face_references_of_a_body_mirror_stay_two_faces() {
+    let reference = plane_reference(&FACE_TOKENS, 0x40);
+    let part = body_mirror(&reference)
+        .at(600, &reference)
+        .surface(600 + reference.len() - 7 + 102);
+    assert_eq!(part.plane_faces(), [524, 724]);
+}
+
+#[test]
+fn a_feature_mirror_takes_no_face_by_the_body_mirror_form() {
+    let mut part = body_mirror(&plane_reference(&FACE_TOKENS, 0x40));
+    part.class = "moMirrorPattern_c";
+    assert!(part.plane_faces().is_empty());
 }

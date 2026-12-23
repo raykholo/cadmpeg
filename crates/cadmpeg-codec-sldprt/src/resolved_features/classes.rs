@@ -8,7 +8,7 @@ use crate::classification::{native_object_class, NativeClassKind};
 use crate::records::{
     FeatureInputClass, FeatureInputClassRole, FeatureInputLane, FeatureInputName,
 };
-use cadmpeg_core::decode::u64_from_index;
+use cadmpeg_core::decode::{u64_from_index, View};
 use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
@@ -391,6 +391,13 @@ pub(crate) fn history_classes<'a, L: Borrow<FeatureInputLane>>(
         }
     }
 
+    let mirror_classes = mirror_classes_by_tag_order(&features, &bound, lanes);
+    for (feature, bound) in features.iter().zip(&mut bound) {
+        if bound.is_none() {
+            *bound = mirror_classes.get(feature.id.as_str()).copied();
+        }
+    }
+
     let legacy_hole_bindings = legacy_repeated_hole_wizard_classes(histories, &bound, lanes);
     for (feature, bound) in features.iter().zip(&mut bound) {
         if bound.is_none() {
@@ -406,6 +413,158 @@ pub(crate) fn history_classes<'a, L: Borrow<FeatureInputLane>>(
         }
     }
     bound
+}
+
+/// The fewest bytes that a class or an object which takes a class index writes.
+const INDEXED_ENTRY_BYTES: u64 = 2;
+
+/// The map index of a class in a lane, and where the lane declares the class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct IndexedDeclaration {
+    offset: u64,
+    index: u32,
+}
+
+impl IndexedDeclaration {
+    /// Whether the map can give this declaration and `later`, which stands
+    /// after it, their indices: the index rises, and by no more than the
+    /// entries that the bytes between the declarations can hold.
+    fn admits(self, later: Self) -> bool {
+        later.offset > self.offset
+            && later.index > self.index
+            && u64::from(later.index - self.index)
+                <= (later.offset - self.offset) / INDEXED_ENTRY_BYTES
+    }
+}
+
+/// The map index in the class tag that ends at `end`: a u16 with bit 15 set,
+/// or u16 `0x7fff` and a u32 with bit 31 set.
+fn class_tag_index(payload: &[u8], end: usize) -> Option<u32> {
+    let long = end
+        .checked_sub(6)
+        .filter(|&at| View::u16_le_at(payload, at) == Some(0x7fff))
+        .and_then(|at| View::u32_le_at(payload, at + 2))
+        .filter(|tag| tag & 0x8000_0000 != 0)
+        .map(|tag| tag & 0x7fff_ffff);
+    long.or_else(|| {
+        repeated_class_token(payload, end)
+            .filter(|token| is_class_token(*token))
+            .map(|token| u32::from(token & 0x7fff))
+    })
+}
+
+/// The classes of the mirrors of no bound class, by record id, from the order
+/// of the class map (`sldprt.md` §2). The class tag before a mirror's name
+/// gives the index of its class. The mirror takes the one mirror class whose
+/// declaration in the lane stands before the mirror and admits that index
+/// between the declarations of the classes whose indices the lane shows. A
+/// type token that also names a class of another kind, a lane whose shown
+/// indices do not follow its declarations (an index shown for two classes
+/// counts for neither), an index below every shown one, and
+/// lanes that disagree give no class.
+fn mirror_classes_by_tag_order<'a>(
+    features: &[&Feature],
+    bound: &[Option<&'a str>],
+    lanes: &[&'a FeatureInputLane],
+) -> HashMap<String, &'a str> {
+    let is_mirror = |class: &str| native_object_class(class) == NativeClassKind::MirrorPattern;
+    let mut mirror_types = HashMap::<&str, bool>::new();
+    for (feature, class) in features.iter().zip(bound) {
+        if let Some(class) = class {
+            *mirror_types.entry(feature.kind.as_str()).or_insert(true) &= is_mirror(class);
+        }
+    }
+    let unbound = features
+        .iter()
+        .zip(bound)
+        .filter(|(feature, class)| {
+            class.is_none() && mirror_types.get(feature.kind.as_str()) == Some(&true)
+        })
+        .map(|(feature, _)| *feature)
+        .collect::<Vec<_>>();
+    if unbound.is_empty() {
+        return HashMap::new();
+    }
+    let mut classes = HashMap::<String, Vec<&str>>::new();
+    for &lane in lanes {
+        let mut declarations = HashMap::<&str, Vec<u64>>::new();
+        for class in &lane.classes {
+            declarations
+                .entry(class.name.as_str())
+                .or_default()
+                .push(class.offset);
+        }
+        let direct = lane
+            .classes
+            .iter()
+            .map(|class| class.offset + 6 + u64_from_index(class.name.len()))
+            .collect::<HashSet<_>>();
+        let names = FeatureObjectNames::new(&lane.names);
+        let tag = |feature: &Feature| {
+            let name = names.of(feature)?;
+            if direct.contains(&name.offset) {
+                return None;
+            }
+            let index = class_tag_index(&lane.native_payload, usize::try_from(name.offset).ok()?)?;
+            Some((name.offset, index))
+        };
+        let mut shown = HashMap::<&str, Vec<u32>>::new();
+        for (feature, class) in features.iter().zip(bound) {
+            if let Some((class, (_, index))) = class.zip(tag(feature)) {
+                shown.entry(class).or_default().push(index);
+            }
+        }
+        let mut known = Vec::new();
+        for (class, indices) in &shown {
+            // A class of an earlier stream has no declaration in this lane.
+            let Some(offsets) = declarations.get(class) else {
+                continue;
+            };
+            let (&[offset], Some(&index)) = (offsets.as_slice(), indices.first()) else {
+                continue;
+            };
+            let shared = shown
+                .iter()
+                .any(|(other, indices)| other != class && indices.contains(&index));
+            if !shared && indices.iter().all(|other| *other == index) {
+                known.push(IndexedDeclaration { offset, index });
+            }
+        }
+        known.sort_unstable();
+        if known.windows(2).any(|pair| !pair[0].admits(pair[1])) {
+            continue;
+        }
+        let mirrors = declarations
+            .iter()
+            .filter(|(class, _)| is_mirror(class))
+            .flat_map(|(class, offsets)| offsets.iter().map(move |offset| (*class, *offset)))
+            .collect::<Vec<_>>();
+        for feature in &unbound {
+            let Some((name, index)) = tag(feature) else {
+                continue;
+            };
+            if known.first().is_none_or(|first| first.index >= index) {
+                continue;
+            }
+            let mut admitted = mirrors.iter().filter(|(_, offset)| {
+                let mirror = IndexedDeclaration {
+                    offset: *offset,
+                    index,
+                };
+                *offset < name
+                    && known.iter().all(|other| {
+                        *other == mirror || other.admits(mirror) || mirror.admits(*other)
+                    })
+            });
+            if let (Some((class, _)), None) = (admitted.next(), admitted.next()) {
+                classes.entry(feature.id.clone()).or_default().push(*class);
+            }
+        }
+    }
+    classes
+        .into_iter()
+        .filter_map(|(feature, classes)| Some((feature, agreed_class(&classes)?)))
+        .collect()
 }
 
 /// The `(lane id, repeated class token)` of every lane name that is not a
@@ -1591,5 +1750,153 @@ mod idless_history_binding_tests {
                 (42, "moMirrorSolid_c".to_owned()),
             ])
         );
+    }
+
+    const PATTERN_CLASS: &str = "moMirrorPattern_c";
+    const SOLID_CLASS: &str = "moMirrorSolid_c";
+    const FILLET_CLASS: &str = "moFillet_c";
+    const SWEEP_CLASS: &str = "moSweep_c";
+
+    /// The class that a third mirror takes from a lane of the declarations
+    /// `declared` and of the repeated objects `repeated`, each with its type,
+    /// offset and class index. The third mirror stands at 9000 with the class
+    /// index `index`.
+    fn third_mirror(
+        declared: [(&str, &str, u64); 4],
+        repeated: [(&str, u64, u32); 2],
+        index: u32,
+    ) -> Option<String> {
+        let mut payload = vec![0; 10_000];
+        let mut features = Vec::new();
+        let mut names = Vec::new();
+        let mut object = |kind: &str, offset: u64| {
+            let id = u32::try_from(features.len() + 1).unwrap();
+            let mut record = feature(id, kind);
+            record.source_id = FeatureSource::from_value(id);
+            names.push(FeatureInputName {
+                id: format!("name-record-{id}"),
+                parent: "lane".into(),
+                ordinal: id,
+                offset,
+                object_id: ObjectId::from_value(id),
+                value: record.name.clone(),
+            });
+            features.push(record);
+        };
+        let mut classes = Vec::new();
+        for (kind, class, offset) in declared {
+            object(kind, offset + 6 + u64_from_index(class.len()));
+            classes.push(FeatureInputClass {
+                id: format!("class-{offset}"),
+                parent: "lane".into(),
+                ordinal: 0,
+                offset,
+                name: class.into(),
+            });
+        }
+        for (kind, offset, index) in repeated.into_iter().chain([("Mirror", 9000, index)]) {
+            object(kind, offset);
+            let end = usize::try_from(offset).unwrap();
+            let tag = match u16::try_from(index) {
+                Ok(index) if index < 0x7fff => (index | 0x8000).to_le_bytes().to_vec(),
+                _ => [
+                    0x7fff_u16.to_le_bytes().to_vec(),
+                    (index | 0x8000_0000).to_le_bytes().to_vec(),
+                ]
+                .concat(),
+            };
+            payload[end - tag.len()..end].copy_from_slice(&tag);
+        }
+        let mut histories = [FeatureHistory {
+            id: "history".into(),
+            part_name: None,
+            properties: BTreeMap::new(),
+            content: Vec::new(),
+            configurations: Vec::new(),
+            features,
+        }];
+        let lane = FeatureInputLane {
+            id: "lane".into(),
+            configuration: None,
+            native_payload: payload.into(),
+            classes,
+            names,
+            scalars: Vec::new(),
+            relation_bindings: Vec::new(),
+            relation_instances: Vec::new(),
+            body_selections: Vec::new(),
+            edge_selections: Vec::new(),
+            surface_selections: Vec::new(),
+            generated_surface_identities: Vec::new(),
+            references: Vec::new(),
+            sketch_entities: Vec::new(),
+        };
+        bind_history_classes(&mut histories, &[lane]);
+        histories[0].features.last().unwrap().input_class.clone()
+    }
+
+    /// A fillet, a feature mirror, a sweep and a body mirror, in stream order.
+    const DECLARED: [(&str, &str, u64); 4] = [
+        ("Fillet", FILLET_CLASS, 100),
+        ("Mirror", PATTERN_CLASS, 1000),
+        ("Sweep", SWEEP_CLASS, 3000),
+        ("Mirror", SOLID_CLASS, 5000),
+    ];
+    const REPEATED: [(&str, u64, u32); 2] = [("Fillet", 7000, 50), ("Sweep", 8000, 400)];
+
+    #[test]
+    fn a_repeated_mirror_takes_the_class_whose_declaration_its_tag_order_admits() {
+        let class = |index| third_mirror(DECLARED, REPEATED, index);
+        assert_eq!(class(200).as_deref(), Some(PATTERN_CLASS));
+        assert_eq!(class(600).as_deref(), Some(SOLID_CLASS));
+    }
+
+    #[test]
+    fn a_mirror_tag_past_what_the_bytes_before_a_declaration_hold_excludes_it() {
+        let declared = [
+            DECLARED[0],
+            ("Sweep", SWEEP_CLASS, 900),
+            DECLARED[1],
+            DECLARED[3],
+        ];
+        // The 100 bytes between the sweep and the feature mirror hold 50 entries at most.
+        let class = |index| third_mirror(declared, REPEATED, index);
+        assert_eq!(class(451).as_deref(), Some(SOLID_CLASS));
+        assert_eq!(class(450), None);
+    }
+
+    #[test]
+    fn an_index_shown_for_two_classes_orders_neither() {
+        // The sweep shares the index of the fillet, so no pair is left.
+        let shared = [("Fillet", 7000, 50), ("Sweep", 8000, 50)];
+        assert_eq!(third_mirror(DECLARED, shared, 200), None);
+        assert_eq!(
+            third_mirror(DECLARED, REPEATED, 200).as_deref(),
+            Some(PATTERN_CLASS)
+        );
+    }
+
+    #[test]
+    fn a_long_mirror_tag_orders_by_its_whole_index() {
+        let repeated = [("Fillet", 7000, 0x9000), ("Sweep", 8000, 0x9100)];
+        assert_eq!(
+            third_mirror(DECLARED, repeated, 0x9050).as_deref(),
+            Some(PATTERN_CLASS)
+        );
+    }
+
+    #[test]
+    fn a_mirror_tag_that_the_declarations_do_not_settle_gives_no_class() {
+        // Below every shown index: the class can be of an earlier stream.
+        assert_eq!(third_mirror(DECLARED, REPEATED, 40), None);
+        // Past what the bytes before either declaration hold.
+        assert_eq!(third_mirror(DECLARED, REPEATED, 6000), None);
+        // The shown indices do not follow their declarations.
+        let reversed = [("Fillet", 7000, 400), ("Sweep", 8000, 50)];
+        assert_eq!(third_mirror(DECLARED, reversed, 200), None);
+        // The type also names a class of another kind.
+        let mut mixed = DECLARED;
+        mixed[2].0 = "Mirror";
+        assert_eq!(third_mirror(mixed, REPEATED, 200), None);
     }
 }

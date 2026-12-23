@@ -26,7 +26,8 @@ use crate::design_read::nodes::Node;
 use crate::history::literals::parse_positive_dimension_length_mm;
 use crate::layout::linear_pattern_reverse_flags as reverse_flags;
 use crate::records::{
-    Feature, FeatureHistory, FeatureInputGeneratedSurfaceIdentity, FeatureInputLane,
+    Feature, FeatureHistory, FeatureInputComponentPathEntry, FeatureInputGeneratedSurfaceIdentity,
+    FeatureInputLane, FeatureInputSurfaceSelection,
 };
 
 /// How far the cosine of two parallel directions may lie from one.
@@ -41,6 +42,12 @@ const LONG_TOKEN: u16 = 0x7fff;
 
 /// End-of-header sentinel in an embedded `moCompRefPlane_c` mirror-plane block.
 const MIRROR_PLANE_SENTINEL: [u8; 8] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
+
+/// The first bytes of the handle block of a face reference.
+const FACE_HANDLE_HEAD: [u8; 7] = [2, 0, 0, 0, 0x40, 0, 0];
+
+/// The bytes from the handle block of a face reference to its component vector.
+const FACE_HANDLE_LEN: usize = 102;
 
 /// A direction of a linear pattern.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,6 +74,8 @@ pub(crate) struct PatternOperands<'a> {
     /// The frames of its mirror plane.
     pub(crate) planes: Vec<PlaneFrame>,
     pub(crate) plane_sources: Vec<&'a Feature>,
+    /// The faces that its mirror plane reference names.
+    pub(crate) plane_faces: Vec<&'a FeatureInputSurfaceSelection>,
     pub(crate) seeds: Vec<&'a Feature>,
     /// The features that the copy identities of a linear or mirror pattern
     /// name, in stream order. The design reader uses them when no copy face
@@ -138,6 +147,17 @@ pub(crate) fn pattern_operands<'a>(
                 let frame = explicit_reference_plane_frame(&slice[..frame_end]);
                 let pattern = patterns.entry(record.id.clone()).or_default();
                 extend(&mut pattern.planes, frame.ok().flatten());
+                if class == "moMirrorSolid_c" {
+                    for face in object.mirror_plane_faces() {
+                        if !pattern
+                            .plane_faces
+                            .iter()
+                            .any(|known| same_face(&known.components, &face.components))
+                        {
+                            pattern.plane_faces.push(face);
+                        }
+                    }
+                }
                 if class == "moMirrorPattern_c" {
                     extend(
                         &mut pattern.copied_seeds,
@@ -235,6 +255,23 @@ fn extend<T: PartialEq>(known: &mut Vec<T>, values: impl IntoIterator<Item = T>)
             known.push(value);
         }
     }
+}
+
+/// Whether two component paths name one face. The class tags of the
+/// components are of their own lanes and are not compared.
+fn same_face(
+    first: &[FeatureInputComponentPathEntry],
+    second: &[FeatureInputComponentPathEntry],
+) -> bool {
+    let named = |entry: &FeatureInputComponentPathEntry| {
+        let signature: &[u8] = entry.type_signature.as_ref();
+        (
+            View::u32_le_at(signature, 4),
+            View::u32_le_at(signature, 8),
+            entry.local_id,
+        )
+    };
+    first.iter().map(named).eq(second.iter().map(named))
 }
 
 /// The source identifier of the one feature that the embedded mirror-plane
@@ -378,6 +415,22 @@ struct Object<'a> {
 }
 
 impl<'a> Object<'a> {
+    /// The surface selections that a body mirror's plane reference holds: each
+    /// that starts where the face reference after the body list
+    /// (`body_mirror_face`) puts its component vector.
+    fn mirror_plane_faces(&self) -> Vec<&'a FeatureInputSurfaceSelection> {
+        let payload = &self.lane.native_payload[..self.end];
+        let lead = [[0xff; 4], [0; 4], [0; 4]].concat();
+        memchr::memmem::find_iter(&payload[self.start..], &lead)
+            .filter_map(|at| body_mirror_face(payload, self.start + at + lead.len()))
+            .flat_map(|marker| {
+                self.lane.surface_selections.iter().filter(move |face| {
+                    face.feature_ref == self.record.id && face.offset == u64_from_index(marker)
+                })
+            })
+            .collect()
+    }
+
     /// The source features named by generated identities in the pattern interval.
     fn seeds(
         &self,
@@ -609,32 +662,60 @@ fn flag_word(payload: &[u8], word: usize) -> Option<[bool; 2]> {
     Some([flag(reverse_flags::FIRST)?, flag(reverse_flags::SECOND)?])
 }
 
-/// The reverse flags of a flag word at `word` that the head of an
-/// `moLineRef_w` instance follows and that ends before `block`.
-fn reference_head(payload: &[u8], word: usize, block: usize) -> Option<[bool; 2]> {
-    let flags = flag_word(payload, word)?;
-    let token = |offset: usize| match View::u16_le_at(payload, offset)? {
+/// The end of the instance token at `offset`, which can take its long form.
+fn instance_token(payload: &[u8], offset: usize) -> Option<usize> {
+    match View::u16_le_at(payload, offset)? {
         LONG_TOKEN => View::u32_le_at(payload, offset + 2)
             .is_some_and(|index| index & 0x8000_0000 != 0)
             .then_some(offset + 6),
         token => is_class_token(token).then_some(offset + 2),
+    }
+}
+
+/// The name and the end of the class declaration at `offset`.
+fn class_declaration(payload: &[u8], offset: usize) -> Option<(&[u8], usize)> {
+    if payload.get(offset..offset + CLASS_MARKER.len()) != Some(CLASS_MARKER) {
+        return None;
+    }
+    let length = usize::from(View::u16_le_at(payload, offset + CLASS_MARKER.len())?);
+    let name = offset + CLASS_MARKER.len() + 2;
+    let declared = payload.get(name..name + length)?;
+    (declared.starts_with(b"mo")
+        && declared
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_'))
+    .then_some((declared, name + length))
+}
+
+/// Where the component vector of a body mirror's face plane starts
+/// (sldprt.md §2). `flag` is the offset of the u32 `0` or `1` between the
+/// body list and the plane reference: the `moSingleFaceRef_w`, its
+/// `moCompFace_c` entity, each declared or repeated, an instance token and the
+/// head of a face's handle block follow it.
+fn body_mirror_face(payload: &[u8], flag: usize) -> Option<usize> {
+    if View::u32_le_at(payload, flag)? > 1 {
+        return None;
+    }
+    let object = |offset: usize, class: &[u8]| match class_declaration(payload, offset) {
+        Some((name, end)) => (name == class).then_some(end),
+        None => instance_token(payload, offset),
     };
-    let class = |offset: usize| {
-        if payload.get(offset..offset + CLASS_MARKER.len()) != Some(CLASS_MARKER) {
-            return None;
-        }
-        let length = usize::from(View::u16_le_at(payload, offset + CLASS_MARKER.len())?);
-        let name = offset + CLASS_MARKER.len() + 2;
-        let declared = payload.get(name..name + length)?;
-        (declared.starts_with(b"mo")
-            && declared
-                .iter()
-                .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_'))
-        .then_some(name + length)
-    };
-    let entity = token(word + reverse_flags::LEN)?;
-    let instance = class(entity).or_else(|| token(entity))?;
-    let count = token(instance)?;
+    let entity = object(flag + 4, b"moSingleFaceRef_w")?;
+    let instance = object(entity, b"moCompFace_c")?;
+    let handle = instance_token(payload, instance)?;
+    (payload.get(handle..handle + FACE_HANDLE_HEAD.len()) == Some(&FACE_HANDLE_HEAD[..]))
+        .then_some(handle + FACE_HANDLE_LEN)
+}
+
+/// The reverse flags of a flag word at `word` that the head of an
+/// `moLineRef_w` instance follows and that ends before `block`.
+fn reference_head(payload: &[u8], word: usize, block: usize) -> Option<[bool; 2]> {
+    let flags = flag_word(payload, word)?;
+    let entity = instance_token(payload, word + reverse_flags::LEN)?;
+    let instance = class_declaration(payload, entity)
+        .map(|(_, end)| end)
+        .or_else(|| instance_token(payload, entity))?;
+    let count = instance_token(payload, instance)?;
     if View::u32_le_at(payload, count) != Some(2) {
         return None;
     }

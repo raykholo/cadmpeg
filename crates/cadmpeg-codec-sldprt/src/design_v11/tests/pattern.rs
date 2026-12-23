@@ -19,6 +19,8 @@ use cadmpeg_ir::scalar::PositiveLength;
 use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::UnitVector3;
 
+mod body_mirror;
+
 use super::{
     assert_no_design_findings, feature_named, objects, part_with_history, timeline_feature,
     typed_timeline_with,
@@ -61,6 +63,10 @@ struct Stored<'a> {
     axis_reference: Option<usize>,
     /// One face the pattern's object stores.
     face: bool,
+    /// A second face vector the pattern's object stores: a face of its body.
+    body_face: bool,
+    /// Whether the plane reference of the pattern holds `face`.
+    plane_face: bool,
     /// The reverse flags that the walk reads.
     reverse: Option<[bool; 2]>,
 }
@@ -112,15 +118,16 @@ fn pattern(
     .unwrap();
     let face = stored.face;
     let mut native = native;
-    if face {
+    let vectors = [(face, "face:1", 1_u32), (stored.body_face, "body:1", 2_u32)];
+    for (_, id, local) in vectors.into_iter().filter(|(stored, ..)| *stored) {
         let feature_ref = native.feature_histories[0].features[1].id.clone();
         native.feature_input_lanes[0]
             .surface_selections
             .push(FeatureInputSurfaceSelection {
-                id: "face:1".into(),
+                id: id.into(),
                 parent: "lane".into(),
-                ordinal: 1,
-                offset: 1,
+                ordinal: local,
+                offset: u64::from(local),
                 selector: 0,
                 kind: FeatureInputSurfaceSelectionKind::Component,
                 object_name_ref: "name".into(),
@@ -130,7 +137,7 @@ fn pattern(
                 components: vec![FeatureInputComponentPathEntry {
                     instance: Some(1),
                     type_signature: [0; 12].into(),
-                    local_id: Some(1),
+                    local_id: Some(local),
                 }],
             });
     }
@@ -161,6 +168,14 @@ fn pattern(
         operands
             .plane_sources
             .push(&native.feature_histories[0].features[0]);
+    }
+    if stored.plane_face {
+        operands.plane_faces.extend(
+            native.feature_input_lanes[0]
+                .surface_selections
+                .iter()
+                .filter(|vector| vector.id == "face:1"),
+        );
     }
     let seed = &native.feature_histories[0].features[0];
     match stored.operand_seed {
@@ -214,7 +229,7 @@ fn pattern(
     // is one more pick named natively.
     assert_eq!(
         super::dressup::named_natively(feature, &typed),
-        usize::from(native) + usize::from(face)
+        usize::from(native) + usize::from(face && (stored.plane_face || !stored.body_face))
     );
     let parameter = |name: &str| entries.owned(&feature.id, name).unwrap().clone();
     let sketch = &timeline_feature(&timeline, "Sketch1").id;

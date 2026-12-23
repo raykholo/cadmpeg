@@ -633,9 +633,15 @@ impl Reader<'_> {
                     datum,
                 )))))
             });
-        let faces = self.context.read.faces(self.record);
-        let face = match &faces[..] {
-            [face] if datum.is_none() || frame.is_none() => self.faces([face]),
+        let read = self.context.read;
+        let named = match operands.plane_faces[..] {
+            [face] if datum.is_none() => read.face(&face.id),
+            _ => None,
+        };
+        let faces = read.faces(self.record);
+        let face = match (&named, &faces[..]) {
+            (Some(face), _) => self.faces([face]),
+            (None, [face]) if datum.is_none() || frame.is_none() => self.faces([face]),
             _ => None,
         };
         let plane = match (datum, face) {
