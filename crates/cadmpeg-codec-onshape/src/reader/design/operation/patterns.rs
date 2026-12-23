@@ -349,12 +349,20 @@ fn linear(source: &Source<'_>, context: &Context<'_, '_>, second: bool) -> Readi
     let resolved = linear_direction(source, context, direction)?;
     source.usage.account(&[direction]);
     // `picks::selected` does not read a plain `qCreatedBy` query as its default plane.
-    let inputs = match created_plane(source, direction)? {
+    let created = created_plane(source, direction)?;
+    // The Onshape Front plane has the normal -Y, and `XzPlane` has +Y.
+    let against = created == Some("Front");
+    let inputs = match created {
         Some(name) => vec![picks::principal_plane_input(name)?],
         None => inputs(source, direction)?,
     };
+    let resolved = if against {
+        resolved.reversed()
+    } else {
+        resolved
+    };
     let mut direction = Construction::<kinds::Direction>::new(inputs, Some(resolved));
-    if source.flag(opposite)? {
+    if source.flag(opposite)? != against {
         direction = direction.flipped(Dimension::Literal(true));
     }
     if source.flag(centered)? {

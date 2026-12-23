@@ -1551,6 +1551,10 @@ feature uses the normal of that plane.
 The normals of `Top`, `Front`, and `Right` are +Z, -Y, and +X.
 The direction retains its selection. A true opposite-direction flag reverses the
 selected direction; the reader states a `Flip` step and the reversed value.
+A default plane query can be a `dummyQuery` of its `planeOp`, or a plain
+`qCreatedBy(makeId(name), EntityType.FACE)` query. The plain query gives the
+principal plane of CADIR. The normal of its XZ plane is +Y, so a direction along
+`Front` states the `Flip` step where the stored flag is false.
 A circular pattern stores `axis`, `angle`, and `instanceCount`.
 `equalSpace: true` makes `angle` the total angular extent, a `Span`;
 a full turn distributes the instances around the axis without a repeated
