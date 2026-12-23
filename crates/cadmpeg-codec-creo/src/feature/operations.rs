@@ -889,6 +889,8 @@ pub(crate) struct FeatureAuditEvent {
     pub(crate) offset: usize,
     /// The feature the record acts on.
     pub(crate) feature_id: u32,
+    /// The feature type the record states, a schema class code.
+    pub(crate) feature_type: Option<u32>,
     /// Whether the record deletes the feature. Otherwise it creates it.
     pub(crate) deletes: bool,
 }
@@ -911,18 +913,42 @@ pub(crate) fn audit_events(payload: &[u8]) -> Vec<FeatureAuditEvent> {
             _ => return None,
         };
         let object = record.get(cursor..)?.strip_prefix(&[0xe2, 0x03])?;
-        let cursor = match object.first()? {
-            0xf6 => 1,
-            _ => psb::complete_compact_int(object, 0)?.1,
+        let (feature_type, cursor) = match object.first()? {
+            0xf6 => (None, 1),
+            _ => {
+                let (feature_type, cursor) = psb::complete_compact_int(object, 0)?;
+                (Some(feature_type), cursor)
+            }
         };
         let (feature_id, cursor) = psb::complete_compact_int(object, cursor)?;
         (object.get(cursor) == Some(&0xf6)).then_some(FeatureAuditEvent {
             offset,
             feature_id,
+            feature_type,
             deletes,
         })
     };
     (0..payload.len()).filter_map(event).collect()
+}
+
+/// For each feature whose creation records state two or more types, the type
+/// that the last of them states. The events are in byte order.
+pub(crate) fn audit_replaced_types(events: &[FeatureAuditEvent]) -> BTreeMap<u32, u32> {
+    let mut last = BTreeMap::new();
+    let mut replaced = BTreeSet::new();
+    for event in events.iter().filter(|event| !event.deletes) {
+        let Some(feature_type) = event.feature_type else {
+            continue;
+        };
+        if last
+            .insert(event.feature_id, feature_type)
+            .is_some_and(|previous| previous != feature_type)
+        {
+            replaced.insert(event.feature_id);
+        }
+    }
+    last.retain(|feature_id, _| replaced.contains(feature_id));
+    last
 }
 
 /// The features whose last creation or deletion record deletes them. The events
@@ -994,16 +1020,42 @@ mod tests {
                 FeatureAuditEvent {
                     offset: 0,
                     feature_id: 40,
+                    feature_type: Some(917),
                     deletes: false
                 },
                 FeatureAuditEvent {
                     offset: created.len(),
                     feature_id: 40,
+                    feature_type: None,
                     deletes: true
                 },
             ]
         );
         assert!(audit_deleted_features(&events).contains(&40));
+    }
+
+    #[test]
+    fn replaced_types_keep_the_last_of_two_creation_types() {
+        use super::{audit_replaced_types, FeatureAuditEvent};
+        let event = |feature_id, feature_type, deletes| FeatureAuditEvent {
+            offset: 0,
+            feature_id,
+            feature_type,
+            deletes,
+        };
+        let events = [
+            event(4, Some(928), false),
+            event(5, Some(914), false),
+            event(5, Some(914), false),
+            event(6, Some(914), false),
+            event(6, None, false),
+            event(6, Some(913), true),
+            event(4, Some(914), false),
+        ];
+        assert_eq!(
+            audit_replaced_types(&events),
+            std::collections::BTreeMap::from([(4, 914)])
+        );
     }
 
     #[test]

@@ -60,6 +60,39 @@ fn section_owner_feature_identity_names_the_feature() {
 }
 
 #[test]
+fn a_section_of_a_feature_with_disagreeing_states_follows_its_body_surface() {
+    let mut scan = crate::container::scan_bytes_ok(crate::test_support::build_prt(
+        "c",
+        &[("MdlStatus", b"\xe3Shell id 4\0\xe3Chamfer id 4\0".to_vec())],
+    ));
+    let mut source = definition();
+    source.identity = DefinitionIdentity::Parsed {
+        schema_id: std::num::NonZeroU32::new(917),
+        owner_feature_id: None,
+    };
+    scan.features.definitions.push(source);
+    scan.features.rows.push(crate::feature::rows::FeatureRow {
+        feature_id: 4,
+        root_schema_class: Some(crate::feature::schema::SchemaClass::Section),
+        stream_offset: 0,
+        body: vec![0; 2].try_into().expect("row body"),
+        body_offset: 0,
+        offset: 0,
+    });
+    let sketch =
+        cadmpeg_ir::design::ids::SketchId::mint("creo:model:sketch#917").expect("sketch ID");
+    let owner = |scan: &crate::container::ContainerScan| {
+        section_owner_feature_id(scan, 917, &sketch)
+            .expect("section owner")
+            .as_str()
+            .to_owned()
+    };
+    assert_eq!(owner(&scan), "creo:model:sketch_feature#917");
+    scan.surfaces.rows = crate::surface::rows(&[7, 0x22, 4, 1, 0, 0]);
+    assert_eq!(owner(&scan), "creo:model:feature#4");
+}
+
+#[test]
 fn model_sketch_identity_uses_the_unique_definition_offset() {
     let mut scan = crate::test_support::empty_container_scan();
     let mut source = definition();

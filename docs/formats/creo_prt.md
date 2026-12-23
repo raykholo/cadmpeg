@@ -4739,6 +4739,11 @@ the model. Such a feature takes its operation from the root schema class of its
 feature rows, has no stored operation name, and keeps the state conflict as a
 loss.
 
+A creation record of the audit trail states the feature type, a schema class
+code. When the creation records of one identifier state two or more types, a
+row class that differs from the type of the last one states no operation, and
+the feature stays native.
+
 An `MdlStatus` audit record that creates or deletes a feature is
 `e3 <action> e2 03 <feature-type> <feature-id> f6`. The action, type, and
 identifier are compact integers, and the type can be `f6`. Action `0x14b8`
