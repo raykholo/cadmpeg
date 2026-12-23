@@ -1,0 +1,1 @@
+- An intersection chart that lies beside a rolling ball's contact track, close enough to the ball's pipe surface to pass as exact, now refines onto the track.
