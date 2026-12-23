@@ -5,14 +5,18 @@ use crate::decode::section::SectionGeometry;
 use crate::decode::sketch::coordinates::{
     resolved_section_points, saved_section_coordinate_witnesses,
 };
-use crate::decode::sketch::geometry::resolved_section_segment_geometry;
+use crate::decode::sketch::geometry::{
+    definition_saved_geometry, resolved_section_segment_geometry,
+};
 use crate::decode::sketch::geometry::{
     saved_section_arc, saved_section_arc_carrier, saved_section_segment_point_coordinates,
     SectionArcCarrier,
 };
 use crate::decode::sketch::intersect::resolved_trim_vertex_coordinates;
 use crate::decode::sketch::radii::resolved_section_radii;
-use crate::decode::sketch_transfer::identity::semantic_saved_section_entities;
+use crate::decode::sketch_transfer::identity::{
+    materialized_saved_section_external_ids, semantic_saved_section_entities,
+};
 use cadmpeg_ir::scalar::{Angle, Length};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -83,10 +87,73 @@ fn saved_arc_joins_through_order_table() {
             center: cadmpeg_ir::units::FinitePoint2::new(cadmpeg_ir::math::Point2::new(0.0, 0.0))
                 .expect("finite center fixture"),
             radius: cadmpeg_ir::scalar::PositiveLength::new(2.0).expect("positive length fixture"),
-            start_angle: Angle::new(std::f64::consts::PI).expect("finite angle fixture"),
-            end_angle: Angle::new(3.0 * std::f64::consts::FRAC_PI_2).expect("finite angle fixture"),
+            start_angle: Angle::new(-std::f64::consts::FRAC_PI_2).expect("finite angle fixture"),
+            end_angle: Angle::new(std::f64::consts::PI).expect("finite angle fixture"),
         })
     );
+    // Stored parameters are the endpoint angles in order. A pair that states
+    // the other order leaves the arc unread.
+    for (parameters, read) in [
+        (
+            [
+                Some(3.0 * std::f64::consts::FRAC_PI_2),
+                Some(std::f64::consts::PI),
+            ],
+            true,
+        ),
+        (
+            [
+                Some(std::f64::consts::PI),
+                Some(3.0 * std::f64::consts::FRAC_PI_2),
+            ],
+            false,
+        ),
+    ] {
+        let mut stated = definition.clone();
+        let Some(crate::feature::definitions::FeatureSavedEntity::Arc(arc)) = stated
+            .saved_section
+            .as_mut()
+            .and_then(|section| section.entities.first_mut())
+        else {
+            panic!("saved arc fixture");
+        };
+        arc.parameters = parameters;
+        assert_eq!(saved_section_arc(&stated, &segment).is_some(), read);
+    }
+    // The drawn arc needs the segment's orientation, with or without
+    // parameters.
+    for (arc_orientation, drawn) in [(Some(0), true), (Some(1), false)] {
+        let mut oriented = definition.clone();
+        let mut row = segment.clone();
+        row.arc_orientation = arc_orientation;
+        oriented.segments = Some(crate::feature::definitions::FeatureSegmentTable {
+            declared_count: 1,
+            has_elided_prototype: false,
+            entity_ref: None,
+            rows: vec![crate::feature::segment_rows::SegmentRow::Ordinary(row)]
+                .into_iter()
+                .collect(),
+            offset: 0,
+        });
+        let entity = oriented
+            .saved_section
+            .as_ref()
+            .and_then(|section| section.entities.first())
+            .expect("saved arc fixture");
+        assert_eq!(
+            definition_saved_geometry(&oriented, entity).is_some(),
+            drawn
+        );
+        let materialized = crate::decode::with_service_context(|ctx| {
+            materialized_saved_section_external_ids(
+                ctx,
+                &oriented,
+                &mut crate::lane_refusal::LaneRefusals::new(),
+            )
+        })
+        .expect("materialized identifiers");
+        assert_eq!(materialized.contains(&42), drawn);
+    }
     assert_eq!(
         saved_section_segment_point_coordinates(&definition, &segment)
             .map(std::iter::Iterator::collect::<Vec<_>>),
