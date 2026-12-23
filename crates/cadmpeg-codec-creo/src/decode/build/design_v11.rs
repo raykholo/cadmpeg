@@ -217,6 +217,19 @@ pub(super) fn project(
             )),
         );
     }
+    for transform in scan
+        .features
+        .section_transforms
+        .iter()
+        .filter(|transform| transform.plane_inferred)
+    {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionPlaneInferred.note(format!(
+                "A section is on the start cap of its sweep and not on the stored sketch plane: FeatDefs offset {}",
+                transform.offset
+            )),
+        );
+    }
     for record in timeline
         .iter()
         .filter(|record| matches!(record.operation, Operation::Shell { side: Some(_), .. }))

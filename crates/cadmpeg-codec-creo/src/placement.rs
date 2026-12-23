@@ -41,6 +41,8 @@ pub(crate) struct FeatureSectionTransform {
     pub(crate) offset: usize,
     /// Whether the in-plane axes are those of another section of the blend.
     pub(crate) axes_inferred: bool,
+    /// Whether the section is on the start cap and not on its stored sketch plane.
+    pub(crate) plane_inferred: bool,
 }
 
 impl FeatureSectionTransform {
@@ -79,6 +81,7 @@ impl FeatureSectionTransform {
                 v_axis,
                 offset,
                 axes_inferred: false,
+                plane_inferred: false,
             })
     }
 
@@ -1555,6 +1558,215 @@ pub(crate) fn place_later_blend_sections(
         );
     }
     transforms.extend(later);
+    transforms.as_mut_slice().sort_by_key(|left| left.offset);
+}
+
+/// Whether each generated side plane of `table` holds the saved line that it
+/// names, with the section in `frame`. Two lines that are not parallel fix the
+/// frame in its plane.
+fn sides_hold_section_lines(
+    definition: &FeatureDefinition,
+    table: &FeatureEntityTable,
+    frame: &FeatureSectionTransform,
+    sources: &PlacementSources<'_>,
+) -> bool {
+    let Some(order) = definition.order_table.as_ref() else {
+        return false;
+    };
+    let mut directions = Vec::<[f64; 2]>::new();
+    let mut crossed = false;
+    for entry in table.entries.iter().skip(2) {
+        let Some(internal_id) = entry
+            .source_entity_id()
+            .and_then(|external_id| order.internal_id(external_id))
+        else {
+            continue;
+        };
+        let Some(line) = exactly_one(
+            definition
+                .saved_section
+                .iter()
+                .flat_map(|section| &section.entities)
+                .filter_map(|entity| match entity {
+                    crate::feature::definitions::FeatureSavedEntity::Line(line)
+                        if line.entity_id == internal_id =>
+                    {
+                        Some(line)
+                    }
+                    _ => None,
+                }),
+        ) else {
+            continue;
+        };
+        let Some(plane) = plane_equation(
+            entry.entity_id,
+            sources.datums,
+            sources.model_planes,
+            sources.outline_planes,
+        ) else {
+            continue;
+        };
+        let [[Some(start_u), Some(start_v), _], [Some(end_u), Some(end_v), _]] = line.endpoints
+        else {
+            continue;
+        };
+        let holds = [[start_u, start_v], [end_u, end_v]]
+            .into_iter()
+            .all(|[u, v]| {
+                let point = add(
+                    frame.origin,
+                    add(scale(frame.u_axis, u), scale(frame.v_axis, v)),
+                );
+                (dot(plane.normal, point) - plane.offset).abs()
+                    <= EPS_PLACEMENT_GEOMETRY * plane.offset.abs().max(1.0)
+            });
+        if !holds {
+            return false;
+        }
+        let direction = [end_u - start_u, end_v - start_v];
+        let length = direction[0].hypot(direction[1]);
+        if length <= EPS_PLACEMENT_EXACT_GEOMETRY {
+            continue;
+        }
+        crossed |= directions.iter().any(|other| {
+            (direction[0] * other[1] - direction[1] * other[0]).abs()
+                > EPS_PLACEMENT_GEOMETRY * length * other[0].hypot(other[1])
+        });
+        directions.push(direction);
+    }
+    crossed
+}
+
+/// The frame of a linear section sweep from its start cap in the nonvisible
+/// namespace.
+///
+/// The join of a sweep with a body removes the start cap from the visible
+/// surfaces. The generated-entity table names that cap, and the nonvisible
+/// plane row with that identifier states its local system.
+fn start_cap_section(
+    definition: &FeatureDefinition,
+    feature_id: u32,
+    entity_tables: &[FeatureEntityTable],
+    sources: &PlacementSources<'_>,
+    hidden_rows: &[SurfaceRow],
+    hidden_planes: &[PlaneLocalSystem],
+) -> Option<FeatureSectionTransform> {
+    let section = definition.section_3d.as_ref()?;
+    let table = exactly_one(entity_tables.iter().filter(|table| {
+        table.feature_id == feature_id && table.ordered_extrusion_caps().is_some()
+    }))?;
+    let (start, end) = table.ordered_extrusion_caps()?;
+    let row = unique_surface_row(hidden_rows, start.entity_id)?;
+    (row.feature_id == feature_id
+        && row.kind == SurfaceKind::Plane
+        && !sources
+            .surface_rows
+            .iter()
+            .any(|visible| visible.id == start.entity_id))
+    .then_some(())?;
+    let hidden_frame = |id: u32| {
+        exactly_one(hidden_planes.iter().filter(|plane| plane.surface_id == id))
+            .map(PlaneLocalSystem::frame)
+    };
+    let cap = hidden_frame(start.entity_id)?;
+    let normal: [f64; 3] = cap.normal()?;
+    let u_axis: [f64; 3] = cap.u_axis()?;
+    let v_axis = <[f64; 3]>::from(
+        cadmpeg_ir::math::Vector3::from(normal).cross(cadmpeg_ir::math::Vector3::from(u_axis)),
+    );
+    let frame = FeatureSectionTransform::new(
+        definition.identity.id(),
+        Some(feature_id),
+        cap.origin?,
+        u_axis,
+        v_axis,
+        section.offset,
+    )?;
+
+    // The station of a plane along the cap normal, for parallel planes only.
+    let station = |plane_normal: [f64; 3], offset: f64| {
+        let alignment = dot(normal, plane_normal);
+        ((alignment.abs() - 1.0).abs() <= EPS_PLACEMENT_EXACT_GEOMETRY)
+            .then_some(offset * alignment.signum())
+    };
+    let start_station = dot(normal, frame.origin);
+    let end_plane = plane_equation(
+        end.entity_id,
+        sources.datums,
+        sources.model_planes,
+        sources.outline_planes,
+    )?;
+    let end_station = station(end_plane.normal, end_plane.offset)?;
+    let tolerance = EPS_PLACEMENT_GEOMETRY * start_station.abs().max(end_station.abs()).max(1.0);
+    ((end_station - start_station).abs() > tolerance).then_some(())?;
+
+    let sketch_id = section.sketch_plane_entity_id?;
+    let sketch = match hidden_frame(sketch_id) {
+        Some(plane) => {
+            let plane_normal: [f64; 3] = plane.normal()?;
+            station(plane_normal, dot(plane_normal, plane.origin?))?
+        }
+        None => {
+            let datum =
+                exactly_one(sources.datums.iter().filter(|datum| datum.id == sketch_id))?.plane();
+            station(datum.normal(), datum.offset())?
+        }
+    };
+    let plane_inferred = (sketch - start_station).abs() > tolerance;
+    // A sketch plane from the start cap to the end cap is that of a sweep to
+    // two sides or toward the start cap. The section is not on the start cap.
+    (!plane_inferred || (sketch - start_station) * (sketch - end_station) > 0.0).then_some(())?;
+    sides_hold_section_lines(definition, table, &frame, sources).then_some(
+        FeatureSectionTransform {
+            plane_inferred,
+            ..frame
+        },
+    )
+}
+
+/// Place each unplaced section that its feature's nonvisible start cap places.
+/// `two_section_features` are the blends and trajectory sweeps.
+pub(crate) fn place_sections_on_start_caps(
+    transforms: &mut Vec<FeatureSectionTransform>,
+    definitions: &[FeatureDefinition],
+    two_section_features: &BTreeSet<u32>,
+    entity_tables: &[FeatureEntityTable],
+    sources: &PlacementSources<'_>,
+    hidden_rows: &[SurfaceRow],
+    hidden_planes: &[PlaneLocalSystem],
+) {
+    let placed: Vec<FeatureSectionTransform> = definitions
+        .iter()
+        .filter_map(|definition| {
+            let feature_id = definition.identity.owner_feature_id()?;
+            (!two_section_features.contains(&feature_id)
+                && !transforms.iter().any(|transform| {
+                    transform.feature_id == Some(feature_id)
+                        || definition.section_3d.as_ref().is_some_and(|section| {
+                            transform.definition_id == definition.identity.id()
+                                && transform.offset == section.offset
+                        })
+                })
+                && definitions
+                    .iter()
+                    .filter(|other| {
+                        other.section_3d.is_some()
+                            && other.identity.owner_feature_id() == Some(feature_id)
+                    })
+                    .count()
+                    == 1)
+                .then_some(())?;
+            start_cap_section(
+                definition,
+                feature_id,
+                entity_tables,
+                sources,
+                hidden_rows,
+                hidden_planes,
+            )
+        })
+        .collect();
+    transforms.extend(placed);
     transforms.as_mut_slice().sort_by_key(|left| left.offset);
 }
 
