@@ -117,7 +117,7 @@ fn round_sample_fixture_keeps_constant_radius_under_service_policy() {
     let carriers = crate::decode::source_carriers::SourceUnitCarriers::default();
     let (observed, placed, agrees, radius) = crate::decode::with_service_context(|ctx| {
         Ok::<_, cadmpeg_core::CodecError>((
-            super::round_observed_radii(&scan, 5),
+            super::round_observed_radii(&scan, 5, None),
             super::round_placed_cylinder_radii(&scan, &ir, &carriers, 5),
             super::dimension_radius_agrees(
                 &scan,
@@ -125,6 +125,7 @@ fn round_sample_fixture_keeps_constant_radius_under_service_policy() {
                 &carriers,
                 5,
                 cadmpeg_ir::scalar::PositiveReal::new(0.5).expect("positive radius"),
+                None,
             ),
             super::round_constant_radius(ctx, &scan, &ir, &carriers, 5)?,
         ))
@@ -657,7 +658,8 @@ fn round_support_radius_reconciles_placed_and_transferred_planes() {
         &crate::decode::source_carriers::SourceUnitCarriers::default(),
         913,
         crate::surface::Type24RoundEnvelope {
-            diameter: 2.0,
+            quarter_turns: [0, 2],
+            axial_bounds: [0.0, 2.0],
             extent_endpoints: [[-9.0, 0.0, -3.0], [-8.0, 2.0, -2.5]],
         },
     )
@@ -674,8 +676,23 @@ fn round_support_radius_reconciles_placed_and_transferred_planes() {
         &crate::decode::source_carriers::SourceUnitCarriers::default(),
         913,
         crate::surface::Type24RoundEnvelope {
-            diameter: 2.0,
+            quarter_turns: [0, 2],
+            axial_bounds: [0.0, 2.0],
             extent_endpoints: [[-9.0, 0.0, -3.0], [-7.0, 2.0, -2.5]],
+        },
+    )
+    .expect("round envelope admitted")
+    .is_none());
+    // A quarter turn whose box gives radius 1 against planes that give 0.5.
+    assert!(super::round_support_envelope_cylinder(
+        &scan,
+        &ir,
+        &crate::decode::source_carriers::SourceUnitCarriers::default(),
+        913,
+        crate::surface::Type24RoundEnvelope {
+            quarter_turns: [0, 1],
+            axial_bounds: [0.0, 2.0],
+            extent_endpoints: [[-9.0, 0.0, -3.0], [-8.0, 2.0, -2.0]],
         },
     )
     .expect("round envelope admitted")
@@ -1278,4 +1295,60 @@ fn numerical_followup_slot_requires_one_tangent_radius() {
             assert_eq!(result.is_some(), ratio == 1.);
         }
     }
+}
+
+#[test]
+fn cap_planes_prove_a_model_axis_only_along_that_axis() {
+    let mut scan = crate::test_support::empty_container_scan();
+    scan.features
+        .affected_ids
+        .push(crate::feature::rows::FeatureAffectedIds {
+            feature_id: 5,
+            kind: crate::feature::rows::AffectedIdKind::Geometry,
+            ids: vec![1, 2, 3, 4],
+            offset: 0,
+        });
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let axis_of = |cap: [f64; 3], support: [f64; 3]| {
+        let mut ir = cadmpeg_ir::document::CadIr::empty();
+        for (id, origin, normal) in [
+            (1, [0.0, 0.0, 0.0], cap),
+            (2, cap.map(|component| 5.0 * component), cap),
+            (3, [0.0, 0.0, 0.0], support),
+            (4, support, support),
+        ] {
+            let across = if normal[2] == 0.0 {
+                [0.0, 0.0, 1.0]
+            } else {
+                [1.0, 0.0, 0.0]
+            };
+            ir.geometry.surfaces.push(cadmpeg_ir::geometry::Surface {
+                id: cadmpeg_ir::ids::SurfaceId::mint(format!("creo:visibgeom:surface#{id}"))
+                    .expect("identity grammar"),
+                geometry: cadmpeg_ir::geometry::SurfaceGeometry::Solved(
+                    SolvedSurfaceGeometry::Plane(
+                        cadmpeg_ir::geometry::analytic::PlaneSurface::try_new(
+                            cadmpeg_ir::math::Point3::from(origin),
+                            cadmpeg_ir::math::Vector3::from(normal),
+                            cadmpeg_ir::math::Vector3::from(across),
+                        )
+                        .expect("valid PlaneSurface fixture"),
+                    ),
+                ),
+                source_object: None,
+            });
+        }
+        super::round_feature_model_axis(
+            &scan,
+            &ir,
+            &crate::decode::source_carriers::SourceUnitCarriers::default(),
+            5,
+        )
+        .expect("cap planes resolve")
+    };
+    assert_eq!(
+        axis_of([0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
+        Some(crate::axis::Axis::Y)
+    );
+    assert_eq!(axis_of([half, half, 0.0], [half, -half, 0.0]), None);
 }
