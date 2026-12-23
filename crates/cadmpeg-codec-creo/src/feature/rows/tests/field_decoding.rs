@@ -480,3 +480,31 @@ fn rows_that_state_two_forms_or_no_row_state_none() {
         None
     );
 }
+
+#[test]
+fn the_form_index_gives_every_feature_its_one_form() {
+    let unformed = |feature_id| crate::feature::rows::FeatureRow {
+        body: b"\xe3\xf6".to_vec().try_into().expect("two-byte row"),
+        ..form_row(feature_id, 0)
+    };
+    let rows = [
+        form_row(7, 4),
+        form_row(9, 4),
+        unformed(10),
+        form_row(8, 8),
+        form_row(9, 8),
+        form_row(7, 4),
+        form_row(10, 4),
+        form_row(9, 4),
+        form_row(11, 1),
+        unformed(11),
+    ];
+    let forms = crate::feature::rows::unanimous_forms(&rows);
+    for feature_id in 6..=12 {
+        assert_eq!(
+            forms.get(&feature_id).copied(),
+            crate::feature::rows::unanimous_form(&rows, feature_id),
+            "{feature_id}"
+        );
+    }
+}
