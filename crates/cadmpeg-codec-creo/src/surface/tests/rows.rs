@@ -1113,7 +1113,12 @@ fn counted_parameters_expand_compact_zero_runs() {
     let body = [0xe4, 0xe5, 0x0f, 0xe6];
 
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 7, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            7,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         Some(vec![
             (Some(1.0), vec![0xe4]),
             (Some(0.0), vec![0xe5]),
@@ -1127,10 +1132,33 @@ fn counted_parameters_expand_compact_zero_runs() {
 }
 
 #[test]
+fn counted_parameters_refuse_a_walk_past_the_step_limit() {
+    let limit = crate::surface::MAX_COUNTED_PARAMETER_PARSE_STEPS;
+    let cache = scalar::ScalarCache::default();
+    let body = vec![0xe4; limit + 1];
+    let mut refusal = ScalarBodyRefusal::default();
+
+    assert!(counted_parameter_scalar_slots(&body[..limit], limit, &cache, &mut refusal).is_some());
+    assert_eq!(refusal.reason(), None);
+    assert_eq!(
+        counted_parameter_scalar_slots(&body, limit + 1, &cache, &mut refusal),
+        None
+    );
+    assert!(refusal
+        .reason()
+        .is_some_and(|reason| reason.contains("parse steps")));
+}
+
+#[test]
 fn counted_parameter_decodes_one_unit_token() {
     let body = [0xe4];
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 1, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            1,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         Some(vec![(Some(1.0), vec![0xe4])])
     );
 }
@@ -1139,7 +1167,12 @@ fn counted_parameter_decodes_one_unit_token() {
 fn counted_parameter_zero_run_fills_the_following_slot() {
     let body = [0xe5];
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 2, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            2,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         Some(vec![(Some(0.0), vec![0xe5]), (Some(0.0), vec![])])
     );
 }
@@ -1148,7 +1181,12 @@ fn counted_parameter_zero_run_fills_the_following_slot() {
 fn counted_parameter_decodes_unit_then_zero_tokens() {
     let body = [0xe4, 0x18];
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 2, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            2,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         Some(vec![(Some(1.0), vec![0xe4]), (Some(0.0), vec![0x18])])
     );
 }
@@ -1158,11 +1196,16 @@ fn counted_parameters_use_the_exact_extent_to_select_cache_or_zero() {
     let cache = scalar::ScalarCache::from_section(&[0x46, 0, 0, 0, 0, 0, 0, 0]);
 
     assert_eq!(
-        counted_parameter_scalar_slots(&[0x18, 0x00], 1, &cache),
+        counted_parameter_scalar_slots(&[0x18, 0x00], 1, &cache, &mut ScalarBodyRefusal::default()),
         Some(vec![(Some(2.0), vec![0x18, 0x00])])
     );
     assert_eq!(
-        counted_parameter_scalar_slots(&[0x18, 0, 1, 2, 3, 4, 5, 6], 2, &cache),
+        counted_parameter_scalar_slots(
+            &[0x18, 0, 1, 2, 3, 4, 5, 6],
+            2,
+            &cache,
+            &mut ScalarBodyRefusal::default()
+        ),
         Some(vec![
             (Some(0.0), vec![0x18]),
             (
@@ -1178,7 +1221,10 @@ fn counted_parameters_reject_multiple_complete_tokenizations() {
     let cache = scalar::ScalarCache::from_section(&[0x46, 0, 0, 0, 0, 0, 0, 0]);
     let body = [0x18, 0, 0xe5, 0x29, 0x18, 4, 0x29, 5, 0xe6];
 
-    assert_eq!(counted_parameter_scalar_slots(&body, 5, &cache), None);
+    assert_eq!(
+        counted_parameter_scalar_slots(&body, 5, &cache, &mut ScalarBodyRefusal::default()),
+        None
+    );
 }
 
 #[test]
@@ -1186,11 +1232,21 @@ fn counted_parameters_require_exact_zero_run_cardinality() {
     let body = [0xe4, 0xe5, 0x0f, 0xe6];
 
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 6, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            6,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         None
     );
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 8, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            8,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         None
     );
 }
