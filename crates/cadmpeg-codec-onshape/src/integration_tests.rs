@@ -39,6 +39,7 @@ mod surface;
 mod sweep;
 mod thin_scope;
 mod thin_wall;
+mod two_sided_limits;
 mod up_to_next;
 
 mod face_edit;

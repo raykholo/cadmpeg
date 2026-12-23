@@ -308,6 +308,15 @@ impl<'a> Source<'a> {
             && matches!(self.peek_tag("endBound"), Some("BLIND" | "THROUGH_ALL")))
     }
 
+    /// Whether the second side of a two-sided extrusion travels the same way
+    /// as the first, whose travel `reversed` states. An absent
+    /// `secondDirectionOppositeDirection` reads as true.
+    fn second_travels_with_first(&self, reversed: bool) -> Reading<bool> {
+        let key = "secondDirectionOppositeDirection";
+        let opposite = features::parameter(self.record, key).is_err() || self.flag(key)?;
+        Ok(opposite == reversed)
+    }
+
     fn peek_flag(&self, key: &'static str) -> Reading<bool> {
         features::enabled(self.record, self.hole_key(key))
     }
@@ -362,6 +371,11 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
             ("offsetDistance", "LimitOffset", Length),
             ("startOffsetDistance", "StartOffset", Length),
             ("secondDirectionDepth", "AgainstDistance", Length),
+            (
+                "secondDirectionOffsetDistance",
+                "AgainstLimitOffset",
+                Length,
+            ),
             ("draftAngle", "DraftAngle", Angle),
             ("secondDirectionDraftAngle", "AgainstDraftAngle", Angle),
         ],
@@ -474,6 +488,15 @@ impl Source<'_> {
                     } else {
                         flag("hasSecondDirectionDraft")
                     }
+            }
+            (Some("extrude"), "secondDirectionOffsetDistance") => {
+                self.symmetric_extrude() != Ok(true)
+                    && flag("hasSecondDirection")
+                    && flag("hasSecondDirectionOffset")
+                    && matches!(
+                        tag("secondDirectionBound"),
+                        Some("UP_TO_SURFACE" | "UP_TO_BODY")
+                    )
             }
             (Some("extrude"), "draftAngle") => flag("hasDraft"),
             (Some("extrude"), "offsetDistance") => {
