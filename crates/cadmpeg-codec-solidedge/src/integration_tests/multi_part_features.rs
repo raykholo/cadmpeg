@@ -313,10 +313,7 @@ fn the_parts_of_the_embedded_cutout_state_whether_the_feature_is_suppressed() {
             feature.suppressed.as_ref().map(literal).copied(),
             suppressed
         );
-        assert_eq!(
-            count(&result, STATE_ASSUMED),
-            usize::from(suppressed == Some(true))
-        );
+        assert_eq!(count(&result, STATE_ASSUMED), 0);
         assert_eq!(
             count(&result, STATE_UNREAD),
             usize::from(suppressed.is_none())
@@ -324,6 +321,29 @@ fn the_parts_of_the_embedded_cutout_state_whether_the_feature_is_suppressed() {
         // The state does not change the operation or the participants.
         cut(feature);
         assert_eq!(participants(feature).len(), 2);
+    }
+}
+
+#[test]
+fn a_suppressed_feature_of_another_form_charges_the_assumed_state() {
+    let function = MultiPartSpec {
+        function: "JMSyntheticFunction",
+        parts: vec![0x10, 0x10],
+        ..MultiPartSpec::default()
+    };
+    let part_function = MultiPartSpec {
+        part_function: "JMHoleFunction",
+        parts: vec![0x10, 0x10],
+        ..MultiPartSpec::default()
+    };
+    for spec in [function, part_function] {
+        let result = decoded(&spec);
+        assert_eq!(
+            literal(feature(&result).suppressed.as_ref().unwrap()),
+            &true
+        );
+        assert_eq!(count(&result, STATE_ASSUMED), 1);
+        assert_eq!(count(&result, STATE_UNREAD), 0);
     }
 }
 

@@ -84,6 +84,32 @@ fn assert_valid(result: &cadmpeg_ir::codec::DecodeResult) {
     assert!(report.is_ok(), "{:?}", report.findings);
 }
 
+/// The one occurrence shows the one body, in the coordinates of its document.
+fn assert_shown(result: &cadmpeg_ir::codec::DecodeResult) {
+    let body = &result.ir().geometry.bodies[0];
+    let [instance] = &root(result).instance_bodies[..] else {
+        panic!("one instance entry")
+    };
+    assert_eq!(instance.bodies, std::slice::from_ref(&body.id));
+    // The part point (10, 0, 0) mm is at (0, 10, 0) R + t in the assembly.
+    let point = body
+        .transform
+        .unwrap()
+        .apply_point(Point3::new(1000.0, 2010.0, 3000.0))
+        .unwrap()
+        .get();
+    for (value, expected) in [(point.x, 10.0), (point.y, 0.0), (point.z, 0.0)] {
+        assert!(
+            (value - expected).abs() < EPS_POINT_MM,
+            "{value} {expected}"
+        );
+    }
+    assert!(!charged(
+        result,
+        SolidEdgeLossCode::AssemblyEmbeddedBodyUnlinked
+    ));
+}
+
 #[test]
 fn an_embedded_body_copy_is_an_instance_body_in_the_coordinates_of_its_document() {
     let result = decode(test_support::assembly_with_embedded_document(
@@ -215,61 +241,34 @@ fn a_part_without_a_primary_partition_names_what_it_stores() {
 }
 
 #[test]
-fn an_occurrence_shows_the_copy_that_an_active_cutout_changes() {
+fn an_occurrence_shows_the_copy_that_one_cutout_or_an_active_cutout_changes() {
     for embassy in [None, Some(10)] {
-        // The second case has a suppressed cutout before the active cutout.
-        for cutouts in [&[(30, 20, 0)][..], &[(30, 20, 0x10), (31, 30, 0)]] {
+        // One active cutout, one suppressed cutout, and a suppressed cutout
+        // before an active cutout.
+        for cutouts in [
+            &[(30, 20, 0)][..],
+            &[(30, 20, 0x10)],
+            &[(30, 20, 0x58)],
+            &[(30, 20, 0x10), (31, 30, 0)],
+        ] {
             let result = with_cutouts(embassy, cutouts);
-            let body = &result.ir().geometry.bodies[0];
-            let [instance] = &root(&result).instance_bodies[..] else {
-                panic!("one instance entry")
-            };
-            assert_eq!(instance.bodies, std::slice::from_ref(&body.id));
-            let point = body
-                .transform
-                .unwrap()
-                .apply_point(Point3::new(1000.0, 2010.0, 3000.0))
-                .unwrap()
-                .get();
-            assert!((point.x - 10.0).abs() < EPS_POINT_MM);
+            assert_shown(&result);
             assert!(!charged(
                 &result,
                 SolidEdgeLossCode::AssemblyInstanceBodyAssumed
-            ));
-            assert!(!charged(
-                &result,
-                SolidEdgeLossCode::AssemblyEmbeddedBodyUnlinked
             ));
         }
     }
 }
 
 #[test]
-fn an_occurrence_of_a_suppressed_cutout_shows_the_body_of_its_document() {
-    for embassy in [None, Some(10)] {
-        for cutouts in [&[(30, 20, 0x10)][..], &[(30, 20, 0x10), (31, 30, 0x58)]] {
-            let result = with_cutouts(embassy, cutouts);
-            let body = &result.ir().geometry.bodies[0];
-            assert!(root(&result).instance_bodies.is_empty());
-            assert!(root(&result).bodies.is_empty());
-            let owner = result
-                .ir()
-                .model
-                .product_definitions
-                .iter()
-                .find(|definition| definition.bodies.contains(&body.id))
-                .unwrap();
-            assert_eq!(owner.storage, Storage::Embedded);
-            assert!(charged(
-                &result,
-                SolidEdgeLossCode::AssemblyInstanceBodyAssumed
-            ));
-            assert!(!charged(
-                &result,
-                SolidEdgeLossCode::AssemblyEmbeddedBodyUnlinked
-            ));
-        }
-    }
+fn a_copy_that_several_suppressed_cutouts_change_is_shown_as_an_assumption() {
+    let result = with_cutouts(None, &[(30, 20, 0x10), (31, 30, 0x58)]);
+    assert_shown(&result);
+    assert!(charged(
+        &result,
+        SolidEdgeLossCode::AssemblyInstanceBodyAssumed
+    ));
 }
 
 #[test]

@@ -2311,25 +2311,30 @@ document.
 
 An assembly cutout has one more `CLSID_JMPart` object for each copy that it
 cuts, with the function name `JMCutoutFunction`. Its predecessor (§4.2) is the
-part that creates the copy, and its state word has the layout of §4.2. When the
-cutout is not suppressed, the body with the identifier of the copy holds the
-result of the cutout, and the occurrence shows it. The chain of a copy is the
-parts whose predecessors lead to the part that creates the copy.
+part that creates the copy, and its state word has the layout of §4.2. The
+occurrence shows the body with the identifier of the copy in the two states of
+the cutout. When the cutout is not suppressed, this body holds the result of the
+cutout. When the cutout is suppressed, this body is the whole body, without the
+faces of the cutout. The chain of a copy is the parts whose predecessors lead to
+the part that creates the copy.
+
+A copy has the state of the referenced document at the last save of the
+assembly. A later change of the referenced document does not change the copy
+until the assembly is saved again. No field of the assembly states that the
+referenced document changed (DR-1286).
 
 The decoder states a body copy as an instance body of its occurrence, with
 that inverse placement as the body transform:
 
 - When a `JMCutoutFunction` part that is not suppressed is in the chain of the
   copy, the occurrence shows the copy.
-- When each part in the chain of the copy is suppressed, the decoder does not
-  state the copy as an instance body. It assumes that the occurrence shows the
-  body of the referenced document, and charges
-  `assembly.instance-body-assumed` (DR-1286). The copy belongs to an embedded
-  definition that no occurrence places.
+- When the chain of the copy is one suppressed `JMCutoutFunction` part, the
+  occurrence shows the copy.
 - In other conditions the decoder assumes that the occurrence shows the copy,
-  and charges `assembly.instance-body-assumed`. A copy without a cutout has
-  this condition. A suppressed chain also has it when another part of the
-  embedded document has no chain to a copy.
+  and charges `assembly.instance-body-assumed` (DR-1286). A copy without a
+  cutout has this condition, and also a chain of several suppressed parts or of
+  a suppressed part with another function. A suppressed chain also has it when
+  another part of the embedded document has no chain to a copy.
 
 A body of the embedded document
 whose links do not read, or whose occurrence is not transferred, belongs to
@@ -2415,10 +2420,16 @@ do not change. The features of one assembly are in a group without an order.
 
 The state words of the created parts (§4.2) give the suppressed state of the
 feature. When no part is suppressed, the feature is not suppressed. When each
-part is suppressed, the decoder reads the feature as suppressed and charges
-`assembly.feature-state-assumed`. When the list does not read, or its parts do
-not agree, the state is absent and the decoder charges
-`feature.suppression-unread`.
+part is suppressed, the feature is suppressed. The decoder charges
+`assembly.feature-state-assumed` for a suppressed feature that is not an
+extruded cutout, or that creates a part with a function other than
+`JMCutoutFunction`. When the list does not read, or its parts do not agree, the
+state is absent and the decoder charges `feature.suppression-unread`.
+
+Two more bits are set when an extruded cutout is suppressed and clear when it is
+not: bit `0x04` of the `u32` at offset 8 of the `CLSID_JAsmMultiPartFeature`
+object, and bit `0x10` of the `u32` at offset 12 of the `CLSID_JMWeldFeature`
+object. The decoder does not use these bits.
 
 The feature stays native in these conditions:
 

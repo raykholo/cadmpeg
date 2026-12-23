@@ -55,6 +55,8 @@ pub(crate) struct MultiPartSpec {
     pub(crate) other_key: Option<u32>,
     /// The state word of each part that the embedded feature creates.
     pub(crate) parts: Vec<u32>,
+    /// The function name of these parts.
+    pub(crate) part_function: &'static str,
     /// The occurrence objects that the items name.
     pub(crate) occurrences: Vec<u32>,
     /// The origin of the profile of the embedded document, in metres.
@@ -75,6 +77,7 @@ impl Default for MultiPartSpec {
             depth: None,
             other_key: None,
             parts: Vec::new(),
+            part_function: "JMCutoutFunction",
             occurrences: vec![20, 21],
             embedded_origin: [0.0; 3],
             embedded: true,
@@ -215,7 +218,7 @@ pub(crate) fn multi_part_document(spec: &MultiPartSpec) -> Vec<u8> {
     inner.extend(
         (FIRST_PART..)
             .zip(&spec.parts)
-            .map(|(id, state)| object(id, 3, part_body_state("JMCutoutFunction", *state))),
+            .map(|(id, state)| object(id, 3, part_body_state(spec.part_function, *state))),
     );
     let (cluster, map) = cluster_and_map(&inner);
     let streams = [

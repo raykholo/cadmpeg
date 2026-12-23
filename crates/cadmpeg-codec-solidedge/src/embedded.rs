@@ -5,8 +5,8 @@
 //! The embedded document holds a copy of the body of each occurrence that an
 //! assembly feature can change, in the coordinates of the assembly. A body
 //! whose link to its occurrence reads becomes an instance body of that
-//! occurrence, unless each feature that changes the body is suppressed. The
-//! other bodies belong to an embedded definition that no occurrence places.
+//! occurrence. The other bodies belong to an embedded definition that no
+//! occurrence places.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,25 +42,16 @@ const PART_CLASS: &str = "CLSID_JMPart";
 /// The function name of that feature.
 const PART_FUNCTION: &[u8] = b"JMWeldMPartAssocFunction\0";
 /// The function name of the part that cuts a copy.
-const CUTOUT_FUNCTION: &str = "JMCutoutFunction";
-
-/// What the features of the embedded document state about a copy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CopyState {
-    /// A cutout that is not suppressed changes the copy.
-    Cut,
-    /// Each feature that changes the copy is suppressed.
-    Suppressed,
-    /// The features do not state which body the occurrence shows.
-    Unstated,
-}
+pub(crate) const CUTOUT_FUNCTION: &str = "JMCutoutFunction";
 
 /// The occurrence whose body a body of the embedded document copies.
 struct Link {
     occurrence: OccurrenceId,
     /// The map from the assembly to the referenced document.
     to_prototype: Transform,
-    state: CopyState,
+    /// Whether the features of the embedded document state that the occurrence
+    /// shows the copy.
+    shown: bool,
 }
 
 /// One embedded document of an assembly.
@@ -181,9 +172,9 @@ pub(crate) fn documents<'s, 'a>(
 /// The link of each occurrence body copy of the embedded document `embedded`,
 /// by body identifier.
 fn links(assembly: &Objects<'_>, embedded: &Objects<'_>) -> BTreeMap<u32, Link> {
-    copy_states(embedded)
+    shown_copies(embedded)
         .into_iter()
-        .filter_map(|(id, state)| {
+        .filter_map(|(id, shown)| {
             let part = embedded.of_class(id, &[PART_CLASS])?;
             let (occurrence, placed) = link(assembly, embedded, part)?;
             assembly.of_class(occurrence, &REFERENCE_CLASSES)?;
@@ -196,17 +187,17 @@ fn links(assembly: &Objects<'_>, embedded: &Objects<'_>) -> BTreeMap<u32, Link> 
                 Link {
                     occurrence: occurrence_id(occurrence),
                     to_prototype,
-                    state,
+                    shown,
                 },
             ))
         })
         .collect()
 }
 
-/// The state of each body copy of `embedded`, by the identifier of the part
-/// that creates it. A part changes the copy at the start of its predecessor
-/// chain.
-fn copy_states(embedded: &Objects<'_>) -> BTreeMap<u32, CopyState> {
+/// Whether the features of `embedded` state that the occurrence shows its body
+/// copy, by the identifier of the part that creates the copy. A part changes the
+/// copy at the start of its predecessor chain.
+fn shown_copies(embedded: &Objects<'_>) -> BTreeMap<u32, bool> {
     let (copies, features): (Vec<_>, Vec<_>) = embedded
         .all(PART_CLASS)
         .partition(|part| counted_name_end(part.bytes, PART_FUNCTION).is_some());
@@ -245,23 +236,13 @@ fn copy_states(embedded: &Objects<'_>) -> BTreeMap<u32, CopyState> {
         .iter()
         .map(|copy| {
             let changes = changes.get(&copy.id).map_or(&[][..], Vec::as_slice);
-            let cuts = |part: &&Object<'_>| {
-                part_suppressed(part.bytes) == Some(false)
+            let cutout = |part: &Object<'_>, suppressed| {
+                part_suppressed(part.bytes) == Some(suppressed)
                     && function_span(part).is_some_and(|(name, _)| name == CUTOUT_FUNCTION)
             };
-            let state = if changes.iter().any(cuts) {
-                CopyState::Cut
-            } else if complete
-                && !changes.is_empty()
-                && changes
-                    .iter()
-                    .all(|part| part_suppressed(part.bytes) == Some(true))
-            {
-                CopyState::Suppressed
-            } else {
-                CopyState::Unstated
-            };
-            (copy.id, state)
+            let shown = changes.iter().any(|part| cutout(part, false))
+                || (complete && matches!(changes, [part] if cutout(part, true)));
+            (copy.id, shown)
         })
         .collect()
 }
@@ -343,18 +324,13 @@ impl Embedded<'_, '_> {
         };
         let mut shown: BTreeMap<&OccurrenceId, Vec<BodyId>> = BTreeMap::new();
         let mut transforms = BTreeMap::new();
-        let mut replaced = BTreeSet::new();
         let mut assumed = 0_usize;
         for (identifier, body) in keys {
             let Some(link) = self.links.get(identifier) else {
                 continue;
             };
             if root.occurrences.contains(&link.occurrence) {
-                if link.state == CopyState::Suppressed {
-                    replaced.insert(body);
-                    continue;
-                }
-                assumed += usize::from(link.state == CopyState::Unstated);
+                assumed += usize::from(!link.shown);
                 shown
                     .entry(&link.occurrence)
                     .or_default()
@@ -385,16 +361,6 @@ impl Embedded<'_, '_> {
                 self.site
             )));
         }
-        if !replaced.is_empty() {
-            losses.push(SolidEdgeLossCode::AssemblyInstanceBodyAssumed.note(format!(
-                "each feature that changes {} body copy(ies) of the embedded document JSite{} is \
-                 suppressed; the decoder assumes that each occurrence shows the body of the \
-                 referenced document, and the copies belong to an embedded definition that no \
-                 occurrence places",
-                replaced.len(),
-                self.site
-            )));
-        }
         let unplaced: Vec<BodyId> = bodies
             .iter()
             .filter(|body| !transforms.contains_key(*body))
@@ -403,19 +369,14 @@ impl Embedded<'_, '_> {
         if unplaced.is_empty() {
             return Ok(());
         }
-        let unlinked = unplaced
-            .iter()
-            .filter(|body| !replaced.contains(*body))
-            .count();
-        if unlinked > 0 {
-            losses.push(
-                SolidEdgeLossCode::AssemblyEmbeddedBodyUnlinked.note(format!(
-                    "{unlinked} body(ies) of the embedded document JSite{} name no transferred \
-                     occurrence; they belong to an embedded definition that no occurrence places",
-                    self.site
-                )),
-            );
-        }
+        losses.push(
+            SolidEdgeLossCode::AssemblyEmbeddedBodyUnlinked.note(format!(
+                "{} body(ies) of the embedded document JSite{} name no transferred occurrence; \
+                 they belong to an embedded definition that no occurrence places",
+                unplaced.len(),
+                self.site
+            )),
+        );
         ctx.charge_entities(1, "project Solid Edge embedded document")?;
         let mut definition =
             ProductDefinition::new(embedded_definition(self.site), Storage::Embedded);

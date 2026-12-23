@@ -37,10 +37,12 @@ use cadmpeg_ir::topology::Unstated;
 use cadmpeg_ir::units::UnitVector3;
 
 use super::{
-    construction_function, feature_id, part_suppressed, state_group, word, Kind, Listed, PART_CLASS,
+    construction_function, feature_id, function_span, part_suppressed, state_group, word, Kind,
+    Listed, PART_CLASS,
 };
 use crate::assembly::{occurrence_id, SITE_CLASSES};
 use crate::container::DocStreams;
+use crate::embedded::CUTOUT_FUNCTION as PART_CUTOUT_FUNCTION;
 use crate::extents::{
     embedded_cutout, named, number, optional_double_slot, profile_selection, EmbeddedCutout,
     EPS_CODE, KIND_AFTER_NAME, SIDE_AFTER_NAME,
@@ -331,13 +333,34 @@ fn created_parts<'o>(
     Some(parts)
 }
 
-/// Whether the parts that the embedded feature creates are suppressed; `None`
-/// where they do not read or do not agree.
-fn suppressed(cluster: &Cluster<'_>, types: &TypeTable, bytes: &[u8]) -> Option<bool> {
-    let parts = created_parts(cluster, types, bytes)?;
+/// The state of a multi-part feature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Active,
+    /// An extruded cutout whose parts are suppressed cutouts.
+    Suppressed,
+    /// A feature of another form whose parts are suppressed.
+    AssumedSuppressed,
+}
+
+/// The state that the parts of the embedded feature give; `None` where they do
+/// not read or do not agree.
+fn state(cluster: &Cluster<'_>, types: &TypeTable, function: &Function<'_>) -> Option<State> {
+    let parts = created_parts(cluster, types, function.object.bytes)?;
     let mut states = parts.iter().map(|part| part_suppressed(part.bytes));
     let first = states.next()??;
-    states.all(|state| state == Some(first)).then_some(first)
+    if !states.all(|state| state == Some(first)) {
+        return None;
+    }
+    let cutout = function.name == CUTOUT_FUNCTION
+        && parts
+            .iter()
+            .all(|part| function_span(part).is_some_and(|(name, _)| name == PART_CUTOUT_FUNCTION));
+    Some(match (first, cutout) {
+        (false, _) => State::Active,
+        (true, true) => State::Suppressed,
+        (true, false) => State::AssumedSuppressed,
+    })
 }
 
 /// The cut that a multi-part feature states, where its pairs agree with the
@@ -580,7 +603,7 @@ pub(super) fn project<'a>(
     let mut unread_states = 0_usize;
     for (object, stored) in &stored_features {
         let mut function_name = None;
-        let mut state = None;
+        let mut feature_state = None;
         let mut read_losses = Vec::new();
         let read = 'read: {
             let Some(stored) = stored else {
@@ -607,7 +630,7 @@ pub(super) fn project<'a>(
             };
             function(&inner, &document.types, key.feature).and_then(|function| {
                 function_name = Some(function.name.clone());
-                state = suppressed(&inner, &document.types, function.object.bytes);
+                feature_state = state(&inner, &document.types, &function);
                 let embedded = (&inner, &document.types);
                 cut(
                     source,
@@ -634,15 +657,15 @@ pub(super) fn project<'a>(
         else {
             continue;
         };
-        feature.suppressed = state.map(Dimension::Literal);
-        match state {
-            Some(true) => {
+        feature.suppressed = feature_state.map(|state| Dimension::Literal(state != State::Active));
+        match feature_state {
+            Some(State::AssumedSuppressed) => {
                 losses.push(SolidEdgeLossCode::AssemblyFeatureStateAssumed.note(format!(
                     "multi-part feature object {object:#x} is read as suppressed because each \
                      part that its embedded feature creates is suppressed"
                 )));
             }
-            Some(false) => {}
+            Some(State::Active | State::Suppressed) => {}
             None => unread_states += 1,
         }
         match read {
