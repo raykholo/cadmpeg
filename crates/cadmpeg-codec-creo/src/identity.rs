@@ -159,6 +159,10 @@ pub(crate) const MODEL_PRODUCT_DEFINITION: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "model", "product_definition");
 pub(crate) const MODEL_SKETCH_FEATURE: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "model", "sketch_feature");
+pub(crate) const MODEL_SPATIAL_SKETCH: IdentityNamespace =
+    cadmpeg_ir::identity_namespace!("creo", "model", "spatial_sketch");
+pub(crate) const MODEL_SPATIAL_SKETCH_ENTITY: IdentityNamespace =
+    cadmpeg_ir::identity_namespace!("creo", "model", "spatial_sketch_entity");
 
 pub(crate) const FEATURE_EXTRUSION: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "feature", "extrusion");
@@ -190,6 +194,8 @@ pub(crate) const FEATDEFS_SAVED_SPLINE: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "featdefs", "saved_spline");
 pub(crate) const FEATDEFS_SAVED_SPLINE_CURVE: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "featdefs", "saved_spline_curve");
+pub(crate) const ACTENTITY_CURVE: IdentityNamespace =
+    cadmpeg_ir::identity_namespace!("creo", "actentity", "curve");
 pub(crate) const FEATDEFS_SAVED_DUMMY: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "featdefs", "saved_dummy");
 pub(crate) const FEATDEFS_SECTION_CURVE: IdentityNamespace =

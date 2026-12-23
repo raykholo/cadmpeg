@@ -78,6 +78,7 @@ fn generated_source_ids_bind_carriers_independently_of_table_position() {
         declared_count: 2,
         has_prototype: false,
         entity_ref: Some(3),
+        first_row: None,
         rows: vec![
             crate::feature::definitions::FeatureOrderRow {
                 external_id: 8,
@@ -875,7 +876,7 @@ fn unowned_drilled_templates_do_not_supply_dimensions_or_hide_independent_geomet
             Operation::Hole(Hole {
                 form: HoleForm::Unread,
                 diameter: None,
-                depth: None,
+                depth: crate::decode::operation::HoleDepth::Unread,
                 flat_bottom: false,
                 ref placements,
                 ..
@@ -925,7 +926,7 @@ fn unowned_drilled_templates_do_not_supply_dimensions_or_hide_independent_geomet
             form: HoleForm::Simple,
             direction_from_axis: false,
             diameter: None,
-            depth: None,
+            depth: crate::decode::operation::HoleDepth::Unread,
             ..
         })
     ));

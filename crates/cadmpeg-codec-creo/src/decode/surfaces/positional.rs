@@ -638,6 +638,41 @@ pub(in super::super) fn transfer_tabulated_cylinder_spline_extrusions(
     Ok(transferred)
 }
 
+/// The curve carrier of one `ruled_srf` rail over the surface's `u` interval. A
+/// `line` rail runs linearly over that interval, so it is a degree-one curve on
+/// the interval's own bounds and not a line on its arc length.
+fn ruled_rail_geometry(
+    rail: &crate::surface::PositionalRuledRail,
+    range: [f64; 2],
+) -> Result<SolvedCurveGeometry, cadmpeg_core::CodecError> {
+    match rail {
+        crate::surface::PositionalRuledRail::ArcZ(rail) => {
+            let frame =
+                cadmpeg_ir::units::OrthonormalFrame3::from_units(rail.axis, rail.ref_direction)
+                    .ok_or_else(|| {
+                        cadmpeg_core::CodecError::malformed(
+                            "CircleCurve.axis/ref_direction must form an orthonormal frame",
+                        )
+                    })?;
+            Ok(SolvedCurveGeometry::Circle(
+                cadmpeg_ir::geometry::analytic::CircleCurve::new(rail.center, frame, rail.radius),
+            ))
+        }
+        crate::surface::PositionalRuledRail::Line(rail) => {
+            cadmpeg_ir::geometry::nurbs::NurbsCurve::new(
+                1,
+                vec![range[0], range[0], range[1], range[1]],
+                cadmpeg_ir::geometry::nurbs::NurbsPoles3::Polynomial {
+                    points: vec![rail.start, rail.end],
+                },
+                false,
+            )
+            .map(SolvedCurveGeometry::Nurbs)
+            .map_err(|error| cadmpeg_core::CodecError::malformed(error.to_string()))
+        }
+    }
+}
+
 fn admit_ruled_arc_z_rail(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     ir: &mut CadIr,
@@ -645,7 +680,7 @@ fn admit_ruled_arc_z_rail(
     source_carriers: &mut SourceUnitCarriers,
     record: &crate::surface::SurfaceParameterRecord,
     rail_index: usize,
-    rail: crate::surface::PositionalRuledArcZRail,
+    (rail, range): (&crate::surface::PositionalRuledRail, [f64; 2]),
 ) -> Result<CurveId, cadmpeg_core::CodecError> {
     let surface_id = record.surface_id;
     let body_offset = record.body_offset;
@@ -653,20 +688,13 @@ fn admit_ruled_arc_z_rail(
         &crate::identity::VISIBGEOM_RULED_RAIL,
         format_args!("{surface_id}:{rail_index}"),
     )?;
-    let frame = cadmpeg_ir::units::OrthonormalFrame3::from_units(rail.axis, rail.ref_direction)
+    let geometry = ruled_rail_geometry(rail, range)?;
+    let parameter_range = cadmpeg_ir::topology::IncreasingParameterInterval::new(range)
         .ok_or_else(|| {
             cadmpeg_core::CodecError::malformed(
-                "CircleCurve.axis/ref_direction must form an orthonormal frame",
+                "positional ruled rail requires strictly increasing parameter range",
             )
         })?;
-    let parameter_range =
-        cadmpeg_ir::topology::IncreasingParameterInterval::new([rail.t0, rail.t1]).ok_or_else(
-            || {
-                cadmpeg_core::CodecError::malformed(
-                    "positional ruled rail requires strictly increasing parameter range",
-                )
-            },
-        )?;
     annotate(
         annotations,
         &curve_id,
@@ -682,9 +710,7 @@ fn admit_ruled_arc_z_rail(
         Curve {
             parameter_range: Some(parameter_range),
             id: curve_id.clone(),
-            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Circle(
-                cadmpeg_ir::geometry::analytic::CircleCurve::new(rail.center, frame, rail.radius),
-            )),
+            geometry: CurveGeometry::Solved(geometry),
             source_object: Some(SourceObjectAssociation {
                 geometry_role: None,
                 format: cadmpeg_ir::codec_id!("creo"),
@@ -698,7 +724,7 @@ fn admit_ruled_arc_z_rail(
     Ok(curve_id)
 }
 
-/// Transfer positional `0x2a` `ruled_srf` rows with two `arc_z` rails as
+/// Transfer `0x2a` `ruled_srf` rows with an `arc_z` rail as
 /// `ProceduralSurfaceDefinition::Ruled` surfaces.
 pub(in super::super) fn transfer_positional_ruled_arc_z_surfaces(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
@@ -735,6 +761,16 @@ pub(in super::super) fn transfer_positional_ruled_arc_z_surfaces(
         {
             continue;
         }
+        // Each `arc_z` rail keeps its stored bounds; a `line` rail takes those of
+        // the `arc_z` rail it is ruled to.
+        let ranges = [&frame.first, &frame.second].map(|rail| {
+            rail.arc_z()
+                .map(|arc| [arc.t0, arc.t1])
+                .or_else(|| frame.parameter_range())
+        });
+        let [Some(first_range), Some(second_range)] = ranges else {
+            continue;
+        };
         let first_id = admit_ruled_arc_z_rail(
             ctx,
             ir,
@@ -742,7 +778,7 @@ pub(in super::super) fn transfer_positional_ruled_arc_z_surfaces(
             source_carriers,
             record,
             1,
-            frame.first,
+            (&frame.first, first_range),
         )?;
         let second_id = admit_ruled_arc_z_rail(
             ctx,
@@ -751,7 +787,7 @@ pub(in super::super) fn transfer_positional_ruled_arc_z_surfaces(
             source_carriers,
             record,
             2,
-            frame.second,
+            (&frame.second, second_range),
         )?;
         let procedural_id = crate::identity::compose_checked::<ProceduralSurfaceId>(
             &crate::identity::VISIBGEOM_RULED_SURFACE,

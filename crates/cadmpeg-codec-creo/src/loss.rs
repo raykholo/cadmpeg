@@ -32,6 +32,9 @@ pub(crate) enum CreoLossCode {
     PhysicalGeometryOwnerUnresolved,
     /// A surface row restates the id of an earlier row and is not stated.
     SurfaceRowRepeated,
+    /// A stored operation belongs to a feature that was deleted and is not
+    /// stated.
+    FeatureDeletedRecordOmitted,
     /// A positional ellipse flip is not a complete compact integer.
     ReferenceConicPrefixUnresolved,
     /// No persistence-layout discriminant matched, so no layout-specific
@@ -99,6 +102,8 @@ pub(crate) enum CreoLossCode {
     BrepCompactFrameBoundaryUnresolved,
     /// A saved section spline cannot form a NURBS curve.
     SectionSplineUnresolved,
+    /// An `ActEntity` datum point or datum curve record does not match the read layout.
+    DatumRecordUnresolved,
     /// A named surface-prototype field's bounded scalar body states no slots
     /// and is retained opaque.
     SurfacePrototypeFieldRetained,
@@ -108,8 +113,6 @@ pub(crate) enum CreoLossCode {
     /// it and a support-frame production both reproduce the plane envelope with
     /// different charts.
     PlaneAngularFrameUnresolved,
-    /// A bounded angular endpoint body has an unresolved signed literal.
-    AngularEndpointLiteralUnresolved,
     /// A complete rotation cylinder conflicts with its stored envelope.
     CylinderRotationEnvelopeUnresolved,
     ActiveBoundaryPlaneUnresolved,
@@ -248,15 +251,36 @@ pub(crate) enum CreoLossCode {
     FeatureRecognizedIncomplete,
     /// Chamfers whose setback is the one distance dimension that the model's dimension table states for the feature.
     FeatureChamferDistanceAssumed,
+    /// A partial revolve's axis and rotation sense follow its generated faces.
+    FeatureRevolveSenseInferred,
+    /// A sweep path is the sketch that its curve reference names.
+    FeatureSweepPathInferred,
+    /// A later blend section has the in-plane axes of the placed section.
+    FeatureBlendSectionAxesInferred,
+    /// A section takes the owner of its sketch plane datum against its record.
+    FeatureSectionOwnerInferred,
+    /// A section is on the start cap of its sweep, not on its stored sketch plane.
+    FeatureSectionPlaneInferred,
+    /// A sweep section takes its plane from the start of the swept faces and in-plane axes that
+    /// no record states.
+    FeatureSweepSectionFrameInferred,
+    /// A sweep or blend is stated as a solid because its feature has a cap face at both ends.
+    FeatureSweepSolidInferred,
     /// The stored axis sign of a compact simple hole is read as its drilling direction.
     FeatureHoleDirectionAssumed,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
+    /// A hole depth is measured on the hole geometry.
+    FeatureHoleDepthComputed,
     /// A sweep profile circle is the only source of the sweep table that the
     /// section holds.
     FeatureSweepProfileInferred,
     /// The face a shell removes is the one its entity table references without an offset.
     FeatureShellRemovedFaceAssumed,
+    /// A round's or chamfer's edges, and a chamfer's unread setbacks or the face
+    /// of its first stored size, follow the faces beside its blend face in the
+    /// finished body.
+    FeatureBlendEdgeInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -267,15 +291,28 @@ pub(crate) enum CreoLossCode {
     FeatureConstructionUnresolved,
     /// Flat-wall material side or construction operands are unread.
     FeatureWallOperandsUnresolved,
+    /// The caps of a flat wall supply its material side.
+    FeatureWallSideInferred,
     /// Flange attachment and dimensional operands have unresolved reference roles.
     FeatureFlangeOperandsUnresolved,
     /// An owner-bound type-10 dimension supplies the assumed flange sweep.
     FeatureFlangeAngleAssumed,
+    /// The stored type and attribute of owner-bound dimensions supply the
+    /// assumed flange height, height datum, and inside bend radius.
+    FeatureFlangeDimensionRolesAssumed,
+    /// A trajectory sweep is stated with an assumed constant section.
+    FeatureSweepSectionConstantAssumed,
+    /// A trajectory sweep or blend rests on the feature form, with no feature
+    /// name record to confirm it.
+    FeatureSweepBlendFormOnly,
     /// Parameters whose text names a parameter that closes a cycle of their
     /// relation, and that state no dependency on it.
     DesignParameterReferenceAsText,
     /// Section dimensions whose stored type has no established quantity.
     DesignParameterKindUnresolved,
+    /// Model relations that drive a dimension and are not read or do not join
+    /// it.
+    DesignRelationUnresolved,
     /// Declared section segment rows did not decode.
     SectionSegmentMissing,
     /// Declared section relation rows did not decode.
@@ -343,6 +380,7 @@ impl CreoLossCode {
             Self::CompressedSectionUnexpanded => "container.compressed-section-unexpanded",
             Self::PhysicalGeometryOwnerUnresolved => "container.physical-geometry-owner-unresolved",
             Self::SurfaceRowRepeated => "container.surface-row-repeated",
+            Self::FeatureDeletedRecordOmitted => "feature.deleted-record-omitted",
             Self::ReferenceConicPrefixUnresolved => "reference.conic-prefix-unresolved",
             Self::SourceDialectUnverified => "source.dialect-unverified",
             Self::LegacyByteStringEncodingRetained => "legacy.byte-string-encoding-retained",
@@ -380,15 +418,13 @@ impl CreoLossCode {
                 "geometry.brep-compact-frame-boundary-unresolved"
             }
             Self::SectionSplineUnresolved => "geometry.section-spline-unresolved",
+            Self::DatumRecordUnresolved => "geometry.datum-record-unresolved",
             Self::SurfacePrototypeFieldRetained => "geometry.surface-prototype-field-retained",
             Self::SweepEnvelopeReplayUnresolved => "geometry.sweep-envelope-replay-unresolved",
             Self::PcurveSampleCoordinatesDropped => "geometry.pcurve-sample-coordinates-dropped",
             Self::AngularPcurvePairUnresolved => "geometry.angular-pcurve-pair-unresolved",
             Self::PlaneCompactFrameUnresolved => "geometry.plane-compact-frame-unresolved",
             Self::PlaneAngularFrameUnresolved => "geometry.plane-angular-frame-unresolved",
-            Self::AngularEndpointLiteralUnresolved => {
-                "geometry.angular-endpoint-literal-unresolved"
-            }
             Self::CylinderRotationEnvelopeUnresolved => {
                 "geometry.cylinder-rotation-envelope-unresolved"
             }
@@ -473,19 +509,33 @@ impl CreoLossCode {
             Self::FeatureConstructionIncomplete => "feature.construction-incomplete",
             Self::FeatureRecognizedIncomplete => "feature.recognized-incomplete",
             Self::FeatureChamferDistanceAssumed => "feature.chamfer-distance-assumed",
+            Self::FeatureRevolveSenseInferred => "feature.revolve-sense-inferred",
+            Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
+            Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
+            Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
+            Self::FeatureSectionPlaneInferred => "feature.section-plane-inferred",
+            Self::FeatureSweepSectionFrameInferred => "feature.sweep-section-frame-inferred",
+            Self::FeatureSweepSolidInferred => "feature.sweep-solid-inferred",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
+            Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
+            Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
             Self::FeatureConstructionUnresolved => "feature.construction-unresolved",
             Self::FeatureWallOperandsUnresolved => "feature.wall-operands-unresolved",
+            Self::FeatureWallSideInferred => "feature.wall-side-inferred",
             Self::FeatureFlangeOperandsUnresolved => "feature.flange-operands-unresolved",
             Self::FeatureFlangeAngleAssumed => "feature.flange-angle-assumed",
+            Self::FeatureFlangeDimensionRolesAssumed => "feature.flange-dimension-roles-assumed",
+            Self::FeatureSweepSectionConstantAssumed => "feature.sweep-section-constant-assumed",
+            Self::FeatureSweepBlendFormOnly => "feature.sweep-blend-form-only",
             Self::DesignParameterReferenceAsText => "design.parameter-reference-as-text",
             Self::DesignParameterKindUnresolved => "design.parameter-kind-unresolved",
+            Self::DesignRelationUnresolved => "design.relation-unresolved",
             Self::SectionSegmentMissing => "section.segment-missing",
             Self::SectionRelationMissing => "section.relation-missing",
             Self::SectionRelationTableMalformed => "section.relation-table-malformed",
@@ -522,6 +572,7 @@ impl CreoLossCode {
     const fn severity(self) -> Severity {
         match self {
             Self::ContainerCensus
+            | Self::FeatureDeletedRecordOmitted
             | Self::VisibGeomSurfaceAmbiguous
             | Self::SurfaceRowPackedReading
             | Self::SurfaceRowCompactReading
@@ -581,6 +632,7 @@ impl CreoLossCode {
             | Self::PmiAngularUnitAssumed
             | Self::PmiDimensionLimitFormAssumed
             | Self::SectionSplineUnresolved
+            | Self::DatumRecordUnresolved
             | Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
             | Self::SurfaceRowRepeated
@@ -591,7 +643,6 @@ impl CreoLossCode {
             | Self::AngularPcurvePairUnresolved
             | Self::PlaneCompactFrameUnresolved
             | Self::PlaneAngularFrameUnresolved
-            | Self::AngularEndpointLiteralUnresolved
             | Self::CylinderRotationEnvelopeUnresolved
             | Self::ActiveBoundaryPlaneUnresolved
             | Self::RevolutionCarrierUnresolved
@@ -635,16 +686,29 @@ impl CreoLossCode {
             | Self::FeatureConstructionIncomplete
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
+            | Self::FeatureRevolveSenseInferred
+            | Self::FeatureSweepPathInferred
+            | Self::FeatureBlendSectionAxesInferred
+            | Self::FeatureSectionOwnerInferred
+            | Self::FeatureSectionPlaneInferred
+            | Self::FeatureSweepSectionFrameInferred
+            | Self::FeatureSweepSolidInferred
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureHoleDepthComputed
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
+            | Self::FeatureBlendEdgeInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
             | Self::FeatureWallOperandsUnresolved
+            | Self::FeatureWallSideInferred
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
+            | Self::FeatureFlangeDimensionRolesAssumed
+            | Self::FeatureSweepSectionConstantAssumed
+            | Self::FeatureSweepBlendFormOnly
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -673,6 +737,7 @@ impl CreoLossCode {
             | Self::AssemblyConstraintsNotTransferred
             | Self::DesignParameterReferenceAsText
             | Self::DesignParameterKindUnresolved
+            | Self::DesignRelationUnresolved
             | Self::TopologyFaceBoundaryUnstated
             | Self::NonVisibleCarrierVisibilityNotStated
             | Self::GeneralToleranceUnresolved => Severity::Warning,
@@ -727,7 +792,8 @@ impl CreoLossCode {
             | Self::PmiDimensionKindInferred
             | Self::PmiAngularUnitAssumed
             | Self::SurfaceRowPackedReading
-            | Self::SurfaceRowCompactReading => LossTaxonomy::DecodeDiagnostic,
+            | Self::SurfaceRowCompactReading
+            | Self::FeatureDeletedRecordOmitted => LossTaxonomy::DecodeDiagnostic,
             Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
             | Self::SurfaceRowRepeated
@@ -768,13 +834,13 @@ impl CreoLossCode {
             | Self::VisibGeomCurveAmbiguous
             | Self::SectionSegmentGeometryUnresolved
             | Self::SectionSplineUnresolved
+            | Self::DatumRecordUnresolved
             | Self::SurfacePrototypeFieldRetained
             | Self::SweepEnvelopeReplayUnresolved
             | Self::PcurveSampleCoordinatesDropped
             | Self::AngularPcurvePairUnresolved
             | Self::PlaneCompactFrameUnresolved
             | Self::PlaneAngularFrameUnresolved
-            | Self::AngularEndpointLiteralUnresolved
             | Self::CylinderRotationEnvelopeUnresolved
             | Self::ActiveBoundaryPlaneUnresolved
             | Self::RevolutionCarrierUnresolved
@@ -799,16 +865,29 @@ impl CreoLossCode {
             | Self::FeatureConstructionIncomplete
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
+            | Self::FeatureRevolveSenseInferred
+            | Self::FeatureSweepPathInferred
+            | Self::FeatureBlendSectionAxesInferred
+            | Self::FeatureSectionOwnerInferred
+            | Self::FeatureSectionPlaneInferred
+            | Self::FeatureSweepSectionFrameInferred
+            | Self::FeatureSweepSolidInferred
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureHoleDepthComputed
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
+            | Self::FeatureBlendEdgeInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
             | Self::FeatureWallOperandsUnresolved
+            | Self::FeatureWallSideInferred
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
+            | Self::FeatureFlangeDimensionRolesAssumed
+            | Self::FeatureSweepSectionConstantAssumed
+            | Self::FeatureSweepBlendFormOnly
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -832,9 +911,9 @@ impl CreoLossCode {
             Self::AssemblyComponentsExternal | Self::AssemblyMemberReferenceUnresolved => {
                 LossTaxonomy::AssemblyComponentsExternal
             }
-            Self::DesignParameterReferenceAsText | Self::DesignParameterKindUnresolved => {
-                LossTaxonomy::ParametricRecordOmitted
-            }
+            Self::DesignParameterReferenceAsText
+            | Self::DesignParameterKindUnresolved
+            | Self::DesignRelationUnresolved => LossTaxonomy::ParametricRecordOmitted,
             Self::NonVisibleCarrierVisibilityNotStated | Self::GeneralToleranceUnresolved => {
                 LossTaxonomy::MetadataNotTransferred
             }
@@ -904,6 +983,7 @@ mod tests {
                 "container.compressed-section-unexpanded",
                 "container.physical-geometry-owner-unresolved",
                 "container.surface-row-repeated",
+                "feature.deleted-record-omitted",
                 "reference.conic-prefix-unresolved",
                 "source.dialect-unverified",
                 "legacy.byte-string-encoding-retained",
@@ -937,10 +1017,10 @@ mod tests {
                 "geometry.brep-compact-frame-component-unresolved",
                 "geometry.brep-compact-frame-boundary-unresolved",
                 "geometry.section-spline-unresolved",
+                "geometry.datum-record-unresolved",
                 "geometry.surface-prototype-field-retained",
                 "geometry.plane-compact-frame-unresolved",
                 "geometry.plane-angular-frame-unresolved",
-                "geometry.angular-endpoint-literal-unresolved",
                 "geometry.cylinder-rotation-envelope-unresolved",
                 "geometry.active-boundary-plane-unresolved",
                 "geometry.revolution-carrier-unresolved",
@@ -1016,19 +1096,33 @@ mod tests {
                 "feature.construction-incomplete",
                 "feature.recognized-incomplete",
                 "feature.chamfer-distance-assumed",
+                "feature.revolve-sense-inferred",
+                "feature.sweep-path-inferred",
+                "feature.blend-section-axes-inferred",
+                "feature.section-owner-inferred",
+                "feature.section-plane-inferred",
+                "feature.sweep-section-frame-inferred",
+                "feature.sweep-solid-inferred",
                 "feature.hole-direction-assumed",
                 "feature.shell-direction-inferred",
+                "feature.hole-depth-computed",
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",
+                "feature.blend-edge-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",
                 "feature.construction-unresolved",
                 "feature.wall-operands-unresolved",
+                "feature.wall-side-inferred",
                 "feature.flange-operands-unresolved",
                 "feature.flange-angle-assumed",
+                "feature.flange-dimension-roles-assumed",
+                "feature.sweep-section-constant-assumed",
+                "feature.sweep-blend-form-only",
                 "design.parameter-reference-as-text",
                 "design.parameter-kind-unresolved",
+                "design.relation-unresolved",
                 "section.segment-missing",
                 "section.relation-missing",
                 "section.relation-table-malformed",
@@ -1105,6 +1199,34 @@ mod tests {
             assert!(note.provenance.is_none());
         }
     }
+    #[test]
+    fn revolve_sense_loss_has_a_stable_code() {
+        assert_eq!(
+            super::CreoLossCode::FeatureRevolveSenseInferred.code(),
+            "feature.revolve-sense-inferred"
+        );
+    }
+
+    #[test]
+    fn sweep_and_blend_inference_losses_have_stable_codes() {
+        assert_eq!(
+            super::CreoLossCode::FeatureSweepSectionFrameInferred.code(),
+            "feature.sweep-section-frame-inferred"
+        );
+        assert_eq!(
+            super::CreoLossCode::FeatureSweepPathInferred.code(),
+            "feature.sweep-path-inferred"
+        );
+        assert_eq!(
+            super::CreoLossCode::FeatureSweepSolidInferred.code(),
+            "feature.sweep-solid-inferred"
+        );
+        assert_eq!(
+            super::CreoLossCode::FeatureBlendSectionAxesInferred.code(),
+            "feature.blend-section-axes-inferred"
+        );
+    }
+
     #[test]
     fn hole_direction_loss_has_a_stable_code() {
         assert_eq!(

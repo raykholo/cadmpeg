@@ -110,6 +110,7 @@ fn section_solver_equal_radius_requires_active_agreeing_sources() {
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![crate::feature::definitions::FeatureOrderRow {
             external_id: 99,
             internal_id: 20,
@@ -617,6 +618,7 @@ fn section_solver_radius_dimensions_require_circular_unique_semantics() {
             crate::feature::definitions::FeatureCircleSegment {
                 center_id: arc.center_id.expect("arc center"),
                 radius_ref: arc.radius_ref.expect("arc radius"),
+                construction: false,
                 external_id: arc.external_id,
                 offset: arc.offset,
             },

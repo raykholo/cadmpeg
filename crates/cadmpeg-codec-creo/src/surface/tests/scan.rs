@@ -140,7 +140,8 @@ fn scan_bounds_surface_parameter_bodies_and_decodes_scalars() {
         crate::surface::SurfaceBodyBoundary::CompoundClose
     );
     assert_eq!(scan.surfaces.parameters[1].surface_id, 8);
-    assert_eq!(scan.surfaces.parameters[1].scalar_values(), vec![3.0]);
+    // Surface 8 is a model cylinder row, where `46 08` is the negative `c0 08`.
+    assert_eq!(scan.surfaces.parameters[1].scalar_values(), vec![-3.0]);
     assert_eq!(
         scan.surfaces.parameters[1]
             .scalar_tokens

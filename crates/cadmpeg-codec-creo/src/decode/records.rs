@@ -27,7 +27,7 @@ use crate::feature::schema::SchemaClass;
 use super::coverage::{source_section_ref, surface_family, surface_variant};
 use super::curve_expressions::curve_expression_record_id;
 use super::expanded::{affected_kind, extent_source, half_edge_ref};
-use super::feature_history::round::replayed_torus_minor_radius;
+use super::feature_history::round::SectionTorusRadii;
 use super::native_records::{
     CreoConeHalfAngleOverride, CreoCurveExpressionAssignment, CreoCurveExpressionEquation,
     CreoCurveExpressionLine, CreoCurveExpressionLocalSystem, CreoCurveExpressionSolveBlock,
@@ -52,6 +52,7 @@ use super::sketch_ids::{
     binary_flag_value, feature_definition_has_sketch_design, feature_definition_record_id,
     sketch_table_headers,
 };
+use super::uniqueness::UniqueById;
 
 #[derive(Serialize)]
 pub(super) struct CreoSketchRecord<'a> {
@@ -2834,9 +2835,11 @@ pub(super) fn surface_parameter_records<'a>(
     parameters: &'a [crate::surface::SurfaceParameterRecord],
     namespace: &str,
 ) -> Vec<CreoSurfaceParameterRecord<'a>> {
+    let unique_rows = UniqueById::new(rows, |row| row.id);
+    let mut torus_radii = SectionTorusRadii::default();
     let mut records = Vec::new();
     for record in parameters {
-        let Some(row) = crate::surface::unique_surface_row(rows, record.surface_id) else {
+        let Some(row) = unique_rows.get(record.surface_id) else {
             continue;
         };
         let surface_family = surface_family(row.kind);
@@ -2923,7 +2926,7 @@ pub(super) fn surface_parameter_records<'a>(
                     offset: overrides.offset,
                 }
             }),
-            replayed_torus_minor_radius: replayed_torus_minor_radius(scan, row, record),
+            replayed_torus_minor_radius: torus_radii.replayed(scan, row, record),
             cone_half_angle_override: record.cone_half_angle_override().map(|half_angle| {
                 CreoConeHalfAngleOverride {
                     radians: half_angle.radians.get().get(),
@@ -3563,7 +3566,7 @@ pub(super) fn sketch_records<'a>(
             order_rows: definition
                 .order_table
                 .iter()
-                .flat_map(|table| &table.rows)
+                .flat_map(crate::feature::definitions::FeatureOrderTable::stored_rows)
                 .map(|row| CreoSketchOrderRow {
                     external_id: row.external_id,
                     internal_id: row.internal_id,
@@ -3919,6 +3922,12 @@ pub(super) fn feature_definition_records<'a>(
                     }
                     crate::feature::definitions::FeatureParameterFrameKind::Transform => {
                         "transform"
+                    }
+                    crate::feature::definitions::FeatureParameterFrameKind::FramedLocalSystem => {
+                        "framed_local_system"
+                    }
+                    crate::feature::definitions::FeatureParameterFrameKind::SectionRecord => {
+                        "section_record"
                     }
                 },
                 body: (&frame.body).into(),

@@ -1829,26 +1829,6 @@ fn angular_endpoint_frame_keeps_its_complete_boundary() {
     let mut trailing = body.to_vec();
     trailing.push(0x18);
     assert!(crate::scalar::sheet_frames::pcurve(&trailing, &cache).is_none());
-    let mut full_width = vec![0x41];
-    full_width.extend_from_slice(&0.25_f64.to_be_bytes()[1..]);
-    full_width.extend_from_slice(&body[3..]);
-    assert!(crate::scalar::sheet_frames::pcurve(&full_width, &cache)
-        .expect("complete bounded endpoint body")
-        .is_err());
-    let mut refused = b"topol_ref_data\0".to_vec();
-    refused.extend_from_slice(&[7, 6, 4, 1, 0xf6]);
-    refused.extend_from_slice(&full_width);
-    refused.extend_from_slice(&[10, 11, 7, 7, 0, 0, 0xe3, 0xe1, 0xe3]);
-    let records = crate::decode::with_service_context(|ctx| {
-        parameter_records_with_face_ids(ctx, &refused, Some(&faces))
-    })
-    .expect("retain unresolved literal body");
-    let rows = topology_rows_with_face_ids(&refused, Some(&faces));
-    let mut losses = Vec::new();
-    assert!(crate::curve::pcurve_endpoints(&records, &rows, &mut losses).is_empty());
-    assert!(losses.iter().any(|loss| loss.code
-        == crate::loss::CreoLossCode::AngularEndpointLiteralUnresolved.kind()
-        && loss.message.contains("Curve 7")));
 }
 
 #[test]

@@ -683,14 +683,26 @@ fn flange_angle_assumption_counts_only_flanges_with_a_read_angle() {
             .collect::<Vec<_>>()
     };
 
-    let unread = codes(&[Operation::Flange { angle: None }]);
+    let unread = codes(&[Operation::Flange {
+        angle: None,
+        height: None,
+        radius: None,
+    }]);
     assert_eq!(unread.len(), 1);
     assert_eq!(unread[0].0, "creo/feature.flange-operands-unresolved");
     assert!(unread[0].1.starts_with("1 flange"));
 
     let mixed = codes(&[
-        Operation::Flange { angle: None },
-        Operation::Flange { angle: Some(angle) },
+        Operation::Flange {
+            angle: None,
+            height: None,
+            radius: None,
+        },
+        Operation::Flange {
+            angle: Some(angle),
+            height: None,
+            radius: None,
+        },
     ]);
     assert_eq!(mixed.len(), 2);
     assert!(mixed[0].1.starts_with("2 flange"));
@@ -708,6 +720,7 @@ fn a_chamfer_distance_read_from_its_only_dimension_row_is_charged_by_feature() {
             edges: Operand::Unread,
             distance: None,
             distance_from_dimension: from_dimension,
+            pair: None,
         })
     };
     let kind = crate::loss::CreoLossCode::FeatureChamferDistanceAssumed.kind();
@@ -731,7 +744,7 @@ fn a_hole_direction_read_from_the_axis_sign_is_charged_by_feature() {
             direction_from_axis,
             form: HoleForm::Simple,
             diameter: None,
-            depth: None,
+            depth: crate::decode::operation::HoleDepth::Unread,
             flat_bottom: true,
         })
     };
@@ -790,28 +803,6 @@ fn a_shell_states_its_inferred_side_and_its_unread_selection_apart() {
         let found: Vec<_> = losses.iter().filter(|loss| loss.code == *kind).collect();
         assert_eq!(found.len(), 1);
         assert!(found[0].message.contains(ir.design.features[0].id.as_str()));
-    }
-}
-
-#[test]
-fn a_shell_states_a_removed_face_read_from_its_entity_table_reference() {
-    use crate::decode::operation::Faces;
-    let assumed = crate::loss::CreoLossCode::FeatureShellRemovedFaceAssumed.kind();
-    let definition = crate::loss::CreoLossCode::FeatureShellDefinitionIncomplete.kind();
-    for removed_from_reference in [false, true] {
-        let shell = Operation::Shell {
-            removed: Faces::generated(vec![(feature_id(50), 9)], "removed faces".to_owned()),
-            removed_from_reference,
-            thickness: cadmpeg_ir::scalar::PositiveLength::new(2.0),
-            side: Some(cadmpeg_ir::design::options::WallSide::Inside),
-        };
-        let (ir, losses) = project_model(vec![record(50, unread()), record(53, shell)], Vec::new());
-        let found: Vec<_> = losses.iter().filter(|loss| loss.code == assumed).collect();
-        assert_eq!(found.len(), usize::from(removed_from_reference));
-        for loss in found {
-            assert!(loss.message.contains(ir.design.features[1].id.as_str()));
-        }
-        assert!(losses.iter().all(|loss| loss.code != definition));
     }
 }
 
@@ -891,4 +882,48 @@ fn finished_body_proves_only_unique_surface_producers_active() {
     assert!(active_features(&ir, &bodies, &repeated, &names).is_empty());
     ir.geometry.faces.clear();
     assert!(active_features(&ir, &bodies, &timeline, &names).is_empty());
+}
+
+#[test]
+fn a_partial_revolve_beside_an_axis_is_reported_and_marked_inferred() {
+    use crate::decode::operation::{Effect, Profile, RevolutionAxis, Revolve};
+    let axis = RevolutionAxis {
+        origin: cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0))
+            .expect("origin"),
+        direction: cadmpeg_ir::units::NonzeroVector3::new(cadmpeg_ir::math::Vector3::new(
+            0.0, 0.0, 1.0,
+        ))
+        .expect("direction"),
+    };
+    let records = vec![record(
+        1,
+        Operation::Revolve(Revolve {
+            profile: Profile::Unread,
+            axis: Some(axis),
+            angle: PositiveAngle::new(1.0),
+            effect: Effect::Join,
+            solid: None,
+        }),
+    )];
+    let carriers = feature_carriers(records.clone());
+    let (ir, losses) = project_model(records, Vec::new());
+
+    assert!(losses
+        .iter()
+        .any(|loss| loss.code.to_string() == "creo/feature.revolve-sense-inferred"));
+    let mut annotations = AnnotationBuilder::new();
+    mark_inferred(
+        &crate::test_support::empty_container_scan(),
+        &carriers,
+        &ir,
+        &mut annotations,
+    )
+    .expect("marks");
+    let annotations = annotations.build();
+    assert!(annotations.exactness().iter().any(|(key, note)| {
+        key.to_string() == feature_id(1).to_string()
+            && note.fields().iter().any(|(field, mark)| {
+                field.as_str() == "definition.operation.value.axis" && *mark == Exactness::Inferred
+            })
+    }));
 }

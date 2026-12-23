@@ -874,3 +874,38 @@ fn a_legacy_spline_carrier_whose_poles_overflow_stays_native_and_charges_its_cod
     assert_eq!(charged.len(), 1);
     assert!(charged[0].message.contains("42"));
 }
+
+#[test]
+fn plane_prototype_frame_slot_matrix_places_an_inclined_plane_at_the_origin() {
+    let row_u = [0x6e, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33];
+    let minus_v = [0xbc, 0x99, 0x99, 0x99, 0x99, 0x99, 0x9a];
+    let row_v = [0x74, 0x99, 0x99, 0x99, 0x99, 0x99, 0x9a];
+    let one = [0x7b, 0, 0, 0, 0, 0, 0];
+    let mut body = Vec::new();
+    for slot in [
+        &row_u[..],
+        &minus_v,
+        &[0x18],
+        &row_v,
+        &row_u,
+        &[0x18],
+        &[0x18],
+        &[0x18],
+        &one,
+    ] {
+        body.extend_from_slice(slot);
+    }
+    body.extend_from_slice(&[0x18, 0xe5]);
+
+    let (origin, normal, u_axis) =
+        super::frame_slot_plane_frame(&body).expect("orthonormal frame-slot matrix");
+    assert_eq!(origin, [0.0; 3]);
+    assert_eq!(normal, [0.0, 0.0, 1.0]);
+    assert_eq!(u_axis, [0.6, 0.8, 0.0]);
+
+    let mut mirrored = body.clone();
+    let last_direction = mirrored.len() - 2 - one.len();
+    mirrored[last_direction] = 0xc3;
+    assert_eq!(super::frame_slot_plane_frame(&mirrored), None);
+    assert_eq!(super::frame_slot_plane_frame(&body[..body.len() - 1]), None);
+}

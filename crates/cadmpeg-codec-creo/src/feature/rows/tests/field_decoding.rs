@@ -83,6 +83,37 @@ fn named_datum_row_decodes_one_geometry_table() {
     );
 }
 
+fn datum_ids_of(entries: &[u8]) -> Option<Vec<u32>> {
+    let mut row = named_datum_row();
+    row.body = [
+        b"\xe0\x00dtm_id_tab\0\xf2\xf8\x02\xf7\x57\xfb\xe2".as_slice(),
+        entries,
+    ]
+    .concat()
+    .try_into()
+    .expect("datum row");
+    let tables = super::super::geometry_tables(std::slice::from_ref(&row))
+        .expect("labelled datum table decodes");
+    tables[0].kind.datum_ids().map(<[u32]>::to_vec)
+}
+
+#[test]
+fn labelled_datum_table_reads_a_positional_second_entry() {
+    assert_eq!(
+        datum_ids_of(b"\xe0\x01dtm_id\0\x4c\xe0\x01dim_id\0\xf6\xf1\xf7\x57\xe2\x4e\xf6"),
+        Some(vec![76, 78])
+    );
+}
+
+#[test]
+fn labelled_datum_table_refuses_an_entry_of_another_class() {
+    assert_eq!(
+        datum_ids_of(b"\xe0\x01dtm_id\0\x4c\xe0\x01dim_id\0\xf6\xf1\xf7\x58\xe2\x4e\xf6"),
+        None
+    );
+    assert_eq!(datum_ids_of(b"\xe0\x01dtm_id\0\x4c"), None);
+}
+
 #[test]
 fn overlapping_replay_arrays_are_not_a_pair() {
     // Array ends can pass the next opener because an id byte may itself be an
@@ -249,6 +280,7 @@ fn revolution_row(choices: &[u8]) -> FeatureRow {
 fn angular_dimension(feature_id: u32, value: Option<f64>, offset: usize) -> ModelDimension {
     ModelDimension {
         dim_type: ANGULAR_DIMENSION_TYPE,
+        attribute: None,
         feature_id: Some(feature_id),
         value,
         offset,
@@ -266,6 +298,7 @@ fn to_angle_mode_with_one_360_degree_dimension_is_a_full_turn() {
             angular_dimension(17, Some(360.0), 500),
             ModelDimension {
                 dim_type: 2,
+                attribute: None,
                 feature_id: Some(17),
                 value: Some(67.0),
                 offset: 520,
@@ -446,6 +479,63 @@ fn full_turn_two_dimensions_or_no_value_state_no_partial_angle() {
         assert_eq!(
             super::super::partial_revolution_degrees(rows, &dimensions, 17),
             None
+        );
+    }
+}
+
+fn form_row(feature_id: u32, form: u8) -> crate::feature::rows::FeatureRow {
+    let mut body = b"\xe3\xf6\x83\x95\xe1".to_vec();
+    body.push(form);
+    crate::feature::rows::FeatureRow {
+        feature_id,
+        root_schema_class: Some(crate::feature::schema::SchemaClass::Protrusion),
+        stream_offset: 0,
+        body: body.try_into().expect("two-byte row"),
+        body_offset: 100,
+        offset: 99,
+    }
+}
+
+#[test]
+fn one_form_over_every_row_is_read() {
+    let rows = [form_row(7, 4), form_row(7, 4), form_row(8, 8)];
+    assert_eq!(crate::feature::rows::unanimous_form(&rows, 7), Some(4));
+}
+
+#[test]
+fn rows_that_state_two_forms_or_no_row_state_none() {
+    let mixed = [form_row(7, 4), form_row(7, 8)];
+    assert_eq!(crate::feature::rows::unanimous_form(&mixed, 7), None);
+    assert_eq!(
+        crate::feature::rows::unanimous_form(&[form_row(8, 8)], 7),
+        None
+    );
+}
+
+#[test]
+fn the_form_index_gives_every_feature_its_one_form() {
+    let unformed = |feature_id| crate::feature::rows::FeatureRow {
+        body: b"\xe3\xf6".to_vec().try_into().expect("two-byte row"),
+        ..form_row(feature_id, 0)
+    };
+    let rows = [
+        form_row(7, 4),
+        form_row(9, 4),
+        unformed(10),
+        form_row(8, 8),
+        form_row(9, 8),
+        form_row(7, 4),
+        form_row(10, 4),
+        form_row(9, 4),
+        form_row(11, 1),
+        unformed(11),
+    ];
+    let forms = crate::feature::rows::unanimous_forms(&rows);
+    for feature_id in 6..=12 {
+        assert_eq!(
+            forms.get(&feature_id).copied(),
+            crate::feature::rows::unanimous_form(&rows, feature_id),
+            "{feature_id}"
         );
     }
 }
