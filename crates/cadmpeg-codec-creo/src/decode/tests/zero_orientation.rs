@@ -1063,7 +1063,6 @@ fn saved_spline_collocation_interpolates_points_and_endpoint_derivatives() {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
-                construction: false,
                 external_id: 42,
                 body: Vec::new(),
                 offset: 20,
