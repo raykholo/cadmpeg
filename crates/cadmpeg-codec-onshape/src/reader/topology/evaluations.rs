@@ -189,7 +189,7 @@ fn resolve_picks<O: cadmpeg_ir::design::selection::MemberOrder>(
     let Picks::Named(members) = &selection.picks else {
         return Ok(());
     };
-    let mut picks = members.clone().into_vec();
+    let mut picks = members.as_slice().to_vec();
     for picked in &mut picks {
         let Some(native) = &picked.native else {
             continue;
