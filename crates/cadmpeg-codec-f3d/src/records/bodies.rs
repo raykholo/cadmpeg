@@ -332,7 +332,7 @@ impl From<DesignBodyBounds> for DesignBodyBoundsWire {
         let [x, y, z] = value.corners.minimum();
         Self {
             entity_suffix: value.entity_suffix(),
-            record_indices: value.record_indices(),
+            record_indices: value.record_indices,
             id: value.id.into_string(),
             entity_byte_offset: value.entity_byte_offset,
             record_byte_offsets: value.record_byte_offsets,
