@@ -351,6 +351,48 @@ fn group_suppressed_state_is_the_u32_at_object_offset_12() {
     }
 }
 
+#[test]
+fn construction_state_bit_0x10_states_suppression() {
+    let states = [
+        (0x10, true),
+        (0x00, false),
+        (0x0500_0A02, false),
+        (0x12, true),
+    ];
+    for (state, suppressed) in states {
+        let listed = listed_of(&[Feature::ConstructionState(state)]);
+        assert_eq!(listed[0].kind, Kind::Other("CLSID_JMConstruction".into()));
+        assert_eq!(listed[0].suppressed, Some(suppressed), "{state:#x}");
+    }
+}
+
+#[test]
+fn construction_state_needs_the_bytes_after_the_class_identifier() {
+    let mut object = vec![0; 8];
+    object.extend(crate::test_support::construction_body(0x10));
+    let read = |bytes: &[u8]| super::suppressed("CLSID_JMConstruction", bytes);
+    assert_eq!(read(&object), Some(true));
+    for length in [0, 12, 16, 32, object.len() - 1] {
+        assert_eq!(read(&object[..length]), None, "{length}");
+    }
+    for at in 32..40 {
+        let mut other = object.clone();
+        other[at] ^= 0x01;
+        assert_eq!(read(&other), None, "{at}");
+    }
+}
+
+#[test]
+fn a_listed_sketch_and_reference_plane_are_not_suppressed() {
+    let listed = listed_of(&[
+        Feature::Other("CLSID_JProfile"),
+        Feature::Other("ReferencePlaneObject"),
+        Feature::Other("CLSID_JMSketch"),
+    ]);
+    let states: Vec<_> = listed.iter().map(|entry| entry.suppressed).collect();
+    assert_eq!(states, vec![Some(false), Some(false), None]);
+}
+
 fn wanted(ids: &[u32]) -> std::collections::BTreeSet<u32> {
     ids.iter().copied().collect()
 }

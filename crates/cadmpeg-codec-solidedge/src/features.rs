@@ -25,7 +25,8 @@ use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 
 use crate::layout::{
-    folder_object, function_object, group_feature_object, navigator_prefix, part_owner_bodies,
+    construction_state, folder_object, function_object, group_feature_object, navigator_prefix,
+    part_owner_bodies,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::parts_lite::DesignEntries;
@@ -39,6 +40,10 @@ pub(crate) const GROUP_CLASS: &str = "CLSID_JMGroup";
 const FOLDER_CLASS: &str = "CLSID_JMFeatureGroup";
 /// The class of a feature that creates a construction body.
 const CONSTRUCTION_CLASS: &str = "CLSID_JMConstruction";
+/// The class of a sketch that the navigator lists directly.
+const SKETCH_CLASS: &str = "CLSID_JProfile";
+/// The class of a reference plane.
+const PLANE_CLASS: &str = "ReferencePlaneObject";
 /// The class of the object that owns the part's features.
 const OWNER_CLASS: &str = "CLSID_JMPartOwner";
 
@@ -95,13 +100,15 @@ pub(crate) enum Navigator {
 pub(crate) struct Listed {
     pub(crate) object: u32,
     pub(crate) kind: Kind,
-    /// Whether the feature is suppressed; `None` for a class that states no
-    /// state word and for an unreadable one.
+    /// Whether the feature is suppressed; `None` where no reading of the state
+    /// exists. A state of [`Kind::Other`] is assumed (§4.3).
     pub(crate) suppressed: Option<bool>,
 }
 
 /// The state-word bit of a part function that states it suppressed (§4.3).
 const SUPPRESSED_BIT: u32 = 0x10;
+/// The bytes after the class identifier that follows a state word (§4.3).
+const STATE_MARK: [u8; 8] = [0x01, 0x00, 0x00, 0x00, 0x40, 0x11, 0x7D, 0xBA];
 /// The stream that names the feature-tree items (§4.3).
 const NAMES_STREAM: &str = "PartsLiteData";
 /// The most name code units a name record can state, with its zero.
@@ -727,24 +734,66 @@ fn listed(cluster: &Cluster<'_>, types: &TypeTable, entries: &[u32]) -> Option<V
             FOLDER_CLASS => Kind::Folder(folder_members(&object)),
             other => Kind::Other(other.to_owned()),
         };
-        let suppressed = match class {
-            PART_CLASS => View::u32_le_at(object.bytes, function_object::STATE)
-                .map(|state| state & SUPPRESSED_BIT != 0),
-            GROUP_CLASS => View::u32_le_at(object.bytes, group_feature_object::SUPPRESSED)
-                .and_then(|state| match state {
-                    0 => Some(false),
-                    1 => Some(true),
-                    _ => None,
-                }),
-            _ => None,
-        };
         features.push(Listed {
             object: id,
             kind,
-            suppressed,
+            suppressed: suppressed(class, object.bytes),
         });
     }
     Some(features)
+}
+
+/// Whether the object `bytes` of `class` is suppressed (§4.3).
+fn suppressed(class: &str, bytes: &[u8]) -> Option<bool> {
+    match class {
+        PART_CLASS => {
+            View::u32_le_at(bytes, function_object::STATE).map(|state| state & SUPPRESSED_BIT != 0)
+        }
+        GROUP_CLASS => match View::u32_le_at(bytes, group_feature_object::SUPPRESSED)? {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        },
+        CONSTRUCTION_CLASS => {
+            let end = construction_state::MARK.checked_add(STATE_MARK.len())?;
+            if bytes.get(construction_state::MARK..end)? != STATE_MARK {
+                return None;
+            }
+            View::u32_le_at(bytes, construction_state::STATE)
+                .map(|state| state & SUPPRESSED_BIT != 0)
+        }
+        SKETCH_CLASS | PLANE_CLASS => Some(false),
+        _ => None,
+    }
+}
+
+/// Charge the suppressed states of `listed` that rest on an assumption (§4.3).
+fn charge_assumed_states(listed: &[Listed], losses: &mut Vec<LossNote>) {
+    let mut constructions = 0_usize;
+    let mut stateless = 0_usize;
+    for entry in listed.iter().filter(|entry| entry.suppressed.is_some()) {
+        match &entry.kind {
+            Kind::Other(class) if class == CONSTRUCTION_CLASS => constructions += 1,
+            Kind::Other(_) => stateless += 1,
+            _ => {}
+        }
+    }
+    let mut readings = Vec::new();
+    if constructions > 0 {
+        readings.push(format!(
+            "{constructions} construction object(s) take the suppressed bit of a part function \
+             in the state word before their class identifier"
+        ));
+    }
+    if stateless > 0 {
+        readings.push(format!(
+            "{stateless} sketch(es) and reference plane(s) hold no known suppressed state and \
+             are read as not suppressed"
+        ));
+    }
+    if !readings.is_empty() {
+        losses.push(SolidEdgeLossCode::FeatureSuppressionAssumed.note(readings.join("; ")));
+    }
 }
 
 /// The member object identifiers of a `CLSID_JMFeatureGroup` object (§4.3): a
@@ -842,9 +891,9 @@ fn function_family(function: &str) -> Option<OperationFamily> {
 fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
     let family = match kind {
         Kind::Group => Some(OperationFamily::Pattern),
-        Kind::Other(class) if class == "CLSID_JProfile" => Some(OperationFamily::Sketch),
+        Kind::Other(class) if class == SKETCH_CLASS => Some(OperationFamily::Sketch),
         Kind::Function(Some(function)) => function_family(function),
-        Kind::Other(class) if class == "ReferencePlaneObject" => Some(OperationFamily::Datum),
+        Kind::Other(class) if class == PLANE_CLASS => Some(OperationFamily::Datum),
         Kind::Function(None) | Kind::Other(_) => None,
         Kind::Folder(_) | Kind::Unreadable => return None,
     };
@@ -912,7 +961,7 @@ fn folder_run(members: &[u32], index: &BTreeMap<u32, u32>, name: Option<String>)
 
 /// The features of `listed` in order, the folders over them, and a loss for
 /// each kind no family covers, each folder that does not state a run of
-/// features and each feature with no readable suppression state.
+/// features and each feature with no readable or an assumed suppression state.
 fn timeline(
     listed: &[Listed],
     names: &BTreeMap<u32, String>,
@@ -1000,6 +1049,7 @@ fn timeline(
             "the suppressed state of {unread_state} feature(s) is not read"
         )));
     }
+    charge_assumed_states(listed, losses);
     Some(Timeline {
         features,
         folders,

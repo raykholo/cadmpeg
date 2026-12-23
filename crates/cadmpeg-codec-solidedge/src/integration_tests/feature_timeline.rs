@@ -260,6 +260,46 @@ fn full_decode_states_group_suppression_from_the_group_state_word() {
         .any(|code| code == "feature.suppression-unread"));
 }
 
+/// The messages of the losses with the code `code`.
+fn messages(result: &cadmpeg_ir::codec::DecodeResult, code: &str) -> Vec<String> {
+    result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code.local_code() == code)
+        .map(|loss| loss.message.clone())
+        .collect()
+}
+
+#[test]
+fn full_decode_charges_the_assumed_suppressed_states_once() {
+    use test_support::Feature;
+
+    let result = decode(test_support::feature_document(&[
+        Feature::PartState("JMProtrusionFunction", 0x00),
+        Feature::ConstructionState(0x10),
+        Feature::ConstructionState(0x00),
+        Feature::Other("ReferencePlaneObject"),
+    ]));
+    let (_, suppressed) = timeline_of(&result);
+    assert_eq!(
+        suppressed,
+        vec![Some(false), Some(true), Some(false), Some(false)]
+    );
+    assert!(messages(&result, "feature.suppression-unread").is_empty());
+    let assumed = messages(&result, "feature.suppression-assumed");
+    assert_eq!(assumed.len(), 1);
+    assert!(assumed[0].contains("2 construction object(s)"));
+    assert!(assumed[0].contains("1 sketch(es) and reference plane(s)"));
+
+    // A part function and a group state their own suppression.
+    let result = decode(test_support::feature_document(&[
+        Feature::PartState("JMProtrusionFunction", 0x00),
+        Feature::GroupState(1),
+    ]));
+    assert!(messages(&result, "feature.suppression-assumed").is_empty());
+}
+
 #[test]
 fn full_decode_names_a_folder_from_the_names_stream() {
     use cadmpeg_ir::design::container::Container;

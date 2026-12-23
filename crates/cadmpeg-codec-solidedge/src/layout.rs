@@ -148,6 +148,16 @@ pub(crate) mod group_feature_object {
     pub(crate) const SUPPRESSED: usize = 12;
 }
 
+/// Byte offsets for the `construction_state` record.
+///
+/// Spec §4.3. Record length 40 B.
+pub(crate) mod construction_state {
+    /// Offset of `state` (`u32`, little-endian). Spec §4.3.
+    pub(crate) const STATE: usize = 12;
+    /// Offset of `mark` (`bytes[8]`). Spec §4.3.
+    pub(crate) const MARK: usize = 32;
+}
+
 /// Byte offsets for the `folder_object` record.
 ///
 /// Spec §4.3. Record length 12 B.

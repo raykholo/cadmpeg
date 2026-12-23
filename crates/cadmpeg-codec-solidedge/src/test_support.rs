@@ -363,6 +363,16 @@ pub(crate) fn type_table_with_declaration_words(
     table
 }
 
+/// The body of a construction object that ends after the bytes that follow its
+/// class identifier (§4.3).
+pub(crate) fn construction_body(state: u32) -> Vec<u8> {
+    let mut body = 1_u32.to_le_bytes().to_vec();
+    body.extend_from_slice(&state.to_le_bytes());
+    body.extend_from_slice(&[0x5A; 16]);
+    body.extend_from_slice(&[0x01, 0x00, 0x00, 0x00, 0x40, 0x11, 0x7D, 0xBA]);
+    body
+}
+
 /// One feature of [`feature_document`].
 pub(crate) enum Feature<'a> {
     /// A `CLSID_JMPart` with this function name.
@@ -381,6 +391,8 @@ pub(crate) enum Feature<'a> {
     Group,
     /// A `CLSID_JMGroup` with this `u32` suppressed state.
     GroupState(u32),
+    /// A `CLSID_JMConstruction` with this state word.
+    ConstructionState(u32),
     /// A `CLSID_JMFeatureGroup` that lists these member object identifiers.
     Folder(&'a [u32]),
     /// A `CLSID_JMFeatureGroup` whose pairs carry the marker 2.
@@ -515,6 +527,13 @@ pub(crate) fn feature_document_streams(
             Feature::PartState(function, state) => (1, part_body_state(function, *state)),
             Feature::Group => (2, vec![0; 4]),
             Feature::GroupState(state) => (2, [1_u32.to_le_bytes(), state.to_le_bytes()].concat()),
+            Feature::ConstructionState(state) => {
+                classes.push("CLSID_JMConstruction");
+                (
+                    u16::try_from(classes.len() - 1).unwrap(),
+                    construction_body(*state),
+                )
+            }
             Feature::Folder(members) => (5, folder_body(members, 1)),
             Feature::FolderBadMarker(members) => (5, folder_body(members, 2)),
             Feature::Other(class) => {

@@ -447,6 +447,29 @@ The `u32` at object offset 12 of a `CLSID_JMGroup` object is its suppressed
 state. The value `1` states that the feature is suppressed and the value `0`
 states that it is not.
 
+In a `CLSID_JMPart` object, a 16-byte class identifier at offset 12 follows
+the state word (§4.2), and the bytes `01 00 00 00 40 11 7D BA` at offset 28
+follow the identifier. A `CLSID_JMConstruction` object holds the same sequence four bytes later:
+
+| Offset | Field |
+| ---: | --- |
+| 8 | `u32` |
+| 12 | `u32` state word of the construction object |
+| 16 | 16-byte class identifier of the construction |
+| 32 | the bytes `01 00 00 00 40 11 7D BA` of the construction object |
+
+The decoder assumes that bit `0x10` of this word has the meaning that it has
+in a part. When the bytes at offset 32 differ, or the object ends before
+offset 40, the state is unread.
+
+No field of a listed `CLSID_JProfile` or `ReferencePlaneObject` object is
+known to state suppression. The decoder assumes that such a sketch or plane is
+not suppressed.
+
+Each of these assumptions charges `feature.suppression-assumed`. A feature
+whose state is unread has no suppressed state and charges
+`feature.suppression-unread`. DR-3814 lists the saves that prove the states.
+
 The last-feature identifier of the navigator (§4.1) is the rollback
 position. The features up to and including that feature are built. The
 listed features after it are rolled back. When the identifier is the last

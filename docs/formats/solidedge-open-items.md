@@ -387,6 +387,14 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save a base part with one construction offset and an unchanged second save. Save one variant per change: reverse direction, select a different face, change distance, enable closure, and use a construction surface as the source. Reopen and rebuild each variant. Compare the function slots and proxy payloads.
 
+### DR-3814. Suppressed state of constructions, sketches and planes
+
+**Question.** Does bit `0x10` of the state word of a construction object state suppression, and which field states that a listed sketch, a listed reference plane or an assembly copy is suppressed?
+
+**Known.** `solidedge.md` §4.3 states the state word of a part, the state word position in a `CLSID_JMConstruction` object and the byte sequence that both share. Bit `0x10` is clear in the construction objects read. In a listed `CLSID_JProfile` object, the byte at offset 12 is `0`, and it is `1` or `2` in a profile that a feature owns; the `u32` at offset 22 is `0x20` or `0x21`. In a listed `ReferencePlaneObject`, the `u32` at offset 8 is `2`, `3` or `7`. An active feature can use a sketch or plane with each of these values, so no value alone states suppression. In a `CLSID_JAssemblyCopyFeature` object, the `u32` at offset 8 is `0` or `0x1000`; its meaning is unread, and the decoder charges `feature.suppression-unread` for the copy.
+
+**Need.** Save a part with one extruded construction surface, one listed sketch and one parallel reference plane that no feature uses, and a second save without a change. Save one variant per change: the surface suppressed, the sketch suppressed, the plane suppressed, and each one hidden but not suppressed. Record each command that the producer refuses. Save an assembly with one mirror copy, then with that copy suppressed. Compare the objects of the changed item and the navigator.
+
 ### DR-3809. Revolve sense for a profile across the axis
 
 **Question.** Which operand selects rotation direction when the profile has points on both sides of the axis?
