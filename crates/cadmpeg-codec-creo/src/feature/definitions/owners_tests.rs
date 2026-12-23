@@ -38,9 +38,9 @@ use crate::feature::operations::OperationKind;
 use crate::feature::operations::OperationName;
 use crate::feature::rows::FeatureGeometryTable;
 use crate::feature::rows::FeatureGeometryTableKind;
-use crate::feature::segment_rows::SegmentRow;
 use crate::feature::rows::{FeatureRow, FeatureRowBody};
 use crate::feature::schema::SchemaClass;
+use crate::feature::segment_rows::SegmentRow;
 use std::collections::BTreeSet;
 
 #[test]
