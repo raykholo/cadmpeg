@@ -69,18 +69,19 @@ pub(crate) fn document(
     document_of(function, words, source_groups(sources), patterns, slots)
 }
 
-/// As [`document`], but the first entry of the member list of the first source
-/// names no object, and the second member table (§5.1) names its curve.
+/// As [`document`], but the last entry of the member list of the first source
+/// holds `stale`, and the second member table (§5.1) names its curve.
 pub(crate) fn document_with_replaced_member(
     function: &str,
     words: &[(usize, u32)],
     sources: &[&[Member2d]],
     patterns: &[Pattern<'_>],
+    stale: u32,
 ) -> Vec<u8> {
     let count = u32::try_from(sources[0].len()).unwrap();
     let current: Vec<u32> = (200..200 + count).collect();
     let mut first = current.clone();
-    first[0] = 999;
+    *first.last_mut().unwrap() = stale;
     let mut extra = source_groups(sources);
     let list = extra.iter_mut().find(|object| object.id == 102).unwrap();
     list.body = profile_2d_body(&first);

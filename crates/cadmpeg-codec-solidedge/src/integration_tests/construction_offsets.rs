@@ -149,12 +149,15 @@ fn construction_offset_truncated_distance_retains_unstated_feature() {
 
 #[test]
 fn a_construction_of_another_function_stays_native_under_its_name() {
-    let result = decoded("JMMysteryFunction", 0, 128);
-    assert!(matches!(
-        &construction(&result).definition.operation,
-        FeatureOperation::Native { kind, .. } if kind.as_str() == "solidedge:JMMysteryFunction"
-    ));
-    assert!(charges(&result, "feature.kind-unknown"));
+    for function in ["JMMysteryFunction", "JMPartCopyFunction"] {
+        let result = decoded(function, 0, 128);
+        let FeatureOperation::Native { kind, .. } = &construction(&result).definition.operation
+        else {
+            panic!("expected a native operation");
+        };
+        assert_eq!(kind.as_str(), format!("solidedge:{function}"));
+        assert!(charges(&result, "feature.kind-unknown"));
+    }
 }
 
 /// A document whose offset surface takes the faces of `proxy`.

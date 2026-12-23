@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Synthetic hem, contour flange, unfold, refold and close-corner documents
-//! (`docs/formats/solidedge.md` §15.4 to §15.7).
+//! (`docs/formats/solidedge.md` §15.4 to §15.8).
 
 use super::{
     feature_with_streams, part_body, profile_2d_body, profile_group, put_reals, put_words,

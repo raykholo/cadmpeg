@@ -214,7 +214,10 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
     );
     let to_end = kind == Some(KIND_TO_END);
     let width = if to_end && attached.is_some() {
-        assume("the extent kind 14 is read as the full length of each edge");
+        assume(
+            "the extent kind 14 is read as the full length of each edge; the codes after the \
+             relief length are not read",
+        );
         Some(FlangeWidth::Full)
     } else {
         if to_end {
@@ -253,16 +256,6 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
             &mut native_options,
         ),
     );
-    let from_edge = attached
-        .zip(profile_start(ir, &sketch, &frame))
-        .is_some_and(|(end, start)| (end - start).norm() <= EPS_ATTACHMENT);
-    let side = if codes == (Some(THICKNESS_SIDE_RIGHT), Some(PROJECTION_SIDE_RIGHT)) && from_edge {
-        assume("the side codes 3 and 2 are read as the sheet to the right of the profile");
-        Some(WallSide::Right)
-    } else {
-        reader.report("the side codes and the profile start do not give the side of the sheet");
-        None
-    };
     let thickness = reader
         .double(slots::THICKNESS, "thickness")
         .and_then(|metres| {
@@ -271,11 +264,24 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
                 reader.report(&format!("the thickness {metres} is not positive"));
             }
             value
-        })
-        .map(|value| Thickness::OneSide {
-            value: Some(value),
-            side,
         });
+    let from_edge = attached
+        .zip(profile_start(ir, &sketch, &frame))
+        .is_some_and(|(end, start)| (end - start).norm() <= EPS_ATTACHMENT);
+    let side = if codes == (Some(THICKNESS_SIDE_RIGHT), Some(PROJECTION_SIDE_RIGHT)) && from_edge {
+        // A side without a thickness is not stated, so it charges no assumption.
+        if thickness.is_some() {
+            assume("the side codes 3 and 2 are read as the sheet to the right of the profile");
+        }
+        Some(WallSide::Right)
+    } else {
+        reader.report("the side codes and the profile start do not give the side of the sheet");
+        None
+    };
+    let thickness = thickness.map(|value| Thickness::OneSide {
+        value: Some(value),
+        side,
+    });
     let radius = reader
         .double(slots::RADIUS, "bend radius")
         .and_then(|metres| {

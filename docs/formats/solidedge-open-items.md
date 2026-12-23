@@ -38,7 +38,7 @@
 
 **Question.** Which field separates a mirror copy from a pattern in a `CLSID_JMGroup` feature, where do functions outside §5.3 and `CLSID_JMGroup` features store their profiles, and where do swept, lofted, hole, round, chamfer and thin-wall features store their operands?
 
-**Known.** A `CLSID_JMGroup` object has a different layout from a `CLSID_JMPart` object after its frame. A `CLSID_JMPart` object stores its function name at the position in §4.2. The profile positions for the nine functions in §5.3 are settled. Extruded and revolved features store their parameters in the slots of §6.1. Swept and lofted features store their first profile at the §5.3 position. The profile object stores its own frame and a plane identifier. The plane class and equality of its origin, `A` and `B` with the profile frame are unverified. A navigator profile can use the frame and profile-2d list of §5.1 directly. The decoder assumes standalone sketch ownership. Fields after the stated profile prefix remain opaque. Section 6.6 states the name-relative reference slots of a part copy. The decoder assumes a linked stored body and x, y and z scale factors, with `feature.part-copy-assumed`. It keeps readable numeric slots as native options and states a readable site link as an external product definition. Equal positive scale factors also state uniform scale. The slot at 180 holds the mirror plane; it states the placement as a reflection, or as the identity when it is `0`. Source picks, associativity and link state remain unread; `feature.part-copy-unread` names them and the feature is unstated. Section 6.6 resolves the result body when the part copy is the only feature that can change body state and the document has one design body. Other result-body associations remain unread. A first source slot of another class keeps the operation native.
+**Known.** A `CLSID_JMGroup` object has a different layout from a `CLSID_JMPart` object after its frame. A `CLSID_JMPart` object stores its function name at the position in §4.2. The profile positions for the nine functions in §5.3 are settled. The group fields after the counted seed list of a smart pattern (§8.1), which can state suppressed occurrences, are not read. Extruded and revolved features store their parameters in the slots of §6.1. Swept and lofted features store their first profile at the §5.3 position. The profile object stores its own frame and a plane identifier. The plane class and equality of its origin, `A` and `B` with the profile frame are unverified. A navigator profile can use the frame and profile-2d list of §5.1 directly. The decoder assumes standalone sketch ownership. Fields after the stated profile prefix remain opaque. Section 6.6 states the name-relative reference slots of a part copy. The decoder assumes a linked stored body and x, y and z scale factors, with `feature.part-copy-assumed`. It keeps readable numeric slots as native options and states a readable site link as an external product definition. Equal positive scale factors also state uniform scale. The slot at 180 holds the mirror plane; it states the placement as a reflection, or as the identity when it is `0`. Source picks, associativity and link state remain unread; `feature.part-copy-unread` names them and the feature is unstated. Section 6.6 resolves the result body when the part copy is the only feature that can change body state and the document has one design body. Other result-body associations remain unread. A first source slot of another class keeps the operation native.
 
 **Need.** Save a smart pattern with one suppressed occurrence, and compare the group fields after its seed list. Save a fast mirror with only the seed changed, then with only the plane changed. Compare group slots 106 and 337 and the function slot at name end + 68. Confirm that these operands state one mirror of the seed. Save a base part with one standalone profile. Save separate copies with only the profile geometry changed, only its plane changed, and only its visibility changed. Save another copy that consumes that profile in an extrusion. Compare the navigator entries and profile references to establish ownership and state. Save mirror and pattern documents with one parameter changed. Save features with functions outside §5.3 with only the profile changed. Save documents of each other feature kind that differ in one parameter. Compare the feature operands. Save a profile on a moved or rotated plane and compare the profile frame with the referenced plane record. For a part copy, establish the source selection, the order of scale and reflection, link state and result-body association: start with one asymmetric source body and a destination with one linked part copy at its default placement. Save the source and destination, then save the unchanged destination again. Make each variant from the first destination, with exactly one change: translate along one axis; rotate about one axis; change uniform scale; mirror about a plane that does not contain the origin, at scale 1 and at scale 2; disable the source link; replace the source with a second document; select a different source body. Export the destination result for each variant. Also edit one source parameter and rebuild the linked destination. Compare the feature, referenced objects, document-link streams and result-body association. Use the unchanged second save to exclude save noise.
 
@@ -318,14 +318,20 @@ selector and the scope of the projection preference.
 
 ### DR-1255. Drawing curve selectors and table ownership
 
-**Question.** Which selectors store weights, closed spline forms, secondary
-curve styles, whole-curve display state and indirect view ownership?
+**Question.** Which nonzero values can the spline weight word have, which fields
+store closed spline forms, and what separates selectors 2 and 3 and the undrawn
+values 0, 4, 10 and 11?
 
 **Known.** Primary tables store lines, full and segmented conics, circular arcs
 and polynomial splines. A secondary counted list stores silhouette curves,
-model face identifiers and trailing selectors. Hidden secondary lines have
-a distinct flag. Direct class-qualified view references select candidate owners.
-Auxiliary words, secondary selectors and indirect ownership remain unresolved. Selector 6 stores display bytes and interval limits; further clipping within a displayed line interval remains unresolved.
+model face identifiers and trailing selectors. A typed relation from the view
+table to the drawing view selects the owner. The word 1 after the poles of a
+spline precedes one weight for each pole. Selector 1 selects visible edges
+and selectors 2 and 3 select hidden edges. Selectors 4, 10 and 11 select
+undrawn curves. Selector 6 stores one display byte for each interval, with the
+same values, and the interval limits. Display byte 0 selects an undrawn
+interval; another drawn curve can lie on it. The trailing secondary selectors
+remain unresolved.
 The final selector is the whole-curve display candidate: `drawing_curve_line.flag`,
 `drawing_arc.flag`, `drawing_curve_circle.flag2` and
 `drawing_spline_tail.flag3` in the layout table. The candidate comparison has
@@ -341,13 +347,11 @@ The final selector is the whole-curve display candidate: `drawing_curve_line.fla
 
 The 16 curves under investigation comprise 12 lines and four splines with
 selector 4. The other four selector-4 curves are lines. The unmatched
-selector-6 curve is a displayed line interval. For the spline candidates,
+selector-6 curve is a line interval with display byte 0. For the spline candidates,
 `drawing_spline_tail.flag` is 0, `polynomial` is 1, `flag2` is 1 and
 `closed` is 0 in all four unmatched and all 20 matched splines. These fields
 do not separate the two groups. Selector 4 separates the unmatched whole
-curves, but the hidden-edge and suppressed-display meanings remain unresolved.
-The decoder retains its assumed undrawn state until a controlled display
-change establishes the selector meaning.
+curves.
 
 **Need.** Keep geometry fixed and change hidden-edge display, whole-curve
 suppression, line style and width separately. Compare the final selector
@@ -359,11 +363,11 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 ### DR-1272. View-table prefix boundaries
 
-**Question.** Which prefix fields select the start of the counted curve sequence?
+**Question.** What do the prefix entries, the group reference and the lists after each curve group of a view table store?
 
-**Known.** The view-table layout has an unresolved region after the two orientation vectors and before the curve count. An extended prefix ends with an all-ones sentinel. The decoder uses this sentinel as an assumed boundary when the fixed count cannot fit the remaining bytes. The curve grammar includes lines, conics, arcs and polynomial splines. The secondary sequence adds two selector bytes to each curve record.
+**Known.** Ten unresolved bytes follow the two orientation vectors. A `u32` count and entries of 33 bytes follow, then one unresolved byte and the `u32` group count. Each curve group stores a `u32` reference, an all-ones marker, the primary records, the secondary records, two zero words, a counted list of `u32` pairs and a zero word. The group reference is a small ordinal or all ones. A counted list of unresolved records follows the last group.
 
-**Need.** Keep the model and view orientation fixed. Change the view display mode and model reference separately. Compare the prefix fields and the boundaries of both curve sequences.
+**Need.** Use an assembly drawing with two parts. Keep the view orientation fixed. Change the view display mode, hide one part and add one part in separate saves. Compare the prefix entries, the group references and the pairs with the part occurrences and the model edge identifiers.
 
 ### DR-3812. Drawing annotation placement and background text
 
@@ -467,7 +471,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which stored fields carry the unread sheet-metal rule parameters, bend methods, relief controls, and secondary flange/hem/contour-flange/corner operands?
 
-**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines thirteen `sheet-metal.*` loss codes covering undecoded or unstated fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, `contour-flange-attachment-assumed`, `corner-field-unread`, `lofted-flange-assumed`, and `lofted-flange-unread`. Section 15.8 states the slots of an attached contour flange. The meaning of the separate side codes at offsets 124 and 208, the extent kinds other than `14`, and the codes at offsets 320, 432, 460, 488, 516, 544, 572, 600, 628, 656, 684 and 712 are not established. The option code `57` of a lofted flange (§15.9) has no known meaning, and side code `1` is read as the left side by analogy with §6.2.
+**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines fourteen `sheet-metal.*` loss codes covering undecoded, unstated or assumed fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, `contour-thickness-assumed`, `contour-flange-attachment-assumed`, `corner-field-unread`, `lofted-flange-assumed`, and `lofted-flange-unread`. Section 15.8 states the slots of an attached contour flange. The meaning of the separate side codes at offsets 124 and 208, the extent kinds other than `14`, and the codes at offsets 320, 432, 460, 488, 516, 544, 572, 600, 628, 656, 684 and 712 are not established. The option code `57` of a lofted flange (§15.9) has no known meaning, and side code `1` is read as the left side by analogy with §6.2.
 
 **Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). For an attached contour flange, change the material side, the extent and its direction, the miter and the corner relief, one per copy, and repeat with the profile drawn towards the edge. Save a lofted flange with each thickness side and with each option of its bend construction. Compare the changed slots in the sheet-metal rule and function objects.
 

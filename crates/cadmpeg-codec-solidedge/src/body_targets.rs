@@ -532,6 +532,8 @@ mod tests {
             listed[1].kind = construction(name);
             assert_eq!(proofs(&listed), [false, true, true, true]);
         }
+        listed[1].suppressed = None;
+        assert_eq!(proofs(&listed), [false, true, true, true]);
         assert!(!super::can_change_body(&listed[1..2]));
     }
 

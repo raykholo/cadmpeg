@@ -2,7 +2,7 @@
 //! The second member table of a profile-2d object (§5.1), which names the
 //! curve of an entry whose first identifier names no profile item.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
@@ -60,16 +60,14 @@ pub(super) fn replacements(
             .object(id)
             .and_then(|object| types.class_name(object.form, object.flags))
     };
+    let second = table(list, first.len()).unwrap_or_default();
+    let listed: BTreeSet<u32> = first.iter().copied().collect();
     let mut found = BTreeMap::new();
-    for (index, (&old, &new)) in first
-        .iter()
-        .zip(&table(list, first.len()).unwrap_or_default())
-        .enumerate()
-    {
+    for (index, (&old, &new)) in first.iter().zip(&second).enumerate() {
         if old == new {
             continue;
         }
-        if first.contains(&new) {
+        if listed.contains(&new) {
             break;
         }
         let names_item = class_of(old).is_some_and(|class| {
