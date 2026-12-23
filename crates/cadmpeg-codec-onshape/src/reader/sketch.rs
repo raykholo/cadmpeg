@@ -1096,6 +1096,32 @@ fn constraint_row(
             first: entity("localFirst")?,
             second: entity("localSecond")?,
         },
+        "TANGENT" | "EQUAL" | "CONCENTRIC"
+            if parameter(constraint, "externalSecond").is_ok()
+                || parameter(constraint, "externalFirst").is_ok() =>
+        {
+            let (external, local) = if parameter(constraint, "externalSecond").is_ok() {
+                ("externalSecond", "localFirst")
+            } else {
+                ("externalFirst", "localSecond")
+            };
+            let operand = outside.operand(constraint, external)?;
+            let of = outside::curve(kind, &locus(local)?, &operand, entities)?;
+            match kind {
+                "TANGENT" => Relation::TangentOutside {
+                    of,
+                    with: operand.reference,
+                },
+                "EQUAL" => Relation::Equal {
+                    first: of,
+                    second: Reference::External(operand.reference),
+                },
+                _ => Relation::Concentric {
+                    first: of,
+                    second: Reference::External(operand.reference),
+                },
+            }
+        }
         "TANGENT" => Relation::Tangent {
             first: entity("localFirst")?,
             second: entity("localSecond")?,
@@ -1432,24 +1458,14 @@ fn constraint_row(
                     }) {
                         return Err("a directed centerline dimension is not supported yet".into());
                     }
-                    let first = locus("localFirst")?;
-                    let second = locus("localSecond")?;
-                    let (point, line) = if locus_position(&first, entities).is_ok() {
-                        (first, second)
-                    } else {
-                        (second, first)
-                    };
-                    if locus_position(&point, entities).is_err()
-                        || line.kind != LocusKind::Entity
-                        || !entities.iter().any(|e| {
-                            e.id == line.entity && matches!(e.geometry, SolvedGeometry::Line { .. })
-                        })
-                    {
-                        return Err("a centerline dimension needs one point and one line".into());
-                    }
+                    let (across, centerline) = outside::across(
+                        (locus("localFirst")?, locus("localSecond")?),
+                        measured,
+                        entities,
+                    )?;
                     Relation::DistanceAcross {
-                        point: point.into(),
-                        centerline: line.entity.into(),
+                        point: across.into(),
+                        centerline: centerline.entity.into(),
                         value,
                     }
                 }

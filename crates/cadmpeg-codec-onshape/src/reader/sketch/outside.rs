@@ -7,7 +7,7 @@
 
 use std::cell::OnceCell;
 
-use cadmpeg_ir::design::ids::ParameterId;
+use cadmpeg_ir::design::ids::{ParameterId, SketchEntityId};
 use serde_json::Value;
 
 use super::super::features::{parameter, queries, value};
@@ -591,6 +591,124 @@ pub(super) fn dimension(
                 value: parameter_id,
             })
         }
+    }
+}
+
+/// The sketch curve that a `TANGENT`, `EQUAL` or `CONCENTRIC` constraint of
+/// `kind` relates to `operand` outside the sketch, which the solved sketch
+/// must keep. A `CONCENTRIC` constraint can name its circle or arc by the
+/// center.
+pub(super) fn curve(
+    kind: &str,
+    local: &Locus,
+    operand: &Operand,
+    entities: &[SolvedEntity],
+) -> Mapping<SketchEntityId> {
+    let round = entities.iter().any(|entity| {
+        entity.id == local.entity
+            && matches!(
+                entity.geometry,
+                SolvedGeometry::Circle { .. } | SolvedGeometry::Arc { .. }
+            )
+    });
+    let whole = local.kind == LocusKind::Entity;
+    if kind == "CONCENTRIC" && !(round && (whole || local.kind == LocusKind::Center)) {
+        return Err(format!(
+            "only a sketch circle or arc can be concentric with {}",
+            operand.name
+        ));
+    }
+    if kind != "CONCENTRIC" && !whole {
+        return Err("an endpoint constraint needs explicit loci".into());
+    }
+    let at = Trace::of(
+        &Locus {
+            kind: LocusKind::Entity,
+            entity: local.entity.clone(),
+        },
+        entities,
+    )?;
+    let size = |a: f64, b: f64| (a - b).abs() <= OPERAND_TOLERANCE_MM;
+    let kept = match (kind, at, operand.trace) {
+        ("TANGENT", Trace::Line(line), Trace::Circle { center, radius })
+        | ("TANGENT", Trace::Circle { center, radius }, Trace::Line(line)) => {
+            offset(center, line).is_some_and(|across| size(across.abs(), radius))
+        }
+        (
+            "TANGENT",
+            Trace::Circle { center, radius },
+            Trace::Circle {
+                center: other,
+                radius: far,
+            },
+        ) => {
+            let [u, v] = sub(center, other);
+            let apart = u.hypot(v);
+            apart > OPERAND_TOLERANCE_MM
+                && (size(apart, radius + far) || size(apart, (radius - far).abs()))
+        }
+        ("EQUAL", Trace::Circle { radius, .. }, Trace::Circle { radius: far, .. }) => {
+            size(radius, far)
+        }
+        ("CONCENTRIC", Trace::Circle { center, .. }, Trace::Circle { center: other, .. }) => {
+            near(center, other)
+        }
+        _ => {
+            return Err(format!(
+                "the {kind} constraint between these curves and {} is not supported yet",
+                operand.name
+            ))
+        }
+    };
+    if kept {
+        Ok(local.entity.clone())
+    } else {
+        Err(format!(
+            "the solved sketch does not keep the {kind} constraint with {}",
+            operand.name
+        ))
+    }
+}
+
+/// The measured operand and the centerline of a centerline dimension between
+/// two sketch operands, whose `stated` value is twice the distance between
+/// them. Of two lines, the centerline is the construction line, and the first
+/// one where both or neither is a construction line.
+pub(super) fn across(
+    (first, second): (Locus, Locus),
+    stated: Option<f64>,
+    entities: &[SolvedEntity],
+) -> Mapping<(Locus, Locus)> {
+    const OPERANDS: &str =
+        "a centerline dimension needs a point or a line, and a line to measure across";
+    let a = Trace::of(&first, entities).map_err(|_| OPERANDS)?;
+    let b = Trace::of(&second, entities).map_err(|_| OPERANDS)?;
+    let construction = |locus: &Locus| {
+        entities
+            .iter()
+            .any(|entity| entity.id == locus.entity && entity.construction)
+    };
+    let leads = match (a, b) {
+        (Trace::Point(_), Trace::Line(_)) => false,
+        (Trace::Line(_), Trace::Point(_)) => true,
+        (Trace::Line(_), Trace::Line(_)) => construction(&first) || !construction(&second),
+        _ => return Err(OPERANDS.into()),
+    };
+    let lines = matches!((a, b), (Trace::Line(_), Trace::Line(_)));
+    let ((from, at), (centerline, line)) = if leads {
+        ((second, b), (first, a))
+    } else {
+        ((first, a), (second, b))
+    };
+    let measured = 2.0 * at.separation(&line)?;
+    match stated.map(f64::abs) {
+        Some(stated) if (measured - stated).abs() > OPERAND_TOLERANCE_MM => Err(format!(
+            "the solved sketch measures {measured} across the centerline, not the stated {stated}"
+        )),
+        None if lines => {
+            Err("the value of a centerline dimension between two lines is not read".into())
+        }
+        _ => Ok((from, centerline)),
     }
 }
 

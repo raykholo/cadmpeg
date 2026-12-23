@@ -430,6 +430,11 @@ pub(in crate::reader) enum Relation {
         first: SketchEntityId,
         second: SketchEntityId,
     },
+    /// The curve `of` touches the line or circle `with` outside the sketch.
+    TangentOutside {
+        of: SketchEntityId,
+        with: External,
+    },
     Equal {
         first: SketchEntityId,
         second: Reference,
@@ -468,7 +473,8 @@ pub(in crate::reader) enum Relation {
         second: Reference,
         value: ParameterId,
     },
-    /// `value` is twice the distance from the point to the line.
+    /// `value` is twice the distance from `point`, which is a point or a line
+    /// parallel to `centerline`, to the line `centerline`.
     DistanceAcross {
         point: Reference,
         centerline: Reference,

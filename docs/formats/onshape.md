@@ -607,10 +607,16 @@ a circle, arc or ellipse that stores no `centerId`, names that point by its
 clockwise arc follow the rule of the stored ids. A stored id with the same
 spelling takes precedence.
 
-A `CENTERLINE_DIMENSION` constraint stores its quantity in `length`. With one
-point operand and one line operand it is twice the distance from the point to
-the line, and projects as a doubled distance. Two line operands, or a
-`direction` other than `MINIMUM`, leave a native relation.
+A `CENTERLINE_DIMENSION` constraint stores its quantity in `length`. The
+quantity is twice the distance from a point operand to a line operand, or twice
+the distance between two parallel line operands, and projects as a doubled
+distance. Of two lines, the centerline is the construction line, and the first
+operand where both or neither is a construction line; the value is the same for
+each choice. The solved sketch must measure the quantity to 1e-6 mm. A point
+and a line whose quantity is not read project without that comparison; two
+lines do not. Two other operands, lines that are not parallel, a quantity that
+the solved sketch does not measure, or a `direction` other than `MINIMUM` leave
+a native relation.
 
 An `external...` parameter names one operand outside the sketch by a query. The
 decoder reads these operands:
@@ -629,6 +635,14 @@ default plane parallel to the sketch, an edge on another curve, an absent id and
 more than one query also leave a native constraint. Each case charges
 `sketch.constraint-not-supported` with the name of the operand.
 
+A `TANGENT`, `EQUAL` or `CONCENTRIC` constraint can have one external operand,
+and the solved sketch must keep it. A `TANGENT` constraint holds a line and a
+circle, or two circles, in contact. An `EQUAL` constraint holds two circles or
+arcs at one radius. A `CONCENTRIC` constraint holds a sketch circle or arc,
+named as a whole or by its center, on the center of the outside circle. A sketch
+point concentric with an outside circle stays native: CADIR `Concentric` takes
+curves only. Two outside lines and every other pair also stay native.
+
 The design states the model origin as the sketch's own origin where both are one
 point, and else as a pick of the principal origin. It states a default plane as a
 pick of the principal plane, and an edge or vertex as a native pick by its id with
@@ -639,6 +653,7 @@ puts on an outside line is `Collinear` with it.
 A `DISTANCE`, `CENTERLINE_DIMENSION` or `ANGLE` constraint can have one external
 operand, and the solved sketch must measure the stated value. A distance is
 between points, between a point and a line, or between parallel lines. A
+`CENTERLINE_DIMENSION` with an external operand needs one point and one line. A
 `HORIZONTAL` or `VERTICAL` distance needs two points. A `LENGTH`, `RADIUS` or
 `DIAMETER` constraint with an external operand stays native.
 

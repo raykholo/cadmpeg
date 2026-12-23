@@ -504,6 +504,87 @@ fn a_dimension_that_measures_another_value_stays_native() {
     validate(result);
 }
 
+/// The constraint `name` of `kind` between the sketch operand `value` and the
+/// stored circle `ring`, of radius 4 mm about (30, 30) mm.
+fn on_ring(kind: &str, name: &str, value: &str) -> Value {
+    row(
+        kind,
+        name,
+        &[
+            local("localFirst", value),
+            outside("externalSecond", "ring"),
+        ],
+    )
+}
+
+#[test]
+fn a_curve_is_held_concentric_equal_and_tangent_to_an_outside_circle() {
+    let result = sketch(
+        &[
+            circle("hole", 0.03, 0.03, 0.004),
+            circle("touching", 0.036, 0.03, 0.002),
+        ],
+        &json!([
+            on_ring("CONCENTRIC", "about", "hole.center"),
+            on_ring("CONCENTRIC", "whole", "hole"),
+            on_ring("EQUAL", "same", "hole"),
+            row(
+                "TANGENT",
+                "touch",
+                &[
+                    outside("externalFirst", "ring"),
+                    local("localSecond", "touching")
+                ]
+            ),
+        ]),
+    );
+    for name in ["about", "whole"] {
+        let relation = relation(&result, name);
+        assert_eq!(relation["kind"], "concentric");
+        assert_eq!(relation["value"]["a"], entity("hole"));
+        names(&relation["value"]["b"], "ring");
+    }
+    let same = relation(&result, "same");
+    assert_eq!(same["kind"], "equal");
+    assert_eq!(same["value"]["members"][0], entity("hole"));
+    names(&same["value"]["members"][1], "ring");
+    let touch = relation(&result, "touch");
+    assert_eq!(touch["kind"], "tangent");
+    assert_eq!(touch["value"]["a"], entity("touching"));
+    names(&touch["value"]["b"], "ring");
+    assert_eq!(losses(&result), Vec::<String>::new());
+    validate(result);
+}
+
+#[test]
+fn a_curve_that_the_outside_circle_does_not_hold_stays_native() {
+    let result = sketch(
+        &[
+            circle("small", 0.03, 0.03, 0.003),
+            circle("aside", 0.031, 0.03, 0.004),
+        ],
+        &json!([
+            on_ring("CONCENTRIC", "moved", "aside"),
+            on_ring("CONCENTRIC", "point", "line0.end"),
+            on_ring("EQUAL", "smaller", "small"),
+            on_ring("TANGENT", "nested", "small"),
+            on_ring("TANGENT", "far", "outline.side0"),
+            on_ring("EQUAL", "straight", "outline.side0"),
+        ]),
+    );
+    for (name, reason) in [
+        ("moved", "does not keep the CONCENTRIC constraint"),
+        ("point", "only a sketch circle or arc can be concentric"),
+        ("smaller", "does not keep the EQUAL constraint"),
+        ("nested", "does not keep the TANGENT constraint"),
+        ("far", "does not keep the TANGENT constraint"),
+        ("straight", "the EQUAL constraint between these curves"),
+    ] {
+        refused(&result, name, reason);
+    }
+    validate(result);
+}
+
 #[test]
 fn a_projected_entity_is_held_on_its_edge_and_vertex() {
     let projected = |name: &str, kind: &str, on: &str, operands: &[Value]| {

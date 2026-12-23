@@ -390,9 +390,101 @@ fn a_centerline_dimension_is_the_doubled_distance_to_the_line() {
     crate::test_support::review::validate(result);
 }
 
+/// The bytes of one centerline dimension of `value` between `first` and
+/// `second`, beside the construction line `axis` 5 mm below the profile.
+fn across_bytes(first: &str, second: &str, value: &str) -> Vec<u8> {
+    changed(|response| {
+        let sketch = &mut response["features"][0];
+        sketch["entities"].as_array_mut().unwrap().push(line(
+            "axis",
+            [0.0, -0.005],
+            [1.0, 0.0],
+            true,
+        ));
+        let mut row = centerline(second, "MINIMUM");
+        row["parameters"][0]["value"] = json!(first);
+        row["parameters"][3]["expression"] = json!(value);
+        sketch["constraints"] = json!([row]);
+    })
+}
+
+#[test]
+fn a_centerline_dimension_of_two_lines_is_the_full_width_across_the_centerline() {
+    // The line `side2` is 15 mm from `axis`, and `side0` is 10 mm from `side2`.
+    for (first, second, value, measured, about) in [
+        ("axis", "outline.side2", "30 mm", "outline.side2", "axis"),
+        ("outline.side2", "axis", "30 mm", "outline.side2", "axis"),
+        // Neither line is a construction line: the first one is the centerline.
+        (
+            "outline.side0",
+            "outline.side2",
+            "20 mm",
+            "outline.side2",
+            "outline.side0",
+        ),
+    ] {
+        let result = crate::test_support::review::decode(&across_bytes(first, second, value));
+        assert_eq!(
+            constraint(&result, "across-axis")["relation"],
+            json!({"kind":"distance","value":{
+                "a":drawn(measured),"b":drawn(about),"doubled":true,
+                "value":{"kind":"parameter","value":id("parameter", "drawn-profile/across-axis")}}})
+        );
+        crate::test_support::review::validate(result);
+    }
+}
+
+#[test]
+fn a_centerline_dimension_that_the_sketch_does_not_measure_stays_native() {
+    for (second, value, reason) in [
+        // Half the width.
+        (
+            "outline.side2",
+            "15 mm",
+            "across the centerline, not the stated 15",
+        ),
+        (
+            "line1.end",
+            "31 mm",
+            "across the centerline, not the stated 31",
+        ),
+        ("outline.side1", "30 mm", "a distance needs parallel lines"),
+        ("line1.end.missing", "30 mm", "has no local geometry"),
+    ] {
+        let result = crate::test_support::review::decode(&across_bytes("axis", second, value));
+        assert_eq!(
+            constraint(&result, "across-axis")["relation"]["kind"],
+            "native"
+        );
+        assert!(
+            result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.message.contains(reason)),
+            "{second} {value}"
+        );
+        crate::test_support::review::validate(result);
+    }
+}
+
+#[test]
+fn a_centerline_dimension_with_no_line_stays_native() {
+    let result =
+        crate::test_support::review::decode(&across_bytes("line0.start", "line1.end", "30 mm"));
+    assert_eq!(
+        constraint(&result, "across-axis")["relation"]["kind"],
+        "native"
+    );
+    assert!(result.report().losses.iter().any(|loss| loss
+        .message
+        .contains("needs a point or a line, and a line to measure across")));
+    crate::test_support::review::validate(result);
+}
+
 #[test]
 fn a_centerline_dimension_of_another_form_stays_native() {
-    for (second, direction) in [("outline.side2", "MINIMUM"), ("line1.end", "HORIZONTAL")] {
+    for (second, direction) in [("outline.side2", "HORIZONTAL"), ("line1.end", "HORIZONTAL")] {
         let result = crate::test_support::review::decode(&centerline_bytes(second, direction));
         let row = constraint(&result, "across-axis");
         assert_eq!(row["relation"]["kind"], "native");
@@ -400,16 +492,9 @@ fn a_centerline_dimension_of_another_form_stays_native() {
             row["relation"]["value"]["kind"],
             "onshape:CENTERLINE_DIMENSION"
         );
-        let reason = if direction == "MINIMUM" {
-            "a centerline dimension needs one point and one line"
-        } else {
-            "a directed centerline dimension is not supported yet"
-        };
-        assert!(result
-            .report()
-            .losses
-            .iter()
-            .any(|loss| loss.message.contains(reason)));
+        assert!(result.report().losses.iter().any(|loss| loss
+            .message
+            .contains("a directed centerline dimension is not supported yet")));
         crate::test_support::review::validate(result);
     }
 }
