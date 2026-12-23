@@ -2611,6 +2611,11 @@ with two directions states side `1` or `2` in the first slots and the other
 of the two in the second slots. Each direction has its own extent kind and
 its own depth or key point, and extends from the profile plane.
 
+In a surface declared as `Construction object` (§4.2) the words at the three
+second offsets can be nonzero and name no object. If none of the three names an
+object of the cluster, the decoder reads one direction under
+`feature.legacy-operands-assumed`.
+
 The decoder reads the operation as an extrusion of the profile into a sheet
 body of its own, with no draft and with open ends, and charges
 `feature.construction-extrude-assumed` for the draft and the ends. A key

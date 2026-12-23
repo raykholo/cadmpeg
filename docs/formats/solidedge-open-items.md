@@ -534,10 +534,13 @@ extruded surface, the kind, side and depth or key-point slots for extent kinds
 draft angle and the end condition of an extruded surface are not read. §5.3
 states the construction identifier of a smooth edge sequence proxy. A sweep
 path is read as the edges that the proxy holds. Whether the sequence always
-covers the whole curve is not established.
+covers the whole curve is not established. Whether a surface declared as
+`Construction object` can have a second direction, and at which offsets, is not
+established.
 
 **Need.** Save an extruded surface with a draft angle and one from a closed
 profile with closed ends. Save an intersection curve between selected faces of two surfaces in place of
 all their faces, and one whose intersection has two separate runs. Sweep a
-protrusion along one run and along part of a run. Compare the slots, the proxy
+protrusion along one run and along part of a run. Save a two-direction surface in
+a release that declares `Construction object`. Compare the slots, the proxy
 records and the construction bodies.

@@ -153,7 +153,11 @@ fn read_span(
     end: usize,
 ) -> Result<(Span<Length>, bool), String> {
     let (side, limit) = read_direction(cluster, types, object, end, &FIRST_DIRECTION)?;
-    let stored = |after| slot(object, end, after).map(|id| id != 0);
+    // An older `Construction object` holds other words in these slots.
+    let older = types.assumed_class(object.form, object.flags).is_some();
+    let stored = |after| {
+        slot(object, end, after).map(|id| id != 0 && (!older || cluster.object(id).is_some()))
+    };
     let two = stored(SECOND_DIRECTION.kind)?
         || stored(SECOND_DIRECTION.side)?
         || stored(SECOND_DIRECTION.extent)?;
@@ -494,6 +498,89 @@ mod tests {
         let mut data = objects(1);
         data[3].body[174..182].copy_from_slice(&f64::NAN.to_le_bytes());
         assert!(read(&data).is_err());
+    }
+
+    /// A finite surface of side `side`, declared as `class`, whose first depth
+    /// slot names `depth_id`; object 4 is a dimension that stores `depth`.
+    fn surface(class: u16, side: f64, depth: f64, depth_id: u32, second: u32) -> Vec<Stored> {
+        let mut body = vec![0; 412];
+        for (at, id) in [(100, 2), (128, 3), (156, depth_id)] {
+            body[at..at + 4].copy_from_slice(&id.to_le_bytes());
+        }
+        for at in [352, 380, 408] {
+            body[at..at + 4].copy_from_slice(&second.to_le_bytes());
+        }
+        let mut dimension = vec![0; 182];
+        dimension[116..120].copy_from_slice(&1_u32.to_le_bytes());
+        dimension[120..124].copy_from_slice(&1_u32.to_le_bytes());
+        dimension[170..174].copy_from_slice(&1_u32.to_le_bytes());
+        dimension[174..182].copy_from_slice(&depth.to_le_bytes());
+        [
+            (class, body),
+            (2, 13.0_f64.to_le_bytes().to_vec()),
+            (2, side.to_le_bytes().to_vec()),
+            (3, dimension),
+        ]
+        .into_iter()
+        .zip(1..)
+        .map(|((form, body), id)| Stored {
+            id,
+            form,
+            flags: 0,
+            body,
+        })
+        .collect()
+    }
+
+    fn span(objects: &[Stored]) -> Result<(Span<Length>, bool), String> {
+        let (bytes, map) = cluster_and_map(objects);
+        let map = SpaceMap::parse(&map).unwrap();
+        let cluster = Cluster::parse(&bytes, &map).unwrap();
+        let types = TypeTable::parse(&type_table(
+            &[
+                "CLSID_JMConstruction",
+                "Construction object",
+                "Double Value Object",
+                "JDim Object",
+            ],
+            &[],
+        ))
+        .unwrap();
+        read_span(&cluster, &types, &cluster.object(1).unwrap(), 8)
+    }
+
+    fn amount(metres: f64) -> Limit<Length> {
+        Limit::Amount(Dimension::Literal(Length::new(metres * 1000.0).unwrap()))
+    }
+
+    #[test]
+    fn older_surface_reads_one_direction_with_a_legacy_depth() {
+        // 0x4000_0000 names no object of the cluster.
+        for second in [0, 0x4000_0000] {
+            let (span, against) = span(&surface(1, 1.0, 0.025, 4, second)).unwrap();
+            assert!(against);
+            assert_eq!(
+                span,
+                Span::Between {
+                    start: Box::new(Limit::AtOrigin),
+                    end: Box::new(amount(0.025)),
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn surface_second_slots_stay_unread_unless_older_and_dangling() {
+        // The current declaration has two directions in these slots.
+        assert!(span(&surface(0, 1.0, 0.025, 4, 0x4000_0000)).is_err());
+        // An object in them is a second direction in either declaration.
+        assert!(span(&surface(1, 1.0, 0.025, 4, 3)).is_err());
+    }
+
+    #[test]
+    fn surface_depth_must_be_a_present_positive_dimension() {
+        assert!(span(&surface(1, 2.0, -0.025, 4, 0)).is_err());
+        assert!(span(&surface(1, 2.0, 0.025, 9, 0)).is_err());
     }
 
     #[test]
