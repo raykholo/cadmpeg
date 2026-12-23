@@ -407,7 +407,7 @@ fn derives_plane_from_terminal_corner_frame() {
     assert!(positional_frame_planes(&[multiple_frames], std::slice::from_ref(&row)).is_empty());
 
     let mut ambiguous = record;
-    ambiguous.scalar_frames[0].slots[7].value = Some(-95.250_230_249_874_05);
+    ambiguous.scalar_frames[0].slots[7].value = Some(95.250_230_249_874_05);
     assert!(positional_frame_planes(&[ambiguous], &[row]).is_empty());
 }
 

@@ -9,6 +9,7 @@ mod resource_cache;
 mod round_envelopes;
 mod rows;
 mod scan;
+mod world_signs;
 
 const EPS_FRAME_COMPONENT: f64 = 1.0e-12;
 

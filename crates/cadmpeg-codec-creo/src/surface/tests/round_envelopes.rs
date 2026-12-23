@@ -183,11 +183,10 @@ fn decodes_terminal_square_radial_type24_round_envelope() {
     let frame = record
         .positional_cylinder_frame()
         .expect("complete square-radial carrier");
-    assert_eq!(
-        frame.frame().origin(),
-        [-94.5, -93.837_702_082_688_25, -7.5]
-    );
-    assert_eq!(frame.frame().axis(), [0.0, -1.0, 0.0]);
+    // `2d` is positive: each stored y minus its chart v bound (55.508 and
+    // 62.381) is then 38.33.
+    assert_eq!(frame.frame().origin(), [-94.5, 93.837_702_082_688_25, -7.5]);
+    assert_eq!(frame.frame().axis(), [0.0, 1.0, 0.0]);
     assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
     assert_eq!(frame.radius.get(), 4.5);
     assert!(
@@ -209,15 +208,15 @@ fn decodes_terminal_square_radial_type24_round_envelope() {
         .frame()
         .origin()
         .into_iter()
-        .zip([-27.643_2, -14.0, 43.0])
+        .zip([27.643_2, -14.0, 43.0])
         .all(|(actual, expected)| (actual - expected).abs() < 1.0e-12));
-    assert_eq!(frame.frame().axis(), [1.0, 0.0, 0.0]);
+    assert_eq!(frame.frame().axis(), [-1.0, 0.0, 0.0]);
     assert_eq!(frame.frame().ref_direction(), [0.0, 1.0, 0.0]);
     assert!((frame.radius.get() - 5.0).abs() < 1.0e-12);
-    assert!((frame.length.expect("required invariant").get() - 21.643_2).abs() < 1.0e-12);
+    assert!((frame.length.expect("required invariant").get() - 33.643_2).abs() < 1.0e-12);
 
     let mut ambiguous = record.clone();
-    ambiguous.scalar_frames[1].slots[6].value = Some(-102.837_702_082_688_25);
+    ambiguous.scalar_frames[1].slots[6].value = Some(102.837_702_082_688_25);
     assert!(ambiguous.type24_square_radial_round_frame().is_none());
 
     let mut unowned_tail = record;
@@ -240,7 +239,7 @@ fn decodes_terminal_square_radial_type24_round_envelope() {
         .frame()
         .origin()
         .into_iter()
-        .zip([-29.9, -7.4, -3.2])
+        .zip([-29.9, 7.4, -3.2])
         .all(|(actual, expected)| (actual - expected).abs() < 1.0e-12));
     assert_eq!(frame.frame().axis(), [0.0, 0.0, 1.0]);
     assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
@@ -316,13 +315,15 @@ fn decodes_terminal_square_radial_type24_round_envelope() {
     let frame = unbounded
         .positional_cylinder_frame()
         .expect("complete zero-axial square-radial carrier");
-    assert!((frame.frame().origin()[0] - 29.8).abs() < EPS_FRAME_COMPONENT);
-    assert!((frame.frame().origin()[1] - 5.6).abs() < EPS_FRAME_COMPONENT);
+    // `2d` is positive and `46` negative: the x bounds -29.8 and 29.8 then
+    // span 59.6, the chart v span 124.588 to 184.188.
+    assert!((frame.frame().origin()[0] + 29.8).abs() < EPS_FRAME_COMPONENT);
+    assert!((frame.frame().origin()[1] + 5.6).abs() < EPS_FRAME_COMPONENT);
     assert!((frame.frame().origin()[2] - 7.9).abs() < EPS_FRAME_COMPONENT);
     assert_eq!(frame.frame().axis(), [1.0, 0.0, 0.0]);
-    assert_eq!(frame.frame().ref_direction(), [0.0, -1.0, 0.0]);
+    assert_eq!(frame.frame().ref_direction(), [0.0, 1.0, 0.0]);
     assert!((frame.radius.get() - 0.1).abs() < 1.0e-12);
-    assert_eq!(frame.length, None);
+    assert!((frame.length.expect("bounded carrier").get() - 59.6).abs() < 1.0e-12);
 
     let mut unequal_radials = unbounded;
     unequal_radials.scalar_frames[1].slots[6].value = Some(8.1);
@@ -344,12 +345,14 @@ fn decodes_negative_a7_repeated_diameter_round_envelope() {
         .positional_cylinder_frame()
         .expect("complete signed-DICT repeated-diameter carrier");
 
-    assert_eq!(frame.frame().origin(), [-42.3, 1.25, 0.0]);
+    // `2d` is positive: the x and y spans are then both 0.5. With `2d`
+    // negative the x span is 85.1, which matches no other span.
+    assert_eq!(frame.frame().origin(), [42.3, 1.25, 0.0]);
     assert_eq!(frame.frame().ref_direction(), [0.0, 0.0, 1.0]);
     assert!((frame.radius.get() - 0.3).abs() < 1.0e-12);
-    let length = 85.1_f64.hypot(0.5);
+    let length = 0.5_f64.hypot(0.5);
     assert!((frame.length.expect("required invariant").get() - length).abs() < 1.0e-12);
-    assert!((frame.frame().axis()[0] - 85.1 / length).abs() < EPS_FRAME_COMPONENT);
+    assert!((frame.frame().axis()[0] - 0.5 / length).abs() < EPS_FRAME_COMPONENT);
     assert!((frame.frame().axis()[1] - 0.5 / length).abs() < EPS_FRAME_COMPONENT);
     assert_eq!(frame.frame().axis()[2], 0.0);
 }
@@ -372,27 +375,29 @@ fn decodes_prefixed_repeated_diameter_round_envelope() {
         .positional_cylinder_frame()
         .expect("complete prefixed repeated-diameter carrier");
 
-    assert_eq!(frame.frame().origin()[0], -42.3);
+    assert_eq!(frame.frame().origin()[0], 42.3);
     assert!((frame.frame().origin()[1] + 1.75).abs() < EPS_FRAME_COMPONENT);
     assert_eq!(frame.frame().origin()[2], 0.0);
     assert_eq!(frame.frame().ref_direction(), [0.0, 0.0, 1.0]);
     assert!((frame.radius.get() - 0.3).abs() < 1.0e-12);
-    let length = 85.1_f64.hypot(0.5);
+    let length = 0.5_f64.hypot(0.5);
     assert!((frame.length.expect("required invariant").get() - length).abs() < 1.0e-12);
-    assert!((frame.frame().axis()[0] - 85.1 / length).abs() < EPS_FRAME_COMPONENT);
+    assert!((frame.frame().axis()[0] - 0.5 / length).abs() < EPS_FRAME_COMPONENT);
     assert!((frame.frame().axis()[1] - 0.5 / length).abs() < EPS_FRAME_COMPONENT);
     assert_eq!(frame.frame().axis()[2], 0.0);
 
     let mut wrong_prefix = body;
     wrong_prefix[1] = 0xbb;
-    assert!(record(&wrong_prefix).positional_cylinder_frame().is_none());
+    assert!(record(&wrong_prefix)
+        .type24_scalar_frame_round_envelope()
+        .is_none());
     let mut wrong_separator = body;
     wrong_separator[13] = 0x13;
     assert!(record(&wrong_separator)
-        .positional_cylinder_frame()
+        .type24_scalar_frame_round_envelope()
         .is_none());
     assert!(record(&body[..body.len() - 7])
-        .positional_cylinder_frame()
+        .type24_scalar_frame_round_envelope()
         .is_none());
 }
 

@@ -1651,11 +1651,12 @@ fn a_spline_scalar_body_that_is_not_exactly_its_declared_slots_is_refused() {
 
 #[test]
 fn terminal_six_scalar_frame_does_not_select_a_plane_production() {
-    let coordinates = [2.0_f64, 3.0, 4.0, 2.0, 5.0, 6.0];
+    // In a model plane row, lead `46` is the negative `c0` image.
+    let coordinates = [-2.0_f64, -3.0, -4.0, -2.0, -5.0, -6.0];
     let mut payload = vec![7, 0x22, 4, 0x01, 0, 0];
     for coordinate in coordinates {
         let image = coordinate.to_be_bytes();
-        assert_eq!(image[0], 0x40);
+        assert_eq!(image[0], 0xc0);
         payload.push(0x46);
         payload.extend_from_slice(&image[1..]);
     }

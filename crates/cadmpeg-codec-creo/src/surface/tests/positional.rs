@@ -775,14 +775,17 @@ fn decodes_repeated_diameter_type24_round_envelopes() {
     let frame = panel
         .positional_cylinder_frame()
         .expect("complete repeated-diameter carrier");
-    assert_eq!(frame.frame().origin(), [2.2, -22.35, -1.45]);
+    // `2d` is positive. The stored y bounds 22.35 and 23.8 then differ by
+    // 1.45, half the z span 2.9, and the x span 0.4 equals the chart v span
+    // 13.652 to 14.052. With `2d` negative the y span is 46.15, which matches
+    // no other span.
+    assert_eq!(frame.frame().origin(), [2.2, 22.35, -1.45]);
     assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
     assert!((frame.radius.get() - 0.2).abs() < 1.0e-12);
+    let length = 1.45_f64.hypot(2.9);
+    assert!((frame.length.expect("required invariant").get() - length).abs() < 1.0e-12);
     assert!(
-        (frame.length.expect("required invariant").get() - 46.241_026_156_433_854).abs() < 1.0e-12
-    );
-    assert!(
-        (frame.frame().axis()[1] - 46.15 / frame.length.expect("required invariant").get()).abs()
+        (frame.frame().axis()[1] - 1.45 / frame.length.expect("required invariant").get()).abs()
             < EPS_FRAME_COMPONENT
     );
     assert!(

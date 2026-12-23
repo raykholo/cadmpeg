@@ -4472,9 +4472,65 @@ fn decode_row_scalar(
         return Some((f64::from_bits(0x3fef_ffff_ffff_ffff), offset + 1));
     }
     if kind == SurfaceKind::TorusOrSphere {
-        scalar::decode_in_torus_row_lane(body, offset, cache)
-    } else {
-        scalar::decode_in_surface_row_lane(body, offset, cache)
+        return scalar::decode_in_torus_row_lane(body, offset, cache);
+    }
+    let (value, next) = scalar::decode_in_surface_row_lane(body, offset, cache)?;
+    // The surface-row lane reads an eight-byte world token with the opposite
+    // sign from the one a model plane or cylinder row stores.
+    if is_model_world_row(kind, cache)
+        && matches!(body.get(offset), Some(0x2d | 0x46))
+        && next - offset == 8
+    {
+        return Some((-value, next));
+    }
+    Some((value, next))
+}
+
+/// Whether the row is a plane or cylinder row of a model surface namespace.
+/// `ActDatums` rows share the row framing but not these readings.
+fn is_model_world_row(kind: SurfaceKind, cache: &scalar::ScalarCache) -> bool {
+    matches!(kind, SurfaceKind::Plane | SurfaceKind::Cylinder) && !cache.reads_active_datum_rows()
+}
+
+/// The positive DICT value of a model plane or cylinder row slot. It replaces
+/// the row lane's reading of `8f`; a `9e` the row lane already reads keeps
+/// that reading.
+fn model_row_dict_scalar(
+    kind: SurfaceKind,
+    body: &[u8],
+    offset: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<(f64, usize)> {
+    if !is_model_world_row(kind, cache) {
+        return None;
+    }
+    match body.get(offset)? {
+        0x6b | 0x72 | 0x8f | 0x99 | 0x9a | 0x9d => scalar::decode_positive_dict(body, offset),
+        0x9e if decode_row_scalar(kind, body, offset, cache).is_none() => {
+            scalar::decode_positive_dict(body, offset)
+        }
+        _ => None,
+    }
+}
+
+/// The value stored at one slot of a plane or cylinder row. Row framing walks
+/// use [`decode_row_scalar`] alone.
+fn decode_row_value(
+    kind: SurfaceKind,
+    body: &[u8],
+    offset: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<(f64, usize)> {
+    model_row_dict_scalar(kind, body, offset, cache)
+        .or_else(|| decode_row_scalar(kind, body, offset, cache))
+}
+
+/// Width of a fixed-width field the token walk does not read.
+fn unread_row_field_width(lead: u8) -> Option<usize> {
+    match lead {
+        0x19 | 0x28 | 0x32 | 0x37 => Some(8),
+        0x97 | 0xdd => Some(7),
+        _ => None,
     }
 }
 
@@ -4576,6 +4632,8 @@ fn scalar_tokens(
         None
     };
     let mut cursor = 0;
+    // No DICT value starts inside an unread fixed-width field.
+    let mut unread_end = 0;
     while cursor < body.len() {
         if let Some(&(value, start, end)) = positional_plane_corners
             .as_ref()
@@ -4619,7 +4677,12 @@ fn scalar_tokens(
                 continue;
             }
         }
-        if let Some((value, next)) = decode_row_scalar(kind, body, cursor, cache) {
+        let dict = if cursor < unread_end {
+            None
+        } else {
+            model_row_dict_scalar(kind, body, cursor, cache)
+        };
+        if let Some((value, next)) = dict.or_else(|| decode_row_scalar(kind, body, cursor, cache)) {
             if positional_plane_corners.as_ref().is_some_and(|corners| {
                 corners
                     .iter()
@@ -4653,6 +4716,11 @@ fn scalar_tokens(
             });
             cursor = next;
         } else {
+            if cursor >= unread_end {
+                if let Some(width) = body.get(cursor).copied().and_then(unread_row_field_width) {
+                    unread_end = cursor + width;
+                }
+            }
             cursor += 1;
         }
     }
@@ -4864,6 +4932,7 @@ fn named_record_boundary(
 /// Decode bounded parameter bodies for positional `srf_array` rows. Framing a
 /// plane body can stop a local-system search at a work cap; its loss goes to
 /// `losses`.
+#[cfg(test)]
 pub(crate) fn parameter_records_with_losses(
     ctx: &DecodeContext<'_>,
     payload: &[u8],
@@ -5574,7 +5643,7 @@ fn decode_inline_surface_envelope(
     let mut cursor = 0;
     let mut values = [0.0; 9];
     for value in &mut values[..2] {
-        let (decoded, next) = decode_row_scalar(kind, body, cursor, cache)?;
+        let (decoded, next) = decode_row_value(kind, body, cursor, cache)?;
         decoded.is_finite().then_some(())?;
         *value = decoded;
         cursor = next;
@@ -5582,7 +5651,7 @@ fn decode_inline_surface_envelope(
     (body.get(cursor) == Some(&0x12)).then_some(())?;
     cursor += 1;
     for value in &mut values[2..] {
-        let (decoded, next) = decode_row_scalar(kind, body, cursor, cache)?;
+        let (decoded, next) = decode_row_value(kind, body, cursor, cache)?;
         decoded.is_finite().then_some(())?;
         *value = decoded;
         cursor = next;
@@ -5647,7 +5716,7 @@ fn decode_inline_four_bound_cylinder_envelope(
                 scalar::decode_tabulated_cylinder_first_coordinate(body, cursor, cache)?;
             (-stored, next)
         } else {
-            decode_row_scalar(kind, body, cursor, cache)?
+            decode_row_value(kind, body, cursor, cache)?
         };
         decoded.is_finite().then_some(())?;
         *value = decoded;
@@ -6208,6 +6277,22 @@ pub(crate) fn parameter_records_for_rows(
     parameter_records_for_rows_cached(
         ctx,
         &scalar::ScalarCache::from_section_checked(payload),
+        payload,
+        rows,
+        losses,
+    )
+}
+
+/// Decode parameter bodies for rows of the `ActDatums` surface namespace.
+pub(crate) fn active_datum_parameter_records(
+    ctx: &DecodeContext<'_>,
+    payload: &[u8],
+    rows: &[SurfaceRow],
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
+) -> Result<Vec<SurfaceParameterRecord>, CodecError> {
+    parameter_records_for_rows_cached(
+        ctx,
+        &scalar::ScalarCache::from_section_checked(payload).for_active_datum_rows(),
         payload,
         rows,
         losses,
