@@ -342,7 +342,7 @@ fn cam_unstated_strategy_name_stays_native_with_a_loss() {
 #[test]
 fn cam_value_is_in_canonical_units_whatever_suffix_the_expression_types() {
     let (target, losses) = parse_text(
-        r#"<document><object id="job" strategy="setup"><Parameters><Parameter name="job_stockOffsetSides" value="2" expression="0.2cm"/><Parameter name="job_stockOffsetTop" value="1.9999999999920006" expression="0.03937007874in"/><Parameter name="a" value="1000" expression="100cmpm"/><Parameter name="b" value="999.99999999600004" expression="39.37007874inpm"/><Parameter name="c" value="2" expression="2mm"/></Parameters></object></document>"#,
+        r#"<document><object id="job" strategy="setup"><Parameters><Parameter name="job_stockOffsetSides" value="2" expression="0.2cm"/><Parameter name="job_stockOffsetTop" value="1.9999999999920006" expression="0.03937007874in"/><Parameter name="a" value="1000" expression="100cmpm"/><Parameter name="b" value="999.99999999600004" expression="39.37007874inpm"/><Parameter name="c" value="2" expression="2mm"/><Parameter name="d" value="1905" expression="75in/min"/><Parameter name="e" value="30000" expression="30000 rpm"/></Parameters></object></document>"#,
     );
     let units: Vec<_> = target.setups[0]
         .parameters
@@ -356,7 +356,9 @@ fn cam_value_is_in_canonical_units_whatever_suffix_the_expression_types() {
             Some("mm"),
             Some("mm/min"),
             Some("mm/min"),
-            Some("mm")
+            Some("mm"),
+            Some("mm/min"),
+            Some("rpm")
         ]
     );
     assert!(!has_loss(&losses, F3dLossCode::CamParameterUnitUnread));
