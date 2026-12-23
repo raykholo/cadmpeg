@@ -571,6 +571,25 @@ does not read and keeps the others with the extent offsets of the full run (§6)
 `feature.extent-unread`. A run without a profile that reads leaves the feature
 unresolved.
 
+The profiles of a run are assumed to bound one set of regions, with
+`feature.profile-combination-assumed` (DR-1283). Their loops nest alternately:
+a loop inside a loop of another profile bounds a hole. Chains of several
+profiles that close only together bound one region. In these two cases the
+decoder states one sketch. It has the identifier and the frame of the first
+profile and holds the curves of all profiles in that frame. Its native option
+`solidedge:combined-profiles` lists the profile identifiers in stored order.
+A native option of profile `k` of the run, for `k` from 2, has `-k` after its
+name.
+
+The decoder states one sketch for each profile in all other cases:
+
+- No loop of a profile lies in a loop of another profile, and each profile
+  closes alone.
+- The profiles have different planes or opposite normals.
+- Curves cross or touch, or a chain stays open after all profiles are joined.
+- A profile holds a spline or a curve that does not read, or the profile is a
+  standalone sketch (§5.1).
+
 A feature with function `JMLoftedProtrusionFunction` stores the identifiers
 of its section profiles in loft order. The first is the `u32` 72 bytes after
 the end of its function name. Each later one is 20 bytes after the one
@@ -757,7 +776,8 @@ profile side does not change the extent, the side or the geometry of the
 feature.
 
 A profile is open when a curve end does not meet another curve end. Points,
-full circles and closed loops that touch do not make a profile open. For an
+full circles and closed loops that touch do not make a profile open. Profiles
+that the decoder states as one sketch (§5.3) are closed. For an
 open profile, the direction that left and right refer to is not settled
 (DR-4247). The decoder assumes these rules and charges
 `feature.open-profile-side-assumed` for each side that it states:
