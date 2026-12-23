@@ -161,7 +161,8 @@ pub(super) fn nist_ctc_01_blends_name_the_edges_they_round(result: &EditableDeco
         .losses
         .iter()
         .any(|loss| loss.message.contains("blended edge")
-            || loss.code == crate::loss::CreoLossCode::FeatureBlendEdgesContradicted.kind()));
+            || loss.code == crate::loss::CreoLossCode::FeatureBlendEdgesContradicted.kind()
+            || loss.code == crate::loss::CreoLossCode::FeatureBlendEdgesUnnamed.kind()));
     affected_lists_of_the_blends(result);
 }
 

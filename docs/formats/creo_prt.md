@@ -5057,7 +5057,49 @@ A picked edge with a decoded carrier holds
 that carrier in `Picked.witness.curves`. A picked face of the transferred body
 holds its decoded carrier in `Picked.witness.surface`. Carrier geometry alone
 does not establish input-state trim limits, points, or endpoints.
-The roster of a round or chamfer does not hold the edges that the feature replaces. The `contours` array of the row states those edges.
+The roster of a round or chamfer does not hold the edges that the feature replaces. The `edge_refs` array and the `contours` array of the row state those edges.
+
+A `SpecTopolRefs` record that is not null opens with `e3` and holds a member
+record that opens with `e3`. The member record can hold the array `edge_refs`: the
+edges that the feature refers to. The first array of the stream carries the label,
+in the row of any feature class, and its header names the class:
+`e0 00 edge_refs 00 f8 <count> f7 <class> fb e2`. In a class-913 or class-914 row
+the record follows `sld_bodies_affected` and its `flags`:
+
+```text
+f5 96 92 00 [f7 <reference>] e3 [f7 <reference>] e3 <edge-refs>
+<edge-refs> = [f7 <class>] f8 <count> f7 <class> fb e2 f7 <entry-class> <entries>
+<entries>   = <edge> 01                                              for one edge
+            | <edge> 01 f1 f7 <class> e2 <edge> 01 (e2 <edge> 01)* f3 f7 <reference>
+```
+
+`e1` or `e3` follows the entries. `<edge>` is an identifier of `crv_array` in
+canonical reference-id encoding, also for an edge that the finished body no longer
+has. The value after it is `01` in every `edge_refs` entry. Its meaning is not
+known, so an array with another value is not read. An array in which an edge
+occurs twice, a row with two such arrays, and a stream whose labelled arrays state
+no class or two classes are not read either. The same place of the member record
+can hold an array of another class, whose entries are not edges.
+
+In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the class is 206. The
+array of round 2282 lists the edges 2262 to 2267, and that of chamfer 2456 lists
+the edges 2244 to 2249. They are the edges that the `contours` arrays of the two
+rows state as taken. The rounds 857, 1042 and 1216 store `e1` for
+`SpecTopolRefs`, so they have no array.
+
+The edges of `edge_refs` are the selection of a round or chamfer. They need no
+plane support face, no single radius and no blend face in the finished body. Where
+`contours` reads too, the taken edges must be the same edges, and each edge is
+named by its two faces. Two faces can have several taken edges; each name then also
+holds the two faces at the ends of the edge, and the pairs of ends must differ.
+This is a stored reading and has no loss note. Where the two arrays list different
+edges, the selection is unread and `feature.blend-edges-contradicted` names the
+edges that only one of them lists. Where `contours` does not read, the faces beside
+an edge are taken from the finished body, as below, if it settles as many edges as
+the array lists; `feature.blend-edge-inferred` marks them. Every other edge keeps
+its stored identifier, and `feature.blend-edges-unnamed` counts those that no
+feature before the blend is known to have made. This also applies to an edge whose
+faces have no name, or still share an edge in the finished body.
 
 The `contours` array of a class-913 or class-914 row holds one record for each
 face whose boundary the feature changes. A record stores `p_srf`, `srf_id`, the
@@ -5101,8 +5143,8 @@ contours. An edge that departs from these rules is a contradiction between the
 two lists: `feature.blend-edges-contradicted` names it, and the taken edges stay
 the selection where the test below accepts them.
 
-The taken edges are the selection of the blend where they agree with the finished
-body: every surface row of the feature is a face of the body and is beside both
+Without `edge_refs`, the taken edges are the selection of the blend where they
+agree with the finished body: every surface row of the feature is a face of the body and is beside both
 faces of exactly one taken pair, each pair has as many blend faces as taken
 edges, and the two faces of a pair are planes that share no edge in the body. The
 blend face fits both. For a round it is a cylinder of the stated radius that is
@@ -5125,7 +5167,7 @@ faces 226 and 230 and on faces 250 and 254.
 A face with several regions in the finished body has one face record for each
 region. All of them are one face in these comparisons.
 
-Where the contours give no selection, a round's or chamfer's replaced edge is
+Where neither array gives a selection, a round's or chamfer's replaced edge is
 inferred from the finished body where each surface row of the feature admits exactly one pair of support faces. The
 selection then holds one bounded edge name per blend face, the two support faces
 beside it, in place of the roster picks, and carries

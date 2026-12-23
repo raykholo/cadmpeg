@@ -16,6 +16,7 @@ use crate::decode::section::test_support::{entity, section};
 use crate::decode::section::SectionGeometry;
 use crate::decode::sketch_ids::sketch_entity_id;
 use crate::decode::source_carriers::SourceUnitCarriers;
+use crate::feature::edge_refs::FeatureEdgeRefs;
 use crate::feature::entity::{EntryPayload, FeatureEntityTable, FeatureEntityTableEntry};
 use crate::feature::rows::{
     AffectedIdKind, FeatureAffectedIds, FeatureReplayAffectedIds, ReplayExtentSource,
@@ -842,6 +843,18 @@ fn decoded_with_contours(
     listed: &[u32],
     contours: Vec<FaceContours>,
 ) -> (CadIr, Vec<LossNote>) {
+    decoded_with_lists(solid, blend, listed, contours, Vec::new())
+}
+
+/// [`decoded`] where blend 50 stores `contours` and the edge references
+/// `edge_refs`.
+fn decoded_with_lists(
+    solid: &Solid,
+    blend: Operation,
+    listed: &[u32],
+    contours: Vec<FaceContours>,
+    edge_refs: Vec<FeatureEdgeRefs>,
+) -> (CadIr, Vec<LossNote>) {
     let feature =
         |key: u32| FeatureId::mint(format!("creo:model:feature#{key}")).expect("feature id");
     let sketch = SketchId::mint("creo:model:sketch#10").expect("sketch id");
@@ -914,6 +927,7 @@ fn decoded_with_contours(
         offset: 0,
     }];
     scan.features.face_contours = contours;
+    scan.features.edge_refs = edge_refs;
 
     let mut ir = CadIr::empty();
     ir.geometry = topology(solid);
@@ -1179,4 +1193,288 @@ fn a_stored_chamfer_edge_notes_only_the_size_read_from_the_body() {
     let set = &wire["value"]["sets"][0];
     assert_eq!(set["size"]["kind"], "distance");
     assert_edge_between_the_walls(set);
+}
+
+/// The `AllFeatur` rows of a cut that carries the labels, and of blend 50 of
+/// schema class `schema` with the edge references `given` and the contour
+/// changes `contours`. Each identifier takes one byte.
+fn blend_rows(schema: u8, given: &[u8], contours: &[FaceContours]) -> Vec<u8> {
+    const ENVELOPE: &[u8] = b"\x01\0\x18\x2f\x08\0\x18\x0f";
+    let byte = |value: usize| u8::try_from(value).expect("one byte");
+    let id = |value: u32| u8::try_from(value).expect("one byte");
+    let array = |class: u8, contours: &[Vec<u32>]| {
+        let mut bytes = vec![
+            0xf8,
+            byte(contours.len()),
+            0xf7,
+            class,
+            0xfb,
+            0xe2,
+            0xf7,
+            0x15,
+        ];
+        for edges in contours {
+            bytes.extend([0xf8, byte(edges.len())]);
+            bytes.extend(edges.iter().copied().map(id));
+            bytes.push(id(edges[0]));
+            bytes.extend_from_slice(ENVELOPE);
+        }
+        bytes
+    };
+    let mut rows = b"\x03\xeb\x04\xe3\xf6\x83\x94\xe1\xe0\0contours\0\xf2\xf8\x01\xf7\x10\xfb\xe2\xf7\x11\xe0\0removed\0\xf8\x01\xf7\x12\xfb\xe2\xe0\0inserted\0\xf2\xf8\x01\xf7\x14\xfb\xe2".to_vec();
+    rows.extend_from_slice(
+        b"\xe3\xf7\x33\xe3\xe0\0edge_refs\0\xf8\x01\xf7\x36\xfb\xe2\xf7\x35\x07\x01\xe1\xe3",
+    );
+    rows.extend([50, 0xeb, 0x04, 0xe3, 0xf6, 0x83, schema, 0xe1]);
+    if !contours.is_empty() {
+        rows.extend([
+            0xe3,
+            1,
+            0xf8,
+            byte(contours.len()),
+            0xf7,
+            0x10,
+            0xfb,
+            0xe2,
+            0xf7,
+            0x11,
+        ]);
+        for (index, change) in contours.iter().enumerate() {
+            if index > 0 {
+                rows.extend_from_slice(b"\xf3\xf7\x10\xe2");
+            }
+            rows.extend([id(change.surface_id), id(change.surface_id)]);
+            rows.extend(array(0x12, &change.removed));
+            rows.extend_from_slice(b"\xf2\xf7\x14");
+            rows.extend(array(0x14, &change.inserted));
+        }
+    }
+    rows.extend_from_slice(b"\xf1\xe1\xf5\x96\x92\0\xe3\xe3");
+    rows.extend([0xf8, byte(given.len()), 0xf7, 0x36, 0xfb, 0xe2, 0xf7, 0x35]);
+    for (index, &edge) in given.iter().enumerate() {
+        match index {
+            0 => {}
+            1 => rows.extend_from_slice(b"\xf1\xf7\x36\xe2"),
+            _ => rows.push(0xe2),
+        }
+        rows.extend([edge, 1]);
+    }
+    if given.len() > 1 {
+        rows.extend_from_slice(b"\xf3\xf7\x37");
+    }
+    rows.extend_from_slice(b"\xe1\xe1\xe1\0\xe3");
+    rows
+}
+
+const ROUND_CLASS: u8 = 0x91;
+const CHAMFER_CLASS: u8 = 0x92;
+
+/// [`decoded`] where the bytes of blend 50 hold the edge references `given` and
+/// the contour changes `contours`.
+fn decoded_from_bytes(
+    solid: &Solid,
+    blend: Operation,
+    listed: &[u32],
+    given: &[u8],
+    contours: &[FaceContours],
+) -> (CadIr, Vec<LossNote>) {
+    let schema = match blend {
+        Operation::Chamfer(_) => CHAMFER_CLASS,
+        _ => ROUND_CLASS,
+    };
+    let mut scan = crate::container::scan_bytes_ok(crate::test_support::build_prt(
+        "c",
+        &[
+            ("AllFeatur", blend_rows(schema, given, contours)),
+            ("MdlStatus", b"Round id 50\0".to_vec()),
+        ],
+    ));
+    let edge_refs = std::mem::take(&mut scan.features.edge_refs);
+    assert_eq!(
+        edge_refs,
+        [FeatureEdgeRefs {
+            feature_id: 50,
+            edges: given.iter().copied().map(u32::from).collect(),
+        }]
+    );
+    let read = std::mem::take(&mut scan.features.face_contours);
+    assert_eq!(read, contours);
+    decoded_with_lists(solid, blend, listed, read, edge_refs)
+}
+
+/// A round whose one radius the file does not state, as for a variable radius.
+fn unsized_round() -> Operation {
+    Operation::Round(Round {
+        edges: Operand::Unread,
+        radius: None,
+    })
+}
+
+fn unsized_chamfer() -> Operation {
+    Operation::Chamfer(Chamfer {
+        edges: Operand::Unread,
+        distance: None,
+        distance_from_dimension: false,
+        pair: None,
+    })
+}
+
+fn notes_of(losses: &[LossNote], code: crate::loss::CreoLossCode) -> Vec<&str> {
+    losses
+        .iter()
+        .filter(|loss| loss.code == code.kind())
+        .map(|loss| loss.message.as_str())
+        .collect()
+}
+
+fn no_edge_note(losses: &[LossNote]) -> bool {
+    use crate::loss::CreoLossCode::{
+        FeatureBlendEdgeInferred, FeatureBlendEdgesContradicted, FeatureBlendEdgesUnnamed,
+    };
+    [
+        FeatureBlendEdgeInferred,
+        FeatureBlendEdgesContradicted,
+        FeatureBlendEdgesUnnamed,
+    ]
+    .into_iter()
+    .all(|code| notes_of(losses, code).is_empty())
+}
+
+/// `solid` after a later cut that removes the blend face 9.
+fn without_blend_face(mut solid: Solid) -> Solid {
+    solid.surfaces.remove(&9);
+    solid.neighbors.remove(&9);
+    for beside in solid.neighbors.values_mut() {
+        beside.remove(&9);
+    }
+    solid
+}
+
+#[test]
+fn a_blend_goes_from_the_bytes_of_its_edge_references_to_its_selection() {
+    for (solid, chamfer) in [
+        (rounded(), false),
+        (without_blend_face(rounded()), false),
+        (without_blend_face(chamfered(1.0, 1.0)), true),
+    ] {
+        let blend = || {
+            if chamfer {
+                unsized_chamfer()
+            } else {
+                unsized_round()
+            }
+        };
+        let listed = [1, 2, 3, 4];
+        let (ir, losses) = decoded_from_bytes(&solid, blend(), &listed, &[12], &corner());
+        assert_edge_between_the_walls(&blend_wire(&ir)["value"]["sets"][0]);
+        assert!(no_edge_note(&losses), "{losses:?}");
+        // The contours alone need the blend face and its size.
+        let (ir, _) = decoded_with_contours(&solid, blend(), &listed, corner());
+        let set = &blend_wire(&ir)["value"]["sets"][0];
+        assert_eq!(set["edges"]["picks"]["kind"], "unread");
+    }
+}
+
+#[test]
+fn a_referenced_chamfer_edge_keeps_the_size_read_from_the_body() {
+    let (ir, losses) = decoded_from_bytes(
+        &chamfered(1.0, 1.0),
+        unsized_chamfer(),
+        &[1, 2, 3, 4],
+        &[12],
+        &corner(),
+    );
+    let wire = blend_wire(&ir);
+    let set = &wire["value"]["sets"][0];
+    assert_eq!(set["size"]["kind"], "distance");
+    assert_edge_between_the_walls(set);
+    let note = inferred(&losses).expect("measured size");
+    assert!(note.starts_with("The chamfer setbacks are read"), "{note}");
+}
+
+#[test]
+fn edge_references_that_contradict_the_contours_leave_the_edges_unread() {
+    for (given, named) in [(&[12, 13][..], "edges 13;"), (&[99][..], "edges 12, 99;")] {
+        for (solid, blend) in [
+            (rounded(), stored_blend(SchemaClass::Round, &[RADIUS_2])),
+            (chamfered(1.0, 1.0), unsized_chamfer()),
+        ] {
+            let (ir, losses) = decoded_from_bytes(&solid, blend, &[1, 2, 3, 4], given, &corner());
+            let set = &blend_wire(&ir)["value"]["sets"][0];
+            assert_eq!(set["edges"]["picks"]["kind"], "unread");
+            assert_eq!(inferred(&losses), None);
+            let code = crate::loss::CreoLossCode::FeatureBlendEdgesContradicted;
+            let notes = notes_of(&losses, code);
+            assert_eq!(notes.len(), 1);
+            assert!(notes[0].contains(named), "{}", notes[0]);
+        }
+    }
+}
+
+#[test]
+fn an_edge_reference_with_unknown_faces_is_stated_by_its_identifier_and_counted() {
+    let (ir, losses) =
+        decoded_from_bytes(&rounded(), unsized_round(), &[1, 2, 3, 4], &[12, 99], &[]);
+    let wire = blend_wire(&ir);
+    let picks = wire["value"]["sets"][0]["edges"]["picks"]["value"]
+        .as_array()
+        .expect("picks");
+    assert_eq!(picks.len(), 2);
+    for pick in picks {
+        assert_eq!(pick["target"]["kind"], "native", "{pick:#}");
+        assert!(!pick["native"].is_null(), "{pick:#}");
+    }
+    let code = crate::loss::CreoLossCode::FeatureBlendEdgesUnnamed;
+    let notes = notes_of(&losses, code);
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].starts_with("2 of the 2 edges"), "{}", notes[0]);
+}
+
+#[test]
+fn the_body_names_the_referenced_edges_where_the_contours_do_not_read() {
+    let round = || stored_blend(SchemaClass::Round, &[RADIUS_2]);
+    let (ir, losses) = decoded_from_bytes(&rounded(), round(), &[1, 2, 3, 4], &[12], &[]);
+    assert_edge_between_the_walls(&blend_wire(&ir)["value"]["sets"][0]);
+    let note = inferred(&losses).expect("inferred faces");
+    assert!(
+        note.contains("the stored edge references name no face"),
+        "{note}"
+    );
+    // The body settles one edge, and the blend refers to two.
+    let (_, losses) = decoded_from_bytes(&rounded(), round(), &[1, 2, 3, 4], &[12, 99], &[]);
+    assert_eq!(inferred(&losses), None);
+}
+
+#[test]
+fn a_referenced_edge_is_named_only_where_its_faces_and_ends_tell_it_apart() {
+    let solid = without_blend_face(rounded());
+    let ends = |faces: &[u32]| faces.iter().copied().collect::<BTreeSet<_>>();
+    let taken = |second: &[u32]| {
+        Taken::from([(
+            [1, 2],
+            BTreeMap::from([(12, ends(&[3, 4])), (13, ends(second))]),
+        )])
+    };
+    assert_eq!(
+        told_apart(&solid, &one_taken_edge(), 12),
+        Some(Pick {
+            faces: [1, 2],
+            ends: ends(&[]),
+        })
+    );
+    assert_eq!(
+        told_apart(&solid, &taken(&[5, 6]), 13),
+        Some(Pick {
+            faces: [1, 2],
+            ends: ends(&[5, 6]),
+        })
+    );
+    // The same ends, one end, and an edge that is not taken.
+    assert_eq!(told_apart(&solid, &taken(&[3, 4]), 13), None);
+    assert_eq!(told_apart(&solid, &taken(&[5]), 13), None);
+    assert_eq!(told_apart(&solid, &one_taken_edge(), 13), None);
+    // The body still holds an edge between the two faces.
+    let mut joined = solid;
+    join(&mut joined, 1, 2, None);
+    assert_eq!(told_apart(&joined, &one_taken_edge(), 12), None);
 }

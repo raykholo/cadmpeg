@@ -36,14 +36,15 @@ const ROWS_OPEN: &[u8] = b"\xfb\xe2";
 /// two compact integers, four scalars of eight bytes, and a separator.
 const ENVELOPE_LIMIT: usize = 40;
 
-fn reference_end(body: &[u8], offset: usize) -> Option<usize> {
+/// The offset after the `f7 <reference>` at `offset`.
+pub(super) fn reference_end(body: &[u8], offset: usize) -> Option<usize> {
     (body.get(offset) == Some(&psb::token::ENTITY_REF)).then_some(())?;
     psb::reference_id(body, offset + 1).ok().map(|(_, end)| end)
 }
 
 /// The count and the `f7 <class>` bytes of an `f8 <count> f7 <class> fb e2`
 /// header, and the offset after it.
-fn array_header(body: &[u8], offset: usize) -> Option<(u32, &[u8], usize)> {
+pub(super) fn array_header(body: &[u8], offset: usize) -> Option<(u32, &[u8], usize)> {
     (body.get(offset) == Some(&psb::token::ARRAY_OPEN)).then_some(())?;
     let (count, class_start) = psb::complete_compact_int(body, offset + 1)?;
     let class_end = reference_end(body, class_start)?;
