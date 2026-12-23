@@ -346,24 +346,28 @@ fn span(scan: &ContainerScan, ir: &CadIr) -> Option<FlangeSpan> {
     width
 }
 
-fn setbacks(first: f64, second: f64) -> Option<FlangeSpan> {
+fn setbacks(first: f64, second: f64) -> FlangeSpan {
     let length = |value| cadmpeg_ir::scalar::NonNegativeLength::new(value).expect("set-back");
-    Some(FlangeSpan::Setbacks {
+    FlangeSpan::Setbacks {
         first: length(first),
         second: length(second),
         direction: cadmpeg_ir::units::UnitVector3::new(Vector3::from(X)).expect("direction"),
-    })
+    }
 }
 
 #[test]
 fn flange_set_backs_go_to_the_ends_that_the_wall_leaves_free() {
     for (stored, ends, expected) in [
-        (vec![2.0, 4.0, 20.0], [20.0, 100.0], setbacks(20.0, 0.0)),
-        (vec![2.0, 4.0, 20.0], [0.0, 80.0], setbacks(0.0, 20.0)),
-        (vec![10.0, 30.0], [10.0, 70.0], setbacks(10.0, 30.0)),
-        (vec![30.0, 10.0], [70.0, 10.0], setbacks(10.0, 30.0)),
+        (
+            vec![2.0, 4.0, 20.0],
+            [20.0, 100.0],
+            Some(setbacks(20.0, 0.0)),
+        ),
+        (vec![2.0, 4.0, 20.0], [0.0, 80.0], Some(setbacks(0.0, 20.0))),
+        (vec![10.0, 30.0], [10.0, 70.0], Some(setbacks(10.0, 30.0))),
+        (vec![30.0, 10.0], [70.0, 10.0], Some(setbacks(10.0, 30.0))),
         // Two equal set-backs need no choice.
-        (vec![15.0, 15.0], [15.0, 85.0], setbacks(15.0, 15.0)),
+        (vec![15.0, 15.0], [15.0, 85.0], Some(setbacks(15.0, 15.0))),
         (vec![2.0, 4.0], [0.0, 100.0], Some(FlangeSpan::Full)),
     ] {
         let (scan, ir) = bent_part(&stored, &ends);
@@ -395,7 +399,7 @@ fn flange_width_stays_unread_without_one_assignment_of_the_stored_set_backs() {
 fn flange_width_needs_every_face_one_bend_and_one_tangent_flat_wall() {
     let part = || bent_part(&[20.0], &[20.0, 100.0]);
     let (scan, ir) = part();
-    assert_eq!(span(&scan, &ir), setbacks(20.0, 0.0));
+    assert_eq!(span(&scan, &ir), Some(setbacks(20.0, 0.0)));
 
     // An unread face of the flange, of the flat wall, or of the bend.
     for index in [0, 5, 9] {
@@ -427,7 +431,7 @@ fn flange_width_needs_every_face_one_bend_and_one_tangent_flat_wall() {
     for station in [40.0, 42.0] {
         place(&mut scan, &mut ir, 11, plane([0.0, station, 0.0], Y));
     }
-    assert_eq!(span(&scan, &ir), setbacks(20.0, 0.0));
+    assert_eq!(span(&scan, &ir), Some(setbacks(20.0, 0.0)));
 }
 
 /// What a corner part holds beside its two bends and walls.

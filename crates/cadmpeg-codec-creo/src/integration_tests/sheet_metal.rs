@@ -315,6 +315,10 @@ fn a_flange_keeps_its_radius_unread_in_an_incomplete_surface_array() {
     }
 }
 
+/// The row header, the two corners of the bounds, and the station of one end
+/// plane.
+type EndPlane<'a> = ([u8; 6], [&'a [u8]; 2], &'a [u8]);
+
 /// The plane rows of a flange with set-backs and of its flat wall, each row
 /// after the close of the row before it.
 ///
@@ -325,7 +329,7 @@ fn set_back_planes() -> Vec<u8> {
     let zero: &[u8] = b"\x18";
     let mut rows = Vec::new();
     // u = (1, 0, 0), v = (0, 1, 0), normal = (0, 0, 1).
-    let ends: [([u8; 6], [&[u8]; 2], &[u8]); 4] = [
+    let ends: [EndPlane; 4] = [
         (
             [0x0d, 0x22, FEATURE, 0xf6, 0x00, 0x0e],
             [b"\x2f\x3e\x00\x18", b"\x2f\x41\x80\x2f\x34\x00"],
