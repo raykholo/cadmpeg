@@ -389,6 +389,7 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
             ("helicalPitch", "Pitch", Length),
             ("height", "Height", Length),
             ("startAngle", "StartAngle", Angle),
+            ("startRadius", "StartRadius", Length),
         ],
         Some("extrude") => &[
             ("depth", "AlongDistance", Length),
@@ -788,6 +789,11 @@ pub(super) fn project<'a>(
                             name,
                             assumed,
                         );
+                    }
+                }
+                if matches!(operation, FeatureOperation::Curve(_)) {
+                    if let Some(assumed) = operation::helix::end_assumed(source) {
+                        note(notes, OnshapeLossCode::HelixEndPointAssumed, name, assumed);
                     }
                 }
                 if matches!(operation, FeatureOperation::Split(_)) {

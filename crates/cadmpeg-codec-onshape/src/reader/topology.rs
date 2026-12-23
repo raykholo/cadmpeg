@@ -122,6 +122,15 @@ pub(in crate::reader) struct FaceSample {
     pub(in crate::reader) direction: [f64; 3],
 }
 
+/// A circular edge of a stored state, in millimetres.
+#[derive(Debug, Clone)]
+pub(in crate::reader) struct EdgeCircle {
+    pub(in crate::reader) edge: String,
+    pub(in crate::reader) center: [f64; 3],
+    pub(in crate::reader) normal: [f64; 3],
+    pub(in crate::reader) start: [f64; 3],
+}
+
 /// The stored state before one feature.
 #[derive(Debug, Clone)]
 pub(in crate::reader) struct InputState {
@@ -2031,6 +2040,42 @@ impl State {
             )?)?,
             line: None,
         })
+    }
+
+    /// The circle of the one edge that `key` selects, or `None` when `key` selects
+    /// anything else.
+    pub(in crate::reader) fn circle(
+        &self,
+        feature: &Value,
+        key: &str,
+    ) -> Reading<Option<EdgeCircle>> {
+        let Ok(selection) = self.selection(feature, key, OperandKind::Edge) else {
+            return Ok(None);
+        };
+        let [id] = selection.ids.as_slice() else {
+            return Ok(None);
+        };
+        let edge = self.edges.get(id).ok_or("the circular edge is missing")?;
+        let curve = edge.get("curve").ok_or("the edge curve is missing")?;
+        if text(curve, "type")? != "CIRCLE" {
+            return Ok(None);
+        }
+        Ok(Some(EdgeCircle {
+            edge: id.clone(),
+            center: vector(
+                curve.get("origin").ok_or("the circle center is missing")?,
+                1000.0,
+            )?,
+            normal: unit(vector(
+                curve.get("normal").ok_or("the circle normal is missing")?,
+                1.0,
+            )?)?,
+            start: vector(
+                edge.pointer("/geometry/startPoint")
+                    .ok_or("the circular edge start is missing")?,
+                1000.0,
+            )?,
+        }))
     }
 
     pub(in crate::reader) fn axis(&self, feature: &Value, key: &str) -> Reading<Axis> {
