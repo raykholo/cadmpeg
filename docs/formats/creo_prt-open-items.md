@@ -2388,3 +2388,11 @@ A box does not state that its axis is a model axis. The decoder takes a model ax
 
 For each body above, the smallest save is one feature on a block, saved twice with a translation along all three axes that leaves no coordinate at zero:
 a radial envelope and a referenced planar envelope, a half-round boss pointing along Z and then along negative Z; a symmetric revolution, a revolved boss with its profile symmetric about the axis; a radial sample and an axial and radial body, a round hole of length different from its radius, once along X and once along Y; a held center, a round hole along X whose center has equal Y and Z. For the chord, add a half-round edge turned 45 degrees about its own axis.
+
+### DE-4069. Section location frames with a field that is not null
+
+**Question.** How does an unlabelled section-location record store a `rigid_data`, `p_dg_data`, `p_cosm_data` or `draft_setup_ptr` field that is not null?
+
+**Known.** `creo_prt.md` states the frame of a `07 NONAME 00` placement that four `e1` close, one for each null field. The five such records of `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` have all four fields null. A record with any other byte at one of these positions states no frame.
+
+**Need.** One extrusion with an internal sketch, saved, and saved again after one draft setup is defined in the sketch and nothing else changes. Compare the bytes after the section-location frame.

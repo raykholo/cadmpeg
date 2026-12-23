@@ -66,6 +66,7 @@ fn nist_ctc_01_brep_agrees_with_its_step_twin() {
     nist_ctc_01_cut_caps_keep_disjoint_boundaries(&result);
     nist_ctc_01_disjoint_planar_regions_keep_their_bores(&result);
     nist_ctc_01_closed_solid_volume_accounts_for_native_blind_cut(&result);
+    nist_ctc_01_extrusions_reach_their_cap_planes(result.ir());
     pmi::nist_ctc_01_transfers_geometric_tolerance_types_and_magnitudes(result.ir());
     nist_ctc_01_definition_states_its_general_tolerance(result.ir());
 }
@@ -1784,6 +1785,33 @@ fn nist_ctc_01_disjoint_planar_regions_keep_their_bores(result: &EditableDecodeR
             .collect();
         assert_eq!(matching.len(), 1);
         assert_eq!(matching[0].loops.stated().count(), 2);
+    }
+}
+
+/// The blind depth of an extrude that starts on its sketch plane.
+fn blind_depth_mm(ir: &cadmpeg_ir::CadIr, feature_id: u32) -> f64 {
+    let extrude = design::extrude(design::feature(ir, feature_id));
+    let Some(Span::Between { start, end }) = &extrude.span else {
+        panic!("feature {feature_id} is blind: {:#?}", extrude.span);
+    };
+    assert_eq!(**start, Limit::AtOrigin);
+    let Limit::Amount(Dimension::Literal(length)) = &**end else {
+        panic!("feature {feature_id} states a depth: {end:#?}");
+    };
+    length.get()
+}
+
+/// Extrude 103 is 100 mm deep, from `z = 0` to `z = -100`, although the sides
+/// of its profile arcs are 50 mm long. Cut 618 runs from the lower face to
+/// `z = -50`, and boss 2233 stands from `z = 0` to `z = 50`.
+fn nist_ctc_01_extrusions_reach_their_cap_planes(ir: &cadmpeg_ir::CadIr) {
+    const EPS_DEPTH: f64 = 1.0e-9;
+    for (feature_id, depth) in [(103, 100.0), (618, 50.0), (2233, 50.0)] {
+        let stated = blind_depth_mm(ir, feature_id);
+        assert!(
+            (stated - depth).abs() <= EPS_DEPTH,
+            "feature {feature_id}: {stated}"
+        );
     }
 }
 

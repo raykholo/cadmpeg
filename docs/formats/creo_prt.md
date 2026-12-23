@@ -5006,6 +5006,14 @@ and root schema class pair identifies one row; a later candidate with the
 same pair does not create a separate boundary. A feature identifier and
 row-shaped bytes inside an existing row do not create a boundary.
 
+A feature that the model-feature namespaces do not list, such as the internal
+sketch of another feature, has a row in the same stream. Its head also ends the
+row before it: after an `e3` compound close stand a nonzero feature identifier,
+two or more bytes, the first `e3` within fifteen bytes of the identifier, `f6`,
+a complete compact class of 911 or more, and `e1`. Such a row states no
+feature. It can hold a saved section and the labelled header of a geometry
+table.
+
 The root schema class dispatches the row to its operation-definition grammar.
 Class 916 is a subtractive section-sweep definition and class 917 is an
 additive section-sweep definition; their feature form and recipes discriminate linear
@@ -6196,6 +6204,12 @@ class for following positional feature rows. A positional table begins
 use canonical reference-id encoding; `f6` is a null dimension identifier.
 Exactly `count` datum identifiers belong to the owning positional feature row.
 Table-class state does not cross an `AllFeatur` stream boundary.
+The named `dtm_id_tab` declares the class also when it stands in the row of a
+feature that the model-feature namespaces do not list. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the one label stands
+at offset 195377, in the row of feature 41, and the positional tables of the
+rows after it list datum 105 for feature 103, 2235 for 2233, 620 for 618 and
+3648 for 3646.
 
 In `DEPDB_DATA`, section-level `dtm_id_tab` and `parent_table` records belong
 to the unique procedural recipe feature stored in the same section.
@@ -6620,6 +6634,20 @@ this unique complete frame when the placement header is absent. The search
 then starts at the definition boundary. A labelled section-location frame
 supplies the section location in preference to the unlabelled form.
 
+The labelled section-location record stores `local_sys`, an optional
+`entities_to_hide` array, and then the fields `rigid_data`, `p_dg_data`,
+`p_cosm_data` and `draft_setup_ptr`. A definition with a `07 NONAME 00`
+placement record can store the same record without labels: an `f7` class
+reference, the compact rotation body, optionally an `f7` class reference and
+entity identifiers, and four `e1`, one for each of the four fields that is
+null. The frame is read only when exactly one class reference after the
+`NONAME` header begins a compact rotation with an origin that is closed in this
+way, and no `e1 e3 e1 e3` form exists. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the frame at offset
+406671 has its origin at zero, the one at 422384 at `z = -100`, on the lower
+face of the plate, and the one at 434814 has the normal `+x` and its origin at
+`x = 400`.
+
 A definition with a `07 S2D<N> 00` placement header closes the same compact body
 in the same way: an `f7` class reference, the body, and `e1 e3 e1 e3`, with
 exactly one such body after the header. Its columns are the two in-plane
@@ -6687,6 +6715,13 @@ has the same directed axis parallel to the section normal, and stores the same
 positive finite length. The stored cylinder length takes precedence over
 unbound same-feature plane offsets. A missing length or disagreement in start
 plane, direction, or length leaves the extent unresolved.
+
+Another feature can shorten the side faces of a sweep. When the two ordered
+cap planes state an extent and the start cap lies on the section plane, that
+extent is read before the lengths of the arc cylinders. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the caps of feature
+103 stand at `z = 0` and `z = -100`, and the four cylinders of its profile arcs
+have a length of 50.
 
 The complete set of same-feature generated planes and positional cylinders
 defines a blind linear sweep when every cylinder row transfers uniquely, has

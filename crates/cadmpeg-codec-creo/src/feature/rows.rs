@@ -501,7 +501,7 @@ fn split_row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> (RowSpans, Ro
         .chain(&unlisted_starts)
         .map(|&(start, _)| start)
         .collect::<BTreeSet<_>>();
-    let spans = |starts: &[(usize, u32)]| {
+    let spans = |starts: &[(usize, u32)]| -> RowSpans {
         starts
             .iter()
             .map(|&(start, id)| {
