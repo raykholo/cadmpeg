@@ -667,6 +667,13 @@ crosses the profile prevents the target.
 
 A `UP_TO_NEXT` extrude with a nonempty `booleanScope` list has no settled target (ONSHAPE-003).
 
+`UP_TO_VERTEX` selects one vertex through `endBoundEntityVertex`. A sketch
+vertex is a point of a solved sketch, or the start or end of a sketch curve,
+that a `SKETCH_ENTITY` query of entity type `VERTEX` names by `sketchEntityId`.
+The end is a `to_point` limit coincident with the sketch point entity, or with
+the stored vertex id within its sketch. A vertex of a body and an offset from
+the vertex are not read.
+
 A present `booleanScope` or `scope` parameter has a `queries` array. A nonempty
 scope list identifies target bodies at the consuming rollback. An empty
 list retains the implicit scope. A scope that names several bodies is typed when
@@ -1328,7 +1335,12 @@ with readable picks and no resolved frame retain the typed mirror
 and charge `mirror.plane-unresolved` with the query kind. A query with no
 source reference charges `mirror.form-unsupported`.
 A part mirror with `operationType=NEW` creates separate
-bodies. FEATURE mirrors select preceding typed, unsuppressed features through
+bodies. The history states such a mirror when each `entities` id names one
+body of the input state and `mirrorPlane` is a default plane, a resolved
+`cPlane` or a planar face of that state. Its dependencies are the producers
+that the rollback states prove for those bodies and that face, so that a later
+selection of a mirrored copy has a producer that is read. Every other mirror
+charges `history.not-supported`. FEATURE mirrors select preceding typed, unsuppressed features through
 `instanceFunction` and create one reflected instance about `mirrorPlane`.
 The feature seeds use the identical pattern method. `reapplyFeatures=true`
 requires an instance evaluation order and remains unresolved. A `patternType`

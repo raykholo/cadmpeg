@@ -542,3 +542,117 @@ fn mirror_unknown_plane_keeps_named_refusal() {
         ));
     review::validate(result);
 }
+
+/// The plate bundle with a part mirror in place of the fillet. The state before
+/// it holds the plate body, with a planar face `flat` and a round face `round`.
+fn part_mirror(body: &str, plane: &Value, operation: &str) -> Vec<u8> {
+    review::edit(&fixture("plate-fillet"), |path, value| {
+        if path.ends_with("/features.json") {
+            let feature = &mut value["features"][2];
+            feature["featureType"] = json!("mirror");
+            feature["parameters"] = json!([
+                {"parameterId":"patternType","value":"PART"},
+                {"parameterId":"operationType","value":operation},
+                {"parameterId":"entities","queries":[{"deterministicIds":[body]}]},
+                {"parameterId":"mirrorPlane","queries":[plane]}
+            ]);
+        } else if path.ends_with("/bodydetails/2.json") {
+            value["bodies"][0]["faces"] = json!([
+                {"id":"flat","surface":{"type":"PLANE"},"loops":[]},
+                {"id":"round","surface":{"type":"CYLINDER"},"loops":[]}
+            ]);
+        }
+    })
+}
+
+#[test]
+fn a_new_body_part_mirror_is_read_with_its_seed_producer() {
+    let default = json!({"queryType":"DUMMY","entityType":"FACE","historyType":"CREATION",
+        "operationId":["Top.planeOp"],"deterministicIds":["top"]});
+    let face = json!({"deterministicIds":["flat"]});
+    for plane in [default, face] {
+        let result = review::decode(&part_mirror("body", &plane, "NEW"));
+        assert!(!result.report().losses.iter().any(|loss| {
+            loss.code.local_code() == "history.not-supported"
+                && loss.message.ends_with("; subject: Corner round")
+        }));
+        let op = review::design_operation(result.ir(), "Corner round");
+        assert_eq!(op["kind"], "pattern");
+        assert_eq!(op["value"]["layout"]["kind"], "mirror");
+        assert!(op["value"]["seeds"]
+            .to_string()
+            .contains(&crate::reader::id("feature", "Plate")));
+        review::validate(result);
+    }
+}
+
+#[test]
+fn part_mirrors_outside_the_proven_form_stay_unread() {
+    let flat = json!({"deterministicIds":["flat"]});
+    for (body, plane, operation) in [
+        ("absent", flat.clone(), "NEW"),
+        ("body", json!({"deterministicIds":["round"]}), "NEW"),
+        ("body", json!({"deterministicIds":["absent"]}), "NEW"),
+        ("body", flat, "ADD"),
+    ] {
+        let result = review::decode(&part_mirror(body, &plane, operation));
+        assert!(
+            result.report().losses.iter().any(|loss| {
+                loss.code.local_code() == "history.not-supported"
+                    && loss.message.ends_with("; subject: Corner round")
+            }),
+            "{body} {plane} {operation}"
+        );
+        review::validate(result);
+    }
+}
+
+/// The plate bundle whose extrude ends at the sketch vertex `vertex`.
+fn to_vertex(vertex: &str, offset: bool) -> Vec<u8> {
+    review::edit(&fixture("plate-fillet"), |path, value| {
+        if !path.ends_with("/features.json") {
+            return;
+        }
+        let rows = value["features"][1]["parameters"].as_array_mut().unwrap();
+        for row in rows.iter_mut() {
+            if row["parameterId"] == "endBound" {
+                row["value"] = json!("UP_TO_VERTEX");
+            }
+        }
+        rows.push(json!({"parameterId":"hasOffset","value":offset}));
+        rows.push(json!({"parameterId":"endBoundEntityVertex","queries":[
+            {"queryType":"SKETCH_ENTITY","entityType":"VERTEX","historyType":"CREATION",
+             "operationId":["Base sketch.wireOp"],"sketchEntityId":vertex,
+             "deterministicIds":["corner"]}]}));
+    })
+}
+
+#[test]
+fn an_extrude_ends_at_the_end_of_a_sketch_curve() {
+    let result = review::decode(&to_vertex("line0.end", false));
+    assert!(!result.report().losses.iter().any(|loss| {
+        matches!(
+            loss.code.local_code(),
+            "history.not-supported" | "history.design-operation-unresolved"
+        ) && loss.message.ends_with("; subject: Plate")
+    }));
+    let op = review::design_operation(result.ir(), "Plate");
+    assert_eq!(op["kind"], "extrude");
+    let end = &op["value"]["span"]["end"];
+    assert_eq!(end["kind"], "to_point");
+    assert!(end["value"].to_string().contains("line0.end"));
+    review::validate(result);
+}
+
+#[test]
+fn an_unknown_or_offset_limiting_vertex_stays_unread() {
+    for (vertex, offset) in [("line9.end", false), ("line0.end", true)] {
+        let result = review::decode(&to_vertex(vertex, offset));
+        assert_eq!(
+            review::design_operation(result.ir(), "Plate")["kind"],
+            "unresolved",
+            "{vertex} {offset}"
+        );
+        review::validate(result);
+    }
+}

@@ -1495,6 +1495,18 @@ impl State {
         Ok(())
     }
 
+    /// Proves that the selection is one planar face of the input state.
+    pub(in crate::reader) fn require_planar_face(&self, selection: &Picked) -> Mapping<()> {
+        let [face_id] = selection.ids.as_slice() else {
+            return Err("a mirror plane needs one face".into());
+        };
+        let face = self.faces.get(face_id).ok_or("input face is missing")?;
+        if face.pointer("/surface/type").and_then(Value::as_str) != Some("PLANE") {
+            return Err("the mirror plane face is not planar".into());
+        }
+        Ok(())
+    }
+
     pub(in crate::reader) fn require_planes(&self, selection: &Picked) -> Mapping<()> {
         let [face_id] = selection.ids.as_slice() else {
             return Err("more than one terminating face is not supported yet".into());
