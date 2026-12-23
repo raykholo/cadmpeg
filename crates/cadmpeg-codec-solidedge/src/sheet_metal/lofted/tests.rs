@@ -192,7 +192,7 @@ fn a_lofted_flange_is_a_thin_loft_through_its_sections() {
         };
         assert!((radius.get() - 3.0).abs() <= EPS_VALUE);
         assert_eq!(result.ir().design.features[0].unstated, None);
-        assert_eq!(codes(&result), local_codes(&[ASSUMED, NOT_TRANSFERRED]));
+        assert_eq!(codes(&result), local_codes(&[NOT_TRANSFERRED]));
     }
 }
 
@@ -216,13 +216,55 @@ fn a_third_section_moves_the_slots_by_one_entry() {
     sections.push((frame(0.2), corner(0.04)));
     let result = decode(&sections, &SLOTS);
     assert_eq!(loft(&result).sections.len(), 3);
-    assert_eq!(codes(&result), local_codes(&[ASSUMED, NOT_TRANSFERRED]));
+    assert_eq!(codes(&result), local_codes(&[NOT_TRANSFERRED]));
 }
 
 #[test]
 fn side_one_is_the_left_of_the_walk() {
     let result = decode(&two_sections(), &with(140, Some(1.0)));
     assert_eq!(side(&result), Some(WallSide::Left));
+    assert_eq!(option(&result, "thickness_side"), None);
+}
+
+#[test]
+fn a_walk_that_the_section_lines_do_not_settle_is_an_assumption() {
+    let line = |[a, b]: [[f64; 2]; 2]| Member2d::Line([a[0], a[1], b[0], b[1]]);
+    let [a, b, c, d] = [[0.0, 0.0], [0.03, 0.0], [0.03, 0.03], [0.06, 0.03]];
+    let arc = Member2d::Arc([0.03, 0.01, 0.01, -std::f64::consts::FRAC_PI_2, 0.0]);
+    for (members, expected) in [
+        // The first line is stored against the walk.
+        (vec![line([b, a]), line([b, c])], WallSide::Left),
+        // The first line lies inside the chain, and the walk goes towards its
+        // stored start.
+        (
+            vec![line([b, c]), line([c, d]), line([a, b])],
+            WallSide::Left,
+        ),
+        (
+            vec![line([c, b]), line([c, d]), line([a, b])],
+            WallSide::Left,
+        ),
+        // The only line gives the walk.
+        (vec![line([a, b])], WallSide::Right),
+        (vec![line([a, b]), arc], WallSide::Right),
+    ] {
+        let result = decode(
+            &[(frame(0.0), members.clone()), (frame(0.1), members)],
+            &SLOTS,
+        );
+        assert_eq!(side(&result), Some(expected));
+        assert_eq!(codes(&result)[0], local_codes(&[ASSUMED])[0]);
+    }
+}
+
+#[test]
+fn a_loft_against_the_first_sketch_normal_assumes_its_side() {
+    let result = decode(
+        &[(frame(0.1), corner(0.05)), (frame(0.0), corner(0.03))],
+        &SLOTS,
+    );
+    assert_eq!(side(&result), Some(WallSide::Right));
+    assert_eq!(codes(&result), local_codes(&[ASSUMED, NOT_TRANSFERRED]));
 }
 
 #[test]
@@ -255,6 +297,11 @@ fn a_section_sketch_with_the_opposite_normal_leaves_the_side_unstated() {
     let result = decode(&[(frame(0.0), corner(0.05)), (below, mirrored)], &SLOTS);
     assert_eq!(side(&result), None);
     assert!(unread_message(&result).contains("sketch normals"));
+    assert_eq!(
+        option(&result, "thickness_side"),
+        Some(&NativeOption::Integer(Dimension::Literal(2)))
+    );
+    assert_eq!(codes(&result), local_codes(&[NOT_TRANSFERRED, UNREAD]));
 }
 
 #[test]

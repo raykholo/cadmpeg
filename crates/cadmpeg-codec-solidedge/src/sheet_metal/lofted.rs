@@ -20,7 +20,7 @@ use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{FiniteReal, Length, PositiveLength};
 
-use super::contour::side::{thickness_side, walk_chord};
+use super::contour::side::{thickness_side, walk_chord, ProfileSide};
 use super::{code_of, features_of, option_key, positive};
 use crate::extents::{double_slot, is, output, profile_selection, MM_PER_M};
 use crate::features::{feature_id, Listed};
@@ -40,8 +40,14 @@ const RIGHT_OF_WALK: f64 = 2.0;
 /// The smallest cosine that states two directions as not square to each other.
 const EPS_COSINE: f64 = 1e-9;
 
-/// The directions of a section in model space.
+/// The assumption about a loft that runs against its first sketch normal.
+const AGAINST_NORMAL: &str = "a later section does not lie on the side to which the first sketch \
+                              normal points, and the side is read against that normal";
+
+/// The position and the directions of a section in model space.
 struct Heading {
+    /// A point of the sketch plane.
+    origin: Vector3,
     /// The sketch normal.
     normal: Vector3,
     /// From the start to the end of the walk.
@@ -86,12 +92,10 @@ impl Flange<'_, '_> {
     /// The side of the first sketch curve of each section on which the wall
     /// lies, for a wall on the `left` of the walk. `Err` where a section is
     /// not one open chain of lines and arcs.
-    fn wall_sides(&self, ir: &CadIr, left: bool) -> Result<Vec<WallSide>, String> {
+    fn wall_sides(&self, ir: &CadIr, left: bool) -> Result<Vec<ProfileSide>, String> {
         self.profiles
             .iter()
-            .map(|&profile| {
-                thickness_side(ir, self.cluster, self.types, profile, left).map(|(side, _)| side)
-            })
+            .map(|&profile| thickness_side(ir, self.cluster, self.types, profile, left))
             .collect()
     }
 
@@ -101,7 +105,9 @@ impl Flange<'_, '_> {
             .ok_or_else(|| "a section frame does not read".to_owned())?;
         let (u, v) = walk_chord(self.cluster, self.types, profile)?;
         let (x, y) = (Vector3::from(frame.x_axis), Vector3::from(frame.y_axis));
+        let origin = frame.origin.get();
         Ok(Heading {
+            origin: Vector3::new(origin.x, origin.y, origin.z),
             normal: Vector3::from(frame.z_axis),
             walk: Vector3::new(x.x * u + y.x * v, x.y * u + y.y * v, x.z * u + y.z * v),
         })
@@ -109,8 +115,9 @@ impl Flange<'_, '_> {
 
     /// Check that side values mean one side of the sheet on each section: the
     /// sketch normals and the walks point the same way as those of the first
-    /// section.
-    fn same_headings(&self) -> Result<(), String> {
+    /// section. The result states whether each later section lies on the side to
+    /// which the first normal points.
+    fn runs_along_normal(&self) -> Result<bool, String> {
         let headings = self
             .profiles
             .iter()
@@ -121,20 +128,23 @@ impl Flange<'_, '_> {
         };
         if !rest.iter().all(|next| same_way(first.normal, next.normal)) {
             return Err(
-                "the section sketch normals do not point the same way, and the normal that the \
-                 side value uses is not known"
+                "the section sketch normals do not point the same way, and one neutral side \
+                 does not state the wall for both; the side value is a native option"
                     .to_owned(),
             );
         }
         if !rest.iter().all(|next| same_way(first.walk, next.walk)) {
             return Err("the walks along the sections do not run the same way".to_owned());
         }
-        Ok(())
+        Ok(rest
+            .iter()
+            .all(|next| same_way(first.normal, next.origin - first.origin)))
     }
 
     /// The wall side that each section states, relative to the first curve of
     /// its sketch. The sections must agree, in their labels and in model space.
-    fn side(&self, ir: &CadIr) -> Result<WallSide, String> {
+    /// Each assumption of the reading is added to `assumed`.
+    fn side(&self, ir: &CadIr, assumed: &mut Vec<&'static str>) -> Result<WallSide, String> {
         let stored = self.value(slots::THICKNESS_SIDE, "thickness side")?;
         let left = if is(stored, LEFT_OF_WALK) {
             true
@@ -144,18 +154,25 @@ impl Flange<'_, '_> {
             return Err(format!("the thickness side {stored} is not stated"));
         };
         let mut sides = self.wall_sides(ir, left)?;
-        self.same_headings()?;
+        let along = self.runs_along_normal()?;
         let first = sides
             .pop()
             .ok_or_else(|| "the feature has no section".to_owned())?;
-        if sides.iter().any(|side| *side != first) {
+        if sides.iter().any(|next| next.side != first.side) {
             return Err(
                 "the first curves of the section sketches run in opposite directions along the \
                  walk"
                     .to_owned(),
             );
         }
-        Ok(first)
+        assumed.extend(
+            sides
+                .iter()
+                .chain([&first])
+                .find_map(ProfileSide::section_assumption),
+        );
+        assumed.extend((!along).then_some(AGAINST_NORMAL));
+        Ok(first.side)
     }
 
     /// The inside bend radius.
@@ -206,8 +223,13 @@ impl Flange<'_, '_> {
     }
 
     /// The operation of the flange. A field that does not read adds its reason
-    /// to `unread`.
-    fn operation(&self, ir: &CadIr, unread: &mut Vec<String>) -> Result<Loft, String> {
+    /// to `unread`, and each assumption about the wall side is added to `assumed`.
+    fn operation(
+        &self,
+        ir: &CadIr,
+        unread: &mut Vec<String>,
+        assumed: &mut Vec<&'static str>,
+    ) -> Result<Loft, String> {
         let (sections, thickness) = self.required(ir)?;
         let mut native_options = NativeOptions::new();
         let mut keep = |name: &str, option: NativeOption| {
@@ -216,9 +238,21 @@ impl Flange<'_, '_> {
             }
         };
         let side = self
-            .side(ir)
+            .side(ir, assumed)
             .map_err(|reason| unread.push(format!("the thickness side: {reason}")))
             .ok();
+        if side.is_none() {
+            if let Some(stored) = self
+                .value(slots::THICKNESS_SIDE, "thickness side")
+                .ok()
+                .and_then(code_of)
+            {
+                keep(
+                    "thickness_side",
+                    NativeOption::Integer(Dimension::Literal(stored)),
+                );
+            }
+        }
         let corner_round = match self.radius() {
             Ok(radius) if self.open_line_chains(ir) => {
                 Some(CornerRound::Round(Dimension::Literal(radius)))
@@ -322,7 +356,8 @@ pub(crate) fn project(
             profiles,
         };
         let mut unread = Vec::new();
-        let loft = match flange.operation(ir, &mut unread) {
+        let mut assumed = Vec::new();
+        let loft = match flange.operation(ir, &mut unread, &mut assumed) {
             Ok(loft) => loft,
             Err(reason) => {
                 losses.push(
@@ -334,13 +369,6 @@ pub(crate) fn project(
                 continue;
             }
         };
-        let side_stated = matches!(
-            &loft.output.body,
-            Some(BodyForm::Thin(ThinWall {
-                thickness: Thickness::OneSide { side: Some(_), .. },
-                ..
-            }))
-        );
         let id = feature_id(entry);
         if let Some(feature) = ir.design.features.iter_mut().find(|row| row.id == id) {
             feature.definition.operation = FeatureOperation::Loft(Box::new(loft));
@@ -348,12 +376,11 @@ pub(crate) fn project(
                 feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
             }
         }
-        if side_stated {
+        for reason in assumed {
             losses.push(
                 SolidEdgeLossCode::SheetMetalLoftedFlangeAssumed.note(format!(
-                    "the wall side of the lofted flange of feature object {entry:#x} is stated \
-                     on the assumption that thickness side 1 is the left of the walk along each \
-                     section profile, and that the walk starts at the first member"
+                    "the wall side of the lofted flange of feature object {entry:#x} is \
+                     assumed: {reason}"
                 )),
             );
         }

@@ -110,7 +110,7 @@ fn contour_flange_states_its_profile_radius_and_extent_distance_natively() {
         panic!("expected the neutral factor, found {neutral:?}");
     };
     assert!((factor.get() - 0.33).abs() <= EPS_VALUE);
-    assert_eq!(codes(&result), [ASSUMED, UNREAD]);
+    assert_eq!(codes(&result), [UNREAD]);
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn the_thickness_side_and_the_projection_side_are_stated_independently() {
             integer(options, "projection_side"),
             Some(i64::from(projection))
         );
-        assert_eq!(codes(&result), [ASSUMED, UNREAD]);
+        assert_eq!(codes(&result), side_codes(projection == 2));
         assert!(result.ir().design.features[0].unstated.is_none());
     }
 }
@@ -411,6 +411,15 @@ fn without(after: usize) -> Vec<(usize, Slot)> {
 const ASSUMED: &str = "sheet-metal.contour-thickness-assumed";
 const UNREAD: &str = "sheet-metal.contour-flange-unread";
 
+/// The codes of a complete flange whose thickness side is `assumed` or read.
+fn side_codes(assumed: bool) -> Vec<&'static str> {
+    if assumed {
+        vec![ASSUMED, UNREAD]
+    } else {
+        vec![UNREAD]
+    }
+}
+
 #[test]
 fn the_thickness_side_follows_the_walk_for_each_projection_side() {
     for projection in [1.0, 2.0, 3.0] {
@@ -419,7 +428,8 @@ fn the_thickness_side_follows_the_walk_for_each_projection_side() {
             let (value, side) = thickness(&result);
             assert!((value.unwrap() - 2.0).abs() <= EPS_VALUE);
             assert_eq!(side, Some(expected));
-            assert_eq!(codes(&result), [ASSUMED, UNREAD]);
+            // Projection side 2 extends the flange along the normal.
+            assert_eq!(codes(&result), side_codes(projection == 2.0));
         }
     }
 }
@@ -433,7 +443,7 @@ fn the_member_list_and_not_the_identifiers_gives_the_walk() {
             &slots_with_sides(stored, 1.0),
         );
         assert_eq!(thickness(&result).1, Some(expected));
-        assert_eq!(codes(&result), [ASSUMED, UNREAD]);
+        assert_eq!(codes(&result), [UNREAD]);
     }
 }
 
@@ -446,7 +456,29 @@ fn a_chain_listed_from_its_last_line_has_the_other_side() {
     ];
     let result = decode(&members, &full_slots());
     assert_eq!(thickness(&result).1, Some(WallSide::Right));
-    assert_eq!(codes(&result), [ASSUMED, UNREAD]);
+    assert_eq!(codes(&result), [UNREAD]);
+}
+
+#[test]
+fn a_chain_of_three_lines_walks_from_its_first_listed_end() {
+    // The chain (0, 20) (0, 0) (90, 0) (90, 12) mm. The first sketch curve is
+    // the first member, so the side turns only when that member is stored
+    // against the walk.
+    let line = |a: [f64; 2], b: [f64; 2]| Member2d::Line([a[0], a[1], b[0], b[1]]);
+    let [a, b, c, d] = [[0.0, 0.02], [0.0, 0.0], [0.09, 0.0], [0.09, 0.012]];
+    for (members, expected) in [
+        ([line(a, b), line(b, c), line(c, d)], WallSide::Left),
+        ([line(b, a), line(b, c), line(c, d)], WallSide::Right),
+        ([line(b, a), line(c, b), line(d, c)], WallSide::Right),
+        ([line(c, d), line(b, c), line(a, b)], WallSide::Right),
+        ([line(d, c), line(b, c), line(a, b)], WallSide::Left),
+    ] {
+        for projection in [1.0, 3.0] {
+            let result = decode(&members, &slots_with_sides(1.0, projection));
+            assert_eq!(thickness(&result).1, Some(expected.clone()));
+            assert_eq!(codes(&result), [UNREAD]);
+        }
+    }
 }
 
 #[test]
@@ -454,10 +486,10 @@ fn an_arc_joins_the_walk_in_its_stored_direction() {
     let quarter = std::f64::consts::FRAC_PI_2;
     let line = || Member2d::Line([0.0, 0.0, 0.05, 0.0]);
     let arc = [0.05, 0.01, 0.01, -quarter, 0.0];
-    for (members, expected) in [
-        ([line(), Member2d::Arc(arc)], WallSide::Left),
+    for (members, expected, assumed) in [
+        ([line(), Member2d::Arc(arc)], WallSide::Left, false),
         // The walk runs from the end of the counterclockwise arc to its start.
-        ([Member2d::Arc(arc), line()], WallSide::Right),
+        ([Member2d::Arc(arc), line()], WallSide::Right, true),
         // The sketch states this arc from the end of its stored travel, which
         // is the start of the walk.
         (
@@ -466,11 +498,12 @@ fn an_arc_joins_the_walk_in_its_stored_direction() {
                 Member2d::Line([0.05, 0.0, 0.0, 0.0]),
             ],
             WallSide::Left,
+            true,
         ),
     ] {
         let result = decode(&members, &full_slots());
         assert_eq!(thickness(&result).1, Some(expected));
-        assert_eq!(codes(&result), [ASSUMED, UNREAD]);
+        assert_eq!(codes(&result), side_codes(assumed));
     }
 }
 
@@ -500,16 +533,18 @@ fn an_elliptical_arc_joins_the_walk_in_its_stored_direction() {
 }
 
 #[test]
-fn a_walk_without_a_free_first_end_states_a_side() {
+fn a_walk_without_one_free_first_end_states_an_assumed_side() {
     let single = vec![Member2d::Line([0.0, 0.0, 0.05, 0.0])];
     let inner = vec![
         Member2d::Line([0.05, 0.0, 0.05, 0.03]),
         Member2d::Line([0.05, 0.03, 0.08, 0.03]),
         Member2d::Line([0.0, 0.0, 0.05, 0.0]),
     ];
-    for members in [single, inner] {
+    // The first inner member joins another line at its stored start, so the
+    // walk runs against it.
+    for (members, expected) in [(single, WallSide::Left), (inner, WallSide::Right)] {
         let result = decode(&members, &full_slots());
-        assert_eq!(thickness(&result).1, Some(WallSide::Left));
+        assert_eq!(thickness(&result).1, Some(expected));
         assert_eq!(codes(&result), [ASSUMED, UNREAD]);
         assert!(result.ir().design.features[0].unstated.is_none());
     }
@@ -541,7 +576,7 @@ fn an_unread_thickness_takes_the_sheet_metal_rule_as_an_assumption() {
     let (value, side) = thickness(&result);
     assert!((value.unwrap() - 3.0).abs() <= EPS_VALUE);
     assert_eq!(side, Some(WallSide::Left));
-    assert_eq!(codes(&result), [ASSUMED, ASSUMED, UNREAD]);
+    assert_eq!(codes(&result), [ASSUMED, UNREAD]);
     assert!(result.ir().design.features[0].unstated.is_none());
     assert!(length(options(&result), "thickness").is_none());
 }
@@ -554,7 +589,7 @@ fn an_unread_thickness_without_a_rule_marks_the_feature_incomplete() {
         result.ir().design.features[0].unstated,
         Some(cadmpeg_ir::topology::Unstated::Members)
     );
-    assert_eq!(codes(&result), [UNREAD, ASSUMED, UNREAD]);
+    assert_eq!(codes(&result), [UNREAD, UNREAD]);
 }
 
 #[test]

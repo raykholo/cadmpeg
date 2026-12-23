@@ -38,6 +38,8 @@ const KIND_FINITE: f64 = 13.0;
 const THICKNESS_SIDES: [(f64, i64); 2] = [(1.0, 1), (2.0, 2)];
 /// The thickness side value that is the left of the profile walk.
 const LEFT_OF_WALK: i64 = 1;
+/// The projection side value that extends the flange along the profile normal.
+const ALONG_NORMAL: i64 = 2;
 /// The side values of the projection side slot (§6.2).
 const PROJECTION_SIDES: [(f64, i64); 3] = [(1.0, 1), (2.0, 2), (3.0, 3)];
 
@@ -261,14 +263,20 @@ pub(crate) fn project(
             )
             .and_then(|(code, profile)| {
                 match side::thickness_side(ir, cluster, types, profile, code == LEFT_OF_WALK) {
-                    Ok((side, start)) => {
-                        assumed.push(SolidEdgeLossCode::SheetMetalContourThicknessAssumed.note(
-                            format!(
-                                "the thickness side of the contour flange of feature object \
-                                 {entry:#x} is assumed: {start}"
-                            ),
-                        ));
-                        Some(side)
+                    Ok(stated) => {
+                        let extent = (projection == Some(ALONG_NORMAL)).then_some(
+                            "the flange extends along the profile normal, and its thickness side \
+                             is read as that of a flange against the normal",
+                        );
+                        for reason in stated.contour_assumption().into_iter().chain(extent) {
+                            assumed.push(
+                                SolidEdgeLossCode::SheetMetalContourThicknessAssumed.note(format!(
+                                    "the thickness side of the contour flange of feature object \
+                                     {entry:#x} is assumed: {reason}"
+                                )),
+                            );
+                        }
+                        Some(stated.side)
                     }
                     Err(reason) => {
                         unread(losses, entry, &format!("the thickness side: {reason}"));

@@ -3557,20 +3557,33 @@ The decoder states a one-sided thickness, with the side relative to the
 direction of the first curve of the sketch. The value is the sheet thickness at
 offset 96.
 
-The decoder assumes that the member list of the profile (§5.1) gives the
-direction of a walk along the open chain of lines, arcs and elliptical arcs,
-and that value `1` is the left of the walk, with the profile normal towards the viewer, and value
-`2` the right (DR-4247). It assumes that the projection side does not change the
-thickness side. The start of the walk is read in this way:
+The member list of the profile (§5.1) gives the direction of a walk along the
+open chain. Thickness side `1` is the left of the walk, with the profile normal
+towards the viewer, and `2` is the right. The walk starts at the free end of
+the first listed member and goes towards the other members. The stored
+direction of the first member, the stored directions of the other members and
+the object identifiers of the members do not change the walk. This is read for
+a profile that agrees with all these conditions:
 
-- The walk starts at the free end of the first listed member and goes towards
-  the other members.
+- The first listed member is a line with one free end.
+- Each other member is a line or an arc.
+- The projection side is `1` or `3`.
+
+The member list can differ from the order in which the lines were drawn. A
+chain of three lines that was drawn from its middle line is listed from one of
+its end lines.
+
+The other cases are read in this way (DR-4247), and the decoder charges
+`sheet-metal.contour-thickness-assumed` for each of them:
+
 - When the profile has one member, the walk follows its stored direction.
 - When the first listed member has a neighbour at each end, the walk goes
-  towards the neighbour that is listed first.
+  towards its stored start, as the walk of §6.2 does.
+- When the first listed member is an arc, or the profile has an elliptical arc,
+  the walk is that of a chain of lines.
+- Projection side `2` does not change the thickness side.
 
-The decoder charges `sheet-metal.contour-thickness-assumed` for each stated
-thickness side. It charges the code also when the slot at offset 96 does not
+The decoder charges the code also when the slot at offset 96 does not
 read and the value is the thickness of the sheet-metal rule (§15.1). Without a
 rule, the value stays unstated with `sheet-metal.contour-flange-unread`.
 
@@ -3735,17 +3748,29 @@ wall has the thickness on one side of the profiles. Its corners are round with
 the inside bend radius on the concave side, and with the sum of the radius and
 the thickness on the convex side.
 
-The decoder assumes that thickness side `1` is the left and `2` the right of the
-walk along a section profile, seen against the sketch normal, and that this walk
-starts as the walk of a base contour flange does (§15.5). It charges
-`sheet-metal.lofted-flange-assumed` for each stated side (DR-4517).
+Thickness side `1` is the left and `2` the right of the walk along the first
+section profile, with the normal of its sketch towards the viewer. The normals
+of the later section sketches do not change the side of the sheet. The walk
+starts at the free end of the first listed member. This is read for sections
+that agree with all these conditions:
 
-The side is relative to the first curve of each section sketch. The decoder
-states no side when these curves give different sides, when the sketch normals
-of two sections do not point the same way, or when the walks along two sections
-do not run the same way. Two directions point the same way when the angle
-between them is less than a right angle. The direction of a walk is the vector
-from its start to its end. When a section is not one open chain of lines, the
+- Each section is a chain of two or more lines.
+- The first listed member of each section has one free end and is stored in the
+  direction of the walk.
+- The later sections lie on the side of the first section to which its sketch
+  normal points.
+
+In the other cases the walk is that of a base contour flange (§15.5), with the
+first sketch normal towards the viewer. The decoder charges
+`sheet-metal.lofted-flange-assumed` for them (DR-4517).
+
+The neutral side is relative to the first curve of each section sketch. The
+decoder states no side when these curves give different sides, when the sketch
+normals of two sections do not point the same way, or when the walks along two
+sections do not run the same way. It then keeps the thickness side as the native
+option `solidedge:thickness_side`. Two directions point the same way when the
+angle between them is less than a right angle. The direction of a walk is the
+vector from its start to its end. When a section is not one open chain of lines, the
 bend radius stays the native option `solidedge:inside_bend_radius` and the
 corners are not stated. These cases, and a slot other than the thickness that
 does not read, mark the feature members unstated and charge

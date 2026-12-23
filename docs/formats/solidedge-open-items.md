@@ -481,11 +481,11 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 ### DR-4517. Lofted flange walk, sketch normals and option code
 
-**Question.** Where does the walk that the thickness side of a lofted flange (§15.8) uses start? Which normal does the side value use when two section sketches have opposite normals? What does the option code select?
+**Question.** Where does the walk that the thickness side of a lofted flange (§15.8) uses start, when the first listed member of a section is stored against the walk, has two neighbours or none, or when a section has an arc? Does the side value use the first sketch normal also when the loft runs against that normal? What does the option code select?
 
-**Known.** Side `1` is the left and side `2` the right of a walk that starts at the first listed member, when that member is an end of the profile, is stored in the direction of the walk, and the sketch normals are equal. The decoder charges `sheet-metal.lofted-flange-assumed` for the start of the walk. It states no side for sketch normals that do not point the same way. The option code is equal in features that differ in thickness, bend radius, thickness side and section width. A construction object with function `JMLoftedSurfaceAssocFunc` stores its section profiles in the same list form; its other operands are not read, and it stays a native operation.
+**Known.** Side `1` is the left and side `2` the right of a walk that starts at the first listed member, when that member is an end of a chain of lines and is stored in the direction of the walk. When the two sections are listed from their other end, with each line stored in the other direction, the sheet is on the other side. The side value uses the first sketch normal: a second sketch with the opposite normal and the same lines in space leaves the sheet on the same side. In these documents the second section lies on the side to which the first normal points. The decoder charges `sheet-metal.lofted-flange-assumed` for the other cases. It states no neutral side for sketch normals that do not point the same way, because one side does not state the wall for both sketches; the stored value stays a native option. The option code is equal in features that differ in thickness, bend radius, thickness side and section width. A construction object with function `JMLoftedSurfaceAssocFunc` stores its section profiles in the same list form; its other operands are not read, and it stays a native operation.
 
-**Need.** Save lofted flanges between two open profiles in which the first listed member is the middle line, or is stored against the walk. Save one with opposite sketch normals. Save one copy for each change of the bend method and the reliefs. Export each body. Save one lofted surface with an exported body.
+**Need.** Save lofted flanges between two open profiles in which the first listed member is the middle line, or is stored against the walk. Save one between two single lines, and one with an arc in each section. Save one with only the normal of the first sketch reversed. Save one copy for each change of the bend method and the reliefs. Export each body. Save one lofted surface with an exported body.
 
 ### DR-4065E. Unread secondary and tertiary unit settings
 
@@ -502,7 +502,10 @@ join both ends of the first listed member? With several open chains of a
 protrusion or of a revolved feature, which material region does the side
 select? What does an empty profile-side reference select for an open
 protrusion? Does the thickness side of a base
-contour flange (§15.5) use the same walk, with value `1` on its left?
+contour flange (§15.5) use the same walk, with value `1` on its left, when the
+profile has one member, when the first listed member is an arc or has a
+neighbour at each end, when the profile has an elliptical arc, or when the
+projection side is `2`?
 
 **Known.** Section 6.2 states the slot, its values and the walk of a chain whose
 first listed member has a free end. These documents settle them. Each set was
@@ -522,10 +525,19 @@ stored body agrees with the volume that is calculated from the walk:
   and with a line and an arc, with both side values. Revolved protrusions with
   two lines in both orders, and with a line and an arc. Full turns and quarter
   turns give the same side.
+- Base contour flanges with a chain of three lines, in different drawing orders
+  and with different stored line directions, and with a line, an arc and a line.
+  Value `1` puts the thickness on the left of the walk of section 15.5, and
+  value `2` on the right. Projection sides `1` and `3` give the same side. Each
+  member list starts with a line that has a free end, also when the middle line
+  was drawn first.
+- Base contour flanges with one line, with both side values. The side agrees
+  with a walk in the stored direction of the line. All these lines have the same
+  direction, so they do not show that the stored direction decides.
 
 The decoder reads the other cases by the same rules and charges
 `feature.open-profile-side-assumed`. It states no side for chains that disagree.
-For the thickness side of a base contour flange it assumes the walk of section
+For the other cases of a base contour flange it assumes the walk of section
 15.5 and charges `sheet-metal.contour-thickness-assumed`.
 
 **Need.** Save a cutout whose first listed member lies inside the chain, and
@@ -534,10 +546,11 @@ profiles in matching and in opposing directions, and one with two open chains
 in one profile, and compare the added material regions. Repeat with a revolved
 cutout and a revolved protrusion with two open chains. Save an open protrusion
 with an empty side reference and a copy with an explicit side. Compare the side
-reference, dependent records and trimmed walls. Save a base contour flange with an open
-profile of three lines and a copy with only the thickness side changed. Repeat
-both with the profile members listed in the reverse order. Compare the side of
-the thickness with the walk.
+reference, dependent records and trimmed walls. Save a base contour flange with
+one line, and a copy with the line drawn from its other end. Save base contour
+flanges whose first listed member is an arc, or lies inside the chain, and one
+with an elliptical arc. Save a copy of one flange with projection side `2`.
+Compare the side of the thickness with the walk.
 
 ### DR-4390. Thin wall second proxy
 
