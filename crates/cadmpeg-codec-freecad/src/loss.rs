@@ -600,6 +600,7 @@ mod tests {
                 "feature.sheet-metal-not-transferred",
                 "feature.output-not-stated",
                 "feature.revolution-not-transferred",
+                "feature.sheet-metal-wall-not-transferred",
                 "feature.removal-without-base",
                 "feature.primitive-placement-unresolved",
                 "feature.link-placement-unresolved",

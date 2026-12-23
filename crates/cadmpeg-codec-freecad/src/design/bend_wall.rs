@@ -18,7 +18,7 @@ use cadmpeg_ir::topology::Sense;
 use super::feature::ReadFeature;
 use super::operand::{Links, ReadSelection};
 use super::operation::ReadOperation;
-use super::{property, ObjectRecord, PropertyRecord};
+use super::{placed, property, ObjectRecord, PropertyRecord};
 use crate::topology_transfer::TopologyOccurrence;
 
 /// The scalar properties that a wall states as dimensions.
@@ -729,7 +729,8 @@ impl<'a> StoredShapes<'a> {
     fn outward_normal(&self, id: &str) -> Option<Vector3> {
         let face = self.faces.get(id)?;
         let surface = self.surfaces.get(face.surface.as_str())?;
-        let SolvedSurfaceGeometry::Plane(plane) = surface.geometry.solved()? else {
+        let shown = placed::surface(surface)?;
+        let SolvedSurfaceGeometry::Plane(plane) = shown.as_ref() else {
             return None;
         };
         let normal = *plane.frame().axis().as_raw();
