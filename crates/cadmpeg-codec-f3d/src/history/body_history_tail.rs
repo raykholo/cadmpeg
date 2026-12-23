@@ -10,11 +10,13 @@ use cadmpeg_ir::products::ProductDefinition;
 use cadmpeg_ir::report::loss::LossNote;
 
 use super::body_closures::BodyClosures;
-use crate::history_records::chain::SlidingTopologies;
+use crate::history_records::chain::{gallop_partition_point, SlidingTopologies};
 use crate::history_records::fast_map::FastMap;
 use crate::history_records::states::PlacedState;
 use crate::history_records::tail::TailRecord;
-use crate::history_records::{AsmDeltaState, AsmHistoricalTopology, AsmHistory};
+use crate::history_records::{
+    AsmDeltaState, AsmHistoricalTopology, AsmHistoricalTransition, AsmHistory,
+};
 use crate::loss::F3dLossCode;
 
 /// Reserve work for state chains and cached body lookups.
@@ -34,22 +36,10 @@ fn tail_work_limit(slots: usize, ceiling: usize) -> usize {
 }
 
 fn topology_slots(topology: &AsmHistoricalTopology) -> Option<usize> {
-    [
-        &topology.bodies,
-        &topology.regions,
-        &topology.shells,
-        &topology.faces,
-        &topology.loops,
-        &topology.coedges,
-        &topology.edges,
-        &topology.vertices,
-        &topology.points,
-        &topology.surfaces,
-        &topology.curves,
-        &topology.pcurves,
-    ]
-    .iter()
-    .try_fold(0usize, |count, family| count.checked_add(family.len()))
+    topology
+        .families()
+        .iter()
+        .try_fold(0usize, |count, family| count.checked_add(family.len()))
 }
 
 /// Size the allowance from deltas without materializing state topologies.
@@ -1146,22 +1136,6 @@ fn total_row_charges(left: &AsmHistoricalTopology, right: &AsmHistoricalTopology
     lens.into_iter().try_fold(0usize, usize::checked_add)
 }
 
-fn gallop_partition_point<T>(slice: &[T], mut pred: impl FnMut(&T) -> bool) -> usize {
-    if slice.is_empty() || !pred(&slice[0]) {
-        return 0;
-    }
-    let mut lo = 0usize;
-    let mut step = 1usize;
-    while let Some(hi) = lo.checked_add(step).filter(|&hi| hi < slice.len()) {
-        if !pred(&slice[hi]) {
-            return lo + 1 + slice[lo + 1..hi].partition_point(pred);
-        }
-        lo = hi;
-        step = step.checked_mul(2).unwrap_or(slice.len());
-    }
-    lo + 1 + slice[lo + 1..].partition_point(pred)
-}
-
 fn next_match_pos<T>(
     rows: &[T],
     start: usize,
@@ -1346,19 +1320,23 @@ fn same_body(
     rows!(19, curve_axes, curve);
     rows!(20, edge_samples, edge);
     rows!(21, face_samples, face);
-    let lookup = |versions: Option<&FastMap<i64, i64>>, topology: &AsmHistoricalTopology| {
+    let Some([older, newer]) = revisions.pair(before, after, work) else {
+        return false;
+    };
+    let lookup = |versions: StateRevisions<'_>, topology: &AsmHistoricalTopology| {
         left_slots
             .iter()
             .map(|slot| {
                 work.charge_by(1);
-                versions
-                    .filter(|_| topology.has_slot(*slot))
-                    .and_then(|versions| versions.get(slot).copied())
+                topology
+                    .has_slot(*slot)
+                    .then(|| versions.get(*slot))
+                    .flatten()
             })
             .collect::<Vec<_>>()
     };
-    let older = lookup(revisions.at(before, work), left);
-    let newer = lookup(revisions.at(after, work), right);
+    let older = lookup(older, left);
+    let newer = lookup(newer, right);
     older.into_iter().zip(newer).all(|(older, newer)| {
         older
             .and_then(|revision| archive.get(&revision))
@@ -1417,26 +1395,23 @@ fn attribute_only(
     )) {
         return false;
     }
-    let lookup = |versions: &FastMap<i64, i64>, slots: &[i64]| {
+    let Some([old, new]) = revisions.pair(before, after, work) else {
+        return false;
+    };
+    let lookup = |versions: StateRevisions<'_>, slots: &[i64]| {
         slots
             .iter()
-            .map(|slot| versions.get(slot).and_then(|revision| cached.get(revision)))
+            .map(|slot| {
+                versions
+                    .get(*slot)
+                    .and_then(|revision| cached.get(&revision))
+            })
             .collect::<Vec<_>>()
     };
-    let Some((old_updated, old_deleted)) = revisions
-        .at(before, work)
-        .map(|old| (lookup(old, &records.updated), lookup(old, &records.deleted)))
-    else {
-        return false;
-    };
-    let Some((new_updated, new_inserted)) = revisions.at(after, work).map(|new| {
-        (
-            lookup(new, &records.updated),
-            lookup(new, &records.inserted),
-        )
-    }) else {
-        return false;
-    };
+    let old_updated = lookup(old, &records.updated);
+    let old_deleted = lookup(old, &records.deleted);
+    let new_updated = lookup(new, &records.updated);
+    let new_inserted = lookup(new, &records.inserted);
     let updated = (bodies.updated.len() > 8).then(|| {
         bodies
             .updated
@@ -1475,6 +1450,29 @@ struct Revisions<'h> {
     order: Vec<usize>,
     applied: usize,
     versions: FastMap<i64, i64>,
+}
+
+/// The record revision of each slot after one state: the revisions after an
+/// earlier state, and the transition from that state to this one.
+#[derive(Clone, Copy)]
+struct StateRevisions<'r> {
+    versions: &'r FastMap<i64, i64>,
+    step: Option<&'r AsmHistoricalTransition>,
+}
+
+impl StateRevisions<'_> {
+    fn get(self, slot: i64) -> Option<i64> {
+        if let Some(step) = self.step {
+            let revisions = &step.record_revisions;
+            if let Ok(at) = revisions.binary_search_by_key(&slot, |row| row.entity_ref) {
+                return Some(revisions[at].record_ref);
+            }
+            if step.records.deleted.binary_search(&slot).is_ok() {
+                return None;
+            }
+        }
+        self.versions.get(&slot).copied()
+    }
 }
 
 impl<'h> Revisions<'h> {
@@ -1532,6 +1530,22 @@ impl<'h> Revisions<'h> {
             self.applied += 1;
         }
         Some(&self.versions)
+    }
+
+    /// The revisions after `before` and after `after`, the next state. `None`
+    /// when `after` does not follow `before`, and where [`Self::at`] gives none.
+    fn pair<'r>(
+        &'r mut self,
+        before: &AsmDeltaState,
+        after: &'r AsmDeltaState,
+        work: &WorkBudget,
+    ) -> Option<[StateRevisions<'r>; 2]> {
+        let step = after
+            .transition
+            .as_ref()
+            .filter(|step| step.previous_state_id == Some(before.state_id))?;
+        let versions = self.at(before, work)?;
+        Some([None, Some(step)].map(|step| StateRevisions { versions, step }))
     }
 }
 

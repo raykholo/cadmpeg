@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Resolve face-selection operands and extrude start planes.
 
-use crate::design::dimensions::{planar_point, sketch_normal_sign};
+use crate::design::dimensions::sketch_normal_sign;
 use crate::design::parameters::design_angle_unit;
 use crate::design::profiles::PlanarProfileRef;
 use crate::ids::native_stream;
@@ -2103,7 +2103,8 @@ fn placement_origin_scale(placement: &DesignSketchPlacement) -> f64 {
     }
 }
 
-pub(super) fn sketch_curve_is_spatial(curve: &SketchCurveIdentity) -> bool {
+pub(super) fn sketch_curve_is_spatial(curve: &SketchCurveIdentity, linear_tolerance: f64) -> bool {
+    let planar_point = |point: &Point3| point.is_finite() && point.z.abs() <= linear_tolerance;
     match curve.geometry.as_ref() {
         Some(SketchCurveGeometry::Line { start, end, .. }) => {
             !(planar_point(start.as_raw()) && planar_point(end.as_raw()))
@@ -2627,20 +2628,12 @@ pub(crate) mod tests {
     }
 
     fn reference(slot: i64, token: &str, design_reference: i64) -> DesignRecipeReference {
-        DesignRecipeReference {
-            selector: 1,
-            selector_offset: 0,
-            token: token.into(),
-            token_integer: 0,
-            token_offset: 0,
+        crate::test_support::history::unlocated_recipe_reference(
+            1,
+            token,
             design_reference,
-            design_reference_offset: 0,
-            candidate_faces: vec![face(slot)],
-            candidate_edges: Vec::new(),
-            alternate_selector_faces: Vec::new(),
-            alternate_selector_edges: Vec::new(),
-            operand_offset: None,
-        }
+            &[slot],
+        )
     }
 
     fn loft_scope() -> DesignParameterScope {
