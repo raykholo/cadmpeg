@@ -4,12 +4,16 @@
 //! definition, converts the pcurve, and requires the decoded neutral surface
 //! evaluated at the converted pcurve endpoints to reach those vertices.
 
-use super::{FrameMap, NativeChart, SupportChart};
+use super::{helix_chart_is_settled, FrameMap, NativeChart, SupportChart};
 use crate::brep::geometry::decode_surface;
 use crate::nurbs::proc_curve::embedded_support;
 use crate::nurbs::toks::Cur;
 use crate::sab::{Record, Token};
 use crate::test_support::sab::surface_record;
+use cadmpeg_ir::geometry::helix::{
+    HelixCircleProfile, HelixFrame, HelixLineProfile, HelixPathConstruction,
+    HelixSurfaceConstruction, HelixSurfaceProfile,
+};
 use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 
@@ -417,4 +421,55 @@ fn native_uv_offsets_translate_cartesian_poles_before_chart_conversion() {
             assert_eq!(decoded.weights(), normalized.weights());
         }
     }
+}
+
+fn helix_surface(
+    profile: HelixSurfaceProfile,
+    [surface_start, path_start]: [f64; 2],
+    apex_factor: f64,
+) -> HelixSurfaceConstruction {
+    let path = HelixPathConstruction::try_new(
+        [path_start, 7.0],
+        HelixFrame {
+            center: Point3::new(1.0, 2.0, 3.0),
+            major: Vector3::new(4.0, 0.0, 0.0),
+            minor: Vector3::new(0.0, 4.0, 0.0),
+            pitch: Vector3::new(0.0, 0.0, 5.0),
+            axis: Vector3::new(0.0, 0.0, 1.0),
+        },
+        apex_factor,
+    )
+    .expect("admitted helix path");
+    HelixSurfaceConstruction::try_new([-1.0, 1.0], [surface_start, 7.0], path, profile)
+        .expect("admitted helix surface")
+}
+
+#[test]
+fn circular_helix_chart_is_settled_only_at_the_zero_values() {
+    let circle = |angle, radius| {
+        HelixSurfaceProfile::Circle(
+            HelixCircleProfile::try_new(angle, radius).expect("admitted circle profile"),
+        )
+    };
+    let settled = |profile, starts, apex_factor| {
+        helix_chart_is_settled(&helix_surface(profile, starts, apex_factor))
+    };
+    assert!(settled(circle(0.0, 0.5), [0.0, 0.0], 0.0));
+    assert!(!settled(circle(std::f64::consts::PI, 0.5), [0.0, 0.0], 0.0));
+    assert!(!settled(circle(0.0, -0.5), [0.0, 0.0], 0.0));
+    assert!(!settled(circle(0.0, 0.5), [1.0, 0.0], 0.0));
+    assert!(!settled(circle(0.0, 0.5), [0.0, 1.0], 0.0));
+    assert!(!settled(circle(0.0, 0.5), [0.0, 0.0], 0.25));
+}
+
+#[test]
+fn linear_helix_chart_is_settled_at_any_path_start() {
+    let line = HelixSurfaceProfile::Line(
+        HelixLineProfile::try_new(Vector3::new(0.0, 0.0, 1.0)).expect("admitted line profile"),
+    );
+    assert!(helix_chart_is_settled(&helix_surface(
+        line,
+        [1.0, 1.0],
+        0.25
+    )));
 }
