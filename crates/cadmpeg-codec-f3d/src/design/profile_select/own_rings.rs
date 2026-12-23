@@ -67,59 +67,6 @@ pub(super) fn of_extrude(
     resolve_group(group, &selection.path_resolution(), resolution)
 }
 
-/// Read the rings of a Loft section `group` in `sketch`: of the nested region
-/// selection of `operand`, or of the profile curve selections of the group.
-/// `None` for a section with a hole ring (DR-362) and for one with a lost
-/// profile reference.
-///
-/// The reading has a work budget of its own, so it leaves the budget that the
-/// profiles of the design share unchanged.
-pub(super) fn of_loft_section(
-    group: &DesignConstructionOperandGroup,
-    operand: Option<&DesignSketchProfileOperand>,
-    sketch: &Sketch,
-    path: &EntitySelectionPathResolution<'_>,
-    resolution: ScopedExtrudeProfileResolution<'_>,
-) -> Result<Option<PlanarProfileRef>, CodecError> {
-    let Some(stream) = native_stream(&group.id) else {
-        return Ok(None);
-    };
-    let work = resolution.profile_work.with_isolated_flags();
-    let own_budget = ScopedExtrudeProfileResolution {
-        profile_work: &work,
-        ..resolution
-    };
-    let own = if let Some(operand) = operand {
-        resolve_operand(stream, operand, sketch, path.curve_identities, own_budget)?
-    } else {
-        let lost = path.profile_curves.iter().any(|selection| {
-            native_stream(&selection.id) == Some(stream)
-                && selection.scope_record_index == group.scope_record_index
-                && selection.group_record_index == group.record_index
-                && selection.reference_lost()
-        });
-        if lost {
-            return Ok(None);
-        }
-        resolve_group(group, path, own_budget)?
-    };
-    resolution.profile_work.note_skips_of(&work);
-    Ok(own.filter(|own| !holds_hole(own)))
-}
-
-/// Whether a region of `profile` has a hole.
-fn holds_hole(profile: &PlanarProfileRef) -> bool {
-    let PlanarProfileRef::SketchRegions { regions, .. } = profile else {
-        return false;
-    };
-    regions.iter().any(|region| match region {
-        SketchProfileRegion::Loops { loops } => !loops.holes().is_empty(),
-        SketchProfileRegion::Trimmed {
-            hole_boundaries, ..
-        } => !hole_boundaries.is_empty(),
-    })
-}
-
 /// Whether `operand` states the whole profile of `scope`: no profile group
 /// holds another member.
 pub(super) fn operand_is_whole(

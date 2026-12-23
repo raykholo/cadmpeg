@@ -1116,9 +1116,6 @@ pub(crate) enum F3dLossCode {
     /// stored rings do not state its loops with their pieces, also covers the
     /// sketch loops inside it that its hole list does not name.
     FeatureProfileRegionDivisionAssumed,
-    /// A Loft section takes the area that its stored rings close, by the rule
-    /// of the stored rings of an Extrude profile.
-    FeatureLoftSectionRingsAssumed,
     /// Extrude profile selections took the regions that a stored transition
     /// shows, where the stored rings contradict none and do not all close, or
     /// where the reading of the stored rings reached a work cap.
@@ -2338,7 +2335,6 @@ impl F3dLossCode {
             Self::FeatureProfileHoleBoundaryInferred => "feature.profile-hole-boundary-inferred",
             Self::FeatureProfileRegionHoleInferred => "feature.profile-region-hole-inferred",
             Self::FeatureProfileRegionDivisionAssumed => "feature.profile-region-division-assumed",
-            Self::FeatureLoftSectionRingsAssumed => "feature.loft-section-rings-assumed",
             Self::FeatureProfileTransitionRegionAssumed => {
                 "feature.profile-transition-region-assumed"
             }
@@ -3275,7 +3271,6 @@ impl F3dLossCode {
             | Self::FeatureProfileHoleBoundaryInferred
             | Self::FeatureProfileRegionHoleInferred
             | Self::FeatureProfileRegionDivisionAssumed
-            | Self::FeatureLoftSectionRingsAssumed
             | Self::FeatureProfileTransitionRegionAssumed
             | Self::FeatureProfileBodyCircleRingsAssumed
             | Self::FeatureSpatialProfileTransitionAssumed
@@ -3965,7 +3960,6 @@ impl F3dLossCode {
             | Self::FeatureProfileHoleBoundaryInferred
             | Self::FeatureProfileRegionHoleInferred
             | Self::FeatureProfileRegionDivisionAssumed
-            | Self::FeatureLoftSectionRingsAssumed
             | Self::FeatureProfileTransitionRegionAssumed
             | Self::FeatureProfileBodyCircleRingsAssumed
             | Self::FeatureSpatialProfileTransitionAssumed
@@ -4864,7 +4858,6 @@ mod tests {
                 "feature.profile-hole-boundary-inferred",
                 "feature.profile-region-hole-inferred",
                 "feature.profile-region-division-assumed",
-                "feature.loft-section-rings-assumed",
                 "feature.profile-transition-region-assumed",
                 "feature.profile-body-circle-rings-assumed",
                 "feature.spatial-profile-transition-assumed",

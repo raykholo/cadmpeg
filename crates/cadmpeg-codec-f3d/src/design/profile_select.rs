@@ -7414,14 +7414,6 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                         resolve_profile_curve_arrangement_regions(group, &path_resolution, scoped)?;
                 }
                 if selected.is_none() {
-                    selected =
-                        own_rings::of_loft_section(group, None, sketch, &path_resolution, scoped)?
-                            .map(|own| {
-                                losses.push(loft_section_rings_assumed(&group.id));
-                                ProfileRef::Planar(own)
-                            });
-                }
-                if selected.is_none() {
                     selected = loft_open_sketch_curve_entities(
                         group,
                         stream,
@@ -7461,20 +7453,8 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 continue;
             };
             if profile.planar_region_selection().is_some() {
-                let mut selected =
+                let selected =
                     planar_selection_regions(stream, profile, sketch, resolution, scoped)?;
-                if selected.is_none() {
-                    selected = own_rings::of_loft_section(
-                        group,
-                        Some(profile),
-                        sketch,
-                        &path_resolution,
-                        scoped,
-                    )?;
-                    if selected.is_some() {
-                        losses.push(loft_section_rings_assumed(&group.id));
-                    }
-                }
                 let Some(selected) = selected else {
                     losses.push(unresolved_section(
                         &group.id,
@@ -7984,14 +7964,6 @@ fn unresolved_spatial_section(
 fn unresolved_section(group: &str, reason: &str) -> cadmpeg_ir::report::loss::LossNote {
     crate::loss::F3dLossCode::FeatureProfileRegionUnresolved.note(format!(
         "Loft section group {group} keeps its profile as a native pick within its Sketch: {reason}."
-    ))
-}
-
-/// The loss of a Loft section group `group` whose stored rings are read by the
-/// rule of the stored rings of an Extrude profile.
-fn loft_section_rings_assumed(group: &str) -> cadmpeg_ir::report::loss::LossNote {
-    crate::loss::F3dLossCode::FeatureLoftSectionRingsAssumed.note(format!(
-        "Loft section group {group} takes the area that its stored rings close, by the rule of an Extrude profile (DR-362)."
     ))
 }
 
