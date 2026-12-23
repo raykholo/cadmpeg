@@ -1804,9 +1804,10 @@ fn loft(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperat
             "{array}: at least two profile sections are required"
         )));
     }
+    // Each section and guide states its own id and parameters in this record.
+    let mut record = source.record.clone();
     let mut sections = Vec::new();
     for (index, item) in items.iter().enumerate() {
-        let mut record = source.record.clone();
         record["featureId"] = Value::from(format!("{}:loft-section-{index}", source.id));
         record["parameters"] = item
             .get("parameters")
@@ -1843,7 +1844,6 @@ fn loft(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperat
                 .iter()
                 .enumerate()
         {
-            let mut record = source.record.clone();
             record["featureId"] = Value::from(format!("{}:loft-guide-{index}", source.id));
             record["parameters"] = item
                 .get("parameters")

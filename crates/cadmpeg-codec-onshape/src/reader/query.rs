@@ -178,17 +178,27 @@ pub(crate) fn resolved(query: &Value) -> Reading<Value> {
         cached: 0,
         nodes: 0,
     };
-    let (value, _) = reader.value(0)?;
+    let Expanded { value, .. } = reader.value(0)?;
     if !reader.rest.is_empty() {
         return Err(refused());
     }
     Ok(value)
 }
 
+/// One value of the compressed query.
+#[derive(Clone)]
+struct Expanded {
+    value: Value,
+    /// The length of the compact JSON form.
+    bytes: usize,
+    /// The container levels under the value's own.
+    height: usize,
+}
+
 struct Reader<'a> {
     rest: &'a str,
     strings: Vec<String>,
-    values: Vec<(Value, usize)>,
+    values: Vec<Expanded>,
     cached: usize,
     nodes: usize,
 }
@@ -272,7 +282,7 @@ impl Reader<'_> {
         Ok(string)
     }
 
-    fn value(&mut self, depth: usize) -> Reading<(Value, usize)> {
+    fn value(&mut self, depth: usize) -> Reading<Expanded> {
         self.nodes += 1;
         if depth > 64 || self.nodes > super::ROWS {
             return Err("the compressed query exceeds the nesting or row limit".into());
@@ -296,6 +306,7 @@ impl Reader<'_> {
         // Compact JSON containers add two delimiters, commas and one colon per field.
         // All child sizes have already been charged against CACHE_BYTES.
         let mut size = 2;
+        let mut height = 0;
         let value = match tag {
             'S' => Value::String(self.string()?),
             // A boolean takes no slot in the value dictionary. The size is its JSON length.
@@ -303,7 +314,7 @@ impl Reader<'_> {
             'F' => return Ok((Value::Bool(false), 5)),
             'R' => {
                 let index = self.count()?;
-                let size = self.values.get(index).ok_or_else(refused)?.1;
+                let size = self.values.get(index).ok_or_else(refused)?.bytes;
                 self.charge(size)?;
                 return self.values.get(index).cloned().ok_or_else(refused);
             }
@@ -312,9 +323,10 @@ impl Reader<'_> {
                 let count = self.count()?;
                 let mut array = Vec::new();
                 for _ in 0..count {
-                    let (child, bytes) = self.value(depth + 1)?;
-                    size += bytes + usize::from(!array.is_empty());
-                    array.push(child);
+                    let child = self.value(depth + 1)?;
+                    size += child.bytes + usize::from(!array.is_empty());
+                    height = height.max(child.height + 1);
+                    array.push(child.value);
                 }
                 Value::Array(array)
             }
@@ -322,12 +334,18 @@ impl Reader<'_> {
                 let count = self.count()?;
                 let mut map = Map::new();
                 for _ in 0..count {
-                    let (Value::String(key), key_bytes) = self.value(depth + 1)? else {
+                    let Expanded {
+                        value: Value::String(key),
+                        bytes: key_bytes,
+                        ..
+                    } = self.value(depth + 1)?
+                    else {
                         return Err(refused());
                     };
-                    let (child, bytes) = self.value(depth + 1)?;
-                    size += key_bytes + 1 + bytes + usize::from(!map.is_empty());
-                    if map.insert(key, child).is_some() {
+                    let child = self.value(depth + 1)?;
+                    size += key_bytes + 1 + child.bytes + usize::from(!map.is_empty());
+                    height = height.max(child.height + 1);
+                    if map.insert(key, child.value).is_some() {
                         return Err("the compressed query repeats a field".into());
                     }
                 }
@@ -335,23 +353,20 @@ impl Reader<'_> {
             }
             _ => return Err(refused()),
         };
-        bounded_depth(&value, 0)?;
+        if height > 64 {
+            return Err("the compressed query exceeds the nesting limit".into());
+        }
         if !matches!(tag, 'A' | 'M') {
             size = json::to_vec(&value).map_err(|_| refused())?.len();
         }
         self.charge(size)?;
-        self.values.push((value.clone(), size));
-        Ok((value, size))
-    }
-}
-fn bounded_depth(value: &Value, depth: usize) -> Reading<()> {
-    if depth > 64 {
-        return Err("the compressed query exceeds the nesting limit".into());
-    }
-    match value {
-        Value::Array(a) => a.iter().try_for_each(|v| bounded_depth(v, depth + 1)),
-        Value::Object(o) => o.values().try_for_each(|v| bounded_depth(v, depth + 1)),
-        _ => Ok(()),
+        let expanded = Expanded {
+            value,
+            bytes: size,
+            height,
+        };
+        self.values.push(expanded.clone());
+        Ok(expanded)
     }
 }
 
