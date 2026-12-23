@@ -2181,7 +2181,7 @@ The frame at `N` is 80 bytes long:
 The decoder reads no plane whose three values at `N` + 8 are not zero or
 whose directions are not unit and perpendicular.
 
-### 9.18 Multi-part features
+### 9.19 Multi-part features
 
 A `CLSID_JAsmMultiPartFeature` object names the occurrences that an assembly
 feature works on. The `u32` at offset 12 is the item count `m`. `m` items

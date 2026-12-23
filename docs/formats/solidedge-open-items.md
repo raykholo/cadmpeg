@@ -529,6 +529,6 @@ Compare the slots, the proxy records and the construction bodies.
 
 **Question.** What do the pair keys and the key of a kind `4` item of a multi-part feature state?
 
-**Known.** §9.18 gives the items, which name the occurrences, and the keyed list of values and profiles. A kind `4` item names an object of the embedded occurrence manager, and its key is longer than one identifier. The keys of the pairs identify values and the profile of the feature. Their meaning is not established.
+**Known.** §9.19 gives the items, which name the occurrences, and the keyed list of values and profiles. A kind `4` item names an object of the embedded occurrence manager, and its key is longer than one identifier. The keys of the pairs identify values and the profile of the feature. Their meaning is not established.
 
 **Need.** Save an assembly cutout through two parts. Change only its depth, then only its extent kind, then only its side, and compare the pairs. Add a part that is in a subassembly and compare the kind `4` item. Repeat with an assembly hole and an assembly revolved cutout.
