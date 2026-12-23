@@ -875,3 +875,58 @@ fn hole_direction_requires_agreement_of_all_placements() {
         );
     }
 }
+
+#[test]
+fn a_sweep_path_is_its_curves_or_else_its_sketch() {
+    use crate::decode::operation::{Sweep, SweepPath};
+    let names = names();
+    let frame = frame();
+    let curve =
+        crate::decode::sketch_ids::sketch_entity_id(&sketch(), 5).expect("sketch entity id");
+    let sections = [crate::decode::section::test_support::section(
+        &sketch(),
+        Vec::new(),
+        Vec::new(),
+    )];
+    let scan = crate::test_support::empty_container_scan();
+    // Feature 10 takes the sketch as its profile, so the sweep follows it.
+    let consumer = FeatureRecord::new(
+        feature(10),
+        extrude([0.0, 0.0, 1.0], ExtrudeExtent::OneSided(depth(1.0))),
+    );
+    for (curves, target) in [
+        (
+            Some(vec![curve.clone()]),
+            PickTarget::SketchEntity(curve.clone()),
+        ),
+        (None, PickTarget::Sketch(sketch())),
+    ] {
+        let record = FeatureRecord::new(
+            feature(50),
+            Operation::Sweep(Sweep {
+                profile: Profile::Unread,
+                path: Some(SweepPath {
+                    sketch: sketch(),
+                    curves,
+                }),
+                effect: Effect::Join,
+                solid: Some(true),
+                witnessed: true,
+            }),
+        );
+        let owners = Owners::new(&scan, &[&consumer, &record], &sections).expect("owners");
+        let stated = Stated {
+            frames: BTreeMap::from([(&sections[0].id, Some(&frame))]),
+            owners: &owners,
+            names: &names,
+        };
+        let projected = super::operation(&record, &stated).expect("operation");
+        let FeatureOperation::Sweep(sweep) = projected.operation else {
+            panic!("sweep");
+        };
+        assert!(matches!(
+            sweep.path.picks,
+            Picks::Named(ref picks) if picks.as_slice()[0].target == target
+        ));
+    }
+}

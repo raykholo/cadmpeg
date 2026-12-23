@@ -16,6 +16,7 @@ use crate::feature::entity::sketch_curve_sources;
 use crate::feature::operations::{CurveChainReference, FeatureNameRecord, CURVE_CHAIN_REFERENCE};
 use crate::feature::rows::{unanimous_form, BLEND_FORM, TRAJECTORY_SWEEP_FORM};
 use crate::feature::schema::SchemaClass;
+use crate::feature::segment_rows::SegmentRow;
 
 /// The recipe name of a trajectory sweep protrusion or cut.
 const TRAJECTORY_SWEEP_RECIPE: &[u8] = b"featvarswp";
@@ -62,7 +63,7 @@ fn owned_sections<'a>(
 }
 
 /// The curves of the sketch that the sweep's reference list names, in the order
-/// of their run.
+/// of their run, or the sketch where a curve's row states no end points.
 fn sweep_path(
     scan: &ContainerScan,
     source_carriers: &SourceUnitCarriers,
@@ -81,19 +82,29 @@ fn sweep_path(
         &chain.member_ids,
     )?;
     let segments = definition.segments.as_ref()?;
-    let ends = sources
-        .iter()
-        .map(|&source| {
-            segments
-                .unique_segment(source)
-                .filter(|segment| !matches!(segment.kind, FeatureSegmentKind::Point(_)))
-                .map(|segment| (source, segment.point_ids()))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let curves = connected_run(&ends)?
-        .into_iter()
-        .map(|source| sketch_entity_id(&sketch, source))
-        .collect::<Option<Vec<_>>>()?;
+    let mut ends = Vec::new();
+    let mut unordered = false;
+    for &source in &sources {
+        match segments.rows.get(source)? {
+            SegmentRow::Ordinary(segment)
+                if !matches!(segment.kind, FeatureSegmentKind::Point(_)) =>
+            {
+                ends.push((source, segment.point_ids()));
+            }
+            SegmentRow::Ordinary(_) | SegmentRow::Point(_) => return None,
+            _ => unordered = true,
+        }
+    }
+    let curves = if unordered {
+        None
+    } else {
+        Some(
+            connected_run(&ends)?
+                .into_iter()
+                .map(|source| sketch_entity_id(&sketch, source))
+                .collect::<Option<Vec<_>>>()?,
+        )
+    };
     Some(SweepPath { sketch, curves })
 }
 
@@ -226,10 +237,18 @@ pub(super) fn path_sweep_operation(
 
 #[cfg(test)]
 mod tests {
-    use super::{blend_sections, connected_run, name_record_witness, path_section};
-    use crate::feature::definitions::{DefinitionIdentity, FeatureDefinition};
+    use super::{
+        blend_sections, connected_run, model_sketch_id, name_record_witness, path_section,
+        sweep_path,
+    };
+    use crate::feature::definitions::{
+        DefinitionIdentity, FeatureCircleSegment, FeatureDefinition, FeatureSegment,
+        FeatureSegmentKind, FeatureSegmentTable,
+    };
+    use crate::feature::entity::{EntryPayload, FeatureEntityTable, FeatureEntityTableEntry};
     use crate::feature::operations::{CurveChainReference, FeatureNameRecord};
     use crate::feature::schema::SchemaClass;
+    use crate::feature::segment_rows::SegmentRow;
 
     fn definition(id: u32, owner: u32, name: &str) -> FeatureDefinition {
         let mut body = b"gsec_ptr\0\xe0\x0aname\0".to_vec();
@@ -319,6 +338,74 @@ mod tests {
             blend_sections(definitions.get(1..).expect("two"), 7, resolved),
             None
         );
+    }
+
+    #[test]
+    fn a_path_is_its_curves_in_run_order_or_else_its_sketch() {
+        let line = |external_id, points| {
+            SegmentRow::Ordinary(FeatureSegment {
+                kind: FeatureSegmentKind::Line(points),
+                directions: [None; 3],
+                center_id: None,
+                arc_orientation: None,
+                vertical_horizontal: None,
+                radius_ref: None,
+                radius2_ref: None,
+                construction: false,
+                external_id,
+                body: Vec::new(),
+                offset: 0,
+            })
+        };
+        let circle = SegmentRow::Circle(FeatureCircleSegment {
+            center_id: 9,
+            radius_ref: 8,
+            construction: false,
+            external_id: 6,
+            offset: 0,
+        });
+        let curve = |entity_id, source| FeatureEntityTableEntry {
+            entity_id,
+            payload: EntryPayload::SketchCurve { source },
+            prefixed: true,
+            offset: 0,
+            end_offset: 1,
+        };
+        let path = |rows: Vec<SegmentRow>| {
+            let mut scan = crate::test_support::empty_container_scan();
+            scan.features.curve_chain_references = vec![chain(7, "Path")];
+            scan.features.entity_tables = vec![FeatureEntityTable::new(
+                3,
+                81,
+                vec![curve(11, 5), curve(12, 6)],
+                &std::collections::BTreeSet::new(),
+                0,
+            )];
+            let mut source = definition(1, 3, "Path");
+            source.segments = Some(FeatureSegmentTable {
+                declared_count: 2,
+                has_elided_prototype: false,
+                positional: false,
+                entity_ref: None,
+                rows: rows.into_iter().collect(),
+                offset: 0,
+            });
+            scan.features.definitions.push(source);
+            let sketch =
+                model_sketch_id(&scan, &scan.features.definitions[0]).expect("sketch identity");
+            let carriers = crate::decode::section::test_support::carriers(
+                crate::decode::section::test_support::section(&sketch, Vec::new(), Vec::new()),
+            );
+            sweep_path(&scan, &carriers, 7).map(|path| path.curves)
+        };
+        let ordered = path(vec![line(5, [1, 2]), line(6, [2, 3])])
+            .expect("path")
+            .expect("ordered curves");
+        assert_eq!(ordered.len(), 2);
+        assert!(ordered[0].as_str().ends_with(":5"), "{ordered:?}");
+        assert!(ordered[1].as_str().ends_with(":6"), "{ordered:?}");
+        assert_eq!(path(vec![line(5, [1, 2]), circle]), Some(None));
+        assert_eq!(path(vec![line(5, [1, 2])]), None);
     }
 
     #[test]

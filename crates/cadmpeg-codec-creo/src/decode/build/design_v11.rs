@@ -180,13 +180,22 @@ pub(super) fn project(
             )),
         );
     }
-    for record in timeline.iter().filter(
-        |record| matches!(&record.operation, Operation::Sweep(sweep) if sweep.path.is_some()),
-    ) {
-        losses.push(crate::loss::CreoLossCode::FeatureSweepPathInferred.note(format!(
-            "The sweep path is the curves that the one curve reference of the feature names; their role is not stored: {}",
-            record.id
-        )));
+    for record in &timeline {
+        let Operation::Sweep(sweep) = &record.operation else {
+            continue;
+        };
+        let Some(path) = &sweep.path else {
+            continue;
+        };
+        let named = if path.curves.is_some() {
+            "the curves that the one curve reference of the feature names; their role is not stored"
+        } else {
+            "the sketch that the one curve reference of the feature names, because a curve of the reference states no end points; its role is not stored"
+        };
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSweepPathInferred
+                .note(format!("The sweep path is {named}: {}", record.id)),
+        );
     }
     for stated in &scan.features.released_section_owners {
         losses.push(

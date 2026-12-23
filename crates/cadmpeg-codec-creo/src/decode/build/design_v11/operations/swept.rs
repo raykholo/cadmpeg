@@ -185,14 +185,16 @@ pub(super) fn sweep(
                     })
                 })
                 .and_then(|path| {
-                    selections::named(
-                        path.curves
+                    let picks = match &path.curves {
+                        Some(curves) => curves
                             .iter()
                             .map(|curve| {
                                 selections::picked(PickTarget::SketchEntity(curve.clone()))
                             })
                             .collect(),
-                    )
+                        None => vec![selections::picked(PickTarget::Sketch(path.sketch.clone()))],
+                    };
+                    selections::named(picks)
                 })
                 .unwrap_or_else(selections::unread),
             controls: SweepControls {

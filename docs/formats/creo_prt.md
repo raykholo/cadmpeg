@@ -5256,8 +5256,10 @@ not own has the `gsec_ptr` name that the chain entry states. When the feature of
 the chain owns a section definition, that one must be the named one, or the
 path is unread. The path is the
 section entities that draw the curves of the chain, in the order of their run.
-It is unread when a curve has no class-`533` entry or no segment row, or when
-the segments do not make one open or closed run by their point identifiers.
+Where the segment row of a curve states no line or arc, such as a circle, the
+curves are not ordered and the path is the sketch. It is unread when a curve has
+no class-`533` entry or no segment row, when its row is a point, or when the
+segments do not make one open or closed run by their point identifiers.
 A section entity of a trajectory sweep or a blend is a profile
 entity when a generated-table entry of the feature names it as source and
 resolves to a surface row of the feature. A blend transfers as a loft when the

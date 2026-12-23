@@ -170,12 +170,13 @@ pub(super) struct Revolve {
     pub(super) solid: Option<bool>,
 }
 
-/// One connected run of curves of a sketch.
+/// The path of a sweep in a sketch.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct SweepPath {
     pub(super) sketch: SketchId,
-    /// The curves in the order of the run.
-    pub(super) curves: Vec<SketchEntityId>,
+    /// The curves of one connected run, in its order. `None` where a curve
+    /// states no end points, so the path is the sketch.
+    pub(super) curves: Option<Vec<SketchEntityId>>,
 }
 
 /// A section moved along one path.
