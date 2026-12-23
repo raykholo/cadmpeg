@@ -391,6 +391,9 @@ pub(crate) enum CreoLossCode {
     AssemblyMemberTableUnread,
     /// A component row names no model file the row grammar resolves.
     AssemblyMemberReferenceUnresolved,
+    /// The file ending of a component row's stored name is read as the save
+    /// number of the referenced model file.
+    AssemblyMemberSaveNumberInferred,
     /// Component placement constraints are not decoded.
     AssemblyConstraintsNotTransferred,
 }
@@ -597,6 +600,7 @@ impl CreoLossCode {
             Self::AssemblyMemberTableIncomplete => "assembly.member-table-incomplete",
             Self::AssemblyMemberTableUnread => "assembly.member-table-unread",
             Self::AssemblyMemberReferenceUnresolved => "assembly.member-reference-unresolved",
+            Self::AssemblyMemberSaveNumberInferred => "assembly.member-save-number-inferred",
             Self::AssemblyConstraintsNotTransferred => "assembly.constraints-not-transferred",
         }
     }
@@ -634,7 +638,8 @@ impl CreoLossCode {
             | Self::CarrierExtrusionSectionGenerators
             | Self::CarrierSharedExtrusionGenerators
             | Self::CarrierTorusParameterRetention
-            | Self::AssemblyComponentsExternal => Severity::Info,
+            | Self::AssemblyComponentsExternal
+            | Self::AssemblyMemberSaveNumberInferred => Severity::Info,
             Self::BrepTransferIncomplete
             | Self::BrepCompactFrameComponentUnresolved
             | Self::BrepCompactFrameBoundaryUnresolved
@@ -960,9 +965,9 @@ impl CreoLossCode {
             | Self::CurveExpressionKindProhibited
             | Self::SectionSignBranchesCapped
             | Self::CurveExpressionTextCapped => LossTaxonomy::FeatureHistoryRetained,
-            Self::AssemblyComponentsExternal | Self::AssemblyMemberReferenceUnresolved => {
-                LossTaxonomy::AssemblyComponentsExternal
-            }
+            Self::AssemblyComponentsExternal
+            | Self::AssemblyMemberReferenceUnresolved
+            | Self::AssemblyMemberSaveNumberInferred => LossTaxonomy::AssemblyComponentsExternal,
             Self::DesignParameterReferenceAsText
             | Self::DesignParameterKindUnresolved
             | Self::DesignRelationUnresolved => LossTaxonomy::ParametricRecordOmitted,
@@ -1209,6 +1214,7 @@ mod tests {
                 "assembly.member-table-incomplete",
                 "assembly.member-table-unread",
                 "assembly.member-reference-unresolved",
+                "assembly.member-save-number-inferred",
                 "assembly.constraints-not-transferred",
             ]
         );
