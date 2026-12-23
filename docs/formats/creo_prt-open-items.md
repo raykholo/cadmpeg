@@ -1378,6 +1378,14 @@ incomplete (`feature.recognized-incomplete`).
 quilt, thickness, draft angle, neutral plane, or radius) and comparing the
 feature definition fields.
 
+### SP-49. Saved-section rows past the order table
+
+**Question.** Which stored field joins a `p_saved_result` row to its `segtab` row when `order_table` does not list the saved identifier?
+
+**Known.** `order_table` joins `segtab` external identifiers to saved-section identifiers. It can list only the profile rows, while `p_saved_result` also holds rows for centerlines and points of the same section. Those rows open as `<id> [f7 <class>] [[c0 80 | c1 00] <type>] e2`. The identifiers continue the sequence of the listed ones.
+
+**Need.** Save a revolved section with two centerlines and two sketch points, then save it again after the centerlines and points are drawn in another order. Compare the `segtab` row order, `order_table`, and the saved row identifiers.
+
 ## 4. Topology and appearance
 
 ### TP-01. Current feature-to-body binding
