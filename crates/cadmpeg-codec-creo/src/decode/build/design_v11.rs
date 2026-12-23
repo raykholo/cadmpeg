@@ -617,15 +617,17 @@ mod tests;
 fn path_sweep_loss_notes<'a>(
     operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
 ) -> Vec<cadmpeg_ir::report::loss::LossNote> {
-    let (mut sweeps, mut unwitnessed) = (0_usize, 0_usize);
+    let (mut sweeps, mut unwitnessed, mut capped) = (0_usize, 0_usize, 0_usize);
     for operation in operations {
         match operation {
             crate::decode::operation::Operation::Sweep(sweep) => {
                 sweeps += 1;
                 unwitnessed += usize::from(!sweep.witnessed);
+                capped += usize::from(sweep.solid == Some(true));
             }
             crate::decode::operation::Operation::Blend(blend) => {
                 unwitnessed += usize::from(!blend.witnessed);
+                capped += usize::from(blend.solid == Some(true));
             }
             _ => {}
         }
@@ -639,6 +641,11 @@ fn path_sweep_loss_notes<'a>(
     if unwitnessed != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureSweepBlendFormOnly.note(format!(
             "{unwitnessed} trajectory sweep or blend feature(s) are read from the feature form alone, without a feature name record."
+        )));
+    }
+    if capped != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureSweepSolidInferred.note(format!(
+            "{capped} trajectory sweep or blend feature(s) are stated as solids because each has a cap face at both ends; the body form is not read from a record."
         )));
     }
     notes

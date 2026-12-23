@@ -20,6 +20,7 @@ use cadmpeg_ir::design::ops::sketch::{
     BoundedCurve, EntityDefinition, PlanarCurve, SketchPlane, SketchSolve, SpatialCurve,
     SpatialSketch,
 };
+use cadmpeg_ir::design::ops::swept::SweepSection;
 use cadmpeg_ir::design::options::NativeOptions;
 use cadmpeg_ir::design::refs::Member;
 use cadmpeg_ir::design::selection::PickTarget;
@@ -378,11 +379,26 @@ fn place_section(
     let Some(frame) = section_frame(start, tangent, radial, centre) else {
         return false;
     };
+    let Some(section) = selections::named(vec![selections::picked(PickTarget::Sketch(id.clone()))])
+    else {
+        return false;
+    };
+    let Some(FeatureOperation::Sweep(operation)) = ir
+        .design
+        .features
+        .iter_mut()
+        .find(|feature| feature.id == *sweep)
+        .map(|feature| &mut feature.definition.operation)
+    else {
+        return false;
+    };
     let Some(sketch) = ir.design.sketches.iter_mut().find(|sketch| sketch.id == id) else {
         return false;
     };
     super::sweep_planes::resolve(sketch, frame);
     sketch.origin = None;
+    // A circle with no stored profile chain is not named by the operation yet.
+    operation.section = SweepSection::Profile(section);
     true
 }
 
