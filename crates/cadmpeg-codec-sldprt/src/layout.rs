@@ -4402,6 +4402,42 @@ pub(crate) mod compact_component_plane_second_rotation {
     pub(crate) const TRAILER_SENTINEL: usize = 232;
 }
 
+/// Byte offsets for the `compact_component_plane_front_second_rotation` record.
+///
+/// Spec §2. Record length 164 B.
+///
+/// ```text
+/// A component frame record with no first matrix, followed by a second frame with a rotation. The sketch frame has the Front axes and the origin -t.
+/// ```
+pub(crate) mod compact_component_plane_front_second_rotation {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 164;
+    /// Offset of `source` (`u32`, little-endian). Spec §2.
+    pub(crate) const SOURCE: usize = 0;
+    /// Offset of `reserved` (`bytes[2]`). Spec §2.
+    pub(crate) const RESERVED: usize = 8;
+    /// Offset of `translation` (`f64[3]`, little-endian). Spec §2.
+    pub(crate) const TRANSLATION: usize = 15;
+    /// Offset of `scale` (`f64`, little-endian). Spec §2.
+    pub(crate) const SCALE: usize = 39;
+    /// Offset of `second_marker` (`bytes[3]`). Spec §2.
+    pub(crate) const SECOND_MARKER: usize = 47;
+    /// Offset of `second_flag` (`u8`). Spec §2.
+    pub(crate) const SECOND_FLAG: usize = 50;
+    /// Offset of `second_basis` (`f64[9]`, little-endian). Spec §2.
+    pub(crate) const SECOND_BASIS: usize = 51;
+    /// Offset of `second_translation` (`f64[3]`, little-endian). Spec §2.
+    pub(crate) const SECOND_TRANSLATION: usize = 123;
+    /// Offset of `second_scale` (`f64`, little-endian). Spec §2.
+    pub(crate) const SECOND_SCALE: usize = 147;
+    /// Offset of `trailer_reserved` (`u8`). Spec §2.
+    pub(crate) const TRAILER_RESERVED: usize = 155;
+    /// Offset of `trailer_kind` (`u32`, little-endian). Spec §2.
+    pub(crate) const TRAILER_KIND: usize = 156;
+    /// Offset of `trailer_sentinel` (`u32`, little-endian). Spec §2.
+    pub(crate) const TRAILER_SENTINEL: usize = 160;
+}
+
 /// Byte offsets for the `compact_principal_plane_component_second_translation` record.
 ///
 /// Spec §2. Record length 164 B.

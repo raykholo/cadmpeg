@@ -553,6 +553,125 @@ fn turned_principal_record_places_the_profile_on_its_axes() {
     );
 }
 
+/// The support of the profile object `own` that follows the lane's declared
+/// Front record.
+fn support_after_declared_front(
+    own: &[u8],
+) -> Option<(crate::resolved_features::holes::SupportFrame, bool)> {
+    use crate::classification::PrincipalPlane;
+    use crate::resolved_features::compact_reference_planes::{
+        principal_sketch_frame, CompactReferencePlaneIndex,
+    };
+    use crate::resolved_features::curves::{SketchPlaneFrame, SketchPlaneUAxisSource};
+    use crate::resolved_features::holes::{feature_input_support_frame_with_cache, LaneWalk};
+    use std::collections::HashMap;
+
+    let mut payload = super::profile_reference_plane_payload(false);
+    let start = payload.len();
+    payload.extend(own);
+    let index = CompactReferencePlaneIndex::new(&payload);
+    let frames = HashMap::from([(
+        2,
+        SketchPlaneFrame::from_frame(
+            principal_sketch_frame(PrincipalPlane::Front),
+            SketchPlaneUAxisSource::Native,
+        ),
+    )]);
+    let interval = [0, start, payload.len()];
+    let support = feature_input_support_frame_with_cache(
+        None,
+        &payload,
+        &frames,
+        &index,
+        LaneWalk::default(),
+        interval,
+    )?;
+    Some((support, index.inward_normal(interval, support.frame)))
+}
+
+/// A profile whose own object holds a Front component record with a matrix
+/// lies on Front with the turned axes, and its plane is not assumed. Beside a
+/// declared Front record of the same object, the declared record decides.
+#[test]
+fn turned_front_record_places_the_profile_on_its_axes() {
+    use crate::classification::PrincipalPlane;
+    use crate::resolved_features::compact_reference_planes::{
+        principal_sketch_frame, PlaneBinding,
+    };
+    use crate::test_support::plane_records::{principal_record_bytes, Second, FRONT_TURNED};
+    use cadmpeg_ir::math::{Point3, Vector3};
+
+    let record = principal_record_bytes(3, FRONT_TURNED, Second::None);
+    let (support, inward) = support_after_declared_front(&record).expect("turned Front");
+    assert_eq!(
+        support.frame,
+        (
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(0.0, 1.0, 0.0),
+        )
+    );
+    assert_eq!(
+        support.binding,
+        PlaneBinding::Principal(PrincipalPlane::Front)
+    );
+    assert!(!inward);
+
+    let declared = super::profile_reference_plane_payload(false)[27..].to_vec();
+    let (support, _) =
+        support_after_declared_front(&[declared, record].concat()).expect("declared Front");
+    assert_eq!(support.frame, principal_sketch_frame(PrincipalPlane::Front));
+    assert_eq!(support.binding, PlaneBinding::Stored);
+}
+
+/// Two sketches on faces of one plane that face -Z. The first stores the half
+/// turn in its first matrix, so its coordinates run along -X. The second
+/// stores no first matrix and the half turn in its second frame, so its
+/// coordinates are the model's x and y and its normal points into the face,
+/// whatever its face frame says.
+#[test]
+fn sketches_side_by_side_on_one_downward_face_keep_their_own_axes() {
+    use crate::classification::PrincipalPlane;
+    use crate::resolved_features::compact_reference_planes::{
+        principal_sketch_frame, PlaneBinding,
+    };
+    use crate::test_support::plane_records::{front_rotation_record_bytes, HALF_TURN_ABOUT_V};
+    use cadmpeg_ir::math::{Point3, Vector3};
+
+    let mut turned = vec![0u8; 138];
+    turned[14] = 1;
+    for (index, value) in HALF_TURN_ABOUT_V
+        .into_iter()
+        .chain([0.0, 0.0, 0.0, 1.0])
+        .enumerate()
+    {
+        let offset = 15 + index * 8;
+        turned[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    turned[122..126].copy_from_slice(&4u32.to_le_bytes());
+    turned[126..130].fill(0xff);
+    let (local, inward) = support_after_declared_front(&turned).expect("turned first frame");
+    assert_eq!(
+        local.frame,
+        (
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, -1.0),
+            Vector3::new(-1.0, 0.0, 0.0),
+        )
+    );
+    assert!(!inward);
+
+    let mut own = b"\xff\xff\x01\x00\x12\x00moFaceRefPlnData_c".to_vec();
+    own.extend(face_plane_body());
+    let (face, _) = support_after_declared_front(&own).expect("face frame");
+    assert_eq!(face.frame, face_plane_frame());
+    own.extend(front_rotation_record_bytes([0.0; 3], HALF_TURN_ABOUT_V, 3));
+    let (model, inward) = support_after_declared_front(&own).expect("matrix-free record");
+    assert_eq!(model.frame, principal_sketch_frame(PrincipalPlane::Front));
+    assert_eq!(model.binding, PlaneBinding::Stored);
+    assert!(inward);
+}
+
 /// A marker sketch whose own lane gives no frame takes the frame table's
 /// principal Top frame, and reads its marker pairs as Top sketch coordinates
 /// (`sldprt.md` §2, §3.3): the projected entities and the later readers

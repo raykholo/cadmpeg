@@ -54,3 +54,31 @@ pub(crate) fn principal_record_bytes(selector: u32, matrix: [f64; 9], second: Se
 pub(crate) const TOP_TURNED: [f64; 9] = [0.0, -1.0, 0.0, 0.0, 0.0, 1.0, -1.0, 0.0, 0.0];
 /// A quarter turn about the third axis.
 pub(crate) const QUARTER_TURN: [f64; 9] = [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+/// Front turned a quarter turn: u = (0,1,0), v = (-1,0,0), n = (0,0,1).
+pub(crate) const FRONT_TURNED: [f64; 9] = QUARTER_TURN;
+/// A half turn about the second axis.
+pub(crate) const HALF_TURN_ABOUT_V: [f64; 9] = [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0];
+
+/// A matrix-free component record with a rotated second frame: fifteen zero
+/// bytes, the translation `translation` and the scale `1`, the row-major
+/// second rotation `rotation` with a zero translation and the scale `1`, then
+/// the trailer kind `kind` and the sentinel, and eight zero bytes.
+pub(crate) fn front_rotation_record_bytes(
+    translation: [f64; 3],
+    rotation: [f64; 9],
+    kind: u32,
+) -> Vec<u8> {
+    let mut record = vec![0u8; 15];
+    for value in translation.into_iter().chain([1.0]) {
+        record.extend(value.to_le_bytes());
+    }
+    record.extend([0, 1, 0, 1]);
+    for value in rotation.into_iter().chain([0.0, 0.0, 0.0, 1.0]) {
+        record.extend(value.to_le_bytes());
+    }
+    record.push(0);
+    record.extend(kind.to_le_bytes());
+    record.extend([0xff; 4]);
+    record.extend([0; 8]);
+    record
+}

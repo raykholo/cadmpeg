@@ -4689,6 +4689,33 @@ Parsed by:
 | 228 | 4 | `trailer_kind` | `u32` | little | spec | One zero byte, the trailer-kind word `4` or `3` and the trailer-sentinel word follow the second frame |
 | 232 | 4 | `trailer_sentinel` | `u32` | little | spec | One zero byte, the trailer-kind word `4` or `3` and the trailer-sentinel word follow the second frame |
 
+## `compact_component_plane_front_second_rotation`
+
+Spec §2 · layout: byte offsets · size: 164 B
+
+A component frame record with no first matrix, followed by a second frame with a rotation. The sketch frame has the Front axes and the origin -t.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/compact_reference_planes.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `source` | `u32` | little | spec | The u32 at +0 is the feature number of the datum plane that the profile lies on, or zero |
+| 4 | 4 | `time_stamp` | `u32` | little | spec | the u32 at +4 is a time stamp |
+| 8 | 2 | `reserved` | `bytes[2]` | little | spec | the matrix-present byte is `0`, the translation `t` and the scale `1` stand at once behind it, and the second frame of `compact_component_plane_second_rotation` follows |
+| 10 | 4 | `selector` | `u32` | little | spec | the matrix-present byte is `0`, the translation `t` and the scale `1` stand at once behind it, and the second frame of `compact_component_plane_second_rotation` follows · value `0` |
+| 14 | 1 | `matrix_present` | `u8` | little | spec | the matrix-present byte is `0`, the translation `t` and the scale `1` stand at once behind it, and the second frame of `compact_component_plane_second_rotation` follows · value `0` |
+| 15 | 24 | `translation` | `f64[3]` | little | spec | Metres; the sketch origin is -t. |
+| 39 | 8 | `scale` | `f64` | little | spec | the matrix-present byte is `0`, the translation `t` and the scale `1` stand at once behind it, and the second frame of `compact_component_plane_second_rotation` follows |
+| 47 | 3 | `second_marker` | `bytes[3]` | little | spec | the matrix-present byte is `0`, the translation `t` and the scale `1` stand at once behind it, and the second frame of `compact_component_plane_second_rotation` follows |
+| 50 | 1 | `second_flag` | `u8` | little | spec | the matrix-present byte is `0`, the translation `t` and the scale `1` stand at once behind it, and the second frame of `compact_component_plane_second_rotation` follows · value `1` |
+| 51 | 72 | `second_basis` | `f64[9]` | little | spec | The identity or a half turn about one axis of the first frame. |
+| 123 | 24 | `second_translation` | `f64[3]` | little | spec | Metres; the third component is zero. |
+| 147 | 8 | `second_scale` | `f64` | little | spec | the matrix-present byte is `0`, the translation `t` and the scale `1` stand at once behind it, and the second frame of `compact_component_plane_second_rotation` follows |
+| 155 | 1 | `trailer_reserved` | `u8` | little | spec | One zero byte, the trailer-kind word `4` or `3` and the trailer-sentinel word follow the second frame |
+| 156 | 4 | `trailer_kind` | `u32` | little | spec | One zero byte, the trailer-kind word `4` or `3` and the trailer-sentinel word follow the second frame |
+| 160 | 4 | `trailer_sentinel` | `u32` | little | spec | One zero byte, the trailer-kind word `4` or `3` and the trailer-sentinel word follow the second frame |
+
 ## `compact_principal_plane_component_second_translation`
 
 Spec §2 · layout: byte offsets · size: 164 B

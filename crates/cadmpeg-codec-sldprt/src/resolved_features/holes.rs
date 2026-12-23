@@ -1374,7 +1374,8 @@ fn resolved_support_component_frame(
 /// the reference of the preceding object and the lane default. A profile whose
 /// own object holds a declared or component source record keeps that source,
 /// unless the source is the declared Front plane; a custom component frame
-/// from the preceding object on keeps its frame.
+/// from the preceding object on keeps its frame. A Front component record
+/// gives way to every declared or component source record of the profile.
 pub(super) fn principal_profile_frame(
     plane_frames: &HashMap<u32, SketchPlaneFrame>,
     plane_index: &CompactReferencePlaneIndex,
@@ -1387,6 +1388,9 @@ pub(super) fn principal_profile_frame(
         return None;
     }
     let declared_front = || {
+        if placement.plane == crate::classification::PrincipalPlane::Front {
+            return false;
+        }
         let interval = [context_start, start, end];
         let Some(source) = plane_index.profile_source(interval, plane_frames) else {
             return false;

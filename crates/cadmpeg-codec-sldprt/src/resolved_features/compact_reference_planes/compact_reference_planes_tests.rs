@@ -7,7 +7,8 @@ use super::{
 use crate::classification::PrincipalPlane;
 use crate::resolved_features::curves::SketchPlaneFrame;
 use crate::test_support::plane_records::{
-    principal_record_bytes, Second, QUARTER_TURN, TOP_TURNED,
+    front_rotation_record_bytes, principal_record_bytes, Second, FRONT_TURNED, HALF_TURN_ABOUT_V,
+    QUARTER_TURN, TOP_TURNED,
 };
 use cadmpeg_ir::math::{Point3, Vector3};
 use std::collections::HashMap;
@@ -498,6 +499,7 @@ fn indexed_profile_frames_resolve_each_record_interval() {
         declared: Vec::new(),
         frame_heads: Vec::new(),
         principal_components: Vec::new(),
+        front_rotations: Vec::new(),
         component_frames: (0..records)
             .map(|i| {
                 (
@@ -538,6 +540,7 @@ fn indexed_component_frames_keep_complete_boundaries_and_ambiguity() {
         declared: Vec::new(),
         frame_heads: Vec::new(),
         principal_components: Vec::new(),
+        front_rotations: Vec::new(),
         component_frames: [(0, 7, first), (width, 7, first), (width * 2, 9, second)]
             .into_iter()
             .map(|(start, source, frame)| {
@@ -993,4 +996,105 @@ fn component_frame_record_reads_trailer_kinds_four_and_three() {
         assert_eq!(index.has_component_frame([0, profile, end]), kind == 4);
         assert!(!index.placed_by_kind_three(profile, end));
     }
+}
+
+/// A principal-plane component record with the selector `3` gives the Front
+/// plane with the axes of its matrix; a matrix with another normal gives no
+/// record. A Top record of the same object names the plane ahead of it, and a
+/// Front record gives no Front fallback frame.
+#[test]
+fn a_front_record_with_a_matrix_gives_its_turned_axes() {
+    let turned = (
+        Point3::new(0.0, 0.0, 0.0),
+        Vector3::new(0.0, 0.0, 1.0),
+        Vector3::new(0.0, 1.0, 0.0),
+    );
+    let place = |payload: &[u8]| {
+        CompactReferencePlaneIndex::new(payload)
+            .principal_profile_plane(0, payload.len())
+            .map(|placement| (placement.plane, placement.frame, placement.axes_assumed))
+    };
+    let front = principal_record_bytes(3, FRONT_TURNED, Second::None);
+    assert_eq!(place(&front), Some((PrincipalPlane::Front, turned, false)));
+    assert_eq!(
+        CompactReferencePlaneIndex::new(&front).preserved_principal_fallback(0, front.len()),
+        None
+    );
+    assert_eq!(
+        place(&principal_record_bytes(3, TOP_TURNED, Second::None)),
+        None
+    );
+    let top = principal_record_bytes(2, TOP_TURNED, Second::None);
+    assert_eq!(place(&[front, top.clone()].concat()), place(&top));
+}
+
+/// A matrix-free record with a rotated second frame places the profile that
+/// holds it on the Front axes at the origin `-t`, and a half turn about the
+/// v-axis marks its normal inward. A quarter turn, another trailer kind or a
+/// scale other than `1` reads no record.
+#[test]
+fn a_matrix_free_record_with_a_rotated_second_frame_keeps_the_front_axes() {
+    let front = principal_sketch_frame(PrincipalPlane::Front);
+    let record = front_rotation_record_bytes([0.0; 3], HALF_TURN_ABOUT_V, 3);
+    let read = |payload: &[u8]| {
+        let index = CompactReferencePlaneIndex::new(payload);
+        let end = payload.len();
+        (
+            index.profile_component_frame(0, 0, end),
+            index.inward_normal([0, 0, end], front),
+        )
+    };
+    assert_eq!(read(&record), (Some(front), true));
+    let (origin, normal, u_axis) = read(&front_rotation_record_bytes(
+        [0.0, 0.0, 0.004],
+        HALF_TURN_ABOUT_V,
+        4,
+    ))
+    .0
+    .expect("offset record");
+    assert_eq!((normal, u_axis), (front.1, front.2));
+    assert!((origin.z + 4.0).abs() < 1e-9 && origin.x == 0.0 && origin.y == 0.0);
+    for unread in [
+        front_rotation_record_bytes([0.0; 3], QUARTER_TURN, 3),
+        front_rotation_record_bytes([0.0; 3], HALF_TURN_ABOUT_V, 2),
+        {
+            let mut scaled = record.clone();
+            scaled[39..47].copy_from_slice(&2.0f64.to_le_bytes());
+            scaled
+        },
+    ] {
+        assert_eq!(read(&unread), (None, false));
+    }
+}
+
+/// A matrix-free record with a rotated second frame counts only in the object
+/// that holds it, and gives way to a plane record of another form there.
+#[test]
+fn a_matrix_free_rotated_record_gives_way_to_other_records_of_the_object() {
+    let record = front_rotation_record_bytes([0.0; 3], HALF_TURN_ABOUT_V, 3);
+    let own = record.len();
+    let mut lane = record.clone();
+    lane.extend([0xaa; 32]);
+    let index = CompactReferencePlaneIndex::new(&lane);
+    assert_eq!(index.profile_component_frame(0, own, lane.len()), None);
+    assert!(!index.has_component_frame([0, own, lane.len()]));
+
+    let component = component_record([
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, -0.005,
+    ]);
+    let mixed = [record.clone(), component.clone()].concat();
+    assert_eq!(
+        CompactReferencePlaneIndex::new(&mixed).profile_component_frame(0, 0, mixed.len()),
+        CompactReferencePlaneIndex::new(&component).profile_component_frame(0, 0, component.len())
+    );
+    let top = principal_record_bytes(2, TOP_TURNED, Second::None);
+    let mixed = [record, top].concat();
+    let index = CompactReferencePlaneIndex::new(&mixed);
+    assert!(!index.has_component_frame([0, 0, mixed.len()]));
+    assert_eq!(
+        index
+            .principal_profile_plane(0, mixed.len())
+            .map(|placement| placement.plane),
+        Some(PrincipalPlane::Top)
+    );
 }
