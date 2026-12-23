@@ -96,7 +96,13 @@ pub(in crate::reader) struct ConicFrame {
     pub(in crate::reader) angle: f64,
     pub(in crate::reader) clockwise: bool,
     pub(in crate::reader) swapped: bool,
+    /// Whether the record leaves open in which sense the sides of the curve count.
+    pub(in crate::reader) open_side: bool,
 }
+
+/// The refusal of a side of a curve whose record leaves its sense open.
+pub(in crate::reader) const OPEN_SIDE: &str =
+    "the side of a clockwise sketch ellipse is not proven";
 
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::reader) enum SolvedGeometry {
@@ -349,6 +355,14 @@ pub(in crate::reader) struct SolvedEntity {
 }
 
 impl SolvedEntity {
+    /// Whether the sides of the curve count clockwise.
+    pub(in crate::reader) fn side_clockwise(&self) -> Mapping<bool> {
+        match self.conic {
+            Some(frame) if frame.open_side => Err(OPEN_SIDE.into()),
+            frame => Ok(frame.is_some_and(|frame| frame.clockwise)),
+        }
+    }
+
     pub(in crate::reader) fn planar(&self, sketch: &SketchId) -> Mapping<SketchEntity<Planar>> {
         Ok(SketchEntity {
             construction: Some(self.construction),

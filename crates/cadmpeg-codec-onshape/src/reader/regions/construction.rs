@@ -10,8 +10,8 @@ use std::f64::consts::TAU;
 use serde_json::Value;
 
 use super::{
-    id, kind, operation, rows, sketch, text, topology, Edge, EdgeKind, FaceRegion, Mapping,
-    Recovery, Ring, RingUse, SketchEntityId, SolvedSketch, TrimmedRegion, BUDGET_LOSS,
+    id, kind, operation, rows, sketch, text, Edge, EdgeKind, FaceRegion, Mapping, Recovery, Ring,
+    RingUse, SketchEntityId, SolvedSketch, TrimmedRegion, BUDGET_LOSS,
 };
 use crate::reader::sketch::FaceEdge;
 
@@ -107,7 +107,6 @@ pub(super) fn bordering_all(
 /// The present region of a query whose stored region a construction curve bounded.
 pub(super) fn face(
     resolved: &Value,
-    inputs: &topology::Inputs<'_>,
     sketches: &[SolvedSketch],
     recovery: &mut Recovery,
 ) -> Mapping<FaceRegion> {
@@ -133,13 +132,7 @@ pub(super) fn face(
                 "the curve {source} of the query no longer exists"
             )));
         };
-        let clockwise = super::super::boolean_field(
-            inputs
-                .sketch_entity(native, source)?
-                .get("geometry")
-                .unwrap_or(&Value::Null),
-            "clockwise",
-        )?;
+        let clockwise = entity.side_clockwise()?;
         if !entity.construction {
             named.push(Named {
                 source: source.to_owned(),

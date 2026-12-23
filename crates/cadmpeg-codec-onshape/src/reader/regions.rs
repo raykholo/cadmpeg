@@ -291,7 +291,7 @@ fn face_region(
                 trimmed_conic = true;
             }
         }
-        let clockwise = solved_entity.conic.is_some_and(|frame| frame.clockwise);
+        let clockwise = solved_entity.side_clockwise()?;
         resolved.side =
             side.as_i64().ok_or("boundary side is missing")? * if clockwise { -1 } else { 1 };
         outside &= resolved.side == -1;
@@ -438,7 +438,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             .ok_or("a sketch-region id is missing")?;
         let face = match face_region(&resolved, &sketches, &mut recovery) {
             Err(reason) if reason == construction::REFUSAL => {
-                construction::face(&resolved, inputs, &sketches, &mut recovery)
+                construction::face(&resolved, &sketches, &mut recovery)
                     .inspect(|_| construction_read = true)
             }
             Err(reason) if reason == NO_SOURCE_CURVE => {

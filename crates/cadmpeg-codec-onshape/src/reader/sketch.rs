@@ -288,6 +288,18 @@ fn attachment_frame(feature: &Value, support: &Value) -> Mapping<Value> {
     Ok(frame)
 }
 
+/// Whether the sides of the closed curve that a sketch record states as
+/// `geometry` count clockwise. The sense of a clockwise ellipse is not proven.
+pub(super) fn side_clockwise(geometry: &Value) -> Mapping<bool> {
+    let clockwise = super::boolean_field(geometry, "clockwise")?;
+    let ellipse =
+        geometry.get("btType").and_then(Value::as_str) == Some("BTCurveGeometryEllipse-1189");
+    if ellipse && (clockwise || super::boolean_field(geometry, super::solved::ASSUMED_SENSE)?) {
+        return Err(record::OPEN_SIDE.into());
+    }
+    Ok(clockwise)
+}
+
 pub(super) const SUPPORT_NORMAL_SINE: f64 = 4.472_135_953_881_546e-5;
 const SUPPORT_OFFSET_TOLERANCE_MM: f64 = 1e-6;
 
@@ -422,6 +434,7 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
                         angle,
                         clockwise,
                         swapped: false,
+                        open_side: false,
                     }),
                 ));
             }
@@ -445,6 +458,7 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
                     angle: direction,
                     clockwise,
                     swapped: false,
+                    open_side: false,
                 }),
             ))
         }
@@ -500,6 +514,7 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
                     angle: raw_angle,
                     clockwise,
                     swapped,
+                    open_side: side_clockwise(geometry).is_err(),
                 }),
             ))
         }
