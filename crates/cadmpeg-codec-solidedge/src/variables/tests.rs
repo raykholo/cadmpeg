@@ -4,14 +4,13 @@ use std::io::Cursor;
 
 use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
 use cadmpeg_ir::design::dimension::Dimension;
-use cadmpeg_ir::design::expr::{print, Expression};
+use cadmpeg_ir::design::expr::{print, Expression, ExpressionToken};
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::parameter::{
     DesignParameter, ParameterDefinition, ParameterOwner, ParameterValue,
 };
 use cadmpeg_ir::design::units::{Quantity, ValueKind};
-use cadmpeg_ir::scalar::Length;
 
 use super::parameter_id;
 use crate::features::feature_id;
@@ -88,6 +87,37 @@ fn table_body(entries: &[Named<'_>], paths: bool) -> Vec<u8> {
         }
     }
     body
+}
+
+/// A relation that sets operand 0 of `operands`.
+fn relation(id: u32, operands: &[u32], formula: &str) -> Object {
+    let mut body = vec![0_u8; 70 - 8];
+    let mut signature = b"%>i".to_vec();
+    for _ in operands.iter().skip(1) {
+        signature.extend_from_slice(b"%<i");
+    }
+    signature.push(0);
+    body.extend_from_slice(&u32::try_from(signature.len()).unwrap().to_le_bytes());
+    body.extend_from_slice(&signature);
+    body.extend_from_slice(&2_u32.to_le_bytes());
+    body.extend_from_slice(&0x20_u16.to_le_bytes());
+    body.extend_from_slice(&u32::try_from(operands.len()).unwrap().to_le_bytes());
+    for (index, operand) in operands.iter().enumerate() {
+        let role = if index == 0 {
+            0x4000_0000_u32
+        } else {
+            0x8000_0000
+        };
+        body.extend_from_slice(&0x20_u32.to_le_bytes());
+        body.extend_from_slice(&role.to_le_bytes());
+        body.extend_from_slice(&operand.to_le_bytes());
+        body.extend_from_slice(&[0xC0; 16]);
+    }
+    let units = u32::try_from(formula.encode_utf16().count() + 1).unwrap();
+    body.extend_from_slice(&units.to_le_bytes());
+    text(&mut body, formula);
+    body.extend_from_slice(&[0; 2]);
+    object(id, RELATION, body)
 }
 
 fn variables_document(objects: &[Object]) -> Vec<u8> {
@@ -258,43 +288,193 @@ fn a_calculated_property_is_driven() {
 }
 
 #[test]
-fn relations_between_values_are_one_loss() {
+fn a_formula_refers_to_the_variables_of_its_operands() {
+    for (formula, stored, unit) in [
+        ("0E$1", 0.02, 1),
+        ("0E=$1/2", 0.01, 1),
+        ("0E$1+5", 0.025, 1),
+        ("0E=$1 + 1", 0.0454, 1),
+        ("0E=2*($1-$2)", 0.028, 1),
+        ("0E=-$2+10", 0.004, 1),
+        ("0E=$1 + $2", 0.026, 1),
+        ("0E=$1*$2", 0.00012, 13),
+        ("0E=$1/$2", 10.0 / 3.0, 58),
+    ] {
+        let result = decode_named(
+            &[(10, "Out", &[]), (11, "A", &[]), (12, "B", &[])],
+            vec![
+                value(10, stored, unit),
+                value(11, 0.02, 1),
+                value(12, 0.006, 1),
+                relation(20, &[10, 11, 12], formula),
+            ],
+        );
+        let out = named(&result, "Out");
+        let ParameterDefinition::Expression(expression) = &out.definition else {
+            panic!("{formula} is an expression");
+        };
+        let Expression::Neutral(tree) = expression else {
+            panic!("{formula} is neutral");
+        };
+        assert!(!print(&tree.0).unwrap().refs.is_empty(), "{formula}");
+        assert_eq!(losses(&result, "design.variable-formula-unread"), 0);
+    }
+}
+
+#[test]
+fn an_angle_counts_in_degrees_and_sin_takes_radians() {
+    let length = 0.012;
+    let angle = std::f64::consts::FRAC_PI_6;
+    // The sine of 30 degrees, and the sine of 30 radians.
+    for (formula, stored) in [
+        ("0E$1 * sin($2 * 3.14159265358979 / 180)", length * 0.5),
+        ("0E$1 *SIN( $2 )", length * -0.988_031_624_092_861_8),
+    ] {
+        let result = decode_named(
+            &[(10, "Out", &[]), (11, "A", &[]), (12, "Turn", &[])],
+            vec![
+                value(10, stored, 1),
+                value(11, length, 1),
+                value(12, angle, 2),
+                relation(20, &[10, 11, 12], formula),
+            ],
+        );
+        let text = neutral(named(&result, "Out"));
+        assert!(text.contains("sin("), "{text}");
+        assert!(text.contains("1[deg]"), "{text}");
+        assert_eq!(losses(&result, "design.variable-formula-unread"), 0);
+    }
+    // The sine of the angle itself is not what the formula gives.
     let result = decode_named(
-        &[(10, "A", &[]), (11, "B", &[])],
+        &[(10, "Out", &[]), (11, "A", &[]), (12, "Turn", &[])],
         vec![
-            value(10, 0.02, 1),
-            value(11, 0.02, 1),
-            object(20, RELATION, vec![0; 100]),
-            object(21, RELATION, vec![0; 100]),
+            value(10, length * 0.5, 1),
+            value(11, length, 1),
+            value(12, angle, 2),
+            relation(20, &[10, 11, 12], "0E$1 * sin($2)"),
         ],
     );
-    assert_eq!(neutral(named(&result, "A")), "20[mm]");
     assert_eq!(losses(&result, "design.variable-formula-unread"), 1);
 }
 
-/// The depth of the extrusion that ends at a distance.
-fn depth(result: &DecodeResult) -> &Dimension<Length> {
-    let features = &result.ir().design.features;
-    let spans = features
-        .iter()
-        .filter_map(|f| match &f.definition.operation {
-            FeatureOperation::Extrude(extrude) => extrude.span.as_ref(),
-            _ => None,
-        });
-    for span in spans {
-        if let Span::Between { end, .. } = span {
-            if let Limit::Amount(amount) = end.as_ref() {
-                return amount;
-            }
-        }
+#[test]
+fn a_formula_of_a_sketch_dimension_reads() {
+    let mut sketch = vec![0_u8; 466 - 8];
+    for (at, word) in [(144, 1_u32), (148, 7)] {
+        sketch[at - 8..at - 4].copy_from_slice(&word.to_le_bytes());
     }
-    panic!("no extrusion ends at a distance");
+    sketch[202 - 8..210 - 8].copy_from_slice(&0.007_f64.to_le_bytes());
+    let result = decode_named(
+        &[(10, "Height", &[]), (11, "B", &[])],
+        vec![
+            object(10, DIMENSION, sketch),
+            value(11, 0.007, 1),
+            relation(20, &[10, 11], "0E$1"),
+        ],
+    );
+    let height = named(&result, "Height");
+    assert_eq!(height.kind, Some(ValueKind::Quantity(Quantity::LENGTH)));
+    assert!((number(height) - 7.0).abs() <= EPS_VALUE);
+    assert_eq!(losses(&result, "design.variable-formula-unread"), 0);
+}
+
+#[test]
+fn a_formula_gives_its_quantity_to_a_dimension_without_one() {
+    let result = decode_named(
+        &[(10, "Half", &[]), (11, "Whole", &[])],
+        vec![
+            dimension(10, 0.01),
+            value(11, 0.02, 1),
+            relation(20, &[10, 11], "0E=$1/2"),
+        ],
+    );
+    let half = named(&result, "Half");
+    assert_eq!(half.kind, Some(ValueKind::Quantity(Quantity::LENGTH)));
+    assert!((number(half) - 10.0).abs() <= EPS_VALUE);
+    assert_eq!(losses(&result, "design.variable-unit-unread"), 0);
+}
+
+#[test]
+fn a_formula_that_is_not_proven_stays_source_text() {
+    for (formula, reason) in [
+        ("0E=SQRT($1)", "a function that is not read"),
+        ("0E=SIN($1)", "a function of a length"),
+        ("0E=$1/4", "another value"),
+        ("0E=$1+$2", "different quantities"),
+        ("0E=$1*$3", "an absent operand"),
+        ("0E=($1", "an open parenthesis"),
+        ("0E=$1^2", "a power"),
+    ] {
+        let result = decode_named(
+            &[(10, "Out", &[]), (11, "A", &[]), (12, "B", &[])],
+            vec![
+                value(10, 0.01, 1),
+                value(11, 0.02, 1),
+                value(12, 3.0, 58),
+                relation(20, &[10, 11, 12], formula),
+            ],
+        );
+        let out = named(&result, "Out");
+        let ParameterDefinition::Expression(Expression::Source { tokens, .. }) = &out.definition
+        else {
+            panic!("{reason}: the formula is source text");
+        };
+        let references = tokens.iter().filter_map(ExpressionToken::reference).count();
+        assert_eq!(references, 1 + usize::from(formula.contains("$2")));
+        assert!((number(out) - 10.0).abs() <= EPS_VALUE, "{reason}");
+        assert_eq!(losses(&result, "design.variable-formula-unread"), 1);
+    }
+}
+
+#[test]
+fn a_formula_nested_beyond_the_limit_stays_source_text() {
+    let formula = format!("0E={}$1{}", "(".repeat(4000), ")".repeat(4000));
+    let result = decode_named(
+        &[(10, "Out", &[]), (11, "A", &[])],
+        vec![
+            value(10, 0.02, 1),
+            value(11, 0.02, 1),
+            relation(20, &[10, 11], &formula),
+        ],
+    );
+    assert_eq!(losses(&result, "design.variable-formula-unread"), 1);
+}
+
+#[test]
+fn relations_that_depend_on_themselves_leave_the_values() {
+    let result = decode_named(
+        &[(10, "A", &[]), (11, "B", &[]), (12, "C", &[])],
+        vec![
+            value(10, 0.02, 1),
+            value(11, 0.02, 1),
+            value(12, 0.02, 1),
+            relation(20, &[10, 11], "0E$1"),
+            relation(21, &[11, 10], "0E$1"),
+        ],
+    );
+    assert_eq!(neutral(named(&result, "A")), "20[mm]");
+    assert_eq!(neutral(named(&result, "B")), "20[mm]");
+    assert_eq!(losses(&result, "design.variable-formula-unread"), 2);
+}
+
+#[test]
+fn a_relation_to_an_unnamed_value_is_a_loss() {
+    let result = decode_named(
+        &[(11, "A", &[])],
+        vec![
+            value(10, 0.02, 1),
+            value(11, 0.02, 1),
+            relation(20, &[10, 11], "0E$1"),
+        ],
+    );
+    assert_eq!(result.ir().design.parameters.len(), 1);
+    assert_eq!(losses(&result, "design.variable-formula-unread"), 1);
 }
 
 #[test]
 fn a_named_depth_drives_the_extrusion() {
     use crate::test_support::{
-        extent_document, extent_document_named, Member2d, ProfileFrame, Slot, Slots, EXTENT_FEATURE,
+        extent_document, extent_document_named, Member2d, ProfileFrame, Slot, Slots,
     };
     let frame = ProfileFrame {
         origin: [0.0, 0.0, 0.0],
@@ -315,20 +495,57 @@ fn a_named_depth_drives_the_extrusion() {
     };
     let function = "JMProtrusionFunction";
     // The slot objects of `extent_document` start at 400; the depth is the third.
-    let with_member = |member| {
-        let path = [(1, EXTENT_FEATURE), (2, member)];
-        let names = table_body(&[(402, "Depth", &path)], true);
-        decode(extent_document_named(
-            function, &frame, &members, slots, names,
-        ))
+    let table = |member| {
+        table_body(
+            &[(
+                402,
+                "Depth",
+                &[(1, crate::test_support::EXTENT_FEATURE), (2, member)],
+            )],
+            true,
+        )
+    };
+    let amount = |result: &DecodeResult| {
+        let feature = result
+            .ir()
+            .design
+            .features
+            .iter()
+            .find(|f| matches!(f.definition.operation, FeatureOperation::Extrude(_)))
+            .unwrap();
+        let FeatureOperation::Extrude(extrude) = &feature.definition.operation else {
+            panic!("an extrusion");
+        };
+        let Some(Span::Between { end, .. }) = &extrude.span else {
+            panic!("a one-sided extent");
+        };
+        let Limit::Amount(amount) = end.as_ref() else {
+            panic!("a finite extent");
+        };
+        amount.clone()
     };
     let plain = decode(extent_document(function, &frame, &members, slots));
-    assert!(matches!(depth(&plain), Dimension::Literal(_)));
-    let result = with_member(3);
-    assert_eq!(depth(&result), &Dimension::Parameter(parameter_id(402)));
+    assert!(matches!(amount(&plain), Dimension::Literal(_)));
+    let result = decode(extent_document_named(
+        function,
+        &frame,
+        &members,
+        slots,
+        table(3),
+    ));
+    assert_eq!(amount(&result), Dimension::Parameter(parameter_id(402)));
     assert_eq!(
         named(&result, "Depth").owner,
-        Some(ParameterOwner::Feature(feature_id(EXTENT_FEATURE)))
+        Some(ParameterOwner::Feature(feature_id(
+            crate::test_support::EXTENT_FEATURE
+        )))
     );
-    assert!(matches!(depth(&with_member(342)), Dimension::Literal(_)));
+    let other = decode(extent_document_named(
+        function,
+        &frame,
+        &members,
+        slots,
+        table(342),
+    ));
+    assert!(matches!(amount(&other), Dimension::Literal(_)));
 }

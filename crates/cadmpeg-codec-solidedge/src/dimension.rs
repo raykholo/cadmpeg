@@ -68,6 +68,10 @@ fn read(bytes: &[u8], form: &Form) -> Option<f64> {
     View::f64_le_at(bytes, form.value).filter(|value| value.is_finite())
 }
 
+/// The object length in which a sketch dimension is read without a repeated
+/// target.
+const NAMED_SKETCH_LENGTH: usize = 466;
+
 /// The value of a dimension object's bytes, or `None` where no layout holds.
 pub(crate) fn value(bytes: &[u8]) -> Option<f64> {
     FORMS.iter().find_map(|form| read(bytes, form)).or_else(|| {
@@ -92,9 +96,32 @@ pub(crate) fn value(bytes: &[u8]) -> Option<f64> {
     })
 }
 
+/// The value of a dimension object that the name table names. A driving
+/// dimension of a sketch stores `0` in place of the repeated target (§7.1).
+pub(crate) fn named_value(bytes: &[u8]) -> Option<f64> {
+    value(bytes).or_else(|| {
+        let held = bytes.len() == NAMED_SKETCH_LENGTH
+            && View::u32_le_at(bytes, dimension::MARKER)? == dimension::MARKER_VALUE
+            && View::u32_le_at(bytes, dimension::TARGET)? != 0
+            && View::u32_le_at(bytes, dimension::TARGET_REPEAT)? == 0;
+        held.then(|| View::f64_le_at(bytes, dimension::VALUE))
+            .flatten()
+            .filter(|value| value.is_finite())
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::value;
+    use super::{named_value, value};
+
+    #[test]
+    fn a_named_sketch_dimension_holds_its_value_without_a_repeated_target() {
+        let sketch = object(466, 148, 0, 0.007);
+        assert_eq!(value(&sketch), None);
+        assert_eq!(named_value(&sketch), Some(0.007));
+        assert_eq!(named_value(&object(466, 148, 0x2b, 0.007)), None);
+        assert_eq!(named_value(&object(459, 148, 0, 0.007)), None);
+    }
 
     /// A `size`-byte dimension object with the target at `p` (§7.1).
     fn object(size: usize, p: usize, repeat: u32, stored: f64) -> Vec<u8> {
