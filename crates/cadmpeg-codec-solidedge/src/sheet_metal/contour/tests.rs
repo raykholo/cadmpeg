@@ -6,7 +6,8 @@ use std::io::Cursor;
 use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
-use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
+use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
+use cadmpeg_ir::design::options::{NativeOption, NativeOptions, Thickness, WallSide};
 
 use crate::test_support::{kind_document, Member2d, Operand, ProfileFrame, Slot};
 use crate::SolidEdgeCodec;
@@ -63,6 +64,7 @@ fn full_slots() -> Vec<(usize, Slot)> {
         (208, Slot::Dim(0.04)),
         (236, Slot::Double(0.001)),
         (264, Slot::Double(0.33)),
+        (96, Slot::Double(0.002)),
     ]
 }
 
@@ -155,6 +157,7 @@ fn an_unfinite_extent_kind_states_no_extent_distance() {
             (208, Slot::Dim(0.04)),
             (236, Slot::Double(0.001)),
             (264, Slot::Double(0.33)),
+            (96, Slot::Double(0.002)),
         ],
     );
     assert!(length(options(&result), "extent_distance").is_none());
@@ -171,6 +174,7 @@ fn a_missing_radius_is_unread_and_the_extent_is_still_stated() {
             (152, Slot::Double(13.0)),
             (208, Slot::Dim(0.04)),
             (264, Slot::Double(0.33)),
+            (96, Slot::Double(0.002)),
         ],
     );
     let options = options(&result);
@@ -212,6 +216,7 @@ fn the_thickness_side_and_the_projection_side_are_stated_independently() {
             Some(i64::from(projection))
         );
         assert_eq!(codes(&result), ["sheet-metal.contour-flange-unread"]);
+        assert!(result.ir().design.features[0].unstated.is_none());
     }
 }
 
@@ -250,10 +255,7 @@ fn unread_operands_mark_the_feature_incomplete() {
 
 #[test]
 fn contour_flange_projects_typed_profile_bend_and_symmetric_extent() {
-    use cadmpeg_ir::design::ops::{
-        shared::Span,
-        sheet_metal::{RadiusSide, SheetMetalKind},
-    };
+    use cadmpeg_ir::design::ops::{shared::Span, sheet_metal::RadiusSide};
     let mut slots = full_slots();
     slots.retain(|(after, _)| *after != 180);
     slots.push((180, Slot::Double(3.0)));
@@ -286,10 +288,7 @@ fn contour_flange_projects_typed_profile_bend_and_symmetric_extent() {
 
 #[test]
 fn contour_flange_one_sided_extent_follows_the_projection_side() {
-    use cadmpeg_ir::design::ops::{
-        shared::{Limit, Span},
-        sheet_metal::SheetMetalKind,
-    };
+    use cadmpeg_ir::design::ops::shared::{Limit, Span};
     for side in [1.0, 2.0] {
         let result = decode(&open_profile(), &slots_with_sides(1.0, side));
         let FeatureOperation::SheetMetal(sheet) =
@@ -369,4 +368,140 @@ fn contour_flange_uses_a_listed_standalone_profile() {
         key.as_str() == "solidedge:profile" && matches!(value, NativeOption::OrderedSelection(_))
     }));
     assert_eq!(result.ir().design.sketches.len(), 1);
+}
+
+fn thickness(result: &DecodeResult) -> &Thickness {
+    let FeatureOperation::SheetMetal(sheet) = &result.ir().design.features[0].definition.operation
+    else {
+        panic!("expected contour flange");
+    };
+    let SheetMetalKind::ContourFlange {
+        thickness: Some(thickness),
+        ..
+    } = &sheet.kind
+    else {
+        panic!("expected a contour flange with a thickness");
+    };
+    thickness
+}
+
+fn side(result: &DecodeResult) -> Option<WallSide> {
+    let Thickness::OneSide { side, .. } = thickness(result) else {
+        panic!("expected a thickness on one side");
+    };
+    side.clone()
+}
+
+#[test]
+fn the_thickness_side_follows_the_chain_for_each_projection_side() {
+    for projection in [1.0, 2.0, 3.0] {
+        for (stored, expected) in [(1.0, WallSide::Left), (2.0, WallSide::Right)] {
+            let result = decode(&open_profile(), &slots_with_sides(stored, projection));
+            assert_eq!(side(&result), Some(expected));
+        }
+    }
+}
+
+#[test]
+fn the_member_list_and_not_the_identifiers_gives_the_walk() {
+    let members = open_profile();
+    for (stored, expected) in [(1.0, WallSide::Right), (2.0, WallSide::Left)] {
+        let result = decode_operand(
+            &Operand::ReversedProfile(&XZ, &members),
+            &slots_with_sides(stored, 1.0),
+        );
+        assert_eq!(side(&result), Some(expected));
+        assert_eq!(codes(&result), ["sheet-metal.contour-flange-unread"]);
+    }
+}
+
+#[test]
+fn a_chain_listed_from_its_last_line_has_the_other_side() {
+    // The first member joins the second one at its stored start.
+    let members = [
+        Member2d::Line([0.05, 0.0, 0.05, 0.03]),
+        Member2d::Line([0.0, 0.0, 0.05, 0.0]),
+    ];
+    let result = decode(&members, &slots_with_sides(1.0, 1.0));
+    assert_eq!(side(&result), Some(WallSide::Right));
+}
+
+#[test]
+fn an_arc_joins_the_walk_in_its_stored_direction() {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let line = Member2d::Line([0.0, 0.0, 0.05, 0.0]);
+    let arc = [0.05, 0.01, 0.01, -quarter, 0.0];
+    for (members, expected) in [
+        ([line, Member2d::Arc(arc)], WallSide::Left),
+        // The walk runs from the end of the counterclockwise arc to its start.
+        ([Member2d::Arc(arc), line], WallSide::Right),
+        // The sketch states this arc from the end of the walk.
+        (
+            [
+                Member2d::DirectedArc([0.05, -0.01, 0.01, quarter, 0.0], 0),
+                Member2d::Line([0.05, 0.0, 0.0, 0.0]),
+            ],
+            WallSide::Left,
+        ),
+    ] {
+        let result = decode(&members, &full_slots());
+        assert_eq!(side(&result), Some(expected));
+        assert_eq!(codes(&result), ["sheet-metal.contour-flange-unread"]);
+    }
+}
+
+#[test]
+fn a_profile_of_one_line_assumes_the_stored_direction() {
+    let members = [Member2d::Line([0.0, 0.0, 0.05, 0.0])];
+    let result = decode(&members, &full_slots());
+    assert_eq!(side(&result), Some(WallSide::Left));
+    assert_eq!(
+        codes(&result),
+        [
+            "sheet-metal.contour-thickness-assumed",
+            "sheet-metal.contour-flange-unread",
+        ]
+    );
+}
+
+#[test]
+fn the_flange_states_its_own_thickness() {
+    let mut slots = full_slots();
+    slots.retain(|(after, _)| *after != 96);
+    slots.push((96, Slot::Double(0.0015)));
+    let result = decode(&open_profile(), &slots);
+    let Thickness::OneSide {
+        value: Some(Dimension::Literal(value)),
+        ..
+    } = thickness(&result)
+    else {
+        panic!("expected a stated thickness");
+    };
+    assert!((value.get() - 1.5).abs() <= EPS_VALUE);
+}
+
+#[test]
+fn an_absent_thickness_marks_the_feature_incomplete() {
+    let mut slots = full_slots();
+    slots.retain(|(after, _)| *after != 96);
+    let result = decode(&open_profile(), &slots);
+    assert_eq!(side(&result), Some(WallSide::Left));
+    assert_eq!(
+        result.ir().design.features[0].unstated,
+        Some(cadmpeg_ir::topology::Unstated::Members)
+    );
+    assert_eq!(codes(&result).len(), 2);
+}
+
+#[test]
+fn a_branched_profile_states_no_thickness_side() {
+    let mut members = open_profile();
+    members.push(Member2d::Line([0.05, 0.0, 0.08, 0.0]));
+    let result = decode(&members, &full_slots());
+    assert_eq!(side(&result), None);
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.message.contains("branches at an end")));
 }

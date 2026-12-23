@@ -468,7 +468,8 @@ fn end_pick(
 }
 
 /// The span of extent kind `15` from its start plane to its end plane, end
-/// face or end body, and the loss of its reading (§6.2).
+/// face or end body, and the loss of its reading (§6.2). `against` is the
+/// stored side, or `None` where the side slot names no object.
 fn between_planes(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -476,7 +477,7 @@ fn between_planes(
     end: usize,
     frame: &FrameValue,
     run: &ProfileRun<'_>,
-    against: bool,
+    against: Option<bool>,
 ) -> Result<(Span<Length>, Option<LossNote>), String> {
     let plane_id = slot(object, end, between_planes_slots::END_PLANE)?;
     let face_id = slot(object, end, between_planes_slots::END_FACE)?;
@@ -575,7 +576,7 @@ fn between_planes(
                 extend: None,
                 far: None,
             },
-            against,
+            against.ok_or("the side slot of an extent to an end face names no object")?,
             note,
         )
     };
@@ -656,8 +657,8 @@ fn extrude(
     .is_err();
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
     if is(kind, KIND_FROM_TO) {
-        let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
-        if !is(side, SIDE_ALONG) && !is(side, SIDE_AGAINST) {
+        let side = optional_double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
+        if side.is_some_and(|side| !is(side, SIDE_ALONG) && !is(side, SIDE_AGAINST)) {
             return Err("the side of extent kind 15 is not 1 or 2".to_owned());
         }
         let (span, limit_note) = profile_geometry
@@ -673,7 +674,7 @@ fn extrude(
                     end,
                     frame,
                     run,
-                    is(side, SIDE_AGAINST),
+                    side.map(|side| is(side, SIDE_AGAINST)),
                 )
             })
             .map_err(|reason| {

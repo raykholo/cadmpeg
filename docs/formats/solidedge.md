@@ -879,7 +879,8 @@ as the `f64` at object offset 8. A `CLSID_JDim` stores its value as §7.1
 states. Lengths are metres and angles are radians.
 
 A feature with function `JMSheetMetalCutoutFunction` stores its profiles,
-extent kind, side and profile side at the offsets of a cutout. The decoder
+extent kind, side and profile side at the offsets of a cutout. It has the extent
+kinds, the operands of each kind (§6.2) and the side values of a cutout. The decoder
 reads it as a cutout along the profile normal and charges
 `feature.sheet-cutout-assumed`. Its other cutout options are unread.
 
@@ -898,7 +899,7 @@ an extent through all material. Value `17` is a full turn of a revolved feature
 an end reference plane, which can be tilted to the profile plane. Otherwise,
 +296 is zero and +240 names an end-face `CLSID_JMTopologyProxy`. That proxy can
 pick a whole body, which includes a construction body (§7.6). Slot +128 holds
-side `1` or `2`. All these
+side `1` or `2`, or names no object. All these
 offsets count from the function-name end, before the multiple-profile shift.
 
 A missing slot, a zero start reference, a reference outside the cluster, or
@@ -908,14 +909,15 @@ intersection heights along the profile normal over the sketch curves. A spline
 counts with its poles, because it lies in their convex hull. The lower plane
 starts the span. Planes that touch at the edge of the profile keep this order.
 The side does not order two planes: with side `2` the end plane can be the
-lower one. When the planes cross inside the profile, or no curve
-establishes the order, the decoder assumes that the span runs from the stored
+lower one, and the side can be empty. When the planes cross inside the profile,
+or no curve establishes the order, the decoder assumes that the span runs from the stored
 start plane to the stored end plane and charges `feature.limit-order-assumed`.
 A plane perpendicular to the profile plane, or limits that coincide over the
 profile, leave the feature unresolved with `feature.extent-unread`.
 
 For an end face or an end body, there is no plane comparison. Side `2` keeps
-the start plane first; side `1` reverses the limits. An end face keeps a native
+the start plane first; side `1` reverses the limits. An empty side leaves the
+feature unresolved with `feature.extent-unread`. An end face keeps a native
 pick with the proxy identifier and the surface of its first geometry record.
 When that record does not state a surface, or the proxy holds several records,
 the feature charges `feature.selection-unread`. An end body keeps a native pick
@@ -1564,7 +1566,8 @@ these fields after the end of the name:
 | 116 | counted object list of the seed features |
 
 The profile has one `CLSID_JPattern2d` member with the parameters above. The
-first count includes the seed.
+first count includes the seed. The group also stores its seeds in the lists of
+§8.3.
 
 A group with the function `JMUserDefinedPatternFunction` stores the counted
 object list of its member features 32 bytes after the end of its function name.
@@ -1574,15 +1577,11 @@ the group. A feature that several entries give is one seed.
 
 ### 8.2 Mirror features
 
-A mirror is a `CLSID_JMGroup` entry of the navigator whose group object
-stores:
-
-| Offset | Field |
-| ---: | --- |
-| 92 | `u32` seed count `c` |
-| 96 | `c` `u32` seed feature identifiers |
-| 106 + 4·`c` | `u32` identifier of the copy list |
-| 325 + 4·`c` | `u32` identifier of the mirror plane |
+A mirror is a `CLSID_JMGroup` entry of the navigator whose group object stores
+the function `JMMirrorCopyFunction` and the lists of §8.3. The mirror adds one
+occurrence to its seeds. The identifier of the mirror plane is 68 bytes after
+the end of the function name. A counted object list (§8.1) of the picked
+features is 88 bytes after it (§4.2).
 
 A fast-mirror group stores its `JMFastMirrorFunction` part identifier at
 object offset 106 and its seed feature identifier at offset 337. The part
@@ -1598,20 +1597,31 @@ the end of its function name. The reader uses this list under the same
 assumption. A user-defined pattern group in a mirror seed list stands for its
 members (§8.1).
 
-The copy list is a `CLSID_JMGroup` object that the navigator does not list. It
-names `c` `CLSID_JMPart` objects, one for each seed. Each part is the copy of
-one seed that the mirror made, has the function of that seed, and is not in
-the navigator. The offsets of the copy identifiers are not fixed. The reader
-takes each `u32` of the object that names an unlisted `CLSID_JMPart` as a copy
-identifier. When the number of different copies is not `c`, the copy list does
-not read.
+A seed names a listed feature, or a copy that an earlier listed mirror or
+pattern made (§8.3). A copy stands for the group that made it, because the
+navigator lists no feature for the copy. When all copies of one group are seeds,
+they give that group as one seed.
 
-A seed must name a listed feature or a copy that an earlier listed mirror made.
-A copy stands for the mirror that made it, because the navigator lists no
-feature for the copy. All copies of one mirror give one seed. When only some
-copies of a mirror are seeds, the later mirror stays unresolved. Any other seed
-outside the feature list leaves the mirror unresolved, and the loss names the
-class of the seed. Links to several parts do not establish which part result
+The picked features name what the user selected. A picked feature that is also a
+seed selects that feature. A picked group that is not a seed selects copies that
+the group made. When a seed is an unlisted `CLSID_JMPart` and the seeds do not
+read as above, the mirror repeats its picked features under these conditions:
+
+- each picked feature is a readable feature that the navigator lists before the
+  mirror;
+- the picked features include each listed seed;
+- each other picked feature is a group, and there are no more of them than
+  copied seeds;
+- no result group gives a copied seed to a group that is not picked, or to two
+  groups.
+
+`feature.pattern-seed-assumed` states this reading. It names the occurrence that
+holds each copied seed, or states that the source of the seed does not read. The
+statement can repeat more copies than the seeds name. When a condition fails,
+the mirror stays unresolved. A seed that is the `JMFastPatternFunction` part of
+a fast pattern is no copy and leaves the mirror unresolved. Any other seed
+outside the feature list also leaves the mirror unresolved, and the loss names
+the class of the seed. Links to several parts do not establish which part result
 the mirror uses.
 
 The mirror plane is a `ReferencePlaneObject`, the plane about which the seed
@@ -1639,22 +1649,51 @@ outside the object, or a selector object with no finite value, keeps the
 datum and adds `feature.plane-unread` that names each unread slot. Mirrors use
 the same placement reader.
 
-### 8.3 Results of a group
+### 8.3 Seeds and results of a group
 
-A pattern or mirror group with `c` seeds (§8.2) stores the `u32` identifier of
-its result group at object offset 106 + 4·`c`. The result group is a
-`CLSID_JMGroup` object that no navigator section lists. It names one
-`CLSID_JMPart` object for each result of a seed. The offsets of these
-identifiers are not fixed. A result part has the function of its seed. Its
+A group that stores `JMSmartPatternFunction` or `JMMirrorCopyFunction` in its
+own object starts with its occurrences:
+
+| Offset | Field |
+| ---: | --- |
+| 40 | `u32` first occurrence count |
+| 44 | `u32` second occurrence count |
+| 48 | `n` occurrence records of 20 bytes |
+
+The number of records `n` is the product of the two counts and includes the
+seed occurrence, which is the first record. A mirror has two. A record is a
+`u32` flag, which is `0` in the first record, and one counted label: the `u32`
+`1`, the `u32` `8` and 8 bytes of text.
+
+The seed list follows the records, at object offset 48 + 20·`n`:
+
+| Bytes after the records | Field |
+| ---: | --- |
+| 0 | `u32` `0` |
+| 4 | `u32` seed count `c` |
+| 8 | `c` `u32` seed identifiers |
+
+The result list follows the last seed identifier:
+
+| Bytes after the seeds | Field |
+| ---: | --- |
+| 5 | `u32` result-group count, at most `n` − 1 |
+| 10 | `u32` result-group identifiers, 13 bytes apart |
+
+The group has one result group for each occurrence that it adds. A result group
+is a `CLSID_JMGroup` object that no navigator section lists. It names `c`
+`CLSID_JMPart` objects, one for each seed. The offsets of these identifiers are
+not fixed. The reader takes each `u32` of the object that names an unlisted
+`CLSID_JMPart` as a copy. When the number of different copies is not `c`, the
+result group does not read. A result part has the function of its seed. Its
 predecessor slot (§4.2) names the last seed or another result. The next listed
 feature names the last result as its predecessor. The results are not
 feature-tree items.
 
-A group that stores `JMSmartPatternFunction` (§8.1) has one result group for
-each instance that it adds to the seed. The offsets of their identifiers in the
-pattern group are not fixed. Each result group that the pattern group names has
-the layout above, and no navigator section lists it. The results of all
-instances form one predecessor chain that starts at a listed feature.
+The results of all occurrences of a pattern form one predecessor chain that
+starts at a listed feature. To find the results that are not omitted features
+(§4.1), the reader takes each unlisted `CLSID_JMGroup` that a smart-pattern group
+names as a result group.
 
 ## 9. Assembly occurrences
 
@@ -3477,6 +3516,7 @@ these object identifiers after the end of its function name:
 | Bytes after the name | Object |
 | ---: | --- |
 | 68 | the `CLSID_JProfile` open profile (§5.3) |
+| 96 | `Double Value Object` sheet thickness |
 | 124 | `Double Value Object` thickness side |
 | 152 | `Double Value Object` extent kind, `13` for a finite extent (§6.2) |
 | 180 | `Double Value Object` projection side |
@@ -3489,12 +3529,14 @@ flange against the profile normal, `2` along it, and `3` to both sides of the
 profile plane. The extent distance is the distance from the profile plane for
 a one-sided extent and the total extent for the symmetric extent `3`.
 
-The thickness side at offset 124 is `1` or `2`. It selects the side of the
-open profile on which the sheet thickness lies: value `2` places the
-thickness on the other side of the profile from value `1`. The thickness side
-and the projection side are independent: each of the four combinations of
-thickness side `1` or `2` with projection side `1` or `2` is stored, and
-projection side `3` is stored with either thickness side.
+The thickness side at offset 124 is `1` or `2`. The member list of the profile
+(§5.1) gives the direction of a walk along the open chain of lines and arcs.
+The walk starts at the free end of the first listed member and goes towards the
+other members. The object identifiers of the members do not set the direction.
+Value `1` puts the thickness on the left of the walk, with the profile normal
+towards the viewer, and value `2` puts it on the right. The profile is the outer
+face of a bend towards the thickness and the inner face of a bend away from it.
+The projection side does not change the thickness side.
 
 The decoder resolves the stored profile identifier to a sketch owned by the
 feature or to a listed standalone sketch. It states a readable profile, inside
@@ -3502,7 +3544,18 @@ bend radius and finite extent as a typed contour flange. The extent amount is
 always positive. Projection side `1` puts it at the start of the span, against
 the profile normal, side `2` at the end, along the normal, and side `3` gives a
 symmetric total amount.
-The stored scalar fields also remain native options. Thickness side, neutral
+The decoder states a one-sided thickness, with the side relative to the
+direction of the first curve of the sketch. The value is the sheet thickness
+at offset 96. If that slot does not read, the value is the thickness of the
+sheet-metal rule (§15.1). In two cases the member order does not give the start
+of the walk. A single member is walked in its stored direction. A first listed
+member that has a neighbour at each end is walked towards the neighbour that is
+listed first. The decoder charges `sheet-metal.contour-thickness-assumed` for
+both. A closed or branched profile, separate chains, an unread member or a curve
+that is not a line or an arc leaves the side unstated with
+`sheet-metal.contour-flange-unread`.
+
+The stored scalar fields also remain native options. Neutral
 factor, relief and width semantics remain incomplete and retain
 `sheet-metal.contour-flange-unread`. A field that does not read adds the same
 loss code and names the field.

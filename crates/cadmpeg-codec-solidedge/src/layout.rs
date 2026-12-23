@@ -491,16 +491,6 @@ pub(crate) mod user_pattern_slots {
     pub(crate) const MEMBERS: usize = 32;
 }
 
-/// Byte offsets for the `mirror_group` record.
-///
-/// Spec §8.2. Record length 329 B.
-pub(crate) mod mirror_group {
-    /// Offset of `seed_count` (`u32`, little-endian). Spec §8.2.
-    pub(crate) const SEED_COUNT: usize = 92;
-    /// Offset of `first_seed` (`u32`, little-endian). Spec §8.2.
-    pub(crate) const FIRST_SEED: usize = 96;
-}
-
 /// Byte offsets for the `reference_plane` record.
 ///
 /// Spec §8.2. Record length 61 B.
@@ -1875,6 +1865,8 @@ pub(crate) mod hem_slots {
 pub(crate) mod contour_slots {
     /// Offset of `profile` (`u32`, little-endian). Spec §15.5.
     pub(crate) const PROFILE: usize = 68;
+    /// Offset of `thickness` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const THICKNESS: usize = 96;
     /// Offset of `thickness_side` (`u32`, little-endian). Spec §15.5.
     pub(crate) const THICKNESS_SIDE: usize = 124;
     /// Offset of `kind` (`u32`, little-endian). Spec §15.5.
@@ -2379,12 +2371,44 @@ pub(crate) mod feature_predecessor {
     pub(crate) const PREVIOUS: usize = 40;
 }
 
-/// Byte offsets for the `result_group` record.
+/// Byte offsets for the `group_occurrences` record.
 ///
-/// Spec §8.3. Record length 110 B.
-pub(crate) mod result_group {
-    /// Offset of `identifier` (`u32`, little-endian). Spec §8.3.
-    pub(crate) const IDENTIFIER: usize = 106;
+/// Spec §8.3. Record length 52 B.
+pub(crate) mod group_occurrences {
+    /// Offset of `first_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FIRST_COUNT: usize = 40;
+    /// Offset of `second_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const SECOND_COUNT: usize = 44;
+    /// Offset of `first_occurrence` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FIRST_OCCURRENCE: usize = 48;
+}
+
+/// Byte offsets for the `group_seed_list` record.
+///
+/// Spec §8.3. Record length 12 B.
+///
+/// ```text
+/// Offsets start after the last occurrence record.
+/// ```
+pub(crate) mod group_seed_list {
+    /// Offset of `seed_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const SEED_COUNT: usize = 4;
+    /// Offset of `first_seed` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FIRST_SEED: usize = 8;
+}
+
+/// Byte offsets for the `group_result_list` record.
+///
+/// Spec §8.3. Record length 14 B.
+///
+/// ```text
+/// Offsets start after the last seed identifier.
+/// ```
+pub(crate) mod group_result_list {
+    /// Offset of `result_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const RESULT_COUNT: usize = 5;
+    /// Offset of `first_result` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FIRST_RESULT: usize = 10;
 }
 
 /// Byte offsets for the `section_view_owner` record.
@@ -2618,11 +2642,11 @@ pub(crate) mod part_owner_older_body_ones {
     /// Offset of `one` (`u32`, little-endian). Spec §12.3.
     pub(crate) const ONE: usize = 0;
     /// Stated value of `one` (`u32`). Spec §12.3.
-    pub(crate) const ONE_VALUE: u32 = 1;
+    pub(crate) const ONE_VALUE: u32 = 0x0000_0001;
     /// Offset of `one_repeat` (`u32`, little-endian). Spec §12.3.
     pub(crate) const ONE_REPEAT: usize = 4;
     /// Stated value of `one_repeat` (`u32`). Spec §12.3.
-    pub(crate) const ONE_REPEAT_VALUE: u32 = 1;
+    pub(crate) const ONE_REPEAT_VALUE: u32 = 0x0000_0001;
 }
 
 /// Byte offsets for the `part_owner_function_end` record.
@@ -2634,5 +2658,5 @@ pub(crate) mod part_owner_function_end {
     /// Offset of `reference_count` (`u32`, little-endian). Spec §12.3.
     pub(crate) const REFERENCE_COUNT: usize = 0;
     /// Stated value of `reference_count` (`u32`). Spec §12.3.
-    pub(crate) const REFERENCE_COUNT_VALUE: u32 = 2;
+    pub(crate) const REFERENCE_COUNT_VALUE: u32 = 0x0000_0002;
 }
