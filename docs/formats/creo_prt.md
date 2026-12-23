@@ -1793,6 +1793,13 @@ thus a straight line, and an edge at `v = 0` or `v = 1` is the rail. No record
 states that for a `line` rail; it is an assumption, reported with
 `creo/geometry.ruled-line-rail-parameter-assumed`.
 
+The chart path of an edge is the one the curve row stores for that face. A curve
+row without an `fc` prefix that takes its sample count from a counted row of the
+same feature and type is read both as an endpoint pair and as two samples. Both
+readings state one edge when they give the same curve and the same path. Readings
+that differ, or one that leaves the solved vertices, state no edge of that
+face.
+
 In the third form the ten-slot envelope and an optional `f7` entity reference
 precede the `e3`. The body then stores, in this order:
 
