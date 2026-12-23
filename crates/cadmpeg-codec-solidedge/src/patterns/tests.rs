@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::unwrap_used)]
 
+mod occurrences;
+
 use std::f64::consts::{FRAC_PI_3, FRAC_PI_6, PI, TAU};
 
 use cadmpeg_ir::codec::DecodeResult;
@@ -90,6 +92,7 @@ fn rectangular(
         steps,
         geometry: &[Member2d::Line(lines[0]), Member2d::Line(lines[1])],
         guid: true,
+        suppressed: Some(&[]),
     }))
 }
 
@@ -102,6 +105,7 @@ fn circular(counts: u32, step: f64, centre: [f64; 2]) -> DecodeResult {
         steps: [step, 0.0],
         geometry: &[Member2d::Arc([centre[0], centre[1], 0.01, 0.0, TAU])],
         guid: true,
+        suppressed: Some(&[]),
     }))
 }
 
@@ -488,6 +492,7 @@ fn pattern_without_the_parameter_guid_is_unread() {
         steps: [PI / 3.0, 0.0],
         geometry: &[Member2d::Arc([0.0, 0.0, 0.01, 0.0, TAU])],
         guid: false,
+        suppressed: Some(&[]),
     }));
     assert!(unresolved(&result));
     assert!(codes(&result).contains(&"feature.pattern-unread".to_owned()));
@@ -582,6 +587,7 @@ fn older(kind: u32, class: &str) -> DecodeResult {
             steps: [FRAC_PI_6, 0.0],
             geometry: &[Member2d::Arc([0.020, 0.015, 0.01, 0.0, TAU])],
             guid: true,
+            suppressed: Some(&[]),
         },
         class,
     ))

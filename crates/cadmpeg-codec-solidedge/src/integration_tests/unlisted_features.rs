@@ -207,14 +207,18 @@ fn smart_pattern(function: &[u8], previous: &[u32]) -> Vec<u8> {
     let mut objects: Vec<_> = (1..=3).map(|id| object(id, 0, vec![0; 8])).collect();
     objects.push(object(10, 1, chained("JMCutoutFunction", 0)));
     // The frame takes the first 8 bytes of each object.
-    let mut group = vec![0; 48];
+    let mut group = vec![0; 40];
     group[32..36].copy_from_slice(&u32::try_from(names.len()).unwrap().to_le_bytes());
-    for name in &names {
+    group[36..40].copy_from_slice(&1_u32.to_le_bytes());
+    for (index, name) in names.iter().enumerate() {
+        for word in [u32::from(index > 0), 1] {
+            group.extend_from_slice(&word.to_le_bytes());
+        }
         counted(&mut group, format!("{name}\0").as_bytes());
-        group.extend_from_slice(&[0; 8]);
     }
-    group.extend_from_slice(&10_u32.to_le_bytes());
-    group.extend_from_slice(&1_u32.to_le_bytes());
+    for word in [0_u32, 1, 10, 1] {
+        group.extend_from_slice(&word.to_le_bytes());
+    }
     let results: Vec<(u32, &str)> = (200..)
         .zip(names.iter().skip(1).map(String::as_str))
         .collect();

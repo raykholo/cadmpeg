@@ -38,6 +38,7 @@ fn three_arc_circle() -> PatternSpec<'static> {
         steps: [TAU / 3.0, 0.0],
         geometry: &[Member2d::Arc([0.0, 0.0, 0.01, 0.0, TAU])],
         guid: true,
+        suppressed: Some(&[]),
     }
 }
 
@@ -90,6 +91,7 @@ fn linear_spec(counts: [u32; 2]) -> PatternSpec<'static> {
             Member2d::Line([0.0, 0.0, 0.0, 0.01]),
         ],
         guid: true,
+        suppressed: Some(&[]),
     }
 }
 

@@ -415,11 +415,11 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 ### DR-4389A. Smart pattern groups
 
-**Question.** How does a smart pattern group store more than one seed, what do the two words after each occurrence name state, and which fields hold the counts, the spacing and the directions?
+**Question.** What does the second word of an occurrence entry of a smart pattern group state?
 
-**Known.** Section 8.3 states the occurrence entries, the seed and the result list of a group with one seed. The decoder uses them only to find the copies that the group made. The group itself stays unresolved with `feature.pattern-unread`.
+**Known.** Sections 8.1 and 8.3 state the seed list, the two counts, the word that states a copy, the occurrence names, the result list and the profile that holds the spacing and the directions. A group with one seed and a group with two seeds use the same fields. The decoder states the pattern. The second word of an entry is `1` in a seed entry, in a copy and in a suppressed occurrence. The decoder does not read it.
 
-**Need.** A smart rectangular pattern of one cutout, then a copy with a second cutout in the pattern, a copy with one suppressed occurrence, and copies with only a count or only a spacing changed. Compare the group objects and their result groups.
+**Need.** A smart rectangular pattern of one cutout, then a copy with one occurrence beside the body, and a copy with only the seed cutout suppressed. Compare the occurrence entries and the result groups.
 
 ### DR-4389B. Parts of an owner that no navigator section names
 

@@ -10,13 +10,15 @@
 //! direction. Stored lengths are metres and stored angles are radians; the
 //! design states millimetres.
 
+pub(crate) mod occurrences;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::construction::{kinds, AxisValue, Construction, FrameValue};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::ops::body::{Pattern, PatternInstances, PatternSeeds};
+use cadmpeg_ir::design::ops::body::{InstanceOverride, Pattern, PatternInstances, PatternSeeds};
 use cadmpeg_ir::design::ops::shared::{
     CircularLayout, LinearLayout, LinearRun, MirrorLayout, PatternLayout, PatternRun, RunSides,
     Spacing,
@@ -48,6 +50,8 @@ use crate::layout::{
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{profile_frame, profile_members, PROFILE_AFTER_NAME_SHORT};
+
+use occurrences::Occurrences;
 
 /// The function of the part that stores a pattern's profile (§8.1).
 const FAST_PATTERN_FUNCTION: &str = "JMFastPatternFunction";
@@ -137,10 +141,18 @@ fn seeds(ids: &[u32]) -> Result<PatternSeeds, String> {
 }
 
 fn pattern(seeds: PatternSeeds, layout: PatternLayout) -> FeatureOperation {
+    pattern_of(seeds, layout, Vec::new())
+}
+
+fn pattern_of(
+    seeds: PatternSeeds,
+    layout: PatternLayout,
+    changes: Vec<InstanceOverride>,
+) -> FeatureOperation {
     FeatureOperation::Pattern(Box::new(Pattern {
         seeds,
         layout,
-        instances: PatternInstances::Implicit(Vec::new()),
+        instances: PatternInstances::Implicit(changes),
         native_options: BTreeMap::new(),
         source_settings: BTreeMap::new(),
     }))
@@ -267,23 +279,71 @@ fn seed_offset(group: &Object<'_>, part: u32) -> usize {
     }
 }
 
+/// A pattern that reads, and what is not certain of its suppressed occurrences.
+struct ReadPattern {
+    operation: FeatureOperation,
+    doubt: Option<&'static str>,
+}
+
 /// The pattern of a group whose `JMFastPatternFunction` part is `part` (§8.1).
-fn read_pattern(
+/// A part with no seed list leaves the seed to the slot of the group.
+fn read_fast_pattern(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     listed: &[Listed],
     group: &Object<'_>,
     part: &Object<'_>,
     end: usize,
-) -> Result<FeatureOperation, String> {
-    let seed = seed_of(
-        cluster,
-        types,
-        listed,
-        group.id,
-        word(group, seed_offset(group, part.id), "seed")?,
-    )?;
+) -> Result<ReadPattern, String> {
+    let ids = match occurrences::part_seeds(part, end) {
+        Some(ids) => ids,
+        None => vec![word(group, seed_offset(group, part.id), "seed")?],
+    };
+    let seeds = pattern_seeds(cluster, types, listed, group.id, &ids)?;
     let profile = slot(part, end, PROFILE_AFTER_NAME_SHORT)?;
+    read_pattern(cluster, types, seeds, profile, None)
+}
+
+/// The pattern of a smart pattern group whose function name ends at `end`
+/// (§8.3).
+fn read_smart_pattern(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    group: &Object<'_>,
+    end: usize,
+) -> Result<ReadPattern, String> {
+    let operands = occurrences::smart_group(group)
+        .ok_or_else(|| "its occurrence or seed list does not read".to_owned())?;
+    let seeds = pattern_seeds(cluster, types, listed, group.id, &operands.seeds)?;
+    let profile = slot(group, end, PROFILE_AFTER_NAME_SHORT)?;
+    read_pattern(cluster, types, seeds, profile, Some(&operands.occurrences))
+}
+
+/// The seeds `ids` of the group object `group`, each a feature listed before it.
+fn pattern_seeds(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    group: u32,
+    ids: &[u32],
+) -> Result<PatternSeeds, String> {
+    let ids = ids
+        .iter()
+        .map(|&id| seed_of(cluster, types, listed, group, id))
+        .collect::<Result<Vec<_>, _>>()?;
+    seeds(&ids)
+}
+
+/// The pattern of `seeds` whose parameters the profile `profile` holds.
+/// `stated` holds the occurrences that the group itself states.
+fn read_pattern(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    seeds: PatternSeeds,
+    profile: u32,
+    stated: Option<&Occurrences>,
+) -> Result<ReadPattern, String> {
     let frame = profile_frame(cluster, types, profile)
         .ok_or_else(|| "its profile frame does not read".to_owned())?;
     let members = profile_members(cluster, types, profile)
@@ -296,10 +356,27 @@ fn read_pattern(
     let (Some(object), None) = (parameters.next(), parameters.next()) else {
         return Err("its profile has no single pattern-2d member".to_owned());
     };
-    let seeds = seeds(&[seed])?;
     let base = parameter_base(types, &object)?;
     let layout = sketch_layout(cluster, types, &frame, &object, base)?;
-    Ok(pattern(seeds, layout))
+    let table = occurrences::table(&object, base);
+    let mut doubt = match (&table, stated) {
+        (Some(table), Some(stated)) if table != stated => Some(
+            "the suppressed occurrences of the group and of its parameters differ; those of the \
+             parameters are used",
+        ),
+        _ => None,
+    };
+    let skipped = table
+        .as_ref()
+        .or_else(|| occurrences::of_same_counts(stated, &object, base))
+        .and_then(|occurrences| occurrences.skipped(&layout));
+    if skipped.is_none() {
+        doubt = Some("its occurrence table does not read; no occurrence is stated as suppressed");
+    }
+    Ok(ReadPattern {
+        operation: pattern_of(seeds, layout, skipped.unwrap_or_default()),
+        doubt,
+    })
 }
 
 /// The offset `E` of the parameters of a part pattern's pattern-2d object: the
@@ -654,30 +731,48 @@ pub(crate) fn project(
             .has_legacy_feature_storage()
             .then(|| mirror_group_of(group.bytes))
             .flatten();
+        let whole = |operation| ReadPattern {
+            operation,
+            doubt: None,
+        };
         let (read, what) = match group_function_part(cluster, types, &group) {
             Some((part, end))
                 if function_span(&part)
                     .is_some_and(|(function, _)| function == FAST_MIRROR_FUNCTION) =>
             {
                 (
-                    read_fast_mirror(cluster, types, listed, &group, &part, end),
+                    read_fast_mirror(cluster, types, listed, &group, &part, end).map(whole),
                     "fast mirror",
                 )
             }
             Some((part, end)) => (
-                read_pattern(cluster, types, listed, &group, &part, end),
+                read_fast_pattern(cluster, types, listed, &group, &part, end),
                 "pattern",
             ),
-            None => match &own_mirror {
-                Some(mirror) => (
-                    read_own_mirror(cluster, types, listed, &group, mirror),
+            None => match (&own_mirror, occurrences::smart_function_end(&group)) {
+                (Some(mirror), _) => (
+                    read_own_mirror(cluster, types, listed, &group, mirror).map(whole),
                     "mirror",
                 ),
-                None => (read_mirror(cluster, types, listed, &group), "mirror"),
+                (None, Some(end)) => (
+                    read_smart_pattern(cluster, types, listed, &group, end),
+                    "smart pattern",
+                ),
+                (None, None) => (
+                    read_mirror(cluster, types, listed, &group).map(whole),
+                    "mirror",
+                ),
             },
         };
         match read {
-            Ok(operation) => {
+            Ok(ReadPattern { operation, doubt }) => {
+                if let Some(doubt) = doubt {
+                    losses.push(SolidEdgeLossCode::FeaturePatternUnread.note(format!(
+                        "the {what} feature object {:#x} is stated with its seeds and layout: \
+                         {doubt}",
+                        entry.object
+                    )));
+                }
                 if what == "fast mirror" {
                     losses.push(SolidEdgeLossCode::FeatureMirrorLayoutAssumed.note(
                         "the fast-mirror group seed and function plane are read as a mirror pattern",

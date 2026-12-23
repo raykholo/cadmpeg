@@ -706,7 +706,7 @@ A `CLSID_JMPart` feature with function `JMProtrusionFunction`,
 bytes after the end of its function name (§4.2). A feature with function
 `JMHoleFunction`, `JMFlangeFunction`, `JMBaseContourFlangeFunction` or
 `JMFastPatternFunction` stores it 68 bytes after the end of its function
-name. A feature with function `JMHelixProtrusionFunction` stores it 128 bytes
+name. A smart pattern group stores it at the same distance in its own object (§8.3). A feature with function `JMHelixProtrusionFunction` stores it 128 bytes
 after the end of its function name. The identifier names a
 `CLSID_JProfile` object, or a `CLSID_JPatternProfile` object for a pattern
 profile. At most one feature names a profile.
@@ -1543,6 +1543,22 @@ offset 107, and not offset 106, names the pattern part (§4.2):
 The profile of the `JMFastPatternFunction` object (§5.3) has one
 `CLSID_JPattern2d` member.
 
+The pattern part stores its seed list after the end of its function name:
+
+| Bytes after the name | Field |
+| ---: | --- |
+| 40 | `u32` identifier of the item before the pattern (§4.2) |
+| 116 | `u32` `0x80000010` |
+| 120 | `u32` seed count `s` |
+| 124 | `u32` `0x80000000` |
+| 128 + 20·`k` | `u32` identifier of seed `k`, from 0 to `s` − 1 |
+
+The class identifier of the seed follows each identifier. The item before the
+pattern can be a feature that is not a seed. The group object stores only one
+seed identifier; with two seeds it is the last one. The decoder uses the seed
+list, and uses the seed slot of the group when the part does not store the two
+marker words.
+
 A `CLSID_JPattern2d` object holds the pattern parameters after the last
 occurrence of the GUID `{0145EEC0-1602-11CE-B7EE-08003601E53B}` in it. With
 `E` the offset after that GUID:
@@ -1561,6 +1577,29 @@ fields 8 bytes earlier: the kind at `E` + 6, the counts at `E` + 18 and
 only when the word at `E` + 14 is not a pattern kind and the word at `E` + 6 is
 `2`. This class name does not state the kind: a circular pattern uses it too.
 The rectangular kind of the earlier form is not read. `feature.legacy-operands-assumed` applies.
+
+The `CLSID_JPattern2d` object then stores one entry for each occurrence of the
+pattern, the seed included:
+
+| Offset | Field |
+| ---: | --- |
+| `E` + 74 | `u32` entry count, the product of the two counts |
+| `E` + 78 | the entries, of 12 bytes each |
+
+| Entry offset | Field |
+| ---: | --- |
+| 0 | `u16` index along the first direction, from 0 |
+| 2 | `u16` index along the second direction, from 0 |
+| 4 | `u32` `1` when the occurrence is suppressed, `0` when it is not |
+| 8 | `u32`, the value at 4 again |
+
+The index along the second direction runs first. The entry 0, 0 is the seed. A
+circular pattern has the index 0 along the second direction in each entry. The
+pattern makes no copy at a suppressed occurrence, and the other occurrences
+keep their places. The decoder states a suppressed occurrence as a skipped
+instance. When the entries do not agree with the counts or the order, or when
+the seed entry is suppressed, the decoder states the pattern without skipped
+instances and charges `feature.pattern-unread`.
 
 The `CLSID_JPattern2d` object references its sketch geometry by
 `u32` triples of `0x10`, `0x80000000` and an object identifier. A
@@ -1661,27 +1700,41 @@ predecessor. The results are not feature-tree items.
 
 A smart pattern group is a `CLSID_JMGroup` entry of the navigator. It stores the
 counted function name `JMSmartPatternFunction` in its own object, and it names
-no carrier part. It stores the number of its occurrences, the seed included, and
-then one entry for each occurrence:
+no carrier part. It stores the two counts of the pattern, and then one entry for
+each occurrence, the seed included:
 
 | Offset | Field |
 | ---: | --- |
-| 40 | `u32` occurrence count `n` |
-| 56 | `n` occurrence entries |
+| 40 | `u32` first count |
+| 44 | `u32` second count |
+| 48 | the occurrence entries, as many as the product of the two counts |
 
-An occurrence entry is a `u32` byte count, an ASCII name of that byte count with
-its terminal zero byte, and two `u32` that the decoder does not read. With `P`
-the offset after the last entry:
+An occurrence entry has these fields:
+
+| Entry offset | Field |
+| ---: | --- |
+| 0 | `u32` `1` when the pattern made a copy at this occurrence, else `0` |
+| 4 | `u32` `1` |
+| 8 | `u32` byte count of the name, with its zero byte |
+| 12 | ASCII name `OccR<i>C<j>` and one zero byte |
+
+`i` is the index along the first direction and `j` the index along the second
+direction. The entries have the order of the occurrence table in §8.1. The first
+entry is the seed and stores `0`. Each other entry with `0` is a suppressed
+occurrence. With `P` the offset after the last entry and `s` the seed count:
 
 | Offset | Field |
 | ---: | --- |
-| `P` | `u32` identifier of the seed |
-| `P` + 8 | result list |
+| `P` | `u32` `0` |
+| `P` + 4 | `u32` seed count `s` |
+| `P` + 8 | `s` `u32` seed identifiers |
+| `P` + 8 + 4·`s` | `u32` `1` |
+| `P` + 12 + 4·`s` | result list |
 
 The result list has the grammar of form 3 in §9.1: the form byte `3`, the `u32`
 count, the bitmap bytes, then the entries. Each entry names one `CLSID_JMGroup`
 object that the navigator does not list, and has the name of its occurrence. That
-result group lists the parts of one occurrence:
+result group lists the parts of one occurrence, one for each seed:
 
 | Offset | Field |
 | ---: | --- |
@@ -1690,10 +1743,21 @@ result group lists the parts of one occurrence:
 | 64 + `L` | part list, with the same grammar as the result list |
 
 Each listed part is a copy that the pattern made. The predecessor slot of the
-first copy names the seed, and that of each other copy names another copy. The
+first copy names a seed, and that of each other copy names another copy. The
 next listed feature names the last copy. When a list does not read, or when a
-copy does not follow the seed or another copy, the decoder does not take the
+copy does not follow a seed or another copy, the decoder does not take the
 objects as results and charges `feature.unlisted` for them.
+
+After the end of its function name, the group stores the operands that a fast
+pattern stores in its part: the item before the pattern at 40, the profile at 68
+and the seed list at 116 (§5.3, §8.1). The profile has one `CLSID_JPattern2d`
+member, which holds the kind, the counts, the spacings, the directions and the
+occurrence table of §8.1. The decoder states one pattern of the seeds with this
+layout. It takes the suppressed occurrences from the occurrence table. When that
+table does not read, it takes them from the entries of the group with the same
+counts. When both read and differ, it charges `feature.pattern-unread`. An
+occurrence or seed list of the group that does not read leaves the group
+unresolved with `feature.pattern-unread`.
 
 ## 9. Assembly occurrences
 

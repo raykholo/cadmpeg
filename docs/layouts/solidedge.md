@@ -589,6 +589,42 @@ Unstated regions:
 - `0..107` (107 B): §8.1 states no field before the pattern part identifier.
 - `111..339` (228 B): §8.1 states no field between the pattern part identifier and the seed.
 
+## `pattern_seed_list`
+
+Spec §8.1 · layout: byte offsets · size: 132 B
+
+Offsets are relative to the end of the function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns/occurrences.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 116 | 4 | `marker_a` | `u32` | little | spec | \| 116 \| `u32` `0x80000010` \| · value `2147483664` |
+| 120 | 4 | `count` | `u32` | little | spec | \| 120 \| `u32` seed count `s` \| |
+| 124 | 4 | `marker_b` | `u32` | little | spec | \| 124 \| `u32` `0x80000000` \| · value `2147483648` |
+| 128 | 4 | `first_seed` | `u32` | little | spec | \| 128 + 20·`k` \| `u32` identifier of seed `k`, from 0 to `s` − 1 \| |
+
+Unstated regions:
+
+- `0..116` (116 B): §5.3 states the profile at 68 and §4.2 the predecessor at 40.
+
+## `pattern_occurrence`
+
+Spec §8.1 · layout: byte offsets · size: 12 B
+
+Offsets are relative to the start of the occurrence entry.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns/occurrences.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 2 | `first_index` | `u16` | little | spec | \| 0 \| `u16` index along the first direction, from 0 \| |
+| 2 | 2 | `second_index` | `u16` | little | spec | \| 2 \| `u16` index along the second direction, from 0 \| |
+| 4 | 4 | `suppressed` | `u32` | little | spec | \| 4 \| `u32` `1` when the occurrence is suppressed, `0` when it is not \| |
+| 8 | 4 | `suppressed_repeat` | `u32` | little | spec | \| 8 \| `u32`, the value at 4 again \| |
+
 ## `mirror_group`
 
 Spec §8.2 · layout: byte offsets · size: 329 B
@@ -608,19 +644,37 @@ Unstated regions:
 
 ## `smart_pattern_group`
 
-Spec §8.3 · layout: byte offsets · size: 56 B
+Spec §8.3 · layout: byte offsets · size: 48 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/features/unlisted.rs`
+- `crates/cadmpeg-codec-solidedge/src/patterns/occurrences.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 40 | 4 | `occurrence_count` | `u32` | little | spec | \| 40 \| `u32` occurrence count `n` \| |
+| 40 | 4 | `first_count` | `u32` | little | spec | \| 40 \| `u32` first count \| |
+| 44 | 4 | `second_count` | `u32` | little | spec | \| 44 \| `u32` second count \| |
 
 Unstated regions:
 
-- `0..40` (40 B): §8.3 states no field before the occurrence count.
-- `44..56` (12 B): §8.3 states no field between the occurrence count and the first occurrence entry.
+- `0..40` (40 B): §8.3 states no field before the first count.
+
+## `smart_pattern_occurrence`
+
+Spec §8.3 · layout: byte offsets · size: 12 B
+
+Offsets are relative to the start of the occurrence entry.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns/occurrences.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `made` | `u32` | little | spec | \| 0 \| `u32` `1` when the pattern made a copy at this occurrence, else `0` \| |
+| 8 | 4 | `name_length` | `u32` | little | spec | \| 8 \| `u32` byte count of the name, with its zero byte \| |
+
+Unstated regions:
+
+- `4..8` (4 B): §8.3 states the value 1. Its meaning is open.
 
 ## `pattern_result_group`
 

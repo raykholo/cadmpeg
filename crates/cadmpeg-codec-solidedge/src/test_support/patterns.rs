@@ -65,6 +65,27 @@ pub(crate) struct PatternSpec<'a> {
     pub(crate) geometry: &'a [Member2d],
     /// Whether the parameter GUID is present.
     pub(crate) guid: bool,
+    /// The suppressed entries of the occurrence table, by position from 0, or
+    /// `None` for an object that stores no table.
+    pub(crate) suppressed: Option<&'a [u32]>,
+}
+
+/// The bytes from the end of the 50-byte layout record to the end of the
+/// occurrence table: 24 bytes, the entry count and an entry for each occurrence.
+fn occurrence_table(counts: [u32; 2], suppressed: &[u32]) -> Vec<u8> {
+    let columns = counts[1].max(1);
+    let total = counts[0] * columns;
+    let mut table = vec![0_u8; 24];
+    table.extend_from_slice(&total.to_le_bytes());
+    for position in 0..total {
+        for index in [position / columns, position % columns] {
+            table.extend_from_slice(&u16::try_from(index).unwrap().to_le_bytes());
+        }
+        let state = u32::from(suppressed.contains(&position));
+        table.extend_from_slice(&state.to_le_bytes());
+        table.extend_from_slice(&state.to_le_bytes());
+    }
+    table
 }
 
 /// Appends the 50-byte record that states the kind, counts and steps.
@@ -92,6 +113,9 @@ fn pattern_2d_body(spec: &PatternSpec<'_>) -> Vec<u8> {
         object.extend_from_slice(&PATTERN_GUID);
     }
     push_pattern_layout(&mut object, spec);
+    if let Some(suppressed) = spec.suppressed {
+        object.extend_from_slice(&occurrence_table(spec.counts, suppressed));
+    }
     object.split_off(8)
 }
 
@@ -217,6 +241,89 @@ pub(crate) fn pattern_document(spec: &PatternSpec<'_>) -> Vec<u8> {
     assemble(group, extra)
 }
 
+/// The bytes after a function name that state the profile [`PATTERN_SET`] + 1
+/// and the seed list `seeds` (§8.1).
+fn seed_list_block(seeds: &[u32]) -> Vec<u8> {
+    let mut block = vec![0_u8; 128 + 20 * seeds.len()];
+    let mut put = |at: usize, value: u32| {
+        block[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    put(68, PATTERN_SET + 1);
+    put(116, 0x8000_0010);
+    put(120, u32::try_from(seeds.len()).unwrap());
+    put(124, 0x8000_0000);
+    for (index, seed) in seeds.iter().enumerate() {
+        put(128 + 20 * index, *seed);
+    }
+    block
+}
+
+/// As [`pattern_document`], with the seed list `seeds` in the pattern part and
+/// the two listed features 10 and 13. The group stores the seed of `spec`.
+pub(crate) fn listed_seeds_pattern_document(spec: &PatternSpec<'_>, seeds: &[u32]) -> Vec<u8> {
+    let mut group = group_body();
+    put_words(&mut group, 106, &[FAST_PART]);
+    put_words(&mut group, 337, &[spec.seed]);
+    let mut extra = pattern_profile_objects(spec);
+    let mut part = part_body("JMFastPatternFunction");
+    part.extend_from_slice(&seed_list_block(seeds));
+    extra.push(Object {
+        id: FAST_PART,
+        form: 1,
+        flags: 0,
+        body: part,
+    });
+    assemble_listed(group, extra, &[SEED, SECOND_SEED, GROUP])
+}
+
+/// The operands of a smart pattern group.
+pub(crate) struct SmartSpec<'a> {
+    pub(crate) counts: [u32; 2],
+    /// The occurrences with no copy, by position from 0, the seed left out.
+    pub(crate) suppressed: &'a [u32],
+    pub(crate) seeds: &'a [u32],
+}
+
+/// The bytes after the frame of a smart pattern group (§8.3) with no results.
+fn smart_group_body(smart: &SmartSpec<'_>) -> Vec<u8> {
+    let mut group = vec![0_u8; 40];
+    for count in smart.counts {
+        group.extend_from_slice(&count.to_le_bytes());
+    }
+    for position in 0..smart.counts[0] * smart.counts[1] {
+        let name = format!(
+            "OccR{}C{}\0",
+            position / smart.counts[1],
+            position % smart.counts[1]
+        );
+        let made = position > 0 && !smart.suppressed.contains(&position);
+        for word in [u32::from(made), 1, u32::try_from(name.len()).unwrap()] {
+            group.extend_from_slice(&word.to_le_bytes());
+        }
+        group.extend_from_slice(name.as_bytes());
+    }
+    let count = u32::try_from(smart.seeds.len()).unwrap();
+    for word in [0, count].iter().chain(smart.seeds).chain(&[1]) {
+        group.extend_from_slice(&word.to_le_bytes());
+    }
+    group.extend_from_slice(&[0; 20]);
+    let function = b"JMSmartPatternFunction\0";
+    group.extend_from_slice(&u32::try_from(function.len()).unwrap().to_le_bytes());
+    group.extend_from_slice(function);
+    group.extend_from_slice(&seed_list_block(smart.seeds));
+    group.split_off(8)
+}
+
+/// A document with a smart pattern group, object 11, after the two listed
+/// features 10 and 13. The seed of `spec` is not used.
+pub(crate) fn smart_pattern_document(spec: &PatternSpec<'_>, smart: &SmartSpec<'_>) -> Vec<u8> {
+    assemble_listed(
+        smart_group_body(smart),
+        pattern_profile_objects(spec),
+        &[SEED, SECOND_SEED, GROUP],
+    )
+}
+
 /// As [`pattern_document`], in the older group form with its later slots. The
 /// pattern object has the class `class` and stores its parameters 8 bytes
 /// earlier (§8.1).
@@ -227,8 +334,13 @@ pub(crate) fn older_pattern_document(spec: &PatternSpec<'_>, class: &str) -> Vec
     let mut extra = pattern_profile_objects(spec);
     for object in &mut extra {
         if object.id == PATTERN_2D_OBJECT {
-            // The parameters are the last 50 bytes; their first 8 are unstated.
-            let start = object.body.len() - 50;
+            // The first 8 bytes of the parameters are unstated.
+            let start = object
+                .body
+                .windows(PATTERN_GUID.len())
+                .position(|window| window == PATTERN_GUID)
+                .unwrap()
+                + PATTERN_GUID.len();
             object.body.drain(start..start + 8);
             object.body.extend_from_slice(&[0; 8]);
         }
