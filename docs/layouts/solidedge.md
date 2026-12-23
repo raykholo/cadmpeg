@@ -2565,7 +2565,7 @@ Parsed by:
 
 Spec §15.6 · layout: byte offsets · size: 97 B
 
-Offsets are relative to the kind byte. Topology proxy geometry in section 7.6 uses the same vector offsets and arc end-angle offset.
+Offsets are relative to the kind byte. Topology proxy geometry in section 7.6 uses the same vector offsets and arc angle offsets.
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/sheet_metal/unfold/bends.rs`
@@ -3114,6 +3114,20 @@ Parsed by:
 | 0 | 1 | `kind` | `u8` | little | spec | \| 0 \| `u8` `24` \| · value `24` |
 | 1 | 4 | `u_count` | `u32` | little | spec | \| 1 \| `u32` pole count `nu` in the u direction \| |
 | 5 | 4 | `v_count` | `u32` | little | spec | \| 5 \| `u32` pole count `nv` in the v direction \| |
+
+## `spline_edge`
+
+Spec §7.6 · layout: byte offsets · size: 5 B
+
+Offsets are relative to the kind byte. The poles follow the record.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `kind` | `u8` | little | spec | \| 0 \| `u8` `27` \| · value `27` |
+| 1 | 4 | `pole_count` | `u32` | little | spec | \| 1 \| `u32` pole count `np` \| |
 
 ## `part_owner_bodies`
 

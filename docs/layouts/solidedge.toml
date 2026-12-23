@@ -6095,7 +6095,7 @@ parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/unfold/bends.rs"
 section = "15.6"
 anchor = "| `16` | circular arc | 97 |"
 size = 97
-note = "Offsets are relative to the kind byte. Topology proxy geometry in section 7.6 uses the same vector offsets and arc end-angle offset."
+note = "Offsets are relative to the kind byte. Topology proxy geometry in section 7.6 uses the same vector offsets and arc angle offsets."
 
 [[record.field]]
 name = "kind"
@@ -7437,6 +7437,30 @@ offset = 5
 type = "u32"
 source = "spec"
 anchor = "| 5 | `u32` pole count `nv` in the v direction |"
+
+[[record]]
+name = "spline_edge"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
+section = "7.6"
+anchor = "The spline edge record holds a curve."
+size = 5
+note = "Offsets are relative to the kind byte. The poles follow the record."
+
+[[record.field]]
+name = "kind"
+offset = 0
+type = "u8"
+value = 27
+source = "spec"
+anchor = "| 0 | `u8` `27` |"
+
+[[record.field]]
+name = "pole_count"
+offset = 1
+type = "u32"
+source = "spec"
+anchor = "| 1 | `u32` pole count `np` |"
 
 [[record]]
 name = "part_owner_bodies"

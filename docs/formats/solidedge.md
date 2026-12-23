@@ -1373,9 +1373,10 @@ bytes of the identifier give the geometry class:
 | `74 0C 54 25 15 3A` | straight edge | `u8` `3`, `f64` start point (3), `f64` unit direction (3), `f64` `0`, `f64` length |
 | `76 E3 FE 7C 16 3A` | planar face | `u8` `14`, `f64` point (3), `f64` unit normal (3), `f64` unit vector (3) |
 | `72 C7 D4 1D 15 3A` | vertex | `f64` point (3) |
-| `92 DA 66 66 16 3A` | circular edge | `u8` `15`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0` |
+| `92 DA 66 66 16 3A` | circular edge | `u8` `15`, `f64` center (3), `f64` unit axis (3), `f64` radius vector (3), `f64` `1`, `f64` start angle |
 | `BE DA BE 91 16 3A` | cylindrical face | `u8` `23`, `f64` point on the axis (3), `f64` unit axis (3), `f64` radius vector (3) |
-| `16 66 43 6B 16 3A` | circular arc | `u8` `16`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0`, `f64` end angle |
+| `16 66 43 6B 16 3A` | circular arc | `u8` `16`, `f64` center (3), `f64` unit axis (3), `f64` radius vector (3), `f64` `1`, `f64` start angle, `f64` end angle |
+| `2E 54 C8 71 16 3A` | spline edge | `u8` `27`, then the spline edge record |
 | `A0 09 1D 96 16 3A` | face with another surface | `u8` `24`, then for a spline surface the spline record |
 
 A proxy starts with these fields:
@@ -1409,6 +1410,22 @@ pole count less one. A record with another flag, a non-finite value, a weight
 that is not positive, or knots that do not form a knot vector does not state a
 surface.
 
+The spline edge record holds a curve. Its offsets are relative to the kind
+byte:
+
+| Record offset | Field |
+| ---: | --- |
+| 0 | `u8` `27` |
+| 1 | `u32` pole count `np` |
+| 5 | `np` poles of three `f64` |
+
+The `u32` flag `0` follows the poles. Then come the `u32` knot count and that
+number of `f64` knots, with every repeated knot written out. The degree is the
+knot count less the pole count less one. The curve runs from the first knot to
+the last one, and with clamped ends it starts at the first pole and ends at the
+last one. A record with another flag, a non-finite value, a degree of `0`, or
+knots that do not form a knot vector does not read (DR-NEW-A).
+
 A proxy that selects several faces holds one geometry class identifier and one
 geometry record for each face. Two records can state the same cylinder, because
 two faces can lie on one cylinder. The decoder states one pick for each record,
@@ -1428,13 +1445,17 @@ zero-based index of the record, and the feature charges
 `sheet-metal.flange-field-unread` or `sheet-metal.hem-field-unread` instead.
 
 The fields at record offsets 1, 25 and 49 have the same positions as
-the center, normal and radius vector of the arc record in §15.6. The arc
-end angle is at record offset 89. These offsets are relative to the kind byte.
+the center, normal and radius vector of the arc record in §15.6. The start
+angle is at record offset 81 and the arc end angle is at record offset 89.
+These offsets are relative to the kind byte.
 
-The start vector of a circle or an arc is perpendicular to the axis, and its
+The radius vector of a circle or an arc is perpendicular to the axis, and its
 length is the radius. The point of the arc at angle `t` is the center plus the
-start vector turned by `t` radians about the axis in the right-handed sense.
-The arc starts at `t` = `0` and ends at the end angle.
+radius vector turned by `t` radians about the axis in the right-handed sense.
+The arc starts at the start angle and ends at the end angle. When a proxy
+selects an arc and the edges that continue it, the ends at these angles are the
+ends of those edges. A circular edge is a full circle, and its start angle does
+not change it.
 
 The end point of a straight edge is the start point plus the length times the
 direction. The unit normal of a planar face points out of the material.

@@ -13,13 +13,13 @@ use cadmpeg_ir::design::selection::{
     Selection, Witness,
 };
 use cadmpeg_ir::geometry::analytic::{CircleCurve, CylinderSurface, PlaneSurface};
-use cadmpeg_ir::geometry::nurbs::{NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis};
+use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis};
 use cadmpeg_ir::geometry::{InlineCurve, InlineSurface};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::extents::MM_PER_M;
-use crate::layout::{bend_arc, spline_face, topology_proxy};
+use crate::layout::{bend_arc, spline_edge, spline_face, topology_proxy};
 use crate::psm::Object;
 
 /// The class of a topology proxy.
@@ -34,6 +34,8 @@ const PLANE_CLASS: [u8; 6] = [0x76, 0xe3, 0xfe, 0x7c, 0x16, 0x3a];
 const CYLINDER_CLASS: [u8; 6] = [0xbe, 0xda, 0xbe, 0x91, 0x16, 0x3a];
 const OTHER_FACE_CLASS: [u8; 6] = [0xa0, 0x09, 0x1d, 0x96, 0x16, 0x3a];
 const FACE_CLASSES: [[u8; 6]; 3] = [PLANE_CLASS, CYLINDER_CLASS, OTHER_FACE_CLASS];
+/// The first six bytes of the geometry class identifier of a spline edge (§7.6).
+const SPLINE_EDGE_CLASS: [u8; 6] = [0x2e, 0x54, 0xc8, 0x71, 0x16, 0x3a];
 /// The entity kind of a proxy that picks a whole body (§7.6).
 const ENTITY_BODY: u8 = 15;
 /// The geometry kind byte of a straight edge (§7.6).
@@ -212,6 +214,16 @@ fn edge_witness(bytes: &[u8], at: usize) -> Option<Witness> {
         });
     }
     let kind = *bytes.get(at)?;
+    if kind == spline_edge::KIND_VALUE {
+        geometry_class(bytes, at, SPLINE_EDGE_CLASS)?;
+        let curve = spline_curve(bytes, at)?;
+        let ends = clamped_ends(&curve);
+        return Some(Witness {
+            endpoints: ends,
+            curves: vec![InlineCurve::Nurbs(curve)],
+            ..empty_witness()
+        });
+    }
     if kind != 15 && kind != 16 {
         return None;
     }
@@ -224,9 +236,13 @@ fn edge_witness(bytes: &[u8], at: usize) -> Option<Witness> {
             [0x16, 0x66, 0x43, 0x6b, 0x16, 0x3a]
         },
     )?;
-    if View::f64_le_at(bytes, at.checked_add(bend_arc::ONE)?)? != 1.0
-        || View::f64_le_at(bytes, at.checked_add(bend_arc::START_ANGLE)?)? != 0.0
-    {
+    let real = |field: usize| {
+        at.checked_add(field)
+            .and_then(|offset| View::f64_le_at(bytes, offset))
+            .filter(|value| value.is_finite())
+    };
+    let start = real(bend_arc::START_ANGLE)?;
+    if real(bend_arc::ONE)? != 1.0 {
         return None;
     }
     let center = vector(bytes, at.checked_add(bend_arc::CENTER)?)?.scale(MM_PER_M);
@@ -241,15 +257,13 @@ fn edge_witness(bytes: &[u8], at: usize) -> Option<Witness> {
     )
     .ok()?;
     let endpoints = if kind == 16 {
-        let angle = View::f64_le_at(bytes, at.checked_add(bend_arc::END_ANGLE)?)?;
-        if !angle.is_finite() {
-            return None;
-        }
-        let end = add(
-            add(center, radial.scale(angle.cos())),
-            axis.cross(radial).scale(angle.sin()),
-        );
-        Some([point(add(center, radial))?, point(end)?])
+        let on_circle = |angle: f64| {
+            point(add(
+                add(center, radial.scale(angle.cos())),
+                axis.cross(radial).scale(angle.sin()),
+            ))
+        };
+        Some([on_circle(start)?, on_circle(real(bend_arc::END_ANGLE)?)?])
     } else {
         None
     };
@@ -280,13 +294,49 @@ fn reals(bytes: &[u8], at: usize, count: usize) -> Option<(Vec<f64>, usize)> {
     Some((values, end))
 }
 
-/// The full knot vector of one direction with `poles` poles at `at`, and the
-/// offset after it.
-fn knots(bytes: &[u8], at: usize, poles: usize) -> Option<(NurbsSurfaceAxis, usize)> {
+/// The degree and the full knot vector at `at` of a direction with `poles`
+/// poles, and the offset after it.
+fn knots(bytes: &[u8], at: usize, poles: usize) -> Option<(u32, Vec<f64>, usize)> {
     let count = usize::try_from(View::u32_le_at(bytes, at)?).ok()?;
     let degree = u32::try_from(count.checked_sub(poles)?.checked_sub(1)?).ok()?;
     let (values, next) = reals(bytes, at.checked_add(WORD)?, count)?;
-    Some((NurbsSurfaceAxis::new(degree, values, false), next))
+    Some((degree, values, next))
+}
+
+/// The spline curve of the edge record whose kind byte is at `at`, in
+/// millimetres (§7.6).
+fn spline_curve(bytes: &[u8], at: usize) -> Option<NurbsCurve> {
+    let count = View::u32_le_at(bytes, at.checked_add(spline_edge::POLE_COUNT)?)?;
+    let first = at.checked_add(spline_edge::LEN)?;
+    let count = bounded_len(u64::from(count), POLE, bytes.len().checked_sub(first)?)?;
+    let flag_at = first.checked_add(count.checked_mul(POLE)?)?;
+    if View::u32_le_at(bytes, flag_at)? != 0 {
+        return None;
+    }
+    let (degree, values, _) = knots(bytes, flag_at.checked_add(WORD)?, count)?;
+    if degree == 0 {
+        return None;
+    }
+    let mut poles = Vec::new();
+    for index in 0..count {
+        let pole = vector(bytes, first.checked_add(index.checked_mul(POLE)?)?)?.scale(MM_PER_M);
+        poles.push(Point3::new(pole.x, pole.y, pole.z));
+    }
+    NurbsCurve::from_lanes(degree, values, poles, None, false).ok()
+}
+
+/// The first and the last pole of a curve with clamped ends, which are its end
+/// points.
+fn clamped_ends(curve: &NurbsCurve) -> Option<[FinitePoint3; 2]> {
+    let order = usize::try_from(curve.degree()).ok()?.checked_add(1)?;
+    let knots = curve.knots().as_slice();
+    let last = knots.len().checked_sub(order)?;
+    if knots.first()? != knots.get(order.checked_sub(1)?)? || knots.get(last)? != knots.last()? {
+        return None;
+    }
+    let poles = curve.pole_rows();
+    let end = curve.pole_count().checked_sub(1)?;
+    Some([poles.point_at(0)?, poles.point_at(end)?])
 }
 
 /// The spline surface of the face record whose kind byte is at `at`, in
@@ -316,8 +366,10 @@ fn spline_surface(bytes: &[u8], at: usize) -> Option<NurbsSurface> {
         }
         _ => return None,
     };
-    let (u, v_at) = knots(bytes, u_at, u_count)?;
-    let (v, _) = knots(bytes, v_at, v_count)?;
+    let (u_degree, u_knots, v_at) = knots(bytes, u_at, u_count)?;
+    let (v_degree, v_knots, _) = knots(bytes, v_at, v_count)?;
+    let u = NurbsSurfaceAxis::new(u_degree, u_knots, false);
+    let v = NurbsSurfaceAxis::new(v_degree, v_knots, false);
     let mut rows = Vec::new();
     let mut weight_rows = weights.as_ref().map(|_| Vec::new());
     for u_index in 0..u_count {

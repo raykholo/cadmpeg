@@ -1955,7 +1955,7 @@ pub(crate) mod bend_line {
 /// Spec §15.6. Record length 97 B.
 ///
 /// ```text
-/// Offsets are relative to the kind byte. Topology proxy geometry in section 7.6 uses the same vector offsets and arc end-angle offset.
+/// Offsets are relative to the kind byte. Topology proxy geometry in section 7.6 uses the same vector offsets and arc angle offsets.
 /// ```
 pub(crate) mod bend_arc {
     /// Record length in bytes. Spec §15.6.
@@ -2408,6 +2408,22 @@ pub(crate) mod spline_face {
     pub(crate) const U_COUNT: usize = 1;
     /// Offset of `v_count` (`u32`, little-endian). Spec §7.6.
     pub(crate) const V_COUNT: usize = 5;
+}
+
+/// Byte offsets for the `spline_edge` record.
+///
+/// Spec §7.6. Record length 5 B.
+///
+/// ```text
+/// Offsets are relative to the kind byte. The poles follow the record.
+/// ```
+pub(crate) mod spline_edge {
+    /// Record length in bytes. Spec §7.6.
+    pub(crate) const LEN: usize = 5;
+    /// Stated value of `kind` (`u8`). Spec §7.6.
+    pub(crate) const KIND_VALUE: u8 = 27;
+    /// Offset of `pole_count` (`u32`, little-endian). Spec §7.6.
+    pub(crate) const POLE_COUNT: usize = 1;
 }
 
 /// Byte offsets for the `part_owner_bodies` record.

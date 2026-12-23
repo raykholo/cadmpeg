@@ -534,3 +534,34 @@ with a draft angle. Save an intersection curve between selected faces of two
 surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
+
+### DR-NEW-A. Spline edge record of a topology proxy
+
+**Question.** What do the flag after the poles and the bytes after the knots of
+a spline edge record state?
+
+**Known.** Section 7.6 states the poles, the flag `0` and the knots. In a face
+record, flag `1` puts one weight for each pole after the flag. No edge record
+with a flag other than `0` is known, and the decoder leaves such a record
+unread. Bytes that no field explains follow the last knot.
+
+**Need.** A round on an edge that is a rational curve, such as an elliptical
+edge, and a round on an edge that uses only part of a longer curve. Compare the
+flag, the bytes after the knots and the ends of the edge.
+
+### DR-NEW-B. Extension of an open profile past an arc end
+
+**Question.** How does the wall of a cutout or a protrusion continue past a
+free end of an open profile when the end curve is an arc or a spline?
+
+**Known.** Section 6.2 states that an open chain of a cutout removes its side
+along the extension of the chain. The stored wall of a cutout with one open arc
+is a cylinder that goes past both stored ends of the arc, on the circle of the
+arc. A round that follows the cutout selects an edge on that circle. The
+extension of a spline is not known. The decoder states the stored curves and
+their side, and does not state an extension.
+
+**Need.** Save a cutout with one open arc whose ends are inside the material,
+and a copy with a spline of the same ends. Repeat both with a protrusion.
+Compare the walls past the stored ends with the circle, with the tangent line
+and with the continued spline.

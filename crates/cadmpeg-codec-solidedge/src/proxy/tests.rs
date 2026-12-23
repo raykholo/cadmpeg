@@ -170,6 +170,38 @@ fn arc_states_a_circle_and_both_endpoints() {
 }
 
 #[test]
+fn an_arc_starts_at_its_stored_start_angle() {
+    let mut bytes = analytic(16);
+    bytes[97..105].copy_from_slice(&std::f64::consts::FRAC_PI_2.to_le_bytes());
+    bytes[105..113].copy_from_slice(&std::f64::consts::PI.to_le_bytes());
+    let [start, end] = super::edge_witness(&bytes, 16)
+        .unwrap()
+        .endpoints
+        .unwrap()
+        .map(|point| point.get());
+    // The center is (10, 20) mm and the start vector is 5 mm along x.
+    assert!((start.x - 10.0).abs() < EPS_MM && (start.y - 25.0).abs() < EPS_MM);
+    assert!((end.x - 5.0).abs() < EPS_MM && (end.y - 20.0).abs() < EPS_MM);
+}
+
+#[test]
+fn the_start_angle_does_not_change_a_full_circle() {
+    let plain = super::edge_witness(&analytic(15), 16).unwrap();
+    let mut bytes = analytic(15);
+    bytes[97..105].copy_from_slice(&1.0_f64.to_le_bytes());
+    assert_eq!(super::edge_witness(&bytes, 16).unwrap(), plain);
+}
+
+#[test]
+fn an_arc_without_finite_angles_stays_unread() {
+    for at in [97, 105] {
+        let mut arc = analytic(16);
+        arc[at..at + 8].copy_from_slice(&f64::NAN.to_le_bytes());
+        assert!(super::edge_witness(&arc, 16).is_none());
+    }
+}
+
+#[test]
 fn planar_face_states_a_plane() {
     let mut bytes = analytic(14);
     bytes[65..73].copy_from_slice(&1.0_f64.to_le_bytes());
@@ -208,6 +240,80 @@ fn absent_geometry_keeps_the_pick_unread() {
 #[test]
 fn unknown_edge_geometry_stays_unread() {
     assert!(super::edge_witness(&analytic(17), 16).is_none());
+}
+
+/// A spline edge of degree 2 with its geometry class identifier. Its poles are
+/// at (0, 0, 5), (10, 0, 5), (20, 10, 5) and (30, 10, 5) mm.
+fn spline_edge(flag: u32, knots: &[f64]) -> Vec<u8> {
+    let mut bytes = vec![0x2e, 0x54, 0xc8, 0x71, 0x16, 0x3a];
+    bytes.extend(super::GEOMETRY_TAIL);
+    bytes.push(27);
+    bytes.extend(4_u32.to_le_bytes());
+    for [x, y] in [[0.0_f64, 0.0_f64], [0.01, 0.0], [0.02, 0.01], [0.03, 0.01]] {
+        for value in [x, y, 0.005] {
+            bytes.extend(value.to_le_bytes());
+        }
+    }
+    bytes.extend(flag.to_le_bytes());
+    bytes.extend(u32::try_from(knots.len()).unwrap().to_le_bytes());
+    for knot in knots {
+        bytes.extend(knot.to_le_bytes());
+    }
+    bytes
+}
+
+const CLAMPED: [f64; 7] = [0.0, 0.0, 0.0, 0.4, 1.0, 1.0, 1.0];
+
+#[test]
+fn a_spline_edge_states_its_curve_and_both_endpoints() {
+    let witness = super::edge_witness(&spline_edge(0, &CLAMPED), 16).unwrap();
+    let [cadmpeg_ir::geometry::InlineCurve::Nurbs(curve)] = &witness.curves[..] else {
+        panic!("expected a spline curve");
+    };
+    assert_eq!((curve.degree(), curve.pole_count()), (2, 4));
+    assert_eq!(curve.knots().as_slice(), &CLAMPED[..]);
+    assert!(curve.weights().is_none());
+    assert!((curve.control_points()[1].get().x - 10.0).abs() < EPS_MM);
+    let [start, end] = witness.endpoints.unwrap().map(|point| point.get());
+    assert!(start.x.abs() < EPS_MM && (start.z - 5.0).abs() < EPS_MM);
+    assert!((end.x - 30.0).abs() < EPS_MM && (end.y - 10.0).abs() < EPS_MM);
+}
+
+#[test]
+fn an_unclamped_spline_edge_states_no_endpoints() {
+    let knots = [0.0, 0.1, 0.2, 0.4, 0.8, 0.9, 1.0];
+    let witness = super::edge_witness(&spline_edge(0, &knots), 16).unwrap();
+    assert_eq!(witness.curves.len(), 1);
+    assert!(witness.endpoints.is_none());
+}
+
+#[test]
+fn an_invalid_spline_edge_stays_unread() {
+    let whole = spline_edge(0, &CLAMPED);
+    let read = |bytes: &[u8]| super::edge_witness(bytes, 16).is_some();
+    assert!(read(&whole));
+    assert!(!read(&spline_edge(1, &CLAMPED)));
+    assert!(!read(&spline_edge(0, &[0.0, 0.0, 0.0, 2.0, 1.0, 1.0, 1.0])));
+    assert!(!read(&spline_edge(0, &CLAMPED[..5])));
+    assert!(!read(&whole[..whole.len() - 1]));
+    for count in [0_u32, 3, u32::MAX] {
+        let mut bytes = whole.clone();
+        bytes[17..21].copy_from_slice(&count.to_le_bytes());
+        assert!(!read(&bytes), "{count}");
+    }
+    let mut other = whole;
+    other[0] = 0;
+    assert!(!read(&other));
+}
+
+#[test]
+fn a_spline_edge_beside_a_line_is_one_pick() {
+    let mut bytes = proxy(185, [0.0; 3], [1.0, 0.0, 0.0], 0.010);
+    bytes.extend(spline_edge(0, &CLAMPED));
+    let (picks, read) = picks_of(&bytes);
+    assert!(read);
+    assert_eq!(picks.len(), 2);
+    assert!(picks[1].native.is_none());
 }
 
 #[test]
