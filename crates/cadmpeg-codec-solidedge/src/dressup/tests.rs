@@ -20,7 +20,8 @@ use cadmpeg_ir::geometry::InlineSurface;
 use cadmpeg_ir::math::Vector3;
 
 use crate::test_support::{
-    dressup_document, face_record, topology_proxy, Dress, HoleProps, Member2d, ProfileFrame, Slot,
+    dressup_document, dressup_document_with_words, face_record, topology_proxy, Dress, HoleProps,
+    Member2d, ProfileFrame, Slot,
 };
 use crate::SolidEdgeCodec;
 
@@ -237,6 +238,59 @@ fn blind_hole_takes_its_depth_from_the_dimension() {
     let depth = (264, Dress::Value(Slot::Dim(0.008)));
     let result = hole_with(props(0, 0.004), 13.0, 1.0, &[[0.0, 0.0]], &[depth]);
     assert!(near(blind_mm(hole(&result)), 8.0));
+}
+
+#[test]
+fn blind_hole_takes_its_depth_from_an_older_dimension() {
+    for length in [325, 332] {
+        let depth = Dress::Value(Slot::DimLegacy {
+            length,
+            target: 96,
+            repeat: 138,
+            value: 0.008,
+        });
+        let result = hole_with(props(0, 0.004), 13.0, 1.0, &[[0.0, 0.0]], &[(264, depth)]);
+        assert!(near(blind_mm(hole(&result)), 8.0));
+    }
+}
+
+/// The words at name-end + 304 and + 332 are not object identifiers (§7.2).
+#[test]
+fn hole_words_that_equal_a_dimension_identifier_name_no_depth() {
+    let mut stored = props(0, 0.004);
+    stored.depth = 0.012;
+    let slots = [
+        (96, Dress::Props(stored)),
+        (208, Dress::Value(Slot::Double(13.0))),
+        (236, Dress::Value(Slot::Double(1.0))),
+    ];
+    let members = [Member2d::Hole([0.0, 0.0])];
+    let with = |word: u32, object: Option<(u32, Slot)>| {
+        decode(dressup_document_with_words(
+            HOLE,
+            (&XY, &members),
+            &slots,
+            &[(304, word), (332, word)],
+            object,
+        ))
+    };
+    let plain = with(0, None);
+    assert!(near(blind_mm(hole(&plain)), 12.0));
+    let readable = Slot::DimLegacy {
+        length: 325,
+        target: 96,
+        repeat: 138,
+        value: 0.008,
+    };
+    for object in [
+        None,
+        Some((192, readable)),
+        Some((192, Slot::DimBroken(0.008))),
+    ] {
+        let result = with(192, object);
+        assert_eq!(operation(&result), operation(&plain));
+        assert_eq!(codes(&result), codes(&plain));
+    }
 }
 
 #[test]

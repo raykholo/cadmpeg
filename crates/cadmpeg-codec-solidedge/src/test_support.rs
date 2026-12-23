@@ -1502,6 +1502,23 @@ pub(crate) fn dressup_document(
     slotted_document(function, &words, extra, slots, &DRESSUP_CLASSES)
 }
 
+/// [`dressup_document`] whose feature also stores each word of `words` at its
+/// byte count after the function name, and whose cluster holds the object of
+/// `object` under its identifier.
+pub(crate) fn dressup_document_with_words(
+    function: &str,
+    (frame, members): (&ProfileFrame, &[Member2d]),
+    slots: &[(usize, Dress)],
+    words: &[(usize, u32)],
+    object: Option<(u32, Slot)>,
+) -> Vec<u8> {
+    let mut stored = vec![(68, EXTENT_SET + 1)];
+    stored.extend_from_slice(words);
+    let mut extra = profile_group(EXTENT_SET, frame, 1, 200, members);
+    extra.extend(object.and_then(|(id, slot)| slot_object(id, slot)));
+    slotted_document(function, &stored, extra, slots, &DRESSUP_CLASSES)
+}
+
 /// A document with one feature of `function` that stores each word of `words`
 /// at its byte count after the function name, and whose slots hold `slots`.
 fn slotted_document(

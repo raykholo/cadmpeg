@@ -145,6 +145,14 @@ reads its value as the radius with `feature.round-radius-assumed` (§7.3).
 
 **Note.** The automation method selector uses a shared feature-property enum. Successful setters and save events alone do not establish that a method survives reopen.
 
+### DR-NEW-A. Constant words after the hole depth slot
+
+**Question.** What do the words at name-end + 304 and + 332 of a hole feature state?
+
+**Known.** Both words store `192`, or both store `0`. They are not object identifiers (§7.2). The depth of a finite hole is at name-end + 264.
+
+**Need.** Two saves of one document with one hole, where one hole stores `192` and the other stores `0`, and the hole option that changes the words.
+
 ### DR-1028. Lofted feature operands
 
 **Question.** Where does a lofted feature store its centreline and its ruled option, and which operand list of the older form (§5.3) holds the guide curves?

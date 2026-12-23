@@ -1251,6 +1251,12 @@ identifiers after the end of its function name:
 | 236 | the side (§6.2) |
 | 264 | the depth of a finite hole, a `CLSID_JDim`, or `0` |
 
+The `u32` words at name-end + 304 and + 332 are not object identifiers. Both
+words store `192`, or both store `0`. The value `192` is also stored in a
+document that has no object with the identifier `192`. When a document has such
+an object, that object is not an operand of the hole. The decoder does not read
+these words. Their meaning is not known (DR-NEW-A).
+
 The decoder reads hole extent kind `14` as `Limit::Next`, with
 `feature.hole-extent-assumed`. This reading applies the extent enumeration
 in §6.2 to the hole slot at name-end + 208. It does not use the retained
