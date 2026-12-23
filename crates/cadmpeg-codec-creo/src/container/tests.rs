@@ -407,3 +407,57 @@ fn a_scan_places_the_later_section_of_a_blend() {
     assert_eq!(later.u_axis(), first.u_axis());
     assert!(later.axes_inferred);
 }
+
+#[test]
+fn a_scan_reads_a_contradicted_section_owner_from_the_datum_tables() {
+    // A `FeatDefs` record states feature 42 for a section on plane 21, a datum
+    // of section feature 43. The datum of feature 42 carries the other section.
+    let featdefs = b"feat_defs_917\0template\0\xe0\x01feat_id\0\x2a\
+        \xe0\x00ref_model_info\0\
+        \xe0\x00gsec3d_ptr\0\xe0\x01plane_id\0\x15\xe0\x00p_saved_result\0\
+        feat_defs_917\0template\0\
+        \xe0\x00gsec3d_ptr\0\xe0\x01plane_id\0\x0b\xe0\x00p_saved_result\0"
+        .to_vec();
+    let datum = |id: u8| {
+        let mut table =
+            b"\xe0\x00dtm_id_tab\0\xf2\xf8\x01\xf7\x57\xfb\xe2\xe0\x01dtm_id\0".to_vec();
+        table.push(id);
+        table.extend_from_slice(b"\xe0\x01dim_id\0\xf6");
+        table
+    };
+    let row = |id: u8| [id, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, 0x01];
+    let mut allfeatur = row(42).to_vec();
+    allfeatur.extend(datum(11));
+    allfeatur.push(0xe3);
+    allfeatur.extend(row(43));
+    allfeatur.extend(datum(21));
+    // One class-200 entry: feature 43 has a section of its own.
+    allfeatur.extend_from_slice(&[0xf8, 1, 0xf7, 0x50, 0xfb, 0xe3, 5, 0x80, 0xc8, 7, 0, 0xe3]);
+    let data = crate::test_support::build_prt(
+        "c",
+        &[
+            ("AllFeatur", allfeatur),
+            ("FeatDefs", featdefs),
+            (
+                "MdlStatus",
+                b"Protrusion id 42\0Protrusion id 43\0".to_vec(),
+            ),
+        ],
+    );
+
+    let scan = super::scan_bytes_ok(data);
+
+    assert_eq!(scan.features.released_section_owners, [42]);
+    let owner = scan
+        .features
+        .definitions
+        .iter()
+        .find(|definition| {
+            definition
+                .section_3d
+                .as_ref()
+                .is_some_and(|section| section.sketch_plane_entity_id == Some(21))
+        })
+        .and_then(|definition| definition.identity.owner_feature_id());
+    assert_eq!(owner, Some(43));
+}

@@ -258,6 +258,8 @@ pub(crate) enum CreoLossCode {
     FeatureBlendSectionOrderAssumed,
     /// A blend is stated as a solid because it has a cap face at both ends.
     FeatureSweepSolidInferred,
+    /// A section takes the owner of its sketch plane datum against its record.
+    FeatureSectionOwnerInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A sweep profile circle is the only source of the sweep table that the
@@ -491,6 +493,7 @@ impl CreoLossCode {
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureBlendSectionOrderAssumed => "feature.blend-section-order-assumed",
             Self::FeatureSweepSolidInferred => "feature.sweep-solid-inferred",
+            Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
@@ -659,6 +662,7 @@ impl CreoLossCode {
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureBlendSectionOrderAssumed
             | Self::FeatureSweepSolidInferred
+            | Self::FeatureSectionOwnerInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -829,6 +833,7 @@ impl CreoLossCode {
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureBlendSectionOrderAssumed
             | Self::FeatureSweepSolidInferred
+            | Self::FeatureSectionOwnerInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -1052,6 +1057,7 @@ mod tests {
                 "feature.blend-section-axes-inferred",
                 "feature.blend-section-order-assumed",
                 "feature.sweep-solid-inferred",
+                "feature.section-owner-inferred",
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",

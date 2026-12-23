@@ -522,6 +522,26 @@ fn a_blend_section_that_takes_the_axes_of_another_is_charged() {
 }
 
 #[test]
+fn a_section_that_takes_the_owner_of_its_sketch_plane_is_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureSectionOwnerInferred.kind();
+    for stated in [false, true] {
+        let mut scan = crate::test_support::empty_container_scan();
+        if stated {
+            scan.features.released_section_owners.push(50);
+        }
+        let carriers = &feature_carriers(vec![record(50, unread())]);
+        let (mut ir, definition) = part(&["1"]);
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            project(ctx, &scan, carriers, &mut ir, &definition, &mut losses)
+        })
+        .expect("projection");
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, usize::from(stated));
+    }
+}
+
+#[test]
 fn unread_extrusion_direction_names_its_feature_in_a_loss() {
     use crate::decode::operation::{Effect, Extrude, Profile, Travel};
     let extrude = Operation::Extrude(Extrude {

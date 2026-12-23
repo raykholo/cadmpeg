@@ -701,6 +701,9 @@ pub(crate) struct FeatureScan {
     pub(crate) revolution_extents: Vec<FeatureRevolutionExtent>,
     /// Byte-bounded `FeatDefs` records and definition-space parameter frames.
     pub(crate) definitions: Vec<FeatureDefinition>,
+    /// Owners that a `FeatDefs` record states and the datum tables contradict.
+    /// Their sections have the owner of the sketch plane datum instead.
+    pub(crate) released_section_owners: Vec<u32>,
     /// Section-to-model frames resolved from perpendicular active datums.
     pub(crate) section_transforms: Vec<FeatureSectionTransform>,
     /// Every stored feature-operation state from `MdlStatus` and `DEPDB_DATA`, in byte order.
@@ -3338,6 +3341,14 @@ pub(crate) fn scan_bytes<'a>(
         |_| true,
     )?;
     let (feature_definitions, raw_replay_definitions) = feature_definitions_and_replays(sections)?;
+    let (feature_definitions, released_section_owners) =
+        feature::definitions::release_contradicted_label_owners(
+            feature_definitions,
+            &raw_replay_definitions,
+            &feature_geometry_tables,
+            &feature_entity_tables,
+            &feature_rows,
+        );
     let feature_definitions =
         feature::definitions::bind_definition_owners(feature_definitions, &feature_geometry_tables);
     let mut feature_definitions = feature::definitions::bind_trimmed_definition_owners(
@@ -3568,6 +3579,7 @@ pub(crate) fn scan_bytes<'a>(
             loop_restore_directions: feature_loop_restore_directions,
             revolution_extents: feature_revolution_extents,
             definitions: feature_definitions,
+            released_section_owners,
             section_transforms: feature_section_transforms,
             operation_states: feature_operation_states,
             name_records: feature_name_records,
