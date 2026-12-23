@@ -24,13 +24,14 @@ use super::{
 const COPY_TOLERANCE_MM: f64 = 1e-6;
 
 /// The constraint kinds that state a quantity.
-const DIMENSIONS: [&str; 6] = [
+const DIMENSIONS: [&str; 7] = [
     "LENGTH",
     "DISTANCE",
     "CENTERLINE_DIMENSION",
     "RADIUS",
     "DIAMETER",
     "ANGLE",
+    "OFFSET",
 ];
 
 /// The sketch a pattern constraint is read against.
@@ -378,23 +379,29 @@ fn linear(constraint: &Value, stored: &Stored<'_>) -> Mapping<Relation> {
         .map(|entity| &entity.id)
         .chain([&line.entity])
         .collect::<BTreeSet<_>>();
-    let dimensioned = stored.constraints.iter().any(|other| {
-        other
+    let driven = stored.constraints.iter().any(|other| {
+        let dimension = other
             .get("constraintType")
             .and_then(Value::as_str)
-            .is_some_and(|kind| DIMENSIONS.contains(&kind))
-            && rows(other, "parameters").is_ok_and(|parameters| {
-                parameters.iter().any(|row| {
+            .is_some_and(|kind| DIMENSIONS.contains(&kind));
+        rows(other, "parameters").is_ok_and(|parameters| {
+            let outside = parameters.iter().any(|row| {
+                row.get("parameterId")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| id.starts_with("external"))
+            });
+            (dimension || outside)
+                && parameters.iter().any(|row| {
                     row.get("value")
                         .and_then(Value::as_str)
                         .and_then(|name| stored.loci.get(name))
                         .is_some_and(|locus| held.contains(&locus.entity))
                 })
-            })
+        })
     });
-    if dimensioned {
+    if driven {
         return Err(
-            "a dimension holds the pattern direction line or a copy, and the pattern pitch does not follow it yet"
+            "a dimension or outside geometry holds the pattern direction line or a copy, and the pattern pitch does not follow it yet"
                 .into(),
         );
     }

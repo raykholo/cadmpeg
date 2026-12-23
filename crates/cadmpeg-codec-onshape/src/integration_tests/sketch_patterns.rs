@@ -230,12 +230,17 @@ fn copies_in_equal_steps_along_a_line_are_a_linear_pattern() {
 }
 
 #[test]
-fn a_linear_pattern_with_a_dimension_or_a_second_direction_stays_native() {
+fn a_linear_pattern_with_a_held_copy_or_a_second_direction_stays_native() {
     let dimension = json!({"constraintType":"LENGTH","entityId":"span","parameters":[
         {"parameterId":"localFirst","value":"rail"},
         {"parameterId":"length","expression":"20 mm"}]});
+    let outside = json!({"constraintType":"COINCIDENT","entityId":"tied","parameters":[
+        {"parameterId":"externalFirst","queries":[{"deterministicIds":["JHD"]}]},
+        {"parameterId":"localSecond","value":"tick2"}]});
+    let held = "a dimension or outside geometry holds the pattern";
     for (directions, extra, reason) in [
-        ("1.0", Some(dimension), "a dimension holds the pattern"),
+        ("1.0", Some(dimension), held),
+        ("1.0", Some(outside), held),
         ("2.0", None, "a second linear pattern direction"),
     ] {
         let result = stepped(0.02, 1.0, directions, extra);

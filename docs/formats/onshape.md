@@ -626,8 +626,10 @@ The reader states a pattern where `patterng`, `patternc1` and `patternc2` are
 numbers, every row is present, and every line, circle, arc and point of each
 instance is the image of its seed to 1e-6 mm with the same construction state.
 A row with an empty name, a repeated entity, another curve kind, an open
-circular pattern, a second linear direction, and a dimension on the direction
-line or on a linear copy leave a native constraint (ONSHAPE-065).
+circular pattern and a second linear direction leave a native constraint
+(ONSHAPE-065). So does a linear pattern whose direction line or copy carries a
+dimension, an `OFFSET` record or a constraint with an outside operand, because
+the stated pitch would not follow it.
 
 A constraint operand names a point by its stored `startPointId`, `endPointId`
 or `centerId`. A line or arc that stores no `startPointId` or `endPointId`, and
