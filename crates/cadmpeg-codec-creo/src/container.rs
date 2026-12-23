@@ -706,6 +706,9 @@ pub(crate) struct FeatureScan {
     pub(crate) operation_states: Vec<FeatureOperationState>,
     /// Unambiguous or consensus feature-operation projection for each identifier.
     pub(crate) operations: Vec<FeatureOperation>,
+    /// Features with a stored operation that the audit trail deletes and no
+    /// current-model record names. They have no entry in `operations`.
+    pub(crate) deleted_feature_ids: Vec<u32>,
     /// Feature names joined to model feature identifiers by reference data.
     pub(crate) reference_names: Vec<FeatureReferenceName>,
     /// Named records in the implicit `AllFeatur` walker-order entity table.
@@ -2699,6 +2702,53 @@ fn feature_operation_states(
     )
 }
 
+fn feature_audit_events(
+    sections: &[ScannedSection<'_>],
+) -> Result<Vec<feature::operations::FeatureAuditEvent>, CodecError> {
+    collect_section_records_result(
+        sections
+            .iter()
+            .filter(|section| section.section.name() == "MdlStatus"),
+        |bytes| Ok(feature::operations::audit_events(bytes)),
+        |event, base| event.offset += base,
+        |event| event.offset,
+    )
+}
+
+/// Remove the operations of deleted features and return their identifiers.
+///
+/// A feature is deleted when the audit trail deletes it and no geometry row,
+/// parent list, feature row, datum plane, or owned definition names it.
+fn omit_deleted_operations(
+    operations: &mut Vec<FeatureOperation>,
+    deleted: &BTreeSet<u32>,
+    feature_ids: &[u32],
+    datum_planes: &[crate::datum::DatumPlaneRecord],
+    definitions: &[FeatureDefinition],
+) -> Vec<u32> {
+    let current: BTreeSet<u32> = feature_ids
+        .iter()
+        .copied()
+        .chain(datum_planes.iter().map(|datum| datum.feature_id))
+        .chain(
+            definitions
+                .iter()
+                .filter_map(|definition| definition.identity.owner_feature_id()),
+        )
+        .collect();
+    let mut omitted = Vec::new();
+    operations.retain(|operation| {
+        let omit =
+            deleted.contains(&operation.feature_id) && !current.contains(&operation.feature_id);
+        if omit {
+            omitted.push(operation.feature_id);
+        }
+        !omit
+    });
+    omitted.sort_unstable();
+    omitted
+}
+
 fn model_dimensions(sections: &[ScannedSection<'_>]) -> Result<Vec<ModelDimension>, CodecError> {
     collect_section_records_result(
         sections
@@ -3247,7 +3297,7 @@ pub(crate) fn scan_bytes<'a>(
     let datum_planes = datum_planes(sections, &mut local_work_cap_losses)?;
     let feature_operation_states = feature_operation_states(sections)?;
     let model_dimensions = model_dimensions(sections)?;
-    let feature_operations = feature::operations::project_states(&feature_operation_states);
+    let mut feature_operations = feature::operations::project_states(&feature_operation_states);
     let feature_reference_names = feature_reference_names(sections);
     let structural_feature_ids =
         structural_feature_ids(sections, &surface_rows, &curve_topology_rows)?;
@@ -3380,6 +3430,13 @@ pub(crate) fn scan_bytes<'a>(
         &feature_entity_tables,
     );
     let (feature_entities, feature_entity_references) = feature_entity_graph(sections)?;
+    let deleted_feature_ids = omit_deleted_operations(
+        &mut feature_operations,
+        &feature::operations::audit_deleted_features(&feature_audit_events(sections)?),
+        &feature_ids,
+        &datum_planes,
+        &feature_definitions,
+    );
     let declared_body_count = geomlists_value(sections, b"n_bodies\0");
     let first_quilt_ptr = geomlists_value(sections, b"first_quilt_ptr\0").or_else(|| {
         legacy_ascii
@@ -3506,6 +3563,7 @@ pub(crate) fn scan_bytes<'a>(
             section_transforms: feature_section_transforms,
             operation_states: feature_operation_states,
             operations: feature_operations,
+            deleted_feature_ids,
             reference_names: feature_reference_names,
             entities: feature_entities,
             entity_references: feature_entity_references,
