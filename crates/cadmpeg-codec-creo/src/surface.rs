@@ -15,7 +15,7 @@ pub(crate) mod row_prefix;
 mod ruled_arc_z;
 
 use cadmpeg_core::bytes::{find_from as find, find_in};
-use cadmpeg_core::decode::{bounded_len, DecodeContext};
+use cadmpeg_core::decode::{bounded_len, DecodeContext, WorkBudget};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{NonNegativeLength, PositiveAngle, PositiveLength};
@@ -3549,7 +3549,8 @@ fn parsed_named_surface_value(
             if name == "params" {
                 let remaining = admitted_counted_parameter_body(body, values_start, count)?;
                 let extent = arrays::CountedScalars::extent(count)?;
-                let slots = counted_parameter_scalar_slots(remaining, extent.len(), cache)?;
+                let slots =
+                    counted_parameter_scalar_slots(remaining, extent.len(), cache, refusal)?;
                 return arrays::CountedScalars::from_tokens(extent, slots)
                     .map(|array| Ok(SurfaceNamedValue::CountedScalarArray(array)));
             }
@@ -7280,6 +7281,11 @@ fn named_vector_scalar_body_len(
 // resource-cap: MAX_COUNTED_PARAMETER_SLOTS_PER_BYTE = 2
 const MAX_COUNTED_PARAMETER_SLOTS_PER_BYTE: u64 = 3;
 
+/// The parse steps one counted `params` body may take. A `18` head forks the
+/// walk, so the steps can grow with the square of the body length.
+// resource-cap: MAX_COUNTED_PARAMETER_PARSE_STEPS = 4
+const MAX_COUNTED_PARAMETER_PARSE_STEPS: usize = 1 << 20;
+
 /// The value bytes of a counted `params` body whose declared slot count those
 /// bytes can carry, or `None` when the record states no such body.
 ///
@@ -7302,11 +7308,14 @@ fn counted_parameter_scalar_slots(
     body: &[u8],
     count: usize,
     cache: &scalar::ScalarCache,
+    refusal: &mut ScalarBodyRefusal,
 ) -> Option<Vec<ScalarTokenSlot>> {
-    let state_count = body.len() + 1;
+    let work = WorkBudget::new(MAX_COUNTED_PARAMETER_PARSE_STEPS);
+    let state_count = body.len().checked_add(1)?;
     let mut states = Vec::new();
     states.resize_with(state_count, BTreeMap::new);
-    states[0].insert(0, CountedParameterParse::Unique(Vec::new()));
+    states[0].insert(0, CountedParameterParse::Unique(None));
+    let mut steps = Vec::new();
     for cursor in 0..body.len() {
         let current = std::mem::take(&mut states[cursor]);
         for (slots_used, parse) in current {
@@ -7318,103 +7327,88 @@ fn counted_parameter_scalar_slots(
                 0xe6 => 3,
                 _ => 0,
             };
+            let mut transitions = [None, None];
             if run > 0 {
                 if slots_used
                     .checked_add(run)
                     .is_some_and(|next| next <= count)
                 {
-                    let mut slots = counted_parameter_suffix(Some(0.0), &body[cursor..=cursor]);
-                    slots.extend(std::iter::repeat_n((Some(0.0), Vec::new()), run - 1));
-                    add_counted_parameter_state(
-                        &mut states[cursor + 1],
-                        slots_used + run,
-                        advance_counted_parameter_parse(parse, slots),
-                    );
+                    transitions[0] = Some((Some(0.0), cursor + 1, run));
                 }
-                continue;
-            }
-
-            if body[cursor] == 0x18 {
-                add_counted_parameter_state(
-                    &mut states[cursor + 1],
-                    slots_used + 1,
-                    advance_counted_parameter_parse(
-                        clone_counted_parameter_parse(&parse),
-                        counted_parameter_suffix(Some(0.0), &[0x18]),
-                    ),
-                );
-                if let Some((value, next)) = scalar::decode_in_lane(body, cursor, cache)
+            } else if body[cursor] == 0x18 {
+                transitions[0] = Some((Some(0.0), cursor + 1, 1));
+                transitions[1] = scalar::decode_in_lane(body, cursor, cache)
                     .filter(|(_, next)| *next > cursor + 1)
-                {
-                    add_counted_parameter_state(
-                        &mut states[next],
-                        slots_used + 1,
-                        advance_counted_parameter_parse(
-                            parse,
-                            counted_parameter_suffix(Some(value), &body[cursor..next]),
-                        ),
-                    );
-                }
-                continue;
+                    .map(|(value, next)| (Some(value), next, 1));
+            } else {
+                transitions[0] = named_spline_scalar_slot(
+                    &SurfacePrototypeFamily::Spline(SplineLabel::Spline),
+                    "params",
+                    body,
+                    cursor,
+                    cache,
+                )
+                .map(|(value, next)| (value, next, 1));
             }
-
-            if let Some((value, next)) = named_spline_scalar_slot(
-                &SurfacePrototypeFamily::Spline(SplineLabel::Spline),
-                "params",
-                body,
-                cursor,
-                cache,
-            ) {
-                add_counted_parameter_state(
-                    &mut states[next],
-                    slots_used + 1,
-                    advance_counted_parameter_parse(
-                        parse,
-                        counted_parameter_suffix(value, &body[cursor..next]),
-                    ),
-                );
+            for (value, next, run) in transitions.into_iter().flatten() {
+                if !work.charge() {
+                    refusal.state(format!(
+                        "admits more counted parameter parse steps than the limit of \
+                         {MAX_COUNTED_PARAMETER_PARSE_STEPS}"
+                    ));
+                    return None;
+                }
+                let candidate = match parse {
+                    CountedParameterParse::Unique(previous) => {
+                        steps.push(CountedParameterStep {
+                            previous,
+                            start: cursor,
+                            end: next,
+                            value,
+                            run,
+                        });
+                        CountedParameterParse::Unique(Some(steps.len() - 1))
+                    }
+                    CountedParameterParse::Ambiguous => CountedParameterParse::Ambiguous,
+                };
+                add_counted_parameter_state(&mut states[next], slots_used + run, candidate);
             }
         }
     }
-    match states[body.len()].remove(&count) {
-        Some(CountedParameterParse::Unique(slots)) => Some(slots),
-        Some(CountedParameterParse::Ambiguous) | None => None,
+    let CountedParameterParse::Unique(mut last) = states[body.len()].remove(&count)? else {
+        return None;
+    };
+    let mut path = Vec::new();
+    while let Some(index) = last {
+        let step = steps.get(index)?;
+        path.push(step);
+        last = step.previous;
     }
+    let mut slots = Vec::new();
+    for step in path.into_iter().rev() {
+        slots.push((step.value, body.get(step.start..step.end)?.to_vec()));
+        // The further slots of an `e5` or `e6` run are zeros without bytes.
+        slots.extend(std::iter::repeat_n((Some(0.0), Vec::new()), step.run - 1));
+    }
+    Some(slots)
 }
 
+/// The parse of a counted `params` prefix, as the index of its last step, or
+/// `None` for the empty prefix.
+#[derive(Clone, Copy)]
 enum CountedParameterParse {
-    Unique(Vec<ScalarTokenSlot>),
+    Unique(Option<usize>),
     Ambiguous,
 }
 
-fn advance_counted_parameter_parse(
-    parse: CountedParameterParse,
-    mut suffix: Vec<ScalarTokenSlot>,
-) -> CountedParameterParse {
-    match parse {
-        CountedParameterParse::Unique(mut slots) => {
-            slots.append(&mut suffix);
-            CountedParameterParse::Unique(slots)
-        }
-        CountedParameterParse::Ambiguous => CountedParameterParse::Ambiguous,
-    }
-}
-
-fn clone_counted_parameter_parse(parse: &CountedParameterParse) -> CountedParameterParse {
-    let CountedParameterParse::Unique(slots) = parse else {
-        return CountedParameterParse::Ambiguous;
-    };
-    let mut copy = Vec::new();
-    for (value, token) in slots {
-        copy.push((*value, token.clone()));
-    }
-    CountedParameterParse::Unique(copy)
-}
-
-fn counted_parameter_suffix(value: Option<f64>, token: &[u8]) -> Vec<ScalarTokenSlot> {
-    let token = token.to_vec();
-    let slots = vec![(value, token)];
-    slots
+/// One token of a counted `params` parse. Parses that share a prefix share its
+/// steps, so a fork copies no slots.
+struct CountedParameterStep {
+    previous: Option<usize>,
+    start: usize,
+    end: usize,
+    value: Option<f64>,
+    run: usize,
 }
 
 fn add_counted_parameter_state(
