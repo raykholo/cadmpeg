@@ -214,6 +214,31 @@ fn a_rectangular_pattern_of_one_row_has_no_second_run() {
 }
 
 #[test]
+fn the_second_line_of_one_row_states_no_spacing() {
+    // Five instances 12 mm apart make a first line of 48 mm. The second line
+    // is 4 mm long, and the stored second spacing is zero.
+    let result = rectangular(
+        &TURNED,
+        [5, 1],
+        [0.012, 0.0],
+        [[0.005, 0.005, 0.053, 0.005], [0.053, 0.005, 0.053, 0.009]],
+    );
+    let PatternLayout::Linear(LinearLayout {
+        first,
+        second: None,
+        seed_only: None,
+    }) = &pattern(&result).layout
+    else {
+        panic!("expected one linear run");
+    };
+    assert!(near3(direction(&first.direction), [0.0, 1.0, 0.0]));
+    let (count, pitch) = length_run(&first.run);
+    assert_eq!(count, 5);
+    assert!(near(pitch, 12.0));
+    assert!(!codes(&result).contains(&"feature.pattern-unread".to_owned()));
+}
+
+#[test]
 fn rectangular_four_by_two_through_a_turned_frame() {
     let result = rectangular(
         &TURNED,
