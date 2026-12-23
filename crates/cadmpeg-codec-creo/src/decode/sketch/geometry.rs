@@ -551,6 +551,31 @@ pub(in crate::decode) fn definition_saved_geometry(
     saved_section_entity_geometry(entity)
 }
 
+/// Whether a saved arc is left out of the sketch only because its stored
+/// parameters disagree with its endpoints, and no segment row counts it.
+pub(in crate::decode) fn saved_arc_dropped_for_parameters(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    entity: &crate::feature::definitions::FeatureSavedEntity,
+) -> bool {
+    let crate::feature::definitions::FeatureSavedEntity::Arc(arc) = entity else {
+        return false;
+    };
+    let has_segment = definition
+        .order_table
+        .as_ref()
+        .and_then(|order| order.external_id(arc.entity_id))
+        .and_then(|external_id| definition.segments.as_ref()?.unique_segment(external_id))
+        .is_some();
+    let mut without_parameters = arc.clone();
+    without_parameters.parameters = [None; 2];
+    !has_segment
+        && saved_section_entity_geometry(entity).is_none()
+        && saved_section_entity_geometry(&crate::feature::definitions::FeatureSavedEntity::Arc(
+            without_parameters,
+        ))
+        .is_some()
+}
+
 pub(in crate::decode) fn saved_section_entity_geometry(
     entity: &crate::feature::definitions::FeatureSavedEntity,
 ) -> Option<(u32, SectionGeometry, usize)> {
