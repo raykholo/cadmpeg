@@ -226,7 +226,7 @@ fn a_wall_keeps_its_relief_and_what_the_flange_does_not_state() {
 fn a_wall_that_the_flange_cannot_state_stays_native_and_says_why() {
     for (file, reason) in [
         ("1.1.4-S02c", "at an angle below 90 degrees"),
-        ("1.1.4-S09a", "a sketch gives its outline"),
+        ("1.1.4-S09a", "its sketch is a section across the edge"),
         ("1.1.4-S11a", "it is stored in its unfolded state"),
     ] {
         let decoded = decode(file);

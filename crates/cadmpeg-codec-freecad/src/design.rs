@@ -427,7 +427,13 @@ pub(crate) fn transfer(
             );
         }
     }
-    bend_wall::settle(ir, properties, topology, &mut features);
+    bend_wall::settle(
+        ir,
+        properties,
+        topology,
+        &stored_sketches.sketches,
+        &mut features,
+    );
     append_property_expression_parameters(&mut reads, objects, &properties_by_owner)?;
     offset_parameters::append(&mut reads, objects, &properties_by_owner)?;
     let read = FileParameters {

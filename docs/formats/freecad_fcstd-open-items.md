@@ -166,7 +166,7 @@ that identify the side of the travel.
 
 **Question.** Which lengths of the wall does the sketch that `Sketch` links give, and on which side and towards which end does the wall apply them?
 
-**Known.** With `Sketch` set, the first leg ends short of `length`, where a second bend starts. In the stored form the sketch turns away from the plate and the second leg of the shape turns over the plate, so the wall does not take the positions of the sketch lines. `LengthList` and `bendAList` name side entries.
+**Known.** With `Sketch` set, the first leg ends short of `length`, where a second bend starts. In the stored form the sketch turns away from the plate and the second leg of the shape turns over the plate, so the wall does not take the positions of the sketch lines. `LengthList` and `bendAList` name side entries. With `radius` 1, thickness 2, `Material Inside`, and `Outer Sharp`, a section of 20 up and 10 or 15 outward stores lengths 17 and 7 or 12 and angles 90 and −90. The outer faces of the first and second legs meet 17 from the outer face of the plate, and the second leg ends 13 or 18 from there, over the plate. Only the second length differs between these two files.
 
 **Need.** Saved walls whose sketches differ in one line length, one angle, and one direction, and walls with `sketchflip` and `sketchinvert` set.
 

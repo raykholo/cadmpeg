@@ -1,0 +1,1 @@
+Formats: a FreeCAD sheet metal wall that a sketch shapes stays native, and its `fcstd/feature.sheet-metal-wall-not-transferred` loss now states that the sketch is a section across the edge, not the outline of the wall.

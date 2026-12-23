@@ -18,6 +18,7 @@ use cadmpeg_ir::topology::Sense;
 use super::feature::ReadFeature;
 use super::operand::{Links, ReadSelection};
 use super::operation::ReadOperation;
+use super::v11::sketches::StoredSketch;
 use super::{property, ObjectRecord, PropertyRecord};
 use crate::topology_transfer::TopologyOccurrence;
 
@@ -38,6 +39,16 @@ pub(crate) struct ReadBendWall {
     /// The scalar properties of the object, by name.
     pub(super) parameters: BTreeMap<NonBlankString, String>,
     pub(super) wall: Result<ReadWall, &'static str>,
+    /// The sketch that shapes the wall.
+    contour: Option<Contour>,
+}
+
+/// A sketch that shapes a wall, and the edges the wall is on.
+#[derive(Debug, Clone, PartialEq)]
+struct Contour {
+    /// The sketch object.
+    sketch: String,
+    edges: ReadSelection,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -123,6 +134,18 @@ pub(super) fn read(
     Ok(ReadBendWall {
         parameters: super::native_parameters(ctx, owned)?,
         wall: read_wall(ctx, owned, links)?,
+        contour: read_contour(owned, links),
+    })
+}
+
+fn read_contour(owned: &[&PropertyRecord], links: &Links<'_>) -> Option<Contour> {
+    let sketch = links.selection(property(owned, "Sketch")?);
+    let [Some(link)] = sketch.links.as_slice() else {
+        return None;
+    };
+    Some(Contour {
+        sketch: link.object.clone(),
+        edges: links.selection(property(owned, "baseObject")?),
     })
 }
 
@@ -158,7 +181,7 @@ fn read_wall(
         }
     }
     for (name, reason) in [
-        ("Sketch", "a sketch gives its outline"),
+        ("Sketch", CONTOUR),
         ("AngleFaceReference", "a face gives its angle"),
         ("OffsetFaceReference", "a face gives its offset"),
     ] {
@@ -342,15 +365,17 @@ fn edge_numbers(selection: &ReadSelection) -> Option<(&str, Vec<usize>)> {
 }
 
 /// Compares each wall with the shape its object stores. A wall whose shape does
-/// not have the vertices its properties give stays native.
+/// not have the vertices its properties give stays native. A wall that a sketch
+/// shapes stays native too, and the direction of its edge tells why.
 pub(super) fn settle(
     ir: &CadIr,
     properties: &[PropertyRecord],
     occurrences: &[TopologyOccurrence],
+    sketches: &[StoredSketch],
     features: &mut [ReadFeature],
 ) {
     let is_read = |feature: &ReadFeature| match &feature.operation {
-        ReadOperation::BendWall(read) => read.wall.is_ok(),
+        ReadOperation::BendWall(read) => read.wall.is_ok() || read.wall == Err(CONTOUR),
         _ => false,
     };
     if !features.iter().any(is_read) {
@@ -361,6 +386,16 @@ pub(super) fn settle(
         let ReadOperation::BendWall(read) = &mut feature.operation else {
             continue;
         };
+        if read.wall == Err(CONTOUR) {
+            let across = read
+                .contour
+                .as_ref()
+                .is_some_and(|contour| stored.is_across(contour, sketches));
+            if across {
+                read.wall = Err(CONTOUR_ACROSS);
+            }
+            continue;
+        }
         let Ok(wall) = &mut read.wall else { continue };
         if let Err(reason) = stored.settle(&feature.object, wall) {
             read.wall = Err(reason);
@@ -368,6 +403,11 @@ pub(super) fn settle(
     }
 }
 
+/// A sketch shapes the wall.
+const CONTOUR: &str = "a sketch shapes it, and that sketch is not known to be its outline";
+/// The sketch that shapes the wall lies in a plane that its edge is normal to.
+const CONTOUR_ACROSS: &str =
+    "its sketch is a section across the edge, and the outline of a flange lies in the plane of the wall";
 const NO_SHAPE: &str = "its shape or that of its plate is not decoded";
 const NO_PLATE_EDGE: &str =
     "its edge is not a straight edge between two perpendicular planar faces";
@@ -675,6 +715,34 @@ impl<'a> StoredShapes<'a> {
             }
             _ => Err(NO_MATCH),
         }
+    }
+
+    /// Whether each edge of `contour` is a plate edge normal to the plane of its
+    /// sketch.
+    fn is_across(&self, contour: &Contour, sketches: &[StoredSketch]) -> bool {
+        let normal = sketches
+            .iter()
+            .find(|sketch| sketch.native_ref.as_deref() == Some(contour.sketch.as_str()))
+            .and_then(|sketch| sketch.frame.as_ref())
+            .map(|frame| Vector3::from(frame.z_axis));
+        let Some(normal) = normal else { return false };
+        let Some((plate, numbers)) = edge_numbers(&contour.edges) else {
+            return false;
+        };
+        let Some(shape) = self.shapes.get(plate).copied() else {
+            return false;
+        };
+        let Some(vertices) = self.vertices.get(shape) else {
+            return false;
+        };
+        numbers.into_iter().all(|number| {
+            self.occurrences
+                .get(&(shape, "Edge", number))
+                .copied()
+                .flatten()
+                .and_then(|id| self.plate_edge(id, vertices))
+                .is_some_and(|[edge, _]| edge.along.cross(normal).norm() <= EPS_PERPENDICULAR)
+        })
     }
 
     /// The edge `id` of a plate with `vertices`, with each of its two faces as

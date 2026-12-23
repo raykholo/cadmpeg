@@ -828,6 +828,14 @@ shape of the wall or of the plate is not decoded, which includes a decode withou
 the shape does not agree. In the unfolded state the bend zone is flat with developed length
 `a (r + kfactor t)`, so `kfactor` is measured from the inside face.
 
+`Sketch` links a sketch that shapes the wall. In the stored examples its normal is along the edge, so it
+is a section across the edge, and the neutral `outline`, which lies in the plane of the wall, does not
+state it. The stored shape does not follow the section either (open item SM-03): a second line that points
+away from the plate gives a second leg that lies over the plate, so the section is not the profile of a
+contour flange. `bendAList` holds one bend angle in degrees for each line, here 90 and −90, and
+`LengthList` one length for each line, here the length of the line less `r + t`. The loss names the
+section where each edge of the wall is normal to the sketch plane, and only the sketch elsewhere.
+
 ### Sheet metal base walls and folds
 
 A `PartDesign::FeaturePython` or `Part::FeaturePython` object whose `App::PropertyPythonObject`
