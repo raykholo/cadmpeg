@@ -864,7 +864,7 @@ pub(in super::super) fn schema_operation(
         return Ok(flange);
     }
     if schema_class == Some(SchemaClass::Surface) {
-        if let Some(wall) = super::wall::wall_operation(scan, source_carriers, feature_id) {
+        if let Some(wall) = super::wall::wall_operation(scan, ir, source_carriers, feature_id) {
             return Ok(wall);
         }
     }
