@@ -5155,7 +5155,9 @@ A later contour of one array follows `e2`, and a later face follows
 `f3 f7 <contours-class> e2`. The fields after `first_edge_id`, at most 40 bytes,
 stand before each of them and are not read. A contour without `f8 <edge-count>`
 has the edge count of the contour before it in the stream, also where that
-contour is in the row of an earlier feature. `first_edge_id` is one of the edges
+contour is in the row of an earlier feature. The row of a feature that the
+model-feature namespaces do not list counts in the same way: it can hold the
+labelled array or the contour that states the count. `first_edge_id` is one of the edges
 of its contour, and the two face identifiers are equal. A row that departs from
 this form, or that holds two such arrays, states no contours, and the next
 inherited edge count is then unknown. Arrays of rows of another class are not

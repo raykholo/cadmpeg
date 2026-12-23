@@ -220,10 +220,12 @@ fn arrays(body: &[u8], class: &[u8]) -> Vec<(u32, usize)> {
 /// The contour changes of every round and chamfer row whose `contours` array
 /// reads completely.
 ///
-/// `rows` holds every row of the `AllFeatur` streams that has a known feature
-/// identifier. The labelled prototype comes before the rows that replay it.
-pub(crate) fn face_contours(rows: &[FeatureRow]) -> Vec<FaceContours> {
-    let mut rows = rows.iter().collect::<Vec<_>>();
+/// `rows` holds all rows of the `AllFeatur` streams, listed or not. The
+/// labelled prototype comes before the rows that replay it.
+pub(crate) fn face_contours<'a>(
+    rows: impl IntoIterator<Item = &'a FeatureRow>,
+) -> Vec<FaceContours> {
+    let mut rows = rows.into_iter().collect::<Vec<_>>();
     rows.sort_by_key(|row| row.offset);
     let mut streams = BTreeMap::<usize, (Classes, Option<u32>)>::new();
     let mut result = Vec::new();

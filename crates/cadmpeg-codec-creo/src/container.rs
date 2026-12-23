@@ -3435,7 +3435,8 @@ pub(crate) fn scan_bytes<'a>(
     let mut feature_rows = feature_rows(sections, &candidate_feature_ids);
     // A row that states no model feature can hold the labelled prototype or the
     // edge count that a later row inherits.
-    let face_contours = feature::contours::face_contours(&feature_rows);
+    let face_contours =
+        feature::contours::face_contours(feature_rows.iter().chain(&unlisted_feature_rows));
     feature_rows.retain(|row| {
         curve_chain_references
             .iter()
