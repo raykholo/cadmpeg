@@ -2,8 +2,7 @@
 //! Section sketch entity emission and placed section curves.
 
 use super::super::feature_history::link::{
-    section_entity_generates_path_face, section_entity_is_generated_profile,
-    section_generated_profile_surface_kinds,
+    section_generated_profile_surface_kinds, SectionFaceIndex,
 };
 use super::super::native::annotate;
 use super::super::sketch::geometry::{definition_saved_geometry, saved_profile_chains};
@@ -13,7 +12,6 @@ use super::super::sketch_ids::{
 };
 use super::super::sweep::nurbs::saved_spline_sketch_geometry;
 use super::super::sweep::surfaces::placed_section_geometry_curve;
-use crate::container::ContainerScan;
 use crate::decode::section::{SectionEntity, SectionGeometry, SectionUse};
 use crate::decode::sketch_transfer::identity::{
     opaque_section_segment_identity_suffix, saved_section_external_id,
@@ -93,7 +91,7 @@ fn placed_source_object(
 
 /// Source sketch, resolved geometry, profiles, and destinations for entity transfer.
 pub(super) struct SectionEntityTransfer<'a> {
-    pub scan: &'a ContainerScan<'a>,
+    pub faces: &'a SectionFaceIndex,
     pub ir: &'a mut CadIr,
     pub annotations: &'a mut AnnotationBuilder,
     pub definition: &'a crate::feature::definitions::FeatureDefinition,
@@ -126,7 +124,7 @@ pub(super) fn transfer_section_entities(
     transfer: SectionEntityTransfer<'_>,
 ) -> Result<(Vec<SectionEntity>, Vec<Vec<SectionUse>>), cadmpeg_core::CodecError> {
     let SectionEntityTransfer {
-        scan,
+        faces,
         ir,
         annotations,
         definition,
@@ -639,6 +637,10 @@ pub(super) fn transfer_section_entities(
             },
         )?;
     }
+    let mut entity_ids = entities
+        .iter()
+        .map(|entity| entity.id.clone())
+        .collect::<BTreeSet<_>>();
     let mut saved_section_geometries = Vec::new();
     let mut generated_saved_geometries = Vec::new();
     for (internal_id, geometry, offset) in semantic_saved_section_entities(definition)
@@ -670,7 +672,7 @@ pub(super) fn transfer_section_entities(
         let Some(entity_id) = sketch_entity_id(sketch_id, &suffix) else {
             continue;
         };
-        if entities.iter().any(|entity| entity.id == entity_id) {
+        if entity_ids.contains(&entity_id) {
             continue;
         }
         let construction_row = external_id.is_some_and(|external_id| {
@@ -682,25 +684,19 @@ pub(super) fn transfer_section_entities(
         let generated = external_id
             .filter(|_| !construction_row)
             .is_some_and(|external_id| {
-                section_entity_generates_path_face(
-                    &scan.features.rows,
-                    definition.identity.owner_feature_id(),
-                    external_id,
-                    &scan.features.entity_tables,
-                    &scan.surfaces.rows,
-                ) || section_generated_profile_surface_kinds(&geometry).is_some_and(
-                    |expected_kinds| {
-                        section_entity_is_generated_profile(
-                            complete_segment_table,
-                            definition.identity.owner_feature_id(),
-                            external_id,
-                            expected_kinds,
-                            &scan.features.entity_tables,
-                            &scan.surfaces.rows,
-                        )
-                    },
-                ) || matches!(geometry, SectionGeometry::Circle { .. })
-                    && retained_circle_source == Some(external_id)
+                faces.generates_path_face(definition.identity.owner_feature_id(), external_id)
+                    || section_generated_profile_surface_kinds(&geometry).is_some_and(
+                        |expected_kinds| {
+                            faces.is_generated_profile(
+                                complete_segment_table,
+                                definition.identity.owner_feature_id(),
+                                external_id,
+                                expected_kinds,
+                            )
+                        },
+                    )
+                    || matches!(geometry, SectionGeometry::Circle { .. })
+                        && retained_circle_source == Some(external_id)
             });
         let Some(curve_id) = typed_sketch_section_curve_id(sketch_id, &suffix) else {
             continue;
@@ -728,6 +724,7 @@ pub(super) fn transfer_section_entities(
             endpoint_refs: Vec::new(),
             native_ref: Some(native_ref),
         };
+        entity_ids.insert(entity.id.clone());
         push_section_entity(ctx, &mut entities, entity)?;
         saved_section_geometries.push((internal_id, external_id, geometry, offset, curve_id));
     }
@@ -769,13 +766,11 @@ pub(super) fn transfer_section_entities(
             let Some(expected_kinds) = section_generated_profile_surface_kinds(&geometry) else {
                 return false;
             };
-            section_entity_is_generated_profile(
+            faces.is_generated_profile(
                 complete_segment_table,
                 definition.identity.owner_feature_id(),
                 external_id,
                 expected_kinds,
-                &scan.features.entity_tables,
-                &scan.surfaces.rows,
             )
         });
         let entity_id = if let Some(external_id) = external_id {
@@ -794,7 +789,7 @@ pub(super) fn transfer_section_entities(
         let Some(entity_id) = entity_id else {
             continue;
         };
-        if entities.iter().any(|entity| entity.id == entity_id) {
+        if entity_ids.contains(&entity_id) {
             continue;
         }
         annotate(
@@ -813,6 +808,7 @@ pub(super) fn transfer_section_entities(
             endpoint_refs: Vec::new(),
             native_ref: Some(native_ref),
         };
+        entity_ids.insert(entity.id.clone());
         push_section_entity(ctx, &mut entities, entity)?;
         if let Some(external_id) = external_id.filter(|_| generated) {
             generated_saved_geometries.push((external_id, geometry));
@@ -829,7 +825,7 @@ pub(super) fn transfer_section_entities(
         else {
             continue;
         };
-        if entities.iter().any(|existing| existing.id == entity.id) {
+        if !entity_ids.insert(entity.id.clone()) {
             continue;
         }
         annotate(

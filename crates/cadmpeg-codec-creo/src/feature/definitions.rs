@@ -16,7 +16,7 @@ use super::entity::{
 use super::helpers::find_bytes;
 use super::operations::{CurveChainReference, FeatureOperation, CURVE_CHAIN_REFERENCE};
 use super::rows::{
-    unanimous_form, FeatureGeometryTable, FeatureRow, BLEND_FORM, TRAJECTORY_SWEEP_FORM,
+    unanimous_forms, FeatureGeometryTable, FeatureRow, BLEND_FORM, TRAJECTORY_SWEEP_FORM,
 };
 use super::segment_rows::{SegmentRow, SegmentRows};
 
@@ -8130,12 +8130,24 @@ pub(crate) fn depdb_section_definition(
     .pop())
 }
 
+/// The features whose datum tables name each datum.
+fn datum_owners(geometry_tables: &[FeatureGeometryTable]) -> BTreeMap<u32, BTreeSet<u32>> {
+    let mut owners = BTreeMap::<u32, BTreeSet<u32>>::new();
+    for table in geometry_tables {
+        for &datum in table.kind.datum_ids().into_iter().flatten() {
+            owners.entry(datum).or_default().insert(table.feature_id);
+        }
+    }
+    owners
+}
+
 /// Bind an owner omitted by `feat_id` through the section's unique generated
 /// datum entry. An explicit canonical `feat_id` remains authoritative.
 pub(crate) fn bind_definition_owners(
     mut definitions: Vec<FeatureDefinition>,
     geometry_tables: &[FeatureGeometryTable],
 ) -> Vec<FeatureDefinition> {
+    let datum_owners = datum_owners(geometry_tables);
     for definition in &mut definitions {
         if definition.identity.owner_feature_id().is_some() {
             continue;
@@ -8147,21 +8159,12 @@ pub(crate) fn bind_definition_owners(
         else {
             continue;
         };
-        let mut owners = geometry_tables
-            .iter()
-            .filter(|table| {
-                table
-                    .kind
-                    .datum_ids()
-                    .is_some_and(|ids| ids.contains(&sketch_plane))
-            })
-            .map(|table| table.feature_id);
-        let Some(owner) = owners.next() else {
+        let Some(owners) = datum_owners.get(&sketch_plane) else {
             continue;
         };
-        if owners.any(|candidate| candidate != owner) {
+        let (Some(&owner), 1) = (owners.first(), owners.len()) else {
             continue;
-        }
+        };
         definition.identity = DefinitionIdentity::Parsed {
             schema_id: definition.identity.schema_id(),
             owner_feature_id: Some(owner),
@@ -8195,15 +8198,8 @@ pub(crate) fn release_contradicted_label_owners(
             .as_ref()
             .and_then(|section| section.sketch_plane_entity_id)
     };
-    let mut plane_owners = BTreeMap::<u32, BTreeSet<u32>>::new();
-    for table in geometry_tables {
-        for &plane in table.kind.datum_ids().into_iter().flatten() {
-            plane_owners
-                .entry(plane)
-                .or_default()
-                .insert(table.feature_id);
-        }
-    }
+    let plane_owners = datum_owners(geometry_tables);
+    let forms = unanimous_forms(rows);
     let section_features = entity_tables
         .iter()
         .filter(|table| table.entries.iter().any(|entry| entry.class_id() == 200))
@@ -8214,6 +8210,19 @@ pub(crate) fn release_contradicted_label_owners(
         .chain(replays)
         .filter_map(sketch_plane)
         .collect::<BTreeSet<_>>();
+    // The sketch planes that are datums of section features only, and the
+    // features that hold a sketch plane as a datum.
+    let mut section_planes = BTreeSet::new();
+    let mut plane_holders = BTreeSet::<u32>::new();
+    for &plane in &planes {
+        let Some(owners) = plane_owners.get(&plane) else {
+            continue;
+        };
+        if owners.iter().all(|owner| section_features.contains(owner)) {
+            section_planes.insert(plane);
+        }
+        plane_holders.extend(owners);
+    }
     let mut released = Vec::new();
     for definition in &mut definitions {
         if !definition.body.starts_with(b"\xe0\x01feat_id\0") {
@@ -8229,21 +8238,16 @@ pub(crate) fn release_contradicted_label_owners(
             continue;
         };
         if owners.contains(&stated)
-            || !owners.iter().all(|owner| section_features.contains(owner))
+            || !section_planes.contains(&plane)
             || matches!(
-                unanimous_form(rows, stated),
-                Some(BLEND_FORM | TRAJECTORY_SWEEP_FORM)
+                forms.get(&stated),
+                Some(&(BLEND_FORM | TRAJECTORY_SWEEP_FORM))
             )
         {
             continue;
         }
-        let stated_has_another = planes.iter().any(|&other| {
-            other != plane
-                && plane_owners
-                    .get(&other)
-                    .is_some_and(|owners| owners.contains(&stated))
-        });
-        if stated_has_another {
+        // The stated feature does not hold `plane`, so a plane it holds is another.
+        if plane_holders.contains(&stated) {
             definition.identity = DefinitionIdentity::Parsed {
                 schema_id: None,
                 owner_feature_id: None,
