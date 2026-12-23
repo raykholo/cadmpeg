@@ -415,6 +415,20 @@ fn saved_section_dd_form_supplies_ieee_high_bytes() {
 }
 
 #[test]
+fn saved_section_97_form_supplies_ieee_high_bytes() {
+    let bytes = [0x97, 0x48, 0xc6, 0x00, 0x1f, 0x0a, 0xbf];
+    let (value, next) =
+        saved_section_scalar(&bytes, 0, bytes.len(), &scalar::ScalarCache::default());
+    assert_eq!(next, 7);
+    let value = value.expect("coordinate");
+    assert!((value - 5.0 * std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-12);
+    assert_eq!(
+        saved_section_scalar(&bytes[..6], 0, 6, &scalar::ScalarCache::default()).0,
+        None
+    );
+}
+
+#[test]
 fn saved_arc_dd_coordinate_is_negative() {
     let bytes = [0xdd, 0x48, 0xc6, 0x00, 0x1f, 0x0a, 0xbf];
     let (value, next) =
@@ -594,6 +608,75 @@ fn saved_conic_retains_coefficients_parameters_and_planar_frame() {
         Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
     );
     assert_eq!(conic.body, payload[b"\xe0\x00entity(conic)\0".len()..]);
+}
+
+#[test]
+fn saved_positional_arc_radius_uses_the_dictionary_head() {
+    for (prefix, head) in [
+        (0x6e, [0x3f, 0xe3]),
+        (0x85, [0x3f, 0xfa]),
+        (0x8b, [0x40, 0x00]),
+    ] {
+        let tail = [0xec, 0xae, 0x68, 0x8f, 0xf4, 0xce];
+        let mut payload = vec![0xe3, 7, 0xe2, 0x0f, 0x0f, 0x0f, prefix];
+        payload.extend(tail);
+        payload.extend([0x0f; 8]);
+        payload.push(0xe3);
+        let order = FeatureOrderTable {
+            declared_count: 1,
+            has_prototype: false,
+            entity_ref: None,
+            first_row: None,
+            rows: vec![FeatureOrderRow {
+                external_id: 42,
+                internal_id: 7,
+                bitmask: 0,
+                offset: 0,
+            }],
+            offset: 0,
+        };
+        let segments = FeatureSegmentTable {
+            declared_count: 1,
+            has_elided_prototype: false,
+            positional: false,
+            entity_ref: None,
+            rows: (vec![FeatureSegment {
+                kind: FeatureSegmentKind::Arc([1, 2]),
+                directions: [None; 3],
+                center_id: Some(3),
+                arc_orientation: Some(0),
+                vertical_horizontal: None,
+                radius_ref: None,
+                radius2_ref: None,
+                construction: false,
+                external_id: 42,
+                body: Vec::new(),
+                offset: 0,
+            }])
+            .into_iter()
+            .map(crate::feature::segment_rows::SegmentRow::Ordinary)
+            .collect(),
+            offset: 0,
+        };
+
+        let entities = saved_positional_generated_entities(
+            &payload,
+            0,
+            payload.len(),
+            &scalar::ScalarCache::default(),
+            Some(&order),
+            Some(&segments),
+        );
+
+        let [FeatureSavedEntity::Arc(arc)] = entities.as_slice() else {
+            panic!("expected saved arc");
+        };
+        let mut raw = [0; 8];
+        raw[..2].copy_from_slice(&head);
+        raw[2..].copy_from_slice(&tail);
+        assert_eq!(arc.radius, Some(f64::from_be_bytes(raw)));
+        assert_eq!(arc.endpoints, [[Some(0.0); 3]; 2]);
+    }
 }
 
 #[test]

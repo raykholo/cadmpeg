@@ -1142,8 +1142,11 @@ start point moved to the other end of the path. Compare the sketch-plane datum,
 the section frames, and the type-`7360` rows.
 
 The saved-section scalar lane reads `dd` as `40 0c`, and the endpoints of a
-saved arc read it as `c0 0c`. No read here states the sign for a saved line or a
-centre. Save one section with a line at a negative coordinate between 3.5 and 4.
+saved arc read it as `c0 0c`. The lane also reads `97` as `40 0c`, and the
+`var_arr` coordinate lane reads `dd` as `c0 0c`. No stored fact states the sign
+of `dd` in a saved line, a saved centre, a spline or conic end, or a `t0` or
+`t1` slot. Save one section with a line and a circle centre at a negative
+coordinate between 3.5 and 4.
 
 Save one trajectory sweep twice, changing only the selected path; one with a
 section that refers to the curves of a second sketch; one blend twice, changing

@@ -5982,6 +5982,13 @@ fn saved_section_scalar(
     if matches!(prefix, 0x90 | 0xd7) && offset + 7 <= end {
         return (None, offset + 7);
     }
+    if prefix == 0x97 && offset + 7 <= end {
+        let mut raw = [0; 8];
+        raw[..2].copy_from_slice(&[0x40, 0x0c]);
+        raw[2..].copy_from_slice(&payload[offset + 1..offset + 7]);
+        // endian-exception: reconstructed-scalar
+        return (Some(f64::from_be_bytes(raw)), offset + 7);
+    }
     if prefix == 0x41 && offset + 8 <= end {
         let mut raw = [0; 8];
         raw[0] = 0x3f;
@@ -6058,6 +6065,22 @@ fn saved_radius_scalar(
         return (Some(value), next);
     }
     saved_section_scalar(payload, offset, end, cache)
+}
+
+/// Decode the radius slot of a positional saved arc, whose positive DICT
+/// prefixes use the DICT head rule.
+fn saved_positional_radius_scalar(
+    payload: &[u8],
+    offset: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> (Option<f64>, usize) {
+    if let Some((value, next)) =
+        scalar::decode_positive_dict(payload, offset).filter(|&(_, next)| next <= end)
+    {
+        return (Some(value), next);
+    }
+    saved_arc_scalar(payload, offset, end, cache)
 }
 
 /// The `gen_info` value a replayed `save_entity_ptr(line)` row stores before
@@ -6694,6 +6717,8 @@ fn saved_positional_generated_entities(
             } else if arc_row && matches!(filled, 2 | 6 | 9) && payload.get(cursor) == Some(&0x18) {
                 // The third coordinate of a section point is zero.
                 (Some(0.0), cursor + 1)
+            } else if arc_row && filled == 3 {
+                saved_positional_radius_scalar(payload, cursor, row_end, cache)
             } else {
                 saved_arc_scalar(payload, cursor, row_end, cache)
             };
