@@ -225,6 +225,64 @@ fn saved_line_skips_the_gen_info_value_before_its_coordinates() {
 }
 
 #[test]
+fn saved_line_row_keeps_its_identifier_before_a_class_and_a_construction_wrapper() {
+    let payload =
+        b"\xe0\0entity(line)\0\x05\xf7\x2a\xc0\x80\x02\xe2\x08\x18\xe5\x2f\x59\0\x18\xe4\xe3\
+            \x06\xc1\x00\x02\xe2\x08\x18\xe5\x2f\x59\0\x18\xe4\xe3";
+    let entities = saved_line_entities(payload, 0, payload.len(), &scalar::ScalarCache::default());
+    let ids = entities
+        .iter()
+        .map(|entity| match entity {
+            FeatureSavedEntity::Line(line) => line.entity_id,
+            _ => panic!("expected saved line"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(ids, [5, 6]);
+    let FeatureSavedEntity::Line(line) = &entities[0] else {
+        panic!("expected saved line");
+    };
+    assert_eq!(line.references, [42]);
+    assert_eq!(
+        line.endpoints,
+        [[Some(0.0); 3], [Some(100.0), Some(0.0), Some(0.0)]]
+    );
+}
+
+#[test]
+fn saved_line_reads_the_row_that_states_its_class_and_no_type() {
+    let payload = b"\xe0\0entity(line)\0\xe3\x00\xf7\x2a\xe2\x18\xe5\x2f\x59\0\x18\xe4\xe3";
+    let entities = saved_line_entities(payload, 0, payload.len(), &scalar::ScalarCache::default());
+    let [FeatureSavedEntity::Line(line)] = entities.as_slice() else {
+        panic!("expected one saved line");
+    };
+    assert_eq!(line.entity_id, 0);
+    assert_eq!(
+        line.endpoints,
+        [[Some(0.0); 3], [Some(100.0), Some(0.0), Some(0.0)]]
+    );
+}
+
+#[test]
+fn saved_line_refuses_a_row_of_another_type() {
+    let payload = b"\xe0\0entity(line)\0\x07\x05\xe2\x0f\xe3\
+            \x04\xc0\x80\x01\xe2\x01\x18\xe5\xf6\xf6\xe3";
+    let entities = saved_line_entities(payload, 0, payload.len(), &scalar::ScalarCache::default());
+    assert!(entities.is_empty());
+}
+
+#[test]
+fn saved_line_reads_no_row_head_inside_another_row() {
+    // `04 e2` follows a byte that closes no row. `06 e2` follows an `e3`.
+    let payload = b"\xe0\0entity(line)\0\xe2\x04\xe2\x18\xe5\x2f\x59\0\x18\xe4\xe3\
+            \x06\xe2\x18\xe5\x2f\x59\0\x18\xe4\xe3";
+    let entities = saved_line_entities(payload, 0, payload.len(), &scalar::ScalarCache::default());
+    let [FeatureSavedEntity::Line(line)] = entities.as_slice() else {
+        panic!("expected one saved line");
+    };
+    assert_eq!(line.entity_id, 6);
+}
+
+#[test]
 fn saved_line_expands_zero_runs() {
     let payload = b"\xe0\0entity(line)\0\x05\xe2\x18\xe5\x2f\x20\0\x18\xe4\xe3";
     let entities = saved_line_entities(payload, 0, payload.len(), &scalar::ScalarCache::default());
