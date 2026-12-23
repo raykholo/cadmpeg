@@ -1487,3 +1487,42 @@ fn unlabelled_frame_requires_complete_numeric_section_name() {
         );
     }
 }
+
+#[test]
+fn a_local_sys_field_can_frame_its_array_with_one_byte() {
+    for (framing, count) in [(&b""[..], 1), (b"\xf2", 1), (b"\x0f\x0f", 0)] {
+        let mut payload = b"feat_defs_40\0local_sys\0".to_vec();
+        payload.extend_from_slice(framing);
+        payload.extend_from_slice(b"\xf9\x04\x03\x0f\x18\xe6\x0f\x18\x10\x18\xe6");
+        let scan = container::scan_bytes_ok(build_prt("c", &[("FeatDefs", payload)]));
+        let frames = &scan.features.definitions[0].parameter_frames;
+        assert_eq!(frames.len(), count, "{framing:?}");
+    }
+}
+
+#[test]
+fn a_section_record_header_states_the_frame_before_its_close() {
+    let mut payload = b"\xe3\x07S2D0001\0\x01\xf6\xe1\xf6\x4d\xf6".to_vec();
+    payload.extend_from_slice(NAMELESS_FRAME);
+    let cache = crate::scalar::ScalarCache::from_section_checked(&payload);
+    let read = |payload: &[u8]| {
+        crate::feature::definitions::section_record_frame(payload, 0, payload.len(), &cache)
+    };
+    let frame = read(&payload).expect("one class reference and compact body");
+    assert_eq!(
+        frame.kind,
+        crate::feature::definitions::FeatureParameterFrameKind::SectionRecord
+    );
+    assert_eq!(
+        frame
+            .decoded_values
+            .map(cadmpeg_ir::units::FiniteVector::get),
+        Some([1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0])
+    );
+    let mut twice = payload.clone();
+    twice.extend_from_slice(NAMELESS_FRAME);
+    assert!(read(&twice).is_none());
+    let mut nameless = NAMELESS_PLACEMENT.to_vec();
+    nameless.extend_from_slice(NAMELESS_FRAME);
+    assert!(read(&nameless).is_none());
+}

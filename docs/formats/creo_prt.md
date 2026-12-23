@@ -5262,6 +5262,16 @@ Where the segment row of a curve states no line or arc, such as a circle, the
 curves are not ordered and the path is the sketch. It is unread when a curve has
 no class-`533` entry or no segment row, when its row is a point, or when the
 segments do not make one open or closed run by their point identifiers.
+
+The profile of a trajectory sweep is the one section definition that the
+feature owns, when that section has a solved profile. Its sketch plane, in-plane
+axes and origin are the compact section-location frame of a definition with a
+`07 S2D<N> 00` header. A mirrored or patterned copy of a feature keeps the frame
+of its source, so the frame is stated only where the finished body confirms it:
+the feature's one generated-entity table names the section cap face with its one
+class-`204` entry, that face is a solved plane that the feature owns, and it
+lies in the plane of the frame. Without that face the sketch plane is unread.
+
 A section entity of a trajectory sweep or a blend is a profile
 entity when a generated-table entry of the feature names it as source and
 resolves to a surface row of the feature. A blend transfers as a loft when the
@@ -6651,6 +6661,16 @@ frame. A bounded positional definition beginning `e3 S2D<digits> 00` also admits
 this unique complete frame when the placement header is absent. The search
 then starts at the definition boundary. A labelled section-location frame
 supplies the section location in preference to the unlabelled form.
+
+A definition with a `07 S2D<N> 00` placement header closes the same compact body
+in the same way: an `f7` class reference, the body, and `e1 e3 e1 e3`, with
+exactly one such body after the header. Its columns are the two in-plane
+directions, the normal and the origin. It is kept as a separate section-record
+frame: it places a trajectory sweep section that the finished body confirms and
+no other section.
+
+One framing byte `f1`, `f2` or `f3` can stand between the `local_sys` field name
+and its `f9 04 03` array header. The array is read as without that byte.
 
 A frame read from a definition that stores no `07 S2D<N> 00` or `07 NONAME 00`
 placement record states no sketch plane, plane flip or reference row. It is

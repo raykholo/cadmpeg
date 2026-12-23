@@ -1133,7 +1133,10 @@ No stored field is known to tie the section of a form-`4` sweep to the start of
 its path. The sketch plane of the section is a datum of a feature that the sweep
 owns. A labelled definition before the section holds placement instructions of
 type `7360` whose first geometry operand is the path sketch feature or one of
-its curves; no read states which end of the path they select.
+its curves; no read states which end of the path they select. No stored field is
+known to mark a section-record frame as the frame of another feature's section,
+as a mirrored copy keeps it. A sweep whose section cap face has no solved plane
+therefore has no section plane.
 
 Save one trajectory sweep whose path starts away from the model origin with a
 first segment that is parallel to no model axis, with a circle section offset
