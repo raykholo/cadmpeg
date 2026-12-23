@@ -5,7 +5,6 @@ use super::{chain_spline, datum_curve, datum_points, DatumPointRecord, Stored};
 
 /// Compact scalar `20`.
 const TWENTY: &[u8] = b"\x2f\x34\x00";
-/// Compact scalar `10`.
 const TAIL: &[u8] = b"\x01\x00\x18\xe5\x07\x10\x10\xe2\x10";
 
 /// Two datum points of feature 7.
