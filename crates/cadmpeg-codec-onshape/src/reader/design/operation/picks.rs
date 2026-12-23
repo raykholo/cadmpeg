@@ -317,6 +317,40 @@ fn coincident_plane(target: PickTarget) -> Reading<Construction<kinds::Plane>> {
     })
 }
 
+/// The point at the sketch vertex that the one query under `key` names. A
+/// curve end without a point entity is the stored vertex id within its sketch.
+pub(super) fn vertex_construction(
+    source: &Source<'_>,
+    key: &'static str,
+    context: &Context<'_, '_>,
+) -> Reading<Construction<kinds::Point>> {
+    let vertex = features::sketch_vertex(source.record, key, &context.topology.sketches.borrow())?;
+    stated_before(vertex.sketch.as_str(), context)?;
+    let picked = match vertex.point {
+        Some(point) if context.entities.contains_key(point.as_str()) => {
+            pick(PickTarget::SketchEntity(point))
+        }
+        _ => native(&vertex.native, Some(NativeOwner::Sketch(vertex.sketch)))?,
+    };
+    source.usage.account(&[key]);
+    Ok(Construction {
+        inputs: vec![ConstructionInput {
+            role: Some(InputRole {
+                subject: Subject::Whole,
+                relation: Relation::Coincident,
+            }),
+            reference: Some(InputReference::Picks(selection(vec![picked])?)),
+            value: None,
+            reversed: None,
+        }],
+        after: Vec::new(),
+        solution: None,
+        mode: None,
+        resolved: None,
+        resolved_in: std::collections::BTreeMap::new(),
+    })
+}
+
 /// The plane of the construction-plane feature that the one query under `key` names.
 pub(super) fn datum_construction(
     source: &Source<'_>,

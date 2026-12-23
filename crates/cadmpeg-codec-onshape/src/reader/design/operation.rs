@@ -893,6 +893,16 @@ fn extrude(
         )?),
         Some("THROUGH_ALL") => Limit::ThroughAll,
         Some("UP_TO_NEXT") => Limit::Next,
+        Some("UP_TO_VERTEX") => {
+            if source.peek_flag("hasOffset") == Ok(true) {
+                return Err("an offset from a limiting vertex is not supported yet".into());
+            }
+            Limit::ToPoint(picks::vertex_construction(
+                source,
+                "endBoundEntityVertex",
+                context,
+            )?)
+        }
         Some(bound @ ("UP_TO_SURFACE" | "UP_TO_BODY")) => geometry_limit(
             source,
             context,
