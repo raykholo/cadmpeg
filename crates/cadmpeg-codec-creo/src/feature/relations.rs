@@ -45,6 +45,10 @@ const MAX_SCALAR: usize = 16;
 /// Bytes of one real constant's source text.
 // resource-cap: MAX_TEXT = 1
 const MAX_TEXT: usize = 32;
+/// Bytes of one symbol name. It bounds the search for the name's NUL from
+/// each byte that can open a row.
+// resource-cap: MAX_NAME = 1
+const MAX_NAME: usize = 128;
 
 /// A user parameter of the model symbol set.
 #[derive(Debug, Clone, PartialEq)]
@@ -178,7 +182,11 @@ fn class_reference(view: &mut View<'_>) -> Option<()> {
 
 /// A NUL-terminated symbol name of letters, digits and `_`, possibly empty.
 fn name(view: &mut View<'_>) -> Option<String> {
-    let length = view.unread().iter().position(|&byte| byte == 0)?;
+    let length = view
+        .unread()
+        .iter()
+        .take(MAX_NAME + 1)
+        .position(|&byte| byte == 0)?;
     let bytes = view.take(length)?;
     view.skip(1)?;
     bytes

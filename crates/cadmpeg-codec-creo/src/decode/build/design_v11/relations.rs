@@ -5,9 +5,11 @@
 //! A relation names a dimension `d<id>`. A section dimension table states that
 //! identifier in its section's `dim_id_tab`; any other dimension is the
 //! `dim_array` element of that identifier. Both joins are by identifier. The
-//! stored values only refute a reading: a relation whose value does not give
-//! its dimension's stored value is not stated.
+//! stored values only refute a reading: a join whose row or element holds
+//! another value than the dimension symbol is not taken, and a relation whose
+//! value does not give its dimension's stored value is not stated.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::text::NonBlankString;
@@ -26,7 +28,7 @@ use cadmpeg_ir::scalar::{FiniteReal, NonNegativeReal, PositiveReal};
 use super::parameters::{canonical_factor, FIRST_POWER};
 use super::sketches::Owners;
 use crate::container::ContainerScan;
-use crate::decode::parameter::ParameterSource;
+use crate::decode::parameter::{ParameterReading, ParameterSource};
 use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::feature::definitions::DimensionUnit;
 use crate::feature::dimensions::ANGULAR_DIMENSION_TYPE;
@@ -40,9 +42,13 @@ const VALUE_AGREEMENT: f64 = 1e-9;
 /// radius, chamfer distance, depth and shell wall.
 const LENGTH_DIMENSION_TYPES: [u32; 5] = [1, 3, 9, 62, 209];
 
-/// Model parameter statements one expression reads through.
-// resource-cap: MAX_CHAIN = 2
-const MAX_CHAIN: usize = 64;
+/// Terms one expression nests, through the definitions of the parameters it
+/// reads.
+// resource-cap: MAX_DEPTH = 2
+const MAX_DEPTH: usize = 256;
+/// Terms read into expressions over all the relations of one model.
+// resource-cap: MAX_NODES = 4
+const MAX_NODES: usize = 65_536;
 
 /// The quantity of a dimension or of an expression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,8 +74,28 @@ const ANGLE: Powers = Powers {
 struct Dimension {
     id: ParameterId,
     powers: Powers,
+    /// The value of the joined row or element, in canonical units.
+    value: f64,
     /// The parameter to add, for a dimension no section table holds.
     added: Option<DesignParameter>,
+}
+
+/// A user parameter, built once.
+struct UserDefinition {
+    parameter: DesignParameter,
+    /// Terms its definition nests, through the parameters it reads.
+    depth: usize,
+    /// The symbol indices of the parameters its definition reads.
+    reads: Vec<usize>,
+}
+
+/// What one expression reads.
+#[derive(Default)]
+struct Reads {
+    /// Symbol indices of user parameters.
+    parameters: Vec<usize>,
+    /// Parameters of the dimensions that no section table holds.
+    dimensions: Vec<DesignParameter>,
 }
 
 struct Projection<'a, 's, 'o> {
@@ -80,6 +106,13 @@ struct Projection<'a, 's, 'o> {
     owners: &'a Owners<'o>,
     scope: &'a ProductDefinitionId,
     length_unit: UnitSymbol,
+    /// The statements that drive each user parameter, by symbol index.
+    drivers: BTreeMap<usize, Vec<usize>>,
+    /// The user parameters built, by symbol index. `None` is one that is not
+    /// stated.
+    users: BTreeMap<usize, Option<UserDefinition>>,
+    /// Terms read so far, against [`MAX_NODES`].
+    nodes: usize,
     /// Parameters the relations add, by identity.
     added: BTreeMap<ParameterId, DesignParameter>,
 }
@@ -114,8 +147,12 @@ pub(super) fn project(
         owners,
         scope,
         length_unit,
+        drivers: BTreeMap::new(),
+        users: BTreeMap::new(),
+        nodes: 0,
         added: BTreeMap::new(),
     };
+    projection.define_driven();
     // The statements that drive each dimension identifier.
     let targets = statements
         .iter()
@@ -139,7 +176,7 @@ pub(super) fn project(
             continue;
         };
         let stated = (targets.get(&id).map(Vec::len) == Some(1))
-            .then(|| projection.state(statement, index, &targets))
+            .then(|| projection.state(statement, symbol, index, &targets))
             .flatten();
         match stated {
             Some((parameter, expression)) => {
@@ -202,13 +239,14 @@ impl Projection<'_, '_, '_> {
     fn agrees(&self, statement: &Relation) -> Option<bool> {
         let stored = self.stored(statement.target)?;
         let value = self.evaluate(&statement.value)?;
-        Some((value - stored).abs() <= VALUE_AGREEMENT * value.abs().max(stored.abs()))
+        Some(same_value(value, stored))
     }
 
     /// The parameter a statement drives and its expression.
     fn state(
         &mut self,
         statement: &Relation,
+        symbol: usize,
         index: usize,
         targets: &BTreeMap<u32, Vec<usize>>,
     ) -> Option<(ParameterId, Expression)> {
@@ -219,9 +257,9 @@ impl Projection<'_, '_, '_> {
         if !self.reads_earlier(&statement.value, index, targets) {
             return None;
         }
-        let target = self.dimension(self.identifier(statement.target)?)?;
-        let mut read = Vec::new();
-        let (mut node, powers) = self.node(&statement.value, index, 0, &mut read)?;
+        let target = self.dimension(symbol)?;
+        let mut reads = Reads::default();
+        let (mut node, powers, _) = self.node(&statement.value, index, &mut reads)?;
         if powers == REAL {
             // A plain number drives a dimension in the model's unit.
             let (factor, unit) = self.model_unit(target.powers)?;
@@ -236,10 +274,26 @@ impl Projection<'_, '_, '_> {
         } else if powers != target.powers {
             return None;
         }
-        for parameter in read.into_iter().chain(target.added) {
+        reads.dimensions.extend(target.added);
+        self.keep(reads);
+        Some((target.id, Expression::Neutral(Neutral(node))))
+    }
+
+    /// Adds the parameters of `reads`, with all that their definitions read.
+    fn keep(&mut self, reads: Reads) {
+        let mut pending = reads.parameters;
+        while let Some(index) = pending.pop() {
+            let Some(Some(user)) = self.users.get(&index) else {
+                continue;
+            };
+            if let Entry::Vacant(entry) = self.added.entry(user.parameter.id.clone()) {
+                entry.insert(user.parameter.clone());
+                pending.extend_from_slice(&user.reads);
+            }
+        }
+        for parameter in reads.dimensions {
             self.added.entry(parameter.id.clone()).or_insert(parameter);
         }
-        Some((target.id, Expression::Neutral(Neutral(node))))
     }
 
     fn reads_earlier(
@@ -263,15 +317,19 @@ impl Projection<'_, '_, '_> {
         }
     }
 
+    /// Model length units in millimetres.
+    fn length_scale(&self) -> f64 {
+        self.carriers
+            .length_scale_mm()
+            .map_or(1.0, PositiveReal::get)
+    }
+
     /// The unit of one model unit of `powers`.
     fn model_unit(&self, powers: Powers) -> Option<(f64, Unit)> {
         if powers == ANGLE {
             return Some((1.0, unit(UnitSymbol::Deg)));
         }
-        let scale = self
-            .carriers
-            .length_scale_mm()
-            .map_or(1.0, PositiveReal::get);
+        let scale = self.length_scale();
         Some(if canonical_factor(self.length_unit) == Some(scale) {
             (1.0, unit(self.length_unit))
         } else {
@@ -279,86 +337,123 @@ impl Projection<'_, '_, '_> {
         })
     }
 
-    /// The expression of `term`, which statement `before` reads, and the
-    /// parameters it adds to `read`.
+    /// The expression of `term`, which statement `before` reads, its quantity
+    /// and the terms it nests. What it reads is added to `reads`.
     fn node(
-        &self,
+        &mut self,
         term: &Term,
         before: usize,
-        chain: usize,
-        read: &mut Vec<DesignParameter>,
-    ) -> Option<(Node<ParameterRef>, Powers)> {
-        Some(match term {
+        reads: &mut Reads,
+    ) -> Option<(Node<ParameterRef>, Powers, usize)> {
+        self.nodes = self.nodes.checked_add(1)?;
+        if self.nodes > MAX_NODES {
+            return None;
+        }
+        let (node, powers, depth) = match term {
             Term::Symbol(Symbol::Parameter(index)) => {
-                let id = self.user_parameter(*index, before, chain, read)?;
-                (reference(id), REAL)
+                let (id, depth) = self.user_parameter(*index, before)?;
+                reads.parameters.push(*index);
+                (reference(id), REAL, depth.checked_add(1)?)
             }
-            Term::Symbol(symbol @ Symbol::Dimension(_)) => {
-                let dimension = self.dimension(self.identifier(*symbol)?)?;
-                read.extend(dimension.added);
-                (reference(dimension.id), dimension.powers)
+            Term::Symbol(Symbol::Dimension(index)) => {
+                let dimension = self.dimension(*index)?;
+                reads.dimensions.extend(dimension.added);
+                (reference(dimension.id), dimension.powers, 1)
             }
-            Term::Number(number) => (literal(*number)?, REAL),
+            Term::Number(number) => (literal(*number)?, REAL, 1),
             Term::SheetThickness => return None,
             Term::Negate(operand) => {
-                let (operand, powers) = self.node(operand, before, chain, read)?;
-                (negate(operand), powers)
+                let (operand, powers, depth) = self.node(operand, before, reads)?;
+                (negate(operand), powers, depth.checked_add(1)?)
             }
             Term::Multiply(left, right) => {
-                let (left, a) = self.node(left, before, chain, read)?;
-                let (right, b) = self.node(right, before, chain, read)?;
+                let (left, a, first) = self.node(left, before, reads)?;
+                let (right, b, second) = self.node(right, before, reads)?;
                 let powers = Powers {
                     length: a.length.checked_add(b.length)?,
                     angle: a.angle.checked_add(b.angle)?,
                 };
-                (product(left, MulOp::Multiply, right), powers)
+                let node = product(left, MulOp::Multiply, right);
+                (node, powers, first.max(second).checked_add(1)?)
             }
             Term::Divide(left, right) => {
-                let (left, a) = self.node(left, before, chain, read)?;
-                let (right, b) = self.node(right, before, chain, read)?;
+                let (left, a, first) = self.node(left, before, reads)?;
+                let (right, b, second) = self.node(right, before, reads)?;
                 let powers = Powers {
                     length: a.length.checked_sub(b.length)?,
                     angle: a.angle.checked_sub(b.angle)?,
                 };
-                (product(left, MulOp::Divide, right), powers)
+                let node = product(left, MulOp::Divide, right);
+                (node, powers, first.max(second).checked_add(1)?)
             }
-        })
+        };
+        (depth <= MAX_DEPTH).then_some((node, powers, depth))
+    }
+
+    /// Builds the user parameters that one statement drives, in statement
+    /// order. A statement reads only parameters of earlier statements, so no
+    /// definition is built while another is.
+    fn define_driven(&mut self) {
+        let statements = self.statements;
+        for (index, statement) in statements.iter().enumerate() {
+            if let Symbol::Parameter(parameter) = statement.target {
+                self.drivers.entry(parameter).or_default().push(index);
+            }
+        }
+        for (index, statement) in statements.iter().enumerate() {
+            let Symbol::Parameter(parameter) = statement.target else {
+                continue;
+            };
+            if self.drivers.get(&parameter).map(Vec::len) == Some(1) {
+                let user = self.define(parameter, Some((index, statement)));
+                self.users.insert(parameter, user);
+            }
+        }
+    }
+
+    /// The identity and depth of the user parameter at `index`, as statement
+    /// `before` reads it.
+    fn user_parameter(&mut self, index: usize, before: usize) -> Option<(ParameterId, usize)> {
+        match self.drivers.get(&index).map(Vec::as_slice) {
+            None if !self.users.contains_key(&index) => {
+                let user = self.define(index, None);
+                self.users.insert(index, user);
+            }
+            None => {}
+            Some(&[driver]) if driver < before => {}
+            Some(_) => return None,
+        }
+        let user = self.users.get(&index)?.as_ref()?;
+        Some((user.parameter.id.clone(), user.depth))
     }
 
     /// The user parameter of the model symbol at `index`, a real with no unit,
-    /// defined by its own statement before `before` or else by its value.
-    fn user_parameter(
-        &self,
+    /// defined by `driver`, its statement and that statement's place, or else
+    /// by its value.
+    fn define(
+        &mut self,
         index: usize,
-        before: usize,
-        chain: usize,
-        read: &mut Vec<DesignParameter>,
-    ) -> Option<ParameterId> {
+        driver: Option<(usize, &Relation)>,
+    ) -> Option<UserDefinition> {
         let symbol = Symbol::Parameter(index);
         let value = self.stored(symbol)?;
         let name = NonBlankString::new(self.relations.parameters.get(index)?.name.clone())?;
         let id = ParameterId::try_from(format!("creo:relsym:parameter#{index}")).ok()?;
-        let mut drivers = self
-            .statements
-            .iter()
-            .enumerate()
-            .filter(|(_, statement)| statement.target == symbol);
-        let definition = match (drivers.next(), drivers.next()) {
-            (None, _) => literal(value)?,
-            (Some((driver, statement)), None) if driver < before && chain < MAX_CHAIN => {
+        let mut reads = Reads::default();
+        let (definition, depth) = match driver {
+            None => (literal(value)?, 1),
+            Some((place, statement)) => {
                 // The order of a dimension read here is not checked, so a
                 // parameter statement reads none.
                 if !self.agrees(statement)? || reads_dimension(&statement.value) {
                     return None;
                 }
-                let (node, powers) =
-                    self.node(&statement.value, driver, chain.checked_add(1)?, read)?;
-                (powers == REAL).then_some(node)?
+                let (node, powers, depth) = self.node(&statement.value, place, &mut reads)?;
+                (powers == REAL).then_some((node, depth))?
             }
-            _ => return None,
         };
-        read.push(DesignParameter {
-            id: id.clone(),
+        let parameter = DesignParameter {
+            id,
             scope: self.scope.clone(),
             owner: None,
             position: None,
@@ -374,13 +469,21 @@ impl Projection<'_, '_, '_> {
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
             native_ref: None,
-        });
-        Some(id)
+        };
+        Some(UserDefinition {
+            parameter,
+            depth,
+            reads: reads.parameters,
+        })
     }
 
-    /// The parameter of dimension `id`: the section table row that
-    /// `dim_id_tab` states for it, or else its `dim_array` element.
-    fn dimension(&self, id: u32) -> Option<Dimension> {
+    /// The parameter of the dimension symbol at `index`: the section table
+    /// row that `dim_id_tab` states for its identifier, or else the
+    /// `dim_array` element of that identifier. The joined value must be the
+    /// symbol's.
+    fn dimension(&self, index: usize) -> Option<Dimension> {
+        let symbol = self.relations.dimensions.get(index)?;
+        let (id, stored) = (symbol.id?, symbol.value?);
         let definitions = &self.scan.features.definitions;
         let mut listings = definitions.iter().flat_map(|definition| {
             definition
@@ -390,11 +493,17 @@ impl Projection<'_, '_, '_> {
                 .filter(move |(_, listed)| **listed == id)
                 .map(move |(row, _)| (definition, row))
         });
-        match (listings.next(), listings.next()) {
+        let dimension = match (listings.next(), listings.next()) {
             (Some((definition, row)), None) => self.section_dimension(definition, row),
             (None, _) => self.model_dimension(id),
             (Some(_), Some(_)) => None,
-        }
+        }?;
+        let expected = if dimension.powers == ANGLE {
+            stored.to_radians()
+        } else {
+            stored * self.length_scale()
+        };
+        same_value(dimension.value, expected).then_some(dimension)
     }
 
     fn section_dimension(
@@ -434,6 +543,13 @@ impl Projection<'_, '_, '_> {
             (Some(parameter), None) => Some(Dimension {
                 id: parameter.id.clone(),
                 powers,
+                value: match parameter.reading.as_ref()? {
+                    ParameterReading::Length(length) => length.get(),
+                    ParameterReading::Angle(angle) => angle.get(),
+                    ParameterReading::Real(_)
+                    | ParameterReading::Text(_)
+                    | ParameterReading::Quantity(_) => return None,
+                },
                 added: None,
             }),
             _ => None,
@@ -484,11 +600,7 @@ impl Projection<'_, '_, '_> {
         let (powers, quantity, canonical) = if element.dim_type == ANGULAR_DIMENSION_TYPE {
             (ANGLE, Quantity::ANGLE, stored.to_radians())
         } else if LENGTH_DIMENSION_TYPES.contains(&element.dim_type) {
-            let scale = self
-                .carriers
-                .length_scale_mm()
-                .map_or(1.0, PositiveReal::get);
-            (LENGTH, Quantity::LENGTH, stored * scale)
+            (LENGTH, Quantity::LENGTH, stored * self.length_scale())
         } else {
             return None;
         };
@@ -496,6 +608,7 @@ impl Projection<'_, '_, '_> {
         Some(Dimension {
             id: parameter_id.clone(),
             powers,
+            value: canonical,
             added: Some(DesignParameter {
                 id: parameter_id,
                 scope: self.scope.clone(),
@@ -519,6 +632,11 @@ impl Projection<'_, '_, '_> {
             }),
         })
     }
+}
+
+/// Whether two stored values agree.
+fn same_value(first: f64, second: f64) -> bool {
+    (first - second).abs() <= VALUE_AGREEMENT * first.abs().max(second.abs())
 }
 
 fn reads_dimension(term: &Term) -> bool {

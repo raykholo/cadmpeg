@@ -14,8 +14,8 @@ use crate::feature::definitions::{
     FeatureSection3d, FeatureSectionOrientation, ReferencePlanes,
 };
 use crate::feature::dimensions::ModelDimension;
-use crate::feature::relations::model_relations;
 use crate::feature::relations::tests::{large_text, HALF, TWENTY};
+use crate::feature::relations::{model_relations, DimensionSymbol, UserParameter};
 
 /// Section dimension `key` of 917 at table row `key`.
 fn row(key: u32, value: f64) -> Parameter {
@@ -41,8 +41,8 @@ fn table_row(external_id: u32) -> FeatureDimension {
     }
 }
 
-/// Section 917, whose `dim_id_tab` names dimensions 6 and 7 for its rows.
-fn section(external_ids: [u32; 2]) -> FeatureDefinition {
+/// Section 917, whose `dim_id_tab` names `dimension_ids` for its rows.
+fn section(external_ids: [u32; 2], dimension_ids: [u32; 2]) -> FeatureDefinition {
     FeatureDefinition {
         identity: DefinitionIdentity::Parsed {
             schema_id: NonZeroU32::new(917),
@@ -62,7 +62,7 @@ fn section(external_ids: [u32; 2]) -> FeatureDefinition {
             reference_planes: ReferencePlanes::Positional(Vec::new()),
             reference_plane_datum_geometry_id: None,
             orientation: FeatureSectionOrientation::default(),
-            dimension_ids: vec![6, 7],
+            dimension_ids: dimension_ids.to_vec(),
             offset: 0,
         }),
         dimensions: Some(FeatureDimensionTable {
@@ -84,21 +84,37 @@ fn stated(
     external_ids: [u32; 2],
     depth: bool,
 ) -> (Vec<DesignParameter>, Vec<LossNote>) {
-    let mut scan = crate::test_support::empty_container_scan();
-    scan.features.definitions.push(section(external_ids));
     let mut relations = model_relations(payload).expect("relations");
     if depth {
-        relations.model_dimensions.push((
-            5,
-            ModelDimension {
-                offset: 0,
-                dim_type: 62,
-                attribute: None,
-                feature_id: Some(40),
-                value: Some(10.0),
-            },
-        ));
+        relations.model_dimensions.push((5, element(10.0)));
     }
+    projected(
+        relations,
+        section(external_ids, [6, 7]),
+        vec![row(0, 30.0), row(1, 20.0)],
+    )
+}
+
+/// A depth element of feature 40.
+fn element(value: f64) -> ModelDimension {
+    ModelDimension {
+        offset: 0,
+        dim_type: 62,
+        attribute: None,
+        feature_id: Some(40),
+        value: Some(value),
+    }
+}
+
+/// The parameters and losses after `relations`, over one section and its
+/// dimension parameters.
+fn projected(
+    relations: ModelRelations,
+    definition: FeatureDefinition,
+    rows: Vec<Parameter>,
+) -> (Vec<DesignParameter>, Vec<LossNote>) {
+    let mut scan = crate::test_support::empty_container_scan();
+    scan.features.definitions.push(definition);
     scan.features.relations = Some(relations);
     let record = FeatureRecord::new(
         FeatureId::mint("creo:model:feature#40").expect("feature id"),
@@ -108,7 +124,7 @@ fn stated(
     );
     let mut carriers = SourceUnitCarriers::new(None);
     carriers.admit_feature(record.clone()).expect("feature");
-    for parameter in [row(0, 30.0), row(1, 20.0)] {
+    for parameter in rows {
         carriers.admit_parameter(parameter).expect("parameter");
     }
     let owners = Owners::new(&scan, &[&record], &[]).expect("owners");
@@ -214,6 +230,100 @@ fn a_relation_that_does_not_give_the_stored_value_is_not_stated() {
 fn a_dimension_without_an_element_is_not_stated() {
     let (parameters, losses) = stated(&large_text(TWENTY, 2, HALF), [0, 1], false);
     assert_eq!(parameters.len(), 3);
+    assert_eq!(
+        losses.iter().map(|loss| &loss.code).collect::<Vec<_>>(),
+        [&CreoLossCode::DesignRelationUnresolved.kind()]
+    );
+}
+
+#[test]
+fn an_identifier_list_in_another_order_is_refuted_by_the_row_value() {
+    // Row 0 holds 30 and is listed as `d7`, whose symbol holds 20.
+    let mut relations = model_relations(&large_text(TWENTY, 2, HALF)).expect("relations");
+    relations.model_dimensions.push((5, element(10.0)));
+    let (parameters, losses) = projected(
+        relations,
+        section([0, 1], [7, 6]),
+        vec![row(0, 30.0), row(1, 20.0)],
+    );
+    assert_eq!(
+        expression(&parameters, "d0"),
+        &signed_literal(30.0, (1.0, unit(UnitSymbol::Mm))).expect("stored")
+    );
+    let [loss] = losses.as_slice() else {
+        panic!("one note: {losses:?}");
+    };
+    assert_eq!(loss.code, CreoLossCode::DesignRelationUnresolved.kind());
+    assert!(loss.message.ends_with(": d7"), "{}", loss.message);
+}
+
+#[test]
+fn an_element_that_holds_another_value_than_its_symbol_is_not_joined() {
+    // `d5` holds 10 and its `dim_array` element holds 11.
+    let mut relations = model_relations(&large_text(TWENTY, 2, HALF)).expect("relations");
+    relations.model_dimensions.push((5, element(11.0)));
+    let (parameters, losses) = projected(
+        relations,
+        section([0, 1], [6, 7]),
+        vec![row(0, 30.0), row(1, 20.0)],
+    );
+    // The two rows and `WIDTH`, and no parameter for `d5`.
+    assert_eq!(parameters.len(), 3);
+    assert!(!parameters.iter().any(|parameter| {
+        parameter
+            .name
+            .as_ref()
+            .is_some_and(|held| held.as_str() == "d5")
+    }));
+    let [loss] = losses.as_slice() else {
+        panic!("one note: {losses:?}");
+    };
+    assert_eq!(loss.code, CreoLossCode::DesignRelationUnresolved.kind());
+    assert!(loss.message.ends_with(": d5"), "{}", loss.message);
+}
+
+/// Relations where each of `links` parameters is the square of the one before
+/// it, and `d5` is the last.
+fn squares(links: usize) -> ModelRelations {
+    let read = |index| Box::new(Term::Symbol(Symbol::Parameter(index)));
+    let mut statements = (1..=links)
+        .map(|index| Relation {
+            target: Symbol::Parameter(index),
+            value: Term::Multiply(read(index - 1), read(index - 1)),
+        })
+        .collect::<Vec<_>>();
+    statements.push(Relation {
+        target: Symbol::Dimension(0),
+        value: Term::Symbol(Symbol::Parameter(links)),
+    });
+    ModelRelations {
+        parameters: (0..=links)
+            .map(|index| UserParameter {
+                name: format!("P{index}"),
+                value: Some(1.0),
+            })
+            .collect(),
+        dimensions: vec![DimensionSymbol {
+            id: Some(5),
+            value: Some(1.0),
+        }],
+        statements: Some(statements),
+        model_dimensions: vec![(5, element(1.0))],
+    }
+}
+
+#[test]
+fn a_chain_of_squares_builds_each_parameter_once() {
+    let (parameters, losses) = projected(squares(60), section([0, 1], [6, 7]), Vec::new());
+    assert!(losses.is_empty(), "{losses:?}");
+    // `P0` to `P60` and `d5`.
+    assert_eq!(parameters.len(), 62);
+}
+
+#[test]
+fn a_chain_that_nests_too_many_terms_is_not_stated() {
+    let (parameters, losses) = projected(squares(200), section([0, 1], [6, 7]), Vec::new());
+    assert!(parameters.is_empty());
     assert_eq!(
         losses.iter().map(|loss| &loss.code).collect::<Vec<_>>(),
         [&CreoLossCode::DesignRelationUnresolved.kind()]

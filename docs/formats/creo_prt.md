@@ -7902,7 +7902,9 @@ operator, or function states no statement.
 **Section dimensions.** `dim_id_tab` of a section's `gsec3d_ptr` is an array of
 model dimension identifiers, one per row of the section's `dimtab_ptr`. The
 decoder joins a row to its identifier when the array and the complete table have
-the same length and each row's external identifier is its ordinal.
+the same length and each row's external identifier is its ordinal. A row or a
+`dim_array` element whose value is not the value of the dimension symbol is not
+joined.
 
 **Transfer.** A statement whose target is a dimension replaces the definition of
 that dimension's parameter with its value expression. A dimension that no

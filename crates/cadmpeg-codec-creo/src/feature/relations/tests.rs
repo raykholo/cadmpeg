@@ -138,6 +138,16 @@ fn a_symbol_row_count_that_the_rows_do_not_give_reads_no_statement() {
 }
 
 #[test]
+fn a_long_run_of_row_openers_without_a_nul_adds_no_row() {
+    let mut scalar = TWENTY.to_vec();
+    scalar.extend(std::iter::repeat_n(0xe3, 1 << 16));
+    assert_eq!(
+        model_relations(&large_text(&scalar, 2, HALF)),
+        model_relations(&large_text(TWENTY, 2, HALF))
+    );
+}
+
+#[test]
 fn a_payload_without_a_code_tree_has_no_relations() {
     assert_eq!(model_relations(b"\xe0\x00relsym_set_arr\x00"), None);
 }
