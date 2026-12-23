@@ -3492,15 +3492,16 @@ pub(crate) fn scan_bytes<'a>(
         &placement_sources,
         &feature_entity_tables,
     );
-    let blend_features = feature_rows
-        .iter()
-        .map(|row| row.feature_id)
-        .filter(|&id| {
-            feature::rows::unanimous_form(&feature_rows, id) == Some(feature::rows::BLEND_FORM)
-        })
-        .collect::<BTreeSet<_>>();
-    if !blend_features.is_empty() {
-        let sketch_planes = plane_local_systems_for_section_data(
+    let features_of_form = |form| {
+        feature_rows
+            .iter()
+            .map(|row| row.feature_id)
+            .filter(|&id| feature::rows::unanimous_form(&feature_rows, id) == Some(form))
+            .collect::<BTreeSet<_>>()
+    };
+    let blend_features = features_of_form(feature::rows::BLEND_FORM);
+    if !blend_features.is_empty() || !nonvisible_surface_rows.is_empty() {
+        let nonvisible_planes = plane_local_systems_for_section_data(
             ctx,
             nonvisible_geometry_sections.iter(),
             &nonvisible_rows_per_section,
@@ -3513,7 +3514,18 @@ pub(crate) fn scan_bytes<'a>(
             &blend_features,
             &feature_entity_tables,
             &placement_sources,
-            &sketch_planes,
+            &nonvisible_planes,
+        );
+        let mut two_section_features = features_of_form(feature::rows::TRAJECTORY_SWEEP_FORM);
+        two_section_features.extend(&blend_features);
+        placement::place_sections_on_start_caps(
+            &mut feature_section_transforms,
+            &feature_definitions,
+            &two_section_features,
+            &feature_entity_tables,
+            &placement_sources,
+            &nonvisible_surface_rows,
+            &nonvisible_planes,
         );
     }
     let (feature_entities, feature_entity_references) = feature_entity_graph(sections)?;

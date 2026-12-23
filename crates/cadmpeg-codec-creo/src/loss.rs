@@ -257,6 +257,8 @@ pub(crate) enum CreoLossCode {
     FeatureSweepPathInferred,
     /// A later blend section has the in-plane axes of the placed section.
     FeatureBlendSectionAxesInferred,
+    /// A section is on the start cap of its sweep, not on its stored sketch plane.
+    FeatureSectionPlaneInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A sweep profile circle is the only source of the sweep table that the
@@ -498,6 +500,7 @@ impl CreoLossCode {
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
+            Self::FeatureSectionPlaneInferred => "feature.section-plane-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
@@ -668,6 +671,7 @@ impl CreoLossCode {
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
+            | Self::FeatureSectionPlaneInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureBlendEdgeInferred
@@ -840,6 +844,7 @@ impl CreoLossCode {
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
+            | Self::FeatureSectionPlaneInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureBlendEdgeInferred
@@ -1064,6 +1069,7 @@ mod tests {
                 "feature.hole-direction-assumed",
                 "feature.sweep-path-inferred",
                 "feature.blend-section-axes-inferred",
+                "feature.section-plane-inferred",
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.blend-edge-inferred",
