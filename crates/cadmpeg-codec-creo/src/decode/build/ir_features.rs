@@ -26,7 +26,7 @@ use super::super::feature_history::draft::{
 use super::super::feature_history::link::link_feature_sketch_history;
 use super::super::feature_history::named::{named_operation_with, named_or_referenced_operation};
 use super::super::feature_history::outputs::{
-    feature_parameters, feature_reference_name, has_rejected_state, schema_operation_kind,
+    feature_parameters, feature_reference_name, left_out_for_states, schema_operation_kind,
     FeatureOutputIndex,
 };
 use super::super::feature_record::FeatureRecord;
@@ -140,7 +140,7 @@ pub(super) fn emit_model_features(
         carriers.features().iter().any(|feature| feature.id == *id)
     };
     for datum in &scan.planes.datums {
-        if listed_ids.contains(&datum.feature_id) || has_rejected_state(scan, datum.feature_id) {
+        if listed_ids.contains(&datum.feature_id) || left_out_for_states(scan, datum.feature_id) {
             continue;
         }
         let id = compose_feature_id(datum.feature_id)?;
@@ -221,7 +221,7 @@ pub(super) fn emit_model_features(
                 operation,
                 &schema_classes,
             )?,
-            Listing::Row(row) if !has_rejected_state(scan, row.feature_id) => emit_row_feature(
+            Listing::Row(row) if !left_out_for_states(scan, row.feature_id) => emit_row_feature(
                 ctx,
                 scan,
                 ir,

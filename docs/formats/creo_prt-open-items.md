@@ -1646,10 +1646,13 @@ color fit cannot replace the native value without an independent row identity.
 A positional `item_name` starts at the byte after the compact timestamp's
 `tm_year`. Repeated same-ID event names do
 not select a current native candidate; they project a common operation only when
-family, recipe, root schema class, and parent identifier agree.
+family, recipe, root schema class, and parent identifier agree. One identifier
+can have creation records with two feature types, each followed by a name of
+another family, with no deletion record between them.
 
-**Need.** Establish complete bounds and field types for each action-specific
-payload and its references. Agreement among same-ID names projects a common
+**Need.** Settle whether the later creation record replaces the earlier one,
+which would select the name that follows it. Establish complete bounds and field
+types for each action-specific payload and its references. Agreement among same-ID names projects a common
 operation, not a current candidate; a current candidate requires separate
 current-model ownership evidence.
 
@@ -2211,9 +2214,17 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Question.** Which bytes state the profile, direction, depth and end condition of a Protrusion whose feature id appears only in the `MdlStatus` operation-state list?
 
-**Known.** Such a Protrusion owns no feature definition, section transform, entity table, feature row, geometry table or surface row. Later features own the surface rows and definitions of the body. When the operation-state record admits the `protextrude` recipe, the decoder states the operation as an extrude with its output and leaves profile, direction, span and origin unstated; an operation name alone, with no admitted recipe, leaves the feature Native (`creo_prt.md` §6). An extrude whose section definition and cap-plane or other resolved extent evidence exist states a depth, direction and end condition that equal the body's face offsets along the sketch normal. Other recipe-only extrudes, such as a `cutextrude` operation state without a resolved definition or cap planes, can also leave direction and extent unresolved.
+**Known.** Such a Protrusion owns no feature definition, section transform, entity table, feature row, geometry table or surface row. One that the audit trail deletes is not part of the model (`creo_prt.md` §6); this item concerns one with no deletion record. Later features own the surface rows and definitions of the body. When the operation-state record admits the `protextrude` recipe, the decoder states the operation as an extrude with its output and leaves profile, direction, span and origin unstated; an operation name alone, with no admitted recipe, leaves the feature Native (`creo_prt.md` §6). An extrude whose section definition and cap-plane or other resolved extent evidence exist states a depth, direction and end condition that equal the body's face offsets along the sketch normal. Other recipe-only extrudes, such as a `cutextrude` operation state without a resolved definition or cap planes, can also leave direction and extent unresolved.
 
 **Need.** A part with one extruded protrusion, saved first with the depth at a known value and again with a second value, so that the changed bytes show which record holds the depth for such a protrusion. A model in which the first protrusion owns its definition would also show whether the missing records follow from a later regeneration.
+
+### DE-4066. Datum planes left by a deleted feature
+
+**Question.** Which record states that a datum plane created inside a feature was deleted with that feature?
+
+**Known.** `creo_prt.md` §6 omits a feature that the audit trail deletes. A `Datum Plane` operation state can have no current-model record while the audit trail holds no deletion record for its own identifier, beside a deleted feature. The decoder states it as a datum plane without placement. Numeric proximity and record order do not join it to the deleted feature.
+
+**Need.** A part with one extrude that uses a datum plane made during the extrude, saved before and after the extrude is deleted. The changed audit records show which field names the plane as part of the deleted feature.
 
 ### DE-53. Edges that a round or chamfer replaces
 
