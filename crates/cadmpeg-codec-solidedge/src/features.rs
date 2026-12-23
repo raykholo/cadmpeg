@@ -786,18 +786,18 @@ fn function_name(object: &Object<'_>) -> Option<String> {
 /// The function name of a `CLSID_JMPart` object and the object offset after
 /// its counted name, including the zero byte (§4.2).
 pub(crate) fn function_span(object: &Object<'_>) -> Option<(String, usize)> {
-    counted_name(object.bytes, function_object::BLOCK_COUNT)
+    name_after_block(object.bytes, function_object::BLOCK_COUNT)
 }
 
 /// The function name of a `CLSID_JMConstruction` object and the object offset
 /// after its counted name, including the zero byte (§12.1).
 pub(crate) fn construction_span(object: &Object<'_>) -> Option<(String, usize)> {
-    counted_name(object.bytes, construction_object::BLOCK_COUNT)
+    name_after_block(object.bytes, construction_object::BLOCK_COUNT)
 }
 
 /// The counted name after the counted block at `block_at`, and the offset
 /// after its zero byte.
-fn counted_name(bytes: &[u8], block_at: usize) -> Option<(String, usize)> {
+fn name_after_block(bytes: &[u8], block_at: usize) -> Option<(String, usize)> {
     let block = usize::try_from(View::u32_le_at(bytes, block_at)?).ok()?;
     let count_at = block_at.checked_add(4)?.checked_add(block)?;
     let count = usize::try_from(View::u32_le_at(bytes, count_at)?).ok()?;
@@ -808,6 +808,26 @@ fn counted_name(bytes: &[u8], block_at: usize) -> Option<(String, usize)> {
         return None;
     }
     Some((String::from_utf8(name.to_vec()).ok()?, end))
+}
+
+/// The offset after the one occurrence of `name` in `bytes` that follows its
+/// own `u32` byte count. `name` includes its zero byte. `None` where the bytes
+/// hold no counted occurrence or more than one.
+pub(crate) fn counted_name_end(bytes: &[u8], name: &[u8]) -> Option<usize> {
+    let mut ends = bytes
+        .windows(name.len())
+        .enumerate()
+        .filter_map(|(at, value)| {
+            (value == name
+                && at
+                    .checked_sub(4)
+                    .and_then(|start| View::u32_le_at(bytes, start))
+                    .and_then(|count| usize::try_from(count).ok())
+                    == Some(name.len()))
+            .then_some(at + name.len())
+        });
+    let end = ends.next()?;
+    ends.next().is_none().then_some(end)
 }
 
 /// The operation family of a function name. The families are the decoder's
@@ -1583,6 +1603,9 @@ pub(crate) fn project<'a>(
         if one_design_body {
             let record = crate::body_records::sole_design_body(&cluster, &types);
             crate::body_targets::project(&listed, record.as_ref(), ir, losses);
+            if crate::body_records::older::stores_no_record(&cluster, &types) {
+                crate::body_targets::unrecorded::project(&listed, ir, losses);
+            }
         }
     }
     let pending = ir
