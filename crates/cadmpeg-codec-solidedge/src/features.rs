@@ -24,8 +24,10 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 
+use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION, OFFSET_FUNCTION};
 use crate::layout::{
-    folder_object, function_object, group_feature_object, navigator_prefix, part_owner_bodies,
+    construction_object, folder_object, function_object, group_feature_object, navigator_prefix,
+    part_owner_bodies,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::parts_lite::DesignEntries;
@@ -100,7 +102,8 @@ pub(crate) struct Listed {
     pub(crate) suppressed: Option<bool>,
 }
 
-/// The state-word bit of a part function that states it suppressed (§4.3).
+/// The state-word bit of a part function or construction that states it
+/// suppressed (§4.3, §12.1).
 const SUPPRESSED_BIT: u32 = 0x10;
 /// The stream that names the feature-tree items (§4.3).
 const NAMES_STREAM: &str = "PartsLiteData";
@@ -155,6 +158,9 @@ pub(crate) enum Kind {
     /// A part function and its function name; `None` where the stored block
     /// does not read.
     Function(Option<String>),
+    /// A construction object and its function name; `None` where the object
+    /// does not hold exactly one.
+    Construction(Option<String>),
     /// A mirror copy or pattern.
     Group,
     /// A feature-tree folder and its member object identifiers; `None` where
@@ -313,9 +319,9 @@ fn follow_constructions(
     }
 }
 
-/// The predecessor of a construction object: the slot after its only counted
-/// `JM` function name (§4.2).
-fn construction_predecessor(bytes: &[u8]) -> Option<u32> {
+/// The function name of a construction object and the offset after it,
+/// including the zero byte: its only counted `JM` name (§4.2).
+pub(crate) fn construction_function(bytes: &[u8]) -> Option<(String, usize)> {
     let mut ends = bytes
         .windows(2)
         .enumerate()
@@ -324,12 +330,19 @@ fn construction_predecessor(bytes: &[u8]) -> Option<u32> {
             let count = View::u32_le_at(bytes, start.checked_sub(4)?)?;
             let end = start.checked_add(usize::try_from(count).ok()?)?;
             let (terminator, name) = bytes.get(start..end)?.split_last()?;
-            (*terminator == 0 && name.iter().all(u8::is_ascii_alphanumeric)).then_some(end)
+            (*terminator == 0 && name.iter().all(u8::is_ascii_alphanumeric)).then_some((name, end))
         });
-    let end = ends.next()?;
+    let (name, end) = ends.next()?;
     if ends.next().is_some() {
         return None;
     }
+    Some((String::from_utf8(name.to_vec()).ok()?, end))
+}
+
+/// The predecessor of a construction object: the slot after its function name
+/// (§4.2).
+fn construction_predecessor(bytes: &[u8]) -> Option<u32> {
+    let (_, end) = construction_function(bytes)?;
     View::u32_le_at(
         bytes,
         end.checked_add(crate::layout::feature_predecessor::PREVIOUS)?,
@@ -342,7 +355,7 @@ fn chain_assumption(cluster: &Cluster<'_>, types: &TypeTable, listed: &[Listed])
         "feature order uses the predecessor chain and unique mirror or pattern carriers".to_owned();
     if listed
         .iter()
-        .any(|entry| matches!(&entry.kind, Kind::Other(class) if class == CONSTRUCTION_CLASS))
+        .any(|entry| matches!(entry.kind, Kind::Construction(_)))
     {
         text.push_str(
             "; the chain passes through construction objects, whose predecessor is read after \
@@ -723,12 +736,17 @@ fn listed(cluster: &Cluster<'_>, types: &TypeTable, entries: &[u32]) -> Option<V
         };
         let kind = match class {
             PART_CLASS => Kind::Function(function_name(&object)),
+            CONSTRUCTION_CLASS => {
+                Kind::Construction(construction_function(object.bytes).map(|(name, _)| name))
+            }
             GROUP_CLASS => Kind::Group,
             FOLDER_CLASS => Kind::Folder(folder_members(&object)),
             other => Kind::Other(other.to_owned()),
         };
         let suppressed = match class {
             PART_CLASS => View::u32_le_at(object.bytes, function_object::STATE)
+                .map(|state| state & SUPPRESSED_BIT != 0),
+            CONSTRUCTION_CLASS => View::u32_le_at(object.bytes, construction_object::STATE)
                 .map(|state| state & SUPPRESSED_BIT != 0),
             GROUP_CLASS => View::u32_le_at(object.bytes, group_feature_object::SUPPRESSED)
                 .and_then(|state| match state {
@@ -845,15 +863,25 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
         Kind::Other(class) if class == "CLSID_JProfile" => Some(OperationFamily::Sketch),
         Kind::Function(Some(function)) => function_family(function),
         Kind::Other(class) if class == "ReferencePlaneObject" => Some(OperationFamily::Datum),
-        Kind::Function(None) | Kind::Other(_) => None,
+        Kind::Construction(Some(function)) if function == OFFSET_FUNCTION => {
+            Some(OperationFamily::Offset)
+        }
+        Kind::Construction(Some(function)) if function == EXTRUDE_FUNCTION => {
+            Some(OperationFamily::Extrude)
+        }
+        Kind::Construction(Some(function)) if function == INTERSECTION_FUNCTION => {
+            Some(OperationFamily::Curve)
+        }
+        Kind::Function(None) | Kind::Construction(_) | Kind::Other(_) => None,
         Kind::Folder(_) | Kind::Unreadable => return None,
     };
     if let Some(family) = family {
         return Some((FeatureOperation::unresolved(family), None));
     }
     let name = match kind {
-        Kind::Function(Some(function)) => function.as_str(),
+        Kind::Function(Some(function)) | Kind::Construction(Some(function)) => function.as_str(),
         Kind::Function(None) => PART_CLASS,
+        Kind::Construction(_) => CONSTRUCTION_CLASS,
         Kind::Other(class) => class.as_str(),
         Kind::Group | Kind::Folder(_) | Kind::Unreadable => return None,
     };
@@ -934,7 +962,9 @@ fn timeline(
             continue;
         }
         let (operation, unmapped) = operation(&entry.kind)?;
-        if let Some(name) = unmapped.filter(|name| name != "JMPartCopyFunction") {
+        let part_copy =
+            matches!(&entry.kind, Kind::Function(Some(name)) if name == "JMPartCopyFunction");
+        if let Some(name) = unmapped.filter(|_| !part_copy) {
             losses.push(SolidEdgeLossCode::FeatureKindUnknown.note(format!(
                 "feature object {:#x} is of kind {name}, which has no operation family; it is \
                  stated as a native operation",
@@ -1578,7 +1608,9 @@ pub(crate) fn project<'a>(
     crate::sketches::name_untyped_profiles(&cluster, &types, &listed, ir);
     if targets_at_end {
         let one_design_body = match design_entries {
-            DesignEntries::Sole => true,
+            DesignEntries::Sole { constructions } => {
+                crate::construction_features::states_each_body(&listed, constructions)
+            }
             DesignEntries::Absent => stored.sole,
             DesignEntries::Unproved => false,
         };

@@ -187,6 +187,54 @@ fn cylindrical_face_states_a_cylinder() {
     ));
 }
 
+fn face_picks_of(bytes: &[u8]) -> (Vec<cadmpeg_ir::design::selection::Picked>, bool) {
+    let object = crate::psm::Object {
+        id: 7,
+        form: 0,
+        flags: 0,
+        bytes,
+    };
+    let (selection, read) =
+        super::face_selection::<cadmpeg_ir::design::selection::Unordered>(&object);
+    match selection.picks {
+        cadmpeg_ir::design::selection::Picks::Named(picks) => (picks.into_vec(), read),
+        _ => (Vec::new(), read),
+    }
+}
+
+#[test]
+fn each_geometry_record_of_a_face_proxy_is_one_pick() {
+    // Two faces on one cylinder stay two picks.
+    let mut bytes = analytic(23);
+    bytes.extend(analytic(23));
+    let (picks, read) = face_picks_of(&bytes);
+    assert_eq!(picks.len(), 2);
+    assert!(read);
+    assert!(picks
+        .iter()
+        .all(|pick| pick.native.is_some() && pick.witness.is_some()));
+
+    // A face without a decoded carrier is a pick without geometry.
+    let mut other = analytic(24);
+    other[..6].copy_from_slice(&super::OTHER_FACE_CLASS);
+    bytes.extend(other);
+    let (picks, read) = face_picks_of(&bytes);
+    assert_eq!(picks.len(), 3);
+    assert!(!read);
+    assert_eq!(
+        picks.iter().filter(|pick| pick.witness.is_none()).count(),
+        1
+    );
+}
+
+#[test]
+fn a_record_of_an_edge_leaves_a_face_selection_unread() {
+    let mut bytes = analytic(23);
+    bytes.extend(analytic(16));
+    let (picks, read) = face_picks_of(&bytes);
+    assert!(picks.is_empty() && !read);
+}
+
 #[test]
 fn absent_geometry_keeps_the_pick_unread() {
     let object = crate::psm::Object {
@@ -378,12 +426,6 @@ fn a_face_selection_is_complete_when_each_stated_record_reads() {
 fn two_faces_on_one_cylinder_are_two_picks() {
     let both = [analytic(23), analytic(23)].concat();
     assert_eq!(faces_of(2, &both), (2, true));
-}
-
-#[test]
-fn a_record_of_an_edge_leaves_a_face_selection_unread() {
-    let mixed = [analytic(23), analytic(16)].concat();
-    assert_eq!(faces_of(2, &mixed), (0, false));
 }
 
 #[test]

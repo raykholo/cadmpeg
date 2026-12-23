@@ -1572,8 +1572,8 @@ pub(crate) use container::{
 mod navigator;
 use navigator::folder_body;
 pub(crate) use navigator::{
-    names_stream, navigator_body, navigator_body_last, navigator_body_sections, part_body,
-    part_body_state, NavigatorSection,
+    construction_body, names_stream, navigator_body, navigator_body_last, navigator_body_sections,
+    part_body, part_body_state, NavigatorSection,
 };
 
 mod profiles;

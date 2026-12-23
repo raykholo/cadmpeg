@@ -114,6 +114,12 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureConstructionOffsetAssumed,
     FeatureConstructionOffsetUnread,
     FeatureResultBodyUnread,
+    FeatureConstructionStateAssumed,
+    FeatureConstructionExtrudeAssumed,
+    FeatureConstructionExtrudeUnread,
+    FeatureConstructionIntersectionAssumed,
+    FeatureConstructionIntersectionUnread,
+    FeatureSweepCurvePathAssumed,
     FeatureMirrorLayoutAssumed,
     FamilyMemberUnread,
     FamilyReplacementAssumed,
@@ -511,6 +517,10 @@ impl SolidEdgeLossCode {
                 "feature.construction-offset-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
+            Self::FeatureConstructionStateAssumed => (
+                "feature.construction-state-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::FeatureConstructionOffsetUnread => (
                 "feature.construction-offset-unread",
                 LossTaxonomy::RecordNotTyped,
@@ -518,6 +528,26 @@ impl SolidEdgeLossCode {
             Self::FeatureResultBodyUnread => {
                 ("feature.result-body-unread", LossTaxonomy::RecordNotTyped)
             }
+            Self::FeatureConstructionExtrudeAssumed => (
+                "feature.construction-extrude-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureConstructionExtrudeUnread => (
+                "feature.construction-extrude-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::FeatureConstructionIntersectionAssumed => (
+                "feature.construction-intersection-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureConstructionIntersectionUnread => (
+                "feature.construction-intersection-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::FeatureSweepCurvePathAssumed => (
+                "feature.sweep-curve-path-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::FeaturePatternUnread => ("feature.pattern-unread", LossTaxonomy::RecordNotTyped),
             Self::FeaturePatternSenseUnread => {
                 ("feature.pattern-sense-unread", LossTaxonomy::RecordNotTyped)

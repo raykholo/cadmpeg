@@ -708,6 +708,18 @@ the feature as incomplete. A list that does not fit in the feature block adds
 `sketch.unread`; a profile that is not a stated sketch adds
 `feature.extent-unread`.
 
+A trace identifier can name a topology proxy in place of a profile. A proxy
+that holds the counted ASCII name `JMGetSmoothEdgeSeq` selects a sequence of
+edges of the curve that a construction object made. The `u32` identifier at 6
+bytes after that name, which includes its zero byte, names that construction
+object. The geometry records of the proxy (§7.6) hold the edges. When the
+object is an earlier intersection curve (§12.1), the decoder reads the trace as
+these edges in the result of that curve and charges
+`feature.sweep-curve-path-assumed`. A record that does not read charges
+`feature.selection-unread` and marks the feature as incomplete. A proxy that
+does not name such a curve, or that holds no readable edge, leaves the sweep
+unresolved and charges `feature.extent-unread`.
+
 The sweep scale pair consists of two `Double Value Object` references.
 Relative to the end of the section list, the start reference is at byte 600
 and the end reference is at byte 628. Each value is a dimensionless scale.
@@ -1297,6 +1309,13 @@ is a pick without geometry, named by the object identifier of the proxy and the
 zero-based index of the record, and the feature charges
 `feature.selection-unread`. A flange or a hem charges
 `sheet-metal.flange-field-unread` or `sheet-metal.hem-field-unread` instead.
+
+A proxy that selects several faces holds one geometry class identifier and one
+geometry record for each face. Two records can state the same cylinder, because
+two faces can lie on one cylinder. The decoder states one pick for each record,
+named by the object identifier of the proxy and the zero-based index of the
+record. A record of a geometry class that is not a face leaves the face
+selection unread.
 
 The fields at record offsets 1, 25 and 49 have the same positions as
 the center, normal and radius vector of the arc record in §15.6. The arc
@@ -2245,28 +2264,94 @@ The feature that creates a construction body is an object of class
 converted to a design body, and a `JMBodyStateToggleAssocFunction` feature is
 added. The class of the object does not state the role of the body.
 
+A `CLSID_JMConstruction` object stores one word more than a `CLSID_JMPart`
+object (§4.2) before its state word. The fields that follow have the order of
+the `CLSID_JMPart` object:
+
+| Offset | Field |
+| ---: | --- |
+| 12 | `u32` state word |
+| 136 | `u32` byte count `L`; `L` bytes, a `u32` byte count and the function name follow, as in §4.2 |
+
+The decoder reads bit `0x10` of the state word as the suppressed state and
+charges `feature.construction-state-assumed`: the bit is the one of a
+`CLSID_JMPart` object (§4.3).
+
+The decoder states a construction with a function that it does not read as a
+native operation with the function name and charges `feature.kind-unknown`.
+
 A construction object with the counted ASCII function name
 `JMOffsetSurfaceAssocFunc` stores an offset surface. The count includes the
-terminal zero byte. After the name, these slots hold object identifiers:
+terminal zero byte. The slot at 40 bytes after the name is the predecessor
+(§4.2); it does not name the source of the offset. These slots hold object
+identifiers of the offset:
 
 | Offset after name | Field |
 | ---: | --- |
-| 40 | source feature |
 | 68 | face topology proxy |
+| 96 | side `Double Value Object` |
 | 124 | distance dimension |
 
-The source must have class `CLSID_JMPart` or `CLSID_JMConstruction`.
-The face reference must have class `CLSID_JMTopologyProxy`. The distance
-reference must resolve to a finite dimension or scalar through the measure
-reader. A missing or invalid operand leaves the operation unresolved and
-charges `feature.construction-offset-unread`. The feature has unstated
-members when an operand is unresolved or the face selection is incomplete
-(§7.6). An incomplete face selection charges `feature.selection-unread`. The
-reader retains the source and proxy as a native selection. It reads the
-dimension in metres as the offset distance along the surface normals and
-the operation as a copy offset. This reading charges
-`feature.construction-offset-assumed`: the output closure remains unresolved,
-and so does face membership when the face selection is incomplete.
+The face reference must have class `CLSID_JMTopologyProxy`. The proxy holds
+one geometry record for each selected face (§7.6), and the construction body
+has one face for each record. The distance reference must resolve to a finite
+dimension or scalar through the measure reader. It is in metres. Side `1`
+offsets the faces against their outward normals. The decoder reads side `2`
+along them, as the extent side of §6.2. A distance of zero copies the faces in
+place, and the side then has no effect.
+A missing or invalid face or distance operand leaves the operation unresolved,
+marks the feature members unstated and charges
+`feature.construction-offset-unread`. When the side does not read, the decoder
+states the offset along the outward normals.
+
+The decoder reads the operation as a copy of the faces that makes a body of
+its own, combines with no other body, and is a solid where its faces enclose a
+volume. This reading charges `feature.construction-offset-assumed`. The
+operation does not change a design body, and a feature after it that needs the
+surface names it in its own operands. An incomplete face selection (§7.6)
+marks the feature members unstated and charges `feature.selection-unread`.
+
+A construction object with the counted ASCII function name
+`JMExtrudedSurfaceAssocFunc` stores an extruded surface. These slots hold
+object identifiers of the surface:
+
+| Offset after name | Field |
+| ---: | --- |
+| 72 | surface profile (§5.3) |
+| 100 | surface extent kind `Double Value Object` |
+| 128 | surface side `Double Value Object` |
+| 156 | surface depth dimension |
+
+The decoder reads extent kind `13` only. Side `1`, `2` and `3` have the
+meaning of the extent side of a protrusion (§6.2), and side `3` states the
+total depth of both sides. The depth slot names a `CLSID_JDim` or a
+`Double Value Object`, and the depth is in metres. The depth slot is not the
+depth slot of a protrusion (§6.1). The decoder reads the operation as an
+extrusion of the profile into a sheet body of its own and charges
+`feature.construction-extrude-assumed`. An unread operand leaves the operation
+unresolved, marks the feature members unstated and charges
+`feature.construction-extrude-unread`.
+
+A construction object with the counted ASCII function name
+`JMIntersectionCurveAssocFunc` stores the curve where the faces of two
+features meet. These slots hold object identifiers of topology proxies:
+
+| Offset after name | Field |
+| ---: | --- |
+| 68 | first face set proxy |
+| 96 | second face set proxy |
+
+Each proxy holds the counted ASCII name `JMGetAllFacesOfFeature`. The `u32`
+identifier at 22 bytes after that name, which includes its zero byte, names the
+feature whose faces the proxy selects. The decoder reads the operation as the
+intersection of the results of the two features and charges
+`feature.construction-intersection-assumed`. The two features are different
+steps before the curve. A proxy that does not state this leaves the operation
+unresolved, marks the feature members unstated and charges
+`feature.construction-intersection-unread`.
+
+An extruded surface and an intersection curve add no design body and change
+none.
 
 The bodies that an offset made are the construction bodies whose records
 (§12.3) name the offset object as their creator. A record of the creator form 2
@@ -2350,9 +2435,17 @@ target is all bodies in the input state when that state has one design body.
 The decoder states this target when no feature is rolled back and one of these
 conditions holds:
 
-- The stream has one body entry and its kind is 1.
+- The stream has one body entry of kind 1 and no other body entry.
+- The stream has one body entry of kind 1, each other body entry has kind 2, and
+  the number of entries of kind 2 is the number of construction features that
+  are not suppressed.
 - The stream has no body entry, and the document stores one body, in one
   region, without the construction role.
+
+A construction body is in the state after the first active construction
+feature. All bodies are then not the target, so that the target of that feature
+and of each feature after it stays unread. A `CLSID_JMConstruction` object
+(§12.1) keeps the number of design bodies.
 
 The creator is the first active listed feature that can change a body. It is a
 protrusion, base tab or base contour flange. The feature name of a body entry

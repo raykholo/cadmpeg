@@ -15,6 +15,8 @@ pub(crate) mod unrecorded;
 
 /// State the target of each Boolean feature and hole of a document that has one
 /// design body in its final state. `record` is the body record of that body.
+/// After an active construction the state also holds a construction body, so
+/// that all bodies are not the target.
 pub(crate) fn project(
     listed: &[Listed],
     record: Option<&DesignBody>,
@@ -22,9 +24,13 @@ pub(crate) fn project(
     losses: &mut Vec<LossNote>,
 ) {
     let proved = proofs(listed);
+    let constructed = crate::construction_features::active(listed).next();
     let record = record.filter(|record| holds_one_body(listed, record));
     let mut assumed = 0_usize;
     for (entry, single) in listed.iter().zip(proved) {
+        if constructed.is_some_and(|first| first.object == entry.object) {
+            break;
+        }
         let recorded = !single
             && entry.suppressed == Some(false)
             && record.is_some_and(|record| record.features.contains(&entry.object));
@@ -127,7 +133,9 @@ fn effect(entry: &Listed) -> BodyEffect {
         return BodyEffect::Unknown;
     }
     match &entry.kind {
-        Kind::Folder(_) => BodyEffect::None,
+        // The counted bodies are design bodies; a construction object makes a
+        // construction body.
+        Kind::Folder(_) | Kind::Construction(_) => BodyEffect::None,
         Kind::Other(class)
             if matches!(class.as_str(), "CLSID_JProfile" | "ReferencePlaneObject") =>
         {
@@ -196,5 +204,59 @@ mod tests {
         let mut cut_first = listed;
         cut_first.swap(0, 2);
         assert_eq!(super::proofs(&cut_first), [false; 4]);
+    }
+
+    #[test]
+    fn a_construction_keeps_the_design_body_count() {
+        use crate::features::{Kind, Listed};
+
+        let entry = |object, kind| Listed {
+            object,
+            kind,
+            suppressed: Some(false),
+        };
+        let construction = |name: Option<&str>| Kind::Construction(name.map(str::to_owned));
+        let part = |name: &str| Kind::Function(Some(name.to_owned()));
+        let mut listed = [
+            entry(0, part("JMProtrusionFunction")),
+            entry(1, construction(Some("JMOffsetSurfaceAssocFunc"))),
+            entry(2, part("JMCutoutFunction")),
+            entry(3, part("JMProtrusionFunction")),
+        ];
+        assert_eq!(super::proofs(&listed), [false, true, true, true]);
+        for name in [Some("JMMysteryFunction"), None] {
+            listed[1].kind = construction(name);
+            assert_eq!(super::proofs(&listed), [false, true, true, true]);
+        }
+        listed[1].suppressed = None;
+        assert_eq!(super::proofs(&listed), [false, true, true, true]);
+    }
+
+    #[test]
+    fn construction_surfaces_and_curves_add_no_design_body() {
+        let entry = |object, kind| crate::features::Listed {
+            object,
+            kind,
+            suppressed: Some(false),
+        };
+        let construction = |object, name: &str| {
+            entry(
+                object,
+                crate::features::Kind::Construction(Some(name.to_owned())),
+            )
+        };
+        let function = |object, name: &str| {
+            entry(
+                object,
+                crate::features::Kind::Function(Some(name.to_owned())),
+            )
+        };
+        let listed = [
+            construction(1, "JMExtrudedSurfaceAssocFunc"),
+            construction(2, "JMIntersectionCurveAssocFunc"),
+            function(3, "JMProtrusionFunction"),
+            function(4, "JMCutoutFunction"),
+        ];
+        assert_eq!(super::proofs(&listed), [false, false, false, true]);
     }
 }
