@@ -16,10 +16,11 @@ use cadmpeg_ir::design::options::{
     BodyForm, CornerRound, NativeOption, NativeOptions, Thickness, ThinWall, WallSide,
 };
 use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{FiniteReal, Length, PositiveLength};
 
-use super::contour::side::thickness_side;
+use super::contour::side::{thickness_side, walk_chord};
 use super::{code_of, features_of, option_key, positive};
 use crate::extents::{double_slot, is, output, profile_selection, MM_PER_M};
 use crate::features::{feature_id, Listed};
@@ -27,7 +28,7 @@ use crate::layout::lofted_flange_slots as slots;
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{
-    loft_section_words, profile_side_curves, stated_sketch, LOFTED_FLANGE_FUNCTION,
+    loft_section_words, profile_frame, profile_side_curves, stated_sketch, LOFTED_FLANGE_FUNCTION,
     LOFT_SECTION_STRIDE,
 };
 
@@ -36,6 +37,21 @@ const MIN_SECTIONS: usize = 2;
 /// The thickness side values: the left and the right of the profile walk.
 const LEFT_OF_WALK: f64 = 1.0;
 const RIGHT_OF_WALK: f64 = 2.0;
+/// The smallest cosine that states two directions as not square to each other.
+const EPS_COSINE: f64 = 1e-9;
+
+/// The directions of a section in model space.
+struct Heading {
+    /// The sketch normal.
+    normal: Vector3,
+    /// From the start to the end of the walk.
+    walk: Vector3,
+}
+
+/// Whether the angle between `a` and `b` is less than a right angle.
+fn same_way(a: Vector3, b: Vector3) -> bool {
+    a.dot(b) > EPS_COSINE * a.norm() * b.norm()
+}
 
 /// A lofted flange feature.
 struct Flange<'c, 'a> {
@@ -79,8 +95,45 @@ impl Flange<'_, '_> {
             .collect()
     }
 
+    /// The sketch normal and the walk direction of the section `profile`.
+    fn heading(&self, profile: u32) -> Result<Heading, String> {
+        let frame = profile_frame(self.cluster, self.types, profile)
+            .ok_or_else(|| "a section frame does not read".to_owned())?;
+        let (u, v) = walk_chord(self.cluster, self.types, profile)?;
+        let (x, y) = (Vector3::from(frame.x_axis), Vector3::from(frame.y_axis));
+        Ok(Heading {
+            normal: Vector3::from(frame.z_axis),
+            walk: Vector3::new(x.x * u + y.x * v, x.y * u + y.y * v, x.z * u + y.z * v),
+        })
+    }
+
+    /// Check that side values mean one side of the sheet on each section: the
+    /// sketch normals and the walks point the same way as those of the first
+    /// section.
+    fn same_headings(&self) -> Result<(), String> {
+        let headings = self
+            .profiles
+            .iter()
+            .map(|&profile| self.heading(profile))
+            .collect::<Result<Vec<_>, _>>()?;
+        let Some((first, rest)) = headings.split_first() else {
+            return Err("the feature has no section".to_owned());
+        };
+        if !rest.iter().all(|next| same_way(first.normal, next.normal)) {
+            return Err(
+                "the section sketch normals do not point the same way, and the normal that the \
+                 side value uses is not known"
+                    .to_owned(),
+            );
+        }
+        if !rest.iter().all(|next| same_way(first.walk, next.walk)) {
+            return Err("the walks along the sections do not run the same way".to_owned());
+        }
+        Ok(())
+    }
+
     /// The wall side that each section states, relative to the first curve of
-    /// its sketch. The sections must agree.
+    /// its sketch. The sections must agree, in their labels and in model space.
     fn side(&self, ir: &CadIr) -> Result<WallSide, String> {
         let stored = self.value(slots::THICKNESS_SIDE, "thickness side")?;
         let left = if is(stored, LEFT_OF_WALK) {
@@ -91,6 +144,7 @@ impl Flange<'_, '_> {
             return Err(format!("the thickness side {stored} is not stated"));
         };
         let mut sides = self.wall_sides(ir, left)?;
+        self.same_headings()?;
         let first = sides
             .pop()
             .ok_or_else(|| "the feature has no section".to_owned())?;
@@ -280,6 +334,13 @@ pub(crate) fn project(
                 continue;
             }
         };
+        let side_stated = matches!(
+            &loft.output.body,
+            Some(BodyForm::Thin(ThinWall {
+                thickness: Thickness::OneSide { side: Some(_), .. },
+                ..
+            }))
+        );
         let id = feature_id(entry);
         if let Some(feature) = ir.design.features.iter_mut().find(|row| row.id == id) {
             feature.definition.operation = FeatureOperation::Loft(Box::new(loft));
@@ -287,14 +348,15 @@ pub(crate) fn project(
                 feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
             }
         }
-        losses.push(
-            SolidEdgeLossCode::SheetMetalLoftedFlangeAssumed.note(format!(
-                "the lofted flange of feature object {entry:#x} is read as a thin-walled loft \
-                 through its sections: the operand order gives thickness, side, inside bend radius \
-                 and neutral factor, and side value 1 is assumed to be the left of the walk from \
-                 the first member of each section profile"
-            )),
-        );
+        if side_stated {
+            losses.push(
+                SolidEdgeLossCode::SheetMetalLoftedFlangeAssumed.note(format!(
+                    "the wall side of the lofted flange of feature object {entry:#x} is stated \
+                     on the assumption that the walk of each section profile starts at its first \
+                     member"
+                )),
+            );
+        }
         losses.push(
             SolidEdgeLossCode::SheetMetalLoftedFlangeNotTransferred.note(format!(
                 "the neutral factor and the option code of the lofted flange of feature object \

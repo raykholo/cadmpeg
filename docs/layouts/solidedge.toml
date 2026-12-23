@@ -5947,7 +5947,7 @@ name = "thickness"
 offset = 112
 type = "u32"
 source = "spec"
-anchor = "| 112 + 20·`n` | `Double Value Object`, read as the sheet thickness |"
+anchor = "| 112 + 20·`n` | `Double Value Object` sheet thickness |"
 
 [[record.gap]]
 offset = 116
@@ -5959,7 +5959,7 @@ name = "thickness_side"
 offset = 140
 type = "u32"
 source = "spec"
-anchor = "| 140 + 20·`n` | `Double Value Object`, read as the thickness side |"
+anchor = "| 140 + 20·`n` | `Double Value Object` thickness side |"
 
 [[record.gap]]
 offset = 144
@@ -5971,7 +5971,7 @@ name = "radius"
 offset = 168
 type = "u32"
 source = "spec"
-anchor = "| 168 + 20·`n` | `Double Value Object`, read as the inside bend radius |"
+anchor = "| 168 + 20·`n` | `Double Value Object` inside bend radius |"
 
 [[record.gap]]
 offset = 172
@@ -5983,7 +5983,7 @@ name = "neutral_factor"
 offset = 196
 type = "u32"
 source = "spec"
-anchor = "| 196 + 20·`n` | `Double Value Object`, read as the neutral factor |"
+anchor = "| 196 + 20·`n` | `Double Value Object` neutral factor |"
 
 [[record.gap]]
 offset = 200

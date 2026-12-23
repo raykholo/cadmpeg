@@ -3549,29 +3549,40 @@ function name:
 
 | Bytes after the name | Object |
 | ---: | --- |
-| 112 + 20·`n` | `Double Value Object`, read as the sheet thickness |
-| 140 + 20·`n` | `Double Value Object`, read as the thickness side |
-| 168 + 20·`n` | `Double Value Object`, read as the inside bend radius |
-| 196 + 20·`n` | `Double Value Object`, read as the neutral factor |
+| 112 + 20·`n` | `Double Value Object` sheet thickness |
+| 140 + 20·`n` | `Double Value Object` thickness side |
+| 168 + 20·`n` | `Double Value Object` inside bend radius |
+| 196 + 20·`n` | `Double Value Object` neutral factor |
 | 224 + 20·`n` | `Double Value Object`, read as the option code |
 
-Lengths are metres.
+Lengths are metres. The neutral factor and the inside bend radius are the
+values of the feature, which can differ from the values of the document.
+
+The section profiles lie on one surface of the sheet. The thickness side is
+`1` for the left and `2` for the right side of the walk along a section
+profile, seen against the sketch normal. The thickness is measured square to
+the sheet. The inside bend radius is the radius on the concave side of a bend,
+for both thickness sides.
 
 The decoder states a loft through the section sketches with a thin wall. The
 wall has the thickness on one side of the profiles. Its corners are round with
 the inside bend radius on the concave side, and with the sum of the radius and
-the thickness on the convex side. The reading of
-the five slots is an assumption (DR-4390). The decoder also assumes that the
-section profiles lie on one surface of the sheet, and that side `1` is the left and side `2` the right of the walk of each
-section profile, which starts as the walk of a base contour flange does
-(§15.5). It charges `sheet-metal.lofted-flange-assumed` for these readings.
+the thickness on the convex side.
 
-The side is relative to the first curve of each section sketch. When these
-curves give different sides, the decoder states no side. When a section is not
-one open chain of lines, the bend radius stays the native option
-`solidedge:inside_bend_radius` and the corners are not stated. These cases, and
-a slot other than the thickness that does not read, mark the feature members
-unstated and charge `sheet-metal.lofted-flange-unread`.
+The decoder assumes that the walk of each section profile starts as the walk of
+a base contour flange does (§15.5). It charges
+`sheet-metal.lofted-flange-assumed` for each stated side (DR-4390).
+
+The side is relative to the first curve of each section sketch. The decoder
+states no side when these curves give different sides, when the sketch normals
+of two sections do not point the same way, or when the walks along two sections
+do not run the same way. Two directions point the same way when the angle
+between them is less than a right angle. The direction of a walk is the vector
+from its start to its end. When a section is not one open chain of lines, the
+bend radius stays the native option `solidedge:inside_bend_radius` and the
+corners are not stated. These cases, and a slot other than the thickness that
+does not read, mark the feature members unstated and charge
+`sheet-metal.lofted-flange-unread`.
 
 A feature with fewer than two sections that are stated sketches, or without a
 positive thickness, stays unresolved with `sheet-metal.lofted-flange-unread`.

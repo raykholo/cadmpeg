@@ -466,13 +466,13 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). Compare the changed slots in the sheet-metal rule and function objects.
 
-### DR-4390. Lofted flange operands
+### DR-4390. Lofted flange walk, sketch normals and option code
 
-**Question.** Which slot of a lofted flange (§15.8) holds the thickness and which holds the inside bend radius, which side of a section profile does each side value select, and what does the option code select?
+**Question.** Where does the walk that the thickness side of a lofted flange (§15.8) uses start? Which normal does the side value use when two section sketches have opposite normals? What does the option code select?
 
-**Known.** The five slots after the section list hold two positive lengths with a side value between them, a value between 0 and 1, and a whole-number code. The decoder reads them as thickness, side, inside bend radius, neutral factor and option code, in the order in which a base contour flange stores the same fields (§15.5). It charges `sheet-metal.lofted-flange-assumed`. A construction object with function `JMLoftedSurfaceAssocFunc` stores its section profiles in the same list form; its other operands are not read, and it stays a native operation.
+**Known.** Side `1` is the left and side `2` the right of a walk that starts at the first listed member, when that member is an end of the profile, is stored in the direction of the walk, and the sketch normals are equal. The decoder charges `sheet-metal.lofted-flange-assumed` for the start of the walk. It states no side for sketch normals that do not point the same way. The option code is equal in features that differ in thickness, bend radius, thickness side and section width. A construction object with function `JMLoftedSurfaceAssocFunc` stores its section profiles in the same list form; its other operands are not read, and it stays a native operation.
 
-**Need.** Save a lofted flange between two open profiles of two lines with a bend radius that differs from the thickness. Save one copy for each change: the thickness, the bend radius, the material side, the neutral factor, the bend method and the relief. Save one lofted surface with an exported body.
+**Need.** Save lofted flanges between two open profiles in which the first listed member is the middle line, or is stored against the walk. Save one with opposite sketch normals. Save one copy for each change of the bend method and the reliefs. Export each body. Save one lofted surface with an exported body.
 
 ### DR-4065E. Unread secondary and tertiary unit settings
 

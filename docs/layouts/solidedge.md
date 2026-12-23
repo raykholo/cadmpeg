@@ -2499,10 +2499,10 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 112 | 4 | `thickness` | `u32` | little | spec | \| 112 + 20·`n` \| `Double Value Object`, read as the sheet thickness \| |
-| 140 | 4 | `thickness_side` | `u32` | little | spec | \| 140 + 20·`n` \| `Double Value Object`, read as the thickness side \| |
-| 168 | 4 | `radius` | `u32` | little | spec | \| 168 + 20·`n` \| `Double Value Object`, read as the inside bend radius \| |
-| 196 | 4 | `neutral_factor` | `u32` | little | spec | \| 196 + 20·`n` \| `Double Value Object`, read as the neutral factor \| |
+| 112 | 4 | `thickness` | `u32` | little | spec | \| 112 + 20·`n` \| `Double Value Object` sheet thickness \| |
+| 140 | 4 | `thickness_side` | `u32` | little | spec | \| 140 + 20·`n` \| `Double Value Object` thickness side \| |
+| 168 | 4 | `radius` | `u32` | little | spec | \| 168 + 20·`n` \| `Double Value Object` inside bend radius \| |
+| 196 | 4 | `neutral_factor` | `u32` | little | spec | \| 196 + 20·`n` \| `Double Value Object` neutral factor \| |
 | 224 | 4 | `option_code` | `u32` | little | spec | \| 224 + 20·`n` \| `Double Value Object`, read as the option code \| |
 
 Unstated regions:
