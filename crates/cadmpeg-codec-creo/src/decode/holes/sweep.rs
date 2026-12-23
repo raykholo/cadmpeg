@@ -10,7 +10,7 @@ use cadmpeg_ir::scalar::NonZeroLength;
 use crate::container::ContainerScan;
 
 use super::super::sweep::planes::{
-    feature_outline_plane, feature_outline_planes, FeatureOutlinePlane,
+    feature_outline_plane, feature_outline_planes, start_cap_lies_on_section, FeatureOutlinePlane,
 };
 use super::super::uniqueness::exactly_one;
 use super::placement::{
@@ -266,6 +266,8 @@ pub(in crate::decode) fn circular_sweep_cylinder_from_cap_outlines(
 pub(in crate::decode) struct CircularSweepGeometry<'a> {
     pub(in crate::decode) cylinder_rows: Vec<&'a crate::surface::SurfaceRow>,
     pub(in crate::decode) section_definition_id: Option<u32>,
+    /// Whether the extent starts on the section plane.
+    pub(in crate::decode) measured_from_section: bool,
     pub(in crate::decode) direction: [f64; 3],
     pub(in crate::decode) extent: ExtrudeExtent,
     pub(in crate::decode) geometry: CylinderSurface,
@@ -356,6 +358,7 @@ pub(in crate::decode) fn single_cap_circular_sweep_geometry<'a>(
     Some(CircularSweepGeometry {
         cylinder_rows,
         section_definition_id: Some(definition_id),
+        measured_from_section: true,
         direction,
         extent,
         geometry,
@@ -372,7 +375,7 @@ pub(in crate::decode) fn circular_sweep_operation(
         profile,
         travel: Travel::new(sweep.direction),
         extent: Some(sweep.extent),
-        measured_from_section: sweep.section_definition_id.is_some(),
+        measured_from_section: sweep.measured_from_section,
         effect,
         solid,
     })
@@ -458,10 +461,18 @@ pub(in crate::decode) fn two_cap_circular_sweep_geometry<'a>(
         Some((cylinder_row, direction, extent, geometry))
     })();
     let (cylinder_row, direction, extent, geometry) = candidate?;
+    let measured_from_section = exactly_one(
+        scan.features
+            .section_transforms
+            .iter()
+            .filter(|transform| transform.feature_id == Some(feature_id)),
+    )
+    .is_some_and(|transform| start_cap_lies_on_section(scan, feature_id, transform, direction));
     let cylinder_rows = vec![cylinder_row];
     Some(CircularSweepGeometry {
         cylinder_rows,
         section_definition_id: None,
+        measured_from_section,
         direction,
         extent,
         geometry,

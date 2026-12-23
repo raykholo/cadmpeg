@@ -29,6 +29,7 @@ fn circular_sweep_projects_profile_direction_and_extent() {
     let mut sweep = CircularSweepGeometry {
         cylinder_rows: rows.iter().collect(),
         section_definition_id: None,
+        measured_from_section: false,
         direction: [0.0, 0.0, -1.0],
         extent: ExtrudeExtent::OneSided(NonZeroLength::new(6.5).expect("nonzero length fixture")),
         geometry: CylinderSurface::try_new(
@@ -60,7 +61,7 @@ fn circular_sweep_projects_profile_direction_and_extent() {
             solid: Some(true),
         })
     );
-    sweep.section_definition_id = Some(1);
+    sweep.measured_from_section = true;
     assert!(matches!(
         circular_sweep_operation(Profile::Unread, &sweep, Effect::Join, Some(true)),
         Operation::Extrude(Extrude {

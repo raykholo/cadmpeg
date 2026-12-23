@@ -282,6 +282,47 @@ fn two_cap_circular_sweep_joins_materialized_caps_and_one_cylinder() {
 
     scan.features.entity_tables[0].unmark_surface_id(831);
     assert!(two_cap_circular_sweep_geometry(&scan, 825).is_none());
+    scan.features.entity_tables[0].mark_surface_id(831);
+
+    // The start cap 828 stands at y = 4. Without its envelope, the section
+    // plane is not proven to hold it.
+    let section_at = |station| {
+        crate::placement::FeatureSectionTransform::new(
+            917,
+            Some(825),
+            [-12.5, station, 0.0],
+            [0.0, -1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            20,
+        )
+        .expect("valid section frame")
+    };
+    let starts_on_section = |scan: &crate::container::ContainerScan| {
+        two_cap_circular_sweep_geometry(scan, 825)
+            .expect("two-cap sweep")
+            .measured_from_section
+    };
+    scan.features.section_transforms.push(section_at(4.0));
+    assert!(!starts_on_section(&scan));
+    let mut start = scan.planes.envelopes[0].clone();
+    start.surface_id = 828;
+    start.envelope = crate::surface::PlaneEnvelope::Standard {
+        bounds_2d: [[None; 2]; 2],
+        corners_3d: [
+            [Some(-13.25), Some(4.0), Some(-0.75)],
+            [Some(-11.75), Some(4.0), Some(0.75)],
+        ],
+    };
+    scan.planes.envelopes.push(start);
+    assert!(starts_on_section(&scan));
+    // A section at the other cap, a second section, and no section.
+    scan.features.section_transforms[0] = section_at(-4.0);
+    assert!(!starts_on_section(&scan));
+    scan.features.section_transforms[0] = section_at(4.0);
+    scan.features.section_transforms.push(section_at(4.0));
+    assert!(!starts_on_section(&scan));
+    scan.features.section_transforms.clear();
+    assert!(!starts_on_section(&scan));
 }
 
 #[test]
