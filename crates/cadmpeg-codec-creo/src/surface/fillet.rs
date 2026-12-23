@@ -42,11 +42,43 @@ pub(crate) struct FilletSurfaceCarrier {
     pub(crate) par_v: [f64; 2],
 }
 
-#[derive(Debug, Clone)]
-struct DecodedFilletSpline {
-    points: Vec<[f64; 3]>,
-    end_tangents: [[f64; 3]; 2],
-    params: Vec<f64>,
+/// One interpolation spline of a surface body.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct InterpolationSpline {
+    /// The interpolated model points.
+    pub(crate) points: Vec<[f64; 3]>,
+    /// The derivatives at the first and the last point with respect to
+    /// `params`.
+    pub(crate) end_tangents: [[f64; 3]; 2],
+    /// The parameter of each point.
+    pub(crate) params: Vec<f64>,
+}
+
+/// The angular literals that a surface body can state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AngularLiterals {
+    /// `pi` and `2 pi`, each as one byte.
+    FilletSpline,
+    /// Each quarter-turn literal, as one byte and as the base of a low-byte
+    /// replacement.
+    RuledSpline,
+}
+
+impl AngularLiterals {
+    fn token(self, token: u8) -> Option<u64> {
+        let angle = match self {
+            Self::FilletSpline if !matches!(token, 0x11 | 0x13) => None,
+            Self::FilletSpline | Self::RuledSpline => scalar::sweep::angle(token),
+        };
+        constant_bits(token).or_else(|| angle.map(f64::to_bits))
+    }
+
+    fn selector(self, selector: u8) -> Option<u64> {
+        constant_bits(selector).or_else(|| match self {
+            Self::FilletSpline => None,
+            Self::RuledSpline => scalar::sweep::angle(selector).map(f64::to_bits),
+        })
+    }
 }
 
 /// First two IEEE-754 bytes for a DICT-encoded coordinate prefix inside a
@@ -93,11 +125,12 @@ fn decode_grouped_ieee(head: u8, view: &mut View<'_>, raw: &mut [u8; 8]) -> Opti
     Some(())
 }
 
-/// Decode one scalar token (or stateful repeat run) inside a `fillet_srf` stream.
+/// Decode one scalar token (or stateful repeat run) of a surface spline stream.
 fn decode_scalar_run(
     body: &[u8],
     offset: usize,
     previous: Option<f64>,
+    literals: AngularLiterals,
 ) -> Option<(f64, usize, usize)> {
     let mut view = View::over_retained(body).child(offset, body.len())?;
     let head = view.u8()?;
@@ -117,17 +150,12 @@ fn decode_scalar_run(
     match head {
         0x00..=0x02 => {
             let selector = view.u8()?;
-            raw = constant_bits(selector)?.to_be_bytes();
+            raw = literals.selector(selector)?.to_be_bytes();
             let tail_len = usize::from(head) + 1;
             let tail = view.take(tail_len)?;
             raw.get_mut(8 - tail_len..)?.copy_from_slice(tail);
         }
-        0x04 | 0x05 | 0x0d | 0x0e | 0x0f | 0x10 | 0x18 => {
-            raw = constant_bits(head)?.to_be_bytes();
-        }
-        // Angular literals: single-byte forms only, not `00..=02` selectors.
-        0x11 => raw = std::f64::consts::PI.to_bits().to_be_bytes(),
-        0x13 => raw = std::f64::consts::TAU.to_bits().to_be_bytes(),
+        0x03..=0x18 => raw = literals.token(head)?.to_be_bytes(),
         0x19..=0x4a => decode_grouped_ieee(head, &mut view, &mut raw)?,
         0x4b..=0xdf => {
             raw[..2].copy_from_slice(&fillet_dict_head(head)?.to_be_bytes());
@@ -152,11 +180,20 @@ fn decode_scalar_run(
 
 /// Read `count` scalars of a spline stream from `offset`, with the end offset.
 pub(crate) fn read_scalars(body: &[u8], offset: usize, count: usize) -> Option<(Vec<f64>, usize)> {
+    read_scalars_with(body, offset, count, AngularLiterals::FilletSpline)
+}
+
+pub(super) fn read_scalars_with(
+    body: &[u8],
+    offset: usize,
+    count: usize,
+    literals: AngularLiterals,
+) -> Option<(Vec<f64>, usize)> {
     let mut values = Vec::with_capacity(count.min(MAX_FILLET_SPLINE_POINTS * 3));
     let mut cursor = offset;
     let mut previous = None;
     while values.len() < count {
-        let (value, repeat, next) = decode_scalar_run(body, cursor, previous)?;
+        let (value, repeat, next) = decode_scalar_run(body, cursor, previous, literals)?;
         let new_len = values.len().checked_add(repeat)?;
         if new_len > count {
             return None;
@@ -168,9 +205,14 @@ pub(crate) fn read_scalars(body: &[u8], offset: usize, count: usize) -> Option<(
     Some((values, cursor))
 }
 
-fn read_points(body: &[u8], offset: usize, count: usize) -> Option<(Vec<[f64; 3]>, usize)> {
+fn read_points(
+    body: &[u8],
+    offset: usize,
+    count: usize,
+    literals: AngularLiterals,
+) -> Option<(Vec<[f64; 3]>, usize)> {
     let scalar_count = count.checked_mul(3)?;
-    let (scalars, end) = read_scalars(body, offset, scalar_count)?;
+    let (scalars, end) = read_scalars_with(body, offset, scalar_count, literals)?;
     let mut points = Vec::with_capacity(count);
     for chunk in scalars.chunks_exact(3) {
         points.push([chunk[0], chunk[1], chunk[2]]);
@@ -178,7 +220,7 @@ fn read_points(body: &[u8], offset: usize, count: usize) -> Option<(Vec<[f64; 3]
     Some((points, end))
 }
 
-fn skip_optional_ref(body: &[u8], offset: usize) -> Option<usize> {
+pub(super) fn skip_optional_ref(body: &[u8], offset: usize) -> Option<usize> {
     if body.get(offset) != Some(&psb::token::ENTITY_REF) {
         return Some(offset);
     }
@@ -206,7 +248,11 @@ fn read_positional_spline_header(body: &[u8], offset: usize) -> Option<(u32, usi
     .then_some((tan_cond, cursor))
 }
 
-fn read_named_field_prefix(body: &[u8], offset: usize, name: &str) -> Option<(u8, usize)> {
+pub(super) fn read_named_field_prefix(
+    body: &[u8],
+    offset: usize,
+    name: &str,
+) -> Option<(u8, usize)> {
     (body.get(offset) == Some(&psb::token::NAMED_RECORD)).then_some(())?;
     let field_type = *body.get(offset + 1)?;
     let name_bytes = name.as_bytes();
@@ -216,12 +262,13 @@ fn read_named_field_prefix(body: &[u8], offset: usize, name: &str) -> Option<(u8
         .then_some((field_type, name_end + 1))
 }
 
-fn read_positional_spline_block(
+pub(super) fn read_positional_spline_block(
     body: &[u8],
     offset: usize,
     inherited_count: Option<usize>,
     allow_named_tangents: bool,
-) -> Option<(DecodedFilletSpline, usize)> {
+    literals: AngularLiterals,
+) -> Option<(InterpolationSpline, usize)> {
     let (tan_cond, mut cursor) = read_positional_spline_header(body, offset)?;
     let count = if body.get(cursor) == Some(&0xfc) {
         let (explicit, next) = psb::complete_compact_int(body, cursor + 1)?;
@@ -233,7 +280,7 @@ fn read_positional_spline_block(
     if !(2..=MAX_FILLET_SPLINE_POINTS).contains(&count) {
         return None;
     }
-    let (points, next) = read_points(body, cursor, count)?;
+    let (points, next) = read_points(body, cursor, count, literals)?;
     cursor = skip_optional_ref(body, next)?;
 
     let tangents = if allow_named_tangents && body.get(cursor) == Some(&psb::token::NAMED_RECORD) {
@@ -249,7 +296,7 @@ fn read_positional_spline_block(
         let (t_count, after_count) = psb::complete_compact_int(body, after_name + 1)?;
         let t_count = usize::try_from(t_count).ok()?;
         (body.get(after_count) == Some(&0x03)).then_some(())?;
-        let (vecs, next) = read_points(body, after_count + 1, t_count)?;
+        let (vecs, next) = read_points(body, after_count + 1, t_count, literals)?;
         cursor = next;
         vecs
     } else {
@@ -271,7 +318,7 @@ fn read_positional_spline_block(
         if !(2..=MAX_FILLET_SPLINE_POINTS).contains(&t_count) {
             return None;
         }
-        let (vecs, next) = read_points(body, cursor, t_count)?;
+        let (vecs, next) = read_points(body, cursor, t_count, literals)?;
         cursor = next;
         vecs
     };
@@ -282,10 +329,10 @@ fn read_positional_spline_block(
         (usize::try_from(param_count).ok() == Some(count)).then_some(())?;
         cursor = next;
     }
-    let (params, end) = read_scalars(body, cursor, count)?;
+    let (params, end) = read_scalars_with(body, cursor, count, literals)?;
     let end_tangents = [*tangents.first()?, *tangents.last()?];
     Some((
-        DecodedFilletSpline {
+        InterpolationSpline {
             points,
             end_tangents,
             params,
@@ -296,9 +343,9 @@ fn read_positional_spline_block(
 
 fn validate_and_build_carrier(
     envelope: &[f64],
-    pnt: DecodedFilletSpline,
-    ctr: DecodedFilletSpline,
-    tan: DecodedFilletSpline,
+    pnt: InterpolationSpline,
+    ctr: InterpolationSpline,
+    tan: InterpolationSpline,
     par_v: [f64; 2],
 ) -> Option<FilletSurfaceCarrier> {
     if envelope.len() != 10 {
@@ -363,6 +410,7 @@ pub(crate) fn decode_positional_fillet_body(
     body: &[u8],
     inherited_point_count: Option<usize>,
 ) -> Option<(FilletSurfaceCarrier, usize)> {
+    let literals = AngularLiterals::FilletSpline;
     let (envelope, env_end) = read_scalars(body, 0, 10)?;
     let env_end = skip_optional_ref(body, env_end)?;
     (body.get(env_end) == Some(&psb::token::COMPOUND_CLOSE)).then_some(())?;
@@ -371,15 +419,16 @@ pub(crate) fn decode_positional_fillet_body(
         cursor += 1;
     }
 
-    let (pnt, next) = read_positional_spline_block(body, cursor, inherited_point_count, true)?;
+    let (pnt, next) =
+        read_positional_spline_block(body, cursor, inherited_point_count, true, literals)?;
     let n = pnt.params.len();
     cursor = skip_optional_ref(body, next)?;
     (body.get(cursor) == Some(&psb::token::COMPOUND_CLOSE)).then_some(())?;
-    let (ctr, next) = read_positional_spline_block(body, cursor + 1, Some(n), false)?;
+    let (ctr, next) = read_positional_spline_block(body, cursor + 1, Some(n), false, literals)?;
     (ctr.params.len() == n).then_some(())?;
     cursor = skip_optional_ref(body, next)?;
     (body.get(cursor) == Some(&psb::token::COMPOUND_CLOSE)).then_some(())?;
-    let (tan, next) = read_positional_spline_block(body, cursor + 1, Some(n), false)?;
+    let (tan, next) = read_positional_spline_block(body, cursor + 1, Some(n), false, literals)?;
     (tan.params.len() == n).then_some(())?;
     cursor = skip_optional_ref(body, next)?;
 
@@ -393,20 +442,12 @@ pub(crate) fn decode_positional_fillet_body(
     Some((carrier, body_end))
 }
 
-/// Decode a first-instance named `srf_prim_ptr(fillet_srf)` row body starting
-/// at its 10-scalar envelope and continuing through `par_v_0`, `par_v_1`, and
-/// `offset_type`.
-pub(crate) fn decode_named_fillet_prototype_body(body: &[u8]) -> Option<FilletSurfaceCarrier> {
-    let (envelope, env_end) = read_scalars(body, 0, 10)?;
-    let env_end = skip_optional_ref(body, env_end)?;
-    let (_, mut cursor) = read_named_field_prefix(body, env_end, "srf_prim_ptr(fillet_srf)")?;
-    (body.get(cursor) == Some(&psb::token::COMPOUND_CLOSE)).then_some(())?;
-    cursor += 1;
-
-    let (_, after_pnt_name) = read_named_field_prefix(body, cursor, "pnt_spline")?;
-    (body.get(after_pnt_name) == Some(&psb::token::COMPOUND_CLOSE)).then_some(())?;
-    cursor = after_pnt_name + 1;
-
+/// Read a named spline block from its `id` field through its `params` field.
+pub(super) fn read_named_spline_block(
+    body: &[u8],
+    cursor: usize,
+    literals: AngularLiterals,
+) -> Option<(InterpolationSpline, usize)> {
     let (_, after_id_name) = read_named_field_prefix(body, cursor, "id")?;
     let (_, after_id) = read_signed_or_compact(body, after_id_name)?;
     let (_, after_type_name) = read_named_field_prefix(body, after_id, "type")?;
@@ -431,12 +472,12 @@ pub(crate) fn decode_named_fillet_prototype_body(body: &[u8]) -> Option<FilletSu
         return None;
     }
     (body.get(after_n) == Some(&0x03)).then_some(())?;
-    let (pnt_points, after_pnt_points) = read_points(body, after_n + 1, count)?;
+    let (points, after_points) = read_points(body, after_n + 1, count, literals)?;
 
     let tangents_name_after =
-        if let Some((_, after)) = read_named_field_prefix(body, after_pnt_points, "end_tangts") {
+        if let Some((_, after)) = read_named_field_prefix(body, after_points, "end_tangts") {
             after
-        } else if let Some((_, after)) = read_named_field_prefix(body, after_pnt_points, "tangts") {
+        } else if let Some((_, after)) = read_named_field_prefix(body, after_points, "tangts") {
             after
         } else {
             return None;
@@ -445,18 +486,40 @@ pub(crate) fn decode_named_fillet_prototype_body(body: &[u8]) -> Option<FilletSu
     let (t_count, after_t_count) = psb::complete_compact_int(body, tangents_name_after + 1)?;
     let t_count = usize::try_from(t_count).ok()?;
     (body.get(after_t_count) == Some(&0x03)).then_some(())?;
-    let (pnt_tangents, after_pnt_tangents) = read_points(body, after_t_count + 1, t_count)?;
+    let (tangents, after_tangents) = read_points(body, after_t_count + 1, t_count, literals)?;
 
-    let (_, after_params_name) = read_named_field_prefix(body, after_pnt_tangents, "params")?;
+    let (_, after_params_name) = read_named_field_prefix(body, after_tangents, "params")?;
     (body.get(after_params_name) == Some(&0xf8)).then_some(())?;
     let (p_count, after_p_count) = psb::complete_compact_int(body, after_params_name + 1)?;
     (usize::try_from(p_count).ok() == Some(count)).then_some(())?;
-    let (pnt_params, after_pnt_params) = read_scalars(body, after_p_count, count)?;
-    let pnt = DecodedFilletSpline {
-        points: pnt_points,
-        end_tangents: [*pnt_tangents.first()?, *pnt_tangents.last()?],
-        params: pnt_params,
-    };
+    let (params, after_params) = read_scalars_with(body, after_p_count, count, literals)?;
+    Some((
+        InterpolationSpline {
+            points,
+            end_tangents: [*tangents.first()?, *tangents.last()?],
+            params,
+        },
+        after_params,
+    ))
+}
+
+/// Decode a first-instance named `srf_prim_ptr(fillet_srf)` row body starting
+/// at its 10-scalar envelope and continuing through `par_v_0`, `par_v_1`, and
+/// `offset_type`.
+pub(crate) fn decode_named_fillet_prototype_body(body: &[u8]) -> Option<FilletSurfaceCarrier> {
+    let (envelope, env_end) = read_scalars(body, 0, 10)?;
+    let env_end = skip_optional_ref(body, env_end)?;
+    let (_, mut cursor) = read_named_field_prefix(body, env_end, "srf_prim_ptr(fillet_srf)")?;
+    (body.get(cursor) == Some(&psb::token::COMPOUND_CLOSE)).then_some(())?;
+    cursor += 1;
+
+    let (_, after_pnt_name) = read_named_field_prefix(body, cursor, "pnt_spline")?;
+    (body.get(after_pnt_name) == Some(&psb::token::COMPOUND_CLOSE)).then_some(())?;
+    cursor = after_pnt_name + 1;
+
+    let literals = AngularLiterals::FilletSpline;
+    let (pnt, after_pnt_params) = read_named_spline_block(body, cursor, literals)?;
+    let count = pnt.params.len();
 
     let (_, mut ctr_cursor) = read_named_field_prefix(body, after_pnt_params, "ctr_spline")?;
     if body.get(ctr_cursor) == Some(&0xf1) {
@@ -464,7 +527,8 @@ pub(crate) fn decode_named_fillet_prototype_body(body: &[u8]) -> Option<FilletSu
     }
     (body.get(ctr_cursor) == Some(&psb::token::COMPOUND_CLOSE)).then_some(())?;
     ctr_cursor = skip_optional_ref(body, ctr_cursor + 1)?;
-    let (ctr, after_ctr) = read_positional_spline_block(body, ctr_cursor, Some(count), false)?;
+    let (ctr, after_ctr) =
+        read_positional_spline_block(body, ctr_cursor, Some(count), false, literals)?;
 
     let (_, mut tan_cursor) = read_named_field_prefix(body, after_ctr, "tan_spline")?;
     if body.get(tan_cursor) == Some(&0xf1) {
@@ -472,7 +536,8 @@ pub(crate) fn decode_named_fillet_prototype_body(body: &[u8]) -> Option<FilletSu
     }
     (body.get(tan_cursor) == Some(&psb::token::COMPOUND_CLOSE)).then_some(())?;
     tan_cursor = skip_optional_ref(body, tan_cursor + 1)?;
-    let (tan, after_tan) = read_positional_spline_block(body, tan_cursor, Some(count), false)?;
+    let (tan, after_tan) =
+        read_positional_spline_block(body, tan_cursor, Some(count), false, literals)?;
 
     let (_, after_p0_name) = read_named_field_prefix(body, after_tan, "par_v_0")?;
     let (pv0, after_p0) = read_scalars(body, after_p0_name, 1)?;

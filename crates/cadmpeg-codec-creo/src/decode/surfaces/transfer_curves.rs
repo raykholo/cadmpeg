@@ -37,6 +37,7 @@ use super::nurbs_boundaries::{
     cubic_extrusion_plane_generator_curve, nurbs_plane_boundary_curve,
     shared_extrusion_generator_curve, shared_fillet_seam_curve,
 };
+use super::ruled_spline::{is_ruled_spline, ruled_spline_edge_curve};
 
 pub(in super::super) fn analytic_curve_branches(
     geometry: &CurveGeometry,
@@ -615,6 +616,7 @@ enum NurbsBoundaryKind {
     SharedExtrusionGenerator,
     FilletPlane,
     SharedFilletSeam,
+    RuledSplineEdge,
 }
 
 /// Boundary curve of an extrusion surface against a plane, with the
@@ -771,7 +773,18 @@ pub(in super::super) fn transfer_nurbs_boundary_curves(
         };
         let mut refusal = crate::lane_refusal::LaneRefusals::new();
         let refusal = &mut refusal;
+        let ruled = [first.id, second.id]
+            .into_iter()
+            .any(|face| is_ruled_spline(scan, face));
         let resolved = match (first.kind, second.kind, first_geometry, second_geometry) {
+            _ if ruled => ruled_spline_edge_curve(
+                ctx,
+                scan,
+                row.id,
+                [first.id, second.id],
+                [first_geometry, second_geometry],
+            )?
+            .map(|geometry| (geometry, NurbsBoundaryKind::RuledSplineEdge)),
             (
                 crate::surface::SurfaceKind::Extrusion(_),
                 crate::surface::SurfaceKind::Plane,
@@ -880,6 +893,7 @@ pub(in super::super) fn transfer_nurbs_boundary_curves(
                 NurbsBoundaryKind::SharedExtrusionGenerator => "shared_extrusion_nurbs_generator",
                 NurbsBoundaryKind::FilletPlane => "fillet_plane_nurbs_boundary",
                 NurbsBoundaryKind::SharedFilletSeam => "shared_fillet_nurbs_seam",
+                NurbsBoundaryKind::RuledSplineEdge => "ruled_spline_chart_edge",
             },
             Exactness::Derived,
         )?;
@@ -917,7 +931,9 @@ pub(in super::super) fn transfer_nurbs_boundary_curves(
             NurbsBoundaryKind::SharedExtrusionGenerator => {
                 result.shared_extrusion_generator_count += 1;
             }
-            NurbsBoundaryKind::FilletPlane | NurbsBoundaryKind::SharedFilletSeam => {}
+            NurbsBoundaryKind::FilletPlane
+            | NurbsBoundaryKind::SharedFilletSeam
+            | NurbsBoundaryKind::RuledSplineEdge => {}
         }
     }
     Ok(result)

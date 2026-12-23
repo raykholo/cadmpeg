@@ -8,6 +8,7 @@ mod positional;
 mod resource_cache;
 mod round_envelopes;
 mod rows;
+mod ruled_spline;
 mod scan;
 mod world_signs;
 

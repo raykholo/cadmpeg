@@ -170,6 +170,9 @@ pub(crate) enum CreoLossCode {
     /// The packed `c0..df XX YY` reading of surface rows replaces rows that
     /// the one- and two-byte reading keeps.
     SurfaceRowPackedReading,
+    /// A ruled surface between two read spline rails has no surface, or no
+    /// stored edge that confirms it.
+    RuledSplineUnconfirmed,
     /// The one- and two-byte reading of surface rows replaces rows that the
     /// packed `c0..df XX YY` reading keeps.
     SurfaceRowCompactReading,
@@ -296,6 +299,11 @@ pub(crate) enum CreoLossCode {
     /// The stored type and attribute of owner-bound dimensions supply the
     /// assumed flange height, height datum, and inside bend radius.
     FeatureFlangeDimensionRolesAssumed,
+    /// The wall ends of a flange on its attached edge supply the wall width.
+    FeatureFlangeWidthInferred,
+    /// The faces of a flange corner supply the roles of its gap and relief
+    /// sizes.
+    FeatureFlangeCornerInferred,
     /// A trajectory sweep is stated with an assumed constant section.
     FeatureSweepSectionConstantAssumed,
     /// A trajectory sweep or blend rests on the feature form, with no feature
@@ -464,6 +472,7 @@ impl CreoLossCode {
             Self::NurbsBoundaryCarrierUnresolved => "geometry.nurbs-boundary-carrier-unresolved",
             Self::VisibGeomSurfaceAmbiguous => "geometry.visibgeom-surface-ambiguous",
             Self::SurfaceRowPackedReading => "geometry.surface-row-packed-reading",
+            Self::RuledSplineUnconfirmed => "geometry.ruled-spline-unconfirmed",
             Self::SurfaceRowCompactReading => "geometry.surface-row-compact-reading",
             Self::VisibGeomCurveAmbiguous => "geometry.visibgeom-curve-ambiguous",
             Self::SectionSegmentGeometryUnresolved => "geometry.section-segment-unresolved",
@@ -525,6 +534,8 @@ impl CreoLossCode {
             Self::FeatureFlangeOperandsUnresolved => "feature.flange-operands-unresolved",
             Self::FeatureFlangeAngleAssumed => "feature.flange-angle-assumed",
             Self::FeatureFlangeDimensionRolesAssumed => "feature.flange-dimension-roles-assumed",
+            Self::FeatureFlangeWidthInferred => "feature.flange-width-inferred",
+            Self::FeatureFlangeCornerInferred => "feature.flange-corner-inferred",
             Self::FeatureSweepSectionConstantAssumed => "feature.sweep-section-constant-assumed",
             Self::FeatureSweepBlendFormOnly => "feature.sweep-blend-form-only",
             Self::DesignParameterReferenceAsText => "design.parameter-reference-as-text",
@@ -668,6 +679,7 @@ impl CreoLossCode {
             | Self::RoundCarrierOwnerUnresolved
             | Self::PeriodicTwinCarrierAssumed
             | Self::LegacySurfaceCarrierUnresolved
+            | Self::RuledSplineUnconfirmed
             | Self::NurbsBoundaryCarrierUnresolved
             | Self::SectionSegmentGeometryUnresolved
             | Self::FeatureNeutralSemanticsIncomplete
@@ -699,6 +711,8 @@ impl CreoLossCode {
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
             | Self::FeatureFlangeDimensionRolesAssumed
+            | Self::FeatureFlangeWidthInferred
+            | Self::FeatureFlangeCornerInferred
             | Self::FeatureSweepSectionConstantAssumed
             | Self::FeatureSweepBlendFormOnly
             | Self::FeatureConstructionUnresolved
@@ -821,6 +835,7 @@ impl CreoLossCode {
             | Self::CrossSectionCurveBodyOpaque
             | Self::RoundCarrierOwnerUnresolved
             | Self::LegacySurfaceCarrierUnresolved
+            | Self::RuledSplineUnconfirmed
             | Self::NurbsBoundaryCarrierUnresolved
             | Self::VisibGeomSurfaceAmbiguous
             | Self::VisibGeomCurveAmbiguous
@@ -876,6 +891,8 @@ impl CreoLossCode {
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
             | Self::FeatureFlangeDimensionRolesAssumed
+            | Self::FeatureFlangeWidthInferred
+            | Self::FeatureFlangeCornerInferred
             | Self::FeatureSweepSectionConstantAssumed
             | Self::FeatureSweepBlendFormOnly
             | Self::FeatureConstructionUnresolved
@@ -1045,6 +1062,7 @@ mod tests {
                 "geometry.nurbs-boundary-carrier-unresolved",
                 "geometry.visibgeom-surface-ambiguous",
                 "geometry.surface-row-packed-reading",
+                "geometry.ruled-spline-unconfirmed",
                 "geometry.surface-row-compact-reading",
                 "geometry.visibgeom-curve-ambiguous",
                 "geometry.section-segment-unresolved",
@@ -1105,6 +1123,8 @@ mod tests {
                 "feature.flange-operands-unresolved",
                 "feature.flange-angle-assumed",
                 "feature.flange-dimension-roles-assumed",
+                "feature.flange-width-inferred",
+                "feature.flange-corner-inferred",
                 "feature.sweep-section-constant-assumed",
                 "feature.sweep-blend-form-only",
                 "design.parameter-reference-as-text",
