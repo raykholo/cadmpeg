@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! An extrude limit states the face or body of its input state that it ends on.
 use crate::test_support::{fixture, review};
-use cadmpeg_core::serde_erase::json;
+use cadmpeg_core::json;
 use serde_json::Value;
 
 /// The plate fixture with its last step replaced by an extrude that ends on `id`.
