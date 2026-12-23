@@ -1278,15 +1278,15 @@ fn decoded_from_bytes(
     given: &[u8],
     contours: &[FaceContours],
 ) -> (CadIr, Vec<LossNote>) {
-    let schema = match blend {
-        Operation::Chamfer(_) => CHAMFER_CLASS,
-        _ => ROUND_CLASS,
+    let (schema, name) = match blend {
+        Operation::Chamfer(_) => (CHAMFER_CLASS, &b"Chamfer id 50\0"[..]),
+        _ => (ROUND_CLASS, &b"Round id 50\0"[..]),
     };
     let mut scan = crate::container::scan_bytes_ok(crate::test_support::build_prt(
         "c",
         &[
             ("AllFeatur", blend_rows(schema, given, contours)),
-            ("MdlStatus", b"Round id 50\0".to_vec()),
+            ("MdlStatus", name.to_vec()),
         ],
     ));
     let edge_refs = std::mem::take(&mut scan.features.edge_refs);
@@ -1340,12 +1340,16 @@ fn no_edge_note(losses: &[LossNote]) -> bool {
     .all(|code| notes_of(losses, code).is_empty())
 }
 
-/// `solid` after a later cut that removes the blend face 9.
+/// `solid` after a later cut that removes the blend face 9. Its two walls still
+/// meet the caps.
 fn without_blend_face(mut solid: Solid) -> Solid {
     solid.surfaces.remove(&9);
     solid.neighbors.remove(&9);
     for beside in solid.neighbors.values_mut() {
         beside.remove(&9);
+    }
+    for (wall, cap) in [(1, 3), (1, 4), (2, 3), (2, 4)] {
+        join(&mut solid, wall, cap, None);
     }
     solid
 }
