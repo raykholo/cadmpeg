@@ -176,7 +176,7 @@ impl Fixture {
         bytes
     }
 
-    fn scope(&self, bytes: &[u8]) -> DesignParameterScope {
+    fn scope(bytes: &[u8]) -> DesignParameterScope {
         let records = crate::design::test_support::indexed_record_offsets_for_test(bytes);
         let class_tag = DesignClassTag::try_from("331".to_owned()).unwrap();
         let mut scope = parse_parameter_scope_with_type_guid(
@@ -214,7 +214,7 @@ impl Fixture {
         Option<cadmpeg_ir::report::loss::LossNote>,
     ) {
         let records = crate::design::test_support::indexed_record_offsets_for_test(bytes);
-        let scope = self.scope(bytes);
+        let scope = Self::scope(bytes);
         let owner: DesignParameterOwner = json::from_value(cadmpeg_core::json!({
             "id": format!("{STREAM}:design-parameter-owner#{ANGLE}"),
             "byte_offset": 2000,
@@ -337,7 +337,7 @@ fn a_new_body_frame_grows_with_each_further_new_body_entry() {
         assert_eq!(loss, None);
         let bytes = fixture.bytes();
         assert_eq!(
-            marker_one_revolve_assumed_length(&bytes, &fixture.scope(&bytes)),
+            marker_one_revolve_assumed_length(&bytes, &Fixture::scope(&bytes)),
             None
         );
     }
@@ -395,14 +395,16 @@ fn a_boolean_frame_grows_with_each_further_ordered_reference() {
         assert_eq!(construction.angle_record_index, ANGLE);
         assert_eq!(construction.solid, Some(true));
         for invalid in [
-            // The length holds one reference less than the ordered table.
+            // The length holds one reference more than the ordered table.
             Fixture {
-                payload_length: Some(length - 11),
+                payload_length: Some(length + 11),
                 ..fixture.clone()
             },
-            // A Boolean operation has one body group and no new-body list.
+            // A Boolean operation has one body group and no new-body list. The
+            // entry of that list makes the frame one reference longer.
             Fixture {
                 lists: Some((1, 1)),
+                payload_length: Some(length + 11),
                 ..fixture.clone()
             },
             Fixture {
