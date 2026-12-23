@@ -78,6 +78,7 @@ fn generated_source_ids_bind_carriers_independently_of_table_position() {
         declared_count: 2,
         has_prototype: false,
         entity_ref: Some(3),
+        first_row: None,
         rows: vec![
             crate::feature::definitions::FeatureOrderRow {
                 external_id: 8,
@@ -875,7 +876,7 @@ fn unowned_drilled_templates_do_not_supply_dimensions_or_hide_independent_geomet
             Operation::Hole(Hole {
                 form: HoleForm::Unread,
                 diameter: None,
-                depth: None,
+                depth: crate::decode::operation::HoleDepth::Unread,
                 flat_bottom: false,
                 ref placements,
                 ..
@@ -923,11 +924,60 @@ fn unowned_drilled_templates_do_not_supply_dimensions_or_hide_independent_geomet
         .expect("valid test fixture"),
         Operation::Hole(Hole {
             form: HoleForm::Simple,
+            direction_from_axis: false,
             diameter: None,
-            depth: None,
+            depth: crate::decode::operation::HoleDepth::Unread,
             ..
         })
     ));
+
+    let frame = crate::surface::PositionalCylinderFrame::new(
+        [0.0; 3],
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0],
+        0.75,
+        Some(2.0),
+    )
+    .expect("cylinder frame");
+    scan.surfaces
+        .parameters
+        .push(crate::surface::SurfaceParameterRecord {
+            surface_id: 24,
+            body: Vec::new(),
+            scalar_tokens: Vec::new(),
+            opaque_spans: Vec::new(),
+            scalar_frames: Vec::new(),
+            carrier: crate::surface::SurfaceParameterCarrier::Resolved(
+                crate::surface::InlineSurfaceCarrier::Cylinder {
+                    frame,
+                    split_bounds: None,
+                },
+            ),
+            boundary: crate::surface::SurfaceBodyBoundary::CompoundClose,
+            offset: 0,
+            type26_minor_radius: crate::surface::InlineType26MinorRadius::Absent,
+            body_offset: 0,
+        });
+    let operation = crate::decode::with_service_context(|ctx| {
+        schema_operation(
+            ctx,
+            &scan,
+            &CadIr::empty(),
+            &crate::decode::source_carriers::SourceUnitCarriers::default(),
+            9,
+            Some(SchemaClass::Hole),
+            "Hole",
+        )
+    })
+    .expect("valid test fixture");
+    let Operation::Hole(hole) = operation else {
+        panic!("hole");
+    };
+    assert!(matches!(
+        hole.placements[..],
+        [HolePlacement::Directed { .. }]
+    ));
+    assert!(hole.direction_from_axis);
 }
 
 #[test]

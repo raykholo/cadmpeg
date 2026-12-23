@@ -946,11 +946,32 @@ fn to_angle_revolution_with_a_360_degree_dimension_decodes_a_full_turn() {
 }
 
 #[test]
-fn revolution_without_a_360_degree_to_angle_dimension_has_no_extent() {
+fn a_to_angle_dimension_below_360_degrees_states_its_magnitude() {
+    let result = revolution_decode(TO_ANGLE_CHOICES, Some(b"\x2f\x66\xe0"));
+    assert_eq!(
+        revolve_extent(&result),
+        Some(&Span::Between {
+            start: Box::new(Limit::AtOrigin),
+            end: Box::new(Limit::Amount(Dimension::Literal(
+                Angle::new(183.0_f64.to_radians()).unwrap()
+            ))),
+        })
+    );
+    assert!(result
+        .ir()
+        .native
+        .namespace_any("creo")
+        .expect("Native namespace")
+        .arenas()
+        .get("feature_revolution_extents")
+        .is_none_or(Vec::is_empty));
+}
+
+#[test]
+fn revolution_without_a_to_angle_dimension_has_no_extent() {
     let symmetric = b"\x00\x00\xeb\x20\x04\x00\x00\x83\xcf\xf6\xf6\x00\x00\x00\x00";
     for (choices, angle) in [
         (TO_ANGLE_CHOICES, None),
-        (TO_ANGLE_CHOICES, Some(b"\x2f\x66\xe0".as_slice())),
         (symmetric.as_slice(), Some(FULL_TURN_DEGREES)),
     ] {
         let result = revolution_decode(choices, angle);
@@ -993,4 +1014,110 @@ fn decode_types_schema_less_datum_plane_names() {
         );
         assert!(design::datum_plane(feature).is_some());
     }
+}
+
+fn protrusion_row_of_form(form: u8) -> Vec<u8> {
+    build_prt(
+        "c",
+        &[
+            (
+                "AllFeatur",
+                vec![4, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, form],
+            ),
+            ("MdlStatus", b"Protrusion id 4\0".to_vec()),
+        ],
+    )
+}
+
+/// A form-4 or form-8 protrusion row with a name record that states `recipe`.
+fn protrusion_row_with_recipe(form: u8, recipe: &str) -> Vec<u8> {
+    let mut status = b"Protrusion id 4\0\xf7\x01\x04\x83\x95\xf6\x01Sweep 1\0\xf6\x00".to_vec();
+    status.extend_from_slice(recipe.as_bytes());
+    status.push(0);
+    build_prt(
+        "c",
+        &[
+            (
+                "AllFeatur",
+                vec![4, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, form],
+            ),
+            ("MdlStatus", status),
+        ],
+    )
+}
+
+#[test]
+fn decode_reports_a_witnessed_sweep_without_the_form_only_loss() {
+    for (data, form_only) in [
+        (protrusion_row_of_form(4), true),
+        (protrusion_row_with_recipe(4, "featvarswp"), false),
+    ] {
+        let result = CreoCodec
+            .decode(&mut Cursor::new(data), &DecodeOptions::default())
+            .expect("decode");
+        let feature = design::feature(result.ir(), 4);
+        assert!(matches!(
+            feature.definition.operation,
+            FeatureOperation::Sweep(_)
+        ));
+        let reports = |text: &str| {
+            result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.message.contains(text))
+        };
+        assert!(reports("stated with a constant section"));
+        assert_eq!(reports("from the feature form alone"), form_only);
+    }
+}
+
+#[test]
+fn decode_keeps_a_sweep_form_native_beside_another_recipe() {
+    for recipe in ["protblend", "protextrude", "unknownrecipe"] {
+        let result = CreoCodec
+            .decode(
+                &mut Cursor::new(protrusion_row_with_recipe(4, recipe)),
+                &DecodeOptions::default(),
+            )
+            .expect("decode");
+        let feature = design::feature(result.ir(), 4);
+        assert_eq!(design::native_kind(feature), "creo:917", "{recipe}");
+    }
+}
+
+#[test]
+fn decode_types_a_trajectory_sweep_form_with_an_unread_path() {
+    let result = CreoCodec
+        .decode(
+            &mut Cursor::new(protrusion_row_of_form(4)),
+            &DecodeOptions::default(),
+        )
+        .expect("decode");
+    let feature = design::feature(result.ir(), 4);
+    let FeatureOperation::Sweep(sweep) = &feature.definition.operation else {
+        panic!("a sweep: {:#?}", feature.definition.operation);
+    };
+    assert_eq!(sweep.path.picks, Picks::Unread);
+    assert_eq!(sweep.output.boolean, Some(Boolean::NewBody));
+    assert_eq!(
+        wire::coverage_count(
+            result.report(),
+            crate::coverage::TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT.as_str()
+        ),
+        1
+    );
+}
+
+#[test]
+fn decode_keeps_a_blend_form_without_two_owned_sections_native() {
+    let result = CreoCodec
+        .decode(
+            &mut Cursor::new(protrusion_row_of_form(8)),
+            &DecodeOptions::default(),
+        )
+        .expect("decode");
+    let feature = design::feature(result.ir(), 4);
+
+    assert_eq!(design::native_kind(feature), "creo:917");
 }

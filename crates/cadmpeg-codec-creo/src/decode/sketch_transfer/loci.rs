@@ -43,36 +43,83 @@ pub(super) fn section_point_locus(
     sketch: &SketchId,
     point_id: u32,
 ) -> Option<SectionLocus> {
+    let carrier =
+        crate::decode::uniqueness::exactly_one(section_point_carriers(definition, point_id)?)?;
+    point_carrier_locus(sketch, carrier)
+}
+
+/// The locus of a section point for a relation on its coordinates: the one
+/// carrier of the point, or an end of a line where only line ends carry it.
+/// Line ends that store one point ID are one point, so the lowest external ID
+/// names it.
+pub(super) fn section_shared_point_locus(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    sketch: &SketchId,
+    point_id: u32,
+) -> Option<SectionLocus> {
     let segments = definition.segments.as_ref()?;
-    let unique_entities = |external_id| segments.rows.get(external_id).is_some();
+    let carriers = section_point_carriers(definition, point_id)?.collect::<Vec<_>>();
+    let line_end = |&(external_id, kind): &(u32, PointLocusKind)| {
+        matches!(kind, PointLocusKind::Start | PointLocusKind::End)
+            && matches!(
+                segments.rows.get(external_id),
+                Some(SegmentRow::Ordinary(segment))
+                    if matches!(
+                        segment.kind,
+                        crate::feature::definitions::FeatureSegmentKind::Line(_)
+                    )
+            )
+    };
+    let carrier = match carriers.as_slice() {
+        [carrier] => *carrier,
+        shared if shared.iter().all(line_end) => {
+            *shared.iter().min_by_key(|(external_id, _)| *external_id)?
+        }
+        _ => return None,
+    };
+    point_carrier_locus(sketch, carrier)
+}
+
+fn point_carrier_locus(
+    sketch: &SketchId,
+    (external_id, kind): (u32, PointLocusKind),
+) -> Option<SectionLocus> {
+    let entity = super::super::sketch_ids::sketch_entity_id(sketch, external_id)?;
+    Some(match kind {
+        PointLocusKind::Entity => SectionLocus::Entity(entity),
+        PointLocusKind::Start => SectionLocus::Start(entity),
+        PointLocusKind::End => SectionLocus::End(entity),
+        PointLocusKind::Center => SectionLocus::Center(entity),
+    })
+}
+
+/// Every segment that carries `point_id`, with the part of it that does.
+fn section_point_carriers(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    point_id: u32,
+) -> Option<impl Iterator<Item = (u32, PointLocusKind)> + '_> {
+    let segments = definition.segments.as_ref()?;
+    let unique_entities = move |external_id| segments.rows.get(external_id).is_some();
     let candidates = segments
         .rows
         .ordinary()
-        .filter(|segment| unique_entities(segment.external_id))
-        .filter_map(|segment| {
+        .filter(move |segment| unique_entities(segment.external_id))
+        .filter_map(move |segment| {
             let kind = match segment.kind {
                 crate::feature::definitions::FeatureSegmentKind::Point(id) if id == point_id => {
                     PointLocusKind::Entity
                 }
                 crate::feature::definitions::FeatureSegmentKind::Line([start, _])
+                | crate::feature::definitions::FeatureSegmentKind::Arc([start, _])
                     if start == point_id =>
                 {
                     PointLocusKind::Start
                 }
                 crate::feature::definitions::FeatureSegmentKind::Line([_, end])
+                | crate::feature::definitions::FeatureSegmentKind::Arc([_, end])
                     if end == point_id =>
                 {
                     PointLocusKind::End
-                }
-                crate::feature::definitions::FeatureSegmentKind::Arc([end, _])
-                    if end == point_id =>
-                {
-                    PointLocusKind::End
-                }
-                crate::feature::definitions::FeatureSegmentKind::Arc([_, start])
-                    if start == point_id =>
-                {
-                    PointLocusKind::Start
                 }
                 _ => return None,
             };
@@ -82,7 +129,7 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .ordinary()
-                .filter(|segment| {
+                .filter(move |segment| {
                     unique_entities(segment.external_id)
                         && matches!(
                             segment.kind,
@@ -96,7 +143,7 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .circles()
-                .filter(|segment| {
+                .filter(move |segment| {
                     unique_entities(segment.external_id) && segment.center_id == point_id
                 })
                 .map(|segment| (segment.external_id, PointLocusKind::Center)),
@@ -105,7 +152,7 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .points()
-                .filter(|segment| {
+                .filter(move |segment| {
                     segment.point_id == point_id && unique_entities(segment.external_id)
                 })
                 .map(|segment| (segment.external_id, PointLocusKind::Entity)),
@@ -114,8 +161,8 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .centered_lines()
-                .filter(|segment| unique_entities(segment.external_id))
-                .flat_map(|segment| {
+                .filter(move |segment| unique_entities(segment.external_id))
+                .flat_map(move |segment| {
                     [
                         (0 == point_id).then_some((segment.external_id, PointLocusKind::Start)),
                         (1 == point_id).then_some((segment.external_id, PointLocusKind::End)),
@@ -128,8 +175,8 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .reference_lines()
-                .filter(|segment| unique_entities(segment.external_id))
-                .flat_map(|segment| {
+                .filter(move |segment| unique_entities(segment.external_id))
+                .flat_map(move |segment| {
                     [
                         (segment.point_ids[0] == Some(point_id))
                             .then_some((segment.external_id, PointLocusKind::Start)),
@@ -144,8 +191,8 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .bounded_curves()
-                .filter(|segment| unique_entities(segment.external_id))
-                .flat_map(|segment| {
+                .filter(move |segment| unique_entities(segment.external_id))
+                .flat_map(move |segment| {
                     [
                         (segment.point_ids[0] == point_id)
                             .then_some((segment.external_id, PointLocusKind::Start)),
@@ -156,14 +203,7 @@ pub(super) fn section_point_locus(
                     .flatten()
                 }),
         );
-    let (external_id, kind) = crate::decode::uniqueness::exactly_one(candidates)?;
-    let entity = super::super::sketch_ids::sketch_entity_id(sketch, external_id)?;
-    Some(match kind {
-        PointLocusKind::Entity => SectionLocus::Entity(entity),
-        PointLocusKind::Start => SectionLocus::Start(entity),
-        PointLocusKind::End => SectionLocus::End(entity),
-        PointLocusKind::Center => SectionLocus::Center(entity),
-    })
+    Some(candidates)
 }
 
 pub(in super::super) fn unique_circle_segment(
@@ -228,12 +268,6 @@ pub(in super::super) fn section_skamp_locus(
     if let Some(segment) = unique_decoded_section_segment(definition, item.entity_id) {
         return match (segment.kind, item.sense) {
             (_, 0) => Some(SectionLocus::Entity(entity)),
-            (crate::feature::definitions::FeatureSegmentKind::Arc(_), 2) => {
-                Some(SectionLocus::End(entity))
-            }
-            (crate::feature::definitions::FeatureSegmentKind::Arc(_), 3) => {
-                Some(SectionLocus::Start(entity))
-            }
             (crate::feature::definitions::FeatureSegmentKind::Arc(_), 4) => {
                 Some(SectionLocus::Center(entity))
             }
@@ -294,10 +328,10 @@ pub(in super::super) fn section_skamp_locus(
             Some(SectionLocus::End(entity))
         }
         (crate::feature::definitions::FeatureSavedEntity::Arc(_), 2) => {
-            Some(SectionLocus::End(entity))
+            Some(SectionLocus::Start(entity))
         }
         (crate::feature::definitions::FeatureSavedEntity::Arc(_), 3) => {
-            Some(SectionLocus::Start(entity))
+            Some(SectionLocus::End(entity))
         }
         (
             crate::feature::definitions::FeatureSavedEntity::Arc(_)
@@ -1108,8 +1142,8 @@ fn oriented_arc_midpoint(
     {
         return None;
     }
-    let start = second_offset[1].atan2(second_offset[0]);
-    let mut end = first_offset[1].atan2(first_offset[0]);
+    let start = first_offset[1].atan2(first_offset[0]);
+    let mut end = second_offset[1].atan2(second_offset[0]);
     while end <= start {
         end += std::f64::consts::TAU;
     }
@@ -1162,8 +1196,8 @@ mod tests {
     fn arc_midpoint_overflow_is_not_a_coordinate_source() {
         assert!(oriented_arc_midpoint(
             [f64::MAX, 0.0],
-            [f64::MAX, f64::MAX],
             [f64::MAX, -f64::MAX],
+            [f64::MAX, f64::MAX],
             None,
         )
         .is_none());
@@ -1183,6 +1217,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeaturePointSegment {
                     point_id: 7,
@@ -1231,6 +1266,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 3,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeatureCenteredLineSegment {
                     center_id: 20,
@@ -1362,6 +1398,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeatureSegment {
                     kind: crate::feature::definitions::FeatureSegmentKind::Arc([1, 2]),
@@ -1371,6 +1408,7 @@ mod tests {
                     vertical_horizontal: None,
                     radius_ref: Some(4),
                     radius2_ref: None,
+                    construction: false,
                     external_id: 30,
                     body: Vec::new(),
                     offset: 10,
@@ -1435,6 +1473,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 3,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![opaque(101), opaque(102), opaque(103)])
                     .into_iter()
@@ -1589,6 +1628,7 @@ mod tests {
                     vertical_horizontal: None,
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 104,
                     body: Vec::new(),
                     offset: 104,
@@ -1660,6 +1700,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeatureSegment {
                     kind: crate::feature::definitions::FeatureSegmentKind::Line([1, 2]),
@@ -1669,6 +1710,7 @@ mod tests {
                     vertical_horizontal: None,
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 12,
                     body: Vec::new(),
                     offset: 12,
@@ -1750,6 +1792,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id,
             body: Vec::new(),
             offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -1766,6 +1809,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 3,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![line(10, [1, 2]), line(11, [1, 3])])
                     .into_iter()
@@ -1833,6 +1877,7 @@ mod tests {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id,
                 body: Vec::new(),
                 offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -1852,6 +1897,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 4,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![
                     segment(
@@ -1961,7 +2007,7 @@ mod tests {
             section_skamp_arc_midpoint_source(&definition, &arc_midpoint, &coordinates)
                 .expect("arc midpoint");
         assert!(matches!(point, SectionPointSource::Point(3)));
-        assert!(midpoint[0] < 0.0 && midpoint[1] < 0.0);
+        assert!(midpoint[0] > 0.0 && midpoint[1] > 0.0);
 
         let mut duplicate = definition.clone();
         duplicate.segments.as_mut().expect("segments").rows.insert(
@@ -2008,10 +2054,12 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeatureCircleSegment {
                     center_id: 1,
                     radius_ref: 2,
+                    construction: false,
                     external_id: 10,
                     offset: 10,
                 }])
@@ -2035,6 +2083,7 @@ mod tests {
                 declared_count: 1,
                 has_prototype: false,
                 entity_ref: None,
+                first_row: None,
                 rows: vec![crate::feature::definitions::FeatureOrderRow {
                     external_id: 10,
                     internal_id: 30,

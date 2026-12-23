@@ -289,7 +289,7 @@ fn section_solver_skamp_identity_and_native_state_preserve_source_semantics() {
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:12".to_string())
                     .expect("valid test fixture")
             ),
-            second: SectionLocus::End(
+            second: SectionLocus::Start(
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:13".to_string())
                     .expect("valid test fixture")
             ),
@@ -302,7 +302,7 @@ fn section_solver_skamp_identity_and_native_state_preserve_source_semantics() {
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:12".to_string())
                     .expect("valid test fixture")
             ),
-            second: SectionLocus::Start(
+            second: SectionLocus::End(
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:13".to_string())
                     .expect("valid test fixture")
             ),

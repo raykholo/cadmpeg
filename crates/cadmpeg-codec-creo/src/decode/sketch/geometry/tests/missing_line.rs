@@ -18,6 +18,7 @@ fn fixture() -> crate::feature::definitions::FeatureDefinition {
         vertical_horizontal,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id,
         body: Vec::new(),
         offset,
@@ -34,6 +35,7 @@ fn fixture() -> crate::feature::definitions::FeatureDefinition {
         segments: Some(FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: vec![segment(42, 40, None), segment(43, 41, Some(1))]
                 .into_iter()
@@ -61,6 +63,7 @@ fn fixture() -> crate::feature::definitions::FeatureDefinition {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![FeatureOrderRow {
                 external_id: 42,
                 internal_id: 3,

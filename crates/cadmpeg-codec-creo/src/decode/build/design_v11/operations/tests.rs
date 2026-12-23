@@ -20,8 +20,8 @@ use cadmpeg_ir::units::{FinitePoint3, NonzeroVector3};
 use super::*;
 use crate::decode::operation::{
     Chamfer, CoordinateFrame, Effect, Extrude, ExtrudeExtent, Faces, Helix, HelixAxis, Hole,
-    HoleForm, HolePlacement, Operand, PlaneFrame, Profile, RevolutionAxis, Revolve, Round, Thicken,
-    ThickenSide, Travel,
+    HoleDepth, HoleForm, HolePlacement, Operand, PlaneFrame, Profile, RevolutionAxis, Revolve,
+    Round, Thicken, ThickenSide, Travel,
 };
 
 fn feature(key: u32) -> FeatureId {
@@ -419,6 +419,7 @@ fn an_edge_treatment_whose_size_is_not_read_is_marked() {
             edges: generated(9),
             distance,
             distance_from_dimension: false,
+            pair: None,
         }))
         .partial
     };
@@ -457,6 +458,27 @@ fn a_merge_is_not_typed_while_its_role_codes_are_unread() {
 }
 
 #[test]
+fn a_through_all_hole_states_no_amount_and_no_bottom() {
+    let projected = project(Operation::Hole(Hole {
+        entry: None,
+        placements: Vec::new(),
+        direction_from_axis: false,
+        form: HoleForm::Simple,
+        diameter: Some(positive(5.0)),
+        depth: HoleDepth::ThroughAll,
+        flat_bottom: true,
+    }));
+    let FeatureOperation::Hole(hole) = projected.operation else {
+        panic!("hole");
+    };
+    assert_eq!(hole.extent, Some(Limit::ThroughAll));
+    let HoleShape::Bore(bore) = &hole.shape else {
+        panic!("bore");
+    };
+    assert_eq!(bore.bottom, None);
+}
+
+#[test]
 fn a_hole_starts_on_a_face_its_own_feature_makes_by_native_name() {
     let projected = project(Operation::Hole(Hole {
         entry: Some(Faces::Native("creo:visibgeom:surface#8".to_owned())),
@@ -470,9 +492,10 @@ fn a_hole_starts_on_a_face_its_own_feature_makes_by_native_name() {
                 axis: along([0.0, 0.0, 1.0]),
             },
         ],
+        direction_from_axis: false,
         form: HoleForm::Simple,
         diameter: Some(positive(5.0)),
-        depth: Some(depth(10.0)),
+        depth: HoleDepth::Stored(depth(10.0)),
         flat_bottom: true,
     }));
     assert!(projected.partial, "the drilling sense is not established");
@@ -660,6 +683,7 @@ fn a_flat_wall_keeps_a_named_profile_and_unsigned_thickness() {
     let projected = project(Operation::Wall {
         profile: Profile::Sketch(sketch()),
         thickness: Some(depth(-4.0)),
+        side: Some(cadmpeg_ir::design::ops::sheet_metal::NormalSide::Against),
     });
     assert!(projected.partial);
     let FeatureOperation::SheetMetal(wall) = projected.operation else {
@@ -676,7 +700,10 @@ fn a_flat_wall_keeps_a_named_profile_and_unsigned_thickness() {
     };
     assert!(matches!(profile.picks, Picks::Named(_)));
     assert_eq!(thickness, Some(Dimension::Literal(positive(4.0))));
-    assert_eq!(side, None);
+    assert_eq!(
+        side,
+        Some(cadmpeg_ir::design::ops::sheet_metal::NormalSide::Against)
+    );
     assert_eq!(
         wall.native_options
             .get(&options::key("signed_thickness").expect("key")),
@@ -690,6 +717,7 @@ fn a_flat_wall_keeps_unread_thickness() {
     let projected = project(Operation::Wall {
         profile: Profile::Unread,
         thickness: None,
+        side: None,
     });
     assert!(projected.partial);
     let FeatureOperation::SheetMetal(wall) = projected.operation else {
@@ -706,10 +734,16 @@ fn a_flat_wall_keeps_unread_thickness() {
 }
 
 #[test]
-fn flange_projects_angle_with_unread_attachment_and_dimensions() {
-    use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
+fn flange_projects_read_dimensions_with_unread_attachment() {
+    use cadmpeg_ir::design::ops::sheet_metal::{
+        FlangeHeight, HeightDatum, RadiusSide, SheetMetalKind,
+    };
     let angle = cadmpeg_ir::scalar::Angle::new(std::f64::consts::FRAC_PI_2).expect("angle");
-    let projected = project(Operation::Flange { angle: Some(angle) });
+    let projected = project(Operation::Flange {
+        angle: Some(angle),
+        height: None,
+        radius: None,
+    });
     assert!(projected.partial);
     let FeatureOperation::SheetMetal(sheet) = projected.operation else {
         panic!("sheet metal")
@@ -725,6 +759,29 @@ fn flange_projects_angle_with_unread_attachment_and_dimensions() {
     assert!(flange.bend.radius.is_none());
     assert!(flange.bend.relief.is_none());
     assert!(flange.height_datum.is_none());
+
+    let length = |value| cadmpeg_ir::scalar::PositiveLength::new(value).expect("length");
+    let projected = project(Operation::Flange {
+        angle: Some(angle),
+        height: Some((length(20.0), HeightDatum::InnerSharp)),
+        radius: Some(length(1.0)),
+    });
+    assert!(projected.partial);
+    let FeatureOperation::SheetMetal(sheet) = projected.operation else {
+        panic!("sheet metal")
+    };
+    let SheetMetalKind::Flange(flange) = sheet.kind else {
+        panic!("flange")
+    };
+    assert_eq!(
+        flange.height,
+        Some(FlangeHeight::Distance(
+            cadmpeg_ir::design::dimension::Dimension::Literal(length(20.0))
+        ))
+    );
+    assert_eq!(flange.height_datum, Some(HeightDatum::InnerSharp));
+    assert!(flange.bend.radius.is_some());
+    assert_eq!(flange.bend.radius_side, Some(RadiusSide::Inside));
 }
 
 #[test]
@@ -803,9 +860,10 @@ fn hole_direction_requires_agreement_of_all_placements() {
         let projected = project(Operation::Hole(Hole {
             entry: Some(generated(7)),
             placements,
+            direction_from_axis: false,
             form: HoleForm::Simple,
             diameter: Some(positive(5.0)),
-            depth: Some(depth(10.0)),
+            depth: HoleDepth::Stored(depth(10.0)),
             flat_bottom: true,
         }));
         assert!(projected.partial);
@@ -822,5 +880,60 @@ fn hole_direction_requires_agreement_of_all_placements() {
                 cadmpeg_ir::design::selection::Anchor::Input,
             ))
         );
+    }
+}
+
+#[test]
+fn a_sweep_path_is_its_curves_or_else_its_sketch() {
+    use crate::decode::operation::{Sweep, SweepPath};
+    let names = names();
+    let frame = frame();
+    let curve =
+        crate::decode::sketch_ids::sketch_entity_id(&sketch(), 5).expect("sketch entity id");
+    let sections = [crate::decode::section::test_support::section(
+        &sketch(),
+        Vec::new(),
+        Vec::new(),
+    )];
+    let scan = crate::test_support::empty_container_scan();
+    // Feature 10 takes the sketch as its profile, so the sweep follows it.
+    let consumer = FeatureRecord::new(
+        feature(10),
+        extrude([0.0, 0.0, 1.0], ExtrudeExtent::OneSided(depth(1.0))),
+    );
+    for (curves, target) in [
+        (
+            Some(vec![curve.clone()]),
+            PickTarget::SketchEntity(curve.clone()),
+        ),
+        (None, PickTarget::Sketch(sketch())),
+    ] {
+        let record = FeatureRecord::new(
+            feature(50),
+            Operation::Sweep(Sweep {
+                profile: Profile::Unread,
+                path: Some(SweepPath {
+                    sketch: sketch(),
+                    curves,
+                }),
+                effect: Effect::Join,
+                solid: Some(true),
+                witnessed: true,
+            }),
+        );
+        let owners = Owners::new(&scan, &[&consumer, &record], &sections).expect("owners");
+        let stated = Stated {
+            frames: BTreeMap::from([(&sections[0].id, Some(&frame))]),
+            owners: &owners,
+            names: &names,
+        };
+        let projected = super::operation(&record, &stated).expect("operation");
+        let FeatureOperation::Sweep(sweep) = projected.operation else {
+            panic!("sweep");
+        };
+        assert!(matches!(
+            sweep.path.picks,
+            Picks::Named(ref picks) if picks.as_slice()[0].target == target
+        ));
     }
 }

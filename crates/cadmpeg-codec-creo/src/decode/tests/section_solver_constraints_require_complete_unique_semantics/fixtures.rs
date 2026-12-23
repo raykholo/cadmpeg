@@ -11,6 +11,7 @@ pub(super) fn base_definition() -> crate::feature::definitions::FeatureDefinitio
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 12,
         body: Vec::new(),
         offset: 40,
@@ -23,6 +24,7 @@ pub(super) fn base_definition() -> crate::feature::definitions::FeatureDefinitio
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 13,
         body: Vec::new(),
         offset: 41,
@@ -35,6 +37,7 @@ pub(super) fn base_definition() -> crate::feature::definitions::FeatureDefinitio
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 14,
         body: Vec::new(),
         offset: 42,
@@ -47,6 +50,7 @@ pub(super) fn base_definition() -> crate::feature::definitions::FeatureDefinitio
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 15,
         body: Vec::new(),
         offset: 43,
@@ -59,6 +63,7 @@ pub(super) fn base_definition() -> crate::feature::definitions::FeatureDefinitio
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 16,
         body: Vec::new(),
         offset: 44,
@@ -362,6 +367,7 @@ pub(super) fn base_definition() -> crate::feature::definitions::FeatureDefinitio
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 5,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![segment, arc, point, other_line, other_arc])
                 .into_iter()
