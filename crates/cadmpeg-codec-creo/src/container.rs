@@ -676,6 +676,9 @@ pub(crate) struct FeatureScan {
     pub(crate) datum_chosen_section_owners: Vec<u32>,
     /// Feature IDs that own decoded geometry rows.
     pub(crate) ids: Vec<u32>,
+    /// The last creation type of each feature whose creation records state
+    /// two or more types. A row of another type states an older feature.
+    pub(crate) replaced_types: BTreeMap<u32, u32>,
     /// Byte-bounded `AllFeatur` rows for known geometry-owning features.
     pub(crate) rows: Vec<FeatureRow>,
     /// Short-form radius candidates from bounded class-913 round replays.
@@ -3548,9 +3551,11 @@ pub(crate) fn scan_bytes<'a>(
         );
     }
     let (feature_entities, feature_entity_references) = feature_entity_graph(sections)?;
+    let audit_events = feature_audit_events(sections)?;
+    let replaced_types = feature::operations::audit_replaced_types(&audit_events);
     let deleted_feature_ids = omit_deleted_operations(
         &mut feature_operations,
-        &feature::operations::audit_deleted_features(&feature_audit_events(sections)?),
+        &feature::operations::audit_deleted_features(&audit_events),
         &feature_ids,
         &datum_planes,
         &feature_definitions,
@@ -3668,6 +3673,7 @@ pub(crate) fn scan_bytes<'a>(
         features: FeatureScan {
             datum_chosen_section_owners,
             ids: feature_ids,
+            replaced_types,
             rows: feature_rows,
             round_replay_scalars: feature_round_replay_scalars,
             depdb_recipe_rows,

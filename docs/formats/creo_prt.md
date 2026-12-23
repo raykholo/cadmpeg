@@ -4792,7 +4792,20 @@ current native candidate. A recipe-only state has no stored operation name.
 Audit order, timestamps, and a sole name do not select a current native
 candidate. Current operation semantics require independently owned
 current-model records and exact identity joins. Missing evidence leaves the
-operation unresolved.
+operation unresolved. The file stores no current-state flag with a name: one
+identifier can carry names of two operation families, with a creation record of
+each in the audit trail and no deletion record.
+
+Disagreeing names do not remove a feature that the body shows. A `VisibGeom`
+surface row whose producer is the identifier shows that the feature is part of
+the model. Such a feature takes its operation from the root schema class of its
+feature rows, has no stored operation name, and keeps the state conflict as a
+loss.
+
+A creation record of the audit trail states the feature type, a schema class
+code. When the creation records of one identifier state two or more types, a
+row class that differs from the type of the last one states no operation, and
+the feature stays native.
 
 An `MdlStatus` audit record that creates or deletes a feature is `e3 <action>
 e2 03 <feature-type> <feature-id> f6`. The action, type, and identifier are
