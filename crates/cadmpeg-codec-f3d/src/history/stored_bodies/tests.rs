@@ -128,3 +128,18 @@ fn a_saved_edge_is_never_a_result_body_without_a_source() {
         .resolve(&[7], None)
         .is_none());
 }
+
+#[test]
+fn a_slot_is_held_by_the_bodies_of_its_source_alone() {
+    let bodies = [
+        solid("f3d:brep/selected.smbh/brep:entity#7"),
+        body("f3d:brep:saved-edge-body#8"),
+    ];
+    let active = ActiveBodies::new(&bodies, PRIMARY);
+    assert!(active.holds(7, Some("selected.smbh")));
+    assert!(active.holds(7, None));
+    assert!(!active.holds(7, Some("other.smbh")));
+    assert!(active.holds(8, Some("selected.smbh")));
+    assert!(!active.holds(8, Some("other.smbh")));
+    assert!(!active.holds(9, None));
+}

@@ -635,7 +635,7 @@ fn feature_outputs_follow_bound_history_when_numeric_states_repeat() {
 }
 
 #[test]
-fn feature_output_body_namespace_refusal_has_a_loss() {
+fn a_body_of_another_namespace_is_no_feature_output() {
     let (mut feature, scope, _, mut body) = native_base_feature();
     body.id = cadmpeg_ir::ids::BodyId::mint("f3d:brep/other.smbh/brep:entity#1").unwrap();
     let losses = crate::test_support::producers::bind_feature_outputs(
@@ -651,7 +651,7 @@ fn feature_output_body_namespace_refusal_has_a_loss() {
     assert!(feature.outputs.is_empty());
     assert!(losses
         .iter()
-        .any(|loss| { loss.code == crate::loss::F3dLossCode::FeatureOutputBodyUnbound.kind() }));
+        .all(|loss| { loss.code != crate::loss::F3dLossCode::FeatureOutputBodyUnbound.kind() }));
 }
 
 #[test]

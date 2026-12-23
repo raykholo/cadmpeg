@@ -4,6 +4,49 @@ use super::{history_in_source, native_base_feature};
 use crate::loss::F3dLossCode;
 use crate::test_support::producers::{bind_feature_outputs, Made};
 
+/// Two identities of `body` at slot 2 of `selected.smbh`.
+fn two_bodies_at_slot_two(body: &cadmpeg_ir::topology::Body) -> Vec<cadmpeg_ir::topology::Body> {
+    ["f3d:brep:entity#2", "f3d:brep/selected.smbh/brep:entity#2"]
+        .into_iter()
+        .map(|id| {
+            let mut other = body.clone();
+            other.id = cadmpeg_ir::ids::BodyId::mint(id).unwrap();
+            other
+        })
+        .collect()
+}
+
+/// A later item takes the body at slot 2 out of the current model, so only a
+/// slot with several active bodies is charged.
+#[test]
+fn a_slot_without_an_active_body_is_not_charged() {
+    for ambiguous in [false, true] {
+        let (mut feature, scope, _, body) = native_base_feature();
+        let mut bodies = vec![body.clone()];
+        if ambiguous {
+            bodies.extend(two_bodies_at_slot_two(&body));
+        }
+        let losses = bind_feature_outputs(
+            std::slice::from_mut(&mut feature),
+            std::slice::from_ref(&scope),
+            &mut [history_in_source("selected.smbh", &[1, 2])],
+            &bodies,
+            &Default::default(),
+            Some("BREP.selected.smbh"),
+        )
+        .unwrap()
+        .losses;
+        assert_eq!(feature.outputs.as_slice(), [body.id]);
+        assert_eq!(
+            losses
+                .iter()
+                .filter(|loss| loss.code == F3dLossCode::FeatureOutputBodyUnbound.kind())
+                .count(),
+            usize::from(ambiguous)
+        );
+    }
+}
+
 #[test]
 fn feature_outputs_keep_complete_stored_body_selection() {
     for bound in [false, true] {
@@ -22,13 +65,9 @@ fn feature_outputs_keep_complete_stored_body_selection() {
         .unwrap()
         .losses;
         assert_eq!(feature.outputs.as_slice(), [body.id]);
-        assert_eq!(
-            losses
-                .iter()
-                .filter(|loss| loss.code == F3dLossCode::FeatureOutputBodyUnbound.kind())
-                .count(),
-            usize::from(!bound)
-        );
+        assert!(losses
+            .iter()
+            .all(|loss| loss.code != F3dLossCode::FeatureOutputBodyUnbound.kind()));
     }
 }
 
@@ -76,13 +115,14 @@ fn feature_outputs_keep_the_copies_that_a_paste_into_another_component_inserts()
     let copy = cadmpeg_ir::ids::BodyId::mint("test:model:body#9").unwrap();
     feature.made = Made::Inserted;
     feature.outputs = vec![copy.clone()];
-    // Slot 2 of the chain has no active body, so a re-derived output set
+    // Slot 2 of the chain has two active bodies, so a re-derived output set
     // would be partial and charged.
+    let bodies = [vec![body.clone()], two_bodies_at_slot_two(&body)].concat();
     let losses = bind_feature_outputs(
         std::slice::from_mut(&mut feature),
         std::slice::from_ref(&scope),
         &mut [history_in_source("selected.smbh", &[1, 2])],
-        std::slice::from_ref(&body),
+        &bodies,
         &Default::default(),
         Some("BREP.selected.smbh"),
     )

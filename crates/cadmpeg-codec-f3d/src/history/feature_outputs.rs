@@ -676,21 +676,21 @@ fn producer_outputs(
     }
     let source = historical_brep_source(&histories[history].id);
     let mut resolved = Vec::new();
-    let mut saved_edges = 0;
+    // A slot that no active body has is the slot of a body that the current
+    // model does not hold. The history states hold that body.
+    let mut unbound = 0_usize;
     for slot in &slots {
         if let Some(body) = active.resolve(&[*slot], source) {
             resolved.extend(body.iter().cloned());
-        } else if active.is_saved_edge(*slot, source) {
-            saved_edges += 1;
+        } else if active.holds(*slot, source) && !active.is_saved_edge(*slot, source) {
+            unbound += 1;
         }
     }
-    let bound = resolved.len() + saved_edges;
-    if bound != slots.len() {
+    if unbound != 0 {
         losses.push(
             crate::loss::F3dLossCode::FeatureOutputBodyUnbound.note(format!(
-            "{} has {} affected body slot(s) without a unique active body in its BREP namespace.",
-            producer.id,
-            slots.len() - bound
+            "{} has {unbound} affected body slot(s) without a unique active body in its BREP namespace.",
+            producer.id
         )),
         );
     }
