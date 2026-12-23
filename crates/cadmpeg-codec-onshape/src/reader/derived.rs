@@ -342,6 +342,16 @@ fn selected_parts(feature: &Value) -> Mapping<BTreeSet<&str>> {
 
 /// Read the referenced studio of a derived feature. Returns the decoded
 /// studio, its pinned identity, and host-to-reference body correspondences.
+/// The captured studio that a derived feature pins.
+struct Pinned<'a> {
+    document: &'a str,
+    version: &'a str,
+    element: &'a str,
+    prefix: String,
+    /// The capture is at the microversion of the namespace, not at a version.
+    by_microversion: bool,
+}
+
 pub(super) fn map(
     session: &mut Session<'_, '_>,
     feature: &Value,
@@ -362,8 +372,14 @@ pub(super) fn map(
         return Err("derived Part Studios exceed the reference depth limit".into());
     }
     let bundle = session.bundle;
-    let (d, v, e, prefix) = match reference(feature) {
-        Ok((d, v, e)) => (d, v, e, format!("{folder}references/{d}/{v}/{e}/")),
+    let pinned = match reference(feature) {
+        Ok((d, v, e)) => Pinned {
+            document: d,
+            version: v,
+            element: e,
+            prefix: format!("{folder}references/{d}/{v}/{e}/"),
+            by_microversion: false,
+        },
         Err(reason) => {
             let parameter =
                 features::parameter(feature, "partStudio").map_err(|refusal| refusal.reason)?;
@@ -374,7 +390,8 @@ pub(super) fn map(
                 return Err(reason.into());
             }
             let (element, microversion) = namespace(parameter)?;
-            let mut matches = Vec::new();
+            let mut versions = Vec::new();
+            let mut microversions = Vec::new();
             for entry in bundle.snapshot.entries() {
                 let Some(prefix) = entry.name.strip_suffix("manifest.json") else {
                     continue;
@@ -391,32 +408,92 @@ pub(super) fn map(
                 {
                     continue;
                 }
+                let hexadecimal = |value: &str| {
+                    value.len() == 24 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+                };
+                if document.get("workspace_or_version").and_then(Value::as_str) == Some("m") {
+                    // A capture that does not pin itself is no capture: the rollback remains.
+                    let d = document.get("id").and_then(Value::as_str);
+                    if let Some(d) = d.filter(|d| {
+                        hexadecimal(d)
+                            && document.get("wvid").and_then(Value::as_str) == Some(microversion)
+                            && prefix == format!("{folder}references/{d}/{microversion}/{element}/")
+                    }) {
+                        microversions.push(Pinned {
+                            document: d,
+                            version: microversion,
+                            element,
+                            prefix: prefix.to_owned(),
+                            by_microversion: true,
+                        });
+                    }
+                    continue;
+                }
                 let d = text(document, "id")?;
                 let v = text(document, "wvid")?;
-                if [d, v].iter().any(|value| {
-                    value.len() != 24 || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
-                }) || document.get("workspace_or_version").and_then(Value::as_str) != Some("v")
+                if !hexadecimal(d)
+                    || !hexadecimal(v)
+                    || document.get("workspace_or_version").and_then(Value::as_str) != Some("v")
                     || prefix != format!("{folder}references/{d}/{v}/{element}/")
                 {
                     return Err(
                         "the namespace capture has no pinned document/version identity".into(),
                     );
                 }
-                matches.push((d, v, element, prefix.to_owned()));
+                versions.push(Pinned {
+                    document: d,
+                    version: v,
+                    element,
+                    prefix: prefix.to_owned(),
+                    by_microversion: false,
+                });
             }
-            match matches.as_slice() {
-                [only] => only.clone(),
-                [] => {
+            let by_microversion = versions.is_empty();
+            let mut matches = if by_microversion {
+                microversions
+            } else {
+                versions
+            };
+            match (matches.pop(), matches.is_empty()) {
+                (Some(only), true) => only,
+                (Some(_), false) if !by_microversion => {
+                    return Err("the namespace matches several captured document identities".into())
+                }
+                _ => {
                     return Err(Failure::MissingStudio(
                         "the referenced Part Studio is missing; fetch a new bundle".into(),
                     ))
                 }
-                _ => {
-                    return Err("the namespace matches several captured document identities".into())
-                }
             }
         }
     };
+    let by_microversion = pinned.by_microversion;
+    match linked(session, feature, ordinal, inputs, depth, report, pinned) {
+        // A capture at a microversion adds to the rollback import and never takes its place.
+        Err(Failure::Local(reason)) if by_microversion => Err(Failure::MissingStudio(reason)),
+        read => read,
+    }
+}
+
+/// Reads the captured studio `pinned` and matches its bodies to those the step added.
+fn linked(
+    session: &mut Session<'_, '_>,
+    feature: &Value,
+    ordinal: usize,
+    inputs: &topology::Inputs<'_>,
+    depth: usize,
+    report: &mut Report,
+    pinned: Pinned<'_>,
+) -> Result<Captured, Failure> {
+    let Pinned {
+        document: d,
+        version: v,
+        element: e,
+        prefix,
+        by_microversion,
+    } = pinned;
+    let version_kind = if by_microversion { "m" } else { "v" };
+    let bundle = session.bundle;
     let manifest = bundle
         .json(&format!("{prefix}manifest.json"))
         .map_err(|_| {
@@ -427,7 +504,7 @@ pub(super) fn map(
     let document = manifest.get("document").unwrap_or(&Value::Null);
     if text(document, "id")? != d
         || text(document, "wvid")? != v
-        || text(document, "workspace_or_version")? != "v"
+        || text(document, "workspace_or_version")? != version_kind
         || text(manifest, "root_element")? != e
     {
         return Err("the captured Part Studio does not match the pinned derived reference; fetch a new bundle".into());

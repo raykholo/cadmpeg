@@ -1182,6 +1182,78 @@ fn captured_namespace_checks_element_and_microversion() {
     }
 }
 
+/// The derived fixture with its studio named by namespace only and captured at
+/// that microversion; `stored_wvid` is the `wvid` that the capture states.
+fn captured_by_microversion(stored_wvid: &str, consistent: bool) -> Vec<u8> {
+    const MID: &str = "555555555555555555555555";
+    let folder = format!("references/111111111111111111111111/{MID}/444444444444444444444444/");
+    let edited = changed(&fixture("derived"), |path, value| {
+        if path == HOST {
+            let parameter = &mut value["features"][2]["parameters"][1];
+            for key in ["documentId", "versionId", "elementId"] {
+                parameter.as_object_mut().unwrap().remove(key);
+            }
+            parameter["namespace"] = json!(format!("e444444444444444444444444::m{MID}"));
+        }
+        if path.starts_with(SOURCE_STUDIO) {
+            if value.get("document").is_some() {
+                value["document"]["microversion"] = json!(MID);
+                value["document"]["workspace_or_version"] = json!("m");
+                value["document"]["wvid"] = json!(stored_wvid);
+                value["consistent"] = json!(consistent);
+            }
+            for key in ["microversionId", "sourceMicroversion"] {
+                if value.get(key).is_some() {
+                    value[key] = json!(MID);
+                }
+            }
+        }
+    });
+    let mut archive = zip::ZipArchive::new(Cursor::new(edited)).unwrap();
+    let mut moved = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..archive.len() {
+        let mut member = archive.by_index(index).unwrap();
+        let name = member.name().unwrap().replacen(SOURCE_STUDIO, &folder, 1);
+        let mut data = Vec::new();
+        member.read_to_end(&mut data).unwrap();
+        moved
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        moved.write_all(&data).unwrap();
+    }
+    moved.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_studio_captured_at_the_namespace_microversion_is_read() {
+    let bytes = captured_by_microversion("555555555555555555555555", true);
+    let (model, report) = read(&bytes).unwrap();
+    let operation = crate::test_support::review::design_operation(&model.ir, "Derived");
+    assert_eq!(operation["kind"], "stored", "{:?}", report.losses());
+    assert_ne!(operation["value"]["origin"]["kind"], "imported");
+    assert!(!report
+        .losses()
+        .iter()
+        .any(|loss| loss.code.as_deref() == Some("onshape/history.derived-link-severed")));
+}
+
+#[test]
+fn an_unusable_microversion_capture_keeps_the_rollback_import() {
+    for (wvid, consistent) in [
+        ("555555555555555555555555", false),
+        ("666666666666666666666666", true),
+    ] {
+        let (model, report) = read(&captured_by_microversion(wvid, consistent)).unwrap();
+        let operation = crate::test_support::review::design_operation(&model.ir, "Derived");
+        assert_eq!(operation["kind"], "stored", "{:?}", report.losses());
+        assert_eq!(operation["value"]["origin"]["kind"], "imported");
+        assert!(report
+            .losses()
+            .iter()
+            .any(|loss| loss.code.as_deref() == Some("onshape/history.derived-link-severed")));
+    }
+}
+
 #[test]
 fn a_later_shell_names_the_frozen_derived_face_producer() {
     let bytes = changed(&fixture("derived"), |path, value| {
