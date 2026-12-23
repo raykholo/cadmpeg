@@ -245,7 +245,8 @@ and to curves by index (`l`, `c`, `a`, `b`). Geometric constraints are
 `collinear`, `tangent`, `equal`, `concentric`, `midpoint`, `symmetric`,
 `fix`, and `smooth` (curvature continuity). A dimension has a `value` in
 millimetres or radians and, when it drives one, the `param` that holds it:
-`distance`, `distance_x`, `distance_y`, `point_line_distance`, `length`,
+`distance`, `distance_x`, `distance_y`, `point_line_distance`,
+`linear_diameter` (twice the distance from point `p` to line `l`), `length`,
 `line_angle` (from sketch +X), `angle` (counterclockwise from `a` to `b`,
 plus a half turn when `flip`), `radius`, `diameter`, and the circle,
 slot, arc, and offset dimensions. A `driven` dimension measures and does

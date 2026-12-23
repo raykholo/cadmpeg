@@ -662,7 +662,8 @@ fn unit_direction(from: [f64; 2], to: [f64; 2]) -> Option<[f64; 2]> {
 }
 
 /// `None` leaves every other distance to [`distance_record`]. Two parallel
-/// lines use the distance from the first line's start to the second line.
+/// lines use the distance from the first line's start to the second line,
+/// and a doubled distance is a linear diameter about the second line.
 /// A parallel constraint is added only when the sketch does not already
 /// keep the lines parallel.
 fn line_line_distance(
@@ -683,9 +684,14 @@ fn line_line_distance(
     else {
         return Ok(None);
     };
-    if !matches!(along, None | Some(DistanceAxis::Aligned)) || *doubled == Some(true) {
+    if !matches!(along, None | Some(DistanceAxis::Aligned)) {
         return Ok(None);
     }
+    let (kind, factor) = if *doubled == Some(true) {
+        ("linear_diameter", 2.0)
+    } else {
+        ("point_line_distance", 1.0)
+    };
     let (
         Some(DistEnd::Line {
             index: first,
@@ -733,7 +739,7 @@ fn line_line_distance(
     if gap <= DISTANCE_GAP_AGREEMENT_MM && number <= DISTANCE_GAP_AGREEMENT_MM {
         return Err(refuse("distance has unsupported operands"));
     }
-    if !gap_matches(number, gap) {
+    if !gap_matches(number, factor * gap) {
         return Err(refuse("distance has unsupported operands"));
     }
     let start = map
@@ -741,8 +747,7 @@ fn line_line_distance(
         .get(left)
         .and_then(|entry| entry.start)
         .ok_or_else(|| refuse("distance has unsupported operands"))?;
-    let mut distance =
-        json!({"type": "point_line_distance", "p": start, "l": second, "value": number});
+    let mut distance = json!({"type": kind, "p": start, "l": second, "value": number});
     if let Some(param) = binding {
         distance["param"] = json!(param);
     }
@@ -3067,20 +3072,33 @@ mod tests {
             .collect();
         assert_eq!(kinds, ["parallel", "point_line_distance"]);
 
-        parallel.design.sketch_constraints.clear();
-        design::push_constraint(
-            &mut parallel,
-            "Sketch",
-            "doubled",
-            SketchRelation::Distance {
-                a: line("Sketch-0"),
-                b: line("Sketch-1"),
-                along: None,
-                doubled: Some(true),
-                value: length(),
-            },
-        );
-        assert!(refused(&parallel).contains("unsupported operands"));
+        let across = |value: f64| {
+            let mut sketch = parallel.clone();
+            sketch.design.sketch_constraints.clear();
+            design::push_constraint(
+                &mut sketch,
+                "Sketch",
+                "doubled",
+                SketchRelation::Distance {
+                    a: line("Sketch-0"),
+                    b: line("Sketch-1"),
+                    along: None,
+                    doubled: Some(true),
+                    value: Dimension::Literal(Length::new(value).unwrap()),
+                },
+            );
+            sketch
+        };
+        let written = write_sketch(&across(8.0), "Sketch").unwrap();
+        let kinds: Vec<_> = written["sketch"]["constraints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|constraint| constraint["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["parallel", "linear_diameter"]);
+        // The lines are 4 mm apart, so the full width is not 4 mm.
+        assert!(refused(&across(4.0)).contains("unsupported operands"));
 
         let mut point_line = line_sketch(vec![design::line([0.0, 0.0], [10.0, 0.0])]);
         point_line.design.sketch_entities.push(design::entity(

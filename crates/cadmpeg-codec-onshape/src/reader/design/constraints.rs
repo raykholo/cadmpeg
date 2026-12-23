@@ -344,6 +344,11 @@ fn relation(
             b: entity(points, second)?,
             contact: None,
         },
+        Relation::TangentOutside { of, with } => SketchRelation::Tangent {
+            a: entity(points, of)?,
+            b: outside(with)?,
+            contact: None,
+        },
         Relation::Equal { first, second } => SketchRelation::Equal {
             members: vec![entity(points, first)?, points.reference(second)?],
         },
