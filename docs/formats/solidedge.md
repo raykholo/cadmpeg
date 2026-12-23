@@ -2323,7 +2323,27 @@ polyline can depart from the supports by more than the body's linear
 resolution. Each vertex of an edge lies on that intersection within the
 stated tolerances of the vertex and the edge, and so can lie off the polyline
 by the polyline's departure. The chart may stop short of a vertex or run past
-it. Limit records carry a type character and a counted
+it.
+
+Where a support is a BLEND_SURF or its BLEND_BOUND, the intersection has one of
+two forms. If the other support is a surface on which the ball rolls, the two
+surfaces are tangent along the edge, and the edge is the path of the ball's
+contact with that surface (a rail). Each point of a rail is the point of the
+support closest to a ball centre, and that centre is one blend radius from both
+supports of the blend. If the other support is another surface, the edge is the
+section of the ball's envelope with it. The other support of a rail can be a
+surface node that is not the support node of the blend but states the same
+surface. Thus the decoder finds a rail from the geometry: the contact lies on
+the other support and the two normals are parallel.
+
+The decoder refines a chart on a blend only between its stored points. It adds
+a point to a chord only where that point lies on both supports. It keeps each
+stored point, and the stated departure includes the distance of the stored
+points from the supports. The chart stays as stored if one of its points does
+not reach both supports. A blend that rolls on another blend of nonzero radius
+has no refined chart.
+
+Limit records carry a type character and a counted
 point array. Types `L`, `H`, `T`, and `B` place their terminal point first in
 that array.
 

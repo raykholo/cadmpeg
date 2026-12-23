@@ -3,10 +3,12 @@ use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 use cadmpeg_ir::document::procedural::ProceduralAdmission;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::analytic::{CircleCurve, CylinderSurface, LineCurve, PlaneSurface};
+use cadmpeg_ir::geometry::blends::{BlendCrossSection, BlendRadiusLaw, BlendSupport};
+use cadmpeg_ir::geometry::legacy_cache::CacheContract;
 use cadmpeg_ir::geometry::nurbs::NurbsCurve;
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
 use cadmpeg_ir::geometry::surface_payloads::{
-    LinearSweepSurfaceConstruction, OffsetSurfaceConstruction,
+    BlendSurfacePayload, LinearSweepSurfaceConstruction, OffsetSurfaceConstruction,
 };
 use cadmpeg_ir::geometry::{
     Curve, CurveGeometry, ProceduralSurface, SolvedCurveGeometry, SolvedSurfaceGeometry, Surface,
@@ -516,5 +518,299 @@ fn swept_walls_that_do_not_meet_keep_the_chart() {
             .expect("evaluation")
             .is_none()
     );
+    ctx.finish_session().expect("session");
+}
+
+/// Radius of the rolling ball of the blend charts.
+const BALL_RADIUS_MM: f64 = 5.0;
+/// Radius of the upright cylinder that a ball rolls around.
+const POST_RADIUS_MM: f64 = 10.0;
+
+fn push_solved(ir: &mut CadIr, number: u64, geometry: SolvedSurfaceGeometry) -> SurfaceId {
+    let id = surface_id(number);
+    ir.geometry.surfaces.push(Surface {
+        id: id.clone(),
+        geometry: SurfaceGeometry::Solved(geometry),
+        source_object: None,
+    });
+    id
+}
+
+fn upright_plane(origin: Point3, normal: Vector3) -> SolvedSurfaceGeometry {
+    SolvedSurfaceGeometry::Plane(
+        PlaneSurface::try_new(origin, normal, Vector3::new(0.0, 0.0, 1.0)).expect("plane"),
+    )
+}
+
+fn push_blend(
+    ir: &mut CadIr,
+    number: u64,
+    supports: [&SurfaceId; 2],
+    spine: SolvedCurveGeometry,
+) -> SurfaceId {
+    let curve = CurveId::compose(
+        &cadmpeg_ir::identity_namespace!("solidedge", "brep", "curve"),
+        number,
+    );
+    ir.geometry.curves.push(Curve {
+        id: curve.clone(),
+        geometry: CurveGeometry::Solved(spine),
+        parameter_range: None,
+        source_object: None,
+    });
+    let payload = BlendSurfacePayload::try_new(
+        supports.map(|support| {
+            Some(BlendSupport {
+                surface: support.clone(),
+                reversed: false,
+            })
+        }),
+        Some(curve),
+        BlendRadiusLaw::Constant {
+            signed_radius: cadmpeg_ir::scalar::Length::new(BALL_RADIUS_MM).expect("radius"),
+        },
+        BlendCrossSection::Circular,
+        CacheContract::from_form(None),
+    )
+    .expect("blend");
+    push_surface(ir, number, ProceduralSurfaceDefinition::Blend(payload))
+}
+
+/// The floor `z = 0`, the wall `x = 0` with the normal `(wall_normal, 0, 0)`,
+/// and the ball of radius 5 between them: a quarter of the cylinder of radius 5
+/// about the line `x = 5, z = 5`.
+fn corner_blend(ir: &mut CadIr, wall_normal: f64) -> SurfaceId {
+    let floor = push_solved(ir, 1, plane(0.0));
+    let wall = push_solved(
+        ir,
+        2,
+        upright_plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(wall_normal, 0.0, 0.0),
+        ),
+    );
+    let spine = line(
+        Point3::new(BALL_RADIUS_MM, 0.0, BALL_RADIUS_MM),
+        Vector3::new(0.0, 1.0, 0.0),
+    );
+    push_blend(ir, 3, [&floor, &wall], spine)
+}
+
+/// The degree-one chart through `points` with the parameters 0, 1, 2 and so on.
+fn chart_through(points: Vec<Point3>) -> NurbsCurve {
+    let last = f64::from(u32::try_from(points.len() - 1).expect("count"));
+    let mut knots = vec![0.0];
+    knots.extend((0..points.len()).map(|index| f64::from(u32::try_from(index).expect("index"))));
+    knots.push(last);
+    NurbsCurve::from_lanes(1, knots, points, None, false).expect("chart")
+}
+
+/// Four chords of the curve in which the corner blend meets the plane
+/// `y = slope * x`, from its contact on the wall to its contact on the floor.
+fn corner_section_points(slope: f64) -> Vec<Point3> {
+    (0..=4_u32)
+        .map(|step| {
+            let angle = std::f64::consts::FRAC_PI_2 * f64::from(step) / 4.0;
+            let x = BALL_RADIUS_MM * (1.0 - angle.cos());
+            Point3::new(x, slope * x, BALL_RADIUS_MM * (1.0 - angle.sin()))
+        })
+        .collect()
+}
+
+/// Refines the corner section in the plane `y = slope * x` and checks it against
+/// the exact curve.
+fn check_corner_section(wall_normal: f64, slope: f64, blend_first: bool) {
+    let arena = DecodeArena::new();
+    let ctx = context(&arena);
+    let mut ir = CadIr::empty();
+    let blend = corner_blend(&mut ir, wall_normal);
+    let length = slope.hypot(1.0);
+    let cap = push_solved(
+        &mut ir,
+        4,
+        upright_plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(slope / length, -1.0 / length, 0.0),
+        ),
+    );
+    let stored = corner_section_points(slope);
+    let pair = if blend_first {
+        [blend, cap]
+    } else {
+        [cap, blend]
+    };
+    let supports = model_supports(&ctx, &ir, &pair)
+        .expect("evaluation")
+        .expect("supports");
+    let traced = refine(
+        &ctx,
+        supports,
+        &chart_through(stored.clone()),
+        None,
+        SWEPT_TARGET_MM,
+        REACH_MM,
+    )
+    .expect("evaluation")
+    .expect("refined");
+    let points: Vec<Point3> = traced
+        .curve
+        .control_points()
+        .into_iter()
+        .map(cadmpeg_ir::units::FinitePoint3::get)
+        .collect();
+    // The curve is at least 7.8 long and its curvature radius at most 10, so a
+    // chord that sags by at most 1e-4 is shorter than 0.09.
+    assert!(points.len() > 64);
+    for point in &points {
+        let arm = (point.x - BALL_RADIUS_MM).hypot(point.z - BALL_RADIUS_MM);
+        assert!((arm - BALL_RADIUS_MM).abs() < EPS_ON_SURFACE_MM);
+        assert!((point.y - slope * point.x).abs() < EPS_ON_SURFACE_MM);
+        assert!(point.x < BALL_RADIUS_MM + EPS_ON_SURFACE_MM);
+        assert!(point.z < BALL_RADIUS_MM + EPS_ON_SURFACE_MM);
+    }
+    assert!(stored.iter().all(|point| points.contains(point)));
+    assert!(traced.departure <= SWEPT_TARGET_MM);
+    ctx.finish_session().expect("session");
+}
+
+#[test]
+fn chart_across_a_blend_of_two_planes_is_refined_between_its_stored_points() {
+    for wall_normal in [1.0, -1.0] {
+        for blend_first in [true, false] {
+            check_corner_section(wall_normal, 1.0, blend_first);
+        }
+    }
+}
+
+/// Each contact of the ball lies on a plane normal to its path, and is not a
+/// rail on that plane.
+#[test]
+fn chart_across_a_blend_in_a_plane_normal_to_its_path_follows_the_arc() {
+    check_corner_section(1.0, 0.0, true);
+}
+
+#[test]
+fn blend_rails_on_a_plane_and_a_cylinder_are_refined_onto_their_circles() {
+    let arena = DecodeArena::new();
+    let ctx = context(&arena);
+    let mut ir = CadIr::empty();
+    let floor = push_solved(&mut ir, 1, plane(0.0));
+    let post = push_solved(&mut ir, 2, cylinder());
+    // The ball rolls outside the post, so its center turns at 10 + 5 and at
+    // height 5. It touches the floor at radius 15 and the post at height 5.
+    let spine = CircleCurve::try_new(
+        Point3::new(0.0, 0.0, BALL_RADIUS_MM),
+        Vector3::new(0.0, 0.0, 1.0),
+        Vector3::new(1.0, 0.0, 0.0),
+        POST_RADIUS_MM + BALL_RADIUS_MM,
+    )
+    .expect("circle");
+    let blend = push_blend(
+        &mut ir,
+        3,
+        [&floor, &post],
+        SolvedCurveGeometry::Circle(spine),
+    );
+    // A second record of the post is no support of the blend by its identity.
+    let post_again = push_solved(&mut ir, 4, cylinder());
+    for (support, radius, height) in [
+        (post_again, POST_RADIUS_MM, BALL_RADIUS_MM),
+        (floor, POST_RADIUS_MM + BALL_RADIUS_MM, 0.0),
+        (post, POST_RADIUS_MM, BALL_RADIUS_MM),
+    ] {
+        let stored: Vec<Point3> = (0..=8_u32)
+            .map(|step| {
+                let angle = 0.75 * std::f64::consts::TAU * f64::from(step) / 8.0;
+                Point3::new(radius * angle.cos(), radius * angle.sin(), height)
+            })
+            .collect();
+        let supports = model_supports(&ctx, &ir, &[support, blend.clone()])
+            .expect("evaluation")
+            .expect("supports");
+        let traced = refine(
+            &ctx,
+            supports,
+            &chart_through(stored.clone()),
+            None,
+            SWEPT_TARGET_MM,
+            REACH_MM,
+        )
+        .expect("evaluation")
+        .expect("refined");
+        let points: Vec<Point3> = traced
+            .curve
+            .control_points()
+            .into_iter()
+            .map(cadmpeg_ir::units::FinitePoint3::get)
+            .collect();
+        assert!(points.len() > 100);
+        for point in &points {
+            assert!((point.x.hypot(point.y) - radius).abs() < EPS_ON_SURFACE_MM);
+            assert!((point.z - height).abs() < EPS_ON_SURFACE_MM);
+        }
+        assert!(stored.iter().all(|point| points.contains(point)));
+        assert!(traced.departure <= SWEPT_TARGET_MM);
+    }
+    ctx.finish_session().expect("session");
+}
+
+#[test]
+fn stored_point_off_a_blend_stays_and_widens_the_departure() {
+    const GAP_MM: f64 = 0.01;
+    let arena = DecodeArena::new();
+    let ctx = context(&arena);
+    let mut ir = CadIr::empty();
+    let blend = corner_blend(&mut ir, 1.0);
+    let floor = surface_id(1);
+    // The rail on the floor is the line x = 5, z = 0.
+    let stored = vec![
+        Point3::new(BALL_RADIUS_MM, 0.0, 0.0),
+        Point3::new(BALL_RADIUS_MM + GAP_MM, 4.0, 0.0),
+        Point3::new(BALL_RADIUS_MM, 8.0, 0.0),
+    ];
+    let supports = model_supports(&ctx, &ir, &[floor, blend])
+        .expect("evaluation")
+        .expect("supports");
+    let traced = refine(
+        &ctx,
+        supports,
+        &chart_through(stored.clone()),
+        None,
+        SWEPT_TARGET_MM,
+        REACH_MM,
+    )
+    .expect("evaluation")
+    .expect("refined");
+    let points = traced.curve.control_points();
+    assert!(points.iter().any(|point| point.get() == stored[1]));
+    assert!((traced.departure - GAP_MM).abs() < EPS_ON_SURFACE_MM);
+    ctx.finish_session().expect("session");
+}
+
+#[test]
+fn blend_that_the_other_support_does_not_meet_keeps_the_chart() {
+    let arena = DecodeArena::new();
+    let ctx = context(&arena);
+    let mut ir = CadIr::empty();
+    let blend = corner_blend(&mut ir, 1.0);
+    // The plane x = 30 is parallel to the ball's axis and 20 beyond its reach.
+    let cap = push_solved(
+        &mut ir,
+        4,
+        upright_plane(Point3::new(30.0, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0)),
+    );
+    let supports = model_supports(&ctx, &ir, &[blend, cap])
+        .expect("evaluation")
+        .expect("supports");
+    assert!(refine(
+        &ctx,
+        supports,
+        &chart_through(corner_section_points(0.0)),
+        None,
+        SWEPT_TARGET_MM,
+        REACH_MM,
+    )
+    .expect("evaluation")
+    .is_none());
     ctx.finish_session().expect("session");
 }

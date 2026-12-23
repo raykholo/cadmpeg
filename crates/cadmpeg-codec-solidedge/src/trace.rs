@@ -5,8 +5,9 @@
 //! points depart from the supports by up to the chart's stated fit bound. The
 //! refinement moves each chart point onto both supports and bisects each
 //! segment until the chord stays within a target of the supports. Solved
-//! surfaces take alternating projection. A pair with a linear sweep, or the
-//! offset of one, takes the intersection solve of `cadmpeg-ir`.
+//! surfaces take alternating projection. A pair with a linear sweep, the offset
+//! of one, or a rolling-ball blend takes the intersection solve of
+//! `cadmpeg-ir`. A chart on a blend keeps its stored points.
 
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
@@ -134,18 +135,10 @@ fn model_supports<'s, 'ctx, 'arena>(
 ) -> Result<Option<Supports<'s, 'ctx, 'arena>>, CodecError> {
     let admission = EvaluationAdmission::Decode(ctx);
     let index = ModelIndex::new_model_only(ir);
-    let [first, second] = ids.each_ref().map(|id| {
-        cadmpeg_ir::eval::finite_or_refusal(cadmpeg_ir::eval::support_geometry(
-            admission, &index, id,
-        ))
-    });
-    Ok(match (first?, second?) {
-        (Some(first), Some(second)) => Some(Supports::Model(Box::new(SurfaceIntersection::new(
-            admission,
-            [first, second],
-        )))),
-        _ => None,
-    })
+    Ok(
+        cadmpeg_ir::eval::finite_or_refusal(SurfaceIntersection::of_model(admission, &index, ids))?
+            .map(|pair| Supports::Model(Box::new(pair))),
+    )
 }
 
 /// The point on both supports that a solve reaches from `point`, when it does so
@@ -161,7 +154,6 @@ fn snap(
         Supports::Model(solve) => Ok(
             cadmpeg_ir::eval::finite_or_refusal(solve.point_near(point))?
                 .flatten()
-                .map(|(on_both, _)| on_both)
                 .filter(|on_both| on_both.distance(point) <= reach),
         ),
     }
@@ -224,14 +216,15 @@ fn rebuild(curve: &NurbsCurve, points: Vec<Point3>, parameters: &[f64]) -> Optio
 
 /// Moves the points of the degree-one `chart` onto both `supports` and
 /// bisects each segment until its chord midpoint lies within `target`
-/// millimetres of the supports. Every point stays within `reach` of its chart
-/// position; parameters of chart points are kept, and a new point takes the
-/// mean parameter of its segment. A chart that stops short of an edge vertex
-/// in `ends` continues along the supports to that vertex at the chart's
-/// parameter gauge. The end points of the result are the chart's own end
-/// points, or the vertex positions where the chart continues. Absent when the
-/// chart is not a polyline, a point does not reach both supports, or a new
-/// point leaves its segment.
+/// millimetres of the supports. With a rolling-ball support, the chart points
+/// stay as stored, and only new points are placed on the supports. Every point
+/// stays within `reach` of its chart position; parameters of chart points are
+/// kept, and a new point takes the mean parameter of its segment. A chart that
+/// stops short of an edge vertex in `ends` continues along the supports to that
+/// vertex at the chart's parameter gauge. The end points of the result are the
+/// chart's own end points, or the vertex positions where the chart continues.
+/// Absent when the chart is not a polyline, a point does not reach both
+/// supports, or a new point leaves its segment.
 pub(crate) fn refine<'s, 'ctx, 'arena>(
     ctx: &'ctx DecodeContext<'arena>,
     supports: impl Into<Supports<'s, 'ctx, 'arena>>,
@@ -246,6 +239,8 @@ pub(crate) fn refine<'s, 'ctx, 'arena>(
     let last_index = points.len() - 1;
     let ring = points.first() == points.last();
     let mut supports: Supports<'_, '_, '_> = supports.into();
+    let keeps_stored = matches!(&supports, Supports::Model(pair) if pair.has_rolling_ball());
+    let mut stored_gap = 0.0_f64;
     let mut snapped = Vec::with_capacity(points.len() + 2);
     for (index, point) in points.iter().enumerate() {
         if index == last_index && ring {
@@ -255,7 +250,12 @@ pub(crate) fn refine<'s, 'ctx, 'arena>(
         let Some(moved) = snap(ctx, &mut supports, *point, reach)? else {
             return Ok(None);
         };
-        snapped.push(moved);
+        if keeps_stored {
+            stored_gap = stored_gap.max(point.distance(moved));
+            snapped.push(*point);
+        } else {
+            snapped.push(moved);
+        }
     }
     let mut working_parameters = parameters.clone();
     let mut restore = [points[0], points[last_index]];
@@ -380,12 +380,13 @@ pub(crate) fn refine<'s, 'ctx, 'arena>(
         Supports::Solved(surfaces, _) => {
             self::departure(ctx, surfaces, &curve)?.unwrap_or(departure)
         }
-        // Every other point lies on both supports, or its chord was measured.
+        // Every other point lies on both supports, or its gap was measured.
         Supports::Model(_) => departure
             .max(restore[0].distance(snapped[0]))
             .max(restore[1].distance(snapped[snapped.len() - 1])),
     }
-    .max(vertex_gap);
+    .max(vertex_gap)
+    .max(stored_gap);
     Ok(Some(Traced {
         curve,
         departure,
