@@ -13194,14 +13194,8 @@ pub(crate) mod sketch_conic_curve_members_head {
 pub(crate) mod sketch_item_dimension_frame_linear {
     /// Record length in bytes. Spec §Records of a Sketch item.
     pub(crate) const LEN: usize = 129;
-    /// Offset of `second_anchor` (`f64[3]`, little-endian). Spec §Records of a Sketch item.
-    pub(crate) const SECOND_ANCHOR: usize = 48;
-    /// Offset of `offset_flag` (`u8`). Spec §Records of a Sketch item.
-    pub(crate) const OFFSET_FLAG: usize = 96;
     /// Offset of `value` (`f64`, little-endian). Spec §Records of a Sketch item.
     pub(crate) const VALUE: usize = 97;
-    /// Offset of `first_anchor` (`f64[3]`, little-endian). Spec §Records of a Sketch item.
-    pub(crate) const FIRST_ANCHOR: usize = 105;
 }
 
 /// Byte offsets for the `sketch_item_dimension_frame_radial` record.
