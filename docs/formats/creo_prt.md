@@ -4341,7 +4341,10 @@ An arc radius is the distance from its center to an endpoint in `var_arr`. A tri
 For `arcorient = 0`, an arc traverses counterclockwise from its first endpoint
 to its second endpoint about `cntrid`. Its start is the first endpoint angle
 and its end is the second endpoint angle advanced by full turns until it
-exceeds the start. The sense of other `arcorient` values is unread.
+exceeds the start. The sense of other `arcorient` values is unread. An arc whose
+segment states another value, or none, gets no carrier from its trim vertices,
+and a saved arc whose segment states another value draws no arc, also when it
+has no `t0` and `t1`.
 
 A saved arc states the same interval in `t0` and `t1`, the angles of `end1` and
 `end2` in radians, on the named record and on each positional row. `t1` can

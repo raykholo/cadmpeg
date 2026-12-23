@@ -6,7 +6,7 @@ use super::super::feature_history::link::{
     section_generated_profile_surface_kinds,
 };
 use super::super::native::annotate;
-use super::super::sketch::geometry::{saved_profile_chains, saved_section_entity_geometry};
+use super::super::sketch::geometry::{definition_saved_geometry, saved_profile_chains};
 use super::super::sketch_ids::{
     sketch_entity_id, sketch_identity_scope, sketch_native_ref, sketch_point_ref,
     typed_sketch_section_curve_id,
@@ -641,8 +641,8 @@ pub(super) fn transfer_section_entities(
     }
     let mut saved_section_geometries = Vec::new();
     let mut generated_saved_geometries = Vec::new();
-    for (internal_id, geometry, offset) in
-        semantic_saved_section_entities(definition).filter_map(saved_section_entity_geometry)
+    for (internal_id, geometry, offset) in semantic_saved_section_entities(definition)
+        .filter_map(|entity| definition_saved_geometry(definition, entity))
     {
         let unique_internal_id = unique_saved_ids.contains(&internal_id);
         let external_id = if unique_internal_id {

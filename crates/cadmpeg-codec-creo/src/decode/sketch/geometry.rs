@@ -524,6 +524,33 @@ pub(in crate::decode) fn saved_section_circle_values(
     Some(([center.u, center.v], radius.get()))
 }
 
+/// The geometry a saved entity states in its section. A saved arc whose segment
+/// states an orientation other than `0` is unread, because only that
+/// orientation has a read sense.
+pub(in crate::decode) fn definition_saved_geometry(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    entity: &crate::feature::definitions::FeatureSavedEntity,
+) -> Option<(u32, SectionGeometry, usize)> {
+    if let crate::feature::definitions::FeatureSavedEntity::Arc(arc) = entity {
+        let other_sense = definition
+            .order_table
+            .as_ref()
+            .and_then(|order| order.external_id(arc.entity_id))
+            .and_then(|external_id| definition.segments.as_ref()?.unique_segment(external_id))
+            .filter(|segment| {
+                matches!(
+                    segment.kind,
+                    crate::feature::definitions::FeatureSegmentKind::Arc(_)
+                )
+            })
+            .is_some_and(|segment| segment.arc_orientation.is_some_and(|sense| sense != 0));
+        if other_sense {
+            return None;
+        }
+    }
+    saved_section_entity_geometry(entity)
+}
+
 pub(in crate::decode) fn saved_section_entity_geometry(
     entity: &crate::feature::definitions::FeatureSavedEntity,
 ) -> Option<(u32, SectionGeometry, usize)> {

@@ -5,14 +5,18 @@ use crate::decode::section::SectionGeometry;
 use crate::decode::sketch::coordinates::{
     resolved_section_points, saved_section_coordinate_witnesses,
 };
-use crate::decode::sketch::geometry::resolved_section_segment_geometry;
+use crate::decode::sketch::geometry::{
+    definition_saved_geometry, resolved_section_segment_geometry,
+};
 use crate::decode::sketch::geometry::{
     saved_section_arc, saved_section_arc_carrier, saved_section_segment_point_coordinates,
     SectionArcCarrier,
 };
 use crate::decode::sketch::intersect::resolved_trim_vertex_coordinates;
 use crate::decode::sketch::radii::resolved_section_radii;
-use crate::decode::sketch_transfer::identity::semantic_saved_section_entities;
+use crate::decode::sketch_transfer::identity::{
+    materialized_saved_section_external_ids, semantic_saved_section_entities,
+};
 use cadmpeg_ir::scalar::{Angle, Length};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -117,6 +121,41 @@ fn saved_arc_joins_through_order_table() {
         };
         arc.parameters = parameters;
         assert_eq!(saved_section_arc(&stated, &segment).is_some(), read);
+    }
+    // The drawn arc needs the segment's orientation, with or without
+    // parameters.
+    for (arc_orientation, drawn) in [(Some(0), true), (Some(1), false)] {
+        let mut oriented = definition.clone();
+        let mut row = segment.clone();
+        row.arc_orientation = arc_orientation;
+        oriented.segments = Some(crate::feature::definitions::FeatureSegmentTable {
+            declared_count: 1,
+            has_elided_prototype: false,
+            positional: false,
+            entity_ref: None,
+            rows: vec![crate::feature::segment_rows::SegmentRow::Ordinary(row)]
+                .into_iter()
+                .collect(),
+            offset: 0,
+        });
+        let entity = oriented
+            .saved_section
+            .as_ref()
+            .and_then(|section| section.entities.first())
+            .expect("saved arc fixture");
+        assert_eq!(
+            definition_saved_geometry(&oriented, entity).is_some(),
+            drawn
+        );
+        let materialized = crate::decode::with_service_context(|ctx| {
+            materialized_saved_section_external_ids(
+                ctx,
+                &oriented,
+                &mut crate::lane_refusal::LaneRefusals::new(),
+            )
+        })
+        .expect("materialized identifiers");
+        assert_eq!(materialized.contains(&42), drawn);
     }
     assert_eq!(
         saved_section_segment_point_coordinates(&definition, &segment)

@@ -180,6 +180,43 @@ fn numerical_ranges_saved_arc_entity_checks_endpoint_radii() {
     }
 }
 
+#[test]
+fn saved_arc_entity_runs_from_its_first_endpoint_and_checks_its_parameters() {
+    use crate::feature::definitions::{FeatureSavedArc, FeatureSavedEntity};
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let arc = |parameters| {
+        FeatureSavedEntity::Arc(FeatureSavedArc {
+            entity_id: 30,
+            center: [Some(0.0); 3],
+            radius: Some(2.0),
+            endpoints: [
+                [Some(0.0), Some(-2.0), Some(0.0)],
+                [Some(-2.0), Some(0.0), Some(0.0)],
+            ],
+            parameters,
+            body: Vec::new(),
+            offset: 0,
+        })
+    };
+    let read = SectionGeometry::arc(
+        Point2::new(0.0, 0.0),
+        Length::new(2.0).expect("length"),
+        Angle::new(-FRAC_PI_2).expect("angle"),
+        Angle::new(PI).expect("angle"),
+    )
+    .expect("arc");
+    for parameters in [[None; 2], [Some(3.0 * FRAC_PI_2), Some(PI)]] {
+        assert_eq!(
+            super::saved_section_entity_geometry(&arc(parameters)),
+            Some((30, read.clone(), 0))
+        );
+    }
+    assert_eq!(
+        super::saved_section_entity_geometry(&arc([Some(PI), Some(3.0 * FRAC_PI_2)])),
+        None
+    );
+}
+
 fn saved_arc_carrier_definition(
     center: [Option<f64>; 3],
     radius: Option<f64>,

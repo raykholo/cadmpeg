@@ -294,6 +294,15 @@ fn arc_carriers_use_trim_vertices() {
     let trim_vertices = BTreeMap::from([(1, [-2.0, 0.0]), (2, [0.0, -2.0])]);
     let points = BTreeMap::from([(7, [2.0, 0.0]), (8, [0.0, 0.0]), (9, [0.0, 2.0])]);
 
+    // Only orientation 0 has a read sense.
+    for arc_orientation in [None, Some(1)] {
+        let mut other = segment.clone();
+        other.arc_orientation = arc_orientation;
+        assert_eq!(
+            trimmed_section_segment_geometry(&definition, &points, &trim_vertices, &other),
+            None
+        );
+    }
     assert_eq!(
         trimmed_section_segment_geometry(&definition, &points, &trim_vertices, &segment),
         Some(
