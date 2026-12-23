@@ -1374,3 +1374,53 @@ fn arc_bounded_fillet_and_chamfer_picks_bind_side_generator_and_witness() {
         )));
     }
 }
+
+#[test]
+fn direct_edit_faces_require_one_matching_face_in_the_input_state() {
+    let unique = cube(&[("top", 4)]);
+    let ambiguous = cube(&[("top", 4), ("bottom", 4)]);
+    let missing = cube(&[("bottom", 5)]);
+    for kind in ["move_faces", "delete_faces"] {
+        let mut value = json!({"faces": picks(&[4])});
+        if kind == "move_faces" {
+            value["transformation"] = json!({
+                "steps": [{"kind": "native", "value": "sldprt:move-face"}]
+            });
+        }
+        let edit = operation(kind, value);
+        let (resolved, _) = resolved(&edit, &unique).expect("one input face");
+        let selection = match resolved {
+            FeatureOperation::MoveFaces(edit) => edit.faces,
+            FeatureOperation::DeleteFaces(edit) => edit.faces,
+            _ => panic!("expected direct edit"),
+        };
+        let cadmpeg_ir::design::selection::Picks::Named(picks) = selection.picks else {
+            panic!("expected named face");
+        };
+        assert_eq!(
+            picks.as_slice()[0].resolved,
+            Some(vec![EntityRef::Face(
+                unique
+                    .records
+                    .faces
+                    .iter()
+                    .find(|face| face.id.as_str().ends_with("#top"))
+                    .unwrap()
+                    .id
+                    .clone()
+            )])
+        );
+        assert!(
+            super::resolve_operation(&edit, &ambiguous, &identities(&ambiguous))
+                .unwrap()
+                .resolved
+                .is_none()
+        );
+        assert!(
+            super::resolve_operation(&edit, &missing, &identities(&missing))
+                .unwrap()
+                .resolved
+                .is_none()
+        );
+    }
+}

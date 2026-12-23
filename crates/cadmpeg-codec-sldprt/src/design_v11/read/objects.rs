@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the lane objects of a part's features store, by history record.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
@@ -16,6 +16,9 @@ use crate::records::{Feature, FeatureHistory, FeatureInputLane};
 use crate::resolved_features::axes::{revolution_inputs, RevolutionInputs};
 use crate::resolved_features::component_paths::adjacent_extrusion_profiles;
 use crate::resolved_features::curves::{lane_sketch_plane_frames, SketchPlaneFrame};
+use crate::resolved_features::direct_edit_records::{
+    extending_deletions, face_motions, FaceMotion,
+};
 use crate::resolved_features::direct_edits::{move_body_translations, move_face_directions};
 use crate::resolved_features::drafts::{draft_operands_of, DraftOperands};
 use crate::resolved_features::holes::{self, HolePositionSketches};
@@ -40,6 +43,11 @@ pub(in crate::design_v11) struct Objects<'a> {
     pub(in crate::design_v11) drafts: HashMap<String, DraftOperands>,
     /// The direction of each face move.
     pub(in crate::design_v11) face_moves: BTreeMap<String, UnitVector3>,
+    /// The motion that each Move Face stores before its face list.
+    pub(in crate::design_v11) face_motions: BTreeMap<String, FaceMotion>,
+    /// The Delete Faces whose record has the form of a deletion that extends
+    /// the neighbouring faces.
+    pub(in crate::design_v11) extending_deletions: BTreeSet<String>,
     /// The sketch of the positions of each hole that its lanes name.
     pub(in crate::design_v11) hole_positions: HashMap<String, &'a Feature>,
     /// The sketch of the profile of each hole that lists no children.
@@ -210,6 +218,8 @@ impl<'a> Objects<'a> {
             combines: combine_selections(histories, lanes).0,
             drafts: draft_operands_of(histories, lanes)?,
             face_moves: move_face_directions(histories, lanes),
+            face_motions: face_motions(histories, lanes),
+            extending_deletions: extending_deletions(histories, lanes),
             hole_positions,
             hole_profiles,
             plane_frames,

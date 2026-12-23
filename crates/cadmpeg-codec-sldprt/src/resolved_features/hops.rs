@@ -10,7 +10,7 @@ use cadmpeg_core::decode::View;
 use super::is_class_token;
 use super::parameter_classes::{has_assignment, only_assignments, DECLARATION_PREFIX};
 use crate::layout::{identity_hop_body as body, identity_reference_header as header};
-use crate::records::FeatureInputLane;
+use crate::records::{FeatureInputComponentPathEntry, FeatureInputLane};
 
 const IDENTITY_CLASS_SUFFIX: &str = "IdRep_c";
 
@@ -24,6 +24,12 @@ const MAX_HOP_GAP: usize = 20;
 
 /// The zero bytes that follow the entries of a vector in every form.
 const VECTOR_TRAILER: [u8; 4] = [0; 4];
+
+/// The declaration of the class of a document object.
+const DOCUMENT_DECLARATION: [u8; 19] = *b"\xff\xff\x01\x00\x0d\x00moExtObject_c";
+
+/// The bytes that open a `CString`.
+const CSTRING_MARKER: [u8; 3] = [0xff, 0xfe, 0xff];
 
 /// The classes of a hop that wraps no other: the class, its code in a
 /// `FACE_ID_2001` list (§5), and its own words.
@@ -121,7 +127,11 @@ pub(crate) fn selection_hops_with<'a>(
         .filter_map(|offset| {
             let marker = usize::try_from(offset).ok()?;
             vectors.count(marker)?;
-            let (list, _) = vectors.list(entries(marker)?, &classes)?;
+            let entry = entries(marker)?;
+            let hop = vectors
+                .hop(entry)
+                .or_else(|| vectors.hop_with_document(entry))?;
+            let (list, _) = vectors.list_of(hop, &classes)?;
             Some((offset, vec![list]))
         });
     let hops = edges.chain(faces).collect();
@@ -306,6 +316,26 @@ impl<'a> Vectors<'a> {
         })
     }
 
+    /// The hop at `at`, where its `moFR_c` object writes its document in place.
+    fn hop_with_document(&self, at: usize) -> Option<Hop<'a>> {
+        let payload = &self.lane.native_payload;
+        let (class, start) = self.opening(at)?;
+        if self.record == 0
+            || self.u16_at(start.checked_add(body::ZERO)?)? != body::ZERO_VALUE
+            || self.u16_at(start.checked_add(body::RECORD_TAG)?)? != self.record
+        {
+            return None;
+        }
+        let producer = document_end(payload, start.checked_add(body::DOCUMENT)?)?;
+        let timestamp = producer.checked_add(body::TIMESTAMP - body::PRODUCER)?;
+        Some(Hop {
+            class,
+            producer: self.u32_at(producer)?,
+            timestamp: self.u32_at(timestamp)?,
+            own: producer.checked_add(body::LEN - body::PRODUCER)?,
+        })
+    }
+
     /// The number of entries of the vector whose marker is at `marker`.
     fn count(&self, marker: usize) -> Option<u32> {
         let start = marker.checked_sub(header::MARKER)?;
@@ -468,7 +498,11 @@ impl<'a> Vectors<'a> {
 
     /// The list of the hop at `at`, and where its own words end.
     fn list(&self, at: usize, classes: &HashMap<u16, &str>) -> Option<(Vec<u32>, usize)> {
-        let hop = self.hop(at)?;
+        self.list_of(self.hop(at)?, classes)
+    }
+
+    /// The list of `hop`, and where its own words end.
+    fn list_of(&self, hop: Hop<'a>, classes: &HashMap<u16, &str>) -> Option<(Vec<u32>, usize)> {
         let class = match hop.class {
             HopClass::Declared(name) => name,
             HopClass::Tag(tag) => classes.get(&tag)?,
@@ -500,6 +534,87 @@ impl<'a> Vectors<'a> {
 /// The offset of the first entry of the vector whose marker is at `marker`.
 fn entries(marker: usize) -> Option<usize> {
     marker.checked_sub(header::MARKER)?.checked_add(header::LEN)
+}
+
+/// The offset after the `CString` at `at`.
+fn string_end(payload: &[u8], at: usize) -> Option<usize> {
+    let length = at.checked_add(CSTRING_MARKER.len())?;
+    let units = *payload.get(length).filter(|&&units| units != u8::MAX)?;
+    let end = (length + 1).checked_add(usize::from(units).checked_mul(2)?)?;
+    (payload.get(at..length)? == CSTRING_MARKER && end <= payload.len()).then_some(end)
+}
+
+/// The offset after the `moExtObject_c` object at `at` whose path and name
+/// are back references. Twelve or sixteen bytes follow its configuration name.
+/// The one of the two lengths after which a feature number and a time stamp
+/// stand is the length that the object has.
+fn document_end(payload: &[u8], at: usize) -> Option<usize> {
+    const MAX_STRINGS: usize = 3;
+    const MAX_CONFIGURATION_GAP: usize = 64;
+    const MAX_FEATURE_NUMBER: u32 = 0x00ff_ffff;
+    const FIRST_TIMESTAMP: u32 = 0x1000_0000;
+    let at = if payload.get(at..at.checked_add(DOCUMENT_DECLARATION.len())?)
+        == Some(DOCUMENT_DECLARATION.as_slice())
+    {
+        at + DOCUMENT_DECLARATION.len()
+    } else {
+        View::u16_le_at(payload, at).filter(|&tag| is_class_token(tag))?;
+        at + 2
+    };
+    let half = |offset| View::u16_le_at(payload, at + offset);
+    if half(0)? & 0x8000 != 0 || half(2)? & 0x8000 != 0 || half(4)? != 2 {
+        return None;
+    }
+    let mut strings = string_end(payload, at + 11)?;
+    for _ in 1..MAX_STRINGS {
+        strings = string_end(payload, strings).unwrap_or(strings);
+    }
+    let gap = payload.get(
+        strings
+            ..payload
+                .len()
+                .min(strings.checked_add(MAX_CONFIGURATION_GAP)?),
+    )?;
+    let configuration = strings + memchr::memmem::find(gap, &CSTRING_MARKER)?;
+    let name_end = string_end(payload, configuration)?;
+    let mut ends = [12, 16].into_iter().filter_map(|length| {
+        let end = name_end.checked_add(length)?;
+        let producer = View::u32_le_at(payload, end)?;
+        let timestamp = View::u32_le_at(payload, end.checked_add(4)?)?;
+        ((1..=MAX_FEATURE_NUMBER).contains(&producer)
+            && (FIRST_TIMESTAMP..u32::MAX).contains(&timestamp))
+        .then_some(end)
+    });
+    let end = ends.next()?;
+    ends.next().is_none().then_some(end)
+}
+
+/// The first hop of the vector whose marker is at `marker`, where the hop
+/// writes its document in place.
+pub(super) fn first_hop_with_document_at(
+    payload: &[u8],
+    marker: usize,
+) -> Option<FeatureInputComponentPathEntry> {
+    let entry = entries(marker)?;
+    let start = entry.checked_add(2)?;
+    let half = |at: usize| View::u16_le_at(payload, at);
+    let instance = half(entry).filter(|&tag| is_class_token(tag))?;
+    if half(start.checked_add(body::ZERO)?)? != body::ZERO_VALUE {
+        return None;
+    }
+    let record = start.checked_add(body::RECORD_TAG)?;
+    half(record).filter(|&tag| is_class_token(tag))?;
+    let producer = document_end(payload, start.checked_add(body::DOCUMENT)?)?;
+    let own = producer.checked_add(body::LEN - body::PRODUCER)?;
+    let mut type_signature = [0; 12];
+    type_signature[..4].copy_from_slice(payload.get(record..record + 4)?);
+    type_signature[4..].copy_from_slice(payload.get(producer..own)?);
+    Some(FeatureInputComponentPathEntry {
+        instance: Some(instance),
+        type_signature: type_signature.into(),
+        local_id: View::u32_le_at(payload, own)
+            .filter(|&word| !u16::try_from(word).is_ok_and(is_class_token)),
+    })
 }
 
 #[cfg(test)]

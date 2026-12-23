@@ -6393,3 +6393,101 @@ pub(crate) mod macro_curve_component_tail {
     /// Offset of `zeros` (`bytes[6]`). Spec §2.3.
     pub(crate) const ZEROS: usize = 9;
 }
+
+/// Byte offsets for the `move_face_motion_head` record.
+///
+/// Spec §2. Record length 20 B.
+///
+/// ```text
+/// A null u16 or a direction spec follows the head.
+/// ```
+pub(crate) mod move_face_motion_head {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 20;
+    /// Offset of `distance` (`f64`, little-endian). Spec §2.
+    pub(crate) const DISTANCE: usize = 0;
+    /// Offset of `angle` (`f64`, little-endian). Spec §2.
+    pub(crate) const ANGLE: usize = 8;
+    /// Offset of `mode` (`u32`, little-endian). Spec §2.
+    pub(crate) const MODE: usize = 16;
+}
+
+/// Byte offsets for the `move_face_direction_tail` record.
+///
+/// Spec §2. Record length 34 B.
+///
+/// ```text
+/// The end of the direction spec of a face move. The face list head follows.
+/// ```
+pub(crate) mod move_face_direction_tail {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 34;
+    /// Offset of `direction` (`f64[3]`, little-endian). Spec §2.
+    pub(crate) const DIRECTION: usize = 0;
+    /// Offset of `zeros` (`bytes[6]`). Spec §2.
+    pub(crate) const ZEROS: usize = 24;
+    /// Stated value of `zeros` (`bytes[6]`). Spec §2.
+    pub(crate) const ZEROS_VALUE: [u8; 6] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+    /// Offset of `three` (`u32`, little-endian). Spec §2.
+    pub(crate) const THREE: usize = 30;
+    /// Stated value of `three` (`u32`). Spec §2.
+    pub(crate) const THREE_VALUE: u32 = 0x0000_0003;
+}
+
+/// Byte offsets for the `move_face_list_head` record.
+///
+/// Spec §2. Record length 10 B.
+///
+/// ```text
+/// The faces follow the head.
+/// ```
+pub(crate) mod move_face_list_head {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 10;
+    /// Offset of `sense` (`u32`, little-endian). Spec §2.
+    pub(crate) const SENSE: usize = 0;
+    /// Offset of `one` (`u32`, little-endian). Spec §2.
+    pub(crate) const ONE: usize = 4;
+    /// Stated value of `one` (`u32`). Spec §2.
+    pub(crate) const ONE_VALUE: u32 = 0x0000_0001;
+    /// Offset of `count` (`u16`, little-endian). Spec §2.
+    pub(crate) const COUNT: usize = 8;
+}
+
+/// Byte offsets for the `delete_face_list_head` record.
+///
+/// Spec §2. Record length 6 B.
+///
+/// ```text
+/// The faces follow the head.
+/// ```
+pub(crate) mod delete_face_list_head {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 6;
+    /// Offset of `one` (`u32`, little-endian). Spec §2.
+    pub(crate) const ONE: usize = 0;
+    /// Stated value of `one` (`u32`). Spec §2.
+    pub(crate) const ONE_VALUE: u32 = 0x0000_0001;
+    /// Offset of `count` (`u16`, little-endian). Spec §2.
+    pub(crate) const COUNT: usize = 4;
+}
+
+/// Byte offsets for the `delete_face_list_tail` record.
+///
+/// Spec §2. Record length 32 B.
+///
+/// ```text
+/// The bytes after the last face of a deletion that extends the neighbouring faces.
+/// ```
+pub(crate) mod delete_face_list_tail {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 32;
+    /// Offset of `words` (`bytes[32]`). Spec §2.
+    pub(crate) const WORDS: usize = 0;
+    /// Stated value of `words` (`bytes[32]`). Spec §2.
+    pub(crate) const WORDS_VALUE: [u8; 32] = [
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00,
+        0x00, 0x00,
+    ];
+}

@@ -936,6 +936,10 @@ pub(crate) enum SldprtLossCode {
     DesignPatternAngleUnread,
     /// Pattern operand without a neutral interpretation.
     DesignPatternSpacingNative,
+    /// A face deletion closes its gap by the form of its record.
+    DesignFaceHealAssumed,
+    /// A face move by an offset without a neutral transform step.
+    DesignFaceOffsetNative,
 
     /// An extrusion has no resolved profile sketch or region selection.
     DesignExtrudeProfileUnresolved,
@@ -1504,6 +1508,8 @@ impl SldprtLossCode {
             Self::DesignPatternCountUnread => "design.pattern-count-unread",
             Self::DesignPatternAngleUnread => "design.pattern-angle-unread",
             Self::DesignPatternSpacingNative => "design.pattern-spacing-native",
+            Self::DesignFaceHealAssumed => "design.face-heal-assumed",
+            Self::DesignFaceOffsetNative => "design.face-offset-native",
 
             Self::DesignExtrudeProfileUnresolved => "design.extrude-profile-unresolved",
             Self::DesignOperandNative => "design.operand-native",
@@ -1864,6 +1870,8 @@ impl SldprtLossCode {
             | Self::DesignPatternCountUnread
             | Self::DesignPatternAngleUnread
             | Self::DesignPatternSpacingNative
+            | Self::DesignFaceHealAssumed
+            | Self::DesignFaceOffsetNative
             | Self::DesignExtrudeProfileUnresolved
             | Self::DesignOperandNative
             | Self::DesignFilletRadiusFromRemaining
@@ -2080,6 +2088,8 @@ impl SldprtLossCode {
             | Self::DesignPatternCountUnread
             | Self::DesignPatternAngleUnread
             | Self::DesignPatternSpacingNative
+            | Self::DesignFaceHealAssumed
+            | Self::DesignFaceOffsetNative
             | Self::DesignExtrudeProfileUnresolved
             | Self::DesignOperandNative
             | Self::DesignFilletRadiusFromRemaining

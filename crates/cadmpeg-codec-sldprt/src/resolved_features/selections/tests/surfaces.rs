@@ -1663,3 +1663,52 @@ fn inline_surface_components_reject_vector_and_class_markers() {
             .is_none()
     );
 }
+
+#[test]
+fn a_direct_edit_selects_every_listed_face_or_none() {
+    use crate::test_support::direct_edits::{
+        delete_list, face, history, lane, move_list, Document,
+    };
+
+    let arena = cadmpeg_core::decode::DecodeArena::new();
+    let (ctx, _) = cadmpeg_core::decode::DecodeContext::from_root_bytes(
+        &[],
+        &arena,
+        &cadmpeg_core::decode::DecodePolicy::service(),
+    )
+    .unwrap();
+    let read = |class: &str, object: &[u8]| {
+        let lane = lane("Edit", 7, object);
+        let selections = compact_surface_selections(&ctx, &[history(class)], &lane).unwrap();
+        for selection in &selections {
+            let marker = usize::try_from(selection.offset).unwrap();
+            assert!(surface_reference_matches_at(
+                &ctx,
+                &lane.native_payload,
+                marker,
+                &selection.components
+            )
+            .unwrap());
+        }
+        selections
+            .iter()
+            .map(|selection| selection.components.last().unwrap().local_id)
+            .collect::<Vec<_>>()
+    };
+    let faces = [
+        face([4, 4], 9, 1, Document::Reference),
+        face([4, 4], 9, 2, Document::InPlace(12)),
+        face([4, 4], 9, 3, Document::InPlace(16)),
+    ];
+    let expected = [Some(1), Some(2), Some(3)];
+    assert_eq!(read("moDelFace_c", &delete_list(3, &faces)), expected);
+    let moved = move_list(0, None, 0, 3, &faces);
+    assert_eq!(read("moMoveFace_c", &moved), expected);
+
+    assert!(read("moDelFace_c", &delete_list(4, &faces)).is_empty());
+    let mut unread = delete_list(3, &faces);
+    let marker = memchr::memmem::rfind(&unread, &COMPACT_EDGE_VECTOR_MARKER).unwrap();
+    unread[marker + 18..marker + 78].fill(0);
+    assert!(read("moDelFace_c", &unread).is_empty());
+    assert!(read("moDome_c", &delete_list(3, &faces)).is_empty());
+}

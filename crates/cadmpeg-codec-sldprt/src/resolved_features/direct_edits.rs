@@ -3,6 +3,7 @@
 use super::axes::{
     compact_line_reference_directions, declared_line_reference_directions, without_rounding,
 };
+use super::direct_edit_records::{face_motions, FaceMotionMode};
 use super::scalars::FeatureObjectNames;
 use crate::classification::{classify, FeatureClass};
 use crate::records::FeatureInputLane;
@@ -143,25 +144,36 @@ pub(super) fn move_body_selection_at(payload: &[u8], offset: usize) -> Option<Ve
         .map(|record| record.local_body_ids)
 }
 
-/// Add translation laws carried by Move Face direction-spec children.
+/// Add the mode of each Move Face motion and the direction of a translation.
 pub(crate) fn enrich_history_move_face_translations(
     histories: &mut [crate::records::FeatureHistory],
     lanes: &[FeatureInputLane],
 ) {
     let directions = move_face_directions(histories, lanes);
+    let motions = face_motions(histories, lanes);
     for feature in histories
         .iter_mut()
         .flat_map(|history| &mut history.features)
     {
-        let Some(direction) = directions.get(&feature.id) else {
-            continue;
+        let (mode, direction) = match (motions.get(&feature.id), directions.get(&feature.id)) {
+            (Some(motion), _) => (motion.mode, motion.direction),
+            (None, Some(direction)) => (FaceMotionMode::Translate, Some(*direction)),
+            (None, None) => continue,
         };
         if feature.states_any(&crate::records::MOVE_FACE_PROPERTIES) {
             continue;
         }
+        let mode = match mode {
+            FaceMotionMode::Offset => "Offset",
+            FaceMotionMode::Translate => "Translate",
+            FaceMotionMode::Rotate => "Rotate",
+        };
         feature
             .properties
-            .insert(cadmpeg_core::nonblank_literal!("Mode"), "Translate".into());
+            .insert(cadmpeg_core::nonblank_literal!("Mode"), mode.into());
+        let Some(direction) = direction else {
+            continue;
+        };
         let direction = direction.as_raw();
         let direction = format!("{},{},{}", direction.x, direction.y, direction.z);
         feature

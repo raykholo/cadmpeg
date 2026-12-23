@@ -61,7 +61,7 @@ fn square_sum_unit_direction(values: [f64; 3]) -> Option<UnitVector3> {
 }
 
 /// A direction stored with unit length.
-fn stored_unit_direction(values: [f64; 3]) -> Option<UnitVector3> {
+pub(super) fn stored_unit_direction(values: [f64; 3]) -> Option<UnitVector3> {
     const UNIT_TOLERANCE: f64 = 1e-9;
     let [x, y, z] = values;
     if ((x * x + y * y + z * z) - 1.0).abs() > UNIT_TOLERANCE {

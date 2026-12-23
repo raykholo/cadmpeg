@@ -8,12 +8,12 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::names::{NameKind, NativeName, TopoName};
 use cadmpeg_ir::design::ops::body::{
-    Combine, DeleteBodies, DeleteFaces, Flex, FlexKind, Kept, MoveFaces, ReplaceFaces, Retention,
-    ScaleFactors, Split, SplitMethod, SplitMode, SplitTool, TransformBodies, TransformMode,
-    TransformStep, Transformation,
+    Combine, DeleteBodies, DeleteFaces, Flex, FlexKind, Heal, Kept, MoveFaces, ReplaceFaces,
+    Retention, ScaleFactors, Split, SplitMethod, SplitMode, SplitTool, TransformBodies,
+    TransformMode, TransformStep, Transformation,
 };
 use cadmpeg_ir::design::ops::shared::Locus;
-use cadmpeg_ir::design::options::{NativeOptions, ProjectionDirection};
+use cadmpeg_ir::design::options::{NativeOption, NativeOptions, ProjectionDirection};
 use cadmpeg_ir::design::selection::{
     MemberOrder, Members, NativeOwner, PickTarget, Picks, PrincipalEntity, Selection, SetSelection,
 };
@@ -29,6 +29,7 @@ use crate::carchive::reader::ScaleCenter;
 use crate::classification::{classify, FeatureClass};
 use crate::history::project::modify::body_retention_mode;
 use crate::records::{self, BodyRetention, FeatureInputBodySelection};
+use crate::resolved_features::direct_edit_records::FaceMotionMode;
 
 impl Reader<'_> {
     /// The body that the body path `path` names.
@@ -252,10 +253,17 @@ pub(super) fn delete_bodies(mut reader: Reader<'_>) -> FeatureOperation {
 }
 
 pub(super) fn delete_faces(mut reader: Reader<'_>) -> FeatureOperation {
-    reader.unread("how a face deletion closes the gap");
+    let objects = &reader.context.read.objects;
+    let heal = if objects.extending_deletions.contains(&reader.record.id) {
+        reader.out.face_heals.push(reader.feature.id.clone());
+        Some(Heal::Extend)
+    } else {
+        reader.unread("how a face deletion closes the gap");
+        None
+    };
     FeatureOperation::DeleteFaces(Box::new(DeleteFaces {
         faces: reader.stored_faces("the deleted faces"),
-        heal: None,
+        heal,
         native_options: NativeOptions::new(),
         source_settings: NativeOptions::new(),
     }))
@@ -270,28 +278,52 @@ pub(super) fn replace_faces(mut reader: Reader<'_>) -> FeatureOperation {
     }))
 }
 
-/// A move of faces: a translation along the direction the record stores, or
-/// a rotation where its dimension is an angle.
+/// A move of faces by the motion the record stores. A record without a motion
+/// is a translation along its line reference, or a rotation where its
+/// dimension is an angle.
 pub(super) fn move_faces(mut reader: Reader<'_>) -> FeatureOperation {
-    let direction = reader
-        .context
-        .read
-        .objects
-        .face_moves
-        .get(&reader.record.id);
+    let objects = &reader.context.read.objects;
+    let direction = objects.face_moves.get(&reader.record.id).copied();
+    let motion = objects.face_motions.get(&reader.record.id).copied();
+    let mut native_options = NativeOptions::new();
     let dimensions = reader.dimensions();
     let holds = |kind| matches!(dimensions[..], [name] if reader.holds(name, kind));
     let (angle, distance) = (holds(&ANGLE), holds(&LENGTH));
-    let step = match direction {
-        _ if angle => TransformStep::Rotate {
+    let mode = motion.map(|motion| motion.mode).or(match direction {
+        _ if angle => Some(FaceMotionMode::Rotate),
+        Some(_) if distance => Some(FaceMotionMode::Translate),
+        _ => None,
+    });
+    let step = match mode {
+        Some(FaceMotionMode::Rotate) => TransformStep::Rotate {
             axis: reader.unread_construction("the axis of a face rotation"),
             angle: reader.size(&ANGLE, Angle::new, "the angle of a face rotation"),
         },
-        Some(direction) if distance => TransformStep::Translate {
-            direction: resolved(Some(*direction), &mut reader),
+        Some(FaceMotionMode::Translate) => TransformStep::Translate {
+            direction: resolved(
+                motion.map_or(direction, |motion| motion.direction),
+                &mut reader,
+            ),
             distance: reader.size(&LENGTH, Length::new, "the distance of a face move"),
         },
-        _ => {
+        Some(FaceMotionMode::Offset) => {
+            reader.out.face_offsets.push(reader.feature.id.clone());
+            if let Some(distance) = reader.size(&LENGTH, Length::new, "the distance of a face move")
+            {
+                native_options.insert(
+                    cadmpeg_ir::codec_name!("sldprt:offset_distance"),
+                    NativeOption::Length(distance),
+                );
+            }
+            native_options.insert(
+                cadmpeg_ir::codec_name!("sldprt:offset_reversed"),
+                NativeOption::Bool(Dimension::Literal(
+                    motion.is_some_and(|motion| motion.reversed),
+                )),
+            );
+            TransformStep::Native(cadmpeg_core::nonblank_literal!("sldprt:move-face-offset"))
+        }
+        None => {
             reader.unread("the motion of a face move");
             TransformStep::Native(cadmpeg_core::nonblank_literal!("sldprt:move-face"))
         }
@@ -302,7 +334,7 @@ pub(super) fn move_faces(mut reader: Reader<'_>) -> FeatureOperation {
             steps: vec![step],
             resolved: None,
         },
-        native_options: NativeOptions::new(),
+        native_options,
         source_settings: NativeOptions::new(),
     }))
 }

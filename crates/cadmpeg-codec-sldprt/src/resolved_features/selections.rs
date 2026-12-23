@@ -4,11 +4,13 @@ use super::component_paths::{
     component_path_consumer, component_path_input_features, component_path_terminal_feature,
     surface_selection_producer_features,
 };
+use super::direct_edit_records::{face_list, FaceList};
 use super::endpoints::{
     legacy_wide_profile_roster_curve, marker_profile_curve_role,
     wide_indexed_curve_endpoint_indices,
 };
 use super::feature_sources::{lane_added_source, FeatureSources};
+use super::hops::first_hop_with_document_at;
 use super::markers::{
     linked_profile_point, marker_coordinates, marker_is_geometry_locus, marker_native_code,
 };
@@ -782,7 +784,9 @@ pub(super) fn compact_surface_selections(
             kind,
             NativeClassKind::Fillet
                 | NativeClassKind::MirrorPattern
-                | NativeClassKind::Operation(FeatureClass::SplitFace)
+                | NativeClassKind::Operation(
+                    FeatureClass::SplitFace | FeatureClass::MoveFace | FeatureClass::DeleteFace
+                )
         ) && candidates.len() != expected_count
         {
             continue;
@@ -1104,6 +1108,17 @@ fn operation_surface_selection_candidates(
             return Ok(candidates);
         }
     }
+    match face_list(&lane.native_payload, operation, &(start..end)) {
+        FaceList::Read(markers) => {
+            let faces = markers
+                .into_iter()
+                .map(|marker| listed_face_at(ctx, &lane.native_payload, marker))
+                .collect::<Result<Option<Vec<_>>, _>>()?;
+            return Ok(faces.unwrap_or_default());
+        }
+        FaceList::Unread => return Ok(Vec::new()),
+        FaceList::Absent => {}
+    }
     if operation == FeatureClass::CutWithSurface {
         let mut candidates = Vec::new();
         if let Some(scan_end) = end.checked_sub(COMPACT_EDGE_VECTOR_MARKER.len()) {
@@ -1237,6 +1252,20 @@ fn operation_surface_selection_candidates(
     } else {
         Vec::new()
     })
+}
+
+/// The path of the listed face whose marker is at `marker`. A first hop that
+/// writes its document in place names the face alone.
+fn listed_face_at(
+    ctx: &DecodeContext<'_>,
+    payload: &[u8],
+    marker: usize,
+) -> Result<Option<(usize, Vec<FeatureInputComponentPathEntry>)>, CodecError> {
+    let path = match first_hop_with_document_at(payload, marker) {
+        Some(hop) => Some(vec![hop]),
+        None => compact_surface_reference_at(ctx, payload, marker)?,
+    };
+    Ok(path.map(|path| (marker, path)))
 }
 
 fn component_source(component: &FeatureInputComponentPathEntry) -> Option<u32> {
@@ -1988,6 +2017,7 @@ pub(crate) fn surface_reference_matches_at(
         compact_termination_reference_path_at(ctx, payload, marker)?,
         compact_sketch_surface_component_path_at(payload, marker),
         inline_surface_reference_at(payload, marker),
+        first_hop_with_document_at(payload, marker).map(|hop| vec![hop]),
     ];
     for components in candidates.into_iter().flatten() {
         if components == expected {

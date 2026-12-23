@@ -351,3 +351,46 @@ fn a_face_list_prefix_ends_at_a_class_whose_own_words_the_table_does_not_hold() 
     assert_eq!(super::face_lists(&known), Some(vec![side, end]));
     assert_eq!(super::face_lists(&with_wrapping), None);
 }
+
+/// The lane whose one selected face writes the document of its first hop in
+/// the form `document`, with the offset of its path marker.
+fn document_lane(document: crate::test_support::direct_edits::Document) -> (FeatureInputLane, u64) {
+    use crate::test_support::direct_edits::{face, lane, Document, FACE_MARKER, OBJECT};
+
+    let mut object = face([4, 4], 9, 1, Document::Reference);
+    let marker = u64::try_from(OBJECT + object.len() + FACE_MARKER).unwrap();
+    object.extend(face([4, 4], 9, 2, document));
+    (lane("Edit", 7, &object), marker)
+}
+
+#[test]
+fn a_first_hop_that_writes_its_document_in_place_names_its_face() {
+    use crate::test_support::direct_edits::{Document, FACE_MARKER, OBJECT};
+
+    let reference = u64::try_from(OBJECT + FACE_MARKER).unwrap();
+    for document in [
+        Document::Reference,
+        Document::InPlace(12),
+        Document::InPlace(16),
+    ] {
+        let (lane, marker) = document_lane(document);
+        let read = super::selection_hops_with(
+            &lane,
+            [FILLET].into_iter(),
+            std::iter::empty(),
+            &[reference, marker],
+        );
+        assert_eq!(read.hops[&reference], [[72, 9, 0x5100_0000, 0, 1]]);
+        assert_eq!(read.hops[&marker], [[72, 9, 0x5100_0000, 0, 2]]);
+    }
+}
+
+#[test]
+fn a_document_of_another_length_names_no_face() {
+    use crate::test_support::direct_edits::Document;
+
+    let (lane, marker) = document_lane(Document::InPlace(14));
+    let read =
+        super::selection_hops_with(&lane, [FILLET].into_iter(), std::iter::empty(), &[marker]);
+    assert!(!read.hops.contains_key(&marker));
+}

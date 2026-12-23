@@ -39,6 +39,10 @@ pub(super) struct Out {
     sweep_options: Vec<FeatureId>,
     /// The addressed Drafts whose operand roles come from the wrapper order.
     draft_roles: Vec<FeatureId>,
+    /// The face deletions that close the gap by the form of their record.
+    face_heals: Vec<FeatureId>,
+    /// The face moves by an offset, which no neutral step states.
+    face_offsets: Vec<FeatureId>,
     /// The chamfers whose two distances come from the record order.
     chamfer_orders: Vec<FeatureId>,
     /// The chamfers whose edges are the edge references of their mark
@@ -167,6 +171,24 @@ impl Out {
                     )
                 )),
             );
+        }
+        let listed_in = |features: &[FeatureId]| {
+            listed(features.iter().map(|feature| feature.as_str().to_owned()))
+        };
+        if !self.face_heals.is_empty() {
+            notes.push(SldprtLossCode::DesignFaceHealAssumed.note(format!(
+                "face deletions whose record has the form of a deletion that extends the \
+                 neighbouring faces over the gap; no single field of the record is known to \
+                 state it: {}",
+                listed_in(&self.face_heals)
+            )));
+        }
+        if !self.face_offsets.is_empty() {
+            notes.push(SldprtLossCode::DesignFaceOffsetNative.note(format!(
+                "face moves along the normals of the moved faces, which no neutral transform \
+                 step states; the native options keep the distance and the sense: {}",
+                listed_in(&self.face_offsets)
+            )));
         }
         for feature in &self.face_named_seeds {
             notes.push(

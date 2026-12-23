@@ -22400,3 +22400,142 @@ offset = 9
 type = "bytes[6]"
 source = "spec"
 anchor = "a flag byte, two i32 `-1` and six zero bytes"
+
+[[record]]
+name = "move_face_motion_head"
+kind = "byte"
+section = "2"
+anchor = "The motion head is one f64 distance in metres, one f64 angle in radians and a little-endian u32 mode"
+size = 20
+endianness = "little"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/direct_edit_records.rs"
+note = "A null u16 or a direction spec follows the head."
+
+[[record.field]]
+name = "distance"
+offset = 0
+type = "f64"
+source = "spec"
+anchor = "one f64 distance in metres"
+
+[[record.field]]
+name = "angle"
+offset = 8
+type = "f64"
+source = "spec"
+anchor = "one f64 angle in radians"
+
+[[record.field]]
+name = "mode"
+offset = 16
+type = "u32"
+source = "spec"
+anchor = "a little-endian u32 mode: `0` is an offset, `1` a translation and `2` a rotation"
+
+[[record]]
+name = "move_face_direction_tail"
+kind = "byte"
+section = "2"
+anchor = "the unit line direction as three f64, six zero bytes and u32 `3`"
+size = 34
+endianness = "little"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/direct_edit_records.rs"
+note = "The end of the direction spec of a face move. The face list head follows."
+
+[[record.field]]
+name = "direction"
+offset = 0
+type = "f64[3]"
+source = "spec"
+anchor = "the unit line direction as three f64, six zero bytes and u32 `3`"
+
+[[record.field]]
+name = "zeros"
+offset = 24
+type = "bytes[6]"
+source = "spec"
+anchor = "the unit line direction as three f64, six zero bytes and u32 `3`"
+value = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+
+[[record.field]]
+name = "three"
+offset = 30
+type = "u32"
+source = "spec"
+anchor = "the unit line direction as three f64, six zero bytes and u32 `3`"
+value = 3
+
+[[record]]
+name = "move_face_list_head"
+kind = "byte"
+section = "2"
+anchor = "a little-endian u32 sense, `0` or `1`, u32 `1` and a little-endian u16 face count"
+size = 10
+endianness = "little"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/direct_edit_records.rs"
+note = "The faces follow the head."
+
+[[record.field]]
+name = "sense"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "a little-endian u32 sense, `0` or `1`"
+
+[[record.field]]
+name = "one"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "a little-endian u32 sense, `0` or `1`, u32 `1` and a little-endian u16 face count"
+value = 1
+
+[[record.field]]
+name = "count"
+offset = 8
+type = "u16"
+source = "spec"
+anchor = "a little-endian u32 sense, `0` or `1`, u32 `1` and a little-endian u16 face count"
+
+[[record]]
+name = "delete_face_list_head"
+kind = "byte"
+section = "2"
+anchor = "begins with little-endian u32 `1` and a little-endian u16 face count"
+size = 6
+endianness = "little"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/direct_edit_records.rs"
+note = "The faces follow the head."
+
+[[record.field]]
+name = "one"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "begins with little-endian u32 `1` and a little-endian u16 face count"
+value = 1
+
+[[record.field]]
+name = "count"
+offset = 4
+type = "u16"
+source = "spec"
+anchor = "begins with little-endian u32 `1` and a little-endian u16 face count"
+
+[[record]]
+name = "delete_face_list_tail"
+kind = "byte"
+section = "2"
+anchor = "`01 00 00 00 00 00 01 00 00 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 01 00 00 00 02 00 00 00` follow the last face"
+size = 32
+endianness = "little"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/direct_edit_records.rs"
+note = "The bytes after the last face of a deletion that extends the neighbouring faces."
+
+[[record.field]]
+name = "words"
+offset = 0
+type = "bytes[32]"
+source = "spec"
+anchor = "`01 00 00 00 00 00 01 00 00 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 01 00 00 00 02 00 00 00` follow the last face"
+value = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00]

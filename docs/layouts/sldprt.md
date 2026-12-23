@@ -6897,6 +6897,78 @@ Parsed by:
 | 1 | 8 | `minus_ones` | `bytes[8]` | little | spec | a flag byte, two i32 `-1` and six zero bytes · value `[255, 255, 255, 255, 255, 255, 255, 255]` |
 | 9 | 6 | `zeros` | `bytes[6]` | little | spec | a flag byte, two i32 `-1` and six zero bytes |
 
+## `move_face_motion_head`
+
+Spec §2 · layout: byte offsets · size: 20 B
+
+A null u16 or a direction spec follows the head.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/direct_edit_records.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 8 | `distance` | `f64` | little | spec | one f64 distance in metres |
+| 8 | 8 | `angle` | `f64` | little | spec | one f64 angle in radians |
+| 16 | 4 | `mode` | `u32` | little | spec | a little-endian u32 mode: `0` is an offset, `1` a translation and `2` a rotation |
+
+## `move_face_direction_tail`
+
+Spec §2 · layout: byte offsets · size: 34 B
+
+The end of the direction spec of a face move. The face list head follows.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/direct_edit_records.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 24 | `direction` | `f64[3]` | little | spec | the unit line direction as three f64, six zero bytes and u32 `3` |
+| 24 | 6 | `zeros` | `bytes[6]` | little | spec | the unit line direction as three f64, six zero bytes and u32 `3` · value `[0, 0, 0, 0, 0, 0]` |
+| 30 | 4 | `three` | `u32` | little | spec | the unit line direction as three f64, six zero bytes and u32 `3` · value `3` |
+
+## `move_face_list_head`
+
+Spec §2 · layout: byte offsets · size: 10 B
+
+The faces follow the head.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/direct_edit_records.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `sense` | `u32` | little | spec | a little-endian u32 sense, `0` or `1` |
+| 4 | 4 | `one` | `u32` | little | spec | a little-endian u32 sense, `0` or `1`, u32 `1` and a little-endian u16 face count · value `1` |
+| 8 | 2 | `count` | `u16` | little | spec | a little-endian u32 sense, `0` or `1`, u32 `1` and a little-endian u16 face count |
+
+## `delete_face_list_head`
+
+Spec §2 · layout: byte offsets · size: 6 B
+
+The faces follow the head.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/direct_edit_records.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `one` | `u32` | little | spec | begins with little-endian u32 `1` and a little-endian u16 face count · value `1` |
+| 4 | 2 | `count` | `u16` | little | spec | begins with little-endian u32 `1` and a little-endian u16 face count |
+
+## `delete_face_list_tail`
+
+Spec §2 · layout: byte offsets · size: 32 B
+
+The bytes after the last face of a deletion that extends the neighbouring faces.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/direct_edit_records.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 32 | `words` | `bytes[32]` | little | spec | `01 00 00 00 00 00 01 00 00 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 01 00 00 00 02 00 00 00` follow the last face · value `[1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0]` |
+
 ## Not tabulated
 
 | Area | Spec | Reason |
