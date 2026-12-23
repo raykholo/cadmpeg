@@ -6,9 +6,11 @@
 //! Stored lengths are metres; the design states millimetres.
 
 use cadmpeg_core::decode::{bounded_len, View};
+use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
 use cadmpeg_ir::design::selection::{
-    Anchor, MemberOrder, Members, PickTarget, Picked, Picks, Selection, Witness,
+    Anchor, MemberOrder, Members, NativeOwner, OrderedSelection, PickTarget, Picked, Picks,
+    Selection, Witness,
 };
 use cadmpeg_ir::geometry::analytic::{CircleCurve, CylinderSurface, PlaneSurface};
 use cadmpeg_ir::geometry::nurbs::{NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis};
@@ -468,6 +470,31 @@ pub(crate) fn joined_sheet_edges<O: MemberOrder>(
 /// The reason that a flange or hem states for [`sheet_edges`] with an unread
 /// record.
 pub(crate) const UNREAD_EDGE_RECORD: &str = "a record of the edge object does not read";
+
+/// The edges of a curve that feature `owner` made, as a sweep path, and
+/// whether each record reads. A proxy without a readable record is an error.
+pub(crate) fn curve_path(
+    proxy: &Object<'_>,
+    owner: &FeatureId,
+) -> Result<(OrderedSelection, bool), String> {
+    let (mut picks, mut unread) = edge_picks(proxy);
+    if picks.is_empty() {
+        return Err("the path curve does not store a readable edge".to_owned());
+    }
+    let complete = unread.is_empty();
+    picks.append(&mut unread);
+    for pick in &mut picks {
+        pick.target = PickTarget::Native {
+            within: Some(NativeOwner::Feature(owner.clone())),
+        };
+    }
+    match selection(picks, complete) {
+        (selection, stated) if matches!(selection.picks, Picks::Named(_)) => {
+            Ok((selection, stated))
+        }
+        _ => Err("the path curve selection is invalid".to_owned()),
+    }
+}
 
 /// The distinct edges of the records that read, and one named pick for each
 /// other record.
