@@ -37,7 +37,11 @@
 //! and creates, moves, or re-owns occurrences changes no history: its
 //! evaluation holds the state that each history has at it, and a loss
 //! names it. The evaluations before it take the current poses and
-//! membership, and a loss names them. Another item that stores no state id
+//! membership, and a loss names them. A `RemoveBody` that stores no state
+//! id, and that the body maps name as the consumer of each body it selects,
+//! has an evaluation too: the state that each history has at it, without
+//! the bodies consumed at or before it. It has none where an earlier such
+//! item does not identify its bodies. Another item that stores no state id
 //! holds members and poses that the walk does not read: it has no
 //! evaluation, and a loss names it. An item that stores no scope tail, or
 //! a `RemoveBody` whose tail stores no state id,
@@ -77,7 +81,9 @@ use cadmpeg_ir::design::evaluation::{
 use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ids::EvaluationId;
 use cadmpeg_ir::design::ids::{ConfigurationId, FeatureId};
+use cadmpeg_ir::design::ops::body::Retention;
 use cadmpeg_ir::design::refs::{EntityRef, Evaluated, Member, Position};
+use cadmpeg_ir::design::selection::Picks;
 use cadmpeg_ir::document::{CadIr, Topology};
 use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
@@ -686,6 +692,10 @@ struct Entry<'a> {
     /// The history whose bodies the item deletes, where its parameter scope
     /// binds one and the item stores no state id.
     deleted_in: Option<usize>,
+    /// The item deletes bodies, stores no state id, and the body maps name
+    /// it as the consumer of each body it selects, as they do of each
+    /// earlier such item.
+    removes: bool,
     kind: Kind,
 }
 
@@ -728,7 +738,9 @@ impl Entry<'_> {
     fn evaluated(&self) -> bool {
         !self.stateless
             && !self.current
-            && (matches!(self.kind, Kind::Bound { .. }) || self.moves == Moves::Holds)
+            && (matches!(self.kind, Kind::Bound { .. })
+                || self.moves == Moves::Holds
+                || self.removes && self.kind == Kind::NoState)
     }
 
     /// The item changes a state that the walk does not read.
@@ -759,6 +771,50 @@ struct Plan {
     planned: Vec<Planned>,
     gaps: Vec<Stop>,
     stop: Option<Stop>,
+}
+
+/// Whether the operation `operation` of the item whose scope record is
+/// `record` of the Design stream `stream` removes exactly bodies that
+/// `bindings` identify: the history-only pairs that name the item as a
+/// consumer name as many Design bodies as the item selects.
+fn removal_identified(
+    operation: &FeatureOperation,
+    bindings: &[DesignBodyBinding],
+    stream: &str,
+    record: u64,
+) -> bool {
+    let FeatureOperation::DeleteBodies(delete) = operation else {
+        return false;
+    };
+    let Picks::Named(picks) = &delete.bodies.picks else {
+        return false;
+    };
+    if delete.retain != Some(Retention::DeleteSelected) {
+        return false;
+    }
+    let consumed = bindings
+        .iter()
+        .filter(|binding| {
+            binding.history_only
+                && crate::ids::native_stream(binding.id()) == Some(stream)
+                && binding.consumers.contains(&record)
+        })
+        .map(|binding| binding.entity_suffix)
+        .collect::<BTreeSet<_>>();
+    !consumed.is_empty() && consumed.len() == picks.as_slice().len()
+}
+
+/// Clears `removes` of each item of `entries` after an item that deletes
+/// bodies, stores no state id, and does not identify them: the states after
+/// it can hold a body that it deleted.
+fn close_removals(entries: &mut [Entry<'_>]) {
+    let mut unidentified = false;
+    for entry in entries {
+        if entry.deletes() && !entry.stateless {
+            unidentified |= !entry.removes;
+            entry.removes &= !unidentified;
+        }
+    }
 }
 
 /// The state after the last item of each of `histories` that
@@ -2032,6 +2088,7 @@ impl<'r> Reader<'r, '_> {
             .iter()
             .map(|history| history.blob.stream)
             .collect::<Vec<_>>();
+        close_removals(&mut entries);
         contest(&mut entries, &histories);
         let inferred = resolve(&mut entries, &heads, &histories);
         mark_current(&mut entries, &heads, &others, end);
@@ -2191,6 +2248,23 @@ impl<'r> Reader<'r, '_> {
             }
             Some((tail, Some(state))) => bind(histories, &tail, state),
         };
+        let removes = kind == Kind::NoState
+            && role == Role::Delete
+            && !histories.is_empty()
+            && removal_identified(
+                &self
+                    .ir
+                    .feature_definition_in(feature, configuration)
+                    .map_err(|error| {
+                        CodecError::malformed(format_args!(
+                            "F3D feature {feature} has no definition: {error}"
+                        ))
+                    })?
+                    .operation,
+                self.bindings,
+                stream,
+                *record,
+            );
         Ok(Some(Entry {
             feature,
             stream: stream.as_str(),
@@ -2201,6 +2275,7 @@ impl<'r> Reader<'r, '_> {
             role,
             current: false,
             deleted_in,
+            removes,
             kind,
         }))
     }

@@ -40,11 +40,11 @@ use crate::test_support::zip_fixture::f3d_with_smbh;
 
 use super::steps::{step, Current, Stepper, Versions};
 use super::{
-    attach_bound, bind, bridged, contest, held, history_owners, holding, inherited_bodies,
-    mark_current, marked, omitted, placed, plan, poses_assumed, project, resolve, role, stopped,
-    tails_assumed, targets, unresolved, unstated, unstated_starts, wants, BlobSource, CarryStop,
-    Chain, Consumed, Entry, History, HistoryBlob, Kind, Marks, Moves, Plan, Planned, Reach, Reader,
-    Role, Rule, Scope, Tail, Tails, Walk,
+    attach_bound, bind, bridged, close_removals, contest, held, history_owners, holding,
+    inherited_bodies, mark_current, marked, omitted, placed, plan, poses_assumed, project,
+    removal_identified, resolve, role, stopped, tails_assumed, targets, unresolved, unstated,
+    unstated_starts, wants, BlobSource, CarryStop, Chain, Consumed, Entry, History, HistoryBlob,
+    Kind, Marks, Moves, Plan, Planned, Reach, Reader, Role, Rule, Scope, Tail, Tails, Walk,
 };
 
 mod consumed_owners;
@@ -54,6 +54,7 @@ mod helix_axes;
 mod hidden_bodies;
 mod member_bindings;
 mod native_carry;
+mod removals;
 mod revision_changes;
 mod suppressed_groups;
 mod tail_states;
@@ -472,7 +473,8 @@ fn walk<'d>(
 }
 
 /// `walk`, where the item at position `n` deletes bodies of the history
-/// `deleted[n]`.
+/// `deleted[n]`. A body removal whose name holds `identified` identifies
+/// its bodies.
 fn walk_deleting<'d>(
     design: &'d Design,
     kinds: Vec<Kind>,
@@ -508,12 +510,16 @@ fn walk_deleting<'d>(
                 role,
                 current: false,
                 deleted_in: deleted.get(position).copied().flatten(),
+                removes: role == Role::Delete
+                    && kind == Kind::NoState
+                    && feature.as_str().contains("identified"),
                 kind,
             }
         })
         .collect::<Vec<_>>();
     let histories = histories(stored);
     let heads = heads(&histories);
+    close_removals(&mut entries);
     contest(&mut entries, &histories);
     let inferred = resolve(&mut entries, &heads, &histories);
     let Position::After(at) = &design.scope.at else {
