@@ -854,8 +854,7 @@ fn selected_pcurve(decoded: &DecodedProceduralCurve, slot: usize) -> Option<&Pcu
         ProceduralCurveConstruction::Intersection(context, _) => {
             match context.surfaces.get(slot)? {
                 SupportSlot::Absent => return None,
-                SupportSlot::DeclaredOnly | SupportSlot::Surface(_) | SupportSlot::Helix(_) => {
-                }
+                SupportSlot::DeclaredOnly | SupportSlot::Surface(_) | SupportSlot::Helix(_) => {}
             }
             context.pcurves.get(slot)?.as_ref()
         }
