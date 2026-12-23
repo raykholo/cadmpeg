@@ -1723,8 +1723,19 @@ surface envelope and its `e3` close:
    optional `f7` entity reference and `e3`.
 2. **Positional `ruled_srf` replay:** A twelve-slot `local_sys` transform
    followed by a finite scalar `height` (with optional `e3` separator) and two
-   `arc_z` curve records (`curve_1` and `curve_2`), with optional `e3`
-   separators after the first curve and at the record boundary.
+   curve records (`curve_1` and `curve_2`), with optional `e3` separators after
+   the first curve and at the record boundary. Each curve is an `arc_z` or a
+   `line`, and at least one is an `arc_z`.
+
+The first `ruled_srf` row of a surface array stores the same fields in the same
+order under the labels `srf_prim_ptr(ruled_srf)`, `local_sys`, `height`,
+`curve_1(<family>)`, and `curve_2(<family>)`. The label of each curve names its
+family, `line` or `arc_z`.
+
+Each `line` record stores compact or referenced `id`, `gen_info`, signed `flip`,
+`end1` (3 scalars), and `end2` (3 scalars). It stores no `type`, so in a
+positional replay `gen_info` (`e2`) directly follows the `id`. When `flip` is
+negative (`f6`), curve traversal starts at `end2`.
 
 Each `arc_z` record stores compact or referenced `id`, compact `type = 15` (`0f`),
 `gen_info` (`e2` with optional `f7` entity reference and subindex), signed `flip`
@@ -1735,8 +1746,16 @@ scalars), with optional `f8 03` vector prefixes. In local curve space, both
 endpoints lie on the circle of the stored radius about `center`, perpendicular
 to `z_vec`, and rotate from `end1` to `end2` around `+z_vec` by angle `t1 - t0`.
 When `flip` is negative (`f6`), curve traversal starts at `end2` around
-`-z_vec`. Placing both rails into `local_sys` defines a ruled surface between
-the two circular rails.
+`-z_vec`. A bound can store `00 <constant> <byte>`, which is the named constant
+with its last IEEE byte replaced. Placing both rails into `local_sys` defines a
+ruled surface between the two rails.
+
+The native chart of a `ruled_srf` face has `u` from zero to one along both rails
+in their traversal order, and `v` from zero on `curve_1` to one on `curve_2`. On
+an `arc_z` rail `u` is the fraction of the angle from `t0` to `t1`. On a `line`
+rail `u` is the fraction of the length. The surface joins the rail points of
+equal `u` with a straight line. An edge at constant `u` is thus a straight line,
+and an edge at `v = 0` or `v = 1` is the rail.
 
 A repeated `tab_cyl` cubic-curve replay has this structure:
 
