@@ -76,7 +76,7 @@ fn named_datum_row() -> FeatureRow {
 fn named_datum_row_decodes_one_geometry_table() {
     let row = named_datum_row();
     assert_eq!(
-        super::super::geometry_tables(std::slice::from_ref(&row))
+        super::super::geometry_tables(std::slice::from_ref(&row), &[])
             .expect("named datum table decodes")
             .len(),
         1
@@ -92,7 +92,7 @@ fn datum_ids_of(entries: &[u8]) -> Option<Vec<u32>> {
     .concat()
     .try_into()
     .expect("datum row");
-    let tables = super::super::geometry_tables(std::slice::from_ref(&row))
+    let tables = super::super::geometry_tables(std::slice::from_ref(&row), &[])
         .expect("labelled datum table decodes");
     tables[0].kind.datum_ids().map(<[u32]>::to_vec)
 }
@@ -375,9 +375,7 @@ fn unanchored_replay_row_decodes_one_candidate() {
 fn replay_affected_ids_decode_one_record() {
     let row = super::replay_row(1, &[0xf8, 1, 10, 0xf8, 1, 20]);
     assert_eq!(
-        super::super::replay_affected_ids(std::slice::from_ref(&row))
-            .expect("one replay record decodes")
-            .len(),
+        super::replay_affected_ids(std::slice::from_ref(&row)).len(),
         1
     );
 }
@@ -451,6 +449,35 @@ fn loop_history_entries_decode_one_result() {
     );
 }
 
+fn form_row(feature_id: u32, form: u8) -> crate::feature::rows::FeatureRow {
+    let mut body = b"\xe3\xf6\x83\x95\xe1".to_vec();
+    body.push(form);
+    crate::feature::rows::FeatureRow {
+        feature_id,
+        root_schema_class: Some(crate::feature::schema::SchemaClass::Protrusion),
+        stream_offset: 0,
+        body: body.try_into().expect("two-byte row"),
+        body_offset: 100,
+        offset: 99,
+    }
+}
+
+#[test]
+fn one_form_over_every_row_is_read() {
+    let rows = [form_row(7, 4), form_row(7, 4), form_row(8, 8)];
+    assert_eq!(crate::feature::rows::unanimous_form(&rows, 7), Some(4));
+}
+
+#[test]
+fn rows_that_state_two_forms_or_no_row_state_none() {
+    let mixed = [form_row(7, 4), form_row(7, 8)];
+    assert_eq!(crate::feature::rows::unanimous_form(&mixed, 7), None);
+    assert_eq!(
+        crate::feature::rows::unanimous_form(&[form_row(8, 8)], 7),
+        None
+    );
+}
+
 #[test]
 fn to_angle_mode_with_one_270_degree_dimension_is_a_partial_angle() {
     let row = revolution_row(TO_ANGLE_CHOICES);
@@ -481,35 +508,6 @@ fn full_turn_two_dimensions_or_no_value_state_no_partial_angle() {
             None
         );
     }
-}
-
-fn form_row(feature_id: u32, form: u8) -> crate::feature::rows::FeatureRow {
-    let mut body = b"\xe3\xf6\x83\x95\xe1".to_vec();
-    body.push(form);
-    crate::feature::rows::FeatureRow {
-        feature_id,
-        root_schema_class: Some(crate::feature::schema::SchemaClass::Protrusion),
-        stream_offset: 0,
-        body: body.try_into().expect("two-byte row"),
-        body_offset: 100,
-        offset: 99,
-    }
-}
-
-#[test]
-fn one_form_over_every_row_is_read() {
-    let rows = [form_row(7, 4), form_row(7, 4), form_row(8, 8)];
-    assert_eq!(crate::feature::rows::unanimous_form(&rows, 7), Some(4));
-}
-
-#[test]
-fn rows_that_state_two_forms_or_no_row_state_none() {
-    let mixed = [form_row(7, 4), form_row(7, 8)];
-    assert_eq!(crate::feature::rows::unanimous_form(&mixed, 7), None);
-    assert_eq!(
-        crate::feature::rows::unanimous_form(&[form_row(8, 8)], 7),
-        None
-    );
 }
 
 #[test]

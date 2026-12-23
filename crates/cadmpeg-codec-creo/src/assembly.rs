@@ -33,6 +33,28 @@ pub(crate) struct MemberTableStop {
     /// Why the row that starts at `offset` does not read, or `None` where
     /// the table closes with a row count other than the declared one.
     pub(crate) row: Option<RowFault>,
+    /// What the row that starts at `offset` states before its fault.
+    pub(crate) component: StoppedRow,
+}
+
+/// The leading fields of a row that does not read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct StoppedRow {
+    /// Component identifier, where the row reaches it.
+    pub(crate) id: Option<u32>,
+    /// Child model name, where the row reaches it.
+    pub(crate) name: Option<StoppedName>,
+}
+
+/// The child model name of a row that does not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum StoppedName {
+    Stored(String),
+    /// The row stores an empty name.
+    Empty,
+    /// The stored name is no UTF-8 text, holds a control character, or has
+    /// no end in the section.
+    Unread,
 }
 
 /// Why a component row does not read.
@@ -57,12 +79,24 @@ pub(crate) struct Member {
     /// Component identifier within the assembly.
     pub(crate) id: u32,
     pub(crate) kind: MemberKind,
-    /// Child model name.
+    /// Child model name, without the file ending that states `save`.
     pub(crate) name: String,
+    /// Family name, without the file ending that states `save`.
     pub(crate) family_name: String,
+    /// The save number that the stored names state.
+    pub(crate) save: Option<SaveNumber>,
     /// `e1`, `e2`, `e3`, then `origin`: the child x, y, and z axes and its
     /// origin in assembly coordinates.
     pub(crate) frame: [f64; 12],
+}
+
+/// The save number of a model file, read from the `.<extension>.<number>`
+/// ending of a stored name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SaveNumber {
+    pub(crate) number: u32,
+    /// The stored name that states the number, with its ending.
+    pub(crate) stored: String,
 }
 
 /// The `type` field of a component row.
@@ -113,12 +147,8 @@ impl MemberTable {
 pub(crate) fn member_table(payload: &[u8]) -> Option<MemberTable> {
     let start = unique_field(payload)?;
     let mut view = View::over_retained(payload);
-    view.seek(start.checked_add(MEMBERS_FIELD.len())?)?;
-    expect(&mut view, &[0xf1, 0xf8])?;
-    let declared = compact(&mut view)?;
-    expect(&mut view, &[0xf7])?;
-    let element = compact(&mut view)?;
-    expect(&mut view, &[0xfb, 0xe3])?;
+    view.seek(start)?;
+    let (declared, element) = array_header(&mut view)?;
     let mut table = MemberTable {
         offset: start,
         declared,
@@ -129,7 +159,8 @@ pub(crate) fn member_table(payload: &[u8]) -> Option<MemberTable> {
         return Some(table);
     }
     let mut row_start = view.position();
-    let mut terminator = match schema_row(&mut view, element) {
+    let mut component = StoppedRow::default();
+    let mut terminator = match schema_row(&mut view, element, &mut component) {
         Ok((member, terminator)) => {
             table.members.push(Member {
                 offset: row_start,
@@ -147,13 +178,15 @@ pub(crate) fn member_table(payload: &[u8]) -> Option<MemberTable> {
                     }
                 },
                 row: Some(fault),
+                component,
             });
             return Some(table);
         }
     };
     while terminator == ROW_CONTINUES {
         row_start = view.position();
-        match positional_row(&mut view, element) {
+        let mut component = StoppedRow::default();
+        match positional_row(&mut view, element, &mut component) {
             Ok((member, next)) => {
                 table.members.push(Member {
                     offset: row_start,
@@ -171,6 +204,7 @@ pub(crate) fn member_table(payload: &[u8]) -> Option<MemberTable> {
                         }
                     },
                     row: Some(fault),
+                    component,
                 });
                 return Some(table);
             }
@@ -181,9 +215,29 @@ pub(crate) fn member_table(payload: &[u8]) -> Option<MemberTable> {
             offset: view.position(),
             reason: "the table ends with a row count that differs from its declared count",
             row: None,
+            component: StoppedRow::default(),
         });
     }
     Some(table)
+}
+
+/// The row count that the array header of the `members` field at `field`
+/// declares, where the header has the table array form.
+pub(crate) fn declared_rows(payload: &[u8], field: usize) -> Option<u32> {
+    let mut view = View::over_retained(payload);
+    view.seek(field)?;
+    array_header(&mut view).map(|(declared, _)| declared)
+}
+
+/// The row count and element class of the `members` array header.
+fn array_header(view: &mut View<'_>) -> Option<(u32, u32)> {
+    expect(view, MEMBERS_FIELD)?;
+    expect(view, &[0xf1, 0xf8])?;
+    let declared = compact(view)?;
+    expect(view, &[0xf7])?;
+    let element = compact(view)?;
+    expect(view, &[0xfb, 0xe3])?;
+    Some((declared, element))
 }
 
 /// Terminator after a row that another row follows.
@@ -241,6 +295,59 @@ fn name(view: &mut View<'_>) -> Result<String, RowFault> {
     Ok(text.to_owned())
 }
 
+/// [`name`] for the child model name, recorded in `component`.
+fn child_name(view: &mut View<'_>, component: &mut StoppedRow) -> Result<String, RowFault> {
+    component.name = Some(if view.unread().first() == Some(&0) {
+        StoppedName::Empty
+    } else {
+        StoppedName::Unread
+    });
+    let child = name(view)?;
+    component.name = Some(StoppedName::Stored(child.clone()));
+    Ok(child)
+}
+
+/// The model name and save number of a name of the form
+/// `<model>.<extension>.<number>`, where `extension` is the model file
+/// extension of `kind` in either case and `number` is a positive decimal
+/// integer without leading zeros.
+fn numbered_file(kind: MemberKind, stored: &str) -> Option<(&str, u32)> {
+    let (file, digits) = stored.rsplit_once('.')?;
+    let (model, extension) = file.rsplit_once('.')?;
+    if model.is_empty()
+        || !extension.eq_ignore_ascii_case(kind.extension()?)
+        || digits.starts_with('0')
+        || !digits.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((model, digits.parse().ok()?))
+}
+
+/// The row's model name, family name, and save number. Two names that state
+/// different save numbers stay as stored, with no save number.
+fn model_names(
+    kind: MemberKind,
+    child: String,
+    family: String,
+) -> (String, String, Option<SaveNumber>) {
+    let (number, stored) = match (numbered_file(kind, &child), numbered_file(kind, &family)) {
+        (Some((_, own)), Some((_, other))) if own != other => return (child, family, None),
+        (Some((_, number)), _) => (number, child.clone()),
+        (None, Some((_, number))) => (number, family.clone()),
+        (None, None) => return (child, family, None),
+    };
+    let model = |text: String| match numbered_file(kind, &text) {
+        Some((model, _)) => model.to_owned(),
+        None => text,
+    };
+    (
+        model(child),
+        model(family),
+        Some(SaveNumber { number, stored }),
+    )
+}
+
 fn terminator(view: &mut View<'_>) -> Result<u8, RowFault> {
     let byte = view.u8().ok_or(Broken)?;
     matches!(byte, ROW_CONTINUES | TABLE_ENDS)
@@ -291,13 +398,18 @@ fn null_reference(view: &mut View<'_>) -> Result<(), RowFault> {
     }
 }
 
-fn schema_row(view: &mut View<'_>, element: u32) -> Result<(Member, u8), RowFault> {
+fn schema_row(
+    view: &mut View<'_>,
+    element: u32,
+    component: &mut StoppedRow,
+) -> Result<(Member, u8), RowFault> {
     named(view, 0x01, b"id")?;
     let id = compact(view).ok_or(Broken)?;
+    component.id = Some(id);
     named(view, 0x01, b"type")?;
     let kind = MemberKind::from_byte(view.u8().ok_or(Broken)?);
     named(view, 0x0a, b"name")?;
-    let child = name(view)?;
+    let child = child_name(view, component)?;
     named(view, 0x0a, b"family_name")?;
     let family_name = name(view)?;
     // Saved assemblies omit `tha_ref`; the spec form stores the null value.
@@ -315,23 +427,30 @@ fn schema_row(view: &mut View<'_>, element: u32) -> Result<(Member, u8), RowFaul
     }
     element_repeat(view, element)?;
     let terminator = terminator(view)?;
+    let (name, family_name, save) = model_names(kind, child, family_name);
     Ok((
         Member {
             offset: 0,
             id,
             kind,
-            name: child,
+            name,
             family_name,
+            save,
             frame,
         },
         terminator,
     ))
 }
 
-fn positional_row(view: &mut View<'_>, element: u32) -> Result<(Member, u8), RowFault> {
+fn positional_row(
+    view: &mut View<'_>,
+    element: u32,
+    component: &mut StoppedRow,
+) -> Result<(Member, u8), RowFault> {
     let id = compact(view).ok_or(Broken)?;
+    component.id = Some(id);
     let kind = MemberKind::from_byte(view.u8().ok_or(Broken)?);
-    let child = name(view)?;
+    let child = child_name(view, component)?;
     let family_name = name(view)?;
     // The spec form stores the null `tha_ref` byte; saved assemblies omit it.
     if view.unread().first() == Some(&NULL_REFERENCE) {
@@ -341,13 +460,15 @@ fn positional_row(view: &mut View<'_>, element: u32) -> Result<(Member, u8), Row
     frame_slots(view, &mut frame)?;
     element_repeat(view, element)?;
     let terminator = terminator(view)?;
+    let (name, family_name, save) = model_names(kind, child, family_name);
     Ok((
         Member {
             offset: 0,
             id,
             kind,
-            name: child,
+            name,
             family_name,
+            save,
             frame,
         },
         terminator,

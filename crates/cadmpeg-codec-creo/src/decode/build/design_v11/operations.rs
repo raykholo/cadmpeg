@@ -119,6 +119,9 @@ pub(super) fn operation(
         Operation::CoordinateSystem(frame) => datums::frame(frame.as_ref(), options),
         Operation::StoredGeometry => native("stored_geometry", options)?,
         Operation::DatumPoints(points) => datums::points(points, options),
+        Operation::DatumCurve(points) => {
+            curves::through_points(points, &record.id, stated, options)
+        }
         Operation::Extrude(extrude) => swept::extrude(extrude, &record.id, stated, options),
         Operation::Revolve(revolve) => swept::revolve(revolve, &record.id, stated, options),
         Operation::Sweep(sweep) => swept::sweep(sweep, &record.id, stated, options),
@@ -159,7 +162,9 @@ pub(super) fn operation(
             angle,
             height,
             radius,
-        } => surfacing::flange(*angle, *height, *radius, options),
+            width,
+            corner,
+        } => surfacing::flange(*angle, *height, *radius, *width, *corner, options)?,
         Operation::BoundaryBlend => unresolved(OperationFamily::Loft, options),
         Operation::Intersect => curves::intersection(options),
         Operation::Mirror => unresolved(OperationFamily::Pattern, options),

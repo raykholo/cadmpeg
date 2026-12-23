@@ -7,6 +7,7 @@
 
 use cadmpeg_test_support::wire;
 
+use crate::datum::act_entity::tests::{coordinate_system_payload, UNIT_FRAME};
 use crate::test_support::build_prt;
 use crate::test_support::push_generated_plane_row;
 use crate::test_support::test_design as design;
@@ -21,7 +22,7 @@ use cadmpeg_ir::design::ops::dressup::HoleShape;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::options::{BodyForm, Boolean};
 use cadmpeg_ir::design::selection::Picks;
-use cadmpeg_ir::scalar::Angle;
+use cadmpeg_ir::scalar::{Angle, Length};
 use cadmpeg_ir::units::FinitePoint3;
 
 use crate::CreoCodec;
@@ -1120,4 +1121,205 @@ fn decode_keeps_a_blend_form_without_two_owned_sections_native() {
     let feature = design::feature(result.ir(), 4);
 
     assert_eq!(design::native_kind(feature), "creo:917");
+}
+
+/// One class-911 row for each feature: its construction form and the first
+/// choices of its `param_choice_ptr` body.
+fn hole_extents(rows: &[(u8, u8, &[u8])]) -> Vec<Option<Limit<Length>>> {
+    let mut geometry = visibgeom_payload(1, 0);
+    geometry.extend_from_slice(&[7, 0x24, 4, 0x01, 0, 0]);
+    let mut allfeatur = Vec::new();
+    let mut status = Vec::new();
+    for (feature, form, choices) in rows {
+        let mut body = vec![*form, 0x00, 0x83, 0xdf, 0xf6, 0xe3];
+        body.extend_from_slice(choices);
+        // A row starts only after the close of the row before it.
+        body.push(crate::psb::token::COMPOUND_CLOSE);
+        allfeatur.extend(crate::test_support::allfeatur_row(
+            *feature,
+            [0xeb, 0x04],
+            911,
+            &body,
+        ));
+        status.extend_from_slice(format!("Hole id {feature}\0").as_bytes());
+    }
+    let data = build_prt(
+        "c",
+        &[
+            ("VisibGeom", geometry),
+            ("AllFeatur", allfeatur),
+            ("MdlStatus", status),
+        ],
+    );
+    let result = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+    rows.iter()
+        .map(|(feature, ..)| {
+            let step = design::feature(result.ir(), u32::from(*feature));
+            let FeatureOperation::Hole(hole) = &step.definition.operation else {
+                panic!("a hole: {:#?}", step.definition.operation);
+            };
+            hole.extent.clone()
+        })
+        .collect()
+}
+
+#[test]
+fn each_straight_hole_row_states_its_own_through_all_step() {
+    const THROUGH_ALL: &[u8] = &[0x00, 0xd0, 0x10, 0x00, 0x00];
+    assert_eq!(
+        hole_extents(&[
+            (4, 1, THROUGH_ALL),
+            (5, 1, THROUGH_ALL),
+            (6, 1, THROUGH_ALL)
+        ]),
+        [
+            Some(Limit::ThroughAll),
+            Some(Limit::ThroughAll),
+            Some(Limit::ThroughAll),
+        ]
+    );
+}
+
+#[test]
+fn a_hole_row_with_another_depth_choice_or_form_states_no_through_all_step() {
+    const THROUGH_ALL: &[u8] = &[0x00, 0xd0, 0x10, 0x00, 0x00];
+    const BLIND_EXTRUSION: &[u8] = &[0x00, 0xc4, 0x10, 0x00, 0x00];
+    assert_eq!(
+        hole_extents(&[
+            (4, 1, THROUGH_ALL),
+            (5, 1, BLIND_EXTRUSION),
+            (6, 2, BLIND_EXTRUSION),
+            (7, 2, THROUGH_ALL),
+        ]),
+        [Some(Limit::ThroughAll), None, None, None]
+    );
+}
+
+/// One class-979 row of feature 7, and a datum-plane row of feature 9 after it.
+fn coordinate_system_rows() -> Vec<u8> {
+    [
+        [
+            7, 0xeb, 0x04, 0, 0x10, 1, 0x80, 0x80, 0, 0xe4, 0xe3, 0xf6, 0x83, 0xd3, 0xe1, 0xe3,
+        ],
+        [
+            9, 0xeb, 0x04, 0, 0x10, 1, 0x80, 0x80, 0, 0xe4, 0xe3, 0xf6, 0x83, 0x9b, 0xe1, 0xe1,
+        ],
+    ]
+    .concat()
+}
+
+fn decode_coordinate_system(act_entity: Vec<u8>) -> cadmpeg_ir::codec::DecodeResult {
+    let data = build_prt(
+        "c",
+        &[
+            ("ActEntity", act_entity),
+            ("AllFeatur", coordinate_system_rows()),
+            (
+                "MdlRefInfo",
+                b"\xf7\x71\x09\x01\x09Datum Plane id 9\0\x09\x09".to_vec(),
+            ),
+        ],
+    );
+    CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode")
+}
+
+fn loss_count(result: &cadmpeg_ir::codec::DecodeResult, code: crate::loss::CreoLossCode) -> usize {
+    result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code == code.kind())
+        .count()
+}
+
+#[test]
+fn an_active_entity_coordinate_system_states_its_datum_frame() {
+    let result = decode_coordinate_system(coordinate_system_payload(7, UNIT_FRAME));
+    let feature = design::feature(result.ir(), 7);
+    assert_eq!(feature.name.as_deref(), Some("CS0"));
+    let frame = design::datum_frame(feature).expect("stored frame");
+    assert_eq!(frame.origin, FinitePoint3::ZERO);
+    for (axis, expected) in [
+        (frame.x_axis, [1.0, 0.0, 0.0]),
+        (frame.y_axis, [0.0, 1.0, 0.0]),
+        (frame.z_axis, [0.0, 0.0, 1.0]),
+    ] {
+        assert_eq!(<[f64; 3]>::from(*axis.as_raw()), expected);
+    }
+    let place = |id: &str| {
+        result
+            .ir()
+            .design
+            .containers
+            .iter()
+            .find_map(|container| match container {
+                cadmpeg_ir::design::container::Container::Ordered { members, .. } => {
+                    members.iter().position(|member| {
+                        matches!(
+                            member,
+                            cadmpeg_ir::design::container::Member::Feature(feature)
+                                if feature.as_str() == id
+                        )
+                    })
+                }
+                _ => None,
+            })
+            .expect("timeline member")
+    };
+    assert!(place("creo:model:feature#7") < place("creo:model:feature#9"));
+    assert!(result.ir().geometry.bodies.is_empty());
+    for code in [
+        crate::loss::CreoLossCode::DatumRecordUnresolved,
+        crate::loss::CreoLossCode::FeatureCoordinateSystemAxesAssumed,
+    ] {
+        assert_eq!(loss_count(&result, code), 0);
+    }
+}
+
+#[test]
+fn a_rotated_coordinate_system_reports_the_assumed_axis_order() {
+    // x = (0, 1, 0), y = (-1, 0, 0), z = (0, 0, 1).
+    let result = decode_coordinate_system(coordinate_system_payload(
+        7,
+        b"\x18\x0f\x18\x10\x18\xe5\x18\x0f\x18\xe5",
+    ));
+    let frame = design::datum_frame(design::feature(result.ir(), 7)).expect("stored frame");
+    assert_eq!(<[f64; 3]>::from(*frame.x_axis.as_raw()), [0.0, 1.0, 0.0]);
+    assert_eq!(<[f64; 3]>::from(*frame.y_axis.as_raw()), [-1.0, 0.0, 0.0]);
+    assert_eq!(
+        loss_count(
+            &result,
+            crate::loss::CreoLossCode::FeatureCoordinateSystemAxesAssumed
+        ),
+        1
+    );
+}
+
+#[test]
+fn a_coordinate_system_without_one_right_handed_frame_stays_an_unread_datum() {
+    let oblique = b"\x0f\x18\xe4\x0f\x0f\x18\x18\xe4\x0f\x18\xe5";
+    let left_handed = b"\x0f\x18\xe5\x0f\x18\xe5\x10\x18\xe5";
+    let incomplete = b"\x0f\x18\xe5\x0f\x18\xe5";
+    let repeated = [
+        coordinate_system_payload(7, UNIT_FRAME),
+        coordinate_system_payload(7, UNIT_FRAME),
+    ]
+    .concat();
+    for payload in [
+        coordinate_system_payload(7, oblique),
+        coordinate_system_payload(7, left_handed),
+        coordinate_system_payload(7, incomplete),
+        repeated,
+    ] {
+        let result = decode_coordinate_system(payload);
+        assert_eq!(design::datum_frame(design::feature(result.ir(), 7)), None);
+        assert_eq!(
+            loss_count(&result, crate::loss::CreoLossCode::DatumRecordUnresolved),
+            1
+        );
+    }
 }

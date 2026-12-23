@@ -506,3 +506,26 @@ fn a_sweep_names_the_solved_section_it_owns() {
         assert!(profile(&sweep(unsolved), &sections).is_none());
     }
 }
+
+#[test]
+fn points_stated_as_construction_from_their_curves_are_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureSectionConstructionInferred.kind();
+    for construction in [false, true] {
+        let section = section_of(vec![SectionEntity {
+            construction,
+            ..curve(
+                "axis",
+                SectionGeometry::Native {
+                    native_kind: NonBlankString::new("line").expect("kind"),
+                },
+                &[1, 2],
+            )
+        }]);
+        let points = Points::new(&section).expect("points");
+        let note = points.construction_note(&section.id);
+        assert_eq!(
+            note.map(|note| note.code),
+            construction.then(|| kind.clone())
+        );
+    }
+}

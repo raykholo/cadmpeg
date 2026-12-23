@@ -3,6 +3,7 @@ use cadmpeg_ir::design::feature::Feature;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::parameter::{DesignParameter, ParameterDefinition};
 use cadmpeg_ir::ids::ProductDefinitionId;
+use cadmpeg_ir::products::ProductDefinitionKind;
 use cadmpeg_ir::scalar::{FiniteReal, InteriorAngle, PositiveAngle, PositiveLength};
 use std::collections::BTreeMap;
 
@@ -12,6 +13,7 @@ use super::super::sketches::Owners;
 use super::*;
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::{Chamfer, Edges, Effect, Faces, Operation, Profile, Revolve, Round};
+use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::feature::dimensions::ModelDimension;
 use crate::feature::relations::ModelRelations;
 use crate::feature::rows::FeatureRevolutionExtent;
@@ -72,6 +74,7 @@ fn chamfer() -> Operation {
 fn shell() -> Operation {
     Operation::Shell {
         removed: Faces::Unread,
+        removed_from_reference: false,
         thickness: PositiveLength::new(2.0),
         side: None,
     }
@@ -299,4 +302,33 @@ fn the_two_values_of_a_chamfer_bind_their_elements_in_order() {
     let elements = [(element(9, 2.0), 2.0), (element(9, 1.0), 1.0)];
     let feature = bound_with(chamfer(), Some(distances.clone()), &elements, false);
     assert_eq!(chamfer_size(&feature), &distances);
+}
+
+#[test]
+fn a_value_that_binds_a_parameter_is_charged_by_feature() {
+    let kind = crate::loss::CreoLossCode::FeatureDimensionBindingInferred.kind();
+    for dim_type in [ROUND_DIMENSION_KIND, 1] {
+        let mut scan = crate::test_support::empty_container_scan();
+        let mut relations = ModelRelations::default();
+        relations.model_dimensions.push((5, element(dim_type, 2.0)));
+        scan.features.relations = Some(relations);
+        let mut ir = CadIr::empty();
+        ir.design.parameters.push(parameter(5, 2.0));
+        let definition = crate::decode::with_service_context(|ctx| {
+            super::super::root_definition(ctx, &mut ir, ProductDefinitionKind::Part)
+        })
+        .expect("root definition");
+        let mut carriers = SourceUnitCarriers::default();
+        let feature = FeatureId::mint("creo:model:feature#40").expect("feature id");
+        carriers
+            .admit_feature(FeatureRecord::new(feature, round()))
+            .expect("feature");
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            super::super::project(ctx, &scan, &carriers, &mut ir, &definition, &mut losses)
+        })
+        .expect("projection");
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, usize::from(dim_type == ROUND_DIMENSION_KIND));
+    }
 }

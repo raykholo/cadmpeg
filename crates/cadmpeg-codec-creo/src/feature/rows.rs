@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cadmpeg_core::bytes::{contains, find_from, find_in};
+use cadmpeg_core::bytes::{contains, find_from, find_in, find_iter};
 use cadmpeg_core::decode::{bounded_len, index_from_u32};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::scalar::FiniteReal;
@@ -258,7 +258,7 @@ pub(crate) struct FeatureAffectedIds {
 pub(crate) enum ReplayExtentSource {
     /// An `f8 <count>` opener occurs at this position.
     Explicit,
-    /// The position omits `f8` and reuses the preceding extent in this schema
+    /// The position omits `f8` and reuses the preceding extent in this
     /// stream.
     Inherited,
 }
@@ -403,7 +403,36 @@ const CHOICE_LABELS: &[&[u8]] = &[
     b"misc_choice",
 ];
 
+/// The lowest root schema class of a feature row.
+const LOWEST_ROW_SCHEMA_CLASS: u32 = 911;
+
+/// Feature identifier of a row head for a feature outside the listed
+/// namespace. The head is stricter than that of a listed feature, because no
+/// other record confirms the identifier: the attribute bytes before the schema
+/// marker hold no other compound close, and the class is a row class.
+fn unlisted_row_head(payload: &[u8], offset: usize) -> Option<u32> {
+    let (id, body_start) = psb::reference_id(payload, offset).ok()?;
+    let body = payload.get(body_start..)?;
+    let attributes = body
+        .iter()
+        .take(15)
+        .position(|&byte| byte == psb::token::COMPOUND_CLOSE)
+        .filter(|&length| length >= 2)?;
+    (id != 0 && body.get(attributes + 1) == Some(&0xf6)).then_some(())?;
+    let (class, after) = psb::complete_compact_int(body, attributes + 2)?;
+    (class >= LOWEST_ROW_SCHEMA_CLASS && body.get(after) == Some(&0xe1)).then_some(id)
+}
+
+/// The rows of the listed features. A row ends at the next row head, also when
+/// that row belongs to a feature outside `feature_ids`.
 pub(super) fn row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> Vec<(usize, usize, u32)> {
+    split_row_spans(payload, feature_ids).0
+}
+
+type RowSpans = Vec<(usize, usize, u32)>;
+
+/// The rows of the listed features, and the rows of the other features.
+fn split_row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> (RowSpans, RowSpans) {
     // The raw section header is present when the caller passes the complete
     // section extent instead of the payload after `#<name>\n`.
     let section_header_end = if payload.first() == Some(&b'#') {
@@ -415,6 +444,7 @@ pub(super) fn row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> Vec<(usi
         None
     };
     let mut starts = Vec::new();
+    let mut unlisted_starts = Vec::new();
     for offset in 0..payload.len() {
         let Ok((id, after)) = psb::reference_id(payload, offset) else {
             continue;
@@ -437,40 +467,58 @@ pub(super) fn row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> Vec<(usi
                 row_root_schema_class(payload, offset, payload.len())
                     .filter(|schema| *schema == SchemaClass::Hole)
             });
-            if let Some(schema_class) = schema_class {
-                starts.push((offset, id, schema_class == SchemaClass::Hole));
+            if schema_class.is_some() {
+                starts.push((offset, id));
             }
+        }
+        if starts_at_row_boundary && !feature_ids.contains(&id) {
+            unlisted_starts.extend(unlisted_row_head(payload, offset).map(|id| (offset, id)));
         }
     }
     starts.sort_unstable_by(Ord::cmp);
     // One stream can expose the same feature identifier under conflicting
     // schema classes, but one identifier/class pair is one row.
-    let mut seen_ids = BTreeSet::new();
     let mut seen_schema_classes = BTreeSet::new();
     let mut retained_starts = Vec::new();
-    for (index, &(start, id, hole)) in starts.iter().enumerate() {
-        let candidate_end = starts
-            .get(index + 1)
-            .map_or(payload.len(), |&(next, _, _)| next);
-        let schema_class = row_root_schema_class(payload, start, candidate_end);
-        if hole && schema_class != Some(SchemaClass::Hole) {
+    for (index, &(start, id)) in starts.iter().enumerate() {
+        // A candidate holds its schema prefix before the next row head of any
+        // feature. The close of a row can look like a head, and its prefix is
+        // then that of the row after it.
+        let next_listed = starts.get(index + 1).map(|&(next, _)| next);
+        let next_unlisted = unlisted_starts
+            .get(unlisted_starts.partition_point(|&(next, _)| next <= start))
+            .map(|&(next, _)| next);
+        let candidate_end = next_listed
+            .into_iter()
+            .chain(next_unlisted)
+            .min()
+            .unwrap_or(payload.len());
+        let Some(schema_class) = row_root_schema_class(payload, start, candidate_end) else {
             continue;
-        }
-        let first_for_id = seen_ids.insert(id);
-        let has_new_schema_class =
-            schema_class.is_some_and(|schema_class| seen_schema_classes.insert((id, schema_class)));
-        if first_for_id || has_new_schema_class {
+        };
+        if seen_schema_classes.insert((id, schema_class)) {
             retained_starts.push((start, id));
         }
     }
-    let mut spans = Vec::new();
-    for (index, &(start, id)) in retained_starts.iter().enumerate() {
-        let end = retained_starts
-            .get(index + 1)
-            .map_or(payload.len(), |&(next, _)| next);
-        spans.push((start, end, id));
-    }
-    spans
+    let boundaries = retained_starts
+        .iter()
+        .chain(&unlisted_starts)
+        .map(|&(start, _)| start)
+        .collect::<BTreeSet<_>>();
+    let spans = |starts: &[(usize, u32)]| -> RowSpans {
+        starts
+            .iter()
+            .map(|&(start, id)| {
+                let end = boundaries
+                    .range(start + 1..)
+                    .next()
+                    .copied()
+                    .unwrap_or(payload.len());
+                (start, end, id)
+            })
+            .collect()
+    };
+    (spans(&retained_starts), spans(&unlisted_starts))
 }
 
 /// Read the fixed-prefix root schema class from one candidate row span.
@@ -496,8 +544,26 @@ pub(crate) fn rows(
     feature_ids: &BTreeSet<u32>,
     stream_offset: usize,
 ) -> Vec<FeatureRow> {
+    rows_in_spans(payload, row_spans(payload, feature_ids), stream_offset)
+}
+
+/// Decode the rows of the features outside `feature_ids`. They state no
+/// feature. Their bytes still hold saved sections of the stream.
+pub(crate) fn unlisted_rows(
+    payload: &[u8],
+    feature_ids: &BTreeSet<u32>,
+    stream_offset: usize,
+) -> Vec<FeatureRow> {
+    rows_in_spans(
+        payload,
+        split_row_spans(payload, feature_ids).1,
+        stream_offset,
+    )
+}
+
+fn rows_in_spans(payload: &[u8], spans: RowSpans, stream_offset: usize) -> Vec<FeatureRow> {
     let mut decoded = Vec::new();
-    for (start, end, feature_id) in row_spans(payload, feature_ids) {
+    for (start, end, feature_id) in spans {
         let Ok((_, body_start)) = psb::reference_id(payload, start) else {
             continue;
         };
@@ -778,9 +844,54 @@ pub(crate) fn choice_fields(
     Ok(fields)
 }
 
+const DATUM_TABLE_LABEL: &[u8] = b"dtm_id_tab";
+
+/// One labelled `dtm_id_tab` header. It declares the table class of the
+/// positional datum tables after it in the stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DatumTableDeclaration {
+    /// Absolute offset of the containing `AllFeatur` section.
+    pub(crate) stream_offset: usize,
+    /// Absolute offset of the label.
+    pub(crate) offset: usize,
+    /// Declared table class.
+    pub(crate) entity_class: u32,
+}
+
+/// Read every labelled `dtm_id_tab` header of one stream, whichever row holds
+/// it.
+pub(crate) fn datum_table_declarations(
+    payload: &[u8],
+    stream_offset: usize,
+) -> Result<Vec<DatumTableDeclaration>, CodecError> {
+    let mut declarations = Vec::new();
+    for offset in cadmpeg_core::bytes::find_iter(payload, DATUM_TABLE_LABEL) {
+        let label_end = offset + DATUM_TABLE_LABEL.len();
+        if payload.get(label_end) != Some(&0) {
+            continue;
+        }
+        let Some(decoded) = geometry_table_at(
+            payload,
+            label_end + 1,
+            FeatureGeometryTableKind::DatumIds(None),
+        ) else {
+            continue;
+        };
+        declarations.push(DatumTableDeclaration {
+            stream_offset,
+            offset: stream_offset + offset,
+            entity_class: decoded?.1,
+        });
+    }
+    Ok(declarations)
+}
+
 /// Decode generated-geometry table headers from known feature rows.
+/// `declarations` are the labelled datum tables of the streams, in the order of
+/// their offsets.
 pub(crate) fn geometry_tables(
     rows: &[FeatureRow],
+    declarations: &[DatumTableDeclaration],
 ) -> Result<Vec<FeatureGeometryTable>, CodecError> {
     const FIELDS: &[(&[u8], FeatureGeometryTableKind)] = &[
         (b"edg_id_tab_ptr", FeatureGeometryTableKind::EdgeIds),
@@ -788,11 +899,17 @@ pub(crate) fn geometry_tables(
         (b"bnd_type", FeatureGeometryTableKind::Boundaries),
         (b"used_bodies", FeatureGeometryTableKind::UsedBodies),
         (b"geom_lists", FeatureGeometryTableKind::GeometryLists),
-        (b"dtm_id_tab", FeatureGeometryTableKind::DatumIds(None)),
+        (DATUM_TABLE_LABEL, FeatureGeometryTableKind::DatumIds(None)),
     ];
     let mut tables = Vec::new();
     let mut datum_class_by_stream = BTreeMap::<usize, u32>::new();
     for row in rows {
+        // The declaring row can belong to a feature that is not listed.
+        if let Some(declaration) = declarations.iter().rev().find(|declaration| {
+            declaration.stream_offset == row.stream_offset && declaration.offset < row.body_offset
+        }) {
+            datum_class_by_stream.insert(row.stream_offset, declaration.entity_class);
+        }
         for (label, kind) in FIELDS {
             let mut from = 0;
             while let Some(offset) = find_from(&row.body, label, from) {
@@ -1388,72 +1505,222 @@ fn unique_unanchored_replay_pair(
     candidates.pop().map(Ok)
 }
 
-/// Decode the two affected-ID array positions in class-913 and class-914 replay rows.
+/// The labels of the members that can open an `objs_affected` record.
+const AFFECTED_MEMBERS: [&[u8]; 4] = [
+    b"\xe0\x01geoms_affected\0",
+    b"\xe0\x01edgs_affected\0",
+    b"\xe0\x01qlts_affected\0",
+    b"\xe0\x01sld_bodies_affected\0",
+];
+
+/// The end of the mask word at `offset`: a packed integer, or `ea` or `eb` with
+/// three or four mask bytes.
+fn mask_word_end(body: &[u8], offset: usize) -> Option<usize> {
+    let end = match body.get(offset)? {
+        0xea => offset.checked_add(4)?,
+        0xeb => offset.checked_add(5)?,
+        _ => psb::packed_compact_int(body, offset)?.1,
+    };
+    (end <= body.len()).then_some(end)
+}
+
+/// Each `f1 f7 <class> <attributes> e3` in `body`: its offset, the class of the
+/// `attributes` field, and the offset of the `objs_affected` record that `e3`
+/// opens.
+fn affected_records(body: &[u8]) -> impl Iterator<Item = (usize, u32, usize)> + '_ {
+    find_iter(body, &[0xf1, psb::token::ENTITY_REF]).filter_map(move |at| {
+        let (class, attributes) = psb::reference_id(body, at + 2).ok()?;
+        let close = mask_word_end(body, attributes)?;
+        (body.get(close) == Some(&psb::token::COMPOUND_CLOSE)).then_some((at, class, close + 1))
+    })
+}
+
+/// The `attributes` class of each stream, from the records whose first member
+/// has its label. `None` where two records state different classes.
+fn attribute_classes(rows: &[&FeatureRow]) -> BTreeMap<usize, Option<u32>> {
+    let mut classes = BTreeMap::new();
+    for row in rows {
+        for (_, class, start) in affected_records(&row.body) {
+            let labelled = row.body.get(start..).is_some_and(|record| {
+                AFFECTED_MEMBERS
+                    .iter()
+                    .any(|label| record.starts_with(label))
+            });
+            if labelled {
+                let agreed = classes.entry(row.stream_offset).or_insert(Some(class));
+                if *agreed != Some(class) {
+                    *agreed = None;
+                }
+            }
+        }
+    }
+    classes
+}
+
+/// Whether the affected faces and edges end at `offset`: the affected bodies or
+/// the affected quilts of the record follow.
+fn affected_lists_end(body: &[u8], offset: usize) -> bool {
+    let quilts =
+        body.get(offset) == Some(&0xf0) && replay_entity_reference_end(body, offset + 1).is_some();
+    let bodies = replay_entity_reference_end(body, offset).unwrap_or(offset);
+    quilts
+        || body
+            .get(bodies..)
+            .is_some_and(|rest| rest.starts_with(AFFECTED_BODIES))
+}
+
+/// The value of `sld_bodies_affected`, the member after the affected lists.
+pub(super) const AFFECTED_BODIES: &[u8] = &[0xf5, 0x96, 0x92];
+
+/// One affected list, with the source of its count.
+type AffectedList = (Vec<u32>, ReplayExtentSource);
+
+fn affected_list(
+    body: &[u8],
+    offset: usize,
+    label: &[u8],
+    inherited: Option<u32>,
+) -> Option<(AffectedList, usize)> {
+    let offset = skip_replay_position_reference(body, offset)?;
+    let (count, extent, mut cursor) = replay_extent(body, offset, label, inherited)?;
+    bounded_len(u64::from(count), 1, body.len().checked_sub(cursor)?)?;
+    let mut ids = Vec::new();
+    for _ in 0..count {
+        let (id, next) = psb::reference_id(body, cursor).ok()?;
+        ids.push(id);
+        cursor = next;
+    }
+    Some(((ids, extent), cursor))
+}
+
+/// The affected faces and the affected edges of the `objs_affected` record at
+/// `start`. A record of another feature class can have the faces only, or
+/// neither.
+fn affected_lists(
+    body: &[u8],
+    start: usize,
+    extents: [Option<u32>; 2],
+) -> Option<[Option<AffectedList>; 2]> {
+    let bodies_only = body
+        .get(start..)?
+        .starts_with(b"\xe0\x01sld_bodies_affected\0");
+    if bodies_only || affected_lists_end(body, start) {
+        return Some([None, None]);
+    }
+    let (faces, cursor) = affected_list(body, start, b"geoms_affected", extents[0])?;
+    if affected_lists_end(body, cursor) {
+        return Some([Some(faces), None]);
+    }
+    let (edges, cursor) = affected_list(body, cursor, b"edgs_affected", extents[1])?;
+    // Two stated counts bound both lists. An inherited count is proven by the
+    // member that follows the lists.
+    let stated = [faces.1, edges.1] == [ReplayExtentSource::Explicit; 2]
+        && find_from(body, AFFECTED_BODIES, cursor).is_some();
+    (stated || affected_lists_end(body, cursor)).then_some([Some(faces), Some(edges)])
+}
+
+/// What the `objs_affected` records of one row state.
+enum RowAffected {
+    /// The row has no such record.
+    Absent,
+    /// No record reads, or more than one does.
+    Unread,
+    /// The one record that reads, and its offset.
+    Read([Option<AffectedList>; 2], usize),
+}
+
+fn row_affected(body: &[u8], class: u32, extents: [Option<u32>; 2]) -> RowAffected {
+    let mut records = affected_records(body)
+        .filter(|&(_, stated, _)| stated == class)
+        .peekable();
+    if records.peek().is_none() {
+        return RowAffected::Absent;
+    }
+    let mut read =
+        records.filter_map(|(at, _, start)| Some((affected_lists(body, start, extents)?, at)));
+    match (read.next(), read.next()) {
+        (Some((lists, at)), None) => RowAffected::Read(lists, at),
+        _ => RowAffected::Unread,
+    }
+}
+
+fn list_count(list: &AffectedList) -> Option<u32> {
+    u32::try_from(list.0.len()).ok()
+}
+
+/// Decode the affected faces and edges of the class-913 and class-914 rows.
 ///
-/// Array extents are stateful within one `AllFeatur` stream and schema class.
-/// An omitted `f8` opener reuses the preceding extent at the same array
-/// position.
+/// `unlisted` holds the rows of the features outside the model. They state no
+/// record here. Their labels can name the class of the stream, and their counts
+/// are inherited like those of every other row. An omitted count is that of the
+/// list before it in the stream, whatever the class of its row.
 pub(crate) fn replay_affected_ids(
     rows: &[FeatureRow],
+    unlisted: &[FeatureRow],
 ) -> Result<Vec<FeatureReplayAffectedIds>, CodecError> {
-    const ANCHOR_PREFIX: &[u8] = &[0xf1, 0xf7, 0x42];
-    const ANCHOR_SUFFIX: &[u8] = &[0x80, 0x01, 0xe3];
-    const ANCHOR_LEN: usize = ANCHOR_PREFIX.len() + 1 + ANCHOR_SUFFIX.len();
-    const TERMINATOR: &[u8] = &[0xf5, 0x96, 0x92];
+    let mut ordered = rows
+        .iter()
+        .map(|row| (row, true))
+        .chain(unlisted.iter().map(|row| (row, false)))
+        .collect::<Vec<_>>();
+    ordered.sort_by_key(|(row, _)| row.offset);
+    let classes = attribute_classes(&ordered.iter().map(|(row, _)| *row).collect::<Vec<_>>());
     let mut result = Vec::new();
-    let mut extents = BTreeMap::<(usize, SchemaClass), [Option<u32>; 2]>::new();
-    for row in rows {
-        let Some(schema_class @ (SchemaClass::Round | SchemaClass::Chamfer)) =
-            row.root_schema_class
-        else {
-            continue;
+    let mut stream_extents = BTreeMap::<usize, [Option<u32>; 2]>::new();
+    let mut unanchored_extents = BTreeMap::<(usize, SchemaClass), [Option<u32>; 2]>::new();
+    for (row, listed) in ordered {
+        let extents = stream_extents.entry(row.stream_offset).or_default();
+        let affected = match classes.get(&row.stream_offset) {
+            Some(&Some(class)) => row_affected(&row.body, class, *extents),
+            _ => RowAffected::Absent,
         };
-        let anchor = row.body.windows(ANCHOR_LEN).rposition(|window| {
-            window.starts_with(ANCHOR_PREFIX)
-                && matches!(window[ANCHOR_PREFIX.len()], 0xc8 | 0xd8)
-                && window.ends_with(ANCHOR_SUFFIX)
-        });
-        let state = match extents.entry((row.stream_offset, schema_class)) {
-            std::collections::btree_map::Entry::Vacant(entry) => entry.insert([None; 2]),
-            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-        };
-        let (pair, source_offset) = if let Some(anchor) = anchor {
-            let run_start = anchor + ANCHOR_LEN;
-            let Some(term) = find_from(&row.body, TERMINATOR, run_start) else {
+        let blend = row
+            .root_schema_class
+            .filter(|class| listed && matches!(class, SchemaClass::Round | SchemaClass::Chamfer));
+        let (faces, edges, source_offset) = match (affected, blend) {
+            (RowAffected::Unread, _) => {
+                *extents = [None; 2];
                 continue;
-            };
-            let run = &row.body[run_start..term];
-            let Some(decoded) = replay_affected_pair(run, *state) else {
-                continue;
-            };
-            (decoded?, anchor)
-        } else {
-            let Some(decoded) = unique_unanchored_replay_pair(row, *state) else {
-                continue;
-            };
-            decoded?
+            }
+            (RowAffected::Read(lists, at), _) => {
+                for (extent, list) in extents.iter_mut().zip(&lists) {
+                    if let Some(list) = list {
+                        *extent = list_count(list);
+                    }
+                }
+                let ([Some(faces), Some(edges)], Some(_)) = (lists, blend) else {
+                    continue;
+                };
+                (faces, edges, at)
+            }
+            (RowAffected::Absent, Some(class)) => {
+                let inherited = unanchored_extents
+                    .get(&(row.stream_offset, class))
+                    .copied()
+                    .unwrap_or_default();
+                let Some(decoded) = unique_unanchored_replay_pair(row, inherited) else {
+                    continue;
+                };
+                let (pair, at) = decoded?;
+                (
+                    (pair.geometry_ids, pair.geometry_extent),
+                    (pair.edge_ids, pair.edge_extent),
+                    at,
+                )
+            }
+            (RowAffected::Absent, None) => continue,
         };
-        let ReplayAffectedPair {
-            geometry_ids,
-            edge_ids,
-            geometry_extent,
-            edge_extent,
-            ..
-        } = pair;
-        let (Ok(geometry_count), Ok(edge_count)) = (
-            u32::try_from(geometry_ids.len()),
-            u32::try_from(edge_ids.len()),
-        ) else {
-            continue;
-        };
-        state[0] = Some(geometry_count);
-        state[1] = Some(edge_count);
+        let counts = [list_count(&faces), list_count(&edges)];
+        *extents = counts;
+        if let Some(class) = blend {
+            unanchored_extents.insert((row.stream_offset, class), counts);
+        }
         result.push(FeatureReplayAffectedIds {
             feature_id: row.feature_id,
-            geometry_ids,
-            edge_ids,
-            geometry_extent,
-            edge_extent,
+            geometry_ids: faces.0,
+            edge_ids: edges.0,
+            geometry_extent: faces.1,
+            edge_extent: edges.1,
             offset: row.body_offset + source_offset,
         });
     }

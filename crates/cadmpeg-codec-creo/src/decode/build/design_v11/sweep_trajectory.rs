@@ -34,8 +34,9 @@ use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector3};
 
 use crate::container::ContainerScan;
 use crate::datum::act_entity::{chain_spline, DatumSplineRecord, Stored};
+use crate::decode::act_entity::datum_curve_feature;
 use crate::decode::feature_record::FeatureRecord;
-use crate::decode::operation::{Operation, Sweep};
+use crate::decode::operation::{Operation, Sweep, SweepPath};
 use crate::decode::sketch_ids::{model_sketch_id, sketch_entity_id};
 use crate::decode::sweep::nurbs::interpolation_nurbs_curve;
 use crate::decode::uniqueness::{exactly_one, is_trajectory_chain};
@@ -505,7 +506,8 @@ fn state_circle(
 }
 
 /// State the path of each trajectory sweep that no curve reference gives one,
-/// and the plane of its circular section.
+/// and the plane of its circular section. A sweep whose path is a datum curve
+/// keeps that path, and takes the plane where its chain spline is that curve.
 pub(super) fn apply(
     ctx: &DecodeContext<'_>,
     scan: &ContainerScan,
@@ -516,9 +518,14 @@ pub(super) fn apply(
 ) -> Result<(), CodecError> {
     let scale = length_scale.map_or(1.0, PositiveReal::get);
     for record in timeline {
-        if !matches!(record.operation, Operation::Sweep(Sweep { path: None, .. })) {
-            continue;
-        }
+        let named_curve = match &record.operation {
+            Operation::Sweep(Sweep { path: None, .. }) => None,
+            Operation::Sweep(Sweep {
+                path: Some(SweepPath::DatumCurve(curve)),
+                ..
+            }) => Some(curve),
+            _ => continue,
+        };
         let Some(key) = numbered_identity(record.id.as_str(), FEATURE) else {
             continue;
         };
@@ -533,6 +540,19 @@ pub(super) fn apply(
         else {
             continue;
         };
+        // A copied feature keeps the chain copy of its source.
+        if let Some(curve) = named_curve {
+            let same = numbered_identity(curve.as_str(), FEATURE)
+                .and_then(|feature| datum_curve_feature(scan, feature))
+                .is_some_and(|stored| {
+                    stored.points == spline.points
+                        && stored.parameters == spline.parameters
+                        && stored.end_tangents == spline.end_tangents
+                });
+            if !same {
+                continue;
+            }
+        }
         let points = spline
             .points
             .iter()
@@ -543,13 +563,15 @@ pub(super) fn apply(
         else {
             continue;
         };
-        if !state_path(ctx, ir, &record.id, key, curve)? {
-            continue;
+        if named_curve.is_none() {
+            if !state_path(ctx, ir, &record.id, key, curve)? {
+                continue;
+            }
+            losses.push(CreoLossCode::FeatureSweepPathInferred.note(format!(
+                "The sweep path is the spline that the sweep definition stores for its curve chain, on which the side faces are centred; the role of the chain is not stored: {}",
+                record.id
+            )));
         }
-        losses.push(CreoLossCode::FeatureSweepPathInferred.note(format!(
-            "The sweep path is the spline that the sweep definition stores for its curve chain, on which the side faces are centred; the role of the chain is not stored: {}",
-            record.id
-        )));
         let Some(&start) = points.first() else {
             continue;
         };

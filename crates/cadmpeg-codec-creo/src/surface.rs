@@ -14,6 +14,7 @@ pub(crate) mod owners;
 pub(crate) mod revolution;
 pub(crate) mod row_prefix;
 mod ruled_arc_z;
+pub(crate) mod ruled_spline;
 
 use cadmpeg_core::bytes::{find_from as find, find_in};
 use cadmpeg_core::decode::{bounded_len, DecodeContext, WorkBudget};
@@ -424,6 +425,7 @@ pub(crate) enum SurfaceParameterCarrier {
     Resolved(InlineSurfaceCarrier),
     ResolvedRuledArcZ(Box<PositionalRuledArcZFrame>),
     ResolvedFillet(Box<fillet::FilletSurfaceCarrier>),
+    ResolvedRuledSpline(Box<ruled_spline::RuledSplineCarrier>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -1518,6 +1520,9 @@ impl SurfaceParameterRecord {
                 SurfaceKind::Extrusion(ExtrusionVariant::Linear)
             }
             SurfaceParameterCarrier::ResolvedFillet(_) => SurfaceKind::Fillet,
+            SurfaceParameterCarrier::ResolvedRuledSpline(_) => {
+                SurfaceKind::Extrusion(ExtrusionVariant::Linear)
+            }
         }
     }
 
@@ -1585,6 +1590,14 @@ impl SurfaceParameterRecord {
     pub(crate) fn positional_fillet_carrier(&self) -> Option<&fillet::FilletSurfaceCarrier> {
         match &self.carrier {
             SurfaceParameterCarrier::ResolvedFillet(carrier) => Some(carrier),
+            _ => None,
+        }
+    }
+
+    /// The two spline rails of a `ruled_srf` row.
+    pub(crate) fn ruled_spline_carrier(&self) -> Option<&ruled_spline::RuledSplineCarrier> {
+        match &self.carrier {
+            SurfaceParameterCarrier::ResolvedRuledSpline(carrier) => Some(carrier),
             _ => None,
         }
     }
@@ -1926,6 +1939,19 @@ impl SurfaceParameterRecord {
             return perpendicular_round_edge_radius(envelope, model_axis?);
         }
         self.type24_round_radius(model_axis)
+    }
+
+    /// The radius that [`Self::type24_generated_round_radius`] takes from an
+    /// edge chord, which assumes that the edge sweeps a quarter turn.
+    #[must_use]
+    pub(crate) fn type24_chord_round_radius(&self, model_axis: Axis) -> Option<f64> {
+        if self
+            .type24_axial_interval_corner_candidates()
+            .is_some_and(|candidates| !candidates.is_empty())
+        {
+            return None;
+        }
+        perpendicular_round_edge_radius(self.type24_round_edge_envelope()?, model_axis)
     }
 
     fn type24_terminal_round_radius(&self) -> Option<f64> {
@@ -6010,6 +6036,7 @@ pub(crate) fn parameter_records_for_rows_cached(
     let mut records = Vec::new();
     let mut spline_replays = SplineReplayPrototypes::default();
     let mut fillet_point_count: Option<usize> = None;
+    let mut ruled_point_count: Option<usize> = None;
     for (index, (row, body_start)) in headers.iter().enumerate() {
         let next_row = headers
             .get(index + 1)
@@ -6020,32 +6047,45 @@ pub(crate) fn parameter_records_for_rows_cached(
         } else {
             SurfaceBodyBoundary::SectionEnd
         };
-        let named_boundary = (row.kind == SurfaceKind::Fillet)
-            .then(|| named_record_boundary(row.kind, &payload[*body_start..body_end], cache))
+        let linear = row.kind == SurfaceKind::Extrusion(ExtrusionVariant::Linear);
+        let ruled_body = linear
+            .then(|| ruled_spline::decode(&payload[*body_start..body_end], ruled_point_count))
             .flatten();
+        let mut spline_boundary = SurfaceBodyBoundary::CompoundClose;
+        // A positional body states its own end. A named record after that end
+        // is not part of the row, and its tangents can be a named record, so
+        // the positional grammar is read before a named prototype.
         let (fillet_carrier, fillet_body_end) = if row.kind == SurfaceKind::Fillet {
-            if let Some(relative) = named_boundary {
-                let carrier =
-                    fillet::decode_named_fillet_prototype_body(&payload[*body_start..body_end]);
+            let bytes = &payload[*body_start..body_end];
+            if let Some((carrier, relative_end)) =
+                fillet::decode_positional_fillet_body(bytes, fillet_point_count)
+            {
+                fillet_point_count = Some(carrier.params.len());
+                (Some(carrier), Some(body_start + relative_end))
+            } else if let Some(relative) = named_record_boundary(row.kind, bytes, cache) {
+                let carrier = fillet::decode_named_fillet_prototype_body(bytes);
                 if let Some(ref carrier) = carrier {
                     fillet_point_count = Some(carrier.params.len());
                 }
                 body_end = body_start + relative;
-                boundary = SurfaceBodyBoundary::NamedRecord;
+                spline_boundary = SurfaceBodyBoundary::NamedRecord;
                 (carrier, Some(body_end))
-            } else if let Some((carrier, relative_end)) = fillet::decode_positional_fillet_body(
-                &payload[*body_start..body_end],
-                fillet_point_count,
-            ) {
-                fillet_point_count = Some(carrier.params.len());
-                (Some(carrier), Some(body_start + relative_end))
             } else {
                 (None, None)
             }
         } else {
             (None, None)
         };
-        let positional_spline_close = if fillet_body_end.is_some() {
+        let spline_body_end = match &ruled_body {
+            Some(ruled) if ruled.named => {
+                spline_boundary = SurfaceBodyBoundary::NamedRecord;
+                named_record_boundary(row.kind, &payload[*body_start..body_end], cache)
+                    .map(|relative| body_start + relative)
+            }
+            Some(ruled) => Some(body_start + ruled.close),
+            None => fillet_body_end,
+        };
+        let positional_spline_close = if spline_body_end.is_some() {
             None
         } else if let Some(prototype) =
             associated_spline_replay_prototype(ctx, payload, rows, row, &mut spline_replays)?
@@ -6054,15 +6094,21 @@ pub(crate) fn parameter_records_for_rows_cached(
         } else {
             None
         };
-        let ruled = (fillet_body_end.is_none() && positional_spline_close.is_none())
+        let ruled = (spline_body_end.is_none() && positional_spline_close.is_none())
             .then(|| ruled_arc_z_row_body(row.kind, &payload[*body_start..body_end], cache))
             .flatten();
         let inline =
-            if ruled.is_none() && fillet_body_end.is_none() && positional_spline_close.is_none() {
+            if ruled.is_none() && spline_body_end.is_none() && positional_spline_close.is_none() {
                 inline_surface_body(ctx, row.kind, &payload[*body_start..body_end], cache)?
             } else {
                 None
             };
+        if let Some(spline) = &ruled_body {
+            ruled_point_count = Some(spline.point_count);
+        } else if linear && ruled.is_none() {
+            // An unread row can hold a spline with another point count.
+            ruled_point_count = None;
+        }
         let refused_rotation_inline = row.kind == SurfaceKind::Cylinder
             && revolution::has_inline_rotation_prefix(&payload[*body_start..body_end], cache)
             && !inline.is_some_and(|layout| {
@@ -6075,11 +6121,9 @@ pub(crate) fn parameter_records_for_rows_cached(
                                 cache,
                             )))
             });
-        if let Some(close) = fillet_body_end {
+        if let Some(close) = spline_body_end {
             body_end = close;
-            if named_boundary.is_none() {
-                boundary = SurfaceBodyBoundary::CompoundClose;
-            }
+            boundary = spline_boundary;
         } else if let Some(close) = positional_spline_close {
             body_end = close;
             boundary = SurfaceBodyBoundary::CompoundClose;
@@ -6232,7 +6276,7 @@ pub(crate) fn parameter_records_for_rows_cached(
                 _ => decode_positional_torus_frame(&record.body, cache)
                     .map(InlineSurfaceCarrier::Torus),
             },
-            SurfaceKind::Extrusion(_) if ruled.is_some() => None,
+            SurfaceKind::Extrusion(_) if ruled.is_some() || ruled_body.is_some() => None,
             SurfaceKind::Extrusion(variant) => decode_tabulated_cylinder_frame(&record.body, cache)
                 .map(|(frame, _)| InlineSurfaceCarrier::Tabulated { variant, frame }),
             SurfaceKind::Plane | SurfaceKind::Spline | SurfaceKind::Fillet => None,
@@ -6245,6 +6289,8 @@ pub(crate) fn parameter_records_for_rows_cached(
             record.carrier = SurfaceParameterCarrier::WithheldConeOrigin { suffix_start };
         } else if let Some(carrier) = carrier {
             record.carrier = SurfaceParameterCarrier::Resolved(carrier);
+        } else if let Some(ruled) = ruled_body {
+            record.carrier = SurfaceParameterCarrier::ResolvedRuledSpline(Box::new(ruled.carrier));
         } else if let Some(fillet_carrier) = fillet_carrier {
             record.carrier = SurfaceParameterCarrier::ResolvedFillet(Box::new(fillet_carrier));
         }

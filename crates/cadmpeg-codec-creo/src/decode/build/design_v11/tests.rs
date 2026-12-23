@@ -460,6 +460,187 @@ fn a_kind_with_no_typed_form_for_what_is_read_keeps_its_family() {
 }
 
 #[test]
+fn a_trajectory_sweep_states_what_it_assumes_about_its_path_section_and_form() {
+    use crate::decode::operation::{Effect, Profile, Sweep};
+    use crate::loss::CreoLossCode as Code;
+    let path = SketchId::mint("creo:model:sketch#917").expect("sketch id");
+    let sweep = |path: Option<SketchId>, witnessed| {
+        Operation::Sweep(Sweep {
+            profile: Profile::Unread,
+            path: path.map(|sketch| crate::decode::operation::SweepPath::Sketch {
+                sketch,
+                curves: None,
+            }),
+            effect: Effect::Unread,
+            solid: None,
+            witnessed,
+        })
+    };
+    let charged = |operation, sections| {
+        let (_, losses) = project_model(vec![record(50, operation)], sections);
+        [
+            Code::FeatureSweepPathInferred,
+            Code::FeatureSweepSectionConstantAssumed,
+            Code::FeatureSweepBlendFormOnly,
+        ]
+        .map(|code| {
+            losses
+                .iter()
+                .filter(|loss| loss.code == code.kind())
+                .count()
+        })
+    };
+    assert_eq!(charged(unread(), Vec::new()), [0, 0, 0]);
+    assert_eq!(charged(sweep(None, true), Vec::new()), [0, 1, 0]);
+    let sections = vec![section(&path, Vec::new(), Vec::new())];
+    assert_eq!(charged(sweep(Some(path), false), sections), [1, 1, 1]);
+}
+
+#[test]
+fn a_blend_section_that_takes_the_axes_of_another_is_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureBlendSectionAxesInferred.kind();
+    for axes_inferred in [false, true] {
+        let mut scan = crate::test_support::empty_container_scan();
+        let mut transform = crate::placement::FeatureSectionTransform::new(
+            7,
+            Some(7),
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            0,
+        )
+        .expect("section frame");
+        transform.axes_inferred = axes_inferred;
+        scan.features.section_transforms.push(transform);
+        let carriers = &feature_carriers(vec![record(50, unread())]);
+        let (mut ir, definition) = part(&["1"]);
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            project(ctx, &scan, carriers, &mut ir, &definition, &mut losses)
+        })
+        .expect("projection");
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, usize::from(axes_inferred));
+    }
+}
+
+#[test]
+fn a_hole_depth_measured_on_the_geometry_is_charged_by_feature() {
+    use crate::decode::operation::{Hole, HoleDepth, HoleForm};
+    let length = cadmpeg_ir::scalar::NonZeroLength::new(5.0).expect("length");
+    let hole = |depth| {
+        Operation::Hole(Hole {
+            entry: None,
+            placements: Vec::new(),
+            direction_from_axis: false,
+            form: HoleForm::Simple,
+            diameter: None,
+            depth,
+            flat_bottom: true,
+        })
+    };
+    let kind = crate::loss::CreoLossCode::FeatureHoleDepthComputed.kind();
+    let (_, none) = project_model(
+        vec![record(50, hole(HoleDepth::Stored(length)))],
+        Vec::new(),
+    );
+    assert!(none.iter().all(|loss| loss.code != kind));
+    let computed = hole(HoleDepth::Computed(length));
+    let (ir, losses) = project_model(vec![record(50, computed)], Vec::new());
+    let charged: Vec<_> = losses.iter().filter(|loss| loss.code == kind).collect();
+    assert_eq!(charged.len(), 1);
+    assert!(charged[0]
+        .message
+        .contains(ir.design.features[0].id.as_str()));
+}
+
+#[test]
+fn a_section_chosen_by_its_internal_sketch_datum_is_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureSectionOwnerInferred.kind();
+    for owners in [Vec::new(), vec![50]] {
+        let mut scan = crate::test_support::empty_container_scan();
+        scan.features
+            .datum_chosen_section_owners
+            .clone_from(&owners);
+        let carriers = &feature_carriers(vec![record(50, unread())]);
+        let (mut ir, definition) = part(&["1"]);
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            project(ctx, &scan, carriers, &mut ir, &definition, &mut losses)
+        })
+        .expect("projection");
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, owners.len());
+    }
+}
+
+#[test]
+fn a_section_placed_on_the_start_cap_is_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureSectionPlaneInferred.kind();
+    for stated in [false, true] {
+        let mut scan = crate::test_support::empty_container_scan();
+        let mut transform = crate::placement::FeatureSectionTransform::new(
+            7,
+            Some(7),
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            0,
+        )
+        .expect("section frame");
+        transform.plane_inferred = stated;
+        scan.features.section_transforms.push(transform);
+        let carriers = &feature_carriers(vec![record(50, unread())]);
+        let (mut ir, definition) = part(&["1"]);
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            project(ctx, &scan, carriers, &mut ir, &definition, &mut losses)
+        })
+        .expect("projection");
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, usize::from(stated));
+    }
+}
+
+#[test]
+fn a_section_that_takes_the_owner_of_its_sketch_plane_is_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureSectionOwnerInferred.kind();
+    for stated in [false, true] {
+        let mut scan = crate::test_support::empty_container_scan();
+        if stated {
+            scan.features.released_section_owners.push(50);
+        }
+        let carriers = &feature_carriers(vec![record(50, unread())]);
+        let (mut ir, definition) = part(&["1"]);
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            project(ctx, &scan, carriers, &mut ir, &definition, &mut losses)
+        })
+        .expect("projection");
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, usize::from(stated));
+    }
+}
+
+#[test]
+fn a_sweep_stated_as_a_solid_from_its_caps_is_charged() {
+    use crate::decode::operation::{Effect, Profile, Sweep};
+    let kind = crate::loss::CreoLossCode::FeatureSweepSolidInferred.kind();
+    for solid in [None, Some(true)] {
+        let sweep = Operation::Sweep(Sweep {
+            profile: Profile::Unread,
+            path: None,
+            effect: Effect::Unread,
+            solid,
+            witnessed: true,
+        });
+        let (_, losses) = project_model(vec![record(50, sweep)], Vec::new());
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, usize::from(solid.is_some()));
+    }
+}
+
+#[test]
 fn unread_extrusion_direction_names_its_feature_in_a_loss() {
     use crate::decode::operation::{Effect, Extrude, Profile, Travel};
     let extrude = Operation::Extrude(Extrude {
@@ -687,6 +868,8 @@ fn flange_angle_assumption_counts_only_flanges_with_a_read_angle() {
         angle: None,
         height: None,
         radius: None,
+        width: None,
+        corner: None,
     }]);
     assert_eq!(unread.len(), 1);
     assert_eq!(unread[0].0, "creo/feature.flange-operands-unresolved");
@@ -697,17 +880,44 @@ fn flange_angle_assumption_counts_only_flanges_with_a_read_angle() {
             angle: None,
             height: None,
             radius: None,
+            width: None,
+            corner: None,
         },
         Operation::Flange {
             angle: Some(angle),
             height: None,
             radius: None,
+            width: None,
+            corner: None,
         },
     ]);
     assert_eq!(mixed.len(), 2);
     assert!(mixed[0].1.starts_with("2 flange"));
     assert_eq!(mixed[1].0, "creo/feature.flange-angle-assumed");
     assert!(mixed[1].1.starts_with("1 flange"));
+
+    let inferred = codes(&[Operation::Flange {
+        angle: None,
+        height: None,
+        radius: None,
+        width: Some(crate::decode::operation::FlangeSpan::Full),
+        corner: Some(crate::decode::operation::FlangeCorner {
+            gap: cadmpeg_ir::scalar::PositiveLength::new(0.5).expect("gap"),
+            relief: None,
+        }),
+    }]);
+    let inferred = inferred
+        .iter()
+        .map(|(code, _)| code.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        inferred,
+        [
+            "creo/feature.flange-operands-unresolved",
+            "creo/feature.flange-width-inferred",
+            "creo/feature.flange-corner-inferred",
+        ]
+    );
 
     assert!(codes(&[]).is_empty());
 }
@@ -803,6 +1013,28 @@ fn a_shell_states_its_inferred_side_and_its_unread_selection_apart() {
         let found: Vec<_> = losses.iter().filter(|loss| loss.code == *kind).collect();
         assert_eq!(found.len(), 1);
         assert!(found[0].message.contains(ir.design.features[0].id.as_str()));
+    }
+}
+
+#[test]
+fn a_shell_states_a_removed_face_read_from_its_entity_table_reference() {
+    use crate::decode::operation::Faces;
+    let assumed = crate::loss::CreoLossCode::FeatureShellRemovedFaceAssumed.kind();
+    let definition = crate::loss::CreoLossCode::FeatureShellDefinitionIncomplete.kind();
+    for removed_from_reference in [false, true] {
+        let shell = Operation::Shell {
+            removed: Faces::generated(vec![(feature_id(50), 9)], "removed faces".to_owned()),
+            removed_from_reference,
+            thickness: cadmpeg_ir::scalar::PositiveLength::new(2.0),
+            side: Some(cadmpeg_ir::design::options::WallSide::Inside),
+        };
+        let (ir, losses) = project_model(vec![record(50, unread()), record(53, shell)], Vec::new());
+        let found: Vec<_> = losses.iter().filter(|loss| loss.code == assumed).collect();
+        assert_eq!(found.len(), usize::from(removed_from_reference));
+        for loss in found {
+            assert!(loss.message.contains(ir.design.features[1].id.as_str()));
+        }
+        assert!(losses.iter().all(|loss| loss.code != definition));
     }
 }
 
@@ -926,4 +1158,183 @@ fn a_partial_revolve_beside_an_axis_is_reported_and_marked_inferred() {
                 field.as_str() == "definition.operation.value.axis" && *mark == Exactness::Inferred
             })
     }));
+}
+
+#[test]
+fn a_blend_is_charged_for_its_unread_correspondence_and_end_conditions() {
+    use crate::decode::operation::{Blend, Effect, Profile, Sweep};
+    let kind = crate::loss::CreoLossCode::FeatureSweepIncomplete.kind();
+    let blend = Operation::Blend(Blend {
+        sections: Vec::new(),
+        effect: Effect::Unread,
+        solid: None,
+        witnessed: true,
+    });
+    let sweep = Operation::Sweep(Sweep {
+        profile: Profile::Unread,
+        path: None,
+        effect: Effect::Unread,
+        solid: None,
+        witnessed: true,
+    });
+    for (operation, charged) in [(blend, 1), (sweep, 0)] {
+        let notes = super::path_sweep_loss_notes([&operation]);
+        assert_eq!(
+            notes.iter().filter(|note| note.code == kind).count(),
+            charged
+        );
+    }
+}
+
+#[test]
+fn a_timeline_that_moves_a_step_is_charged_once() {
+    let kind = crate::loss::CreoLossCode::FeatureTimelineOrderInferred.kind();
+    let plane = crate::decode::operation::PlaneFrame::new(
+        cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0),
+        cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0),
+        cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0),
+    )
+    .expect("mirror plane");
+    let feature = |key: u32| crate::decode::operation::Operation::MirrorCopy {
+        source: feature_id(key),
+        plane_feature: feature_id(key),
+        plane,
+    };
+    for (records, charged) in [
+        (vec![record(50, unread()), record(51, feature(50))], 0),
+        (
+            vec![
+                record(51, feature(50)),
+                record(52, feature(50)),
+                record(50, unread()),
+            ],
+            1,
+        ),
+    ] {
+        let features = records;
+        let timeline = super::regeneration_order(&features);
+        let note = super::timeline_order_loss_note(&timeline, &features);
+        assert_eq!(
+            note.iter().filter(|note| note.code == kind).count(),
+            charged
+        );
+    }
+}
+
+/// A round, feature 5, whose one cylinder row states its radius only through
+/// an edge chord with equal components across Z, between two cap planes.
+fn chord_round_fixture() -> (crate::container::ContainerScan<'static>, CadIr) {
+    use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
+
+    let mut scan = crate::test_support::empty_container_scan();
+    scan.features
+        .affected_ids
+        .push(crate::feature::rows::FeatureAffectedIds {
+            feature_id: 5,
+            kind: crate::feature::rows::AffectedIdKind::Geometry,
+            ids: vec![1, 2, 3, 4],
+            offset: 0,
+        });
+    scan.surfaces.rows.push(crate::surface::SurfaceRow {
+        id: 7,
+        kind: crate::surface::SurfaceKind::Cylinder,
+        feature_id: 5,
+        reversed: false,
+        boundary_type: crate::surface::BoundaryType::Code00,
+        next_surface: 0,
+        offset: 7,
+    });
+    // Edge vertices (0, 1, 2) and (-1, 2, 0).
+    let mut body = vec![0x34, 0xe0, 0x00];
+    body.extend_from_slice(&[0x56, 0, 0, 0, 0, 0, 0]);
+    body.extend_from_slice(&[0x00, 0x12, 0x68]);
+    body.extend_from_slice(&[0x6b, 0, 0, 0, 0, 0, 0]);
+    body.extend_from_slice(&[0x0f, 0xe4, 0x2f, 0x00, 0x00]);
+    body.extend_from_slice(&[0x0d, 0x2f, 0x00, 0x00, 0x0f]);
+    body.extend_from_slice(&[0xf7, 0x17]);
+    scan.surfaces
+        .parameters
+        .push(crate::surface::SurfaceParameterRecord {
+            surface_id: 7,
+            body,
+            scalar_tokens: Vec::new(),
+            opaque_spans: Vec::new(),
+            scalar_frames: Vec::new(),
+            carrier: crate::surface::SurfaceParameterCarrier::Unresolved(
+                crate::surface::SurfaceKind::Cylinder,
+            ),
+            boundary: crate::surface::SurfaceBodyBoundary::CompoundClose,
+            offset: 7,
+            type26_minor_radius: crate::surface::InlineType26MinorRadius::Absent,
+            body_offset: 7,
+        });
+    let mut ir = CadIr::empty();
+    for (id, origin, normal, across) in [
+        (1, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        (2, [0.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        (3, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        (4, [1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+    ] {
+        ir.geometry.surfaces.push(Surface {
+            id: cadmpeg_ir::ids::SurfaceId::mint(format!("creo:visibgeom:surface#{id}"))
+                .expect("identity grammar"),
+            geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+                cadmpeg_ir::geometry::analytic::PlaneSurface::try_new(
+                    cadmpeg_ir::math::Point3::from(origin),
+                    cadmpeg_ir::math::Vector3::from(normal),
+                    cadmpeg_ir::math::Vector3::from(across),
+                )
+                .expect("plane"),
+            )),
+            source_object: None,
+        });
+    }
+    (scan, ir)
+}
+
+#[test]
+fn a_chord_round_radius_is_charged_and_a_dimensioned_one_is_not() {
+    use crate::decode::operation::{Operand, Round};
+    let round = record(
+        5,
+        Operation::Round(Round {
+            edges: Operand::Unread,
+            radius: cadmpeg_ir::scalar::PositiveLength::new(1.0),
+        }),
+    );
+    let notes = |scan: &crate::container::ContainerScan<'_>, ir: &CadIr| {
+        super::round_sweep_loss_notes(
+            scan,
+            ir,
+            &crate::decode::source_carriers::SourceUnitCarriers::default(),
+            &[&round],
+        )
+        .expect("round notes")
+        .into_iter()
+        .map(|note| (note.code, note.message))
+        .collect::<Vec<_>>()
+    };
+
+    let (mut scan, ir) = chord_round_fixture();
+    let charged = notes(&scan, &ir);
+    let [(code, message)] = charged.as_slice() else {
+        panic!("one note: {charged:?}");
+    };
+    assert_eq!(
+        *code,
+        crate::loss::CreoLossCode::FeatureRoundSweepAssumed.kind()
+    );
+    assert!(message.ends_with("creo:model:feature#5"));
+
+    scan.features
+        .legacy_rounds
+        .push(crate::legacy_feature::LegacyRoundFeature {
+            feature_id: 5,
+            radius: crate::feature::dimensions::RoundDimensionRadius::Constant(
+                cadmpeg_ir::scalar::PositiveReal::new(1.0).expect("positive radius"),
+            ),
+            edge_ids: None,
+            offset: 0,
+        });
+    assert!(notes(&scan, &ir).is_empty());
 }

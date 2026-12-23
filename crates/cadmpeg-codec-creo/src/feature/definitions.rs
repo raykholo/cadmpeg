@@ -10,6 +10,7 @@ use cadmpeg_core::CodecError;
 use crate::psb;
 use crate::scalar;
 
+use super::dimensions::{ModelDimension, ANGULAR_DIMENSION_TYPE};
 use super::entity::{
     generated_class_200_source_entity_ids, sketch_curve_sources, FeatureEntityTable,
 };
@@ -18,6 +19,7 @@ use super::operations::{CurveChainReference, FeatureOperation, CURVE_CHAIN_REFER
 use super::rows::{
     unanimous_forms, FeatureGeometryTable, FeatureRow, BLEND_FORM, TRAJECTORY_SWEEP_FORM,
 };
+use super::schema::SchemaClass;
 use super::segment_rows::{SegmentRow, SegmentRows};
 
 const EPS_PARAMETER_AGREEMENT: f64 = 1.0e-9;
@@ -1480,6 +1482,43 @@ impl FeatureDefinition {
         let name = self.body.get(start..)?;
         let length = name.iter().position(|&byte| byte == 0)?;
         name.get(..length).filter(|name| !name.is_empty())
+    }
+
+    /// The `dim_id_tab` of a positional `gsec3d_ptr` record: the array after
+    /// the close of its complete order table. The section placement record can
+    /// be absent.
+    pub(crate) fn positional_dimension_ids(&self) -> Option<Vec<u32>> {
+        let table = self.order_table.as_ref()?;
+        (table.has_prototype && table.is_complete()).then_some(())?;
+        let last = table.rows.last()?;
+        let mut cursor = last.offset.checked_sub(self.offset)?;
+        for stored in [last.external_id, last.internal_id, last.bitmask] {
+            (next_segment_int(&self.body, &mut cursor) == Some(stored)).then_some(())?;
+        }
+        let mut view = View::over_retained(&self.body).child(cursor, self.body.len())?;
+        if view.unread().first() == Some(&0xf6) {
+            view.skip(1)?;
+        }
+        matches!(view.u8()?, 0xf2 | 0xf3).then_some(())?;
+        (view.u8()? == psb::token::ENTITY_REF).then_some(())?;
+        let (_, after_class) = psb::reference_id(&self.body, view.position()).ok()?;
+        view.seek(after_class)?;
+        // `order_rg_united`, which some releases store before the array.
+        if view.unread().first() == Some(&0x00) {
+            view.skip(1)?;
+        }
+        (view.u8()? == psb::token::ARRAY_OPEN).then_some(())?;
+        let (declared, after_count) = psb::compact_int(&self.body, view.position());
+        view.seek(after_count)?;
+        let count = view.counted(u64::from(declared), 1)?.get();
+        cursor = view.position();
+        let mut listed = Vec::new();
+        for _ in 0..count {
+            listed.push(next_segment_int(&self.body, &mut cursor)?);
+        }
+        // The first `attrs` element ends the array.
+        (self.body.get(cursor) == Some(&0xeb)).then_some(())?;
+        Some(listed)
     }
 
     pub(crate) fn body_position(
@@ -7330,6 +7369,11 @@ fn compact_section_location_frame(
     let supports = scalar::decode_compact_plane_rotation(body, cache)?
         .ok()?
         .get();
+    section_axes_and_origin(supports)
+}
+
+/// The section x axis, y axis, normal, and origin of two support directions.
+fn section_axes_and_origin(supports: [f64; 12]) -> Option<cadmpeg_ir::units::FiniteVector<12>> {
     let u_axis = [supports[0], supports[1], supports[2]];
     let v_axis = [supports[6], supports[7], supports[8]];
     let normal = <[f64; 3]>::from(
@@ -7398,14 +7442,70 @@ pub(crate) fn unlabelled_section_location_frame(
         let length = name.iter().position(|byte| *byte == 0)?;
         (length > 0 && name.get(..length)?.iter().all(u8::is_ascii_digit)).then_some(start)
     })?;
-    let (class_offset, body) = compact_frame_before_close(payload, header, end, cache)?;
+    if let Some((class_offset, body)) = compact_frame_before_close(payload, header, end, cache) {
+        return Some(FeatureParameterFrame {
+            kind: FeatureParameterFrameKind::LocalSystem,
+            owner: FeatureParameterFrameOwner::SectionLocation,
+            decoded_values: section_location_values(body, cache),
+            body: body.to_vec(),
+            offset: class_offset,
+        });
+    }
+    // A definition without a placement record states no plane that the frame
+    // can place, so only the placed form reads the null-field close.
+    payload[header..end]
+        .starts_with(NAMELESS_PLACEMENT_HEADER)
+        .then_some(())?;
+    let (class_offset, body, values) =
+        compact_frame_before_null_fields(payload, header, end, cache)?;
     Some(FeatureParameterFrame {
         kind: FeatureParameterFrameKind::LocalSystem,
         owner: FeatureParameterFrameOwner::SectionLocation,
-        decoded_values: section_location_values(body, cache),
+        decoded_values: Some(values),
         body: body.to_vec(),
         offset: class_offset,
     })
+}
+
+/// The one class reference and compact rotation body between `header` and `end`
+/// that the null successor fields of the section location close.
+///
+/// The labelled record stores `local_sys`, an optional `entities_to_hide`
+/// array, and then `rigid_data`, `p_dg_data`, `p_cosm_data` and
+/// `draft_setup_ptr`. Four `e1` are those four fields, each null.
+fn compact_frame_before_null_fields<'a>(
+    payload: &'a [u8],
+    header: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<(usize, &'a [u8], cadmpeg_ir::units::FiniteVector<12>)> {
+    const NULL_FIELDS: &[u8] = &[0xe1; 4];
+    let region = payload.get(..end)?;
+    let mut found = (header..end).filter_map(|class_offset| {
+        (region.get(class_offset) == Some(&psb::token::ENTITY_REF)).then_some(())?;
+        let (_, body_start) = psb::reference_id(region, class_offset + 1).ok()?;
+        let tail = region.get(body_start..)?;
+        let (supports, length) = scalar::decode_compact_plane_rotation_prefix(tail, cache)?;
+        let body = tail.get(..length)?;
+        let close = after_hidden_entities(tail, length)?;
+        tail.get(close..)?.starts_with(NULL_FIELDS).then_some(())?;
+        Some((class_offset, body, section_axes_and_origin(supports.get())?))
+    });
+    let frame = found.next()?;
+    found.next().is_none().then_some(frame)
+}
+
+/// The offset after an optional positional `entities_to_hide` array: its class
+/// reference and the entity identifiers.
+fn after_hidden_entities(bytes: &[u8], offset: usize) -> Option<usize> {
+    if bytes.get(offset) != Some(&psb::token::ENTITY_REF) {
+        return Some(offset);
+    }
+    let (_, mut cursor) = psb::reference_id(bytes, offset + 1).ok()?;
+    while let Ok((_, next)) = psb::reference_id(bytes, cursor) {
+        cursor = next;
+    }
+    Some(cursor)
 }
 
 /// The one class reference and compact rotation body before an `e1 e3 e1 e3`
@@ -8373,22 +8473,14 @@ pub(crate) fn bind_trimmed_definition_owners(
     definitions
 }
 
-/// Bind unlabeled positional definitions through section-entity IDs in the
-/// owning generated-entity table. A uniquely keyed trimmed-entity roster is
-/// exact; otherwise the generated IDs must be a nonempty subset of the order
-/// table. Empty and non-unique joins remain unbound.
-///
-/// A file can store one section twice, both copies with the same entity tables:
-/// as the section of a sketch feature and as the section of the feature that
-/// uses the sketch. Where several definitions join one feature, the one on that
-/// feature's internal sketch datum is its section.
-pub(crate) fn bind_replay_definition_owners(
-    mut definitions: Vec<FeatureDefinition>,
+/// The entity tables that each unowned definition joins.
+fn replay_owner_candidates(
+    definitions: &[FeatureDefinition],
     entity_tables: &[FeatureEntityTable],
     claimed_owner_ids: &BTreeSet<u32>,
-) -> Vec<FeatureDefinition> {
+) -> Vec<BTreeSet<u32>> {
     let mut candidates = Vec::new();
-    for definition in &definitions {
+    for definition in definitions {
         let mut owners = BTreeSet::new();
         if definition.identity.owner_feature_id().is_none() {
             let trimmed_external_ids = unique_trimmed_external_ids(definition);
@@ -8431,10 +8523,17 @@ pub(crate) fn bind_replay_definition_owners(
         }
         candidates.push(owners);
     }
-    // For each owner, the definitions that join it, and those of them that are
-    // on its internal sketch datum.
+    candidates
+}
+
+/// For each owner, the definitions that join it, and those of them that are on
+/// its internal sketch datum.
+fn replay_owner_counts(
+    definitions: &[FeatureDefinition],
+    candidates: &[BTreeSet<u32>],
+) -> BTreeMap<u32, (usize, usize)> {
     let mut owner_candidate_counts = BTreeMap::new();
-    for (definition, owners) in definitions.iter().zip(&candidates) {
+    for (definition, owners) in definitions.iter().zip(candidates) {
         for &owner in owners {
             let (all, internal) = owner_candidate_counts
                 .entry(owner)
@@ -8443,6 +8542,52 @@ pub(crate) fn bind_replay_definition_owners(
             *internal += usize::from(is_on_internal_sketch_datum(definition, owner));
         }
     }
+    owner_candidate_counts
+}
+
+/// The owners that several definitions join and that
+/// [`bind_replay_definition_owners`] gives to the one on the internal sketch
+/// datum. No stored field states that choice.
+pub(crate) fn owners_chosen_by_sketch_datum(
+    definitions: &[FeatureDefinition],
+    entity_tables: &[FeatureEntityTable],
+    claimed_owner_ids: &BTreeSet<u32>,
+) -> Vec<u32> {
+    let candidates = replay_owner_candidates(definitions, entity_tables, claimed_owner_ids);
+    replay_owner_counts(definitions, &candidates)
+        .into_iter()
+        .filter(|&(owner, (all, internal))| {
+            all > 1
+                && internal == 1
+                && definitions
+                    .iter()
+                    .zip(&candidates)
+                    .any(|(definition, owners)| {
+                        owners.len() == 1
+                            && owners.contains(&owner)
+                            && is_on_internal_sketch_datum(definition, owner)
+                    })
+        })
+        .map(|(owner, _)| owner)
+        .collect()
+}
+
+/// Bind unlabeled positional definitions through section-entity IDs in the
+/// owning generated-entity table. A uniquely keyed trimmed-entity roster is
+/// exact; otherwise the generated IDs must be a nonempty subset of the order
+/// table. Empty and non-unique joins remain unbound.
+///
+/// A file can store one section twice, both copies with the same entity tables:
+/// as the section of a sketch feature and as the section of the feature that
+/// uses the sketch. Where several definitions join one feature, the one on that
+/// feature's internal sketch datum is its section.
+pub(crate) fn bind_replay_definition_owners(
+    mut definitions: Vec<FeatureDefinition>,
+    entity_tables: &[FeatureEntityTable],
+    claimed_owner_ids: &BTreeSet<u32>,
+) -> Vec<FeatureDefinition> {
+    let candidates = replay_owner_candidates(&definitions, entity_tables, claimed_owner_ids);
+    let owner_candidate_counts = replay_owner_counts(&definitions, &candidates);
     for (definition, owners) in definitions.iter_mut().zip(candidates) {
         let Some(owner) = owners
             .first()
@@ -8465,6 +8610,91 @@ pub(crate) fn bind_replay_definition_owners(
         };
     }
     definitions
+}
+
+/// Bind each unowned hole section to the feature whose `dim_array` elements
+/// its `dim_id_tab` lists. The elements must be of one unclaimed feature and
+/// hold the values of the section's dimension rows, and one section only may
+/// list that feature.
+pub(crate) fn bind_listed_dimension_owners(
+    mut definitions: Vec<FeatureDefinition>,
+    model_dimensions: &[(u32, ModelDimension)],
+    claimed_owner_ids: &BTreeSet<u32>,
+) -> Vec<FeatureDefinition> {
+    let mut claimed = claimed_owner_ids.clone();
+    claimed.extend(
+        definitions
+            .iter()
+            .filter_map(|definition| definition.identity.owner_feature_id()),
+    );
+    let owners = definitions
+        .iter()
+        .map(|definition| {
+            let hole = definition.identity.schema_id().map(NonZeroU32::get)
+                == Some(SchemaClass::Hole.code());
+            (hole && definition.identity.owner_feature_id().is_none()).then_some(())?;
+            listed_dimension_owner(definition, model_dimensions)
+                .filter(|owner| !claimed.contains(owner))
+        })
+        .collect::<Vec<_>>();
+    let mut uses = BTreeMap::new();
+    for owner in owners.iter().flatten() {
+        *uses.entry(*owner).or_insert(0usize) += 1;
+    }
+    for (definition, owner) in definitions.iter_mut().zip(owners) {
+        if let Some(owner_feature_id) = owner.filter(|owner| uses.get(owner) == Some(&1)) {
+            definition.identity = DefinitionIdentity::BoundOwner {
+                schema_id: definition.identity.schema_id(),
+                owner_feature_id,
+            };
+        }
+    }
+    definitions
+}
+
+fn listed_dimension_owner(
+    definition: &FeatureDefinition,
+    model_dimensions: &[(u32, ModelDimension)],
+) -> Option<u32> {
+    let listed = definition.positional_dimension_ids()?;
+    let table = definition.dimensions.as_ref()?;
+    (usize::try_from(table.declared_count).ok() == Some(table.rows.len())
+        && listed.len() == table.rows.len())
+    .then_some(())?;
+    let mut owner = None;
+    for (ordinal, (id, row)) in listed.iter().zip(&table.rows).enumerate() {
+        (usize::try_from(row.external_id).ok() == Some(ordinal)).then_some(())?;
+        let mut elements = model_dimensions.iter().filter(|(slot, _)| slot == id);
+        let (Some((_, element)), None) = (elements.next(), elements.next()) else {
+            return None;
+        };
+        states_dimension_row(element, row).then_some(())?;
+        let feature = element.feature_id?;
+        (*owner.get_or_insert(feature) == feature).then_some(())?;
+    }
+    owner
+}
+
+/// Whether a `dim_array` element holds the magnitude of a section dimension
+/// row: an angle in degrees, a length, or the diameter of a stored radius.
+fn states_dimension_row(element: &ModelDimension, row: &FeatureDimension) -> bool {
+    let (Some(element_value), Some(row_value)) = (element.value, row.value.resolved()) else {
+        return false;
+    };
+    let agrees = |expected: f64| {
+        let scale = element_value.abs().max(expected.abs()).max(1.0);
+        (element_value.abs() - expected.abs()).abs() <= EPS_PARAMETER_AGREEMENT * scale
+    };
+    match (
+        row.unit(),
+        element.dim_type == ANGULAR_DIMENSION_TYPE,
+        row.dimension_type,
+    ) {
+        (DimensionUnit::Radians, true, _) => agrees(row_value.to_degrees()),
+        (DimensionUnit::Millimeters, false, 2) => agrees(row_value) || agrees(2.0 * row_value),
+        (DimensionUnit::Millimeters, false, _) => agrees(row_value),
+        _ => false,
+    }
 }
 
 /// Whether the sketch plane of `definition` is the datum `owner + 2`, which a

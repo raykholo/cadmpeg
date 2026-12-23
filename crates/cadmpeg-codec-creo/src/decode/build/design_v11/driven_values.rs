@@ -9,7 +9,7 @@
 
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::ids::ParameterId;
+use cadmpeg_ir::design::ids::{FeatureId, ParameterId};
 use cadmpeg_ir::design::ops::dressup::{ChamferSize, FilletSet, FilletSize};
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::options::Thickness;
@@ -26,10 +26,12 @@ use crate::feature::dimensions::{
 const VALUE_AGREEMENT: f64 = 1e-9;
 
 /// Binds each round radius, chamfer distance or angle, shell thickness and
-/// revolve angle to the parameter of the one `dim_array` element that states it.
-pub(super) fn apply(scan: &ContainerScan, ir: &mut CadIr) {
+/// revolve angle to the parameter of the one `dim_array` element that states
+/// it, and returns the features with such a value.
+pub(super) fn apply(scan: &ContainerScan, ir: &mut CadIr) -> Vec<FeatureId> {
+    let mut bound = Vec::new();
     let Some(relations) = &scan.features.relations else {
-        return;
+        return bound;
     };
     let elements = &relations.model_dimensions;
     let design = &mut ir.design;
@@ -70,18 +72,19 @@ pub(super) fn apply(scan: &ContainerScan, ir: &mut CadIr) {
         };
         // The only element of the feature.
         let only = |kind: u32| element.dim_type == kind && owned().count() == 1;
+        let mut bound_here = false;
         match &mut feature.definition.operation {
             FeatureOperation::Fillet(fillet) if only_of_type(ROUND_DIMENSION_KIND) => {
                 if let [FilletSet::Edges { section, .. }] = fillet.sets.as_mut_slice() {
                     if let Some(FilletSize::Radius(radius)) = &mut section.size {
-                        follow(radius, |radius| radius.get(), value, id);
+                        bound_here |= follow(radius, |radius| radius.get(), value, id);
                     }
                 }
             }
             FeatureOperation::Chamfer(chamfer) if only(CHAMFER_DISTANCE_DIMENSION_KIND) => {
                 if let [set] = chamfer.sets.as_mut_slice() {
                     if let Some(ChamferSize::Distance(distance)) = &mut set.size {
-                        follow(distance, |distance| distance.get(), value, id);
+                        bound_here |= follow(distance, |distance| distance.get(), value, id);
                     }
                 }
             }
@@ -113,14 +116,14 @@ pub(super) fn apply(scan: &ContainerScan, ir: &mut CadIr) {
                         }),
                         CHAMFER_DISTANCE_DIMENSION_KIND,
                         false,
-                    ) => follow(length, |length| length.get(), value, id),
+                    ) => bound_here |= follow(length, |length| length.get(), value, id),
                     (
                         Some(ChamferSize::DistanceAngle {
                             angle: Some(angle), ..
                         }),
                         ANGULAR_DIMENSION_TYPE,
                         false,
-                    ) => follow(angle, |angle| angle.get(), value, id),
+                    ) => bound_here |= follow(angle, |angle| angle.get(), value, id),
                     _ => {}
                 }
             }
@@ -130,7 +133,7 @@ pub(super) fn apply(scan: &ContainerScan, ir: &mut CadIr) {
                     ..
                 }) = &mut shell.thickness
                 {
-                    follow(thickness, |thickness| thickness.get(), value, id);
+                    bound_here |= follow(thickness, |thickness| thickness.get(), value, id);
                 }
             }
             // The angle is this element only where the feature's rows select
@@ -140,13 +143,17 @@ pub(super) fn apply(scan: &ContainerScan, ir: &mut CadIr) {
             {
                 if let Some(Span::Between { end, .. }) = &mut revolve.span {
                     if let Limit::Amount(angle) = end.as_mut() {
-                        follow(angle, |angle| angle.get(), value, id);
+                        bound_here |= follow(angle, |angle| angle.get(), value, id);
                     }
                 }
             }
             _ => {}
         }
+        if bound_here && !bound.contains(&feature.id) {
+            bound.push(feature.id.clone());
+        }
     }
+    bound
 }
 
 fn selects_angle(scan: &ContainerScan, feature_id: u32) -> bool {
@@ -168,13 +175,16 @@ fn follow<T>(
     number: impl Fn(&T) -> f64,
     value: f64,
     id: ParameterId,
-) {
-    if let Dimension::Literal(literal) = dimension {
-        let literal = number(literal);
-        if (literal - value).abs() <= VALUE_AGREEMENT * literal.abs().max(value.abs()) {
-            *dimension = Dimension::Parameter(id);
-        }
+) -> bool {
+    let Dimension::Literal(literal) = dimension else {
+        return false;
+    };
+    let literal = number(literal);
+    let agrees = (literal - value).abs() <= VALUE_AGREEMENT * literal.abs().max(value.abs());
+    if agrees {
+        *dimension = Dimension::Parameter(id);
     }
+    agrees
 }
 
 #[cfg(test)]

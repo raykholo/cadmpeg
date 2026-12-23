@@ -743,6 +743,8 @@ fn flange_projects_read_dimensions_with_unread_attachment() {
         angle: Some(angle),
         height: None,
         radius: None,
+        width: None,
+        corner: None,
     });
     assert!(projected.partial);
     let FeatureOperation::SheetMetal(sheet) = projected.operation else {
@@ -765,6 +767,8 @@ fn flange_projects_read_dimensions_with_unread_attachment() {
         angle: Some(angle),
         height: Some((length(20.0), HeightDatum::InnerSharp)),
         radius: Some(length(1.0)),
+        width: None,
+        corner: None,
     });
     assert!(projected.partial);
     let FeatureOperation::SheetMetal(sheet) = projected.operation else {
@@ -782,6 +786,90 @@ fn flange_projects_read_dimensions_with_unread_attachment() {
     assert_eq!(flange.height_datum, Some(HeightDatum::InnerSharp));
     assert!(flange.bend.radius.is_some());
     assert_eq!(flange.bend.radius_side, Some(RadiusSide::Inside));
+}
+
+#[test]
+fn flange_projects_its_width_and_keeps_the_corner_sizes_as_native_options() {
+    use crate::decode::operation::{FlangeCorner, FlangeCornerRelief, FlangeSpan};
+    use cadmpeg_ir::design::ops::sheet_metal::{FlangeWidth, SheetMetalKind};
+    use cadmpeg_ir::design::options::NativeOption;
+    use cadmpeg_ir::scalar::NonNegativeLength;
+    let sheet = |width, corner| {
+        let projected = project(Operation::Flange {
+            angle: None,
+            height: None,
+            radius: None,
+            width,
+            corner,
+        });
+        assert!(projected.partial);
+        let FeatureOperation::SheetMetal(sheet) = projected.operation else {
+            panic!("sheet metal")
+        };
+        let SheetMetalKind::Flange(flange) = sheet.kind else {
+            panic!("flange")
+        };
+        assert!(flange.bend.relief.is_none());
+        let options = sheet
+            .native_options
+            .iter()
+            .map(|(name, option)| (name.as_str().to_string(), option.clone()))
+            .collect::<Vec<_>>();
+        (flange.width, options)
+    };
+    let length = |value| NativeOption::Length(Dimension::Literal(positive(value).into()));
+    let setback = |value| NonNegativeLength::new(value).expect("set-back");
+
+    assert_eq!(sheet(None, None), (None, Vec::new()));
+    assert_eq!(
+        sheet(Some(FlangeSpan::Full), None),
+        (Some(FlangeWidth::Full), Vec::new())
+    );
+    let direction = unit([1.0, 0.0, 0.0]);
+    assert_eq!(
+        sheet(
+            Some(FlangeSpan::Setbacks {
+                first: setback(20.0),
+                second: setback(0.0),
+                direction,
+            }),
+            None,
+        ),
+        (
+            Some(FlangeWidth::FromEnds {
+                first: Some(Dimension::Literal(setback(20.0))),
+                second: Some(Dimension::Literal(setback(0.0))),
+            }),
+            vec![(
+                "creo:setback_direction".to_string(),
+                NativeOption::Vector(direction.into()),
+            )],
+        )
+    );
+    for (relief, size) in [
+        (None, None),
+        (
+            Some(FlangeCornerRelief::Round {
+                diameter: positive(4.0),
+            }),
+            Some("creo:corner_relief_diameter"),
+        ),
+        (
+            Some(FlangeCornerRelief::Square {
+                width: positive(4.0),
+            }),
+            Some("creo:corner_relief_width"),
+        ),
+    ] {
+        let corner = FlangeCorner {
+            gap: positive(0.5),
+            relief,
+        };
+        let expected = std::iter::once(("creo:corner_gap".to_string(), length(0.5)))
+            .chain(size.map(|name| (name.to_string(), length(4.0))))
+            .collect::<Vec<_>>();
+        assert_eq!(sheet(None, Some(corner)), (None, expected));
+    }
 }
 
 #[test]
@@ -887,6 +975,50 @@ fn hole_direction_requires_agreement_of_all_placements() {
 }
 
 #[test]
+fn a_datum_curve_picks_the_earlier_datum_points_it_names() {
+    use crate::decode::operation::DatumCurvePoint;
+    let point = |x, datum| DatumCurvePoint {
+        position: cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(x, 0.0, 0.0))
+            .expect("point"),
+        datum,
+    };
+    // Feature 10 is listed before feature 50, and feature 99 is not listed.
+    let projected = project(Operation::DatumCurve(vec![
+        point(0.0, Some((feature(10), 0))),
+        point(1.0, Some((feature(99), 1))),
+    ]));
+    let value = json::to_value(&projected.operation)
+        .expect("wire")
+        .to_string();
+    assert_eq!(value.matches("creo:model:feature#10").count(), 1, "{value}");
+    assert!(!value.contains("creo:model:feature#99"), "{value}");
+}
+
+#[test]
+fn a_sweep_path_on_a_datum_curve_picks_the_earlier_feature() {
+    use crate::decode::operation::{Sweep, SweepPath};
+    let path = |curve| {
+        let projected = project(Operation::Sweep(Sweep {
+            profile: Profile::Unread,
+            path: Some(SweepPath::DatumCurve(curve)),
+            effect: Effect::Join,
+            solid: Some(true),
+            witnessed: true,
+        }));
+        let FeatureOperation::Sweep(sweep) = projected.operation else {
+            panic!("sweep");
+        };
+        sweep.path.picks
+    };
+    assert!(matches!(
+        path(feature(10)),
+        Picks::Named(ref picks)
+            if picks.as_slice()[0].target == PickTarget::FeatureResult(feature(10))
+    ));
+    assert_eq!(path(feature(99)), Picks::Unread);
+}
+
+#[test]
 fn a_sweep_path_is_its_curves_or_else_its_sketch() {
     use crate::decode::operation::{Sweep, SweepPath};
     let names = names();
@@ -915,7 +1047,7 @@ fn a_sweep_path_is_its_curves_or_else_its_sketch() {
             feature(50),
             Operation::Sweep(Sweep {
                 profile: Profile::Unread,
-                path: Some(SweepPath {
+                path: Some(SweepPath::Sketch {
                     sketch: sketch(),
                     curves,
                 }),

@@ -76,6 +76,7 @@ pub(super) fn project(
         })
         .collect::<BTreeMap<_, _>>();
     let positions = positions(parameters, owners);
+    let mut section_names = section_names(parameters, owners);
     let mut as_text = Vec::new();
     let mut unread_kinds = Vec::new();
     for parameter in parameters {
@@ -90,6 +91,9 @@ pub(super) fn project(
             }
         }
         design.position = positions.get(&parameter.id).copied();
+        if let Some(name) = section_names.remove(&parameter.id) {
+            design.name = NonBlankString::new(name);
+        }
         if let ParameterSource::Assignment { cyclic, .. } = &parameter.source {
             if !cyclic.is_empty() {
                 let names = cyclic
@@ -132,6 +136,35 @@ pub(super) fn project(
 struct Target<'a> {
     name: &'a str,
     kind: Option<ValueKind>,
+}
+
+/// The name of each section dimension whose stated owner holds another of the
+/// same name. A loft owns several sections, and each can number its dimensions
+/// from zero. The name then carries the section, as the parameter's identity
+/// does.
+fn section_names<'a>(
+    parameters: &'a [Parameter],
+    owners: &Owners<'_>,
+) -> BTreeMap<&'a ParameterId, String> {
+    let mut named = BTreeMap::<(&FeatureId, &str), Vec<&'a ParameterId>>::new();
+    for parameter in parameters {
+        if matches!(parameter.source, ParameterSource::Dimension { .. }) {
+            named
+                .entry((owners.stated(&parameter.owner), parameter.name.as_str()))
+                .or_default()
+                .push(&parameter.id);
+        }
+    }
+    named
+        .into_values()
+        .filter(|sharing| sharing.len() > 1)
+        .flatten()
+        .filter_map(|id| {
+            let (_, row) = id.as_str().split_once('#')?;
+            let (section, dimension) = row.rsplit_once(':')?;
+            Some((id, format!("d{section}_{dimension}")))
+        })
+        .collect()
 }
 
 /// The row of each section dimension of `parameters` in its definition's

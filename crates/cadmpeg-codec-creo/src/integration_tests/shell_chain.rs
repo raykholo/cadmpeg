@@ -385,6 +385,10 @@ fn an_extrude_and_a_shell_with_a_face_roster_are_stated_complete() {
         &result,
         CreoLossCode::FeatureShellDefinitionIncomplete
     ));
+    assert!(!charged(
+        &result,
+        CreoLossCode::FeatureShellRemovedFaceAssumed
+    ));
 }
 
 #[test]
@@ -396,6 +400,10 @@ fn a_shell_without_a_roster_removes_the_one_face_its_table_references() {
         &result,
         CreoLossCode::FeatureShellDefinitionIncomplete
     ));
+    assert!(charged(
+        &result,
+        CreoLossCode::FeatureShellRemovedFaceAssumed
+    ));
 }
 
 #[test]
@@ -406,6 +414,10 @@ fn a_roster_states_every_removed_face() {
         removed(&result),
         Some(vec![face(EXTRUDE, SIDE), face(EXTRUDE, END_CAP)])
     );
+    assert!(!charged(
+        &result,
+        CreoLossCode::FeatureShellRemovedFaceAssumed
+    ));
 }
 
 #[test]
@@ -416,6 +428,10 @@ fn two_referenced_faces_without_a_roster_leave_the_removed_faces_unread() {
     assert!(charged(
         &result,
         CreoLossCode::FeatureShellDefinitionIncomplete
+    ));
+    assert!(!charged(
+        &result,
+        CreoLossCode::FeatureShellRemovedFaceAssumed
     ));
 }
 
@@ -439,6 +455,10 @@ fn an_inch_part_states_its_lengths_in_millimeters() {
     assert_extrude(&result, 101.6);
     assert_wall(&result, 50.8, Some(&WallSide::Inside));
     assert_eq!(removed(&result), Some(vec![face(EXTRUDE, END_CAP)]));
+    assert!(charged(
+        &result,
+        CreoLossCode::FeatureShellRemovedFaceAssumed
+    ));
 }
 
 #[test]

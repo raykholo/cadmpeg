@@ -6,7 +6,7 @@ use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::surface::{Patch, PatchBounds};
 use cadmpeg_ir::design::options::{NativeOptions, SheetOutput};
 
-use crate::decode::operation::Profile;
+use crate::decode::operation::{FlangeCorner, FlangeCornerRelief, FlangeSpan, Profile};
 
 use super::{selections, Projected, Stated};
 
@@ -66,7 +66,9 @@ pub(super) fn wall(
     })
 }
 
-/// Project the flange's read dimensions with an unread attachment.
+/// Project the flange's read dimensions with an unread attachment. The native
+/// options retain the direction in which the set-backs are ordered and the
+/// corner sizes, which the operation has no field for.
 pub(super) fn flange(
     angle: Option<cadmpeg_ir::scalar::Angle>,
     height: Option<(
@@ -74,20 +76,47 @@ pub(super) fn flange(
         cadmpeg_ir::design::ops::sheet_metal::HeightDatum,
     )>,
     radius: Option<cadmpeg_ir::scalar::PositiveLength>,
-    native_options: NativeOptions,
-) -> Projected {
+    width: Option<FlangeSpan>,
+    corner: Option<FlangeCorner>,
+    mut native_options: NativeOptions,
+) -> Result<Projected, cadmpeg_core::CodecError> {
     use cadmpeg_ir::design::dimension::Dimension;
     use cadmpeg_ir::design::ops::sheet_metal::{
-        BendSpec, Flange, FlangeHeight, RadiusSide, SheetMetal, SheetMetalKind,
+        BendSpec, Flange, FlangeHeight, FlangeWidth, RadiusSide, SheetMetal, SheetMetalKind,
     };
+    use cadmpeg_ir::design::options::NativeOption;
+    if let Some(FlangeSpan::Setbacks { direction, .. }) = width {
+        native_options.insert(
+            super::options::key("setback_direction")?,
+            NativeOption::Vector(direction.into()),
+        );
+    }
+    if let Some(FlangeCorner { gap, relief }) = corner {
+        let relief = relief.map(|relief| match relief {
+            FlangeCornerRelief::Round { diameter } => ("corner_relief_diameter", diameter),
+            FlangeCornerRelief::Square { width } => ("corner_relief_width", width),
+        });
+        for (name, size) in std::iter::once(("corner_gap", gap)).chain(relief) {
+            native_options.insert(
+                super::options::key(name)?,
+                NativeOption::Length(Dimension::Literal(size.into())),
+            );
+        }
+    }
     let radius = radius.map(|value| Dimension::Literal(value.into()));
-    Projected {
+    Ok(Projected {
         operation: FeatureOperation::SheetMetal(Box::new(SheetMetal {
             kind: SheetMetalKind::Flange(Flange {
                 edges: selections::unread(),
                 height: height.map(|(value, _)| FlangeHeight::Distance(Dimension::Literal(value))),
                 angle: angle.map(Dimension::Literal),
-                width: None,
+                width: width.map(|width| match width {
+                    FlangeSpan::Full => FlangeWidth::Full,
+                    FlangeSpan::Setbacks { first, second, .. } => FlangeWidth::FromEnds {
+                        first: Some(Dimension::Literal(first)),
+                        second: Some(Dimension::Literal(second)),
+                    },
+                }),
                 bend: BendSpec {
                     radius_side: radius.is_some().then_some(RadiusSide::Inside),
                     radius,
@@ -102,5 +131,5 @@ pub(super) fn flange(
             source_settings: NativeOptions::new(),
         })),
         partial: true,
-    }
+    })
 }

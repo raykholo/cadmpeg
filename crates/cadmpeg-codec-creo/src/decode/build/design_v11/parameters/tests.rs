@@ -536,6 +536,33 @@ fn a_section_dimension_is_placed_by_its_table_row() {
 }
 
 #[test]
+fn dimensions_that_share_a_name_in_one_feature_carry_their_section() {
+    let of_section = |section: u32, key: u32| {
+        let mut parameter = dimension(key, DimensionValue::Undefined);
+        parameter.id = ParameterId::mint(format!("creo:featdefs:parameter#{section}:{key}"))
+            .expect("parameter id");
+        parameter
+    };
+    let mut elsewhere = of_section(1200, 0);
+    elsewhere.owner = FeatureId::mint("creo:model:feature#41").expect("feature id");
+    let rows = [
+        of_section(917, 0),
+        of_section(1104, 0),
+        of_section(1104, 1),
+        elsewhere,
+    ];
+    let (parameters, _) = project_all(&rows, UnitSymbol::Mm);
+    let names = parameters
+        .iter()
+        .map(|parameter| parameter.name.as_ref().map(NonBlankString::as_str))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [Some("d917_0"), Some("d1104_0"), Some("d1"), Some("d0")]
+    );
+}
+
+#[test]
 fn curve_assignments_keep_source_order_not_dependency_order() {
     let placed = |key, offset, ordinal| {
         let mut parameter = assignment(key, &format!("p{key}"), "1", real(1.0));

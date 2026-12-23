@@ -5,7 +5,9 @@ use super::super::feature_history::link::{
     section_generated_profile_surface_kinds, SectionFaceIndex,
 };
 use super::super::native::annotate;
-use super::super::sketch::geometry::{definition_saved_geometry, saved_profile_chains};
+use super::super::sketch::geometry::{
+    definition_saved_geometry, saved_arc_dropped_for_parameters, saved_profile_chains,
+};
 use super::super::sketch_ids::{
     sketch_entity_id, sketch_identity_scope, sketch_native_ref, sketch_point_ref,
     typed_sketch_section_curve_id,
@@ -161,6 +163,7 @@ pub(super) fn transfer_section_entities(
         Ok(None)
     };
     let mut entities = Vec::new();
+    let mut inferred_construction = 0_usize;
     for segment in segments {
         let Some(geometry) = segment_geometry(segment)? else {
             continue;
@@ -200,6 +203,7 @@ pub(super) fn transfer_section_entities(
         let construction = segment.construction
             || !unique_segment_ids.contains(&segment.external_id)
             || matches!(geometry, SectionGeometry::ReferenceLine { .. });
+        inferred_construction += usize::from(construction && !segment.construction);
         let point_ids = segment.point_ids();
         let endpoints = match (&geometry, segment.kind) {
             (SectionGeometry::Native { native_kind }, _) if native_kind == "line" => {
@@ -262,6 +266,9 @@ pub(super) fn transfer_section_entities(
             crate::feature::definitions::FeatureSegmentKind::Arc(_) => "arc",
             crate::feature::definitions::FeatureSegmentKind::Point(_) => "point",
         })?;
+        let construction =
+            segment.construction || !unique_segment_ids.contains(&segment.external_id);
+        inferred_construction += usize::from(construction && !segment.construction);
         let native_ref = sketch_native_ref(sketch_id);
         push_section_entity(
             ctx,
@@ -269,8 +276,7 @@ pub(super) fn transfer_section_entities(
             SectionEntity {
                 id,
                 geometry,
-                construction: segment.construction
-                    || !unique_segment_ids.contains(&segment.external_id),
+                construction,
                 endpoint_refs,
                 native_ref: Some(native_ref),
             },
@@ -728,6 +734,14 @@ pub(super) fn transfer_section_entities(
         push_section_entity(ctx, &mut entities, entity)?;
         saved_section_geometries.push((internal_id, external_id, geometry, offset, curve_id));
     }
+    let dropped_arcs = semantic_saved_section_entities(definition)
+        .filter(|entity| saved_arc_dropped_for_parameters(definition, entity))
+        .count();
+    if dropped_arcs != 0 {
+        losses.push(crate::loss::CreoLossCode::SectionSegmentGeometryUnresolved.note(format!(
+            "Sketch {sketch_id} leaves out {dropped_arcs} saved arc(s) whose stored parameters disagree with their endpoints"
+        )));
+    }
     for spline in semantic_saved_section_entities(definition).filter_map(|entity| match entity {
         crate::feature::definitions::FeatureSavedEntity::Spline(spline) => Some(spline),
         _ => None,
@@ -1047,6 +1061,15 @@ pub(super) fn transfer_section_entities(
         losses.push(crate::loss::CreoLossCode::SectionSegmentGeometryUnresolved.note(format!(
             "Sketch {sketch_id} has no resolved section placement; its local geometry remains in the sketch and its model-space section curves are unresolved"
         )));
+    }
+    if inferred_construction != 0 {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionConstructionInferred.note(format!(
+                "{inferred_construction} section row(s) of feature definition {} are stated as \
+             construction without a stored construction class",
+                definition.identity.id()
+            )),
+        );
     }
     Ok((entities, profiles))
 }

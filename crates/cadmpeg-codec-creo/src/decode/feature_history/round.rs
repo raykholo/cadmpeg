@@ -15,6 +15,7 @@ use crate::surface::{type24_envelope_radius, Type24RoundEnvelope};
 use crate::vecmath::dot;
 use crate::vecmath::normalize;
 use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::geometry::analytic::CylinderSurface;
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
 use cadmpeg_ir::scalar::{PositiveLength, PositiveReal};
 use std::collections::{BTreeMap, BTreeSet};
@@ -430,6 +431,40 @@ fn prototype_round_radius(
                         }))
         })
         .then_some(radius2))
+}
+
+/// Whether a generated cylinder row of `feature_id` states its radius only
+/// through an edge chord about `model_axis`.
+fn rows_state_chord_radius(scan: &ContainerScan, feature_id: u32, model_axis: Axis) -> bool {
+    scan.surfaces.rows.iter().any(|row| {
+        row.feature_id == feature_id
+            && row.kind == crate::surface::SurfaceKind::Cylinder
+            && unique_surface_parameter_record(scan, row)
+                .and_then(|record| record.type24_chord_round_radius(model_axis))
+                .is_some()
+    })
+}
+
+/// Whether the radius of the round `feature_id` rests on the quarter turn
+/// assumed for an edge chord. A radius that a dimension states does not.
+pub(in crate::decode) fn round_radius_rests_on_chord(
+    scan: &ContainerScan,
+    ir: &CadIr,
+    source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
+    feature_id: u32,
+) -> Result<bool, cadmpeg_core::CodecError> {
+    let dimensioned =
+        scan.features.legacy_rounds.iter().any(|round| {
+            round.feature_id == feature_id && round.radius != RoundDimensionRadius::NotPresent
+        }) || crate::feature::dimensions::round_radius(&scan.features.dimensions, feature_id)
+            != RoundDimensionRadius::NotPresent;
+    if dimensioned {
+        return Ok(false);
+    }
+    Ok(
+        round_feature_model_axis(scan, ir, source_carriers, feature_id)?
+            .is_some_and(|axis| rows_state_chord_radius(scan, feature_id, axis)),
+    )
 }
 
 pub(in super::super) fn round_constant_radius(
@@ -1006,6 +1041,15 @@ fn round_placed_cylinder_radius(
     row: &crate::surface::SurfaceRow,
     source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
 ) -> Option<f64> {
+    placed_cylinder(ir, row, source_carriers).map(|cylinder| cylinder.radius().get())
+}
+
+/// The one placed cylinder that carries the surface row.
+pub(super) fn placed_cylinder<'a>(
+    ir: &'a CadIr,
+    row: &crate::surface::SurfaceRow,
+    source_carriers: &'a crate::decode::source_carriers::SourceUnitCarriers,
+) -> Option<&'a CylinderSurface> {
     exactly_one(ir.geometry.surfaces.iter().filter(|surface| {
         crate::identity::matches_numbered_identity(
             surface.id.as_str(),
@@ -1014,10 +1058,7 @@ fn round_placed_cylinder_radius(
         )
     }))
     .and_then(|surface| match source_carriers.surface_geometry(surface) {
-        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cylinder(cylinder_surface)) => {
-            let radius = cylinder_surface.radius().get();
-            Some(radius)
-        }
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cylinder(cylinder)) => Some(cylinder),
         _ => None,
     })
 }

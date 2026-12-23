@@ -434,7 +434,7 @@ nonzero finite endpoints or complete cap charts are promoted.
 
 **Question.** Which complete grammars define `shrsrf_data` shared-reference fillets, `offset_type` values other than `0`, `tan_cond` values outside `{0, 3, 4}`, and non-orthogonal or unvalidated fillet spline instances?
 
-**Known.** `creo_prt.md` §3.2 defines the rolling-ball three-spline carrier equation (`pnt_spline`, `ctr_spline`, `tan_spline`, `par_v_0`, `par_v_1`) and decodes both named `srf_prim_ptr(fillet_srf)` prototypes and positional type-41 (`0x29`) rows with `offset_type = 0` and `tan_cond` in `{0, 3, 4}` into NURBS carriers (`crates/cadmpeg-codec-creo/src/surface/fillet.rs`). Scalar tokens use `0x00..=0xdf`, the grouped lattice forms `0x19..=0x4a` of §9.1 (including form 3), `0xe4..=0xe7` repeat runs, `0xea`/`0xec`/`0xed`/`0xee`, `0xa4 -> 0xbfc0`, and optional `0xfc <n>` count overrides (inheriting `n` from the preceding `fillet_srf` instance when omitted). Validation requires strictly increasing matching station parameters, nonzero radial length, and unit tangents perpendicular to the radial vectors. `shrsrf_data` shared-reference targets, nonzero `offset_type`, and other `tan_cond` values remain unresolved.
+**Known.** `creo_prt.md` §3.2 defines the rolling-ball three-spline carrier equation (`pnt_spline`, `ctr_spline`, `tan_spline`, `par_v_0`, `par_v_1`) and decodes both named `srf_prim_ptr(fillet_srf)` prototypes and positional type-41 (`0x29`) rows with `offset_type = 0` and `tan_cond` in `{0, 3, 4}` into NURBS carriers (`crates/cadmpeg-codec-creo/src/surface/fillet.rs`). Scalar tokens use `0x00..=0xdf`, the grouped lattice forms `0x19..=0x4a` of §9.1 (including form 3), `0xe4..=0xe7` repeat runs, `0xea`/`0xec`/`0xed`/`0xee`, `0xa4 -> 0xbfc0`, and optional `0xfc <n>` count overrides (inheriting `n` from the preceding `fillet_srf` instance when omitted). Validation requires strictly increasing matching station parameters, nonzero radial length, and unit tangents perpendicular to the radial vectors. `shrsrf_data` shared-reference targets, nonzero `offset_type`, and other `tan_cond` values remain unresolved. No read record names the boundary that an edge between a fillet face and a plane face follows; the decoder takes the carrier boundary that lies in the plane and reports `creo/geometry.fillet-boundary-curve-inferred`.
 
 **Need.** Obtain controlled asymmetric examples for `shrsrf_data`, nonzero `offset_type`, and `tan_cond` outside `{0, 3, 4}` to establish their complete field framing, reference target ownership, and carrier equations.
 
@@ -474,7 +474,7 @@ witness to select a frame.
 
 **Question.** What does a plane slot with orientation `00` state about its feature?
 
-**Known.** The slot has the header `<geom_id> 22 <feat_id> 00 f6 00`, an envelope of ten zeros, a plane local system, and a null `list_id` and `list_type`. It occurs in the visible and in the nonvisible surface array and counts as one slot of either. Its `feat_id` is the feature that also owns the surface rows around it. In the visible array it follows a row with boundary `06`, and no curve row names its identifier as a face. In the nonvisible array it follows a row with boundary `06` or `f6`, and nonvisible curve rows name some of the slots as a face and not the others. The decoder counts the slot and does not state its plane.
+**Known.** The slot has the header `<geom_id> 22 <feat_id> 00 f6 00`, an envelope of ten zeros, a plane local system, and a null `list_id` and `list_type`. It occurs in the visible and in the nonvisible surface array and counts as one slot of either. Its `feat_id` is the feature that also owns the surface rows around it. In the visible array it follows a row with boundary `06`, and no curve row names its identifier as a face. In the nonvisible array it follows a row with boundary `06` or `f6`, and nonvisible curve rows name some of the slots as a face and not the others. The decoder counts the slot and does not state its plane. Because the slot bounds no face, it is no evidence for the wall ends or the corner of the flange that owns it.
 
 **Need.** Save a feature that builds such planes. Change only its angle, then only one of its offsets, and compare the local system of each slot to find the operand that each plane follows.
 
@@ -559,16 +559,22 @@ from bounded source fields and independent carrier or vertex constraints.
 **Question.** Which complete profile, direction, and chart production defines a
 `0x2a` side row outside the admitted `tab_cyl` and `ruled_srf` forms?
 
-**Known.** `creo_prt.md` §3.2 admits linear-extrusion `tab_cyl` directrix frames
-(`00 0c 9a`) and labelled and positional `ruled_srf` rows carrying a
+**Known.** `creo_prt.md` §3.2 admits linear-extrusion `tab_cyl` directrix
+frames (`00 0c 9a`) and labelled and positional `ruled_srf` rows carrying a
 twelve-slot `local_sys`, a finite `height`, and two rail records, of which one
 is an `arc_z` (`type = 15`) and the other an `arc_z` or a `line`
-(`crates/cadmpeg-codec-creo/src/surface/ruled_arc_z.rs`). A `ruled_srf` row with
-two `line` rails stores no parameter bounds and stays unread. Other `0x2a` surface
-rows retain their family discriminator, feature owner, successor, and bounded
-positional body. Incident curve headers connect the side-face uses to placed
-planar caps and adjacent side-face uses. The cap frames and face references
-establish the incident face graph.
+(`crates/cadmpeg-codec-creo/src/surface/ruled_arc_z.rs`). A `ruled_srf` row
+with two `line` rails stores no parameter bounds and stays unread. §3.2 also
+admits `ruled_srf` rows with an identity `local_sys`, a zero `height`, and two
+interpolation splines in model coordinates
+(`crates/cadmpeg-codec-creo/src/surface/ruled_spline.rs`); a spline row with
+another `local_sys` or `height` is not observed. Other
+`0x2a` surface rows retain their family discriminator, feature owner,
+successor, and bounded positional body. Incident curve headers connect the
+side-face uses to placed planar caps and adjacent side-face uses. The cap
+frames and face references establish the incident face graph. No record states
+the parameter of a `line` rail; the decoder takes the fraction of its length
+and reports `creo/geometry.ruled-line-rail-parameter-assumed`.
 
 **Need.** Determine the scalar extent, profile carrier, direction binding, and
 both parameter senses from the owning row and prototype fields.
@@ -779,7 +785,10 @@ reference do not supply that plane ID. Several independently bounded residual
 sections can join one typed nonvisible model-plane row despite zero or four
 complete generated-datum tables. Their incomplete plane parameters and absent
 saved location leave placement unresolved. A same-integer non-plane row and
-multiple typed-plane candidates do not define a unique binding.
+multiple typed-plane candidates do not define a unique binding. Where the
+datum tables contradict the owner that a section record states, the decoder
+gives the section the owner of its sketch plane datum and reports
+`creo/feature.section-owner-inferred`.
 
 **Need.** Establish complete inline and class-qualified pointer ownership before
 reading their outer fields. Preserve a unique typed model-item identity in an
@@ -1134,18 +1143,26 @@ display name alone does not establish suppression or the current operation.
 
 **Need.** Establish complete named and positional creation-array and event ownership, including repeated feature identifiers in separate events. Bind the current form independently of first or last audit occurrence, display text, and other child rows. Keep historical fields distinct from current recipe and dependency authority.
 
-Feature form `4` is a trajectory sweep and form `8` a blend. No stored field is
-known to state the role of the curve chain in the reference list of a form-`4`
-feature, the in-plane axes of a later form-`8` section, or the section order,
-start points, and end conditions of a blend.
-No stored field is known to tie the section of a form-`4` sweep to the start of
-its path. The sketch plane of the section is a datum of a feature that the sweep
-owns. A labelled definition before the section holds placement instructions of
-type `7360` whose first geometry operand is the path sketch feature or one of
-its curves; no read states which end of the path they select. No stored field is
-known to mark a section-record frame as the frame of another feature's section,
-as a mirrored copy keeps it. A sweep whose section cap face has no solved plane
-therefore has no section plane.
+Feature form `4` is a trajectory sweep and form `8` a blend. No stored field
+is known to state the role of the curve chain in the reference list of a
+form-`4` feature, the in-plane axes of a later form-`8` section, or the
+section order, start points, and end conditions of a blend. No stored field is
+known to tie the section of a form-`4` sweep to the start of its path. The
+sketch plane of the section is a datum of a feature that the sweep owns. A
+labelled definition before the section holds placement instructions of type
+`7360` whose first geometry operand is the path sketch feature or one of its
+curves; no read states which end of the path they select. The decoder infers
+the path from that reference and reports `creo/feature.sweep-path-inferred`. A
+sweep or blend that only the feature form states reports
+`creo/feature.sweep-blend-form-only`. The decoder takes the in-plane axes of a
+later blend section from the placed section and reports
+`creo/feature.blend-section-axes-inferred`. No stored field is known to mark a
+section-record frame as the frame of another feature's section, as a mirrored
+copy keeps it. A sweep whose section cap face has no solved plane therefore
+has no section plane. A protrusion or cut with a cap face at both ends is
+stated as a solid, with `creo/feature.sweep-solid-inferred`. The loft states
+no correspondence and no end condition, which `creo/feature.sweep-incomplete`
+reports.
 
 Save one trajectory sweep whose path starts away from the model origin with a
 first segment that is parallel to no model axis, with a circle section offset
@@ -1153,25 +1170,10 @@ from the start point by two different distances. Save it again with only the
 start point moved to the other end of the path. Compare the sketch-plane datum,
 the section frames, and the type-`7360` rows.
 
-`creo_prt.md` §6 "`ActEntity` stores datum points and composite datum curves" reads the datum point table and
-a composite curve of one component. No read record ties that curve to a
-feature, and the positional forms of a second component and of a second
-composite are not read.
-
-`creo_prt.md` §6 takes a sweep path from the spline copy that the sweep
-definition stores for its curve chain, where the side faces are centred on it.
-The record names no role for the chain. A chain of two or more entities, a chain
-entity that is not a spline, and a section that is not one circle centred on the
-path are not read. The record holds `ref_ids` before its chain array, whose
-targets are not read, so the path is not joined to the datum curve feature.
-Save one part with two datum curves through points, one of them with two
-segments of different kinds, and one sweep along each curve. Then save one sweep
-along a chain of a line and a spline, and one whose circle section is offset from
-the path start.
-
-The sketch plane of a circular section of such a sweep follows the path start.
-No record read here states the in-plane axes of that section, and the datum
-planes that the sweep owns are not tied to it.
+Save one trajectory sweep twice, changing only the selected path; one with a
+section that refers to the curves of a second sketch; one blend twice, changing
+only the start point of one section; and one blend twice, changing only the
+orientation reference of the second section.
 
 The saved-section scalar lane reads `dd` as `40 0c`, and the endpoints of a
 saved arc read it as `c0 0c`. The lane also reads `97` as `40 0c`, and the
@@ -1180,10 +1182,42 @@ of `dd` in a saved line, a saved centre, a spline or conic end, or a `t0` or
 `t1` slot. Save one section with a line and a circle centre at a negative
 coordinate between 3.5 and 4.
 
-Save one trajectory sweep twice, changing only the selected path; one with a
-section that refers to the curves of a second sketch; one blend twice, changing
-only the start point of one section; and one blend twice, changing only the
-orientation reference of the second section.
+`creo_prt.md` §6 "`ActEntity` stores datum points, coordinate systems, and composite datum curves" reads the datum point table and
+a composite curve of one component. The entity table of the datum curve feature
+names that spline. The positional forms of a second component and of a second
+composite are not read, so a second datum curve states no operation, and the
+records are reported with `creo/geometry.datum-record-unresolved`. The `closed`
+and `component_flip` fields of the composite are not read, so the spline states
+no closure.
+
+`creo_prt.md` §6 reads the named `entity_ptr(coord_sys)` record of `ActEntity`.
+The positional form of a second coordinate system is not read. The NIST CTC-01
+file names a second coordinate system, `CS0`, and `ActEntity` holds no record of
+it. The observed `local_sys` matrices equal their transposes, so no observation
+separates axes in rows from axes in columns. The roles of `sys_type`,
+`ref_csys_type`, `radius`, and `length` are not known. Save one part with a
+second coordinate system that is moved and turned by 30 degrees about one axis.
+
+`creo_prt.md` §6 takes a sweep path from the spline copy that the sweep
+definition stores for its curve chain, where the side faces are centred on it.
+The record names no role for the chain. A chain of two or more entities, a chain
+entity that is not a spline, and a section that is not one circle centred on the
+path are not read. The record holds `ref_ids` before its chain array, whose
+targets are not read, so this copy is not joined to the datum curve feature. A
+curve chain in the reference list of the sweep can name that feature; no field
+states the role of the chain, so the path carries
+`creo/feature.sweep-path-inferred`.
+Save one part with two datum curves through points, one of them with two
+segments of different kinds, and one sweep along each curve. Then save one sweep
+along a chain of a line and a spline, and one whose circle section is offset from
+the path start.
+
+The sketch plane of a circular section of such a sweep follows the path start.
+No record read here states the in-plane axes of that section, and the datum
+planes that the sweep owns are not tied to it. The decoder reports the path
+from the stored spline with `creo/feature.sweep-path-inferred`, and the
+section frame and circle join with
+`creo/feature.sweep-section-frame-inferred`.
 
 Save separate models with one linear sweep, one rotational sweep,
 one trajectory sweep, and one blend. Keep the section profile and placement
@@ -1307,7 +1341,7 @@ conflict with an independently established model-feature definition.
 
 **Question.** Which field selects a chamfer's dimension scheme, and which field names the face that takes the first value of a chamfer with two values?
 
-**Known.** `creo_prt.md` §6 defines `dim_type` 9 as a chamfer distance. A chamfer with exactly one such element transfers as an equal setback on both faces. The D x D scheme stores one distance that is the setback on both faces. The 45 x D scheme stores one distance and a 45 degree angle; its setback on the second face equals that distance only when the faces are perpendicular. The O x O scheme also stores one distance, measured as an offset of the adjacent faces; its setback equals that distance only when the faces are perpendicular. The decoder does not read the scheme selector, so a one-distance O x O chamfer transfers as an equal setback and `feature.chamfer-distance-assumed` names that assumption. The D1 x D2 scheme stores two elements with `dim_type` 9, and the Angle x D scheme an element with `dim_type` 9 and then one with `dim_type` 21, whose value is the angle in degrees. The finished body shows which face takes the first value, so the decoder states the pair only where a face shows it. An offset pair (O1 x O2) on faces that are not perpendicular does not agree with the body and leaves the measured setbacks. The decoder reads no other element combination.
+**Known.** `creo_prt.md` §6 defines `dim_type` 9 as a chamfer distance. A chamfer with exactly one such element transfers as an equal setback on both faces. The D x D scheme stores one distance that is the setback on both faces. The 45 x D scheme stores one distance and a 45 degree angle; its setback on the second face equals that distance only when the faces are perpendicular. The O x O scheme also stores one distance, measured as an offset of the adjacent faces; its setback equals that distance only when the faces are perpendicular. The decoder does not read the scheme selector, so a one-distance O x O chamfer transfers as an equal setback and `feature.chamfer-distance-assumed` names that assumption. The D1 x D2 scheme stores two elements with `dim_type` 9, and the Angle x D scheme an element with `dim_type` 9 and then one with `dim_type` 21, whose value is the angle in degrees. The finished body shows which face takes the first value, so the decoder states the pair only where a face shows it. An offset pair (O1 x O2) on faces that are not perpendicular does not agree with the body and leaves the measured setbacks. The decoder reads no other element combination. Such a pair stands on edges that the decoder infers, which `creo/feature.blend-edge-inferred` reports.
 
 **Need.** Save one D1 x D2 chamfer and one Angle x D chamfer, each before and after its two sides are swapped with the flip control and nothing else changed. The bytes that differ hold the side. Save chamfers of each other scheme (D x D, 45 x D, O x O, O1 x O2) on perpendicular and non-perpendicular faces, and compare the feature records to find the scheme selector, so that an O x O chamfer can be refused or converted.
 
@@ -1360,7 +1394,7 @@ table and their related identifiers with the class-210 links.
 
 **Question.** Which stored field states whether a flat sheet wall's material lies along, opposite, or symmetric about its section normal?
 
-**Known.** A class-`942` row with form `1024` is a flat sheet wall. Its owner-bound type-`9` dimension stores a signed thickness. A change of thickness magnitude alone establishes neither a reversed material side nor a symmetric wall. The side is read from the wall's own caps where one cap is on the section plane and one is a thickness from it (`creo_prt.md` "Flat sheet wall form"). A wall whose caps do not have these positions, a symmetric wall among them, keeps its side unread.
+**Known.** A class-`942` row with form `1024` is a flat sheet wall. Its owner-bound type-`9` dimension stores a signed thickness. A change of thickness magnitude alone establishes neither a reversed material side nor a symmetric wall. The side is read from the wall's own caps where one cap is on the section plane and one is a thickness from it (`creo_prt.md` "Flat sheet wall form"). A wall whose caps do not have these positions, a symmetric wall among them, keeps its side unread. The decoder reports the side that it reads from the caps with `creo/feature.wall-side-inferred`.
 
 **Need.** Save one unchanged asymmetric profile with the material along, opposite, and symmetric about its normal, keeping the thickness fixed. Compare the form fields, the signed thickness dimension, the section transform, and the ownership of the generated caps.
 
@@ -1368,11 +1402,11 @@ table and their related identifiers with the class-210 links.
 
 **Question.** Which fields name a flange wall's attachment edge, its relief, and its bend position?
 
-**Known.** Class `952` form `0` defines a flange wall. A type-`10` angle supplies the assumed bend sweep in degrees. Each `dim_array` element stores an attribute array between its owner identifier and its `dim_dat_ptr` compound; the wall angle and wall height have the first element `0x121` and the other dimensions of the flange a different one. The height type (`1` outer sharp corner, `2` inner sharp corner) and the type-`3` inside radius, confirmed by the inner bend cylinder, are assumed operands. Which height datum options other than these two store is not known.
+**Known.** Class `952` form `0` defines a flange wall. A type-`10` angle supplies the assumed bend sweep in degrees. Each `dim_array` element stores an attribute array between its owner identifier and its `dim_dat_ptr` compound; the wall angle and wall height have the first element `0x121` and the other dimensions of the flange a different one. The height type (`1` outer sharp corner, `2` inner sharp corner) and the type-`3` inside radius, confirmed by the inner bend cylinder, are assumed operands. Which height datum options other than these two store is not known. The decoder reports the angle with `creo/feature.flange-angle-assumed`, and the height and radius with `creo/feature.flange-dimension-roles-assumed`.
 
-A flange with two attachment edges stores its corner gap as one type-`9` element, and the end of a wall at the corner lies further back when that value is larger. It stores the size of its corner relief as another type-`9` element: a round relief appears in the body as a cylinder whose diameter is that value. No field of either element names its role, and elements of the same type and value state other settings of the flange. Which field states the relief shape is not known.
+A flange with two attachment edges stores its corner gap as one type-`9` element, and the end of a wall at the corner lies further back when that value is larger. It stores the size of its corner relief as another type-`9` element: a round relief appears in the body as a cylinder whose diameter is that value, and a square relief as two planes at half that value from the crossing of the bend axes. No field of either element names its role, and elements of the same type and value state other settings of the flange. The finished faces select the gap, the relief size, and the relief shape (`creo_prt.md` "Flange wall form"). A corner without relief faces keeps its stored relief size unread. Which field states the relief shape is not known.
 
-A part-width flange stores one type-`9` element for each end of the wall that is set back from the end of the edge, and the end face of the wall lies that value in from that end. No field of an element names its end, and with the attachment edge unread the ends have no order.
+A part-width flange stores one type-`9` element for each end of the wall that is set back from the end of the edge, and the end face of the wall lies that value in from that end. No field of an element names its end. The finished faces of the flange and of its flat wall select the end of each value, and the bend axis orders the ends, because the attachment edge is unread. The width of a flange with more than one bend is unread.
 
 The affected-geometry array states faces of the wall, among them the end face that the flange replaces and both broad faces. The affected-edge array states several edges and no element marks one of them. The curve row of the attached edge is absent when the bend consumes the edge, so no stored edge identifier is proved to name the attachment.
 
@@ -1422,7 +1456,7 @@ feature definition fields.
 
 **Question.** Which records state the direction, spacing and count of a pattern, the mirror plane of a copy when that plane is not a datum plane, and the plane of a copied datum?
 
-**Known.** `creo_prt.md` §6 reads the header and the copies of a mirror or pattern group, and the source and datum plane of a mirrored copy whose feature record names them. The reader takes the group information of such a record only in its labelled form. The form without labels, which a second copy in the same file can use, is not read, so that copy stays independent. No pattern direction, spacing or count is read, so each pattern copy stays an independent feature. A copy whose record names no datum plane for the mirror also stays independent. The stored plane row of a copied datum keeps the chunk of its source, and the reader states no plane for that datum.
+**Known.** `creo_prt.md` §6 reads the header and the copies of a mirror or pattern group, and the source and datum plane of a mirrored copy whose feature record names them. The reader takes the group information of such a record only in its labelled form. The form without labels, which a second copy in the same file can use, is not read, so that copy stays independent. No pattern direction, spacing or count is read, so each pattern copy stays an independent feature. A copy whose record names no datum plane for the mirror also stays independent. The stored plane row of a copied datum keeps the chunk of its source, and the reader states no plane for that datum. No record orders a copy before its source; the decoder lists a feature behind the features its operands name and reports `creo/feature.timeline-order-inferred`.
 
 **Need.** One plate with one hole, patterned three times at a known spacing along one edge, saved; then saved again at a second spacing. One plate with one boss mirrored about a planar model face, saved. One plate with two bosses, each mirrored about a datum plane in its own mirror feature, saved.
 
@@ -1433,6 +1467,21 @@ feature definition fields.
 **Known.** `order_table` joins `segtab` external identifiers to saved-section identifiers. It can list only the profile rows, while `p_saved_result` also holds rows for centerlines and points of the same section. Those rows open as `<id> [f7 <class>] [[c0 80 | c1 00] <type>] e2`. The identifiers continue the sequence of the listed ones.
 
 **Need.** Save a revolved section with two centerlines and two sketch points, then save it again after the centerlines and points are drawn in another order. Compare the `segtab` row order, `order_table`, and the saved row identifiers.
+
+### SP-4069. Construction class of reference lines and section points
+
+**Question.** Which stored field states the construction class of a reference
+line, of rows that share an identifier and of a section point?
+
+**Known.** `creo_prt.md` §5 reads the class that a segment row wrapper states.
+No read field states it for a row with a plain `type` that resolves to an
+unbounded reference line, for rows that share an identifier, or for a point.
+The decoder assumes construction for these and reports
+`creo/feature.section-construction-inferred`.
+
+**Need.** Save one section with a construction centerline, a construction
+line, a real line that shares an end with it, and a free construction point,
+then toggle the class of each and compare the rows.
 
 ## 4. Topology and appearance
 
@@ -2209,8 +2258,9 @@ differ?
 
 **Known.** `creo_prt.md` §8.12 "The `LargeText` section stores the relations"
 reads `=`, `*`, `/`, unary `-`, numeric constants, symbol references, and
-`SMT_THICKNESS`. A positional `gsec3d_ptr` states no `dim_id_tab` the decoder
-reads.
+`SMT_THICKNESS`. The decoder reads the `dim_id_tab` of a positional
+`gsec3d_ptr` to find the owner of a class-911 section; it does not join the rows
+of that section to relations.
 
 **Need.** Save one part whose relations use `+`, binary `-`, `^`, a
 parenthesized sum, one built-in function with two arguments, `if`/`endif`, a
@@ -2222,7 +2272,7 @@ own parameter.
 
 **Question.** Which stored field joins an extrude depth, a hole diameter, a hole depth, or a flange height, angle, or radius with the `dim_array` element that stores it?
 
-**Known.** `creo_prt.md` §8.12 binds a round radius, a chamfer distance, a shell thickness, and a revolve angle to the parameter of one element, which `feat_id` and `dim_type` name. An element's `feat_id` names the feature, and no field that the decoder reads names the value that the element stores. The decoder states an extrude depth and a hole value from the generated geometry or from a dimension table, so a relation on the element does not move the value. The flange values rest on assumed roles. The `attr_arr` of an element is a candidate role field: a flange wall angle and height have the first element `0x121`.
+**Known.** `creo_prt.md` §8.12 binds a round radius, a chamfer distance, a shell thickness, and a revolve angle to the parameter of one element, which `feat_id` and `dim_type` name. An element's `feat_id` names the feature, and no field that the decoder reads names the value that the element stores. The decoder states an extrude depth and a hole value from the generated geometry or from a dimension table, so a relation on the element does not move the value. The `dim_id_tab` of a positional class-911 section lists the elements of its rows, which gives the section its owner; the decoder does not bind the hole values to those elements. The flange values rest on assumed roles. The `attr_arr` of an element is a candidate role field: a flange wall angle and height have the first element `0x121`. The decoder reports each binding by element type with `creo/feature.dimension-binding-inferred`.
 
 **Need.** One rectangle extrude, blind to a depth of 10, with a relation that drives the depth. Save it, change the option to two-sided with depths 10 and 20 and drive both, and save it again. Then one straight hole of diameter 6 and blind depth 10, with a relation on each. Compare each feature's `dim_array` elements (`dim_type` and `attr_arr`) and rows.
 
@@ -2253,11 +2303,12 @@ rows after it do not transfer.
 
 ### AS-03. Family-table instance rows
 
-**Question.** Which model file and instance does a component row reference
-when `family_name` differs from `name`?
+**Question.** Which model file does a component row reference when
+`family_name` differs from `name`?
 
 **Known.** `creo_prt.md` §9 defines the referenced file when `family_name`
-equals `name`.
+equals `name`, and reads `name` as the instance and `family_name` as the
+generic when they differ.
 
 **Need.** Such a row transfers with an unresolved prototype.
 
@@ -2279,6 +2330,17 @@ use, and what does it reference?
 part.
 
 **Need.** A row with another type transfers with an unresolved prototype.
+
+### AS-06. Save number of a component reference
+
+**Question.** Which record of an assembly stores the save number of a
+referenced model file?
+
+**Known.** `creo_prt.md` §9 reads a save number only from the file ending of a
+stored name. The `members` row has no field for it.
+
+**Need.** Save an assembly twice with one component at two known save numbers
+and compare the sections.
 
 ### AS-4065. Assembly component table outside `NeuAsmSld`
 
@@ -2337,25 +2399,33 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Question.** Which record states that a datum plane created inside a feature was deleted with that feature?
 
-**Known.** `creo_prt.md` §6 omits a feature that the audit trail deletes. A `Datum Plane` operation state can have no current-model record while the audit trail holds no deletion record for its own identifier, beside a deleted feature. The decoder states it as a datum plane without placement. Numeric proximity and record order do not join it to the deleted feature.
+**Known.** `creo_prt.md` §6 omits a feature that the audit trail deletes. A `Datum Plane` operation state can have no current-model record while the audit trail holds no deletion record for its own identifier, beside a deleted feature. The decoder states it as a datum plane without placement. Numeric proximity and record order do not join it to the deleted feature. The decoder reports each feature that it omits from the audit trail with `creo/feature.deleted-record-omitted`.
 
 **Need.** A part with one extrude that uses a datum plane made during the extrude, saved before and after the extrude is deleted. The changed audit records show which field names the plane as part of the deleted feature.
 
 ### DE-53. Edges that a round or chamfer replaces
 
-**Question.** Which stored field names the edges that a class-913 round or a class-914 chamfer replaces, given that the `edgs_affected` roster can omit them?
+**Question.** Which edges does a class-913 round or a class-914 chamfer replace where it has no `edge_refs` array, and its `contours` array does not read or does not agree with the finished body?
 
-**Known.** `creo_prt.md` §6 reads an agreed `edgs_affected` roster as the edge selection of the feature. The roster lists edges of the faces named in `geoms_affected`. The generated blend face and its `crv_array` rows state the faces that the blend meets. The edge that joins two of those faces in the feature's input body is the edge that the blend replaces, and a feature-local topology row can state that edge although the roster does not list its identifier. A round blend's tangent edges can carry type byte `8`; a chamfer face has no such marker. Where the finished body admits one pair of support faces for each blend face, `creo_prt.md` §6 infers the edge from them and marks it as inferred; otherwise the decoder keeps the roster as the selection. Neither reading is a stored field.
+**Known.** `creo_prt.md` §6 reads the edges of the `edge_refs` array where the row has one. Without it, the decoder reads the taken edges from the `contours` array and accepts them where each blend face of the finished body fits one of them. The check needs plane support faces, one stated radius and every blend face in the body. A blend that fails it keeps the edge inferred from the body, or the `edgs_affected` roster, which can omit the replaced edge. The first row of a stream that holds the array carries it with labels; the decoder takes the classes from it and does not read its contours. A blend that follows a row of another class with a `contours` array has no known inherited edge count until a contour states one.
 
-**Need.** Save a box with one vertical edge rounded. Replace that single pick with the opposite vertical edge, keeping the radius, feature identity, dimensions and all other settings fixed. Save both states. Repeat for a single-edge chamfer: replace its top-edge pick with the parallel bottom edge, keeping its distance and mode fixed. Compare `edgs_affected`, `geoms_affected`, `contours`, generated-entity arrays, parent arrays and loop-restoration fields against the input edge identifiers and the blend support faces. A radius or distance edit tests size dependence. Adding a second edge tests membership but does not isolate a replacement pick. Suppress the treatment and save its input state to establish the selected input edge and its incident face pair. A field must identify the replaced edge in both single-pick states before it can define the selection.
+**Need.** Save a cylinder boss on a block with its base edge rounded, and a block with one variable-radius edge. For each, replace the single pick with another edge of the same kind and save again, with all other settings fixed. Compare the taken edges with the picks. One part whose first feature with a `contours` array is a round tests the labelled row.
+
+### DE-61. Bit 6 of the feature-row attributes word
+
+**Question.** What does bit 6 of the `attributes` word before `objs_affected` state, and which rounds and chamfers store their edges in `SpecTopolRefs`?
+
+**Known.** `creo_prt.md` §6 gives the word and the two lists after it. The lists have one form with the bit set (`c8 80 41`) and clear (`c8 80 01`), so the reading does not use it. Each row with a `SpecTopolRefs` record has the bit. `creo_prt.md` §6 reads the `edge_refs` array of that record. Two blends of `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` have it, the round 2282 and the chamfer 2456, and it lists all the edges that each replaced. The rounds 857, 1042 and 1216 have a null `SpecTopolRefs`, and no field is known to state why. No blend with a variable radius, a curved support face or a tangent chain is known to have the array, so it is not known whether the array then lists every replaced edge or only the picked one. The value `01` after each edge is not known either. In the array of another class at the same place, that value is `00` or `01`. Rows with the bit and a null `SpecTopolRefs` also occur.
+
+**Need.** One block with a round on a picked edge, and the same block with the round on an edge that an intent reference selects. Compare the word and the `SpecTopolRefs` field of the two rows. A round on one edge of a tangent chain, and a round with a variable radius, show whether `edge_refs` lists every replaced edge.
 
 ### DE-55. Placement of a positional section without a section placement record
 
 **Question.** Which bytes place the section of a class-911 hole feature whose positional definition stores no section placement record, and which coordinate system its section-location frame belongs to?
 
-**Known.** `creo_prt.md` §8.2 reads a positional section placement from a `07 S2D<N> 00` or `07 NONAME 00` record, and reads the section-location frame of a bounded `e3 S2D<digits> 00` definition. A hole-profile definition can store the frame and no placement record: the bytes between its two `e1` closes carry a class reference and an array of section-entity rows instead of the flip, sketch-plane and reference-row fields. The decoder reads no sketch plane, plane flip or reference rows for it, so it states no section transform. The definition has no owner of its own; its class-911 feature identifier and its `S2D` name do not select the owning feature, and the labelled sibling record of the same class carries no `local_sys` or `transf` field. The frame of such a definition is a rotation with a zero origin, and the same placement states no relation to the hole's own position, which the hole feature stores separately and the decoder leaves unread.
+**Known.** `creo_prt.md` §8.2 reads a positional section placement from a `07 S2D<N> 00` or `07 NONAME 00` record, and reads the section-location frame of a bounded `e3 S2D<digits> 00` definition. A hole-profile definition can store the frame and no placement record: the bytes between its two `e1` closes carry a class reference and an array of section-entity rows instead of the flip, sketch-plane and reference-row fields. The decoder reads no sketch plane, plane flip or reference rows for it, so it states no section transform. Its class-911 schema identifier and its `S2D` name do not select the owning feature, so the definition has an owner only through its generated entities or its `dim_id_tab`, and the labelled sibling record of the same class carries no `local_sys` or `transf` field. The frame of such a definition is a rotation with a zero origin, and the same placement states no relation to the hole's own position, which the hole feature stores separately and the decoder leaves unread.
 
-A positional instance can also lack its own `S2D<digits> 00` name. The `e3` byte that follows the name of the preceding record is then followed at once by the `segtab_ptr` array header, `f8 <count> f7 <table-class>`, where a named instance stores `e3`, its name and the same header. `creo_prt.md` §8.2 ends a positional instance only at a named boundary, so these bytes stay in the preceding definition. The section has no placement or dimensions of its own, and a counterbore hole that uses it has no diameter, depth or counterbore size.
+A positional instance can also lack its own `S2D<digits> 00` name. The `e3` byte that follows the name of the preceding record is then followed at once by the `segtab_ptr` array header, `f8 <count> f7 <table-class>`, where a named instance stores `e3`, its name and the same header. `creo_prt.md` §8.2 ends a positional instance only at a named boundary, so these bytes stay in the preceding definition. The section has no placement or dimensions of its own, and a counterbore hole that uses it has no diameter, depth or counterbore size. Where a sketch and the feature that uses it store one section twice, the decoder takes the copy on the internal sketch datum as the section of the feature and reports `creo/feature.section-owner-inferred`. No stored field states that choice.
 
 **Need.** A model with one hole whose placement is edited: save the hole on a face, then the same hole moved by a known offset, then on a different face. Compare the stored section frame with the hole placement records. A frame that changes with the hole states the section placement; a frame that stays constant states hole-local coordinates, and the hole placement record then supplies the model transform. For the form with no name, save one counterbore hole that writes it, change only the counterbore depth and save again, then compare the array header, the row separators and the dimension rows of the two saves.
 
@@ -2367,21 +2437,21 @@ A positional instance can also lack its own `S2D<digits> 00` name. The `e3` byte
 
 **Need.** A model with one hole, saved once as made, once with the hole feature suppressed, and once with the hole feature failed by deleting its placement reference, so that the changed bytes show which state the row stores.
 
-### DE-58. Hole depth choices other than through all
-
-**Question.** Which depth option does a class-911 `depth_choice` state when the row is not a form-1 row with `d0 10 00 00`, and where is its depth value?
-
-**Known.** `creo_prt.md` §6 reads the through-all depth of a form-1 hole. A linear extrusion with a blind depth stores `depth_choice` `c4 10 00 00`. A form-2 hole, which has an entry profile or a drill point, also stores `c4 10 00 00`. A form-2 counterbore row with this value has a four-value dimension table whose last linear value is not used by the decoder and can exceed the thickness of the drilled solid. No record ties `c4 10 00 00` in a form-2 row to a blind or a through-all option.
-
-**Need.** Saves of one plate with one hole, each save changing only the depth control: a simple hole blind to a depth less than the thickness; the same hole blind to a depth equal to the thickness; through all; to next; to a selected face. The same five saves for a standard hole with a counterbore. Compare `depth_choice` and the dimension table of each save.
-
 ### DE-57. Constant and variable section of a trajectory sweep
 
 **Question.** Which stored field states that the section of a form-`4` sweep stays constant along its path, or changes?
 
-**Known.** `creo_prt.md` §6 reads feature form `4` with the recipe name `featvarswp` as a trajectory sweep and assumes a constant section. Neither the form nor the recipe name states which of the two it is. A variable section can follow additional trajectories or a `trajpar` section relation; their stored form in a sweep is not established, so their absence from the decoded records does not prove a constant section.
+**Known.** `creo_prt.md` §6 reads feature form `4` with the recipe name `featvarswp` as a trajectory sweep and assumes a constant section. Neither the form nor the recipe name states which of the two it is. A variable section can follow additional trajectories or a `trajpar` section relation; their stored form in a sweep is not established, so their absence from the decoded records does not prove a constant section. The decoder reports `creo/feature.sweep-section-constant-assumed`.
 
 **Need.** Two saves of one part along the same path with the same start section: one constant-section sweep and one variable-section sweep whose only change is one section dimension driven by a `trajpar` relation. Compare the feature rows, the choice fields, the owned section definitions and their relation tables, and the name records. A third save that varies the section with a second trajectory and no relation shows whether the two methods share a field.
+
+### DE-58. Hole depth choices other than through all
+
+**Question.** Which depth option does a class-911 `depth_choice` state when the row is not a form-1 row with `d0 10 00 00`, and where is its depth value?
+
+**Known.** `creo_prt.md` §6 reads the through-all depth of a form-1 hole. A linear extrusion with a blind depth stores `depth_choice` `c4 10 00 00`. A form-2 hole, which has an entry profile or a drill point, also stores `c4 10 00 00`. A form-2 counterbore row with this value has a four-value dimension table whose last linear value is the length of the hole profile from its entry, by the relations of the section (`creo_prt.md` §6). This length can exceed the thickness of the drilled solid, so the decoder states it as a depth and not as through all. No record ties `c4 10 00 00` in a form-2 row to a blind or a through-all option. A depth that the decoder measures on the generated geometry is reported with `creo/feature.hole-depth-computed`.
+
+**Need.** Saves of one plate with one hole, each save changing only the depth control: a simple hole blind to a depth less than the thickness; the same hole blind to a depth equal to the thickness; through all; to next; to a selected face. The same five saves for a standard hole with a counterbore. Compare `depth_choice` and the dimension table of each save.
 
 ### DE-4494. World-coordinate signs in the other positional surface-row productions
 
@@ -2399,7 +2469,7 @@ A positional instance can also lack its own `S2D<digits> 00` name. The `e3` byte
 
 No example with an independently known cylinder has any of these bodies, and the decoder places no cylinder from them: a radial envelope with a stored last coordinate or an `f7 19` trailer; a `15` or `17` symmetric-revolution body; a body with two seven-byte leading scalars, `18`, `0e` and `f7 19` around a radial sample; an `11 18 13` referenced planar envelope; an `11 18 13` or `11 <length> 13` axial and radial body; and a held-center body opened by `18`.
 
-A round-edge chord does not state its sweep. The decoder reads equal chord components across the proven axis as a quarter turn; a half turn that starts at 45 degrees to a model axis gives equal components too, with another radius.
+A round-edge chord does not state its sweep. The decoder reads equal chord components across the proven axis as a quarter turn; a half turn that starts at 45 degrees to a model axis gives equal components too, with another radius. The decoder reports this assumption with `creo/feature.round-sweep-assumed`.
 
 A box does not state that its axis is a model axis. The decoder takes a model axis only from two cap planes of the owning feature.
 
@@ -2407,3 +2477,11 @@ A box does not state that its axis is a model axis. The decoder takes a model ax
 
 For each body above, the smallest save is one feature on a block, saved twice with a translation along all three axes that leaves no coordinate at zero:
 a radial envelope and a referenced planar envelope, a half-round boss pointing along Z and then along negative Z; a symmetric revolution, a revolved boss with its profile symmetric about the axis; a radial sample and an axial and radial body, a round hole of length different from its radius, once along X and once along Y; a held center, a round hole along X whose center has equal Y and Z. For the chord, add a half-round edge turned 45 degrees about its own axis.
+
+### DE-4069. Section location frames with a field that is not null
+
+**Question.** How does an unlabelled section-location record store a `rigid_data`, `p_dg_data`, `p_cosm_data` or `draft_setup_ptr` field that is not null?
+
+**Known.** `creo_prt.md` states the frame of a `07 NONAME 00` placement that four `e1` close, one for each null field. The five such records of `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` have all four fields null. A record with any other byte at one of these positions states no frame.
+
+**Need.** One extrusion with an internal sketch, saved, and saved again after one draft setup is defined in the sketch and nothing else changes. Compare the bytes after the section-location frame.

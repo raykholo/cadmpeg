@@ -1352,3 +1352,26 @@ fn cap_planes_prove_a_model_axis_only_along_that_axis() {
     );
     assert_eq!(axis_of([half, half, 0.0], [half, -half, 0.0]), None);
 }
+
+#[test]
+fn only_a_radius_read_from_an_edge_chord_rests_on_a_quarter_turn() {
+    use crate::axis::Axis;
+    // Edge vertices (0, 1, 2) and (-1, 2, 0): equal components across Z.
+    let mut body = vec![0x34, 0xe0, 0x00];
+    body.extend_from_slice(&[0x56, 0, 0, 0, 0, 0, 0]);
+    body.extend_from_slice(&[0x00, 0x12, 0x68]);
+    body.extend_from_slice(&[0x6b, 0, 0, 0, 0, 0, 0]);
+    body.extend_from_slice(&[0x0f, 0xe4, 0x2f, 0x00, 0x00]);
+    body.extend_from_slice(&[0x0d, 0x2f, 0x00, 0x00, 0x0f]);
+    body.extend_from_slice(&[0xf7, 0x17]);
+    // The row states its radius as a terminal scalar.
+    let stored = round_sample_scan();
+    let mut chord = round_sample_scan();
+    chord.surfaces.parameters[0].body = body;
+    chord.surfaces.parameters[0].scalar_tokens = Vec::new();
+    for axis in [Axis::X, Axis::Y, Axis::Z] {
+        assert!(!super::rows_state_chord_radius(&stored, 5, axis));
+    }
+    assert!(super::rows_state_chord_radius(&chord, 5, Axis::Z));
+    assert!(!super::rows_state_chord_radius(&chord, 5, Axis::Y));
+}

@@ -39,6 +39,7 @@ use super::nurbs_boundaries::{
     cubic_extrusion_plane_generator_curve, nurbs_plane_boundary_curve,
     shared_extrusion_generator_curve, shared_fillet_seam_curve,
 };
+use super::ruled_spline::{is_ruled_spline, ruled_spline_edge_curve};
 
 pub(in super::super) fn analytic_curve_branches(
     geometry: &CurveGeometry,
@@ -713,6 +714,7 @@ enum NurbsBoundaryKind {
     SharedExtrusionGenerator,
     FilletPlane,
     SharedFilletSeam,
+    RuledSplineEdge,
 }
 
 /// Boundary curve of an extrusion surface against a plane, with the
@@ -843,6 +845,7 @@ pub(in super::super) fn transfer_nurbs_boundary_curves(
     let surface_positions = ModelSurfacePositions::new(&ir.geometry.surfaces);
     let joined_topology_rows: Vec<_> = scan.curves.joined_topology_rows().cloned().collect();
     let mut curve_ids = model_curve_ids(ir);
+    let mut fitted_fillet_edges = 0_usize;
     for row in crate::identity::uniquely_identified_rows(&joined_topology_rows, |row| row.id) {
         let [Some(first_face), Some(second_face)] = row.faces else {
             continue;
@@ -870,7 +873,18 @@ pub(in super::super) fn transfer_nurbs_boundary_curves(
         };
         let mut refusal = crate::lane_refusal::LaneRefusals::new();
         let refusal = &mut refusal;
+        let ruled = [first.id, second.id]
+            .into_iter()
+            .any(|face| is_ruled_spline(scan, face));
         let resolved = match (first.kind, second.kind, first_geometry, second_geometry) {
+            _ if ruled => ruled_spline_edge_curve(
+                ctx,
+                scan,
+                row.id,
+                [first.id, second.id],
+                [first_geometry, second_geometry],
+            )?
+            .map(|geometry| (geometry, NurbsBoundaryKind::RuledSplineEdge)),
             (
                 crate::surface::SurfaceKind::Extrusion(_),
                 crate::surface::SurfaceKind::Plane,
@@ -979,6 +993,7 @@ pub(in super::super) fn transfer_nurbs_boundary_curves(
                 NurbsBoundaryKind::SharedExtrusionGenerator => "shared_extrusion_nurbs_generator",
                 NurbsBoundaryKind::FilletPlane => "fillet_plane_nurbs_boundary",
                 NurbsBoundaryKind::SharedFilletSeam => "shared_fillet_nurbs_seam",
+                NurbsBoundaryKind::RuledSplineEdge => "ruled_spline_chart_edge",
             },
             Exactness::Derived,
         )?;
@@ -1016,8 +1031,16 @@ pub(in super::super) fn transfer_nurbs_boundary_curves(
             NurbsBoundaryKind::SharedExtrusionGenerator => {
                 result.shared_extrusion_generator_count += 1;
             }
-            NurbsBoundaryKind::FilletPlane | NurbsBoundaryKind::SharedFilletSeam => {}
+            NurbsBoundaryKind::FilletPlane => fitted_fillet_edges += 1,
+            NurbsBoundaryKind::SharedFilletSeam | NurbsBoundaryKind::RuledSplineEdge => {}
         }
+    }
+    if fitted_fillet_edges != 0 {
+        losses.push(
+            crate::loss::CreoLossCode::FilletBoundaryCurveInferred.note(format!(
+                "{fitted_fillet_edges} edge(s) between a fillet and a plane take the carrier boundary that lies in the plane; no record names the boundary"
+            )),
+        );
     }
     Ok(result)
 }
@@ -1857,6 +1880,34 @@ mod tests {
             ]
             .map(|(id, point)| (format!("creo:visibgeom:curve#{id}"), point))
         );
+    }
+
+    #[test]
+    fn only_an_edge_fitted_to_a_plane_is_charged() {
+        let kind = crate::loss::CreoLossCode::FilletBoundaryCurveInferred.kind();
+        for (fitted, charged) in [(true, 1), (false, 0)] {
+            let (mut scan, mut ir) = half_tube_fixture();
+            if !fitted {
+                // Both cap rows join the same two faces, so no boundary is fitted.
+                scan.curves.topology_rows[3].faces = scan.curves.topology_rows[2].faces;
+            }
+            let mut losses = Vec::new();
+            crate::decode::with_service_context(|ctx| {
+                transfer_nurbs_boundary_curves(
+                    ctx,
+                    &scan,
+                    &mut ir,
+                    &mut AnnotationBuilder::new(),
+                    &mut losses,
+                    &mut crate::decode::source_carriers::SourceUnitCarriers::default(),
+                )
+            })
+            .expect("transfer the NURBS boundary curves");
+            assert_eq!(
+                losses.iter().filter(|loss| loss.code == kind).count(),
+                charged
+            );
+        }
     }
 
     #[test]

@@ -23,8 +23,12 @@ use serde_json::Value;
 
 use super::super::operations::selections;
 use super::super::sketches::section_holder;
-use super::{place_section, section_circle, state_circle, state_path, trajectory, Trajectory};
+use super::{
+    apply, place_section, section_circle, state_circle, state_path, trajectory, Trajectory,
+};
 use crate::datum::act_entity::tests::chain_payload;
+use crate::decode::feature_record::FeatureRecord;
+use crate::decode::operation::{Effect, Operation, Profile, Sweep as SweepOperation};
 use crate::decode::sweep::nurbs::interpolation_nurbs_curve;
 use crate::feature::definitions::{
     DefinitionIdentity, FeatureCircleSegment, FeatureDefinition, FeatureSavedCircle,
@@ -431,4 +435,48 @@ fn a_trajectory_chain_holds_no_section_of_its_feature() {
         section_holder(&definition(7, b"no chain".to_vec())),
         Some(7)
     );
+}
+
+#[test]
+fn a_stored_path_and_its_section_frame_are_charged() {
+    let mut scan = crate::test_support::empty_container_scan();
+    scan.features.definitions = vec![definition(7, chain_payload()), circle_section(1.0)];
+    scan.features.entity_tables = vec![table(&[5, 6])];
+    scan.surfaces.rows = rows().to_vec();
+    scan.surfaces.parameters = vec![parameter(5, carrier()), parameter(6, carrier())];
+    let record = FeatureRecord::new(
+        sweep_id(),
+        Operation::Sweep(SweepOperation {
+            profile: Profile::Unread,
+            path: None,
+            effect: Effect::Unread,
+            solid: None,
+            witnessed: true,
+        }),
+    );
+    for sketched in [false, true] {
+        let mut ir = model();
+        if sketched {
+            circle_sketch(&mut ir, 1.0);
+        }
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            apply(ctx, &scan, None, &mut ir, &[&record], &mut losses)
+        })
+        .expect("projection");
+        let charged = |code: crate::loss::CreoLossCode| {
+            losses
+                .iter()
+                .filter(|loss| loss.code == code.kind())
+                .count()
+        };
+        assert_eq!(
+            charged(crate::loss::CreoLossCode::FeatureSweepPathInferred),
+            1
+        );
+        assert_eq!(
+            charged(crate::loss::CreoLossCode::FeatureSweepSectionFrameInferred),
+            usize::from(sketched)
+        );
+    }
 }

@@ -354,6 +354,16 @@ fn two_copies_of_a_section_bind_the_one_on_the_internal_sketch_datum() {
         });
         definition
     };
+    let chosen = |planes: [u32; 2]| {
+        crate::feature::definitions::owners_chosen_by_sketch_datum(
+            &planes.map(copy),
+            &[generated_entity_table(42, &[9, 10])],
+            &BTreeSet::new(),
+        )
+    };
+    assert_eq!(chosen([44, 90]), [42]);
+    assert!(chosen([90, 91]).is_empty());
+    assert!(chosen([44, 44]).is_empty());
     let owners = |planes: [u32; 2]| {
         bind_replay_definition_owners(
             planes.map(copy).into(),
@@ -1368,104 +1378,6 @@ fn positional_segment_table_is_elided_only_for_an_empty_prototype_frame() {
     }
 }
 
-fn section_on_plane(plane: u32, label_owner: Option<u32>) -> FeatureDefinition {
-    let mut definition = pending_replay(&[]);
-    definition.section_3d = Some(FeatureSection3d {
-        sketch_plane_entity_id: Some(plane),
-        sketch_plane_flip: None,
-        reference_planes: crate::feature::definitions::ReferencePlanes::Named(Vec::new()),
-        reference_plane_datum_geometry_id: None,
-        orientation: FeatureSectionOrientation::default(),
-        dimension_ids: Vec::new(),
-        offset: 1,
-    });
-    if let Some(owner) = label_owner {
-        definition.identity = DefinitionIdentity::Parsed {
-            schema_id: std::num::NonZeroU32::new(owner),
-            owner_feature_id: Some(owner),
-        };
-        definition.body = b"\xe0\x01feat_id\0".to_vec();
-    }
-    definition
-}
-
-fn datum_table(feature_id: u32, datum: u32) -> FeatureGeometryTable {
-    FeatureGeometryTable {
-        feature_id,
-        kind: FeatureGeometryTableKind::DatumIds(Some(vec![datum])),
-        count: 1,
-        entity_class: 87,
-        offset: 2,
-    }
-}
-
-/// A row of feature 10 with this feature form.
-fn formed_row(form: u8) -> FeatureRow {
-    FeatureRow {
-        feature_id: 10,
-        root_schema_class: Some(SchemaClass::Protrusion),
-        stream_offset: 0,
-        body: FeatureRowBody::try_from(vec![0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, form])
-            .expect("row header"),
-        body_offset: 0,
-        offset: 0,
-    }
-}
-
-#[test]
-fn a_stated_owner_that_the_datum_tables_contradict_is_read_from_them() {
-    // The record states feature 10. Its section lies on a datum of feature 20,
-    // a section feature, and the datum of feature 10 carries the other section.
-    let tables = [datum_table(10, 11), datum_table(20, 21)];
-    let other = [section_on_plane(11, None)];
-
-    let (released, stated) = release_contradicted_label_owners(
-        vec![section_on_plane(21, Some(10))],
-        &other,
-        &tables,
-        &[generated_entity_table(20, &[1])],
-        &[formed_row(1)],
-    );
-    assert_eq!(stated, [10]);
-    assert_eq!(released[0].identity.owner_feature_id(), None);
-    assert_eq!(released[0].identity.schema_id(), None);
-    let bound = bind_definition_owners(released, &tables);
-    assert_eq!(bound[0].identity.owner_feature_id(), Some(20));
-}
-
-#[test]
-fn a_stated_owner_stays_without_a_contradiction() {
-    let tables = [datum_table(10, 11), datum_table(20, 21)];
-    let other = [section_on_plane(11, None)];
-    let entities = [generated_entity_table(20, &[1])];
-    let owner = |plane: u32,
-                 other: &[FeatureDefinition],
-                 entities: &[FeatureEntityTable],
-                 rows: &[FeatureRow]| {
-        let (kept, released) = release_contradicted_label_owners(
-            vec![section_on_plane(plane, Some(10))],
-            other,
-            &tables,
-            entities,
-            rows,
-        );
-        assert!(released.is_empty());
-        kept[0].identity.owner_feature_id()
-    };
-
-    // The section lies on the datum of the stated feature.
-    assert_eq!(owner(11, &other, &entities, &[]), Some(10));
-    // No other section lies on a datum of the stated feature, so a sketch on
-    // the datum of another feature is possible.
-    assert_eq!(owner(21, &[], &entities, &[]), Some(10));
-    // A datum plane feature has no section of its own.
-    assert_eq!(owner(21, &other, &[], &[]), Some(10));
-    // A trajectory sweep and a blend have two sections.
-    for form in [4, 8] {
-        assert_eq!(owner(21, &other, &entities, &[formed_row(form)]), Some(10));
-    }
-}
-
 fn path_sketch(owner: u32, name: &str) -> FeatureDefinition {
     let mut definition = pending_replay(&[]);
     definition.identity = DefinitionIdentity::Parsed {
@@ -1480,6 +1392,7 @@ fn path_sketch(owner: u32, name: &str) -> FeatureDefinition {
         entity_ref: None,
         rows: [SegmentRow::Ordinary(FeatureSegment {
             kind: FeatureSegmentKind::Line([1, 2]),
+            construction: false,
             directions: [None; 3],
             center_id: None,
             arc_orientation: None,
@@ -1487,7 +1400,6 @@ fn path_sketch(owner: u32, name: &str) -> FeatureDefinition {
             radius_ref: None,
             radius2_ref: None,
             external_id: 5,
-            construction: false,
             body: Vec::new(),
             offset: 0,
         })]
@@ -1599,4 +1511,102 @@ fn a_curve_chain_gives_the_sketch_feature_the_section_that_draws_its_curves() {
         owner_of(vec![path_sketch(68, "PATH")], &[curve_table(68)]),
         [Some(68)]
     );
+}
+
+fn section_on_plane(plane: u32, label_owner: Option<u32>) -> FeatureDefinition {
+    let mut definition = pending_replay(&[]);
+    definition.section_3d = Some(FeatureSection3d {
+        sketch_plane_entity_id: Some(plane),
+        sketch_plane_flip: None,
+        reference_planes: crate::feature::definitions::ReferencePlanes::Named(Vec::new()),
+        reference_plane_datum_geometry_id: None,
+        orientation: FeatureSectionOrientation::default(),
+        dimension_ids: Vec::new(),
+        offset: 1,
+    });
+    if let Some(owner) = label_owner {
+        definition.identity = DefinitionIdentity::Parsed {
+            schema_id: std::num::NonZeroU32::new(owner),
+            owner_feature_id: Some(owner),
+        };
+        definition.body = b"\xe0\x01feat_id\0".to_vec();
+    }
+    definition
+}
+
+fn datum_table(feature_id: u32, datum: u32) -> FeatureGeometryTable {
+    FeatureGeometryTable {
+        feature_id,
+        kind: FeatureGeometryTableKind::DatumIds(Some(vec![datum])),
+        count: 1,
+        entity_class: 87,
+        offset: 2,
+    }
+}
+
+/// A row of feature 10 with this feature form.
+fn formed_row(form: u8) -> FeatureRow {
+    FeatureRow {
+        feature_id: 10,
+        root_schema_class: Some(SchemaClass::Protrusion),
+        stream_offset: 0,
+        body: FeatureRowBody::try_from(vec![0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, form])
+            .expect("row header"),
+        body_offset: 0,
+        offset: 0,
+    }
+}
+
+#[test]
+fn a_stated_owner_that_the_datum_tables_contradict_is_read_from_them() {
+    // The record states feature 10. Its section lies on a datum of feature 20,
+    // a section feature, and the datum of feature 10 carries the other section.
+    let tables = [datum_table(10, 11), datum_table(20, 21)];
+    let other = [section_on_plane(11, None)];
+
+    let (released, stated) = release_contradicted_label_owners(
+        vec![section_on_plane(21, Some(10))],
+        &other,
+        &tables,
+        &[generated_entity_table(20, &[1])],
+        &[formed_row(1)],
+    );
+    assert_eq!(stated, [10]);
+    assert_eq!(released[0].identity.owner_feature_id(), None);
+    assert_eq!(released[0].identity.schema_id(), None);
+    let bound = bind_definition_owners(released, &tables);
+    assert_eq!(bound[0].identity.owner_feature_id(), Some(20));
+}
+
+#[test]
+fn a_stated_owner_stays_without_a_contradiction() {
+    let tables = [datum_table(10, 11), datum_table(20, 21)];
+    let other = [section_on_plane(11, None)];
+    let entities = [generated_entity_table(20, &[1])];
+    let owner = |plane: u32,
+                 other: &[FeatureDefinition],
+                 entities: &[FeatureEntityTable],
+                 rows: &[FeatureRow]| {
+        let (kept, released) = release_contradicted_label_owners(
+            vec![section_on_plane(plane, Some(10))],
+            other,
+            &tables,
+            entities,
+            rows,
+        );
+        assert!(released.is_empty());
+        kept[0].identity.owner_feature_id()
+    };
+
+    // The section lies on the datum of the stated feature.
+    assert_eq!(owner(11, &other, &entities, &[]), Some(10));
+    // No other section lies on a datum of the stated feature, so a sketch on
+    // the datum of another feature is possible.
+    assert_eq!(owner(21, &[], &entities, &[]), Some(10));
+    // A datum plane feature has no section of its own.
+    assert_eq!(owner(21, &other, &[], &[]), Some(10));
+    // A trajectory sweep and a blend have two sections.
+    for form in [4, 8] {
+        assert_eq!(owner(21, &other, &entities, &[formed_row(form)]), Some(10));
+    }
 }

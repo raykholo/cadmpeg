@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::{u64_from_index, ArenaClass, DecodeContext};
+use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::{OccurrenceId, ProductDefinitionId};
@@ -16,7 +17,7 @@ use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::unknown::part::{Cause, DecodeParts, GivenUpPart, GivenUpRecord, Part};
 use cadmpeg_ir::{AnnotationBuilder, Exactness};
 
-use crate::assembly::{Member, MemberKind, MemberTable, MemberTableStop, RowFault};
+use crate::assembly::{Member, MemberKind, MemberTable, MemberTableStop, RowFault, StoppedName};
 use crate::container::ContainerScan;
 use crate::loss::CreoLossCode;
 
@@ -64,12 +65,12 @@ pub(super) fn transfer_assembly_members(
             ExternalDocument::default(),
         ));
     }
-    let mut external_documents = BTreeMap::<String, ProductDefinitionId>::new();
+    let mut external_documents = BTreeMap::<(String, Option<u32>), ProductDefinitionId>::new();
     let mut definitions = Vec::new();
     let mut owned = Vec::new();
     let mut external_occurrences = 0_usize;
     let mut unresolved_placements = Vec::new();
-    let mut unresolved_references = 0_usize;
+    let mut reference_losses = Vec::new();
     let mut transferred = 0_usize;
     let mut identifiers = BTreeSet::new();
     for member in &table.members {
@@ -85,13 +86,14 @@ pub(super) fn transfer_assembly_members(
             &key,
         )?;
         let Some(transform) = member_transform(&member.frame) else {
-            unresolved_placements.push(id);
+            unresolved_placements.push((id, member));
             continue;
         };
-        let document = member_document(member);
+        let save = member.save.as_ref().map(|save| save.number);
+        let document = member_document(member).map(|model| (model, save));
         let prototype = match document
             .as_ref()
-            .and_then(|path| external_documents.get(path))
+            .and_then(|key| external_documents.get(key))
         {
             Some(definition) => definition.clone(),
             None => {
@@ -100,10 +102,10 @@ pub(super) fn transfer_assembly_members(
                     &key,
                 )?;
                 ctx.charge_entities(1, "admit Creo assembly member definitions")?;
-                let mut external = ProductDefinition::new(
-                    definition.clone(),
-                    Storage::External(ExternalDocument::default().with_object(&member.name)),
-                );
+                let mut reference = ExternalDocument::default().with_object(&member.name);
+                reference.version = save.and_then(|number| NonBlankString::new(number.to_string()));
+                let mut external =
+                    ProductDefinition::new(definition.clone(), Storage::External(reference));
                 external.source_name = Some(member.name.clone());
                 external.kind = match member.kind {
                     MemberKind::Assembly => Some(ProductDefinitionKind::Assembly),
@@ -114,8 +116,8 @@ pub(super) fn transfer_assembly_members(
                     external.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
                 }
                 definitions.push(external);
-                if let Some(path) = &document {
-                    external_documents.insert(path.clone(), definition.clone());
+                if let Some(key) = &document {
+                    external_documents.insert(key.clone(), definition.clone());
                 }
                 definition
             }
@@ -123,7 +125,9 @@ pub(super) fn transfer_assembly_members(
         if document.is_some() {
             external_occurrences += 1;
         } else {
-            unresolved_references += 1;
+            reference_losses.push(
+                CreoLossCode::AssemblyMemberReferenceUnresolved.note(unresolved_reference(member)),
+            );
         }
         annotate(
             annotations,
@@ -156,23 +160,28 @@ pub(super) fn transfer_assembly_members(
             external_documents.len()
         )));
     }
-    transfer_losses.extend(unresolved_placements.iter().map(|occurrence| {
+    transfer_losses.extend(unresolved_placements.iter().map(|(occurrence, member)| {
         GivenUpRecord::new(
             occurrence,
             Cause::Unreadable,
-            "the component row stores a frame that is not a proper rigid placement; the \
-             occurrence does not transfer",
+            format_args!(
+                "{} stores a frame that is not a proper rigid placement; the occurrence does not \
+                 transfer",
+                component(member)
+            ),
         )
         .loss()
     }));
-    if unresolved_references > 0 {
-        transfer_losses.push(
-            CreoLossCode::AssemblyMemberReferenceUnresolved.note(format!(
-            "{unresolved_references} component row(s) have an unrecognized type or a family name \
-             that differs from the model name; their occurrences have unresolved prototypes"
-        )),
-        );
-    }
+    transfer_losses.extend(reference_losses);
+    transfer_losses.extend(table.members.iter().filter_map(|member| {
+        let save = member.save.as_ref()?;
+        Some(CreoLossCode::AssemblyMemberSaveNumberInferred.note(format!(
+            "{}: the file ending of the stored name {} is read as save number {}",
+            component(member),
+            quoted(&save.stored),
+            save.number
+        )))
+    }));
     if transferred > 0 {
         transfer_losses.push(
             CreoLossCode::AssemblyConstraintsNotTransferred.note(format!(
@@ -204,15 +213,93 @@ fn record_table_stop(
     transfer_losses.push(code.note(table_stop(table, stop)));
 }
 
-/// The statement of a component table that ends at `stop`.
+/// The statement of a component table that ends at `stop`: the declared
+/// rows, the rows read, the difference, and the component of the row that
+/// does not read.
 fn table_stop(table: &MemberTable, stop: &MemberTableStop) -> String {
+    let read = u64_from_index(table.members.len());
+    let declared = u64::from(table.declared);
+    let apart = read.abs_diff(declared);
+    let difference = if read > declared {
+        format!("{apart} row(s) more than declared")
+    } else {
+        format!("{apart} declared row(s) not read")
+    };
+    let row = match (stop.row, stop.component.id) {
+        (None, _) => String::new(),
+        (Some(_), None) => "; the row at that offset has no component number that reads".to_owned(),
+        (Some(_), Some(id)) => format!(
+            "; the row at that offset is component {id} ({})",
+            match &stop.component.name {
+                Some(StoppedName::Stored(name)) => quoted(name),
+                Some(StoppedName::Empty) => "no name stored".to_owned(),
+                Some(StoppedName::Unread) => "the stored name does not read".to_owned(),
+                None => "the row stops before its name".to_owned(),
+            }
+        ),
+    };
     format!(
-        "component table at offset {} declares {} row(s); {} row(s) decoded before offset {}: {}",
-        table.offset,
-        table.declared,
-        table.members.len(),
-        stop.offset,
-        stop.reason
+        "component table at offset {} declares {declared} row(s); {read} row(s) read before \
+         offset {}: {}; {difference}{row}",
+        table.offset, stop.offset, stop.reason
+    )
+}
+
+/// The row counts of the `members` fields at `fields` in `region`, none of
+/// whose rows transfer.
+fn untransferred_rows(region: &[u8], fields: &[usize]) -> String {
+    let declared = fields.iter().try_fold(0_u64, |sum, field| {
+        sum.checked_add(u64::from(crate::assembly::declared_rows(region, *field)?))
+    });
+    match declared {
+        Some(declared) => format!("{declared} row(s) declared, 0 row(s) read"),
+        None => "the declared row count does not read, 0 row(s) read".to_owned(),
+    }
+}
+
+/// Characters of a stored name that a loss note repeats.
+const NOTE_NAME_CHARACTERS: usize = 128;
+
+/// `name` in quotes for a loss note, with quotes and non-printable
+/// characters escaped, and cut after [`NOTE_NAME_CHARACTERS`].
+fn quoted(name: &str) -> String {
+    match name.char_indices().nth(NOTE_NAME_CHARACTERS) {
+        Some((end, _)) => format!(
+            "{:?}, cut from {} characters",
+            name.get(..end).unwrap_or_default(),
+            name.chars().count()
+        ),
+        None => format!("{name:?}"),
+    }
+}
+
+/// The component of a row by its number and stored names.
+fn component(member: &Member) -> String {
+    if member.name == member.family_name {
+        format!("component {} ({})", member.id, quoted(&member.name))
+    } else {
+        format!(
+            "component {} (instance {}, generic {})",
+            member.id,
+            quoted(&member.name),
+            quoted(&member.family_name)
+        )
+    }
+}
+
+/// Why the row of `member` has no resolved prototype.
+fn unresolved_reference(member: &Member) -> String {
+    let mut reasons = Vec::new();
+    if let MemberKind::Other(byte) = member.kind {
+        reasons.push(format!("has the unrecognized type {byte}"));
+    }
+    if member.name != member.family_name {
+        reasons.push("is an instance of a family table".to_owned());
+    }
+    format!(
+        "{} {}; its occurrence has an unresolved prototype",
+        component(member),
+        reasons.join(" and ")
     )
 }
 
@@ -278,8 +365,9 @@ pub(super) fn give_up_unread_tables(
                     field,
                     Cause::Undecoded,
                     format!(
-                        "{}: {}",
+                        "{}: {}: {}",
                         CreoLossCode::AssemblyMemberTableUnread.kind(),
+                        untransferred_rows(region, &fields),
                         if fields.len() > 1 {
                             "the section holds more than one members field"
                         } else if crate::assembly::member_table(region).is_some() {

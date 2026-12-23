@@ -351,7 +351,7 @@ banner and is not a current product-release discriminator.
 | `NovisGeom`                      | Invisible and construction PSB geometry.                                                                             |
 | `AllFeatur`                      | Feature rows, generated-entity tables, affected-geometry identifiers, feature references, and DEPDB section recipes. |
 | `FeatDefs`                       | Feature definitions, section recipes, placement records, outlines, dimensions, and saved section entities.           |
-| `ActEntity`                      | Datum points and composite datum curves.                                                                             |
+| `ActEntity`                      | Datum points, coordinate systems, and composite datum curves.                                                        |
 | `Geomlists`                      | Body-count and quilt-discriminator fields.                                                                           |
 | Legacy ASCII `Sld_GeomDepend`    | The `first_quilt_ptr` quilt-discriminator field in the persistence object tree.                                      |
 | `ActDatums`                      | Active datum-plane and datum-cylinder geometry under `act_datum_geoms → srf_array`.                                  |
@@ -1319,6 +1319,12 @@ box also does not select the axis line, so this envelope alone places no
 cylinder. Where the parallel support planes of a class-913 feature place one on
 the row, a radius the envelope states about the cap axis must equal theirs.
 
+A bounded type-24 round edge stores two parameters and two edge vertices and
+no sweep. When its chord has equal, nonzero components along the two model axes
+across a proven cylinder axis, the decoder assumes a quarter turn and takes the
+component as the radius. A radius that no dimension states and that rests on
+this assumption is reported with `creo/feature.round-sweep-assumed`.
+
 A selector-corner interval cylinder begins with a selector in `11..14`, one
 first-directrix-coordinate parameter, a second selector in `11..14`, one
 first-directrix-coordinate parameter, and two XYZ corner triples in the same
@@ -1739,7 +1745,7 @@ Frame slots using cache-indexed scalar forms resolve against the scalar cache of
 the containing geometry section; the resolved values remain part of the
 surface parameter record.
 
-A `geom_type = 2a` positional body takes one of two forms after any leading
+A `geom_type = 2a` positional body takes one of three forms after any leading
 surface envelope and its `e3` close:
 
 1. **Linear extrusion (`tab_cyl` / directrix frame):** A sweep-direction frame
@@ -1750,11 +1756,15 @@ surface envelope and its `e3` close:
    curve records (`curve_1` and `curve_2`), with optional `e3` separators after
    the first curve and at the record boundary. Each curve is an `arc_z` or a
    `line`, and at least one is an `arc_z`.
+3. **`ruled_srf` between two splines:** A twelve-slot `local_sys` that is the
+   identity with a zero origin, a zero `height`, and two interpolation splines
+   (`curve_1` and `curve_2`). A named prototype and a positional row can both
+   have this form.
 
-The first `ruled_srf` row of a surface array stores the same fields in the same
-order under the labels `srf_prim_ptr(ruled_srf)`, `local_sys`, `height`,
-`curve_1(<family>)`, and `curve_2(<family>)`. The label of each curve names its
-family, `line` or `arc_z`.
+In the second form, the first `ruled_srf` row of a surface array stores the
+same fields in the same order under the labels `srf_prim_ptr(ruled_srf)`,
+`local_sys`, `height`, `curve_1(<family>)`, and `curve_2(<family>)`. The label
+of each curve names its family, `line` or `arc_z`.
 
 Each `line` record stores compact or referenced `id`, `gen_info`, signed `flip`,
 `end1` (3 scalars), and `end2` (3 scalars). It stores no `type`, so in a
@@ -1774,12 +1784,60 @@ When `flip` is negative (`f6`), curve traversal starts at `end2` around
 with its last IEEE byte replaced. Placing both rails into `local_sys` defines a
 ruled surface between the two rails.
 
-The native chart of a `ruled_srf` face has `u` from zero to one along both rails
-in their traversal order, and `v` from zero on `curve_1` to one on `curve_2`. On
-an `arc_z` rail `u` is the fraction of the angle from `t0` to `t1`. On a `line`
-rail `u` is the fraction of the length. The surface joins the rail points of
-equal `u` with a straight line. An edge at constant `u` is thus a straight line,
-and an edge at `v = 0` or `v = 1` is the rail.
+The native chart of a `ruled_srf` face of the second form has `u` from zero to
+one along both rails in their traversal order, and `v` from zero on `curve_1` to
+one on `curve_2`. On an `arc_z` rail `u` is the fraction of the angle from `t0` to
+`t1`. On a `line` rail `u` is the fraction of the length. The surface joins
+the rail points of equal `u` with a straight line. An edge at constant `u` is
+thus a straight line, and an edge at `v = 0` or `v = 1` is the rail. No record
+states that for a `line` rail; it is an assumption, reported with
+`creo/geometry.ruled-line-rail-parameter-assumed`.
+
+The chart path of an edge is the one the curve row stores for that face. A curve
+row without an `fc` prefix that takes its sample count from a counted row of the
+same feature and type is read both as an endpoint pair and as two samples. Both
+readings state one edge when they give the same curve and the same path. Readings
+that differ, or one that leaves the solved vertices, state no edge of that
+face.
+
+In the third form the ten-slot envelope and an optional `f7` entity reference
+precede the `e3`. The body then stores, in this order:
+
+```text
+<local_sys: 12 slots> <height: 1 slot> e3
+<curve_1 spline> f1 [f7 <ref>] e3
+<curve_2 spline> f2 [f7 <ref>] e3
+```
+
+Each spline is `<id> 0c e2 <flip> <tan_cond>`, an optional point count
+`fc <n>`, `3*n` point slots, two end tangents of three slots each, an optional
+`f8 <n>`, and `n` parameters. A spline without a stored count has the count of
+the last spline before it in the array. The named prototype gives the first
+spline by the fields `id`, `type`, `gen_info`, `flip`, `tan_cond`,
+`i_pnts f9 <n> 03`, `end_tangts f9 02 03`, and `params f8 <n>`; its second
+spline is positional and has the `f7` reference after the `e3`. The scalars use
+the `fillet_srf` encoding of §3.3 with the six angular literals `11` to `16`.
+The form `00 <literal> <low-byte>` is that literal with its last byte replaced.
+
+The points and the tangents are in model coordinates. Each spline is the clamped
+cubic interpolant `C(u)` of its points at its parameters with its two end
+derivatives. Both splines have the same first and the same last parameter, and
+the surface is `S(u,v) = (1 - v) C1(u) + v C2(u)` with `v` in `[0, 1]`. Each
+spline is a cubic spline on the union of the stations of both, so the surface is
+exactly one nonrational surface of degree 3 by 1 on these stations.
+
+The carrier is admitted when the stored edges of the face confirm it. An edge
+between this face and a placed face stores samples in both charts. Both charts
+must give one model point for each sample, within `1e-6` of the largest
+coordinate, and at least one edge must have such samples. A sample that
+disagrees, or a face without such an edge, leaves the carrier unplaced and
+reports `creo/geometry.ruled-spline-unconfirmed`.
+
+The same samples give the edge curves of the face. An edge whose samples have
+one `u` is the line between its end samples. An edge whose samples have `v = 0`
+or `v = 1` is the clamped cubic interpolant of the sample points at their `u`
+values, with the end derivatives of the surface along `u`. An edge on another
+path states no curve.
 
 A repeated `tab_cyl` cubic-curve replay has this structure:
 
@@ -2175,7 +2233,9 @@ The direct `fillet_srf` form has the three spline fields and `par_v_0` and
 closing `0xe3` precede an inline spline sequence in the order contact spline
 (`pnt_spline`), centre spline (`ctr_spline`), and unit-tangent spline
 (`tan_spline`), followed by `par_v_0`, `par_v_1`, `offset_type` (`0x00`), and
-a closing `0xe3`. Each spline carries its `<id> <type> 0xe2 <flip> <tan_cond>`
+a closing `0xe3`. That `0xe3` ends the row body. A named record inside the
+body, such as the `tangts` field of the contact spline, or after it, such as
+the array that follows the last row, does not end it. Each spline carries its `<id> <type> 0xe2 <flip> <tan_cond>`
 header, an optional `0xfc <n>` point-count override (inheriting `n` from the
 preceding `fillet_srf` instance when omitted), `3*n` control points, endpoint
 or per-point tangent vectors (`3*2` for `tan_cond` in `{0, 3}`, or `3*n` for
@@ -2193,15 +2253,17 @@ unit length and is perpendicular to the radius vector over the domain.
 The `shrsrf_data` field identifies a separate serialization form; its name
 alone does not define an inline spline triplet or a shared-object target.
 
-A fillet carrier's boundaries give edge curves where the topology states
-which one an edge runs along. An edge whose one `crv_array` row alone joins a
-fillet face and a plane face takes the single carrier boundary that lies in the
-plane, with every other control point strictly on one side. An edge between two
-fillet faces takes the angular (`u`) boundary at the angle that its two-chart
-UV samples hold on each face; every sample must hold that angle, one end of
-each carrier's `u` domain must equal it, and the two boundaries must coincide.
-Two half tubes coincide on both angular boundaries, so coincidence alone does
-not select a seam. Otherwise the curve stays untransferred.
+A fillet carrier's boundaries give edge curves where the topology states which
+one an edge runs along. An edge whose one `crv_array` row alone joins a fillet
+face and a plane face takes the single carrier boundary that lies in the
+plane, with every other control point strictly on one side. An edge between
+two fillet faces takes the angular (`u`) boundary at the angle that its
+two-chart UV samples hold on each face; every sample must hold that angle, one
+end of each carrier's `u` domain must equal it, and the two boundaries must
+coincide. Two half tubes coincide on both angular boundaries, so coincidence
+alone does not select a seam. Otherwise the curve stays untransferred. No
+record names that boundary, so the fit is an assumption, reported with
+`creo/geometry.fillet-boundary-curve-inferred`.
 
 A face loop of two NURBS arcs in one plane is closed and simple when each arc
 runs between the two vertices with every interior pole on its own side of the
@@ -4241,6 +4303,8 @@ the inherited prototype without repeating its fields. That elided prototype
 contributes one entry to the declared count but does not create another segment
 entity. A positional segment table is complete when the elided prototype plus
 its complete replay rows equals the declared count.
+The section name before a positional `segtab` can be followed by
+`f7 <table-class>`. The array header then states the same table class.
 The prototype frame of a positional `segtab` can hold a row:
 `<table-class> fb e2 f7 <row-class> <row> ... f2 f7 <table-class> e2`. That row
 has the replay-row layout and is a segment of the section. It is the first
@@ -4252,8 +4316,6 @@ do not read as one row leaves the table incomplete. In
 frame. The 44-row section of that file has a named table and a positional
 replay: the frame row of the replay states the same field values as the named
 prototype row.
-The section name before a positional `segtab` can be followed by
-`f7 <table-class>`. The array header then states the same table class.
 Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
 `type`. The wrapper does not change the following field layout. It states the
 row's construction class: a line, arc, or point row (types `2`, `3`, `5`) with
@@ -4278,7 +4340,7 @@ entities identified by their row offsets and do not participate in profile,
 trim, generated-carrier, or solver-incidence joins through that value.
 Only uniquely identified segments propagate solved section coordinates.
 Segment type `5` is an isolated point entity. It stores one defined `pointid`;
-the second point slot is a control sentinel.
+the second point slot is a control sentinel. No stored field states the class of such a line, of rows that share an identifier or of a section point; the decoder assumes it and reports `creo/feature.section-construction-inferred`.
 
 An arc radius is the distance from its center to an endpoint in `var_arr`. A trim-vertex identifier is distinct from a `segtab` point identifier.
 
@@ -4290,13 +4352,15 @@ segment states another value, or none, gets no carrier from its trim vertices,
 and a saved arc whose segment states another value draws no arc, also when it
 has no `t0` and `t1`.
 
-A saved arc states the same interval in `t0` and `t1`, the angles of `end1` and
-`end2` in radians, on the named record and on each positional row. `t1` can
-exceed a full turn. A pair that disagrees with the endpoint angles in that order
-leaves the arc unread. In
+A saved arc states the same interval in `t0` and `t1`, the angles of `end1`
+and `end2` in radians, on the named record and on each positional row. `t1`
+can exceed a full turn. A pair that disagrees with the endpoint angles in that
+order leaves the arc unread. In
 `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`, the arc about
 `(-325, 0)` from `(-325, 20)` to `(-325, -20)` stores `t0` as `12` and `t1` as
-`14`: it is the left end of a slot.
+`14`: it is the left end of a slot. An arc left unread this way is reported
+with `creo/section.segment-geometry-unresolved`, as a native segment where the
+segment table lists it and as a note on the sketch where it does not.
 
 The two parameters read the single-byte literals `11` positive pi, `12` pi/2,
 `13` 2 pi, `14` 3 pi/2, `15` negative pi, and `16` negative pi/2; the form
@@ -4710,6 +4774,11 @@ integers, with `tm_sec` in `[0, 60]`, `tm_min` in `[0, 59]`, `tm_hour` in
 `tm_year` byte is a timestamp field also when it is a printable character; it
 is not part of the item name.
 
+An item name can also follow `f7 <class> <feature-id>`, where the identifier is
+the one that the name states after `id`. The name then starts after the
+identifier. The class and identifier bytes are not part of the name when they
+are printable characters.
+
 Operation names end in ` id <N>` or ` ID <N>`; the stored case follows the
 name's localization. Multiple operation names with the same feature identifier
 are ordered stored-state candidates. No candidate is the current state without
@@ -4738,16 +4807,17 @@ code. When the creation records of one identifier state two or more types, a
 row class that differs from the type of the last one states no operation, and
 the feature stays native.
 
-An `MdlStatus` audit record that creates or deletes a feature is
-`e3 <action> e2 03 <feature-type> <feature-id> f6`. The action, type, and
-identifier are compact integers, and the type can be `f6`. Action `0x14b8`
-creates the feature and action `0x14b7` deletes it. The `MdlStatus` operation
-names of a deleted feature remain stored. A feature is deleted when its last
-creation or deletion record in byte order deletes it and no `srf_array` row,
-`crv_array` row, `parent_feats` entry, feature row, datum plane, or owned
-feature definition names it. A deleted feature is not part of the model: it has
-no operation, and it does not start the body that a later sweep joins. Any of
-those current-model records keeps the feature.
+An `MdlStatus` audit record that creates or deletes a feature is `e3 <action>
+e2 03 <feature-type> <feature-id> f6`. The action, type, and identifier are
+compact integers, and the type can be `f6`. Action `0x14b8` creates the
+feature and action `0x14b7` deletes it. The `MdlStatus` operation names of a
+deleted feature remain stored. A feature is deleted when its last creation or
+deletion record in byte order deletes it and no `srf_array` row, `crv_array`
+row, `parent_feats` entry, feature row, datum plane, or owned feature
+definition names it. A deleted feature is not part of the model: it has no
+operation, and it does not start the body that a later sweep joins. Any of
+those current-model records keeps the feature. The decoder reports each
+omitted record with `creo/feature.deleted-record-omitted`.
 
 `MdlRefInfo` feature-reference entries encode
 `f7 0x71 <own-ref-id> <reference-type> <feature-id> <name> 00 <own-ref-id> <own-ref-id>`.
@@ -4839,8 +4909,8 @@ inference, with the loss `feature.section-owner-inferred`. It is made only when
 each feature that holds the sketch plane as a datum has a generated-entity table
 with class-`200` source entries, so it has a section of its own, and the named
 feature is not a blend or a trajectory sweep, which have two sections. A section
-on the datum of a datum plane feature keeps the named owner. This boundary ends the preceding
-labelled template or positional instance.
+on the datum of a datum plane feature keeps the named owner. This boundary ends
+the preceding labelled template or positional instance.
 
 An unlabeled positional definition begins at `e3 S2D<digits> 00`. The next
 such boundary ends the instance. A uniquely keyed `ent_tab` selects the unique
@@ -4852,17 +4922,28 @@ reciprocal unique join have no owner. They remain section definitions and
 retain their complete bounded body. Replay order does not define feature
 identity.
 
-One section can be stored as two instances with the same entity tables: that of
-a sketch feature and that of the feature `F` that uses the sketch. Both join
-`F`. The instance whose `gsec3d_ptr.sketch_plane` entity is `F + 2`, on the
-internal sketch datum of `F`, is then the section of `F`. When not exactly one
-of the joined instances is on that datum, none is owned.
+One section can be stored as two instances with the same entity tables: that
+of a sketch feature and that of the feature `F` that uses the sketch. Both
+join `F`. The instance whose `gsec3d_ptr.sketch_plane` entity is `F + 2`, on
+the internal sketch datum of `F`, is then the section of `F`. When not exactly
+one of the joined instances is on that datum, none is owned. No stored field
+states this choice: it is an assumption, reported with
+`creo/feature.section-owner-inferred`.
 
 A positional definition takes its table classes from the labelled section
 before it. A labelled `feat_defs_<id>` record that holds no `gsec2d_ptr`
 section and no table of a class, such as a placement template, does not
 replace that class. Such a record can stand between a labelled section and its
 positional instances.
+
+An unlabeled class-911 definition that the generated-entity join leaves without
+an owner is owned by the feature of the `dim_array` elements that its
+`dim_id_tab` lists (§8.12). The array has one identifier for each row of the
+complete dimension table, and the external identifier of each row is its
+ordinal. Each identifier selects one element, all elements have one `feat_id`,
+and each element holds the magnitude of its row: a length, a type-`2` radius or
+its diameter, or an angle in degrees. No other definition owns or lists the
+feature. If one of these conditions fails, the definition keeps no owner.
 
 A section definition, labelled or replayed, that the joins above leave without
 an owner and whose placement record states a sketch-plane identifier is owned
@@ -4918,17 +4999,42 @@ or extent fields.
 
 Named procedural-choice fields belong to their containing feature row. Complete compact integers, compact-integer arrays, entity references, empty alternatives, and fully decoded `f9` scalar arrays are operation parameters qualified by choice and field name. A repeated qualified field name denotes ordered occurrences of the same parameter slot. Incomplete scalar wrappers and undefined field bodies remain opaque.
 
-Classes 913 and 914 store `geoms_affected` and `edgs_affected` as the first and second
-affected-array schema positions. Each position has independent extent state
-within one `AllFeatur` stream and schema class. `f8 <count>` replaces that position's current
-extent; omission of `f8` reuses its preceding extent. Exactly that many compact
-identifiers belong to the position before the next position begins. The first
-row can carry the field labels; positional rows omit them without changing the
-two positions. The positional pair begins after `f1 f7 42 <variant> 80 01 e3`,
-where `<variant>` is `c8` or `d8`. Before an explicit second-position `f8`,
-`f7 <canonical-reference>` identifies the replayed schema position and does
-not belong to either identifier array. An omitted second-position extent also
-omits that reference. The unanchored positional form ends the pair immediately
+An `AllFeatur` row holds the consecutive fields `attributes`, `objs_affected`,
+`SpecTopolRefs` and `ActiveTopolRefs` near its end. A null record is `e1`. A record
+`objs_affected` opens with `e3` and holds `geoms_affected`, `edgs_affected`,
+`qlts_affected` and `sld_bodies_affected`, in this order. A positional row stores
+
+```text
+f1 f7 <attributes-class> <attributes> e3
+[f7 <reference>] [f8 <count>] <face ids>
+[f7 <reference>] [f8 <count>] <edge ids>
+[f7 <reference>] f5 96 92
+```
+
+`<attributes-class>` differs between files. The first row of a stream that has a
+member of `objs_affected` carries the label of the member directly after `e3`,
+so the class before it is the class of the stream: `f1 f7 <class> <attributes> e3 e0 01
+<member> 00`. The order of the labels does not give the number. A stream whose
+labelled rows state no class, or two classes, has no positional pair of this
+form.
+
+`<attributes>` is a mask word: a packed integer, or `ea` or `eb` with three or
+four mask bytes. Its value does not change the two lists. Words that differ in
+bit 6, `c8 80 01` and `c8 80 41`, precede lists of one form. Bit 6 is set where
+`SpecTopolRefs` is not null, and it can be set where `SpecTopolRefs` is null.
+
+`<count>` is stated where it differs from the count of the same list in the last
+row of the stream that has the list, whatever the schema class of that row. An
+omitted `f8 <count>` takes that count, so a chamfer can take both counts from a
+round. `f7 <reference>` names a list out of the inherited order and stands only before `f8`.
+A hole row can have the faces and no edges; the bodies then follow the faces, and
+the edge count does not change. The identifiers use canonical reference-id
+encoding. With an inherited count, the pair is read only where the bodies, or
+`f0 f7 <reference>` of the quilts, follow the last edge identifier. A row that departs
+from this form states no pair, and the next inherited counts are then unknown.
+
+Classes 913 and 914 also have an unanchored positional form. It takes an omitted
+extent from the last pair of the same schema class. It ends the pair immediately
 before `e1 e1 <row-id> e3 <suffix> <selector> <row-id> 00 e1 00 <tail>`.
 `<suffix>` is either `e3` or `f7 <canonical-reference> e3`. The repeated compact
 `row-id` values must agree. `<tail>` is either the `e3` compound close or an
@@ -4983,10 +5089,118 @@ A picked edge with a decoded carrier holds
 that carrier in `Picked.witness.curves`. A picked face of the transferred body
 holds its decoded carrier in `Picked.witness.surface`. Carrier geometry alone
 does not establish input-state trim limits, points, or endpoints.
-The roster lists affected edges and is not proven to contain the edge that a round or chamfer replaces (DE-53). No stored field is known to name that edge.
+The roster of a round or chamfer does not hold the edges that the feature replaces. The `edge_refs` array and the `contours` array of the row state those edges.
 
-A round's or chamfer's replaced edge is inferred from the finished body where
-each surface row of the feature admits exactly one pair of support faces. The
+A `SpecTopolRefs` record that is not null opens with `e3` and holds a member
+record that opens with `e3`. The member record can hold the array `edge_refs`: the
+edges that the feature refers to. The first array of the stream carries the label,
+in the row of any feature class, and its header names the class:
+`e0 00 edge_refs 00 f8 <count> f7 <class> fb e2`. In a class-913 or class-914 row
+the record follows `sld_bodies_affected` and its `flags`:
+
+```text
+f5 96 92 00 [f7 <reference>] e3 [f7 <reference>] e3 <edge-refs>
+<edge-refs> = [f7 <class>] f8 <count> f7 <class> fb e2 f7 <entry-class> <entries>
+<entries>   = <edge> 01                                              for one edge
+            | <edge> 01 f1 f7 <class> e2 <edge> 01 (e2 <edge> 01)* f3 f7 <reference>
+```
+
+`e1` or `e3` follows the entries. `<edge>` is an identifier of `crv_array` in
+canonical reference-id encoding, also for an edge that the finished body no longer
+has. The value after it is `01` in every `edge_refs` entry. Its meaning is not
+known, so an array with another value is not read. An array in which an edge
+occurs twice, a row with two such arrays, and a stream whose labelled arrays state
+no class or two classes are not read either. The same place of the member record
+can hold an array of another class, whose entries are not edges.
+
+In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the class is 206. The
+array of round 2282 lists the edges 2262 to 2267, and that of chamfer 2456 lists
+the edges 2244 to 2249. They are the edges that the `contours` arrays of the two
+rows state as taken. The rounds 857, 1042 and 1216 store `e1` for
+`SpecTopolRefs`, so they have no array.
+
+The edges of `edge_refs` are the selection of a round or chamfer. They need no
+plane support face, no single radius and no blend face in the finished body. Where
+`contours` reads too, the taken edges must be the same edges, and each edge is
+named by its two faces. Two faces can have several taken edges; each name then also
+holds the two faces at the ends of the edge, and the pairs of ends must differ.
+This is a stored reading and has no loss note. Where the two arrays list different
+edges, the selection is unread and `feature.blend-edges-contradicted` names the
+edges that only one of them lists. Where `contours` does not read, the faces beside
+an edge are taken from the finished body, as below, if it settles as many edges as
+the array lists; `feature.blend-edge-inferred` marks them. Every other edge keeps
+its stored identifier, and `feature.blend-edges-unnamed` counts those that no
+feature before the blend is known to have made. This also applies to an edge whose
+faces have no name, or still share an edge in the finished body.
+
+The `contours` array of a class-913 or class-914 row holds one record for each
+face whose boundary the feature changes. A record stores `p_srf`, `srf_id`, the
+array `removed` and the array `inserted`: the contours of the face before and
+after the feature. A contour stores the array `edges`, `first_edge_id`, `trv`,
+`prev_cntr_id` and `envlp`. Edge identifiers are those of `crv_array` and use
+canonical reference-id encoding, also for an edge that the finished body no
+longer has. The first row that holds the array in an `AllFeatur` stream carries
+the labels, and its three array headers name the classes. In a later row the
+array is
+
+```text
+f8 <face-count> f7 <contours-class> fb e2 f7 <record-class> <face>
+<face>     = <srf_id> <srf_id> [f7 <removed-class>] <removed> .. f2 f7 <inserted-class> <inserted>
+<removed>  = f8 <count> f7 <removed-class> fb e2 f7 <contour-class> <contour>
+<inserted> = f8 <count> f7 <inserted-class> fb e2 f7 <contour-class> <contour>
+<contour>  = [f8 <edge-count>] <edge ids> <first_edge_id>
+```
+
+A later contour of one array follows `e2`, and a later face follows
+`f3 f7 <contours-class> e2`. The fields after `first_edge_id`, at most 40 bytes,
+stand before each of them and are not read. A contour without `f8 <edge-count>`
+has the edge count of the contour before it in the stream, also where that
+contour is in the row of an earlier feature. `first_edge_id` is one of the edges
+of its contour, and the two face identifiers are equal. A row that departs from
+this form, or that holds two such arrays, states no contours, and the next
+inherited edge count is then unknown. Arrays of rows of another class are not
+read and have the same effect.
+
+A blend that shortens an edge gives its two faces a new common edge. An edge
+that the blend took lies in the removed contours of two faces whose inserted
+contours have no common edge. The faces at its two ends are the other faces of
+the array that have, in their removed contours, an edge of each of the two
+contours that hold it.
+
+The affected faces of the row are the faces of the `contours` array. Every
+affected edge is an edge of a removed contour, and no affected edge is a taken
+edge. An edge of a removed contour that no inserted contour has is a taken edge
+or an affected edge. An affected edge can keep its identifier in the inserted
+contours. An edge that departs from these rules is a contradiction between the
+two lists: `feature.blend-edges-contradicted` names it, and the taken edges stay
+the selection where the test below accepts them.
+
+Without `edge_refs`, the taken edges are the selection of the blend where they
+agree with the finished body: every surface row of the feature is a face of the body and is beside both
+faces of exactly one taken pair, each pair has as many blend faces as taken
+edges, and the two faces of a pair are planes that share no edge in the body. The
+blend face fits both. For a round it is a cylinder of the stated radius that is
+tangent to each along every edge they share. For a chamfer it is a plane whose
+edges with each face run parallel to the line in which the two faces meet, at the
+stated distance from it where the feature states one. The selection then holds
+one bounded edge name for each taken edge. It is a stored reading and has no loss
+note. Where two faces have more than one taken edge, each name also holds the two
+faces at its ends, and the pairs of ends must differ. An unread chamfer size is
+taken from the body as below, and `feature.blend-edge-inferred` then marks the
+size only.
+
+In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the labelled array
+stands in the row of feature 2233. The rounds 857, 1042, 1216 and 2282 took 7, 4,
+16 and 6 edges, and the chamfer 2456 took 6, one for each face they made. Faces
+626 and 633 have two taken edges, 1196 and 1197, which end on faces 254 and 260
+and on faces 226 and 280. Faces 626 and 637 have two, 1198 and 1199, which end on
+faces 226 and 230 and on faces 250 and 254.
+
+A face with several regions in the finished body has one face record for each
+region. All of them are one face in these comparisons.
+
+Where neither array gives a selection, a round's or chamfer's replaced edge is
+inferred from the finished body where each surface row of the feature admits exactly one pair of support faces. The
 selection then holds one bounded edge name per blend face, the two support faces
 beside it, in place of the roster picks, and carries
 `feature.blend-edge-inferred`. Every neighbor of the blend face is a plane. For a
@@ -5009,7 +5223,9 @@ other in the finished body, and is listed as affected by no feature that follows
 the blend. A side face is named by the section entity that the extrude's
 generated-entity table joins to its surface. A cap is named by its end of the
 sweep where exactly two faces without such a join lie across the sweep
-direction. Any face that fails a condition, or a listed face beside no blend
+direction. A cap that is the only face without such a join is the start where it
+lies on the profile plane, and the end where it lies at the stated depth. Any
+face that fails a condition, or a listed face beside no blend
 face, leaves the whole selection as the roster gives it.
 The bodies containing those selected edges are the feature's modified outputs.
 In the legacy ASCII feature graph, the unique Sld_Features root owns direct
@@ -5141,12 +5357,23 @@ The complete following `<compact-class> e1` can extend beyond this search
 window but must finish within the actual row. The compact integer is the root `FeatDefs`
 schema class for that feature. A candidate without this complete prefix is
 not a row. A candidate cannot borrow its schema marker or class field from
-the next row. A row ends immediately before the next candidate satisfying the
+the next row, whether or not the next row's feature is listed. A row can close
+with `<compact> <compact-or-f6> 00 e1 00 e3`; its first integer can equal a
+feature identifier, such as that of a default datum plane, and is not a row
+head. A row ends immediately before the next candidate satisfying the
 same boundary and prefix rules with a different feature-identifier/schema-
 class pair, or at the section end. Within one stream, a feature identifier
 and root schema class pair identifies one row; a later candidate with the
 same pair does not create a separate boundary. A feature identifier and
 row-shaped bytes inside an existing row do not create a boundary.
+
+A feature that the model-feature namespaces do not list, such as the internal
+sketch of another feature, has a row in the same stream. Its head also ends the
+row before it: after an `e3` compound close stand a nonzero feature identifier,
+two or more bytes, the first `e3` within fifteen bytes of the identifier, `f6`,
+a complete compact class of 911 or more, and `e1`. Such a row states no
+feature. It can hold a saved section and the labelled header of a geometry
+table.
 
 The root schema class dispatches the row to its operation-definition grammar.
 Class 916 is a subtractive section-sweep definition and class 917 is an
@@ -5154,12 +5381,18 @@ additive section-sweep definition; their feature form and recipes discriminate l
 extrusion from rotation. Class 911 is a hole definition, class 913 is a round definition,
 class 914 is a chamfer definition, class 923 is a datum-plane definition, and
 class 926 is a saved section. In a DEPDB recipe prefix, the root schema class
-performs the same dispatch. Class 979 with the exact model-reference name
-`PRT_CSYS_DEF` is the default part coordinate-system feature. A uniquely owned
-definition with one complete `local_sys` stores the coordinate-system x, y,
-and z axes in its first, second, and third triples and the model-space origin
-in its final triple. The three normalized axes must be pairwise orthogonal and
-right-handed. Other class-979 frames remain unresolved.
+performs the same dispatch. Class 979 is a coordinate-system feature when its
+model-reference name is exactly `PRT_CSYS_DEF`, the default part coordinate
+system, or when an `ActEntity` coordinate-system record names the feature (§6,
+datum points, coordinate systems and datum curves). A uniquely owned definition
+with one complete `local_sys` stores the coordinate-system x, y, and z axes in
+its first, second, and third triples and the model-space origin in its final
+triple. The `ActEntity` record stores the same twelve values. The three
+normalized axes must be pairwise orthogonal and right-handed. Two definitions,
+two records of one feature, and unequal values in a definition and a record
+state no frame. A coordinate-system feature without a frame is a datum
+coordinate system whose frame is unread. Another class-979 row keeps its native
+operation.
 
 The labelled feature-row schema stores the ten procedural choice fields in
 order from `blend_choice` through `misc_choice`. Each field ends at the next
@@ -5195,7 +5428,8 @@ feature-name entry establishes
 ownership for a section row, or for a datum-plane row when the stored name is
 `Datum Plane id <feature-id>`, `Bezugsebene ID <feature-id>`, or
 `DTM<decimal-ordinal>`. The exact `PRT_CSYS_DEF` name establishes ownership of
-a class-979 coordinate-system row. Numeric equality alone does not establish
+a class-979 coordinate-system row, and so does an `ActEntity`
+coordinate-system record whose `feat_id` is the row identifier. Numeric equality alone does not establish
 ownership.
 
 Each `DEPDB_DATA` recipe row ends with its canonical `f7` recipe binding. Its
@@ -5270,13 +5504,12 @@ loss `feature.sweep-path-inferred`, when its reference list holds one curve
 chain of another feature and exactly one section definition that the sweep does
 not own has the `gsec_ptr` name that the chain entry states. When the feature of
 the chain owns a section definition, that one must be the named one, or the
-path is unread. The path is the
-section entities that draw the curves of the chain, in the order of their run.
+path is unread. The path is the section entities that draw the curves of the
+chain, in the order of their run.
 Where the segment row of a curve states no line or arc, such as a circle, the
 curves are not ordered and the path is the sketch. It is unread when a curve has
 no class-`533` entry or no segment row, when its row is a point, or when the
 segments do not make one open or closed run by their point identifiers.
-
 The profile of a trajectory sweep is the one section definition that the
 feature owns, when that section has a solved profile. A definition that holds
 the sweep's trajectory chain record, described below, and no segment or trim
@@ -5308,7 +5541,9 @@ curve. The path transfers as one curve of a spatial sketch that precedes the
 sweep in the timeline, with the loss `feature.sweep-path-inferred`.
 
 The section of such a sweep is on the plane at the path start normal to the
-path. When the sweep owns one unplaced section whose profile is one circle of
+path. A sweep whose path is a datum curve keeps that path; this rule gives its
+section plane only where the chain spline has the points, end derivatives and
+parameters of that curve. When the sweep owns one unplaced section whose profile is one circle of
 the tube radius, `|P(0) - C(0)|`, its sketch plane is that plane, with the circle
 centre at the path start. The in-plane u axis follows `P(0) - C(0)`. No record
 read here states the in-plane axes of this section, so the decoder reports
@@ -5328,7 +5563,8 @@ resolves to a surface row of the feature. A blend transfers as a loft when the
 feature owns exactly two section definitions; their sketches are the loft
 sections and the feature owns them. The order of two sections does not change
 the solid. A blend with another number of owned sections stays native. No
-record read here states a section correspondence or an end condition.
+record read here states a section correspondence or an end condition. The loft
+states neither, which `creo/feature.sweep-incomplete` reports.
 
 No record read here states whether a trajectory sweep or blend makes a solid or
 a sheet. A protrusion or cut whose one generated-entity table has both a
@@ -5344,11 +5580,11 @@ has the layout of a visible positional plane local system and supplies the
 normal and offset. Such a section is placed when one section of the blend has a
 frame, both sections state the same two type-`5` reference planes with the same
 flips, both store the same section flip and reference flip, and both planes are
-datum planes that are normal to the sketch plane and
-hold the first origin. Where the blend has two sections, each read plane that
-the generated-entity table names as a class-`203` or class-`204` cap, and that
-is parallel to them, holds one of the two; a mirrored copy keeps the sketch
-plane of its source. The origin is the meet of the three planes. The in-plane
+datum planes that are normal to the sketch plane and hold the first origin.
+Where the blend has two sections, each read plane that the generated-entity
+table names as a class-`203` or class-`204` cap, and that is parallel to them,
+holds one of the two; a mirrored copy keeps the sketch plane of its source. The
+origin is the meet of the three planes. The in-plane
 axes are those of the placed section, with the loss
 `feature.blend-section-axes-inferred`. The `plane_flip` of the two sections is
 not compared: a later section can store a set flip where the placed section
@@ -5421,7 +5657,7 @@ coaxial, all plane normals must be parallel to them, and every sphere center
 must lie on the common line. The common unoriented line is the revolution axis.
 Its origin is the point on the line nearest the model origin, and its direction
 is sign-canonicalized by the first nonzero component. A partial angular extent
-does not use this unoriented-axis reconstruction.
+does not use this unoriented-axis reconstruction. The decoder reports this inference with `creo/feature.revolve-sense-inferred`.
 
 When a class-911 hole owns exactly two complete outline-backed plane rows, their
 stored order is the entry and termination order. The planes are parallel.
@@ -5441,7 +5677,15 @@ dimension. The hole selects this depth only when every class-911 row of the
 feature has form 1 and these bytes.
 
 For any other choice, a hole depth that a dimension table states is the depth
-of the hole. A depth that is measured on the generated planes, cylinders or
+of the hole. The section that a counterbore hole owns states this depth in the
+row with external ID `3` of the table with IDs `0` to `3` and the dimension types
+`1`, `2`, `2`, `2`. One type-`0` relation with sign `1` holds row `0`, the
+counterbore depth, and one holds row `3`. Each joins two different section
+points, and the two relations have exactly one point in common, the entry end.
+The length is larger than the counterbore depth and not smaller than the span of
+the finished walls. It can be larger than that span, because the hole can end
+outside the body. If one of these conditions fails, the measured depth stands. A
+depth that is measured on the generated planes, cylinders or
 envelopes records `feature.hole-depth-computed`.
 
 In a class-911 feature, `feat_type_ptr.form` identifies the broad construction form: `1` is straight or extruded and `2` is sketched or revolved. This field does not select a plain, counterbored, or countersunk entry. Counterbore and countersink additions have separate semantics. A counterbore entry joins the bore to a larger coaxial entry cylinder through a planar annular shoulder. A countersink entry joins the bore to a larger coaxial entry radius through a conical annulus. A conical drill point at the bottom does not establish an entry countersink. The profile and transition must belong to the same feature and entry; missing placement or topology leaves the detailed form unresolved.
@@ -5672,12 +5916,13 @@ replays agree.
 
 A complete five-row envelope-bound counterbore table assigns external ID `0`
 to the counterbore depth, ID `1` to the bore radius, ID `2` to the included
-drill-point angle, ID `3` to the counterbore radius, and ID `4` to the placement
-distance. A four-row table either omits ID `2` and retains IDs `0`, `1`, `3`,
+drill-point angle, ID `3` to the counterbore radius, and ID `4` to a last
+linear value. A four-row table either omits ID `2` and retains IDs `0`, `1`, `3`,
 and `4`, or shifts the last two fields down so that ID `2` is the counterbore
-radius and ID `3` is the placement distance. Linear rows have millimetre units.
-The depth has dimension type `1`; radii and placement distances have dimension
-type `2`. The included angle has dimension type `10` and radian units. The
+radius and ID `3` is the last linear value. Linear rows have millimetre units.
+The depth has dimension type `1`; radii and the last linear value have dimension
+type `2`. When the section relations prove it, the last linear value of the
+shifted form is the hole length. The included angle has dimension type `10` and radian units. The
 depth is nonzero. Its magnitude is the counterbore depth, and its sign is an
 orientation state. Both radii are positive, the counterbore radius is larger
 than the bore radius, and a present included angle is strictly between zero and
@@ -5694,8 +5939,8 @@ two roles. Exactly one class-29 entity table contains materialized source-bound
 cylinders. Additional class-29 tables without materialized source-bound
 cylinders do not participate. Tables whose dimensions do not match the
 available patch spans do not participate, and all participating tables supply
-one equal diameter and depth tuple. Placement distance does not participate in
-this envelope binding.
+one equal diameter and depth tuple. The last linear value does not participate
+in this envelope binding.
 
 When neither cylinder source group supplies complete terminal corner envelopes,
 every complete four-row or five-row class-911 table must have this exact
@@ -5703,6 +5948,11 @@ dimension signature and must supply one equal diameter and depth tuple. A
 different complete four-row or five-row layout prevents this unbound replay
 selection. This fallback applies only after the paired generated-surface recipe
 identifies counterbore form.
+
+When a definition with a dimension table is owned by the hole through a
+generated-entity or dimension-identifier join, only the tables of that hole
+participate. A definition that such a join gives to another feature does not
+participate.
 
 The same terminal envelopes supply directed placement when each assigned
 source has its diameter on exactly two axes through common or adjacent-union
@@ -6339,6 +6589,12 @@ class for following positional feature rows. A positional table begins
 use canonical reference-id encoding; `f6` is a null dimension identifier.
 Exactly `count` datum identifiers belong to the owning positional feature row.
 Table-class state does not cross an `AllFeatur` stream boundary.
+The named `dtm_id_tab` declares the class also when it stands in the row of a
+feature that the model-feature namespaces do not list. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the one label stands
+at offset 195377, in the row of feature 41, and the positional tables of the
+rows after it list datum 105 for feature 103, 2235 for 2233, 620 for 618 and
+3648 for 3646.
 
 In `DEPDB_DATA`, section-level `dtm_id_tab` and `parent_table` records belong
 to the unique procedural recipe feature stored in the same section.
@@ -6476,18 +6732,53 @@ element states the wall height: type `1` measures it from the outer sharp
 corner and type `2` from the inner sharp corner. All height candidates must
 state one positive value and one type; otherwise the height is unread. A
 type-`3` dimension can also state an outside radius or an arc of the wall
-profile. It states the inside bend radius only when the feature owns exactly one
-such dimension and the smallest of the cylinders that the feature owns has that
-radius. A feature with a cylinder of unread radius, or with none, leaves the
-radius unread. A read height or radius reports
-`creo/feature.flange-dimension-roles-assumed`.
+profile. It states the inside bend radius only when the feature owns exactly
+one such dimension and the smallest of the cylinders that the feature owns has
+that radius. A feature with a cylinder of unread radius, or with none, leaves
+the radius unread. A read height or radius reports
+`creo/feature.flange-dimension-roles-assumed`. Both readings are assumptions.
 
-The attachment, width, relief, bend position, and direction remain unread and
-report `creo/feature.flange-operands-unresolved` (DE-49).
+The owner-bound type-`9` dimensions of a flange store its set-backs, its corner
+gap, and its corner relief size. Other settings of the flange are type-`9`
+dimensions too, and no field is known to name the role of an element (DE-49). The
+finished faces select the roles. Every plane and cylinder that the flange owns
+must be read; an unread face leaves these operands unread.
 
-### Datum points and datum curves
+The wall width needs a flange whose cylinders are one inner and one outer
+cylinder around one bend axis. Exactly one flat sheet wall must be attached: it
+has two parallel faces on one side of the bend axis, one at the inner and one at
+the outer radius. The planes of that wall that are normal to the bend axis give
+the two ends of its edge, and those planes of the flange give the two ends of
+the flange wall. Each must have exactly two stations. The set-back at an end is
+the distance between the two stations there. A flange without a set-back has the
+full width. Each set-back that is not zero must be the value of an owner-bound
+type-`9` dimension, and two equal set-backs need two such dimensions. A set-back
+that no value states, or that two different values fit, leaves the width unread.
+Because the attachment edge is unread, the two ends are ordered along the bend
+axis with its first nonzero component positive: the first set-back is at the end
+with the lower station. The native option `creo:setback_direction` states that
+direction. The reading reports `creo/feature.flange-width-inferred`.
 
-`ActEntity` stores datum points and composite datum curves. Scalar arrays use
+A corner needs a flange with two bends of one inner radius `ri` and one outer
+radius `ro` whose axes cross at a right angle. Beyond the crossing, each axis
+passes the end plane of its own wall at station `e` and then the two sides of
+the other wall at `ri` and `ro`. The corner gap is the distance between the
+inner edges of the two wall ends, `hypot(ri - e1, ri - e2)`. A round relief is a
+cylinder around the crossing, normal to both axes; its size is the diameter. A
+square relief is one plane before the crossing on each axis, at one distance `d`;
+its size is `2 d`. Each measured size must be the value of an owner-bound
+type-`9` dimension. A stored value alone states no relief, so a corner without
+relief faces states only its gap. Another cylinder, another plane station, or a
+size that no value states leaves the corner unread. The native options
+`creo:corner_gap`, `creo:corner_relief_diameter`, and `creo:corner_relief_width`
+state the sizes, and the reading reports `creo/feature.flange-corner-inferred`.
+
+The attachment, relief, bend position, and direction remain unread and report
+`creo/feature.flange-operands-unresolved` (DE-49).
+
+### Datum points, coordinate systems, and datum curves
+
+`ActEntity` stores datum points, coordinate systems, and composite datum curves. Scalar arrays use
 the `fillet_srf` stream encoding of the curved-edge fillet carrier.
 
 The datum point table starts with one named `entity_ptr(point)` record with the
@@ -6499,7 +6790,24 @@ e3 f7 <ref>` and positional rows
 `<id> 01 e2 02 <flip> <3 scalars> <ref_id> <feat_id> e3 21 <name> 00 <display>`.
 Each row has the display bytes of the named record. `e3` follows a row that has
 a successor and `f2` follows the last row. `pnt` is the model-space position and
-`feat_id` is the datum point feature that owns the point.
+`feat_id` is the datum point feature that owns the point. A class-931 feature
+row that a point names is a datum point feature and states its points in record
+order.
+
+A coordinate system is one named `entity_ptr(coord_sys)` record with the fields
+`id`, `type` = 18, `gen_info`, `color`, `sys_type`, `ref_csys_type`, `radius`,
+`local_sys` = `f9 04 03` and twelve scalars, `length`, `disp_flags`, and
+`feat_id`. The named `entity(text)` record that follows holds the displayed name
+in `text_value`. `feat_id` is the class-979 feature that owns the coordinate
+system. The first three `local_sys` triples are the x, y, and z axes and the
+last triple is the model-space origin. NIST CTC-01
+(`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`) stores
+`0f 18 e5 0f 18 e5 0f 18 e5`: the unit axes at the origin. A matrix that differs
+from its transpose has the triples as its axes by assumption, and the reading
+reports `creo/feature.coordinate-system-axes-assumed`. An array that does not
+hold exactly twelve scalars, a second record of the feature, and axes that are
+not orthogonal and right-handed leave the frame unread and report
+`creo/geometry.datum-record-unresolved`.
 
 A composite datum curve starts with the named `entity_ptr(compcrv)` record.
 Its `comprefs` array names its components. A composite with one component stores
@@ -6508,9 +6816,25 @@ it as the named `entity(spline)` record that follows: `id` equal to the
 `f9 <n> 03` and the interpolated points, `end_tangts` = `f9 02 03` and the two
 end derivatives, and `params` = `f8 <n>` and strictly increasing parameters.
 The curve is the clamped cubic spline through the points at those parameters
-with those end derivatives. The record does not name the feature that owns the
-curve or a sweep that follows it. A sweep definition can store a copy of its
-chain spline (§6, trajectory sweep).
+with those end derivatives. The spline record does not name the feature that
+owns the curve or a sweep that follows it. The entity table of the datum curve
+feature has an entry with the spline identifier. A sweep definition can store a
+copy of its chain spline (§6, trajectory sweep).
+
+A class-949 row that no curve chain names as a sketch feature is a datum curve
+feature when the spline is read and only its entity table names the spline. It
+states a spline through the stored points. The end derivatives have no stored
+constraint and are not stated as tangents.
+
+The reference list of the datum curve feature can hold one curve chain of
+another feature. Where its members are point records of that feature, one for
+each spline point, in order and at the same position, each spline point picks
+its datum point. Otherwise the points have no input.
+
+The reference list of a sweep can hold one curve chain that names the datum
+curve feature, with the spline as its one member. That curve is then the path of
+the sweep, with the loss `creo/feature.sweep-path-inferred`, because the list
+does not state the role of the chain.
 
 ## 7. DEPDB layout
 
@@ -6584,6 +6908,9 @@ lane. In this lane, `73 <tail6>` reconstructs
 `[3f e8 <tail6>]`, `bb <tail6>` reconstructs `[bf e8 <tail6>]`,
 `a5 <tail6>` reconstructs `[bf d0 <tail6>]`, and `9f <tail6>` reconstructs
 `[40 14 <tail6>]`.
+
+In a named outline, `18` is a one-byte zero slot when it has no indexed value
+and the next byte opens a slot: `0f`, `18`, `2d` or a lead in `40..df`.
 
 In a named datum outline, exactly one pair of standalone-zero slots at
 positions `k` and `k+3` identifies coordinate axis `k` and plane offset zero.
@@ -6772,6 +7099,20 @@ this unique complete frame when the placement header is absent. The search
 then starts at the definition boundary. A labelled section-location frame
 supplies the section location in preference to the unlabelled form.
 
+The labelled section-location record stores `local_sys`, an optional
+`entities_to_hide` array, and then the fields `rigid_data`, `p_dg_data`,
+`p_cosm_data` and `draft_setup_ptr`. A definition with a `07 NONAME 00`
+placement record can store the same record without labels: an `f7` class
+reference, the compact rotation body, optionally an `f7` class reference and
+entity identifiers, and four `e1`, one for each of the four fields that is
+null. The frame is read only when exactly one class reference after the
+`NONAME` header begins a compact rotation with an origin that is closed in this
+way, and no `e1 e3 e1 e3` form exists. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the frame at offset
+406671 has its origin at zero, the one at 422384 at `z = -100`, on the lower
+face of the plate, and the one at 434814 has the normal `+x` and its origin at
+`x = 400`.
+
 A definition with a `07 S2D<N> 00` placement header closes the same compact body
 in the same way: an `f7` class reference, the body, and `e1 e3 e1 e3`, with
 exactly one such body after the header. Its columns are the two in-plane
@@ -6839,6 +7180,13 @@ has the same directed axis parallel to the section normal, and stores the same
 positive finite length. The stored cylinder length takes precedence over
 unbound same-feature plane offsets. A missing length or disagreement in start
 plane, direction, or length leaves the extent unresolved.
+
+Another feature can shorten the side faces of a sweep. When the two ordered
+cap planes state an extent and the start cap lies on the section plane, that
+extent is read before the lengths of the arc cylinders. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the caps of feature
+103 stand at `z = 0` and `z = -100`, and the four cylinders of its profile arcs
+have a length of 50.
 
 The complete set of same-feature generated planes and positional cylinders
 defines a blind linear sweep when every cylinder row transfers uniquely, has
@@ -7850,7 +8198,8 @@ neither a row nor an operation precedes them, and a curve relation, which
 names no feature, follows them. A feature whose operand names a feature that
 this order puts after it moves behind that feature. The order of a timeline
 that lists a feature without a stored operation beside another feature, or
-that moved a feature, is inferred.
+that moved a feature, is inferred. A moved step is an assumption, reported
+once with `creo/feature.timeline-order-inferred`.
 
 A recipe states that a sweep adds or removes material. That an adding sweep
 starts a body or joins one follows from the features before it (§6), so the
@@ -8025,6 +8374,12 @@ the same length and each row's external identifier is its ordinal. A row or a
 `dim_array` element whose value is not the value of the dimension symbol is not
 joined.
 
+In a positional `gsec3d_ptr` record the array has no label. The complete order
+table ends with `f2 f7 <class>` or `f3 f7 <class>`. One `00` byte, the
+`order_rg_united` field, can follow. Then `f8 <count>` opens the array, `count`
+compact identifiers follow, and `eb` starts the first `attrs` element. A null
+identifier, or another byte after the last identifier, states no array.
+
 **Transfer.** A statement whose target is a dimension replaces the definition of
 that dimension's parameter with its value expression. A dimension that no
 section array names is the `dim_array` element of its identifier, and transfers
@@ -8040,7 +8395,7 @@ target has two statements, when it reads a dimension whose statement does not
 precede it, when it reads a model parameter with two statements, with a later
 statement, or with a statement that reads a dimension, or when an operand does
 not join. `design.relation-unresolved`
-reports each dimension relation that is not stated.
+reports each dimension relation that is not stated. No unit is assumed here: the `dim_type` or the dimension row type of the target states its quantity, and a statement is stated only where its value equals the stored value of the target in model units. A model whose length unit is unread takes millimetres, which `creo/geometry.length-unit-assumed` reports.
 
 **Feature values.** A feature value binds the parameter `d<id>` of its
 `dim_array` element, and then follows the relation. The element's `feat_id`
@@ -8049,8 +8404,10 @@ names the feature and its `dim_type` the value. A round radius is the only
 and a shell thickness with `dim_type` `209` are the only element of the
 feature. The two values of a chamfer pair are its two elements in slot order. A
 revolve angle is the only `dim_type` `21` element of the feature,
-where its rows select `FROM_NONE | TO_ANGLE`. The value and the parameter
-must agree. No other feature value binds a parameter (DE-60).
+where its rows select `FROM_NONE | TO_ANGLE`. The value and the parameter must
+agree. No other feature value binds a parameter (DE-60). No stored field names
+the value of a dimension, so each binding is an assumption, reported with
+`creo/feature.dimension-binding-inferred`.
 
 ## 9. Assembly component table
 
@@ -8104,6 +8461,24 @@ The `e1` null reference may be omitted, as saved assemblies do.
 When `family_name` equals `name`, the row references the child model file
 `<name>.asm` for type `01` or `<name>.prt` for type `02`.
 
+When `family_name` differs from `name`, the row places an instance of a family
+table: `name` is the instance name and `family_name` is the name of the
+generic. The occurrence transfers with an unresolved prototype, and
+`assembly.member-reference-unresolved` names the component by its `id`, the
+instance, and the generic. A row whose `type` is not `01` or `02` gives the same
+loss with its type.
+
+The table has no field for the save number of a child model file. A stored
+`name` or `family_name` can state it in a file ending
+`<model>.<extension>.<number>`. The `extension` is `asm` for type `01` or `prt`
+for type `02`, in either case. The `number` is a positive ASCII decimal
+integer without leading zeros that fits in 32 bits. The reader takes `model` as the
+name and `number` as the save number, which is the `version` of the external
+document (CADIR §8.1). `assembly.member-save-number-inferred` states the stored
+name, because the row does not mark the ending as a save number. When the two
+names state different numbers, both names stay as stored. A name without this
+ending stays as stored, and the reference states no `version`.
+
 `e1`, `e2`, and `e3` are the child x, y, and z axes in assembly coordinates.
 They form a right-handed orthonormal frame. `origin` is the child origin in
 assembly coordinates and uses the assembly length unit. The placement maps a
@@ -8115,13 +8490,22 @@ The key of the occurrence that a row places holds the row's `id`. When an
 earlier row stores the same `id`, the key also holds the offset of the row.
 
 A row whose frame is not a proper rigid placement is given up by the id of
-the occurrence that it places. When a row does not match the row grammar, the
+the occurrence that it places. The entry names the component by its `id` and
+stored model name. When a row does not match the row grammar, the
 reader gives up the bytes from that row to the end of the section as a
 `component-rows` part (§10). When a `NeuAsmSld` section holds a `members`
 field whose table the reader does not transfer, the reader gives up the bytes
 from that field to the end of the section as a `component-table` part (§10).
 This covers a field that opens no table array, a section with more than one
 `members` field, and a table in each of two or more `NeuAsmSld` sections.
+
+The entry for a table that stops states `count`, the number of rows read, and
+the number of declared rows not read, or the number of rows over `count`. For
+a row that does not read, the entry also names the component by the `id` and
+`name` that precede the fault. It states when the row stores an empty name or a
+name that does not read. The entry for a table that does not transfer states
+the sum of `count` over the `members` fields of the section, or that a count
+does not read.
 
 ### 9.1 Frame slots
 

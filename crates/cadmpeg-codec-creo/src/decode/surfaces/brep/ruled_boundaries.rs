@@ -76,11 +76,7 @@ pub(super) fn collect(
             Some([*solved_vertices.get(start)?, *solved_vertices.get(end)?])
         });
         let found = vertices.and_then(|vertices| boundary(&frame, path, vertices, offset));
-        // Two stored paths for one use of the curve state no unique boundary.
-        boundaries
-            .entry((curve, face))
-            .and_modify(|previous| *previous = None)
-            .or_insert(found);
+        state(&mut boundaries, (curve, face), found);
     };
     for pcurve in &scan.curves.pcurves {
         for (face, path) in pcurve
@@ -119,6 +115,34 @@ pub(super) fn collect(
         .into_iter()
         .filter_map(|(key, boundary)| Some((key, boundary?)))
         .collect()
+}
+
+/// Record what one stored path states for one use of a curve.
+///
+/// A row without an `fc` prefix can be read both as a positional endpoint pair
+/// and as two samples, so one use can be stated twice. It keeps its boundary
+/// only while every path states the same edge.
+fn state(
+    boundaries: &mut BTreeMap<(u32, u32), Option<RuledBoundary>>,
+    key: (u32, u32),
+    found: Option<RuledBoundary>,
+) {
+    boundaries
+        .entry(key)
+        .and_modify(|previous| {
+            let agrees = previous
+                .as_ref()
+                .zip(found.as_ref())
+                .is_some_and(|(first, next)| {
+                    first.geometry == next.geometry
+                        && first.range == next.range
+                        && first.path == next.path
+                });
+            if !agrees {
+                *previous = None;
+            }
+        })
+        .or_insert(found);
 }
 
 fn boundary(
