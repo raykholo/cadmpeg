@@ -564,16 +564,32 @@ fn matching_browser_node<'a>(
     }
 }
 
+/// Whether the envelope that leads with `node_guid` and refers to
+/// `scene_node_entity` can present body `entity_suffix`. The type table must
+/// register the target as a Scene node; its record index does not follow from
+/// the body's. When typed browser nodes store the node GUID, one of them must
+/// name the body.
 fn valid_body_scene_node(
     entity_suffix: u64,
     node_guid: Option<&str>,
     scene_node_entity: u64,
+    entity_types: &HashMap<u64, (&str, u32)>,
     nodes: &[BrowserNodeRecord],
 ) -> bool {
-    entity_suffix.checked_add(1) == Some(scene_node_entity)
-        || matching_browser_node(nodes, entity_suffix, node_guid)
-            .and_then(|node| u64::from(node.record_index).checked_add(1))
-            == Some(scene_node_entity)
+    let is_scene_node = entity_types
+        .get(&scene_node_entity)
+        .is_some_and(|(guid, version)| {
+            guid.eq_ignore_ascii_case(BODY_SCENE_NODE_TYPE_GUID)
+                && *version == BODY_SCENE_NODE_TYPE_VERSION
+        });
+    let names_another_body = node_guid.is_some_and(|guid| {
+        let mut stored = nodes
+            .iter()
+            .filter(|node| node.guid.eq_ignore_ascii_case(guid))
+            .peekable();
+        stored.peek().is_some() && !stored.any(|node| node.entity_suffix == entity_suffix)
+    });
+    is_scene_node && !names_another_body
 }
 
 fn entity_types(
@@ -649,14 +665,9 @@ fn presentation_material(
                 entity_suffix,
                 prefix.node_guid.as_deref(),
                 scene_node_entity,
+                entity_types,
                 nodes,
             )
-            || entity_types
-                .get(&scene_node_entity)
-                .is_none_or(|(guid, version)| {
-                    !guid.eq_ignore_ascii_case(BODY_SCENE_NODE_TYPE_GUID)
-                        || *version != BODY_SCENE_NODE_TYPE_VERSION
-                })
         {
             continue;
         }
@@ -784,7 +795,13 @@ fn bare_presentation_material(
         let Some(node_entity) = local_reference(bytes, &mut node_reference_at) else {
             continue;
         };
-        if !valid_body_scene_node(entity_suffix, Some(&node_guid), node_entity, nodes) {
+        if !valid_body_scene_node(
+            entity_suffix,
+            Some(&node_guid),
+            node_entity,
+            entity_types,
+            nodes,
+        ) {
             continue;
         }
 
@@ -1038,8 +1055,11 @@ mod tests {
         end: usize,
         entity_suffix: u64,
     ) -> Option<super::PresentationMaterial> {
-        super::bare_presentation_material(bytes, start, end, entity_suffix, &HashMap::new(), &[])
-            .unwrap()
+        let types = HashMap::from([(
+            entity_suffix + 1,
+            (BODY_SCENE_NODE_TYPE_GUID, BODY_SCENE_NODE_TYPE_VERSION),
+        )]);
+        super::bare_presentation_material(bytes, start, end, entity_suffix, &types, &[]).unwrap()
     }
 
     #[test]
@@ -1508,6 +1528,13 @@ mod tests {
                 DESIGN_MODULE_FUSION,
                 vec![u64::from(node_record)],
             ),
+            design_type(
+                BODY_SCENE_NODE_TYPE_GUID,
+                None,
+                BODY_SCENE_NODE_TYPE_VERSION,
+                "",
+                vec![entity + 1],
+            ),
         ]);
 
         let mut bytes = Vec::new();
@@ -1671,13 +1698,22 @@ mod tests {
         }
 
         let meta = crate::metastream::MetaStream {
-            types: vec![design_type(
-                BODY_PRESENTATION_TYPE_GUID,
-                Some(BODY_PRESENTATION_BASE_TYPE_GUID),
-                BODY_PRESENTATION_TYPE_VERSION,
-                DESIGN_MODULE_BODY,
-                vec![entity],
-            )],
+            types: vec![
+                design_type(
+                    BODY_PRESENTATION_TYPE_GUID,
+                    Some(BODY_PRESENTATION_BASE_TYPE_GUID),
+                    BODY_PRESENTATION_TYPE_VERSION,
+                    DESIGN_MODULE_BODY,
+                    vec![entity],
+                ),
+                design_type(
+                    BODY_SCENE_NODE_TYPE_GUID,
+                    None,
+                    BODY_SCENE_NODE_TYPE_VERSION,
+                    "",
+                    vec![entity + 1],
+                ),
+            ],
             records: vec![primary_record(entity, 0)],
             secondary_records: Vec::new(),
         };
@@ -1785,34 +1821,49 @@ mod tests {
     }
 
     #[test]
-    fn typed_presentation_rejects_mismatched_scene_node() {
-        let body_tag = 256u32;
+    fn presentation_joins_its_scene_node_by_type_and_node_guid() {
         let entity = 42u64;
         let node_guid = "11111111-2222-8333-A444-555555555555";
-        let visual_guid = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE_Post2015";
-        let mut bytes = Vec::new();
-        lp_ascii(&mut bytes, &body_tag.to_string());
-        bytes.extend_from_slice(&entity.to_le_bytes());
-        bytes.extend_from_slice(&[0; 6]);
-        lp_utf16(&mut bytes, &format!("0_{entity}"));
-        lp_utf16(&mut bytes, node_guid);
-        bytes.extend_from_slice(&[1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        lp_utf16(&mut bytes, "99999999-8888-8777-A666-555555555555");
-        lp_utf16(&mut bytes, PHYSICAL_MATERIAL_LIBRARY_ID);
-        lp_utf16(&mut bytes, "PrismMaterial-001");
-        push_reference_u64(&mut bytes, 7);
-        bytes.push(0);
-        push_reference_u64(&mut bytes, entity + 2);
-        lp_utf16(&mut bytes, "Plate");
-        bytes.extend_from_slice(&1.0f32.to_le_bytes());
-        bytes.extend_from_slice(&[1, 1]);
-        lp_utf16(&mut bytes, visual_guid);
-        for marker in MODERN_APPEARANCE_LIBRARY_IDS {
-            lp_utf16(&mut bytes, marker);
-        }
-
-        let meta = crate::metastream::MetaStream {
-            types: vec![
+        let other_guid = "66666666-2222-8333-A444-555555555555";
+        let unrelated = entity + 10;
+        // The name that each owner form reads, given the scene-node reference,
+        // the registered type of record `unrelated`, and one browser node.
+        let decode = |bare: bool, target: u64, type_guid: &str, node: Option<(&str, u64)>| {
+            let mut bytes = Vec::new();
+            lp_ascii(&mut bytes, "256");
+            bytes.extend_from_slice(&entity.to_le_bytes());
+            if bare {
+                lp_utf16(&mut bytes, BODY_PRESENTATION_MATERIAL_ENVELOPE_ID);
+                lp_utf16(&mut bytes, PHYSICAL_MATERIAL_LIBRARY_ID);
+                lp_utf16(&mut bytes, "PrismMaterial-001");
+                push_reference_u64(&mut bytes, 7);
+                bytes.push(0);
+                lp_utf16(&mut bytes, node_guid);
+            } else {
+                bytes.extend_from_slice(&[0; 6]);
+                lp_utf16(&mut bytes, &format!("0_{entity}"));
+                lp_utf16(&mut bytes, node_guid);
+                bytes.extend_from_slice(&SCENE_NODE_TAIL);
+                lp_utf16(&mut bytes, "99999999-8888-8777-A666-555555555555");
+                lp_utf16(&mut bytes, PHYSICAL_MATERIAL_LIBRARY_ID);
+                lp_utf16(&mut bytes, "PrismMaterial-001");
+                push_reference_u64(&mut bytes, 7);
+                bytes.push(0);
+            }
+            if target == 0 {
+                bytes.push(0);
+            } else {
+                push_reference_u64(&mut bytes, target);
+            }
+            lp_utf16(&mut bytes, "Plate");
+            bytes.extend_from_slice(&1.0f32.to_le_bytes());
+            bytes.extend_from_slice(&SCENE_NODE_TAIL);
+            bytes.push(0);
+            lp_utf16(&mut bytes, "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE");
+            for marker in MODERN_APPEARANCE_LIBRARY_IDS {
+                lp_utf16(&mut bytes, marker);
+            }
+            let mut types = vec![
                 design_type(
                     BODY_PRESENTATION_TYPE_GUID,
                     Some(BODY_PRESENTATION_BASE_TYPE_GUID),
@@ -1828,20 +1879,71 @@ mod tests {
                     vec![7],
                 ),
                 design_type(
-                    BODY_SCENE_NODE_TYPE_GUID,
+                    type_guid,
                     None,
                     BODY_SCENE_NODE_TYPE_VERSION,
                     "",
-                    vec![entity + 2],
+                    vec![unrelated],
                 ),
-            ],
-            records: vec![primary_record(entity, 0)],
-            secondary_records: Vec::new(),
+            ];
+            let mut records = vec![primary_record(entity, 0)];
+            if let Some((guid, suffix)) = node {
+                let record = 100u32;
+                records.push(primary_record(u64::from(record), bytes.len()));
+                types.push(design_type(
+                    BROWSER_NODE_TYPE_GUID,
+                    Some(BROWSER_NODE_BASE_TYPE_GUID),
+                    BROWSER_NODE_TYPE_VERSION,
+                    DESIGN_MODULE_FUSION,
+                    vec![u64::from(record)],
+                ));
+                lp_ascii(&mut bytes, "257");
+                bytes.extend_from_slice(&record.to_le_bytes());
+                bytes.extend_from_slice(&[0; 10]);
+                lp_utf16(&mut bytes, guid);
+                bytes.extend_from_slice(&[0, 1, 1]);
+                bytes.extend_from_slice(&suffix.to_le_bytes());
+            }
+            let meta = crate::metastream::MetaStream {
+                types,
+                records,
+                secondary_records: Vec::new(),
+            };
+            let presentations = body_presentations(&bytes, &meta).expect("body frame");
+            presentations
+                .into_iter()
+                .find_map(|presentation| presentation.name)
         };
-        let presentations = body_presentations(&bytes, &meta).expect("named presentation frame");
-        assert_eq!(presentations.len(), 1);
-        assert_eq!(presentations[0].material, None);
-        assert_eq!(presentations[0].name, None);
+        let plate = Some("Plate".to_string());
+        for bare in [false, true] {
+            for node in [
+                None,
+                Some((node_guid, entity)),
+                Some((other_guid, entity + 1)),
+            ] {
+                assert_eq!(
+                    decode(bare, unrelated, BODY_SCENE_NODE_TYPE_GUID, node),
+                    plate,
+                    "{bare} {node:?}"
+                );
+            }
+            for (target, type_guid, node) in [
+                (unrelated, BREP_CONTAINER_TYPE_GUID, None),
+                (unrelated + 1, BODY_SCENE_NODE_TYPE_GUID, None),
+                (0, BODY_SCENE_NODE_TYPE_GUID, None),
+                (
+                    unrelated,
+                    BODY_SCENE_NODE_TYPE_GUID,
+                    Some((node_guid, entity + 1)),
+                ),
+            ] {
+                assert_eq!(
+                    decode(bare, target, type_guid, node),
+                    None,
+                    "{bare} {target} {type_guid} {node:?}"
+                );
+            }
+        }
     }
 
     #[test]
