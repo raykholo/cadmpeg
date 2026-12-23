@@ -60,10 +60,8 @@ Extent kind `15` uses a start reference plane at +268 and an end reference
 plane at +296, or zero at +296 and an end-face topology proxy at +240.
 The side slot holds `1` or `2`, or names no object. The end reference plane
 can be tilted. The decoder charges `feature.limit-planes-assumed` (§6.2).
-The meaning of the side for two planes that cross inside the profile is open;
-the decoder keeps the stored order with `feature.limit-order-assumed`. Save one
-extent between crossing planes with side `1` and with side `2`, and compare the
-walls. The part of a picked body that ends the extent is open; the decoder
+The rule that selects a wedge between two planes that cross inside the profile
+is open (DR-NEW-A). The part of a picked body that ends the extent is open; the decoder
 charges `feature.limit-body-assumed`. Save an extent that ends at a
 construction surface which the profile sweep meets twice, with both sides.
 The feature that supplies a picked body is not stated: the decoder does not
@@ -78,6 +76,14 @@ point. Repeat for one protrusion and one cutout. For each limiting selection,
 save one further copy that changes only the selected face or point. Supply
 STEP exports and verify the selections after reopen. Keep all other feature
 parameters fixed.
+
+### DR-NEW-A. Wedge between crossing limit planes
+
+**Question.** Which rule selects the wedge that an extent of kind `15` uses when its two limiting planes cross inside the profile?
+
+**Known.** The feature uses one of the two wedges. An exchange of the start and end planes does not change the wedge. The side slot can be empty in such a feature. The edge list of the feature object (§6.2) states the edges of the wedge in the saved state, so the decoder reads the wedge of a saved document. The list does not state the rule that selects the wedge after an edit. In the documents read, the wedge is the one with the larger part of the profile, and other rules select the same wedge.
+
+**Need.** Start from a block with a cutout between two planes that cross inside a rectangular profile. Save one copy with the crossing line moved so that the other wedge has the larger part of the profile. Save one copy with the normal of one plane reversed, one copy with the profile plane on the other side of the block, and one copy with each side value. Save a copy whose profile has only arcs. Export STEP of each copy and compare the cut wedge, the side slot and the edge list.
 
 ### DR-1097. Body role values and the position of body records
 

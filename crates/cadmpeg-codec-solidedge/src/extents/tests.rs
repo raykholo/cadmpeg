@@ -855,6 +855,7 @@ fn tilted_limits_faces_and_shifted_profiles() {
                     side: Some(side),
                     plane: false,
                     face: Some(&[]),
+                    tail: &[],
                 },
                 count,
             ));
@@ -888,6 +889,7 @@ fn tilted_limits_faces_and_shifted_profiles() {
                     side: Some(2.0),
                     plane,
                     face,
+                    tail: &[],
                 },
                 count,
             ));
@@ -919,6 +921,7 @@ fn between_with_side(planes: [([f64; 3], [f64; 3]); 2], side: Option<f64>) -> De
             side,
             plane: true,
             face: None,
+            tail: &[],
         },
         1,
     ))
@@ -936,29 +939,112 @@ fn the_lower_plane_starts_the_extent_with_any_side() {
             for side in [None, Some(1.0), Some(2.0)] {
                 let result = between_with_side(planes, side);
                 assert_eq!(limit_normals(&result), normals);
-                assert!(!codes(&result).contains(&"feature.limit-order-assumed".to_owned()));
+                assert!(!has_code(&result, "feature.limit-order-assumed"));
+                assert!(!has_code(&result, "feature.limit-wedge-unread"));
                 assert_eq!(design_errors(&result), Vec::<String>::new());
             }
         }
     }
 }
 
+/// The root plane and a plane that runs from 4 mm to -3.5 mm over the square.
+/// They cross at `x = 16/3` mm.
+const CROSSING: [([f64; 3], [f64; 3]); 2] = [
+    ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+    ([0.0, 0.0, 0.004], [0.6, 0.0, 0.8]),
+];
+
+/// An edge on the line where the planes of [`CROSSING`] meet, an edge on the
+/// root plane at `x` and an edge on the tilted plane at `x`, in metres.
+fn wedge_edges(x: f64) -> [[[f64; 3]; 2]; 3] {
+    let meets = 0.016 / 3.0;
+    let height = 0.004 - 0.75 * x;
+    [
+        [[meets, 0.0, 0.0], [meets, 0.01, 0.0]],
+        [[x, 0.0, 0.0], [x, 0.01, 0.0]],
+        [[x, 0.01, height], [x, 0.0, height]],
+    ]
+}
+
+/// An extent between the crossing planes of a feature that stores `tail`.
+fn crossing(planes: [([f64; 3], [f64; 3]); 2], side: Option<f64>, tail: &[u8]) -> DecodeResult {
+    decode(crate::test_support::limit_extent_document(
+        CUTOUT,
+        &XY,
+        &square(),
+        planes,
+        EndLimits {
+            side,
+            tail,
+            ..EndLimits::PLANE
+        },
+        1,
+    ))
+}
+
+fn has_code(result: &DecodeResult, code: &str) -> bool {
+    codes(result).iter().any(|found| found == code)
+}
+
 #[test]
-fn planes_that_cross_in_the_profile_keep_their_stored_order_as_an_assumption() {
-    // The tilted plane runs from 4 mm to -3.5 mm over the square.
-    let root = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
-    let crossing = ([0.0, 0.0, 0.004], [0.6, 0.0, 0.8]);
-    for (planes, normals) in [
-        ([root, crossing], [0.0, 0.6]),
-        ([crossing, root], [0.6, 0.0]),
-    ] {
+fn planes_that_cross_in_the_profile_keep_their_stored_order_without_edges() {
+    let [root, tilted] = CROSSING;
+    for (planes, normals) in [([root, tilted], [0.0, 0.6]), ([tilted, root], [0.6, 0.0])] {
         for side in [None, Some(1.0), Some(2.0)] {
-            let result = between_with_side(planes, side);
+            let result = crossing(planes, side, &[]);
             assert_eq!(limit_normals(&result), normals);
-            assert!(codes(&result).contains(&"feature.limit-order-assumed".to_owned()));
-            assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+            assert!(has_code(&result, "feature.limit-wedge-unread"));
+            assert!(!has_code(&result, "feature.limit-order-assumed"));
+            assert!(!has_code(&result, "feature.extent-unread"));
             assert_eq!(design_errors(&result), Vec::<String>::new());
         }
+    }
+}
+
+#[test]
+fn the_stored_edges_select_the_wedge_between_crossing_planes() {
+    // The tilted plane is the upper one at x = 0 and the lower one at 10 mm.
+    let [root, tilted] = CROSSING;
+    for (x, normals) in [(0.0, [0.0, 0.6]), (0.01, [0.6, 0.0])] {
+        let edges = crate::test_support::solid_edge_list(3, &wedge_edges(x));
+        for planes in [[root, tilted], [tilted, root]] {
+            let result = crossing(planes, None, &edges);
+            assert_eq!(limit_normals(&result), normals);
+            assert!(has_code(&result, "feature.limit-wedge-assumed"));
+            assert!(!has_code(&result, "feature.limit-wedge-unread"));
+            assert_eq!(design_errors(&result), Vec::<String>::new());
+        }
+    }
+}
+
+#[test]
+fn an_edge_of_another_kind_ends_the_edges_that_select_the_wedge() {
+    let mut edges = crate::test_support::solid_edge_list(4, &wedge_edges(0.01));
+    edges.extend([1_u8, 0, 0, 0, 0, 0, 16]);
+    edges.extend([0_u8; 96]);
+    let [root, tilted] = CROSSING;
+    let result = crossing([root, tilted], None, &edges);
+    assert_eq!(limit_normals(&result), [0.6, 0.0]);
+    assert!(has_code(&result, "feature.limit-wedge-assumed"));
+}
+
+#[test]
+fn edges_that_do_not_select_one_wedge_keep_the_stored_order() {
+    use crate::test_support::solid_edge_list;
+    let (near, far) = (wedge_edges(0.0), wedge_edges(0.01));
+    let one = solid_edge_list(3, &near);
+    for tail in [
+        // Both wedges, only the common edge, two lists, more edges than bytes.
+        solid_edge_list(6, &[near, far].concat()),
+        solid_edge_list(1, &near[..1]),
+        [one.clone(), one].concat(),
+        solid_edge_list(5, &near),
+    ] {
+        let [root, tilted] = CROSSING;
+        let result = crossing([tilted, root], None, &tail);
+        assert_eq!(limit_normals(&result), [0.6, 0.0]);
+        assert!(has_code(&result, "feature.limit-wedge-unread"));
+        assert!(!has_code(&result, "feature.limit-wedge-assumed"));
     }
 }
 
@@ -975,11 +1061,13 @@ fn arcs_and_spline_poles_take_part_in_the_plane_order() {
     let half = 0.005_f64.atan2(radius - 0.006);
     let arc = Member2d::Arc([0.006 - radius, 0., radius, -half, half]);
     let spline = Member2d::Spline(&BULGE, &CLAMPED);
-    for (curve, meets, assumed) in [
-        (arc, 0.008, false),
-        (arc, 0.004, true),
-        (spline, 0.012, false),
-        (spline, 0.008, true),
+    const ORDER: &str = "feature.limit-order-assumed";
+    const WEDGE: &str = "feature.limit-wedge-unread";
+    for (curve, meets, loss) in [
+        (arc, 0.008, None),
+        (arc, 0.004, Some(WEDGE)),
+        (spline, 0.012, None),
+        (spline, 0.008, Some(ORDER)),
     ] {
         let tilted = ([meets, 0.0, 0.0], [0.6, 0.0, 0.8]);
         let result = decode(crate::test_support::limit_extent_document(
@@ -990,11 +1078,10 @@ fn arcs_and_spline_poles_take_part_in_the_plane_order() {
             EndLimits::PLANE,
             1,
         ));
-        assert_eq!(
-            codes(&result).contains(&"feature.limit-order-assumed".to_owned()),
-            assumed
-        );
-        if !assumed {
+        for code in [ORDER, WEDGE] {
+            assert_eq!(has_code(&result, code), loss == Some(code), "{code}");
+        }
+        if loss.is_none() {
             assert_eq!(limit_normals(&result), [0.0, 0.6]);
         }
     }
@@ -1011,6 +1098,7 @@ fn an_end_face_needs_the_side() {
             side: None,
             plane: false,
             face: Some(&[]),
+            tail: &[],
         },
         1,
     ));
@@ -1022,7 +1110,7 @@ fn a_height_range_orders_two_planes() {
     use super::{plane_order, PlaneOrder};
     assert_eq!(plane_order(0.0, 2.0), Some(PlaneOrder::Stored));
     assert_eq!(plane_order(-2.0, 0.0), Some(PlaneOrder::Reversed));
-    assert_eq!(plane_order(-1.0, 2.0), Some(PlaneOrder::Unproved));
+    assert_eq!(plane_order(-1.0, 2.0), Some(PlaneOrder::Crossing));
     assert_eq!(plane_order(0.0, 0.0), None);
     assert_eq!(
         plane_order(f64::INFINITY, f64::NEG_INFINITY),
@@ -1040,6 +1128,7 @@ fn end_operand(face: &[u8], side: f64) -> DecodeResult {
             side: Some(side),
             plane: false,
             face: Some(face),
+            tail: &[],
         },
         1,
     ))
@@ -1131,6 +1220,7 @@ fn missing_end_limits_leave_the_plane_extent_unresolved() {
             side: Some(2.0),
             plane: false,
             face: None,
+            tail: &[],
         },
         1,
     ));

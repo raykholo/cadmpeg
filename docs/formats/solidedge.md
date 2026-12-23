@@ -922,10 +922,46 @@ exactly one end operand. For two planes, it compares intersection heights along
 the profile normal over the sketch curves that read. A spline counts with its
 poles, because it lies in their convex hull. The lower plane starts the span. Planes that touch at the edge of the profile keep this order.
 The side does not order two planes: with side `2` the end plane can be the
-lower one, and the side can be empty. When the planes cross inside the
-profile or among the poles of a spline, or no curve establishes the order, the
-decoder assumes that the span runs from the stored start plane to the stored
-end plane and charges `feature.limit-order-assumed`.
+lower one, and the side can be empty. The solid between two planes does not
+depend on which plane is the start operand. A limiting reference plane can lie
+on a planar construction surface or on a planar face. Its normal can point to
+either side.
+
+When the planes cross among the poles of a spline but not on a curve that
+reads, or no curve reads, the decoder assumes that the span runs from the
+stored start plane to the stored end plane and charges
+`feature.limit-order-assumed`.
+
+Two planes that cross inside the profile bound two wedges. The feature uses
+one wedge only, and the other wedge does not change the body. The slots do not
+name the wedge. The edge list of the feature object shows it. A protrusion or
+cutout object can store one edge list after its parameter slots:
+
+| List offset | Field |
+| ---: | --- |
+| 0 | `u32` `1` |
+| 4 | `u32` edge count |
+| 8 | the edges, one after the other |
+
+| Edge offset | Field |
+| ---: | --- |
+| 0 | `u32` `1` |
+| 4 | `u16` `0` |
+| 6 | the edge record, which starts with its kind byte (§15.6) |
+
+An edge with a straight edge record has 71 bytes. The edges bound the solid
+that the feature adds or removes, in the part frame and in metres. The
+decoder reads the edges up to the first record that is not a straight edge.
+When these edges lie on one side of the line where the planes cross, the
+decoder assumes that they bound the wedge that the feature uses. The span then
+starts at the plane that is the lower one over that wedge: in the other wedge
+the start plane is the upper one. This order does not depend on the stored
+order of the planes. The feature charges `feature.limit-wedge-assumed`. An
+object without a list that starts with a straight edge, with more than one such
+list, or with edges on both sides of the line does not select a wedge. The span
+then keeps the stored order and the feature charges `feature.limit-wedge-unread`
+(DR-NEW-A).
+
 A plane perpendicular to the profile plane, or limits that coincide over the
 profile, leave the feature unresolved with `feature.extent-unread`.
 

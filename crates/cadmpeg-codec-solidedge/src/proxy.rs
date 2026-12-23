@@ -19,7 +19,7 @@ use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::extents::MM_PER_M;
-use crate::layout::{bend_arc, spline_face, topology_proxy};
+use crate::layout::{bend_arc, solid_edge, solid_edge_list, spline_face, topology_proxy};
 use crate::psm::Object;
 
 /// The class of a topology proxy.
@@ -156,6 +156,44 @@ fn edge_line_at(bytes: &[u8], at: usize) -> Option<EdgeLine> {
         direction,
         length: length * MM_PER_M,
     })
+}
+
+/// The straight edges of the solid that a feature object stores after `from`,
+/// up to the first record that holds no straight edge (§6.2). Empty where the
+/// object stores no list of edges that starts with a straight edge, or more
+/// than one.
+pub(crate) fn solid_edges(bytes: &[u8], from: usize) -> Vec<EdgeLine> {
+    let edge = |at: usize| {
+        if View::u32_le_at(bytes, at)? != solid_edge::ONE_VALUE
+            || View::u16_le_at(bytes, at.checked_add(solid_edge::ZERO)?)? != solid_edge::ZERO_VALUE
+        {
+            return None;
+        }
+        edge_line_at(bytes, at.checked_add(solid_edge::KIND)?)
+    };
+    let list = |at: usize| {
+        let first = at.checked_add(solid_edge_list::LEN)?;
+        if View::u32_le_at(bytes, at)? != solid_edge_list::ONE_VALUE {
+            return None;
+        }
+        let count = bounded_len(
+            u64::from(View::u32_le_at(
+                bytes,
+                at.checked_add(solid_edge_list::COUNT)?,
+            )?),
+            solid_edge::LEN,
+            bytes.len().checked_sub(first)?,
+        )?;
+        let edges: Vec<_> = (0..count)
+            .map_while(|index| edge(first.checked_add(index.checked_mul(solid_edge::LEN)?)?))
+            .collect();
+        (!edges.is_empty()).then_some(edges)
+    };
+    let mut lists = (from..bytes.len()).filter_map(list);
+    match (lists.next(), lists.next()) {
+        (Some(edges), None) => edges,
+        _ => Vec::new(),
+    }
 }
 
 /// The point a vertex proxy stores, in millimetres. `None` where the proxy

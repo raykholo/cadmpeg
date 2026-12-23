@@ -1509,6 +1509,38 @@ pub(crate) mod between_planes_slots {
     pub(crate) const END_PLANE: usize = 296;
 }
 
+/// Byte offsets for the `solid_edge_list` record.
+///
+/// Spec §6.2. Record length 8 B.
+///
+/// ```text
+/// The edges follow the record.
+/// ```
+pub(crate) mod solid_edge_list {
+    /// Record length in bytes. Spec §6.2.
+    pub(crate) const LEN: usize = 8;
+    /// Stated value of `one` (`u32`). Spec §6.2.
+    pub(crate) const ONE_VALUE: u32 = 0x0000_0001;
+    /// Offset of `count` (`u32`, little-endian). Spec §6.2.
+    pub(crate) const COUNT: usize = 4;
+}
+
+/// Byte offsets for the `solid_edge` record.
+///
+/// Spec §6.2. Record length 71 B.
+pub(crate) mod solid_edge {
+    /// Record length in bytes. Spec §6.2.
+    pub(crate) const LEN: usize = 71;
+    /// Stated value of `one` (`u32`). Spec §6.2.
+    pub(crate) const ONE_VALUE: u32 = 0x0000_0001;
+    /// Offset of `zero` (`u16`, little-endian). Spec §6.2.
+    pub(crate) const ZERO: usize = 4;
+    /// Stated value of `zero` (`u16`). Spec §6.2.
+    pub(crate) const ZERO_VALUE: u16 = 0x0000;
+    /// Offset of `kind` (`u8`). Spec §6.2.
+    pub(crate) const KIND: usize = 6;
+}
+
 /// Byte offsets for the `sweep_profile_lists` record.
 ///
 /// Spec §5.3. Record length 64 B.

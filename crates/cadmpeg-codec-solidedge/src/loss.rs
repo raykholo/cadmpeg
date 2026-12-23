@@ -98,6 +98,8 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureKeyPointSidesAssumed,
     FeatureLimitPlanesAssumed,
     FeatureLimitOrderAssumed,
+    FeatureLimitWedgeAssumed,
+    FeatureLimitWedgeUnread,
     FeatureLimitBodyAssumed,
     FeatureProfileCombinationAssumed,
     FeaturePlaneConstructionAssumed,
@@ -463,6 +465,13 @@ impl SolidEdgeLossCode {
                 "feature.limit-order-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
+            Self::FeatureLimitWedgeAssumed => (
+                "feature.limit-wedge-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureLimitWedgeUnread => {
+                ("feature.limit-wedge-unread", LossTaxonomy::DecodeDiagnostic)
+            }
             Self::FeatureLimitBodyAssumed => {
                 ("feature.limit-body-assumed", LossTaxonomy::DecodeDiagnostic)
             }

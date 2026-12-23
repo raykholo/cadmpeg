@@ -1955,6 +1955,37 @@ Unstated regions:
 - `244..268` (24 B): Parameter slot framing.
 - `272..296` (24 B): Parameter slot framing.
 
+## `solid_edge_list`
+
+Spec §6.2 · layout: byte offsets · size: 8 B
+
+The edges follow the record.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `one` | `u32` | little | spec | \| 0 \| `u32` `1` \| · value `1` |
+| 4 | 4 | `count` | `u32` | little | spec | \| 4 \| `u32` edge count \| |
+
+## `solid_edge`
+
+Spec §6.2 · layout: byte offsets · size: 71 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `one` | `u32` | little | spec | \| 0 \| `u32` `1` \| · value `1` |
+| 4 | 2 | `zero` | `u16` | little | spec | \| 4 \| `u16` `0` \| · value `0` |
+| 6 | 1 | `kind` | `u8` | little | spec | \| 6 \| the edge record, which starts with its kind byte (§15.6) \| · value `3` |
+
+Unstated regions:
+
+- `7..71` (64 B): The fields of a straight edge record after its kind byte (§15.6).
+
 ## `sweep_profile_lists`
 
 Spec §5.3 · layout: byte offsets · size: 64 B

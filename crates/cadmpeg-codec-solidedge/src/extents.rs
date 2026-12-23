@@ -380,8 +380,54 @@ enum PlaneOrder {
     Stored,
     /// The end plane is the lower one.
     Reversed,
-    /// The planes cross in the profile, or no curve of the profile reads.
+    /// The planes cross on a curve of the profile.
+    Crossing,
+    /// The planes cross among the poles of a spline, or no curve of the
+    /// profile reads.
     Unproved,
+}
+
+/// The range of the height of the end plane over the start plane, in
+/// millimetres.
+#[derive(Clone, Copy)]
+struct HeightRange {
+    low: f64,
+    high: f64,
+}
+
+impl HeightRange {
+    const EMPTY: Self = Self {
+        low: f64::INFINITY,
+        high: f64::NEG_INFINITY,
+    };
+
+    fn include(&mut self, value: f64) {
+        self.low = self.low.min(value);
+        self.high = self.high.max(value);
+    }
+
+    fn order(self) -> Option<PlaneOrder> {
+        plane_order(self.low, self.high)
+    }
+}
+
+/// Where two limiting planes cross in the profile, the order that the solid
+/// of the feature gives them: the edges that the feature object stores lie in
+/// one wedge (§6.2). `None` where no edge reads or the edges do not lie in one
+/// wedge.
+fn wedge_order(
+    object: &Object<'_>,
+    end: usize,
+    height: impl Fn(Vector3) -> f64,
+) -> Option<PlaneOrder> {
+    let mut range = HeightRange::EMPTY;
+    for edge in crate::proxy::solid_edges(object.bytes, end) {
+        range.include(height(edge.start));
+        range.include(height(edge.end()));
+    }
+    range
+        .order()
+        .filter(|order| matches!(order, PlaneOrder::Stored | PlaneOrder::Reversed))
 }
 
 /// The order of two planes whose height difference over the profile runs from
@@ -395,7 +441,7 @@ fn plane_order(low: f64, high: f64) -> Option<PlaneOrder> {
     match (above, below) {
         (true, false) => Some(PlaneOrder::Stored),
         (false, true) => Some(PlaneOrder::Reversed),
-        (true, true) => Some(PlaneOrder::Unproved),
+        (true, true) => Some(PlaneOrder::Crossing),
         (false, false) => None,
     }
 }
@@ -513,40 +559,73 @@ fn between_planes(
             second.1.z - first.1.z,
         );
         let constant = second.0 - first.0;
-        let mut low = f64::INFINITY;
-        let mut high = f64::NEG_INFINITY;
-        let mut include = |value: f64| {
-            low = low.min(value);
-            high = high.max(value);
-        };
+        let above = |point: Vector3| constant + gradient.dot(point);
+        let mut curves = HeightRange::EMPTY;
         if gradient.norm() <= EPS_LIMIT_PARALLEL {
-            include(constant);
+            curves.include(constant);
         }
         for profile in run.geometry {
-            for point in profile.points.iter().chain(&profile.poles) {
-                include(constant + gradient.dot(*point));
+            for point in &profile.points {
+                curves.include(above(*point));
             }
             for arc in &profile.arcs {
-                let base = constant + gradient.dot(arc.centre);
+                let base = above(arc.centre);
                 let (u, v) = (gradient.dot(arc.u), gradient.dot(arc.v));
                 let at = |t: f64| base + u * t.cos() + v * t.sin();
-                include(at(arc.start));
-                include(at(arc.start + arc.sweep));
+                curves.include(at(arc.start));
+                curves.include(at(arc.start + arc.sweep));
                 let peak = v.atan2(u);
                 for t in [peak, peak + std::f64::consts::PI] {
                     if (t - arc.start).rem_euclid(std::f64::consts::TAU) <= arc.sweep {
-                        include(at(t));
+                        curves.include(at(t));
                     }
                 }
             }
         }
-        let order = plane_order(low, high).ok_or("the limiting planes coincide in the profile")?;
-        let note = (order == PlaneOrder::Unproved).then(|| {
-            SolidEdgeLossCode::FeatureLimitOrderAssumed.note(format!(
-                "feature object {:#x}: the profile curves do not establish the order of the limiting planes; the extent is assumed to run from the stored start plane to the stored end plane",
-                object.id
-            ))
-        });
+        let mut hull = curves;
+        for pole in run.geometry.iter().flat_map(|profile| &profile.poles) {
+            hull.include(above(*pole));
+        }
+        let order = if curves.order() == Some(PlaneOrder::Crossing) {
+            PlaneOrder::Crossing
+        } else {
+            match hull
+                .order()
+                .ok_or("the limiting planes coincide in the profile")?
+            {
+                PlaneOrder::Crossing => PlaneOrder::Unproved,
+                order => order,
+            }
+        };
+        let note = |code: SolidEdgeLossCode, reading: &str| {
+            Some(code.note(format!("feature object {:#x}: {reading}", object.id)))
+        };
+        let (order, note) = match order {
+            PlaneOrder::Stored | PlaneOrder::Reversed => (order, None),
+            PlaneOrder::Crossing => match wedge_order(object, end, above) {
+                Some(order) => (
+                    order,
+                    note(
+                        SolidEdgeLossCode::FeatureLimitWedgeAssumed,
+                        "the limiting planes cross in the profile; the feature is assumed to use only the wedge that holds its stored edges, where the start limit is the lower plane",
+                    ),
+                ),
+                None => (
+                    order,
+                    note(
+                        SolidEdgeLossCode::FeatureLimitWedgeUnread,
+                        "the limiting planes cross in the profile and the stored edges do not select one of the two wedges; the limits keep their stored order",
+                    ),
+                ),
+            },
+            PlaneOrder::Unproved => (
+                order,
+                note(
+                    SolidEdgeLossCode::FeatureLimitOrderAssumed,
+                    "the profile curves do not establish the order of the limiting planes; the extent is assumed to run from the stored start plane to the stored end plane",
+                ),
+            ),
+        };
         (Limit::ToPlane(plane), order == PlaneOrder::Reversed, note)
     } else {
         let (face, class) = named(cluster, types, face_id, "end face")?;

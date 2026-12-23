@@ -4631,6 +4631,67 @@ source = "spec"
 anchor = "`ReferencePlaneObject` (§8.2); this can be the profile plane. Slot +296 names"
 
 [[record]]
+name = "solid_edge_list"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
+section = "6.2"
+anchor = "cutout object can store one edge list after its parameter slots:"
+size = 8
+note = "The edges follow the record."
+
+[[record.field]]
+name = "one"
+offset = 0
+type = "u32"
+value = 1
+source = "spec"
+anchor = "| 0 | `u32` `1` |"
+
+[[record.field]]
+name = "count"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32` edge count |"
+
+[[record]]
+name = "solid_edge"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
+section = "6.2"
+anchor = "An edge with a straight edge record has 71 bytes."
+size = 71
+
+[[record.field]]
+name = "one"
+offset = 0
+type = "u32"
+value = 1
+source = "spec"
+anchor = "| 0 | `u32` `1` |"
+
+[[record.field]]
+name = "zero"
+offset = 4
+type = "u16"
+value = 0
+source = "spec"
+anchor = "| 4 | `u16` `0` |"
+
+[[record.field]]
+name = "kind"
+offset = 6
+type = "u8"
+value = 3
+source = "spec"
+anchor = "| 6 | the edge record, which starts with its kind byte (§15.6) |"
+
+[[record.gap]]
+offset = 7
+size = 64
+note = "The fields of a straight edge record after its kind byte (§15.6)."
+
+[[record]]
 name = "sweep_profile_lists"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches.rs"

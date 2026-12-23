@@ -997,6 +997,29 @@ pub(crate) struct EndLimits<'a> {
     pub(crate) side: Option<f64>,
     pub(crate) plane: bool,
     pub(crate) face: Option<&'a [u8]>,
+    /// Bytes that the feature object stores after its slots.
+    pub(crate) tail: &'a [u8],
+}
+
+/// The edge list of a feature object, with one straight edge for each pair of
+/// end points, in metres (§6.2). `count` is the stated number of edges.
+pub(crate) fn solid_edge_list(count: u32, edges: &[[[f64; 3]; 2]]) -> Vec<u8> {
+    let mut bytes = 1_u32.to_le_bytes().to_vec();
+    bytes.extend(count.to_le_bytes());
+    for [start, end] in edges {
+        let step = [0, 1, 2].map(|axis| end[axis] - start[axis]);
+        let length = step.iter().map(|value| value * value).sum::<f64>().sqrt();
+        bytes.extend([1_u8, 0, 0, 0, 0, 0, 3]);
+        for value in start
+            .iter()
+            .copied()
+            .chain(step.map(|value| value / length))
+            .chain([0.0, length])
+        {
+            bytes.extend(value.to_le_bytes());
+        }
+    }
+    bytes
 }
 
 /// A topology proxy object of `entity_kind`, frame included. It states the body
@@ -1040,6 +1063,7 @@ impl EndLimits<'_> {
         side: Some(2.0),
         plane: true,
         face: None,
+        tail: &[],
     };
 }
 
@@ -1055,6 +1079,7 @@ pub(crate) fn limit_extent_document(
     let base = body.len() - 72 - 4;
     let end = base + 20 * (count - 1);
     body.resize(end + 304, 0);
+    body.extend(limits.tail);
     let mut extra = Vec::new();
     for index in 0..count {
         let set = EXTENT_SET + u32::try_from(index).unwrap() * 1000;
