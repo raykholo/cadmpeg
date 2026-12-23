@@ -71,6 +71,10 @@ enum RecipeReading {
     /// faces that carry every persistent name of their operands.
     EveryName,
     StaleReference,
+    /// Its prefix operands that bind no tagged face take the faces of the
+    /// feature their first Design reference names, and its nodes bind one
+    /// complete face boundary one to one.
+    FeatureSide,
 }
 
 fn select_recipe_face(
@@ -91,6 +95,10 @@ fn select_recipe_face(
         )),
         RecipeReading::EveryName => crate::loss::F3dLossCode::FeatureExtrudeFaceRecipeEveryNameAssumed.note(format!(
             "Face operand {} binds several complete counted boundaries and selects preceding face {face}, the one whose nodes bind faces that carry every persistent name of their prefix operands.",
+            operand.id
+        )),
+        RecipeReading::FeatureSide => crate::loss::F3dLossCode::FeatureFaceRecipeFeatureSideAssumed.note(format!(
+            "Face operand {} selects preceding face {face} by a complete counted boundary whose untagged prefix operands bind the faces of the feature they name.",
             operand.id
         )),
     };
@@ -151,6 +159,49 @@ fn select_removed_face(
     operand
         .historical_support_contexts
         .retain(|context| deleted.contains(&context.active_face_slot));
+}
+
+/// Keep the selection of a `DeleteFace` member where the operation deletes
+/// every selected face. Of a selection with one deleted face, keep that face
+/// under a loss that names the others. Any other selection is dropped, and the
+/// member stays native. Without the faces that the operation deletes, the
+/// selection stands under a loss.
+fn keep_deleted_face(
+    operand: &mut crate::records::topology::face::DesignFaceOperand,
+    deleted: Option<&std::collections::HashSet<i64>>,
+    withdrawals: &mut super::fallback_face::Withdrawals,
+) {
+    if operand.resolved_face_slots.is_empty() {
+        return;
+    }
+    let Some(deleted) = deleted else {
+        withdrawals.losses.push(
+            crate::loss::F3dLossCode::FeatureDeleteFaceUnconfirmed.note(format!(
+                "Face operand {} selects faces {:?} with no complete transition interval that shows their deletion.",
+                operand.id, operand.resolved_face_slots
+            )),
+        );
+        return;
+    };
+    let (removed, kept): (Vec<_>, Vec<_>) = operand
+        .resolved_face_slots
+        .iter()
+        .copied()
+        .partition(|slot| deleted.contains(slot));
+    if kept.is_empty() {
+        return;
+    }
+    operand.resolved_face_slots = if let [face] = removed[..] {
+        withdrawals.losses.push(
+            crate::loss::F3dLossCode::FeatureDeleteFaceKeptCandidateDropped.note(format!(
+                "Face operand {} selects face {face}, the one of its candidate faces that the operation deletes; it drops the kept faces {kept:?}.",
+                operand.id
+            )),
+        );
+        removed
+    } else {
+        Vec::new()
+    };
 }
 
 fn stale_reference_face(
@@ -765,10 +816,54 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
             recipe_face = recipe_index.resolve_every_name(operand);
             reading = RecipeReading::EveryName;
         }
+        if recipe_face.is_none()
+            && feature_family == Some(crate::design::DesignFeatureFamily::Extrude)
+            && is_profile_operand(operand, scope, operand_groups)
+        {
+            let mut tagged = HashMap::<i64, Vec<i64>>::new();
+            for reference in &operand.recipe_references {
+                if reference.design_reference < 0
+                    || tagged.contains_key(&reference.design_reference)
+                {
+                    continue;
+                }
+                let faces = historical_recipe_faces(
+                    reference.design_reference,
+                    topology,
+                    recipe_topologies,
+                )?
+                .iter()
+                .filter_map(|face| stable_ref(face.as_str()))
+                .collect();
+                tagged.insert(reference.design_reference, faces);
+            }
+            let recipe_index = face_recipes.get(topology, super::face_recipe::FaceRecipeIndex::new);
+            match recipe_index.resolve_feature_side_lanes(operand, &|reference| {
+                tagged.get(&reference).cloned().unwrap_or_default()
+            }) {
+                Ok(face) => {
+                    recipe_face = face;
+                    reading = RecipeReading::FeatureSide;
+                }
+                Err(cadmpeg_core::decode::BudgetExhausted) => withdrawals.losses.push(
+                    crate::loss::F3dLossCode::FaceRecipeMatchWorkExceeded.note(format!(
+                        "Operand {} exhausted MAX_FACE_RECIPE_MATCH_WORK while assigning counted face nodes to the faces of the feature its prefix operands name; its source recipe is retained.",
+                        operand.id
+                    )),
+                ),
+            }
+        }
     }
     if scope.kind() == crate::records::feature::scope::DesignFeatureKind::DeleteFace {
         if let Some(face) = recipe_face {
-            select_recipe_face(operand, face, reading, withdrawals);
+            let deleted = face_deletions_across_state_chain(history, state, previous_state_id);
+            if deleted
+                .as_ref()
+                .is_none_or(|deleted| deleted.contains(&face))
+            {
+                select_recipe_face(operand, face, reading, withdrawals);
+            }
+            keep_deleted_face(operand, deleted.as_ref(), withdrawals);
             return Ok(());
         }
     }
@@ -1154,6 +1249,10 @@ let mut groups=matching_groups();
     if scope.kind() == crate::records::feature::scope::DesignFeatureKind::SurfaceDeleteFace {
         let deleted = face_deletions_across_state_chain(history, state, previous_state_id);
         select_removed_face(operand, deleted.as_ref(), withdrawals);
+    }
+    if scope.kind() == crate::records::feature::scope::DesignFeatureKind::DeleteFace {
+        let deleted = face_deletions_across_state_chain(history, state, previous_state_id);
+        keep_deleted_face(operand, deleted.as_ref(), withdrawals);
     }
     if feature_family == Some(crate::design::DesignFeatureFamily::Extrude)
         && operand.resolved_face_slots.is_empty()

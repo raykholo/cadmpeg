@@ -66,12 +66,14 @@ const ANGLE_AFTER_NAME: usize = revolve_slots::ANGLE;
 pub(crate) const KIND_FINITE: f64 = 13.0;
 pub(crate) const KIND_THROUGH_NEXT: f64 = 14.0;
 const KIND_FROM_TO: f64 = 15.0;
+/// A full turn of a revolved feature.
+const KIND_FULL_TURN: f64 = 17.0;
 const KIND_KEY_POINT: f64 = 72.0;
 pub(crate) const KIND_THROUGH_ALL: f64 = 16.0;
 /// The side values (§6.2).
 pub(crate) const SIDE_AGAINST: f64 = 1.0;
 pub(crate) const SIDE_ALONG: f64 = 2.0;
-const SIDE_BOTH: f64 = 3.0;
+pub(crate) const SIDE_BOTH: f64 = 3.0;
 /// Both sides of an extent that ends at faces or runs through all material.
 const SIDE_BOTH_THROUGH: f64 = 6.0;
 
@@ -99,14 +101,15 @@ enum Shape {
     /// An extruded protrusion (`cut` false) or cutout (`cut` true).
     Extrude { cut: bool },
     /// A revolved protrusion.
-    Revolve,
+    Revolve { cut: bool },
 }
 
 fn shape(function: &str) -> Option<Shape> {
     Some(match function {
         "JMProtrusionFunction" => Shape::Extrude { cut: false },
-        "JMCutoutFunction" => Shape::Extrude { cut: true },
-        "JMRevolvedProtrusionFunction" => Shape::Revolve,
+        "JMCutoutFunction" | crate::features::SHEET_CUTOUT_FUNCTION => Shape::Extrude { cut: true },
+        "JMRevolvedProtrusionFunction" => Shape::Revolve { cut: false },
+        "JMRevolvedCutoutFunction" => Shape::Revolve { cut: true },
         _ => return None,
     })
 }
@@ -778,8 +781,10 @@ fn revolve(
     losses: &mut Vec<LossNote>,
 ) -> Result<FeatureOperation, String> {
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
-    if !is(kind, KIND_FINITE) {
-        return Err(format!("the extent kind {kind} of a revolve is not 13"));
+    if !is(kind, KIND_FINITE) && !is(kind, KIND_FULL_TURN) {
+        return Err(format!(
+            "the extent kind {kind} of a revolve is not 13 or 17"
+        ));
     }
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
     let axis = axis(cluster, types, object, end)?;
@@ -819,7 +824,7 @@ fn revolve(
             object.id
         )));
     }
-    Ok(FeatureOperation::Revolve(Box::new(Revolve {
+    let operation = FeatureOperation::Revolve(Box::new(Revolve {
         profile: profile_selection(&profile.id)?,
         loops: None,
         axis: Some(Construction::<kinds::Axis> {
@@ -831,7 +836,14 @@ fn revolve(
         output: output(false),
         native_options: BTreeMap::new(),
         source_settings: BTreeMap::new(),
-    })))
+    }));
+    if is(kind, KIND_FULL_TURN) && !is(angle, std::f64::consts::TAU) {
+        losses.push(SolidEdgeLossCode::FeatureRevolveAngleAssumed.note(format!(
+            "feature object {:#x}: extent kind 17 is a full turn, but the stored sweep angle is smaller; the stored angle is assumed to be the extent",
+            object.id
+        )));
+    }
+    Ok(operation)
 }
 
 /// The model-space point of profile coordinates (`u`, `v`), in millimetres.
@@ -1008,17 +1020,25 @@ pub(crate) fn project(
                 };
                 let (mut operation, profile_side_unread) =
                     extrude(cluster, types, &object, end, cut, &run)?;
-                match open_side::read(cluster, types, &object, end, &profiles, &run) {
-                    Ok(options) => {
+                match open_side::read(ir, cluster, types, &object, end, &profiles, &run) {
+                    Ok((options, several)) => {
+                        if !options.is_empty() {
+                            losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(
+                                format!(
+                                    "feature object {:#x}: the side of the open profile is assumed to follow the walk that the first listed member sets, with the profile normal towards the viewer",
+                                    object.id
+                                ),
+                            ));
+                        }
+                        if several {
+                            losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(
+                                format!(
+                                    "feature object {:#x}: the profile has several open chains; its side is assumed to select the material of each chain",
+                                    object.id
+                                ),
+                            ));
+                        }
                         if let FeatureOperation::Extrude(extrude) = &mut operation {
-                            if !options.is_empty() {
-                                losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(
-                                    format!(
-                                        "feature object {:#x}: the side of the open profile is assumed to follow the stored direction of its lines, with the profile normal towards the viewer",
-                                        object.id
-                                    ),
-                                ));
-                            }
                             extrude.native_options.extend(options);
                         }
                     }
@@ -1093,7 +1113,7 @@ pub(crate) fn project(
                 unread += usize::from(profile_side_unread);
                 Ok(operation)
             })(),
-            Shape::Revolve => {
+            Shape::Revolve { cut } => {
                 let sketch = end
                     .checked_add(crate::sketches::PROFILE_AFTER_NAME)
                     .and_then(|at| View::u32_le_at(object.bytes, at))
@@ -1108,7 +1128,12 @@ pub(crate) fn project(
                 else {
                     continue;
                 };
-                revolve(cluster, types, &object, end, &profile, losses)
+                revolve(cluster, types, &object, end, &profile, losses).map(|mut operation| {
+                    if let FeatureOperation::Revolve(ref mut definition) = operation {
+                        definition.output = output(cut);
+                    }
+                    operation
+                })
             }
         };
         match read {

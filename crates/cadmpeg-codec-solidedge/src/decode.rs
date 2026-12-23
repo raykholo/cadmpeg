@@ -7,6 +7,7 @@ use cadmpeg_ir::codec::{DecodeBody, Decoded};
 use cadmpeg_ir::document::SourceMeta;
 use cadmpeg_ir::hash::digest::Sha256Digest;
 use cadmpeg_ir::ids::ProductDefinitionId;
+use cadmpeg_ir::native::NativeToken;
 use cadmpeg_ir::products::{ExternalDocument, ProductDefinition};
 use cadmpeg_ir::report::decode::DecodeTransfer;
 use cadmpeg_ir::unknown::part::{Cause, DecodeParts, GivenUpRecord, Part};
@@ -20,7 +21,11 @@ use cadmpeg_container::compound::CompoundEntry;
 use cadmpeg_parasolid::precision;
 use cadmpeg_parasolid::records::PrimaryRecords;
 
-pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded, CodecError> {
+pub(crate) fn decode(
+    ctx: &DecodeContext<'_>,
+    token: NativeToken,
+    root: View<'_>,
+) -> Result<Decoded, CodecError> {
     let snapshot = container::open(ctx, root)?;
     let mut ir = CadIr::empty();
     ir.source = Some(SourceMeta::classified(
@@ -84,6 +89,7 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
         if let Ok(cluster) = cluster {
             assembly::project(
                 ctx,
+                token,
                 &member,
                 cluster,
                 &definition,
@@ -116,14 +122,18 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
         let mut kernels = Vec::new();
         let mut given_up = Vec::new();
         let mut all_design_bodies_read = true;
+        let mut other_partitions = Vec::new();
         for (ordinal, entry) in snapshot.entries().iter().enumerate() {
             let CompoundEntry::Stream(entry) = entry else {
                 continue;
             };
-            if !member
-                .relative(entry.path())
-                .is_some_and(partition::is_primary)
-            {
+            let Some(path) = member.relative(entry.path()) else {
+                continue;
+            };
+            if !partition::is_primary(path) {
+                if partition::is_other(path) {
+                    other_partitions.push(path);
+                }
                 continue;
             }
             found = true;
@@ -242,9 +252,10 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                     |_| Ok(Ok::<_, CodecError>(())),
                 )??;
                 stored_bodies.keys.extend(brep::body_keys(&records, stream));
-                all_design_bodies_read &=
-                    records.is_terminated() && !brep::has_construction_body(&records);
-                design_bodies.extend(brep::design_bodies(&records, stream));
+                let (design, construction) = brep::body_roles(&records, &displays);
+                stored_bodies.design += design;
+                all_design_bodies_read &= records.is_terminated() && construction == 0;
+                design_bodies.extend(brep::design_bodies(&records, stream, &displays));
                 stored_resolutions.extend(resolutions);
                 Ok::<_, CodecError>(())
             })?;
@@ -263,6 +274,15 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                     given_up.push(ctx.give_up_part(part, cause, error)?);
                 }
             }
+        }
+        if !other_partitions.is_empty() {
+            body.losses
+                .push(SolidEdgeLossCode::PartitionOtherUnread.note(format!(
+                    "{} partition stream(s) are not primary partitions and their geometry is not \
+                     transferred: {}",
+                    other_partitions.len(),
+                    other_partitions.join(", ")
+                )));
         }
         if !found {
             body.losses.push(

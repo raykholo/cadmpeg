@@ -49,6 +49,7 @@ mod image;
 mod input_faces;
 pub(crate) mod joint;
 mod loft;
+mod mesh;
 mod move_faces;
 mod native_values;
 mod operation;
@@ -91,6 +92,7 @@ use cadmpeg_ir::design::ops::sketch::{RadialMeasure, SketchRelation};
 use cadmpeg_ir::design::refs::{Member, Position};
 use cadmpeg_ir::design::scope::DesignScope;
 use cadmpeg_ir::ids::{BodyId, ProductDefinitionId};
+use cadmpeg_ir::native::NativeToken;
 use cadmpeg_ir::products::{ProductDefinition, Storage};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::unknown::UnknownRecord;
@@ -109,9 +111,9 @@ pub(crate) struct Sources<'a> {
     /// The stored records of the document.
     pub(crate) records: &'a mut Records,
     /// The sketches of the document.
-    pub(crate) sketches: &'a crate::design::sketches::Sketches,
+    pub(crate) sketches: &'a mut crate::design::sketches::Sketches,
     /// Parameters already read while decoding this document.
-    pub(crate) parameters: &'a [crate::design::parameters::Parameter],
+    pub(crate) parameters: &'a mut Vec<crate::design::parameters::Parameter>,
     pub(crate) body_tails:
         Result<Vec<crate::design::decode::body_reference_tails::TailBodyNodes>, CodecError>,
 }
@@ -131,6 +133,8 @@ pub(crate) struct Walk<'a> {
 /// What the projection reads beside the native records of the document.
 #[derive(Default)]
 pub(crate) struct Reads<'a> {
+    /// The joints of the scopes, which the native records do not hold.
+    pub(crate) scope_joints: &'a [ScopeJoint],
     /// What the decode of a single document keeps, which the projection
     /// reads in place of the native records.
     pub(crate) document: Option<Sources<'a>>,
@@ -147,6 +151,15 @@ pub(crate) struct Reads<'a> {
     /// Whether the projection keeps the stored state of each scope of a
     /// placed member for the caller to walk.
     pub(crate) retain_member_scopes: bool,
+    /// Optional hook to compact unlinked source-backed native arenas before
+    /// state projection runs, pruning dropped record IDs directly from
+    /// [`Reads::pre_compact_annotations`] when provided.
+    pub(crate) pre_compact:
+        Option<fn(NativeToken, &mut CadIr, Option<&mut cadmpeg_ir::annotations::Annotations>)>,
+    /// Annotations detached from `SourceFidelity` during projection so
+    /// [`Reads::pre_compact`] can prune dropped provenance entries before state
+    /// projection runs.
+    pub(crate) pre_compact_annotations: Option<&'a mut cadmpeg_ir::annotations::Annotations>,
 }
 
 /// What the projection states beside the design.
@@ -177,6 +190,7 @@ pub(crate) struct Projected {
 /// incomplete.
 pub(crate) use body::restate_split_tool_faces;
 pub(crate) use sketch::restate_derivation_sources as restate_sketch_derivation_sources;
+pub(crate) use stored::consumed::Restated;
 pub(crate) fn restate_incomplete(
     records: &Records,
     design: &cadmpeg_ir::document::Design,
@@ -196,40 +210,35 @@ pub(crate) fn restate_incomplete(
 /// tolerance of each archive member by its identity prefix, in millimetres.
 pub(crate) fn project(
     ctx: &DecodeContext<'_>,
+    token: NativeToken,
     ir: &mut CadIr,
     depth: DecodeDepth,
-    scope_joints: &[ScopeJoint],
     linear_tolerances: &HashMap<String, f64>,
     reads: Reads<'_>,
     losses: &mut Vec<LossNote>,
 ) -> Result<Projected, CodecError> {
-    project_with_states(
-        ctx,
-        ir,
-        depth,
-        scope_joints,
-        linear_tolerances,
-        reads,
-        losses,
-    )
+    project_with_states(ctx, token, ir, depth, linear_tolerances, reads, losses)
 }
 
 pub(crate) fn project_with_states(
     ctx: &DecodeContext<'_>,
+    token: NativeToken,
     ir: &mut CadIr,
     depth: DecodeDepth,
-    scope_joints: &[ScopeJoint],
     linear_tolerances: &HashMap<String, f64>,
     reads: Reads<'_>,
     losses: &mut Vec<LossNote>,
 ) -> Result<Projected, CodecError> {
     let Reads {
+        scope_joints,
         document,
         walk,
         retain_member_scopes,
         member_scope_histories,
         root_body_slots,
         root_body_tails,
+        pre_compact,
+        pre_compact_annotations,
     } = reads;
     let (src_records, src_sketches, src_parameters, src_body_tails) = match document {
         Some(sources) => (
@@ -248,7 +257,7 @@ pub(crate) fn project_with_states(
         return Ok(Projected::default());
     }
     let mut merged;
-    let records = match (src_records, ir.native.namespace("f3d")) {
+    let records = match (src_records, ir.native.own(token)) {
         (Some(records), _) => records,
         (None, Some(namespace)) => {
             merged = Records::load(ctx, namespace)?;
@@ -272,7 +281,7 @@ pub(crate) fn project_with_states(
     );
     joint::motion_suppression(&mut stored, &records.design_joint_motions, losses);
     let merged;
-    let sketches = match src_sketches {
+    let sketches = match src_sketches.as_deref() {
         Some(sketches) => sketches,
         // The decode of each document raises the losses of this read.
         None if !history => {
@@ -313,7 +322,7 @@ pub(crate) fn project_with_states(
     // Archive composition has qualified the native identities and reads its
     // merged records. A single document reuses its earlier parameter read.
     let merged_parameters;
-    let stated = match src_parameters {
+    let stated = match src_parameters.as_deref() {
         Some(parameters) => parameters,
         None => {
             merged_parameters = crate::design::parameters::read(
@@ -518,6 +527,7 @@ pub(crate) fn project_with_states(
             &hosted_prefixes,
             &features,
             &scoped_parameters,
+            &ir.model.product_definitions,
             losses,
         );
     }
@@ -892,6 +902,16 @@ pub(crate) fn project_with_states(
         (Some(root), Some(walk)) => {
             drop(tails);
             drop_pre_state_records(records);
+            if let Some(sketches) = src_sketches {
+                *sketches = crate::design::sketches::Sketches::default();
+            }
+            if let Some(parameters) = src_parameters {
+                parameters.clear();
+                parameters.shrink_to_fit();
+            }
+            if let Some(compact) = pre_compact {
+                compact(token, ir, pre_compact_annotations);
+            }
             let mut tails = state_tails(records, Some(walk.scope_histories));
             if let Some(histories) = member_scope_histories {
                 for scope in &records.design_parameter_scopes {
@@ -906,10 +926,11 @@ pub(crate) fn project_with_states(
                     }
                 }
             }
-            let projection = states::project(ctx, ir, records, walk, &root, &tails, losses)?;
+            let projection =
+                states::project(ctx, token, ir, (records, walk), &root, &tails, losses)?;
             (carried, projected_ends) = (projection.carried, projection.projected_ends);
             marks.extend(projection.marks);
-            let cleared = state_picks::resolve_with_head_consumed(
+            let mut cleared = state_picks::resolve_with_head_consumed(
                 ir,
                 records,
                 &root.definition,
@@ -922,6 +943,9 @@ pub(crate) fn project_with_states(
                 &mut marks,
                 losses,
             )?;
+            projection
+                .restated
+                .note(losses, &mut incomplete, &mut cleared);
             restate_incomplete(
                 records,
                 &ir.design,
@@ -993,6 +1017,7 @@ fn drop_pre_state_records(records: &mut Records) {
     records.design_canvas_images = Vec::new();
     records.design_decal_images = Vec::new();
     records.design_mesh_features = Vec::new();
+    records.design_inline_meshes = Vec::new();
     records.design_component_naming_spaces = Vec::new();
     records.xref_references = Vec::new();
     records.body_visibilities = Vec::new();
@@ -1285,7 +1310,8 @@ fn joint_inputs<'a>(
         .filter(|scope| joined.contains(scope.id.as_str()))
         .filter_map(|scope| {
             let stream = crate::ids::native_stream(&scope.id)?;
-            let group = crate::design::assembly::rigid_as_built_scope(scope);
+            let rigid = crate::design::assembly::rigid_as_built_kind(scope);
+            let group = rigid.is_some_and(crate::design::assembly::RigidAsBuilt::is_group);
             let motions = crate::design::assembly::scope_joint_motions(
                 scope,
                 stream,
@@ -1298,6 +1324,7 @@ fn joint_inputs<'a>(
                         && scope.kind()
                             == crate::records::feature::scope::DesignFeatureKind::AsBuilt,
                     group,
+                    rigid,
                     additional_members: scope
                         .assembly_alignment()
                         .map_or(&[], |alignment| alignment.additional_members.as_slice()),
