@@ -328,10 +328,12 @@ pub(super) fn geometric(kind: &Kind, points: &Points<'_>) -> Option<SketchRelati
             },
             _ => return None,
         },
-        Kind::Concentric { first, second } => SketchRelation::Concentric {
-            a: entity(first),
-            b: entity(second),
-        },
+        Kind::Concentric { first, second } | Kind::Coradial { first, second } => {
+            SketchRelation::Concentric {
+                a: entity(first),
+                b: entity(second),
+            }
+        }
         Kind::Collinear { first, second } => SketchRelation::Collinear {
             a: entity(first),
             b: entity(second),
@@ -759,8 +761,9 @@ pub(super) fn offset_companion(
     Some(SketchRelation::Offset(SketchOffset { pairs, distance }))
 }
 
-/// The relation that a dimension of `kind` states beside its own: a repeated
-/// radius or diameter measures its first entity, and its entities are equal.
+/// The relation that `kind` states beside its own: a repeated radius or
+/// diameter measures its first entity, and its entities are equal. A coradial
+/// pair is concentric, and its radii are equal.
 pub(super) fn companion(kind: &Kind, points: &Points<'_>) -> Option<SketchRelation<Planar>> {
     match kind {
         Kind::RepeatedRadius { entities, .. } | Kind::RepeatedDiameter { entities, .. } => {
@@ -771,6 +774,9 @@ pub(super) fn companion(kind: &Kind, points: &Points<'_>) -> Option<SketchRelati
                     .collect(),
             })
         }
+        Kind::Coradial { first, second } => Some(SketchRelation::Equal {
+            members: vec![points.entity(first), points.entity(second)],
+        }),
         _ => None,
     }
 }

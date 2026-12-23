@@ -176,7 +176,10 @@ fn content(stored: &Record, scope: &Scope<'_>) -> Result<TextContent, String> {
             first_reference: Some(index),
             ..
         } => {
-            let parameter = crate::ids::neutral_parameter_id_of(&stored.id, index);
+            let parameter = scope
+                .records
+                .owned_parameter(&stored.id, index)
+                .ok_or_else(|| format!("names no parameter owner record {index} for its height"))?;
             let value = scope.records.stored_value(&parameter, Quantity::LENGTH);
             if !value.is_some_and(|v| scalar_close(v.get(), stored.height.get()))
                 || !scope.parameters.iter().any(|p| {
