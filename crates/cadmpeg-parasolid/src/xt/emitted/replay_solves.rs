@@ -178,9 +178,11 @@ impl Default for SharedSolves {
     }
 }
 
+/// The cache of one blend surface and what it states about each face on the
+/// surface, by the position of the face among them.
 type FaceFit = (
     Option<BlendCache>,
-    Option<super::project::site::BlendCacheIssue>,
+    Vec<(usize, super::project::site::BlendCacheIssue)>,
 );
 
 /// The changes along one main line and the solves scoped to its XMT namespace.
@@ -290,14 +292,20 @@ impl StateVersion {
             key,
             || run().map(Arc::new),
             |fit| {
-                let (fit, issue) = fit.as_ref();
-                let extra = match issue {
-                    Some(BlendCacheIssue::Unsolved {
-                        why: BlendUnsolved::RollingFit { rolling, .. },
-                        ..
-                    }) => rolling.len() + std::mem::size_of::<BlendUnsolved>(),
-                    _ => 0,
-                };
+                let (fit, issues) = fit.as_ref();
+                let extra: usize = issues
+                    .iter()
+                    .map(|(_, issue)| {
+                        std::mem::size_of_val(issue)
+                            + match issue {
+                                BlendCacheIssue::Unsolved {
+                                    why: BlendUnsolved::RollingFit { rolling, .. },
+                                    ..
+                                } => rolling.len() + std::mem::size_of::<BlendUnsolved>(),
+                                _ => 0,
+                            }
+                    })
+                    .sum();
                 surface_bytes(fit.as_ref().map(|fit| &fit.surface))?
                     .checked_add(u64_from_index(extra + std::mem::size_of::<FaceFit>()))
             },
@@ -1519,6 +1527,20 @@ impl ReplaySolves {
             key,
             || run().map(|refined| refined.map(Arc::new)),
             |chart| chart_bytes(chart.as_deref()),
+||||||| rb
+            || run().map(Arc::new),
+            |fit| {
+                let (fit, issue) = fit.as_ref();
+                let extra = match issue {
+                    Some(BlendCacheIssue::Unsolved {
+                        why: BlendUnsolved::RollingFit { rolling, .. },
+                        ..
+                    }) => rolling.len() + std::mem::size_of::<BlendUnsolved>(),
+                    _ => 0,
+                };
+                surface_bytes(fit.as_ref().map(|fit| &fit.surface))?
+                    .checked_add(u64_from_index(extra + std::mem::size_of::<FaceFit>()))
+            },
         )
     }
 
