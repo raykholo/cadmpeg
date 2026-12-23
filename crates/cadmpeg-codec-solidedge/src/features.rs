@@ -1015,7 +1015,7 @@ fn timeline(
             continue;
         }
         let (operation, unmapped) = operation(&entry.kind)?;
-        if let Some(name) = unmapped.filter(|name| name != "JMPartCopyFunction") {
+        if let Some(name) = unmapped.filter(|name| name != part_copy::FUNCTION) {
             losses.push(SolidEdgeLossCode::FeatureKindUnknown.note(format!(
                 "feature object {:#x} is of kind {name}, which has no operation family; it is \
                  stated as a native operation",

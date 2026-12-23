@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::unwrap_used)]
 
+use std::collections::BTreeMap;
 use std::io::Cursor;
 
 use cadmpeg_ir::codec::{Codec, DecodeOptions};
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::names::{NameKind, TopoName};
+use cadmpeg_ir::design::names::{CodecName, NameKind, TopoName};
 use cadmpeg_ir::design::options::{Boolean, Targets};
 use cadmpeg_ir::design::selection::{PickTarget, Picks};
 
 use crate::body_records::DesignBody;
 use crate::features::{feature_id, Kind, Listed};
-use crate::test_support::{extent_document, Member2d, ProfileFrame, Slot, Slots};
+use crate::test_support::{
+    extent_document, mirror_document, Member2d, MirrorSpec, ProfileFrame, Slot, Slots,
+};
 use crate::SolidEdgeCodec;
 
 #[test]
@@ -78,9 +81,9 @@ fn join_and_cut_targets_use_the_shared_input_body_proof() {
     }
 }
 
-#[test]
-fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
-    let cut = feature_id(2);
+/// Whether the cutout that is object 2 of `listed` takes all input bodies, and
+/// the number of losses that this reading charges.
+fn cut_target(listed: &[Listed], record: Option<&DesignBody>) -> (bool, usize) {
     let bytes = extent_document(
         "JMCutoutFunction",
         &ProfileFrame {
@@ -104,22 +107,55 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
     let decoded = SolidEdgeCodec
         .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
         .unwrap();
-    let entry = |object, kind| Listed {
+    let mut ir = decoded.ir().clone();
+    let feature = &mut ir.design.features[0];
+    feature.id = feature_id(2);
+    let FeatureOperation::Extrude(op) = &mut feature.definition.operation else {
+        panic!("expected extrusion");
+    };
+    op.output = crate::extents::output(true);
+    let mut losses = Vec::new();
+    crate::body_targets::project(listed, record, &mut ir, &mut losses);
+    let FeatureOperation::Extrude(op) = &ir.design.features[0].definition.operation else {
+        panic!("expected extrusion");
+    };
+    let stated = matches!(
+        op.output.boolean,
+        Some(Boolean::Apply {
+            targets: Some(Targets::All),
+            ..
+        })
+    );
+    (stated, losses.len())
+}
+
+fn entry(object: u32, kind: Kind) -> Listed {
+    Listed {
         object,
         kind,
         suppressed: Some(false),
-    };
-    let function = |name: &str| Kind::Function(Some(name.to_owned()));
+    }
+}
+
+fn function(name: &str) -> Kind {
+    Kind::Function(Some(name.to_owned()))
+}
+
+fn record(creator: u32, features: &[u32]) -> DesignBody {
+    DesignBody {
+        creator,
+        features: features.iter().copied().collect(),
+    }
+}
+
+#[test]
+fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
     let listed = [
         entry(0, function("JMProtrusionFunction")),
         entry(1, Kind::Group),
         entry(2, function("JMCutoutFunction")),
         entry(3, Kind::Group),
     ];
-    let record = |creator, features: &[u32]| DesignBody {
-        creator,
-        features: features.iter().copied().collect(),
-    };
     let created_by = |name: &str| {
         let mut listed = listed.to_vec();
         listed[0] = entry(0, function(name));
@@ -150,16 +186,109 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
             false,
         ),
     ] {
-        let mut ir = decoded.ir().clone();
-        let feature = &mut ir.design.features[0];
-        feature.id = cut.clone();
-        let FeatureOperation::Extrude(op) = &mut feature.definition.operation else {
-            panic!("expected extrusion");
-        };
-        op.output = crate::extents::output(true);
+        assert_eq!(
+            cut_target(&listed, record.as_ref()),
+            (stated, usize::from(stated))
+        );
+    }
+}
+
+#[test]
+fn a_cut_after_a_part_copy_takes_the_body_that_the_record_or_the_final_state_proves() {
+    let copy = |object| entry(object, function(COPY));
+    let cut = || entry(2, function(CUT));
+    let join = |object| entry(object, function(JOIN));
+    let own = || Some(record(0, &[0, 2]));
+    for (listed, record, expected) in [
+        (vec![copy(0), cut()], own(), (true, 0)),
+        // The final state proves the target without a body record.
+        (vec![copy(0), cut()], None, (true, 0)),
+        (vec![copy(0), cut()], Some(record(1, &[2])), (true, 0)),
+        (vec![copy(0), join(1), cut()], own(), (true, 0)),
+        // A later join hides the count, so that only the record states it.
+        (vec![copy(0), cut(), join(3)], own(), (true, 1)),
+        (vec![copy(0), cut(), join(3)], None, (false, 0)),
+        (
+            vec![copy(0), cut(), join(3)],
+            Some(record(1, &[2])),
+            (false, 0),
+        ),
+        (vec![copy(0), copy(1), cut()], own(), (true, 0)),
+        (vec![copy(0), copy(1), cut(), join(3)], own(), (false, 0)),
+        // The copy stands between ordinary features.
+        (vec![join(0), copy(1), cut()], own(), (true, 0)),
+        (vec![join(0), copy(1), cut(), join(3)], own(), (false, 0)),
+    ] {
+        assert_eq!(cut_target(&listed, record.as_ref()), expected);
+    }
+}
+
+#[test]
+fn a_mirror_of_a_cut_keeps_the_target_of_the_next_cut_without_an_assumption() {
+    let decode = |bytes| {
+        SolidEdgeCodec
+            .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+            .unwrap()
+            .ir()
+            .clone()
+    };
+    let cut_only = decode(extent_document(
+        "JMCutoutFunction",
+        &ProfileFrame {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            x_axis: [1.0, 0.0, 0.0],
+        },
+        &[
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::Line([0.01, 0.0, 0.01, 0.01]),
+            Member2d::Line([0.01, 0.01, 0.0, 0.01]),
+            Member2d::Line([0.0, 0.01, 0.0, 0.0]),
+        ],
+        Slots {
+            kind: Slot::Double(13.0),
+            side: Slot::Double(1.0),
+            third: Slot::Double(0.01),
+            angle: Slot::Empty,
+        },
+    ));
+    let mut cut = cut_only.design.features[0].clone();
+    cut.id = feature_id(2);
+    let FeatureOperation::Extrude(op) = &mut cut.definition.operation else {
+        panic!("expected extrusion");
+    };
+    op.output = crate::extents::output(true);
+    let plane = Some(([0.02, 0.0, 0.0], [1.0, 0.0, 0.0]));
+    // The mirror is object 11 and its seed is object 10.
+    for (seed, plane, stated) in [
+        ("JMCutoutFunction", plane, true),
+        ("JMProtrusionFunction", plane, false),
+        ("JMCutoutFunction", None, false),
+    ] {
+        let mut ir = decode(mirror_document(&MirrorSpec {
+            count: 1,
+            seeds: &[10],
+            plane,
+        }));
+        ir.design.features.push(cut.clone());
+        let listed = [
+            entry(0, function(JOIN)),
+            entry(10, function(seed)),
+            entry(11, Kind::Group),
+            entry(2, function(CUT)),
+            entry(3, function(JOIN)),
+        ];
         let mut losses = Vec::new();
-        crate::body_targets::project(&listed, record.as_ref(), &mut ir, &mut losses);
-        let FeatureOperation::Extrude(op) = &ir.design.features[0].definition.operation else {
+        crate::body_targets::project(&listed, None, &mut ir, &mut losses);
+        let operation = &ir
+            .design
+            .features
+            .iter()
+            .find(|feature| feature.id == feature_id(2))
+            .unwrap()
+            .definition
+            .operation;
+        let FeatureOperation::Extrude(op) = operation else {
             panic!("expected extrusion");
         };
         assert_eq!(
@@ -172,7 +301,7 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
             ),
             stated
         );
-        assert_eq!(losses.len(), usize::from(stated));
+        assert!(losses.is_empty());
     }
 }
 
@@ -212,10 +341,19 @@ fn recorded(names: &[&str], bodies: &[(u32, &[u32])]) -> Applied {
     for (object, name) in (0_u32..).zip(names) {
         let mut feature = base.clone();
         feature.id = feature_id(object);
-        let FeatureOperation::Extrude(op) = &mut feature.definition.operation else {
-            panic!("expected extrusion");
-        };
-        op.output = crate::extents::output(*name == CUT);
+        if *name == COPY {
+            feature.definition.operation = FeatureOperation::Native {
+                kind: CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), COPY).unwrap(),
+                marker: None,
+                native_options: BTreeMap::new(),
+                source_settings: BTreeMap::new(),
+            };
+        } else {
+            let FeatureOperation::Extrude(op) = &mut feature.definition.operation else {
+                panic!("expected extrusion");
+            };
+            op.output = crate::extents::output(*name == CUT);
+        }
         ir.design.features.push(feature);
         listed.push(Listed {
             object,
@@ -238,7 +376,7 @@ fn recorded(names: &[&str], bodies: &[(u32, &[u32])]) -> Applied {
         .iter()
         .map(|feature| match &feature.definition.operation {
             FeatureOperation::Extrude(op) => op.output.boolean.clone(),
-            _ => panic!("expected extrusion"),
+            _ => None,
         })
         .collect::<Vec<_>>();
     let targets = booleans
@@ -279,6 +417,7 @@ fn recorded(names: &[&str], bodies: &[(u32, &[u32])]) -> Applied {
 
 const JOIN: &str = "JMProtrusionFunction";
 const CUT: &str = "JMCutoutFunction";
+const COPY: &str = "JMPartCopyFunction";
 const ASSUMED: &str = "feature.boolean-target-assumed";
 const UNREAD: &str = "feature.boolean-target-unread";
 
@@ -345,6 +484,41 @@ fn a_base_tab_that_created_a_recorded_body_has_a_known_effect() {
 }
 
 #[test]
+fn a_part_copy_that_a_record_names_creates_a_body_for_the_records_of_several_bodies() {
+    // The copy and the protrusion each create a body, and each cut changes one.
+    let (targets, booleans, codes) =
+        recorded(&[COPY, JOIN, CUT, CUT], &[(0, &[0, 2]), (1, &[1, 3])]);
+    assert_eq!(targets, [None, None, Some(vec![0]), Some(vec![1])]);
+    assert_eq!(booleans[1], Some(Boolean::NewBody));
+    assert_eq!(codes.len(), 1);
+    assert!(codes[0].contains(ASSUMED));
+
+    // Two copies create two bodies.
+    let (targets, _, codes) = recorded(&[COPY, COPY, CUT], &[(0, &[0, 2]), (1, &[1, 2])]);
+    assert_eq!(targets, [None, None, Some(vec![0, 1])]);
+    assert_eq!(codes.len(), 1);
+
+    // The copy stands between ordinary features.
+    let (targets, _, codes) = recorded(&[JOIN, COPY, CUT], &[(0, &[0]), (1, &[1, 2])]);
+    assert_eq!(targets, [None, None, Some(vec![1])]);
+    assert_eq!(codes.len(), 1);
+}
+
+#[test]
+fn a_part_copy_that_no_record_names_keeps_each_target_unread() {
+    for names in [&[COPY, JOIN, CUT, JOIN][..], &[JOIN, COPY, CUT, JOIN][..]] {
+        let creator = u32::from(names[0] != JOIN);
+        let (targets, _, codes) = recorded(names, &[(creator, &[creator, 2]), (3, &[3])]);
+        assert_eq!(targets[2], None);
+        assert!(codes.iter().any(|code| code.contains(UNREAD)));
+    }
+    // Two bodies of one copy have no separate names.
+    let (targets, _, codes) = recorded(&[COPY, CUT], &[(0, &[0, 1]), (0, &[0, 1])]);
+    assert_eq!(targets[1], None);
+    assert!(codes.iter().any(|code| code.contains(UNREAD)));
+}
+
+#[test]
 fn a_target_after_an_active_construction_stays_unread() {
     let bytes = extent_document(
         "JMCutoutFunction",
@@ -398,7 +572,7 @@ fn a_target_after_an_active_construction_stays_unread() {
                 false,
             ),
         ];
-        crate::body_targets::project(&listed, &mut ir);
+        crate::body_targets::project(&listed, None, &mut ir, &mut Vec::new());
         let FeatureOperation::Extrude(op) = &ir.design.features[0].definition.operation else {
             panic!("expected extrusion");
         };

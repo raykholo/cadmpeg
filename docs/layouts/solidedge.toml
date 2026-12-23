@@ -4171,7 +4171,7 @@ size = 24
 note = "Unstated bytes."
 
 [[record.field]]
-name = "optional_plane"
+name = "mirror_plane"
 offset = 180
 type = "u32"
 source = "spec"

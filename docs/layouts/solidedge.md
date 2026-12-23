@@ -1751,7 +1751,7 @@ Parsed by:
 | 96 | 4 | `double_1` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 124 | 4 | `double_2` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 152 | 4 | `double_3` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
-| 180 | 4 | `optional_plane` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
+| 180 | 4 | `mirror_plane` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 208 | 4 | `double_4` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 264 | 4 | `plane` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 516 | 4 | `second_source` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
