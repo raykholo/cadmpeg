@@ -117,7 +117,9 @@ pub(crate) fn curve_ends(curve: &PlanarCurve) -> Result<Option<[(f64, f64); 2]>,
     }
 }
 
-/// Whether `curve` runs between two ends of `curves` that meet no other end.
+/// Whether the line `curve` runs between two ends of `curves` that meet no
+/// other end. A line of `curves` between the same ends encloses no region with
+/// it.
 pub(super) fn joins_free_ends(curves: &[(u32, PlanarCurve)], curve: &PlanarCurve) -> bool {
     let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1) <= EPS_ENDPOINT;
     let Ok(Some([start, end])) = curve_ends(curve) else {
@@ -125,10 +127,15 @@ pub(super) fn joins_free_ends(curves: &[(u32, PlanarCurve)], curve: &PlanarCurve
     };
     let mut others = Vec::new();
     for (_, other) in curves {
-        match curve_ends(other) {
-            Ok(ends) => others.extend(ends.into_iter().flatten()),
-            Err(()) => return false,
+        let Ok(ends) = curve_ends(other) else {
+            return false;
+        };
+        if let (PlanarCurve::Line { .. }, Some([a, b])) = (other, ends) {
+            if (near(start, a) && near(end, b)) || (near(start, b) && near(end, a)) {
+                return false;
+            }
         }
+        others.extend(ends.into_iter().flatten());
     }
     let free = |point| others.iter().filter(|other| near(point, **other)).count() == 1;
     !near(start, end) && free(start) && free(end)

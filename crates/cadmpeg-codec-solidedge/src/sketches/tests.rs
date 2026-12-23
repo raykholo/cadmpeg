@@ -13,8 +13,8 @@ use cadmpeg_ir::units::FinitePoint2;
 
 use crate::test_support::standalone_profiles::protrusion_of_profiles;
 use crate::test_support::{
-    profile_2d_body, profile_body, profile_group, sketch_document, sketch_document_with_classes,
-    Member2d, ProfileFrame, SKETCH_CLASSES,
+    profile_2d_body, profile_body, profile_group, second_member_table, sketch_document,
+    sketch_document_with_classes, Member2d, ProfileFrame, SKETCH_CLASSES,
 };
 use crate::SolidEdgeCodec;
 
@@ -782,11 +782,7 @@ fn with_marked_tables(
         .find(|object| object.id == SET + 2)
         .unwrap();
     list.body = profile_2d_body(first);
-    list.body.push(marker);
-    // {44F66D50-4DD1-11CE-BF4E-08003601C72A}
-    list.body
-        .extend_from_slice(b"\x50\x6d\xf6\x44\xd1\x4d\xce\x11\xbf\x4e\x08\x00\x36\x01\xc7\x2a");
-    list.body.extend(profile_2d_body(second));
+    list.body.extend(second_member_table(second, marker));
     decode(sketch_document(EXTRUDE, 72, SET + 1, vec![group]))
 }
 
@@ -840,6 +836,16 @@ fn a_null_entry_states_only_a_line_that_closes_the_profile() {
 }
 
 #[test]
+fn a_null_entry_does_not_close_a_line_with_the_same_line() {
+    for second in [[0.0, 0.0, 0.01, 0.0], [0.01, 0.0, 0.0, 0.0]] {
+        let members = [TRIANGLE[0], Member2d::Line(second)];
+        let result = with_tables(&members, &[200, u32::MAX], &[200, 201]);
+        assert_eq!(curves(&result).len(), 1);
+        assert!(messages(&result, CURRENT).is_empty());
+    }
+}
+
+#[test]
 fn an_assumed_empty_entry_does_not_take_the_curve_of_the_second_table() {
     let result = with_tables(&TRIANGLE, &[200, 201, 0xFFFF_FFFD], &[200, 201, 202]);
     assert_eq!(curves(&result).len(), 2);
@@ -878,6 +884,8 @@ fn a_second_table_that_does_not_pair_supplies_no_curve() {
 fn second_group(members: &[Member2d]) -> Vec<crate::test_support::Object> {
     profile_group(110, &XY, 1, 210, members)
 }
+
+const SHARED_LINK: &str = "sketch.shared-curve-link-not-transferred";
 
 /// The key, sketch and curve of each stated sketch entity.
 fn stated(result: &DecodeResult) -> Vec<(String, String, PlanarCurve)> {
@@ -942,6 +950,9 @@ fn two_profiles_that_share_a_line_both_state_it() {
         }
     }
     assert!(!codes(&result).contains(&"id.repeated".to_owned()));
+    let link = messages(&result, SHARED_LINK);
+    assert_eq!(link.len(), 1);
+    assert!(link[0].starts_with("1 curve object(s)"));
 }
 
 #[test]
@@ -1035,5 +1046,6 @@ fn a_curve_of_one_stated_sketch_keeps_its_object_identifier() {
             &SKETCH_CLASSES,
         ));
         assert_eq!(pairs(&stated(&result)), [("200", "101")]);
+        assert!(messages(&result, SHARED_LINK).is_empty());
     }
 }

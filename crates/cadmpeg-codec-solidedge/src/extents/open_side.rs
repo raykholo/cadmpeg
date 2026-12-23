@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::options::NativeOption;
+use cadmpeg_ir::document::CadIr;
 
 use super::{
     double_slot, is, multi_profile_slots, Cluster, Dimension, Object, PlanarCurve, ProfileRun,
@@ -37,6 +38,8 @@ impl OpenSide {
     }
 }
 
+/// The side of the open chains of `curves`, which are in the order in which
+/// the sketch states them.
 fn chain_side(
     curves: &[(u32, PlanarCurve)],
     unread: bool,
@@ -147,16 +150,19 @@ fn chain_side(
 }
 
 fn open_chain(
+    ir: &CadIr,
     cluster: &Cluster<'_>,
     types: &TypeTable,
     profiles: &[u32],
 ) -> Result<Option<OpenSide>, String> {
     let mut result = None;
     for profile in profiles {
-        let Ok((curves, unread)) = crate::sketches::profile_side_curves(cluster, types, *profile)
+        let Ok((mut curves, unread)) =
+            crate::sketches::profile_side_curves(cluster, types, *profile)
         else {
             continue;
         };
+        crate::sketches::order_as_stated(ir, *profile, &mut curves);
         let clockwise = curves
             .iter()
             .filter(|(key, curve)| {
@@ -177,6 +183,7 @@ fn open_chain(
 
 /// The side of an open profile, and whether several open chains share it.
 pub(super) fn read(
+    ir: &CadIr,
     cluster: &Cluster<'_>,
     types: &TypeTable,
     object: &Object<'_>,
@@ -185,7 +192,7 @@ pub(super) fn read(
     run: &ProfileRun<'_>,
 ) -> Result<(BTreeMap<CodecName, NativeOption>, bool), String> {
     let mut options = BTreeMap::new();
-    let Some(open) = open_chain(cluster, types, profiles)? else {
+    let Some(open) = open_chain(ir, cluster, types, profiles)? else {
         return Ok((options, false));
     };
     if run.stored != run.sketches.len() {

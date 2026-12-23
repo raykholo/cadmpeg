@@ -262,15 +262,37 @@ fn entity_id(profile: u32, member: u32, per_profile: bool) -> SketchEntityId {
     }
 }
 
-/// The entities of `curves`.
-fn sketch_entities(curves: Vec<ListedCurve>) -> Vec<SketchEntity<Planar>> {
+/// Put the curves of `profile` in the order in which its sketch states them,
+/// which is the order of the entity identities.
+pub(crate) fn order_as_stated(ir: &CadIr, profile: u32, curves: &mut [(u32, PlanarCurve)]) {
+    let sketch = sketch_id(profile);
+    let stated: BTreeSet<&SketchEntityId> = ir
+        .design
+        .sketch_entities
+        .iter()
+        .filter(|entity| entity.sketch == sketch)
+        .map(|entity| &entity.id)
+        .collect();
+    curves.sort_by_cached_key(|(member, _)| {
+        let own = entity_id(profile, *member, true);
+        if stated.contains(&own) {
+            own
+        } else {
+            entity_id(profile, *member, false)
+        }
+    });
+}
+
+/// The entities of `curves`, and the number of curves that several sketches
+/// list.
+fn sketch_entities(curves: Vec<ListedCurve>) -> (Vec<SketchEntity<Planar>>, usize) {
     let mut seen = BTreeSet::new();
     let shared: BTreeSet<u32> = curves
         .iter()
         .filter(|listed| !listed.pattern && !seen.insert(listed.member))
         .map(|listed| listed.member)
         .collect();
-    curves
+    let entities = curves
         .into_iter()
         .map(|listed| SketchEntity::<Planar> {
             id: entity_id(
@@ -288,7 +310,8 @@ fn sketch_entities(curves: Vec<ListedCurve>) -> Vec<SketchEntity<Planar>> {
             source_settings: BTreeMap::new(),
             native_ref: None,
         })
-        .collect()
+        .collect();
+    (entities, shared.len())
 }
 
 /// Three consecutive `f64` at `at`.
@@ -1023,7 +1046,15 @@ pub(crate) fn project(
         )));
     }
     sketches.sort_by(|a, b| a.id.cmp(&b.id));
-    let mut entities = sketch_entities(curves);
+    let (mut entities, shared) = sketch_entities(curves);
+    if shared > 0 {
+        losses.push(
+            SolidEdgeLossCode::SketchSharedCurveLinkNotTransferred.note(format!(
+            "{shared} curve object(s) are members of several stated sketches; each sketch states a \
+             copy, and an edit of one sketch does not change the others"
+        )),
+        );
+    }
     entities.sort_by(|a, b| a.id.cmp(&b.id));
     ir.design.sketches.extend(sketches);
     ir.design.sketch_entities.extend(entities);

@@ -1034,7 +1034,7 @@ pub(crate) fn project(
                 let open_side = if combined.is_some() {
                     Ok((BTreeMap::new(), false))
                 } else {
-                    open_side::read(cluster, types, &object, end, &profiles, &run)
+                    open_side::read(ir, cluster, types, &object, end, &profiles, &run)
                 };
                 match open_side {
                     Ok((options, several)) => {

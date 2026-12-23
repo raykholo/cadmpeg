@@ -14,7 +14,9 @@ use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::math::Vector3;
 
 use crate::sketches::sketch_id;
-use crate::test_support::pattern_profile::{document, Pattern, PATTERN};
+use crate::test_support::pattern_profile::{
+    document, document_with_replaced_member, Pattern, PATTERN,
+};
 use crate::test_support::{Dress, HoleProps, Member2d, ProfileFrame, Slot};
 use crate::SolidEdgeCodec;
 
@@ -254,6 +256,22 @@ fn loft_sections_that_share_curves_are_separate_sketches() {
         .map(|entity| entity.id.clone())
         .collect();
     assert_eq!(ids.len(), 4);
+}
+
+#[test]
+fn a_source_profile_can_name_the_curve_in_its_second_member_table() {
+    let replaced = document_with_replaced_member(
+        EXTRUDE,
+        &[(72, PATTERN)],
+        &[&corner()],
+        &[pattern(&[(200, b'g')])],
+    );
+    let result = decode(replaced);
+    assert_eq!(
+        source_option(sketch(&result, PATTERN)),
+        Some(&NativeOption::Integer(Dimension::Literal(101)))
+    );
+    assert!(messages(&result, LINK)[0].contains("0x65"));
 }
 
 #[test]

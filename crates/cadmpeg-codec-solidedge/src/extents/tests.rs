@@ -1241,6 +1241,20 @@ fn the_member_created_first_sets_the_side_of_an_open_chain() {
 }
 
 #[test]
+fn the_side_is_stated_along_the_curve_that_the_sketch_states_first() {
+    // The members 999 and 1000 meet at their ends. The sketch states 1000
+    // first, against the walk that 999 sets.
+    let members = [
+        Member2d::Line([0., 0., 0.01, 0.]),
+        Member2d::Line([0.01, 0.01, 0.01, 0.]),
+    ];
+    let result = open_cut(999, &members, Slot::Double(1.));
+    let first = &result.ir().design.sketch_entities[0];
+    assert!(first.id.as_str().ends_with("#1000"));
+    assert_eq!(open_side_of(&result).as_deref(), Some("right"));
+}
+
+#[test]
 fn a_curve_in_an_open_chain_follows_its_stored_travel() {
     const RISE: [[f64; 2]; 4] = [[0.01, 0.], [0.02, 0.], [0.02, 0.01], [0.03, 0.01]];
     const CLAMPED: [(u32, f64); 2] = [(4, 0.), (4, 1.)];

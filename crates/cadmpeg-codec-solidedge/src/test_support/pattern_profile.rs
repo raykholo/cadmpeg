@@ -3,7 +3,8 @@
 //! (`docs/formats/solidedge.md` §5.4).
 
 use super::{
-    legacy, profile_group, slotted_document, Dress, Member2d, Object, ProfileFrame, DRESSUP_CLASSES,
+    legacy, profile_2d_body, profile_group, second_member_table, slotted_document, Dress, Member2d,
+    Object, ProfileFrame, DRESSUP_CLASSES,
 };
 
 /// The identifier of the first pattern profile of [`document`]; each later
@@ -65,6 +66,30 @@ pub(crate) fn document(
     patterns: &[Pattern<'_>],
     slots: &[(usize, Dress)],
 ) -> Vec<u8> {
+    document_of(function, words, source_groups(sources), patterns, slots)
+}
+
+/// As [`document`], but the first entry of the member list of the first source
+/// names no object, and the second member table (§5.1) names its curve.
+pub(crate) fn document_with_replaced_member(
+    function: &str,
+    words: &[(usize, u32)],
+    sources: &[&[Member2d]],
+    patterns: &[Pattern<'_>],
+) -> Vec<u8> {
+    let count = u32::try_from(sources[0].len()).unwrap();
+    let current: Vec<u32> = (200..200 + count).collect();
+    let mut first = current.clone();
+    first[0] = 999;
+    let mut extra = source_groups(sources);
+    let list = extra.iter_mut().find(|object| object.id == 102).unwrap();
+    list.body = profile_2d_body(&first);
+    list.body.extend(second_member_table(&current, 1));
+    document_of(function, words, extra, patterns, &[])
+}
+
+/// The profile groups of `sources`.
+fn source_groups(sources: &[&[Member2d]]) -> Vec<Object> {
     let xy = ProfileFrame {
         origin: [0.0, 0.0, 0.0],
         normal: [0.0, 0.0, 1.0],
@@ -75,6 +100,16 @@ pub(crate) fn document(
         let base = 1000 * source;
         extra.extend(profile_group(100 + base, &xy, 1, 200 + base, members));
     }
+    extra
+}
+
+fn document_of(
+    function: &str,
+    words: &[(usize, u32)],
+    mut extra: Vec<Object>,
+    patterns: &[Pattern<'_>],
+    slots: &[(usize, Dress)],
+) -> Vec<u8> {
     for (id, pattern) in (PATTERN..).zip(patterns) {
         extra.push(pattern.object(id));
     }
