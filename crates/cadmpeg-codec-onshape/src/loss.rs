@@ -99,6 +99,8 @@ pub(super) enum OnshapeLossCode {
     EvaluationCoedgeSenseAssumed,
     EvaluationReferenceDirectionAssumed,
     EvaluationCylinderAxisAssumed,
+    EvaluationConeAxisAssumed,
+    EvaluationTorusAxisAssumed,
     MemberUnreadable,
     EdgeGeometryUnsampled,
     CylinderAxisMissing,
@@ -221,6 +223,8 @@ impl OnshapeLossCode {
                 "history.evaluation-reference-direction-assumed"
             }
             Self::EvaluationCylinderAxisAssumed => "history.evaluation-cylinder-axis-assumed",
+            Self::EvaluationConeAxisAssumed => "history.evaluation-cone-axis-assumed",
+            Self::EvaluationTorusAxisAssumed => "history.evaluation-torus-axis-assumed",
             Self::RecordMalformed => "record.malformed",
             Self::MemberUnreadable => "member.unreadable",
             Self::CylinderAxisAssumed => "topology.cylinder-axis-assumed",
@@ -308,6 +312,14 @@ mod tests {
         assert_eq!(
             OnshapeLossCode::EvaluationCylinderAxisAssumed.code(),
             "history.evaluation-cylinder-axis-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::EvaluationConeAxisAssumed.code(),
+            "history.evaluation-cone-axis-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::EvaluationTorusAxisAssumed.code(),
+            "history.evaluation-torus-axis-assumed"
         );
         assert_eq!(
             OnshapeLossCode::ExtrudeFaceOrientationAssumed.code(),
