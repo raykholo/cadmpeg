@@ -2297,9 +2297,9 @@ Let `P` = 16 + 2 × `n`. The plane is at these offsets from `P`:
 
 A copy definition with a mirror plane creates occurrences. It changes no body.
 The placement of a result is the placement of its seed, reflected in the plane,
-after a reversal of the seed along one axis of its own frame. The result has a
-proper rotation for this reason (§9.15). The point of the reversal moves the
-result only along the reversed axis.
+after a reversal of the seed along one axis, or all three axes, of its own
+frame. The result has a proper rotation for this reason (§9.15). The point of a
+reversal along one axis moves the result only along that axis.
 
 The decoder states the definition as a mirror of components with its plane,
 seeds and results. It reads the reversed axis from the placements of the seed

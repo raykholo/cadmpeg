@@ -1145,10 +1145,7 @@ pub(crate) mod assembly_copy_value {
     /// Offset of `text` (`bytes[20]`). Spec §9.16.
     pub(crate) const TEXT: usize = 8;
     /// Stated value of `text` (`bytes[20]`). Spec §9.16.
-    pub(crate) const TEXT_VALUE: [u8; 20] = [
-        0x52, 0x00, 0x65, 0x00, 0x66, 0x00, 0x65, 0x00, 0x72, 0x00, 0x65, 0x00, 0x6e, 0x00, 0x63,
-        0x00, 0x65, 0x00, 0x73, 0x00,
-    ];
+    pub(crate) const TEXT_VALUE: [u8; 20] = *b"R\0e\0f\0e\0r\0e\0n\0c\0e\0s\0";
     /// Offset of `kind` (`u32`, little-endian). Spec §9.16.
     pub(crate) const KIND: usize = 28;
     /// Stated value of `kind` (`u32`). Spec §9.16.
