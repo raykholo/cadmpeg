@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Positional `0x2a` `ruled_srf` decoding for `arc_z` rail pairs.
+//! `0x2a` `ruled_srf` decoding for `arc_z` and `line` rails.
 
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::PositiveLength;
@@ -9,35 +9,66 @@ use crate::psb;
 use crate::scalar;
 
 use super::{
-    decode_inline_surface_envelope, named_record_length, ExtrusionVariant,
-    PositionalRuledArcZFrame, PositionalRuledArcZRail, SurfaceKind,
+    decode_inline_surface_envelope, named_record_boundary, named_record_length, ExtrusionVariant,
+    PositionalRuledArcZFrame, PositionalRuledArcZRail, PositionalRuledLineRail,
+    PositionalRuledRail, SurfaceKind,
 };
 
 const EPS_RADIUS_AGREEMENT: f64 = 1.0e-9;
 const EPS_SWEEP_AGREEMENT: f64 = 1.0e-6;
 const EPS_FRAME_UNIT: f64 = 1.0e-6;
 
-/// Decoded positional `0x2a` `ruled_srf` record with its bounding token offset.
+const RULED_LABEL: &[u8] = b"\xe0\x00srf_prim_ptr(ruled_srf)\x00";
+const FIRST_RAIL_LABELS: [&[u8]; 2] = [b"\xe0\x00curve_1(line)\x00", b"\xe0\x00curve_1(arc_z)\x00"];
+const SECOND_RAIL_LABELS: [&[u8]; 2] =
+    [b"\xe0\x00curve_2(line)\x00", b"\xe0\x00curve_2(arc_z)\x00"];
+const LINEAR_KIND: SurfaceKind = SurfaceKind::Extrusion(ExtrusionVariant::Linear);
+
+/// How one `ruled_srf` record frames its fields: the first row of an array
+/// names each field, and the rows after it replay the values alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Framing {
+    Labelled,
+    Positional,
+}
+
+impl Framing {
+    /// The offset of the value of the field `label` names at `cursor`.
+    fn value_start(self, body: &[u8], cursor: usize, label: &[u8]) -> Option<usize> {
+        match self {
+            Self::Positional => Some(cursor),
+            Self::Labelled => body
+                .get(cursor..)?
+                .starts_with(label)
+                .then(|| cursor.checked_add(label.len()))
+                .flatten(),
+        }
+    }
+}
+
+/// Decoded `0x2a` `ruled_srf` record with its bounding token offset.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RuledArcZBody {
     pub(super) frame: PositionalRuledArcZFrame,
     pub(super) terminal_close: Option<usize>,
 }
 
-/// Decode a positional `0x2a` `ruled_srf` replay containing `local_sys`,
-/// `height`, and two `arc_z` curve records (`type = 15`).
+/// Decode a `0x2a` `ruled_srf` record containing `local_sys`, `height`, and two
+/// curve records, of which at least one is an `arc_z` (`type = 15`) and the
+/// other an `arc_z` or a `line`.
 pub(super) fn decode_ruled_arc_z_body(
     body: &[u8],
     cache: &scalar::ScalarCache,
 ) -> Option<RuledArcZBody> {
+    if let Some(start) = named_record_boundary(LINEAR_KIND, body, cache) {
+        if let Some(decoded) = decode_labelled(body, start, cache) {
+            return Some(decoded);
+        }
+    }
     if let Some(decoded) = try_decode_from(body, 0, cache) {
         return Some(decoded);
     }
-    if let Some(envelope) = decode_inline_surface_envelope(
-        SurfaceKind::Extrusion(ExtrusionVariant::Linear),
-        body,
-        cache,
-    ) {
+    if let Some(envelope) = decode_inline_surface_envelope(LINEAR_KIND, body, cache) {
         if let Some(start) = envelope.close.checked_add(1) {
             if let Some(decoded) = try_decode_from(body, start, cache) {
                 return Some(decoded);
@@ -53,24 +84,30 @@ pub(super) fn decode_ruled_arc_z_body(
     try_decode_from(body, start, cache)
 }
 
+fn decode_labelled(
+    body: &[u8],
+    start: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<RuledArcZBody> {
+    let cursor = Framing::Labelled.value_start(body, start, RULED_LABEL)?;
+    (body.get(cursor) == Some(&psb::token::COMPOUND_CLOSE)).then_some(())?;
+    let (frame, cursor) = decode_fields(Framing::Labelled, body, cursor.checked_add(1)?, cache)?;
+    matches!(
+        body.get(cursor),
+        None | Some(&(psb::token::COMPOUND_CLOSE | 0xf2))
+    )
+    .then_some(RuledArcZBody {
+        frame,
+        terminal_close: None,
+    })
+}
+
 fn try_decode_from(
     body: &[u8],
     start: usize,
     cache: &scalar::ScalarCache,
 ) -> Option<RuledArcZBody> {
-    let (local_sys, mut cursor) = decode_local_system(body, start, cache)?;
-    let (height, next) = decode_height(body, cursor, cache)?;
-    height.is_finite().then_some(())?;
-    cursor = next;
-    if body.get(cursor) == Some(&psb::token::COMPOUND_CLOSE) {
-        cursor += 1;
-    }
-    let (first, next) = decode_arc_z_rail(body, cursor, local_sys, cache)?;
-    cursor = next;
-    if body.get(cursor) == Some(&psb::token::COMPOUND_CLOSE) {
-        cursor += 1;
-    }
-    let (second, cursor) = decode_arc_z_rail(body, cursor, local_sys, cache)?;
+    let (frame, cursor) = decode_fields(Framing::Positional, body, start, cache)?;
     let terminal_close = if cursor == body.len() || named_record_length(body, cursor).is_some() {
         None
     } else if body.get(cursor) == Some(&psb::token::COMPOUND_CLOSE) {
@@ -79,13 +116,119 @@ fn try_decode_from(
         return None;
     };
     Some(RuledArcZBody {
-        frame: PositionalRuledArcZFrame {
+        frame,
+        terminal_close,
+    })
+}
+
+fn decode_fields(
+    framing: Framing,
+    body: &[u8],
+    start: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<(PositionalRuledArcZFrame, usize)> {
+    let start = framing.value_start(body, start, b"\xe0\x02local_sys\x00\xf9\x04\x03")?;
+    let (local_sys, cursor) = decode_local_system(body, start, cache)?;
+    let cursor = framing.value_start(body, cursor, b"\xe0\x02height\x00")?;
+    let (height, mut cursor) = decode_height(body, cursor, cache)?;
+    height.is_finite().then_some(())?;
+    if body.get(cursor) == Some(&psb::token::COMPOUND_CLOSE) {
+        cursor += 1;
+    }
+    let (first, mut cursor) =
+        decode_rail(framing, FIRST_RAIL_LABELS, body, cursor, local_sys, cache)?;
+    if body.get(cursor) == Some(&psb::token::COMPOUND_CLOSE) {
+        cursor += 1;
+    }
+    let (second, cursor) =
+        decode_rail(framing, SECOND_RAIL_LABELS, body, cursor, local_sys, cache)?;
+    // Only an `arc_z` record stores the parameter bounds of the chart.
+    if matches!(
+        (&first, &second),
+        (PositionalRuledRail::Line(_), PositionalRuledRail::Line(_))
+    ) {
+        return None;
+    }
+    Some((
+        PositionalRuledArcZFrame {
             height,
             first,
             second,
         },
-        terminal_close,
-    })
+        cursor,
+    ))
+}
+
+fn decode_rail(
+    framing: Framing,
+    labels: [&[u8]; 2],
+    body: &[u8],
+    start: usize,
+    local_sys: [f64; 12],
+    cache: &scalar::ScalarCache,
+) -> Option<(PositionalRuledRail, usize)> {
+    let (is_line, cursor) = match framing {
+        Framing::Positional => {
+            // A `line` record stores no type, so `gen_info` follows its id.
+            let next = consume_entity_id(body, start)?;
+            (body.get(next) == Some(&0xe2), start)
+        }
+        Framing::Labelled => {
+            let [line, arc_z] = labels;
+            let (is_line, mut cursor) = framing
+                .value_start(body, start, line)
+                .map(|cursor| (true, cursor))
+                .or_else(|| {
+                    framing
+                        .value_start(body, start, arc_z)
+                        .map(|cursor| (false, cursor))
+                })?;
+            if body.get(cursor) == Some(&0xf1) {
+                cursor += 1;
+            }
+            (body.get(cursor) == Some(&psb::token::COMPOUND_CLOSE)).then_some(())?;
+            (is_line, cursor + 1)
+        }
+    };
+    if is_line {
+        decode_line_rail(framing, body, cursor, local_sys, cache)
+            .map(|(rail, next)| (PositionalRuledRail::Line(rail), next))
+    } else {
+        decode_arc_z_rail(framing, body, cursor, local_sys, cache)
+            .map(|(rail, next)| (PositionalRuledRail::ArcZ(rail), next))
+    }
+}
+
+fn decode_line_rail(
+    framing: Framing,
+    body: &[u8],
+    start: usize,
+    local_sys: [f64; 12],
+    cache: &scalar::ScalarCache,
+) -> Option<(PositionalRuledLineRail, usize)> {
+    let cursor = framing.value_start(body, start, b"\xe0\x01id\x00")?;
+    let cursor = consume_entity_id(body, cursor)?;
+    let cursor = framing.value_start(body, cursor, b"\xe0\x00gen_info\x00")?;
+    let cursor = consume_gen_info(body, cursor)?;
+    let cursor = framing.value_start(body, cursor, b"\xe0\x01flip\x00")?;
+    let (flip, cursor) = decode_flip(body, cursor)?;
+    let cursor = framing.value_start(body, cursor, b"\xe0\x02end1\x00")?;
+    let (end1, cursor) = decode_point3(body, cursor, cache)?;
+    let cursor = framing.value_start(body, cursor, b"\xe0\x02end2\x00")?;
+    let (end2, cursor) = decode_point3(body, cursor, cache)?;
+    let (start, end) = if flip > 0.0 {
+        (end1, end2)
+    } else {
+        (end2, end1)
+    };
+    UnitVector3::normalized_with_length(Vector3::from(end) - Vector3::from(start))?;
+    Some((
+        PositionalRuledLineRail {
+            start: FinitePoint3::new(transform_point(&local_sys, start))?,
+            end: FinitePoint3::new(transform_point(&local_sys, end))?,
+        },
+        cursor,
+    ))
 }
 
 fn decode_local_system(
@@ -176,8 +319,10 @@ fn coord_or_zero(body: &[u8], offset: usize, cache: &scalar::ScalarCache) -> Opt
 
 fn angle_scalar(body: &[u8], offset: usize, cache: &scalar::ScalarCache) -> Option<(f64, usize)> {
     let head = *body.get(offset)?;
-    if matches!(head, 0x11..=0x16) {
-        return scalar::revolution_frames::parameter_literal(body, offset);
+    if matches!(head, 0x00 | 0x11..=0x16) {
+        if let Some(literal) = scalar::revolution_frames::parameter_literal(body, offset) {
+            return Some(literal);
+        }
     }
     if head == 0x18
         && (offset + 1 == body.len()
@@ -185,6 +330,7 @@ fn angle_scalar(body: &[u8], offset: usize, cache: &scalar::ScalarCache) -> Opti
                 body.get(offset + 1),
                 Some(0x11..=0x16 | 0x18 | 0xe0..=0xe3 | 0xf1 | 0xf2 | 0xf6..=0xf8)
             )
+            || scalar::revolution_frames::parameter_literal(body, offset + 1).is_some()
             || crate::reference::arc_z_coordinate(body, offset + 1, cache).is_some())
     {
         return Some((0.0, offset + 1));
@@ -193,25 +339,35 @@ fn angle_scalar(body: &[u8], offset: usize, cache: &scalar::ScalarCache) -> Opti
 }
 
 fn decode_arc_z_rail(
+    framing: Framing,
     body: &[u8],
     start: usize,
     local_sys: [f64; 12],
     cache: &scalar::ScalarCache,
 ) -> Option<(PositionalRuledArcZRail, usize)> {
-    let mut cursor = consume_entity_id(body, start)?;
+    let cursor = framing.value_start(body, start, b"\xe0\x01id\x00")?;
+    let cursor = consume_entity_id(body, cursor)?;
+    let cursor = framing.value_start(body, cursor, b"\xe0\x01type\x00")?;
     let (entity_type, next) = psb::complete_compact_int(body, cursor)?;
     (entity_type == 15).then_some(())?;
-    cursor = consume_gen_info(body, next)?;
+    let cursor = framing.value_start(body, next, b"\xe0\x00gen_info\x00")?;
+    let cursor = consume_gen_info(body, cursor)?;
+    let cursor = framing.value_start(body, cursor, b"\xe0\x01flip\x00")?;
     let (flip, next) = decode_flip(body, cursor)?;
-    cursor = next;
+    let cursor = framing.value_start(body, next, b"\xe0\x02center\x00")?;
     let (center_local, next) = decode_point3(body, cursor, cache)?;
-    let (radius_val, next) = coord_or_zero(body, next, cache)?;
+    let cursor = framing.value_start(body, next, b"\xe0\x02radius\x00")?;
+    let (radius_val, next) = coord_or_zero(body, cursor, cache)?;
     let radius = PositiveLength::new(radius_val)?;
-    let (end1_local, next) = decode_point3(body, next, cache)?;
-    let (end2_local, next) = decode_point3(body, next, cache)?;
-    let (t0, next) = angle_scalar(body, next, cache)?;
-    let t1_offset = next;
+    let cursor = framing.value_start(body, next, b"\xe0\x02end1\x00")?;
+    let (end1_local, next) = decode_point3(body, cursor, cache)?;
+    let cursor = framing.value_start(body, next, b"\xe0\x02end2\x00")?;
+    let (end2_local, next) = decode_point3(body, cursor, cache)?;
+    let cursor = framing.value_start(body, next, b"\xe0\x02t0\x00")?;
+    let (t0, next) = angle_scalar(body, cursor, cache)?;
+    let t1_offset = framing.value_start(body, next, b"\xe0\x02t1\x00")?;
     let (t1_candidate, next) = angle_scalar(body, t1_offset, cache)?;
+    let next = framing.value_start(body, next, b"\xe0\x02z_vec\x00")?;
     let (z_local_raw, mut cursor) = decode_direction3(body, next, cache)?;
     let (z_local, _) = UnitVector3::normalized_with_length(Vector3::from(z_local_raw))?;
     cursor = consume_optional_trailing_ref(body, cursor);
