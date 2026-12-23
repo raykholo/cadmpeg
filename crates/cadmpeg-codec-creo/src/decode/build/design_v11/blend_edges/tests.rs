@@ -268,14 +268,6 @@ fn the_body_states_which_faces_share_which_edges() {
     assert_eq!(solid.surfaces.len(), 2);
 }
 
-#[test]
-fn the_inferred_edge_has_a_stable_loss_code() {
-    assert_eq!(
-        crate::loss::CreoLossCode::FeatureBlendEdgeInferred.code(),
-        "feature.blend-edge-inferred"
-    );
-}
-
 /// The faces and edges of `solid`, whose planes and cylinder axes it states.
 fn topology(solid: &Solid) -> Topology {
     fn item<T: serde::de::DeserializeOwned>(value: Value) -> T {

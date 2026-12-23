@@ -2,8 +2,6 @@
 //! Trajectory sweeps and blends, which the feature form of a section-sweep
 //! row selects and the recipe name of a feature name record confirms.
 
-use cadmpeg_ir::design::ids::SketchId;
-
 use super::super::operation::{Blend, Operation, Sweep, SweepPath};
 use super::super::sketch_ids::{model_sketch_id, sketch_entity_id};
 use super::super::sketch_transfer::recipe::feature_section_sweep_semantics_conflict;
@@ -411,7 +409,8 @@ mod tests {
     #[test]
     fn one_chain_names_the_path_section() {
         let definitions = [definition(1, 3, "Path"), definition(2, 7, "Profile")];
-        let path = path_section(&[chain(7, "Path")], &definitions, 7).expect("path");
+        let chains = [chain(7, "Path")];
+        let path = path_section(&chains, &definitions, 7).expect("path");
         assert_eq!(path.1.identity.id(), 1);
     }
 
