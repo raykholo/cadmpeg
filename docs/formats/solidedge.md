@@ -2245,7 +2245,74 @@ of the part feature navigator. Its header has this layout:
 Let `T` = 16 + 2 × `n`. The `u32` at `T` + 4 names a
 `CLSID_JAssemblyCopyReference`. For a mirror copy, the `u32` at `T` + 8
 names the assembly reference plane (`JAsmRefPlane`). A plane change changes
-this link. The name length determines both link positions.
+this link. The name length determines both link positions. The operands start
+at `T`:
+
+| Offset from `T` | Field |
+| ---: | --- |
+| 0 | `u32` form: `3` for seeds in the assembly, `2` for seeds in a linked document |
+| 4 | `u32` identifier of the `CLSID_JAssemblyCopyReference` object, `0` in form 3 |
+| 8 | `u32` identifier of the mirror plane |
+| 32 | `u32` item count `c` |
+| 36 | `c` items of 80 bytes |
+
+An item names a seed and the occurrence that the copy creates from it:
+
+| Offset in item | Field |
+| ---: | --- |
+| 0 | reference value of the seed |
+| 36 | `u32` identifier of the result, a `CLSID_JAsmReference` object |
+| 40 | `u32` identifier of a `CLSID_JExtRefObject` object |
+| 44 | reference value of the result |
+
+The two result identifiers are equal. A reference value has 36 bytes:
+
+| Offset in value | Field |
+| ---: | --- |
+| 0 | `u32` `2` |
+| 4 | `u32` `20`, the byte count of the text |
+| 8 | UTF-16LE text `References`, without a terminator |
+| 28 | `u32` `4` |
+| 32 | `u32` identifier of the `CLSID_JAsmReference` object |
+
+After the items, a rotation of nine `f64`, a translation of three `f64`, one
+`f64` `1` and three zero bytes end the object. In form 2, the seed identifiers
+are objects of the document whose `CLSID_JSite` object the copy reference
+names. They are not objects of the assembly.
+
+A `JAsmRefPlane` object stores its name as the copy definition does:
+
+| Offset | Field |
+| ---: | --- |
+| 12 | `u32` plane name code-unit count `n` |
+| 16 | `n` UTF-16LE code units of the plane name |
+
+Let `P` = 16 + 2 × `n`. The plane is at these offsets from `P`:
+
+| Offset from `P` | Field |
+| ---: | --- |
+| 8 | three `f64`: a point on the plane, in metres |
+| 32 | three `f64`: the unit normal |
+| 56 | three `f64`: the unit X direction in the plane |
+
+A copy definition with a mirror plane creates occurrences. It changes no body.
+The placement of a result is the placement of its seed, reflected in the plane,
+after a reversal of the seed along one axis of its own frame. The result has a
+proper rotation for this reason (§9.15). The point of the reversal moves the
+result only along the reversed axis.
+
+The decoder states the definition as a mirror of components with its plane,
+seeds and results. It reads the reversed axis from the placements of the seed
+and the result. A result that names another document than its seed is read as
+the opposite hand of the seed and states no reversed axis. These readings charge
+`assembly.copy-assumed`. A result keeps a native orientation when the two
+placements do not agree with the plane and one or three reversed axes. The
+seeds of form 2 keep their native identifiers, and their results keep a native
+orientation. The decoder leaves out an item whose result is not a stated
+occurrence, has another creator, or repeats a seed. Each of these cases charges
+`assembly.copy-operands-pending`. When the plane or the items do not read, the
+decoder states only the family of the operation, under the same code. Another
+form word, or a definition without an assembly reference plane, stays native.
 
 ### 9.17 Embedded document of the assembly features
 

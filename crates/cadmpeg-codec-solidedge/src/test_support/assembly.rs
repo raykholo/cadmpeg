@@ -1251,3 +1251,87 @@ pub(crate) fn plane_pick_bytes(point: [f64; 3], normal: [f64; 3]) -> Vec<u8> {
     }
     bytes
 }
+
+/// The object identifiers of a synthetic copy definition, its plane and the
+/// link to the document of its seeds.
+pub(crate) const COPY_OBJECT: u32 = 803;
+const COPY_PLANE: u32 = 923;
+const COPY_REFERENCE: u32 = 817;
+
+/// The 36-byte reference value of an assembly copy item (§9.16).
+fn copy_reference_value(occurrence: u32) -> Vec<u8> {
+    let mut bytes = words_bytes(&[2, 20]);
+    bytes.extend("References".encode_utf16().flat_map(u16::to_le_bytes));
+    bytes.extend(words_bytes(&[4, occurrence]));
+    bytes
+}
+
+/// The frame-less body of a `JAsmRefPlane` object named `Plane` (§9.16).
+pub(crate) fn assembly_plane_body(point: [f64; 3], normal: [f64; 3], x_axis: [f64; 3]) -> Vec<u8> {
+    let mut body = vec![0_u8; 4];
+    body.extend(words_bytes(&[5]));
+    body.extend("Plane".encode_utf16().flat_map(u16::to_le_bytes));
+    body.extend([0; 8]);
+    for value in [point, normal, x_axis].concat() {
+        body.extend_from_slice(&value.to_le_bytes());
+    }
+    body
+}
+
+/// The body of an assembly copy definition of `form` with the items
+/// `(seed, result)` (§9.16).
+pub(crate) fn assembly_copy_items_body(form: u32, items: &[(u32, u32)]) -> Vec<u8> {
+    let reference = if form == 2 { COPY_REFERENCE } else { 0 };
+    let mut body = vec![0_u8; 4];
+    body.extend(words_bytes(&[4]));
+    body.extend("Copy".encode_utf16().flat_map(u16::to_le_bytes));
+    body.extend(words_bytes(&[form, reference, COPY_PLANE, 0, 0, 0, 0, 0]));
+    body.extend(words_bytes(&[u32::try_from(items.len()).unwrap()]));
+    for &(seed, result) in items {
+        body.extend(copy_reference_value(seed));
+        body.extend(words_bytes(&[result, 7000]));
+        body.extend(copy_reference_value(result));
+    }
+    for value in IDENTITY.into_iter().chain([0.0, 0.0, 0.0, 1.0]) {
+        body.extend_from_slice(&value.to_le_bytes());
+    }
+    body.extend([0; 3]);
+    body
+}
+
+/// An assembly document with the copy definition `copy` and the mirror plane
+/// `plane`.
+pub(crate) fn assembly_document_with_copy(
+    occurrences: &[OccurrenceSpec],
+    sites: &[SiteSpec<'_>],
+    copy: Vec<u8>,
+    plane: Vec<u8>,
+) -> Vec<u8> {
+    let first = u16::try_from(ASSEMBLY_CLASSES.len()).unwrap();
+    let mut classes = ASSEMBLY_CLASSES.to_vec();
+    classes.extend([
+        "CLSID_JAssemblyCopyFeature",
+        "CLSID_JAssemblyCopyReference",
+        "JAsmRefPlane",
+    ]);
+    let object = |id, form, body| Object {
+        id,
+        form,
+        flags: 0,
+        body,
+    };
+    let ids: Vec<u32> = occurrences.iter().map(|spec| spec.id).collect();
+    document_of(&assembly_streams_with_classes(
+        &ids,
+        occurrences,
+        sites,
+        None,
+        vec![
+            object(COPY_OBJECT, first, copy),
+            object(COPY_REFERENCE, first + 1, vec![0; 16]),
+            object(COPY_PLANE, first + 2, plane),
+        ],
+        None,
+        &classes,
+    ))
+}

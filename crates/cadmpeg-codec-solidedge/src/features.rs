@@ -26,6 +26,7 @@ use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::products::Storage;
 use cadmpeg_ir::report::loss::LossNote;
 
+use crate::assembly::copies::{Reading, Stated};
 use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION};
 use crate::layout::{
     folder_object, function_object, group_feature_object, navigator_prefix, part_owner_bodies,
@@ -1319,6 +1320,9 @@ fn assembly_copies(
         .iter()
         .map(|entry| (feature_id(entry.object), entry.object))
         .collect::<BTreeMap<_, _>>();
+    let mut stated = Stated::of(ir);
+    let mut mirrors = 0_usize;
+    let mut unread = Vec::new();
     for feature in &mut features {
         let Some(object) = objects.get(&feature.id).and_then(|&id| cluster.object(id)) else {
             continue;
@@ -1333,19 +1337,56 @@ fn assembly_copies(
             continue;
         };
         feature.name = Some(name);
-        if let FeatureOperation::Native { native_options, .. } = &mut feature.definition.operation {
-            for (key, value) in [
-                ("copy-reference-object", reference),
-                ("mirror-plane-object", plane),
-            ] {
-                if let Some(key) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), key) {
-                    native_options.insert(
-                        key,
-                        NativeOption::Integer(Dimension::Literal(i64::from(value))),
-                    );
-                }
+        let FeatureOperation::Native { native_options, .. } = &mut feature.definition.operation
+        else {
+            continue;
+        };
+        for (key, value) in [
+            ("copy-reference-object", reference),
+            ("mirror-plane-object", plane),
+        ] {
+            if let Some(key) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), key) {
+                native_options.insert(
+                    key,
+                    NativeOption::Integer(Dimension::Literal(i64::from(value))),
+                );
             }
         }
+        let options = std::mem::take(native_options);
+        let operation = match stated.read(cluster, types, object.bytes) {
+            Reading::Mirror(mut mirror, open) => {
+                mirrors += 1;
+                unread.extend(
+                    open.into_iter()
+                        .map(|reason| format!("copy object {:#x}: {reason}", object.id)),
+                );
+                mirror.native_options = options;
+                FeatureOperation::MirrorComponents(mirror)
+            }
+            Reading::Untyped(reason) => {
+                unread.push(format!("copy object {:#x}: {reason}", object.id));
+                FeatureOperation::Unresolved {
+                    family: OperationFamily::MirrorComponents,
+                    native_options: options,
+                    source_settings: BTreeMap::new(),
+                }
+            }
+            Reading::Unknown(reason) => {
+                unread.push(format!("copy object {:#x}: {reason}", object.id));
+                *native_options = options;
+                continue;
+            }
+        };
+        feature.definition.operation = operation;
+        feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
+    }
+    if mirrors > 0 {
+        losses.push(SolidEdgeLossCode::AssemblyCopyAssumed.note(format!(
+            "{mirrors} assembly copy definition(s) are read as component mirrors; the stored \
+             placements give the reversed axis of each result, a result of another document is \
+             read as the opposite hand of its seed, and the reversal control and the centre of \
+             the reversal are not read"
+        )));
     }
     let id = ContainerId::from(cadmpeg_ir::ids::Identity::compose(
         &cadmpeg_ir::identity_namespace!("solidedge", "model", "container"),
@@ -1380,7 +1421,11 @@ fn assembly_copies(
         });
     }
     ir.design.features.extend(features);
-    losses.push(SolidEdgeLossCode::AssemblyCopyOperandsPending.note("assembly copy definitions retain native object links; source selection and reversal are not decoded"));
+    losses.extend(
+        unread
+            .into_iter()
+            .map(|reason| SolidEdgeLossCode::AssemblyCopyOperandsPending.note(reason)),
+    );
 }
 
 fn copy_header(bytes: &[u8]) -> Option<(String, u32, u32)> {

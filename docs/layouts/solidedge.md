@@ -1439,19 +1439,85 @@ Unstated regions:
 
 ## `assembly_copy_links`
 
-Spec §9.16 · layout: byte offsets · size: 12 B
+Spec §9.16 · layout: byte offsets · size: 36 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/features.rs`
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `form` | `u32` | little | spec | \| 0 \| `u32` form: `3` for seeds in the assembly |
 | 4 | 4 | `reference` | `u32` | little | spec | The `u32` at `T` + 4 names a |
 | 8 | 4 | `plane` | `u32` | little | spec | For a mirror copy, the `u32` at `T` + 8 |
+| 32 | 4 | `item_count` | `u32` | little | spec | \| 32 \| `u32` item count `c` \| |
 
 Unstated regions:
 
-- `0..4` (4 B): Word before the reference link.
+- `12..32` (20 B): §9.16 states no field between the plane and the item count.
+
+## `assembly_copy_item`
+
+Spec §9.16 · layout: byte offsets · size: 80 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 36 | `seed_value` | `bytes[36]` | little | spec | \| 0 \| reference value of the seed \| |
+| 36 | 4 | `result` | `u32` | little | spec | \| 36 \| `u32` identifier of the result, a `CLSID_JAsmReference` object \| |
+| 44 | 36 | `result_value` | `bytes[36]` | little | spec | \| 44 \| reference value of the result \| |
+
+Unstated regions:
+
+- `40..44` (4 B): The external reference of the item, which the decoder does not read.
+
+## `assembly_copy_value`
+
+Spec §9.16 · layout: byte offsets · size: 36 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `tag` | `u32` | little | spec | \| 0 \| `u32` `2` \| · value `2` |
+| 4 | 4 | `text_bytes` | `u32` | little | spec | \| 4 \| `u32` `20`, the byte count of the text \| · value `20` |
+| 8 | 20 | `text` | `bytes[20]` | little | spec | \| 8 \| UTF-16LE text `References`, without a terminator \| · value `[82, 0, 101, 0, 102, 0, 101, 0, 114, 0, 101, 0, 110, 0, 99, 0, 101, 0, 115, 0]` |
+| 28 | 4 | `kind` | `u32` | little | spec | \| 28 \| `u32` `4` \| · value `4` |
+| 32 | 4 | `occurrence` | `u32` | little | spec | \| 32 \| `u32` identifier of the `CLSID_JAsmReference` object \| |
+
+## `assembly_plane_header`
+
+Spec §9.16 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 12 | 4 | `name_units` | `u32` | little | spec | \| 12 \| `u32` plane name code-unit count `n` \| |
+
+Unstated regions:
+
+- `0..12` (12 B): Object frame and four bytes.
+
+## `assembly_plane_tail`
+
+Spec §9.16 · layout: byte offsets · size: 80 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 24 | `point` | `f64[3]` | little | spec | \| 8 \| three `f64`: a point on the plane, in metres \| |
+| 32 | 24 | `normal` | `f64[3]` | little | spec | \| 32 \| three `f64`: the unit normal \| |
+| 56 | 24 | `x_axis` | `f64[3]` | little | spec | \| 56 \| three `f64`: the unit X direction in the plane \| |
+
+Unstated regions:
+
+- `0..8` (8 B): §9.16 states no field before the point.
 
 ## `drawing_dimension_header`
 

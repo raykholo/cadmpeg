@@ -227,11 +227,11 @@ the opaque prefix and name-extension fields.
 
 ### DR-1100. Associative assembly mirror seed and reversal
 
-**Question.** Which objects store the seed selection and local reversal of an associative assembly mirror, and does an assembly mirror use the assembly copy definition?
+**Question.** Which field stores the local reversal of an associative assembly mirror and its centre, and does an assembly mirror use the assembly copy definition?
 
-**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). An assembly mirror copy definition is a `CLSID_JAssemblyCopyFeature`. After its counted UTF-16LE name, the word at relative offset 4 links to `CLSID_JAssemblyCopyReference`; the word at relative offset 8 links to its `JAsmRefPlane` (§9.16). The plane link changes with the selected plane.
+**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). An assembly mirror copy definition is a `CLSID_JAssemblyCopyFeature`. It stores its form word, its copy reference, its `JAsmRefPlane`, and a list of items; each item names one seed and the occurrence that the copy creates (§9.16). The plane link changes with the selected plane. The placements of the seed and the result give the reversed axis. The decoder charges `assembly.copy-assumed` for that reading.
 
-**Need.** Retain an assembly mirror feature through save and reopen. Change only its seed selection, then only its reversal control. Compare the definition and reference objects. Compare an assembly mirror feature with an assembly mirror copy of the same source. Read both `AssemblyCopies.CountEx` and `AssemblyMirrors.Count` on reopen.
+**Need.** The field that stores the reversal control and the centre of the reversal, the suppressed state of the definition, the four words from `T` + 12 to `T` + 28 in form 2, the effect of the placement after the items when it is not the identity, and the form of a copy without a mirror plane. A result with a placement that does not agree with the plane also stays open: the file does not state whether a later change moved it. Retain an assembly mirror feature through save and reopen. Change only its seed selection, then only its reversal control. Compare the definition and reference objects. Compare an assembly mirror feature with an assembly mirror copy of the same source. Read both `AssemblyCopies.CountEx` and `AssemblyMirrors.Count` on reopen.
 
 ### DR-1034. Flange constants and options
 

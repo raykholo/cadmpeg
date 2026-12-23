@@ -3375,16 +3375,18 @@ anchor = "| 12 | `u32` name code-unit count `n` |"
 [[record]]
 name = "assembly_copy_links"
 kind = "byte"
-size = 12
+size = 36
 endianness = "little"
 section = "9.16"
 anchor = "Let `T` = 16 + 2 × `n`."
-parsed_by = "crates/cadmpeg-codec-solidedge/src/features.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
 
-[[record.gap]]
+[[record.field]]
+name = "form"
 offset = 0
-size = 4
-note = "Word before the reference link."
+type = "u32"
+source = "spec"
+anchor = "| 0 | `u32` form: `3` for seeds in the assembly"
 
 [[record.field]]
 name = "reference"
@@ -3399,6 +3401,157 @@ offset = 8
 type = "u32"
 source = "spec"
 anchor = "For a mirror copy, the `u32` at `T` + 8"
+
+[[record.gap]]
+offset = 12
+size = 20
+note = "§9.16 states no field between the plane and the item count."
+
+[[record.field]]
+name = "item_count"
+offset = 32
+type = "u32"
+source = "spec"
+anchor = "| 32 | `u32` item count `c` |"
+
+[[record]]
+name = "assembly_copy_item"
+kind = "byte"
+size = 80
+endianness = "little"
+section = "9.16"
+anchor = "An item names a seed and the occurrence that the copy creates from it:"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
+
+[[record.field]]
+name = "seed_value"
+offset = 0
+type = "bytes[36]"
+source = "spec"
+anchor = "| 0 | reference value of the seed |"
+
+[[record.field]]
+name = "result"
+offset = 36
+type = "u32"
+source = "spec"
+anchor = "| 36 | `u32` identifier of the result, a `CLSID_JAsmReference` object |"
+
+[[record.gap]]
+offset = 40
+size = 4
+note = "The external reference of the item, which the decoder does not read."
+
+[[record.field]]
+name = "result_value"
+offset = 44
+type = "bytes[36]"
+source = "spec"
+anchor = "| 44 | reference value of the result |"
+
+[[record]]
+name = "assembly_copy_value"
+kind = "byte"
+size = 36
+endianness = "little"
+section = "9.16"
+anchor = "A reference value has 36 bytes:"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
+
+[[record.field]]
+name = "tag"
+offset = 0
+type = "u32"
+value = 2
+source = "spec"
+anchor = "| 0 | `u32` `2` |"
+
+[[record.field]]
+name = "text_bytes"
+offset = 4
+type = "u32"
+value = 20
+source = "spec"
+anchor = "| 4 | `u32` `20`, the byte count of the text |"
+
+[[record.field]]
+name = "text"
+offset = 8
+type = "bytes[20]"
+value = [0x52, 0x00, 0x65, 0x00, 0x66, 0x00, 0x65, 0x00, 0x72, 0x00, 0x65, 0x00, 0x6e, 0x00, 0x63, 0x00, 0x65, 0x00, 0x73, 0x00]
+source = "spec"
+anchor = "| 8 | UTF-16LE text `References`, without a terminator |"
+
+[[record.field]]
+name = "kind"
+offset = 28
+type = "u32"
+value = 4
+source = "spec"
+anchor = "| 28 | `u32` `4` |"
+
+[[record.field]]
+name = "occurrence"
+offset = 32
+type = "u32"
+source = "spec"
+anchor = "| 32 | `u32` identifier of the `CLSID_JAsmReference` object |"
+
+[[record]]
+name = "assembly_plane_header"
+kind = "byte"
+size = 16
+endianness = "little"
+section = "9.16"
+anchor = "A `JAsmRefPlane` object stores its name as the copy definition does:"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
+
+[[record.gap]]
+offset = 0
+size = 12
+note = "Object frame and four bytes."
+
+[[record.field]]
+name = "name_units"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` plane name code-unit count `n` |"
+
+[[record]]
+name = "assembly_plane_tail"
+kind = "byte"
+size = 80
+endianness = "little"
+section = "9.16"
+anchor = "Let `P` = 16 + 2 × `n`."
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "§9.16 states no field before the point."
+
+[[record.field]]
+name = "point"
+offset = 8
+type = "f64[3]"
+source = "spec"
+anchor = "| 8 | three `f64`: a point on the plane, in metres |"
+
+[[record.field]]
+name = "normal"
+offset = 32
+type = "f64[3]"
+source = "spec"
+anchor = "| 32 | three `f64`: the unit normal |"
+
+[[record.field]]
+name = "x_axis"
+offset = 56
+type = "f64[3]"
+source = "spec"
+anchor = "| 56 | three `f64`: the unit X direction in the plane |"
 
 [[record]]
 name = "drawing_dimension_header"

@@ -28,6 +28,7 @@
 //! column vector, so its linear rows are the columns of `R`.
 
 pub(crate) mod collection;
+pub(crate) mod copies;
 mod pattern;
 mod visibility;
 
