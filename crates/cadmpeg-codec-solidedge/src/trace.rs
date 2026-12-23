@@ -407,7 +407,7 @@ pub(crate) fn conform(
     chart: &mut Chart,
     ends: Option<[Point3; 2]>,
     document_linear: f64,
-    model: (&CadIr, [SurfaceId; 2]),
+    model: (&CadIr, &[SurfaceId; 2]),
 ) -> Result<Option<(f64, bool)>, CodecError> {
     let stated = chart.fit.as_ref().map(|fit| fit.fit_tolerance().get());
     let surfaces = chart.supports.map(|index| {
@@ -424,7 +424,7 @@ pub(crate) fn conform(
     };
     let supports = match solved {
         Some(solved) => Some(Supports::from(solved)),
-        None => model_supports(ctx, model.0, &model.1)?,
+        None => model_supports(ctx, model.0, model.1)?,
     };
     let reach = stated.map_or(REACH_UNSTATED_MM, |fit| REACH_PER_FIT * fit);
     let traced = match supports {

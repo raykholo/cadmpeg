@@ -1346,7 +1346,7 @@ pub(crate) fn project(
                                     ])
                                 }),
                                 document_linear,
-                                (&ir, support_surfaces),
+                                (&ir, &support_surfaces),
                             )? {
                                 if moved {
                                     // The curve holds the vertex positions, so the
