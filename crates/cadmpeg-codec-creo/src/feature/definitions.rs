@@ -8373,6 +8373,11 @@ pub(crate) fn bind_trimmed_definition_owners(
 /// owning generated-entity table. A uniquely keyed trimmed-entity roster is
 /// exact; otherwise the generated IDs must be a nonempty subset of the order
 /// table. Empty and non-unique joins remain unbound.
+///
+/// A file can store one section twice, both copies with the same entity tables:
+/// as the section of a sketch feature and as the section of the feature that
+/// uses the sketch. Where several definitions join one feature, the one on that
+/// feature's internal sketch datum is its section.
 pub(crate) fn bind_replay_definition_owners(
     mut definitions: Vec<FeatureDefinition>,
     entity_tables: &[FeatureEntityTable],
@@ -8422,16 +8427,31 @@ pub(crate) fn bind_replay_definition_owners(
         }
         candidates.push(owners);
     }
+    // For each owner, the definitions that join it, and those of them that are
+    // on its internal sketch datum.
     let mut owner_candidate_counts = BTreeMap::new();
-    for owner in candidates.iter().flat_map(|owners| owners.iter()) {
-        *owner_candidate_counts.entry(*owner).or_insert(0usize) += 1;
+    for (definition, owners) in definitions.iter().zip(&candidates) {
+        for &owner in owners {
+            let (all, internal) = owner_candidate_counts
+                .entry(owner)
+                .or_insert((0usize, 0usize));
+            *all += 1;
+            *internal += usize::from(is_on_internal_sketch_datum(definition, owner));
+        }
     }
     for (definition, owners) in definitions.iter_mut().zip(candidates) {
         let Some(owner) = owners
             .first()
             .copied()
             .filter(|_| owners.len() == 1)
-            .filter(|owner| owner_candidate_counts.get(owner) == Some(&1))
+            .filter(|&owner| {
+                owner_candidate_counts
+                    .get(&owner)
+                    .is_some_and(|&(all, internal)| {
+                        all == 1
+                            || (internal == 1 && is_on_internal_sketch_datum(definition, owner))
+                    })
+            })
         else {
             continue;
         };
@@ -8441,6 +8461,18 @@ pub(crate) fn bind_replay_definition_owners(
         };
     }
     definitions
+}
+
+/// Whether the sketch plane of `definition` is the datum `owner + 2`, which a
+/// feature's internal sketch has two identifiers after the feature.
+fn is_on_internal_sketch_datum(definition: &FeatureDefinition, owner: u32) -> bool {
+    let plane = definition
+        .section_3d
+        .as_ref()
+        .and_then(|section| section.sketch_plane_entity_id);
+    owner
+        .checked_add(2)
+        .is_some_and(|datum| plane == Some(datum))
 }
 
 fn unique_trimmed_external_ids(definition: &FeatureDefinition) -> &[u32] {
