@@ -447,7 +447,7 @@ fn carrier(
                 );
             }
             validated_surface(
-                json!({"kind":"cone","origin":xyz(point("origin")?),"axis":xyz(axis),
+                &json!({"kind":"cone","origin":xyz(point("origin")?),"axis":xyz(axis),
                 "ref_direction":xyz(reference(axis)?),
                 "radius":crate::reader::number(row,"radius")?*1000.0,"ratio":1.0,
                 "half_angle":half_angle}),
@@ -456,7 +456,7 @@ fn carrier(
         (true, "TORUS") => {
             let axis = direction("axis")?;
             validated_surface(
-                json!({"kind":"torus","center":xyz(point("origin")?),"axis":xyz(axis),
+                &json!({"kind":"torus","center":xyz(point("origin")?),"axis":xyz(axis),
                 "ref_direction":xyz(reference(axis)?),
                 "major_radius":crate::reader::number(row,"majorRadius")?*1000.0,
                 "minor_radius":crate::reader::number(row,"minorRadius")?*1000.0}),
@@ -498,7 +498,7 @@ fn carrier(
 }
 
 /// The solved form of `surface`, where its parameters state a surface.
-fn validated_surface(surface: Value) -> Result<Value, String> {
+fn validated_surface(surface: &Value) -> Result<Value, String> {
     let validated: cadmpeg_ir::geometry::SurfaceGeometry =
         json::from_value(json!({"kind":"solved","value":surface})).map_err(|e| e.to_string())?;
     json::to_value(validated)
@@ -664,12 +664,12 @@ mod tests {
         assert_eq!(result["value"]["radius"], 0.0);
         assert_eq!(result["value"]["ratio"], 1.0);
         assert_eq!(result["value"]["half_angle"], 0.5);
-        assert_eq!(
-            assumed.into_iter().collect::<Vec<_>>(),
-            [
-                OnshapeLossCode::EvaluationReferenceDirectionAssumed,
-                OnshapeLossCode::EvaluationConeAxisAssumed
-            ]
+        assert!(
+            assumed
+                == BTreeSet::from([
+                    OnshapeLossCode::EvaluationReferenceDirectionAssumed,
+                    OnshapeLossCode::EvaluationConeAxisAssumed
+                ])
         );
         let mut invalid = row;
         invalid["radius"] = json!(-0.001);
