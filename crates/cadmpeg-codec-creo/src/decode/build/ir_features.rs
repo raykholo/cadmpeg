@@ -17,13 +17,15 @@ use crate::feature::schema::SchemaClass;
 use super::super::curve_expressions::transfer_curve_expression_features;
 use super::super::feature_history::axes::geometry_generator_features;
 use super::super::feature_history::dependencies::{
-    reconcile_feature_links, surface_prototype_feature_dependencies,
+    add_surface_prototype_feature_dependencies, reconcile_feature_links,
+    surface_prototype_feature_dependencies,
 };
 use super::super::feature_history::dimensions::transfer_feature_dimensions;
 use super::super::feature_history::draft::{
     datum_plane_operation, schema_operation, unbounded_feature_plane_operation,
 };
 use super::super::feature_history::link::link_feature_sketch_history;
+use super::super::feature_history::mirror::mirrored_copy;
 use super::super::feature_history::named::{named_operation_with, named_or_referenced_operation};
 use super::super::feature_history::outputs::{
     feature_parameters, feature_reference_name, has_rejected_state, schema_operation_kind,
@@ -40,7 +42,9 @@ use crate::decode::sketch_transfer::recipe::{
     FeatureSchemaClasses,
 };
 
-fn compose_feature_id(feature_id: u32) -> Result<IrFeatureId, cadmpeg_core::CodecError> {
+pub(in crate::decode) fn compose_feature_id(
+    feature_id: u32,
+) -> Result<IrFeatureId, cadmpeg_core::CodecError> {
     let namespace = &crate::identity::MODEL_FEATURE;
     let text = format!(
         "{}:{}:{}#{feature_id}",
@@ -475,7 +479,23 @@ pub(super) fn finish_feature_transfers(
     coverage: &mut cadmpeg_ir::report::decode::Coverage,
     source_carriers: &mut SourceUnitCarriers,
 ) -> Result<(), cadmpeg_core::CodecError> {
-    let prototype_feature_dependencies = surface_prototype_feature_dependencies(scan)?;
+    let mut prototype_feature_dependencies = surface_prototype_feature_dependencies(scan)?;
+    for &copy_id in scan
+        .features
+        .copy_groups
+        .iter()
+        .flat_map(|group| &group.copy_ids)
+    {
+        if let Some(copy) = mirrored_copy(scan, copy_id) {
+            for producer in [copy.source_id, copy.plane_feature_id] {
+                add_surface_prototype_feature_dependencies(
+                    &mut prototype_feature_dependencies,
+                    producer,
+                    &[copy_id],
+                );
+            }
+        }
+    }
     let feature_ids = source_carriers.feature_ids();
     link_feature_sketch_history(scan, &feature_ids, source_carriers.features_mut())?;
     reconcile_feature_links(

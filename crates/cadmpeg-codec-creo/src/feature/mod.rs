@@ -9,6 +9,7 @@
 pub(crate) mod definitions;
 pub(crate) mod dimensions;
 pub(crate) mod entity;
+pub(crate) mod groups;
 mod helpers;
 pub(crate) mod operations;
 pub(crate) mod pmi_datums;
