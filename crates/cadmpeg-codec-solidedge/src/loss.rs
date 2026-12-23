@@ -82,6 +82,8 @@ pub(crate) enum SolidEdgeLossCode {
     SketchPatternLinkNotTransferred,
     FeatureExtentUnread,
     FeatureRevolveSenseAssumed,
+    FeatureRevolveAngleAssumed,
+    FeatureLoftGuidesAssumed,
     FeatureProfileSideAssumed,
     FeatureOpenProfileSideUnread,
     FeatureOpenProfileSideAssumed,
@@ -409,6 +411,14 @@ impl SolidEdgeLossCode {
             Self::FeatureRevolveSenseAssumed => (
                 "feature.revolve-sense-assumed",
                 LossTaxonomy::CarrierAxisInferred,
+            ),
+            Self::FeatureRevolveAngleAssumed => (
+                "feature.revolve-angle-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureLoftGuidesAssumed => (
+                "feature.loft-guides-assumed",
+                LossTaxonomy::DecodeDiagnostic,
             ),
             Self::FeatureKeyPointSidesAssumed => (
                 "feature.key-point-sides-assumed",
