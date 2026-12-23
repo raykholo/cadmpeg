@@ -110,12 +110,26 @@ fn result_map(results: &[Option<u32>], typed: bool) -> Vec<u8> {
 }
 
 fn stream(form: Form, results: &[Option<u32>]) -> (Vec<u8>, crate::metastream::MetaStream) {
+    let held = results.iter().flatten().copied().collect::<Vec<_>>();
+    stream_holding(form, results, &held)
+}
+
+/// A stream whose result map names `results` and which holds the records
+/// `held` besides the derivation and the records it references.
+fn stream_holding(
+    form: Form,
+    results: &[Option<u32>],
+    held: &[u32],
+) -> (Vec<u8>, crate::metastream::MetaStream) {
     let mut sketch = Vec::new();
     header(&mut sketch, "258", SKETCH);
     let mut source = Vec::new();
     header(&mut source, "259", SOURCE);
     source.extend_from_slice(&0u32.to_le_bytes());
     let mut bytes = Vec::new();
+    for record in held {
+        header(&mut bytes, "260", *record);
+    }
     let mut records = Vec::new();
     for (id, frame) in [
         (SKETCH, sketch),
@@ -217,6 +231,39 @@ fn inline_typed_references_and_a_single_epoch_decode_alike() {
     assert_eq!(derivation.results, [Some(61), Some(62)]);
 }
 
+#[test]
+fn an_entry_whose_record_the_stream_does_not_hold_names_no_result() {
+    let (bytes, meta) = stream_holding(
+        Form::new(4, true, 1),
+        &[Some(61), Some(62), None, Some(63)],
+        &[61, 63],
+    );
+    let (derivations, losses) = decode(&bytes, &meta);
+    assert!(losses.is_empty(), "{losses:?}");
+    assert_eq!(derivations[0].results, [Some(61), None, None, Some(63)]);
+}
+
+/// A version-4 stream whose item-tail separator is `separator`.
+fn stream_with_separator(separator: [u8; 3]) -> (Vec<u8>, crate::metastream::MetaStream) {
+    let (mut bytes, meta) = stream(Form::new(4, true, 1), &[Some(61)]);
+    let end = usize::try_from(meta.records[2].bulk_offset).unwrap();
+    // The separator, an eleven-byte reference, one zero byte, and the
+    // eleven-byte sketch reference close the record.
+    bytes[end - 26..end - 23].copy_from_slice(&separator);
+    (bytes, meta)
+}
+
+#[test]
+fn a_separator_that_starts_with_one_can_set_its_second_and_third_bytes() {
+    for separator in [[1, 0, 0], [1, 1, 0], [1, 1, 1]] {
+        let (bytes, meta) = stream_with_separator(separator);
+        let (derivations, losses) = decode(&bytes, &meta);
+        assert!(losses.is_empty(), "{separator:?}: {losses:?}");
+        assert_eq!(derivations[0].source_reference, SOURCE);
+        assert_eq!(derivations[0].results, [Some(61)]);
+    }
+}
+
 fn assert_undecoded(bytes: &[u8], meta: &crate::metastream::MetaStream) {
     let (derivations, losses) = decode(bytes, meta);
     assert!(derivations.is_empty());
@@ -260,4 +307,12 @@ fn an_unknown_class_version_leaves_the_record_undecoded() {
     let (bytes, mut meta) = stream(Form::new(1, true, 1), &[Some(61)]);
     meta.types[0].version = 2;
     assert_undecoded(&bytes, &meta);
+}
+
+#[test]
+fn a_separator_of_another_form_leaves_the_record_undecoded() {
+    for separator in [[1, 0, 1], [1, 2, 0], [1, 1, 2], [2, 0, 0]] {
+        let (bytes, meta) = stream_with_separator(separator);
+        assert_undecoded(&bytes, &meta);
+    }
 }
