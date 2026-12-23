@@ -459,6 +459,11 @@ pub(crate) enum F3dLossCode {
     FeatureOwnedBodyPairingAssumed,
     FeatureDerivedInstanceComponentInsertAssumed,
     FeatureComponentInsertMembershipAssumed,
+    /// A Component Insert frame outside the generation map read as one frame
+    /// of the map: a listed plain frame as the frame with the same prologue,
+    /// or a typed frame with the marked head or the identity placement as the
+    /// typed frame.
+    FeatureComponentInsertFrameFormAssumed,
     FeatureDerivedInstanceSourcesUnresolved,
     FeatureDerivedInstanceCarrierPlacementAssumed,
     FeatureDerivedInstanceScopePlacementAssumed,
@@ -1746,6 +1751,9 @@ impl F3dLossCode {
             Self::FeatureComponentInsertMembershipAssumed => {
                 "feature.component-insert-membership-assumed"
             }
+            Self::FeatureComponentInsertFrameFormAssumed => {
+                "feature.component-insert-frame-form-assumed"
+            }
             Self::FeatureDerivedInstanceSourcesUnresolved => {
                 "feature.derived-instance-sources-unresolved"
             }
@@ -2732,6 +2740,7 @@ impl F3dLossCode {
             | Self::FeatureOutputStateChainUnbound
             | Self::FeatureDerivedInstanceComponentInsertAssumed
             | Self::FeatureComponentInsertMembershipAssumed
+            | Self::FeatureComponentInsertFrameFormAssumed
             | Self::FeatureDerivedInstanceSourcesUnresolved
             | Self::FeatureDerivedInstanceCarrierPlacementAssumed
             | Self::FeatureDerivedInstanceScopePlacementAssumed
@@ -3375,6 +3384,7 @@ impl F3dLossCode {
             | Self::FeatureOutputStateChainUnbound
             | Self::FeatureDerivedInstanceComponentInsertAssumed
             | Self::FeatureComponentInsertMembershipAssumed
+            | Self::FeatureComponentInsertFrameFormAssumed
             | Self::FeatureDerivedInstanceSourcesUnresolved
             | Self::FeatureDerivedInstanceCarrierPlacementAssumed
             | Self::FeatureDerivedInstanceScopePlacementAssumed
@@ -4187,6 +4197,7 @@ mod tests {
                 "feature.owned-body-pairing-assumed",
                 "feature.derived-instance-component-insert-assumed",
                 "feature.component-insert-membership-assumed",
+                "feature.component-insert-frame-form-assumed",
                 "feature.derived-instance-sources-unresolved",
                 "feature.derived-instance-carrier-placement-assumed",
                 "feature.derived-instance-scope-placement-assumed",
