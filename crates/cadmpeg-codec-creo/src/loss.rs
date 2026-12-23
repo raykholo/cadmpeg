@@ -342,6 +342,8 @@ pub(crate) enum CreoLossCode {
     /// The faces of a flange corner supply the roles of its gap and relief
     /// sizes.
     FeatureFlangeCornerInferred,
+    /// The rows of an `ActEntity` coordinate-system matrix are read as its axes.
+    FeatureCoordinateSystemAxesAssumed,
     /// Parameters whose text names a parameter that closes a cycle of their
     /// relation, and that state no dependency on it.
     DesignParameterReferenceAsText,
@@ -586,6 +588,7 @@ impl CreoLossCode {
             Self::FeatureSweepBlendFormOnly => "feature.sweep-blend-form-only",
             Self::FeatureFlangeWidthInferred => "feature.flange-width-inferred",
             Self::FeatureFlangeCornerInferred => "feature.flange-corner-inferred",
+            Self::FeatureCoordinateSystemAxesAssumed => "feature.coordinate-system-axes-assumed",
             Self::DesignParameterReferenceAsText => "design.parameter-reference-as-text",
             Self::DesignParameterKindUnresolved => "design.parameter-kind-unresolved",
             Self::DesignRelationUnresolved => "design.relation-unresolved",
@@ -777,6 +780,7 @@ impl CreoLossCode {
             | Self::FeatureSweepBlendFormOnly
             | Self::FeatureFlangeWidthInferred
             | Self::FeatureFlangeCornerInferred
+            | Self::FeatureCoordinateSystemAxesAssumed
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -969,6 +973,7 @@ impl CreoLossCode {
             | Self::FeatureSweepBlendFormOnly
             | Self::FeatureFlangeWidthInferred
             | Self::FeatureFlangeCornerInferred
+            | Self::FeatureCoordinateSystemAxesAssumed
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -1214,6 +1219,7 @@ mod tests {
                 "feature.sweep-blend-form-only",
                 "feature.flange-width-inferred",
                 "feature.flange-corner-inferred",
+                "feature.coordinate-system-axes-assumed",
                 "design.parameter-reference-as-text",
                 "design.parameter-kind-unresolved",
                 "design.relation-unresolved",

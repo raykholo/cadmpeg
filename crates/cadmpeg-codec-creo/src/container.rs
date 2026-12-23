@@ -2282,6 +2282,22 @@ fn topology_face_ids(ids: impl IntoIterator<Item = u32>) -> BTreeSet<u32> {
     faces
 }
 
+/// The features that the coordinate-system records of `ActEntity` name.
+fn coordinate_system_feature_ids(sections: &[ScannedSection<'_>]) -> BTreeSet<u32> {
+    let mut ids = BTreeSet::new();
+    for section in sections
+        .iter()
+        .filter(|section| section.section.name() == "ActEntity")
+    {
+        for record in datum::act_entity::coordinate_systems(section.region).records {
+            if record.feature_id != 0 {
+                ids.insert(record.feature_id);
+            }
+        }
+    }
+    ids
+}
+
 fn candidate_feature_ids(
     structural: &BTreeSet<u32>,
     additions: impl IntoIterator<Item = u32>,
@@ -3413,6 +3429,7 @@ pub(crate) fn scan_bytes<'a>(
     let mut feature_operations = feature::operations::project_states(&feature_operation_states);
     let feature_reference_names = feature_reference_names(sections);
     let curve_chain_references = curve_chain_references(sections);
+    let coordinate_system_feature_ids = coordinate_system_feature_ids(sections);
     let structural_feature_ids =
         structural_feature_ids(sections, &surface_rows, &curve_topology_rows)?;
     let candidate_feature_ids = candidate_feature_ids(
@@ -3425,7 +3442,8 @@ pub(crate) fn scan_bytes<'a>(
                     .iter()
                     .map(|reference| reference.feature_id),
             )
-            .chain(curve_chain_references.iter().map(|chain| chain.feature_id)),
+            .chain(curve_chain_references.iter().map(|chain| chain.feature_id))
+            .chain(coordinate_system_feature_ids.iter().copied()),
     );
     let unlisted_feature_rows = rows_of_streams(
         sections,
@@ -3441,6 +3459,9 @@ pub(crate) fn scan_bytes<'a>(
         curve_chain_references
             .iter()
             .any(|chain| chain.feature_id == row.feature_id)
+            || (row.root_schema_class
+                == Some(crate::feature::schema::SchemaClass::CoordinateSystem)
+                && coordinate_system_feature_ids.contains(&row.feature_id))
             || feature_row_has_model_identity(
                 row,
                 &structural_feature_ids,

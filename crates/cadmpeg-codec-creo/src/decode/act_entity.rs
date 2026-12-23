@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Transfer of `ActEntity` datum points and the datum curve through them.
+//! Transfer of `ActEntity` datum points, coordinate systems and the datum curve
+//! through the points.
 
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
@@ -7,13 +8,17 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::{Curve, CurveGeometry, SolvedCurveGeometry};
 use cadmpeg_ir::ids::CurveId;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::units::FinitePoint3;
+use cadmpeg_ir::units::{FinitePoint3, FiniteVector};
 use cadmpeg_ir::{AnnotationBuilder, Exactness, SourceObjectAssociation};
 
 use crate::container::ContainerScan;
-use crate::datum::act_entity::{datum_curve, datum_points, Stored};
+use crate::datum::act_entity::{
+    coordinate_systems, datum_curve, datum_points, CoordinateSystemRecord, CoordinateSystemRecords,
+    Stored,
+};
 use crate::loss::CreoLossCode;
 
+use super::feature_history::draft::local_system_frame;
 use super::native::annotate;
 use super::operation::Operation;
 use super::source_carriers::SourceUnitCarriers;
@@ -50,6 +55,89 @@ pub(super) fn datum_point_operation(scan: &ContainerScan, feature_id: u32) -> Op
     (!positions.is_empty()).then_some(Operation::DatumPoints(positions))
 }
 
+fn coordinate_system_records<'a>(scan: &'a ContainerScan<'_>) -> CoordinateSystemRecords<'a> {
+    section(scan)
+        .map(|(_, bytes)| coordinate_systems(bytes))
+        .unwrap_or_default()
+}
+
+/// Whether a coordinate-system record names `feature_id`.
+pub(super) fn names_coordinate_system(scan: &ContainerScan, feature_id: u32) -> bool {
+    coordinate_system_records(scan)
+        .records
+        .iter()
+        .any(|record| record.feature_id == feature_id)
+}
+
+/// The `local_sys` values that the one coordinate-system record of `feature_id`
+/// stores. Two records of one feature are unread.
+pub(super) fn stored_coordinate_system(
+    scan: &ContainerScan,
+    feature_id: u32,
+) -> Stored<FiniteVector<12>> {
+    let read = coordinate_system_records(scan);
+    let mut records = read
+        .records
+        .iter()
+        .filter(|record| record.feature_id == feature_id);
+    match (records.next(), records.next()) {
+        (None, _) => Stored::Absent,
+        (Some(record), None) => record.local_system.map_or(Stored::Unread, Stored::Read),
+        (Some(_), Some(_)) => Stored::Unread,
+    }
+}
+
+/// The name that the one coordinate-system record of `feature_id` displays.
+pub(super) fn coordinate_system_name<'a>(
+    scan: &'a ContainerScan<'_>,
+    feature_id: u32,
+) -> Option<&'a [u8]> {
+    let mut records = coordinate_system_records(scan)
+        .records
+        .into_iter()
+        .filter(|record| record.feature_id == feature_id);
+    let record = records.next()?;
+    records.next().is_none().then_some(record.name).flatten()
+}
+
+/// Whether the axes change when the rows of the stored matrix are read as its
+/// columns.
+fn depends_on_axis_order(values: [f64; 12]) -> bool {
+    let [x, y, z, _] = crate::vecmath::local_system_lanes(values);
+    x[1] != y[0] || x[2] != z[0] || y[2] != z[1]
+}
+
+/// Report the coordinate systems that state no frame, and those whose axes
+/// depend on the assumed order of the stored matrix.
+fn report_coordinate_systems(scan: &ContainerScan, losses: &mut Vec<LossNote>) {
+    let read = coordinate_system_records(scan);
+    if read.unread {
+        losses.push(CreoLossCode::DatumRecordUnresolved.note(
+            "An ActEntity coordinate-system record does not match the read layout; it states no coordinate system.",
+        ));
+    }
+    let mut reported = std::collections::BTreeSet::new();
+    for CoordinateSystemRecord { feature_id, .. } in &read.records {
+        if !reported.insert(*feature_id) {
+            continue;
+        }
+        let values = match stored_coordinate_system(scan, *feature_id) {
+            Stored::Read(values) if local_system_frame(values.get()).is_some() => values.get(),
+            _ => {
+                losses.push(CreoLossCode::DatumRecordUnresolved.note(format!(
+                    "The ActEntity coordinate system of feature {feature_id} stores no single complete right-handed orthogonal frame; its frame is unread.",
+                )));
+                continue;
+            }
+        };
+        if depends_on_axis_order(values) {
+            losses.push(CreoLossCode::FeatureCoordinateSystemAxesAssumed.note(format!(
+                "The rows of the ActEntity local_sys matrix are read as the axes of the coordinate system: feature {feature_id}",
+            )));
+        }
+    }
+}
+
 /// Transfer the stored datum curve and report the records that are not read.
 pub(super) fn transfer_datum_curve(
     ctx: &DecodeContext<'_>,
@@ -62,6 +150,7 @@ pub(super) fn transfer_datum_curve(
     let Some((offset, bytes)) = section(scan) else {
         return Ok(());
     };
+    report_coordinate_systems(scan, losses);
     if datum_points(bytes) == Stored::Unread {
         losses.push(CreoLossCode::DatumRecordUnresolved.note(
             "The ActEntity datum point table does not match the read layout; no datum point is stated.",

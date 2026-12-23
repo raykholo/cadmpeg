@@ -351,7 +351,7 @@ banner and is not a current product-release discriminator.
 | `NovisGeom`                      | Invisible and construction PSB geometry.                                                                             |
 | `AllFeatur`                      | Feature rows, generated-entity tables, affected-geometry identifiers, feature references, and DEPDB section recipes. |
 | `FeatDefs`                       | Feature definitions, section recipes, placement records, outlines, dimensions, and saved section entities.           |
-| `ActEntity`                      | Datum points and composite datum curves.                                                                             |
+| `ActEntity`                      | Datum points, coordinate systems, and composite datum curves.                                                        |
 | `Geomlists`                      | Body-count and quilt-discriminator fields.                                                                           |
 | Legacy ASCII `Sld_GeomDepend`    | The `first_quilt_ptr` quilt-discriminator field in the persistence object tree.                                      |
 | `ActDatums`                      | Active datum-plane and datum-cylinder geometry under `act_datum_geoms → srf_array`.                                  |
@@ -5385,12 +5385,18 @@ additive section-sweep definition; their feature form and recipes discriminate l
 extrusion from rotation. Class 911 is a hole definition, class 913 is a round definition,
 class 914 is a chamfer definition, class 923 is a datum-plane definition, and
 class 926 is a saved section. In a DEPDB recipe prefix, the root schema class
-performs the same dispatch. Class 979 with the exact model-reference name
-`PRT_CSYS_DEF` is the default part coordinate-system feature. A uniquely owned
-definition with one complete `local_sys` stores the coordinate-system x, y,
-and z axes in its first, second, and third triples and the model-space origin
-in its final triple. The three normalized axes must be pairwise orthogonal and
-right-handed. Other class-979 frames remain unresolved.
+performs the same dispatch. Class 979 is a coordinate-system feature when its
+model-reference name is exactly `PRT_CSYS_DEF`, the default part coordinate
+system, or when an `ActEntity` coordinate-system record names the feature (§6,
+datum points, coordinate systems and datum curves). A uniquely owned definition
+with one complete `local_sys` stores the coordinate-system x, y, and z axes in
+its first, second, and third triples and the model-space origin in its final
+triple. The `ActEntity` record stores the same twelve values. The three
+normalized axes must be pairwise orthogonal and right-handed. Two definitions,
+two records of one feature, and unequal values in a definition and a record
+state no frame. A coordinate-system feature without a frame is a datum
+coordinate system whose frame is unread. Another class-979 row keeps its native
+operation.
 
 The labelled feature-row schema stores the ten procedural choice fields in
 order from `blend_choice` through `misc_choice`. Each field ends at the next
@@ -5426,7 +5432,8 @@ feature-name entry establishes
 ownership for a section row, or for a datum-plane row when the stored name is
 `Datum Plane id <feature-id>`, `Bezugsebene ID <feature-id>`, or
 `DTM<decimal-ordinal>`. The exact `PRT_CSYS_DEF` name establishes ownership of
-a class-979 coordinate-system row. Numeric equality alone does not establish
+a class-979 coordinate-system row, and so does an `ActEntity`
+coordinate-system record whose `feat_id` is the row identifier. Numeric equality alone does not establish
 ownership.
 
 Each `DEPDB_DATA` recipe row ends with its canonical `f7` recipe binding. Its
@@ -6782,9 +6789,9 @@ state the sizes, and the reading reports `creo/feature.flange-corner-inferred`.
 The attachment, relief, bend position, and direction remain unread and report
 `creo/feature.flange-operands-unresolved` (DE-49).
 
-### Datum points and datum curves
+### Datum points, coordinate systems, and datum curves
 
-`ActEntity` stores datum points and composite datum curves. Scalar arrays use
+`ActEntity` stores datum points, coordinate systems, and composite datum curves. Scalar arrays use
 the `fillet_srf` stream encoding of the curved-edge fillet carrier.
 
 The datum point table starts with one named `entity_ptr(point)` record with the
@@ -6797,6 +6804,21 @@ e3 f7 <ref>` and positional rows
 Each row has the display bytes of the named record. `e3` follows a row that has
 a successor and `f2` follows the last row. `pnt` is the model-space position and
 `feat_id` is the datum point feature that owns the point.
+
+A coordinate system is one named `entity_ptr(coord_sys)` record with the fields
+`id`, `type` = 18, `gen_info`, `color`, `sys_type`, `ref_csys_type`, `radius`,
+`local_sys` = `f9 04 03` and twelve scalars, `length`, `disp_flags`, and
+`feat_id`. The named `entity(text)` record that follows holds the displayed name
+in `text_value`. `feat_id` is the class-979 feature that owns the coordinate
+system. The first three `local_sys` triples are the x, y, and z axes and the
+last triple is the model-space origin. NIST CTC-01
+(`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`) stores
+`0f 18 e5 0f 18 e5 0f 18 e5`: the unit axes at the origin. A matrix that differs
+from its transpose has the triples as its axes by assumption, and the reading
+reports `creo/feature.coordinate-system-axes-assumed`. An array that does not
+hold exactly twelve scalars, a second record of the feature, and axes that are
+not orthogonal and right-handed leave the frame unread and report
+`creo/geometry.datum-record-unresolved`.
 
 A composite datum curve starts with the named `entity_ptr(compcrv)` record.
 Its `comprefs` array names its components. A composite with one component stores
