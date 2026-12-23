@@ -787,10 +787,10 @@ pub(crate) mod parts_lite_body_name {
 pub(crate) mod assembly_plane_pick {
     /// Record length in bytes. Spec §9.7.
     pub(crate) const LEN: usize = 71;
-    /// Offset of `marker` (`u32`, little-endian). Spec §9.7.
+    /// Offset of `marker` (`u16`, little-endian). Spec §9.7.
     pub(crate) const MARKER: usize = 8;
-    /// Stated value of `marker` (`u32`). Spec §9.7.
-    pub(crate) const MARKER_VALUE: u32 = 0x4b02_280c;
+    /// Stated value of `marker` (`u16`). Spec §9.7.
+    pub(crate) const MARKER_VALUE: u16 = 0x280c;
     /// Offset of `tag` (`u8`). Spec §9.7.
     pub(crate) const TAG: usize = 22;
     /// Stated value of `tag` (`u8`). Spec §9.7.
@@ -2408,6 +2408,18 @@ pub(crate) mod topology_proxy {
     pub(crate) const BODY_KEY: usize = 21;
     /// Offset of `face_name_count` (`u32`, little-endian). Spec §7.6.
     pub(crate) const FACE_NAME_COUNT: usize = 30;
+}
+
+/// Byte offsets for the `sketch_line_proxy` record.
+///
+/// Spec §7.6. Record length 34 B.
+pub(crate) mod sketch_line_proxy {
+    /// Offset of `entity_kind` (`u8`). Spec §7.6.
+    pub(crate) const ENTITY_KIND: usize = 17;
+    /// Stated value of `entity_kind` (`u8`). Spec §7.6.
+    pub(crate) const ENTITY_KIND_VALUE: u8 = 4;
+    /// Offset of `profile_set` (`u32`, little-endian). Spec §7.6.
+    pub(crate) const PROFILE_SET: usize = 21;
 }
 
 /// Byte offsets for the `spline_face` record.

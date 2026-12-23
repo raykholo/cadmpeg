@@ -159,9 +159,9 @@ reads its value as the radius with `feature.round-radius-assumed` (§7.3).
 
 **Question.** Which fields identify cylinder face and edge selections, and which fields link a plane pick to persistent topology?
 
-**Known.** A plane pick has marker `0x4B02280C` at offset 8, byte `14` at offset 22, a local point of three `f64` values at offset 23 in metres, and a local outward unit normal at offset 47. Occurrence placement preserves these fields. A `CLSID_JRelationElemList` lists the picks and companion `CLSID_JMembassy` objects. A companion holds a 16-byte identifier that also occurs in the referenced document cluster.
+**Known.** A plane pick has `u16` marker `0x280C` at offset 8, another `u16` that differs between plane picks at offset 10, byte `14` at offset 22, a local point of three `f64` values at offset 23 in metres, and a local outward unit normal at offset 47. Occurrence placement preserves these fields. A `CLSID_JRelationElemList` lists the picks and companion `CLSID_JMembassy` objects. A companion holds a 16-byte identifier that also occurs in the referenced document cluster. A pick of a line of an assembly layout sketch is a `CLSID_JMTopologyProxy` object of entity kind `4` that names the profile set at offset 21 and stores the line (§7.6). The `u32` at offset 25 differs between the lines of one sketch. In a rectangle, it is not the index of the line in the member list.
 
-**Need.** Cylinder face and circular edge selection pairs that change one operand at a time, with independent repeats and occurrence translation and rotation controls. Compare the picks and companion objects with the referenced document topology.
+**Need.** Cylinder face and circular edge selection pairs that change one operand at a time, with independent repeats and occurrence translation and rotation controls. Compare the picks and companion objects with the referenced document topology. For the number at offset 25 of a sketch line pick, a layout sketch with an added, a deleted and a reordered line, and a relation to a circle or an arc of a layout sketch. The meaning of the `u16` at offset 10 of a plane pick.
 
 **Note.** The construction API rejected the boss extrusion with a type mismatch. Later retries failed at the shared part save. Cylinder and edge relations were not saved.
 

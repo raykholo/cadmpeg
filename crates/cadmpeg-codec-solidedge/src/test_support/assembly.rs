@@ -11,7 +11,7 @@ use super::{
 use cadmpeg_test_support::bytes::push_lp_utf16;
 
 /// The class names of an assembly document, by form.
-const ASSEMBLY_CLASSES: [&str; 17] = [
+const ASSEMBLY_CLASSES: [&str; 19] = [
     "References Collection Object",
     "CLSID_JAsmReference",
     "CLSID_JSite",
@@ -29,6 +29,8 @@ const ASSEMBLY_CLASSES: [&str; 17] = [
     "CLSID_JAsmCoordinateSystemConstraint",
     "CLSID_SECenterPlaneConstraint",
     "CLSID_JAsmRefPlane",
+    "CLSID_JMTopologyProxy",
+    "CLSID_JProfileSet",
 ];
 const COLLECTION_FORM: u16 = 0;
 const REFERENCE_FORM: u16 = 1;
@@ -1242,12 +1244,38 @@ pub(crate) fn assembly_document_with_visibility(
 pub(crate) fn plane_pick_bytes(point: [f64; 3], normal: [f64; 3]) -> Vec<u8> {
     use crate::layout::assembly_plane_pick as plane;
     let mut bytes = vec![0; plane::LEN];
-    bytes[plane::MARKER..plane::MARKER + 4].copy_from_slice(&plane::MARKER_VALUE.to_le_bytes());
+    bytes[plane::MARKER..plane::MARKER + 2].copy_from_slice(&plane::MARKER_VALUE.to_le_bytes());
     bytes[plane::TAG] = plane::TAG_VALUE;
     for (at, values) in [(plane::POINT, point), (plane::NORMAL, normal)] {
         for (index, value) in values.into_iter().enumerate() {
             bytes[at + index * 8..at + (index + 1) * 8].copy_from_slice(&value.to_le_bytes());
         }
+    }
+    bytes
+}
+
+/// The bytes of a proxy that picks one line of the sketch `profile_set`, from
+/// `start` along `direction` for `length`, in metres.
+pub(crate) fn sketch_line_proxy_bytes(
+    profile_set: u32,
+    start: [f64; 3],
+    direction: [f64; 3],
+    length: f64,
+) -> Vec<u8> {
+    let mut bytes = vec![0; 508];
+    bytes[16] = 0xC8;
+    bytes[17] = 4;
+    bytes[21..25].copy_from_slice(&profile_set.to_le_bytes());
+    bytes[30] = 1;
+    bytes[83] = 1;
+    bytes[92..108].copy_from_slice(&[
+        0x74, 0x0C, 0x54, 0x25, 0x15, 0x3A, 0xCE, 0x11, 0x9A, 0x5E, 0x08, 0x00, 0x36, 0x9B, 0x41,
+        0x02,
+    ]);
+    bytes[108] = 3;
+    let reals = start.into_iter().chain(direction).chain([0.0, length]);
+    for (index, value) in reals.enumerate() {
+        bytes[109 + index * 8..117 + index * 8].copy_from_slice(&value.to_le_bytes());
     }
     bytes
 }

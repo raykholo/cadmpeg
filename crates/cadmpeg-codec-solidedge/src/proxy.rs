@@ -21,7 +21,7 @@ use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::extents::MM_PER_M;
-use crate::layout::{bend_arc, spline_edge, spline_face, topology_proxy};
+use crate::layout::{bend_arc, sketch_line_proxy, spline_edge, spline_face, topology_proxy};
 use crate::psm::Object;
 
 /// The class of a topology proxy.
@@ -38,6 +38,9 @@ const OTHER_FACE_CLASS: [u8; 6] = [0xa0, 0x09, 0x1d, 0x96, 0x16, 0x3a];
 /// The first six bytes of the geometry class identifier of a spline edge
 /// (§7.6).
 const SPLINE_EDGE_CLASS: [u8; 6] = [0x2e, 0x54, 0xc8, 0x71, 0x16, 0x3a];
+/// The first six bytes of the geometry class identifier of a straight edge
+/// (§7.6).
+const STRAIGHT_EDGE_CLASS: [u8; 6] = [0x74, 0x0c, 0x54, 0x25, 0x15, 0x3a];
 const FACE_CLASSES: [[u8; 6]; 3] = [PLANE_CLASS, CYLINDER_CLASS, OTHER_FACE_CLASS];
 /// The entity kind of a proxy that picks a whole body (§7.6).
 const ENTITY_BODY: u8 = 15;
@@ -112,6 +115,22 @@ pub(crate) fn picked_body(bytes: &[u8]) -> Option<u32> {
         return None;
     }
     View::u32_le_at(bytes, topology_proxy::BODY_KEY)
+}
+
+/// The identifier of the profile set and the line that a proxy of one sketch
+/// line picks (§7.6). `None` where the proxy picks another entity, or holds
+/// other than one straight-edge record.
+pub(crate) fn sketch_line(bytes: &[u8]) -> Option<(u32, EdgeLine)> {
+    if bytes.get(topology_proxy::MARKER) != Some(&topology_proxy::MARKER_VALUE)
+        || bytes.get(sketch_line_proxy::ENTITY_KIND) != Some(&sketch_line_proxy::ENTITY_KIND_VALUE)
+        || has_several_records(bytes)
+    {
+        return None;
+    }
+    let at = geometry_at(bytes)?;
+    geometry_class(bytes, at, STRAIGHT_EDGE_CLASS)?;
+    let profile_set = View::u32_le_at(bytes, sketch_line_proxy::PROFILE_SET)?;
+    Some((profile_set, edge_line_at(bytes, at)?))
 }
 
 /// Whether a proxy holds more than one geometry record.

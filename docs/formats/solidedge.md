@@ -1409,6 +1409,22 @@ A proxy starts with these fields:
 | 21 | `u32` body identifier (§12.1) for entity kind `15` |
 | 30 | `u32` count of named faces, `0` for entity kind `15` |
 
+A proxy of one sketch line stores these fields:
+
+| Object offset | Field |
+| ---: | --- |
+| 17 | `u8` `4` |
+| 21 | `u32` identifier of the `CLSID_JProfileSet` object of the sketch |
+| 25 | `u32` number that differs between the lines of one sketch |
+| 30 | `u32` `1` |
+
+It holds one straight-edge record. The start point and the end point of the
+record are the model points of the two ends of a `CLSID_JLine2d` member of the
+profile (§5.1, §5.2), in the stored order. In a proxy of 508 bytes, the geometry
+class identifier is at object offset 92, and the `u32` values at object offsets
+352 and 380 are the identifier of the `CLSID_JProfile` object. A proxy of entity
+kind `4` without a straight-edge record is not read as a sketch line.
+
 A proxy of entity kind `15` holds no geometry record. The `u32` count of
 geometry records is 9 bytes before the first geometry class identifier.
 
@@ -1846,6 +1862,15 @@ A `JAsmRefPlane` pick identifies an assembly reference plane. In a planar,
 axial, tangent or gear relation, a zero occurrence reference with this pick
 selects the assembly frame. The decoder retains the
 pick identifier and charges `assembly.ref-plane-pick-assumed`.
+A planar relation can hold a face on a line of a layout sketch of the assembly.
+The occurrence reference of that operand is zero, and its pick is a
+`CLSID_JMTopologyProxy` object of one sketch line (§7.6). The line is in
+assembly coordinates and lies in the placed plane of the other operand, at the
+stored offset. The decoder states the profile set identifier and the two ends
+of the line. An axial, tangent, gear or short planar relation with this operand
+is read in the same way and charges `assembly.sketch-line-pick-assumed`. A
+pick object of another class leaves the relation unread, and the loss names the
+class.
 
 Every relation object of the document has an entry. The class of a relation
 object selects its layout:
@@ -1896,20 +1921,21 @@ this shared prefix and keeps the remaining control bytes in `unread_controls`.
 A pick object selects the entity of the referenced document that the
 relation constrains on its operand.
 
-A plane pick uses the `CLSID_JMembassy` form with `u32` marker
-`0x4B02280C` at offset 8 and byte `14` at offset 22. Its plane prefix
+A plane pick uses the `CLSID_JMembassy` form with `u16` marker
+`0x280C` at offset 8 and byte `14` at offset 22. Its plane prefix
 is 71 bytes long. All multi-byte fields are little-endian.
 
 | Offset | Field |
 | ---: | --- |
-| 8 | `u32` plane pick marker `0x4B02280C` |
+| 8 | `u16` plane pick marker `0x280C` |
 | 22 | byte `14` |
 | 23 | three `f64` coordinates of a point on the plane, in metres |
 | 47 | three `f64` components of the outward unit normal |
 
 The point and normal use the local coordinates of the referenced document.
 The occurrence placement transforms them into assembly coordinates. Each
-operand has its own plane pick. A change of the selected face changes that
+operand has its own plane pick. The `u16` at offset 10 differs between plane
+picks of one document and is not read. A change of the selected face changes that
 operand's point and normal. A change of occurrence placement preserves
 these local fields.
 

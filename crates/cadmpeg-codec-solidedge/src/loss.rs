@@ -152,6 +152,7 @@ pub(crate) enum SolidEdgeLossCode {
     AssemblyOldRelationPrefixAssumed,
     AssemblyOldListAssumed,
     AssemblyRefPlanePickAssumed,
+    AssemblySketchLinePickAssumed,
     AssemblyRatioUnread,
     AssemblyRelationNotTyped,
     AssemblyGroundDisagrees,
@@ -599,6 +600,10 @@ impl SolidEdgeLossCode {
             }
             Self::AssemblyRefPlanePickAssumed => (
                 "assembly.ref-plane-pick-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::AssemblySketchLinePickAssumed => (
+                "assembly.sketch-line-pick-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
             Self::AssemblyOldRelationPrefixAssumed => (

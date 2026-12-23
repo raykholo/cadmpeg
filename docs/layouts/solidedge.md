@@ -984,7 +984,7 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 8 | 4 | `marker` | `u32` | little | spec | \| 8 \| `u32` plane pick marker `0x4B02280C` \| · value `1258432524` |
+| 8 | 2 | `marker` | `u16` | little | spec | \| 8 \| `u16` plane pick marker `0x280C` \| · value `10252` |
 | 22 | 1 | `tag` | `u8` | little | spec | \| 22 \| byte `14` \| · value `14` |
 | 23 | 24 | `point` | `f64[3]` | little | spec | \| 23 \| three `f64` coordinates of a point on the plane, in metres \| |
 | 47 | 24 | `normal` | `f64[3]` | little | spec | \| 47 \| three `f64` components of the outward unit normal \| |
@@ -992,7 +992,7 @@ Parsed by:
 Unstated regions:
 
 - `0..8` (8 B): Object frame.
-- `12..22` (10 B): Unspecified pick header fields.
+- `10..22` (12 B): Unspecified pick header fields.
 
 ## `assembly_point`
 
@@ -3130,6 +3130,26 @@ Unstated regions:
 - `0..16` (16 B): Fields before the marker are not read.
 - `18..21` (3 B): Fields before the body identifier are not read.
 - `25..30` (5 B): Fields before the face name count are not read.
+
+## `sketch_line_proxy`
+
+Spec §7.6 · layout: byte offsets · size: 34 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 17 | 1 | `entity_kind` | `u8` | little | spec | \| 17 \| `u8` `4` \| · value `4` |
+| 21 | 4 | `profile_set` | `u32` | little | spec | \| 21 \| `u32` identifier of the `CLSID_JProfileSet` object of the sketch \| |
+| 25 | 4 | `curve_number` | `u32` | little | spec | \| 25 \| `u32` number that differs between the lines of one sketch \| |
+| 30 | 4 | `record_count` | `u32` | little | spec | \| 30 \| `u32` `1` \| |
+
+Unstated regions:
+
+- `0..17` (17 B): The marker at offset 16 is a field of `topology_proxy`.
+- `18..21` (3 B): Fields before the profile set identifier are not read.
+- `29..30` (1 B): Holds `2`; not read.
 
 ## `spline_face`
 

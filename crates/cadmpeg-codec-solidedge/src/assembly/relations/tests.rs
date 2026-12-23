@@ -89,7 +89,7 @@ fn decode_with(
 ) -> DecodeResult {
     let listed: Vec<u32> = relations
         .iter()
-        .filter(|r| !matches!(r, RelationSpec::Raw { form: 16, .. }))
+        .filter(|r| !matches!(r, RelationSpec::Raw { form: 16..=18, .. }))
         .map(RelationSpec::id)
         .collect();
     let bytes = assembly_document_with_relations(occurrences, &sites(), &listed, relations, picks);
@@ -619,6 +619,8 @@ fn plane_pick_keeps_local_point_and_outward_normal() {
 fn plane_pick_requires_its_form_and_finite_fields() {
     let mut bytes = crate::test_support::plane_pick_bytes([0.0; 3], [0.0, 0.0, -1.0]);
     assert!(super::plane_pick(&bytes[..super::assembly_plane_pick::LEN - 1]).is_none());
+    bytes[10..12].copy_from_slice(&[0x31, 0x52]);
+    assert!(super::plane_pick(&bytes).is_some());
     bytes[super::assembly_plane_pick::TAG] = 0;
     assert!(super::plane_pick(&bytes).is_none());
     bytes[super::assembly_plane_pick::TAG] = super::assembly_plane_pick::TAG_VALUE;
@@ -1142,4 +1144,99 @@ fn point_relation_with_a_zero_reference_is_not_transferred() {
     );
     assert!(records(&result).is_empty());
     assert_eq!(count(&result, "assembly.relation-unread"), 1);
+}
+
+/// The identifier of the profile set of the layout sketch.
+const PROFILE_SET: u32 = 60;
+
+/// The first pick object as a proxy of a 40 mm line along -y that starts at
+/// (30, 50, 0) mm, and the profile set it names.
+fn sketch_line_objects(entity_kind: u8) -> [RelationSpec; 2] {
+    let mut bytes = crate::test_support::sketch_line_proxy_bytes(
+        PROFILE_SET,
+        [0.03, 0.05, 0.0],
+        [0.0, -1.0, 0.0],
+        0.04,
+    );
+    bytes[17] = entity_kind;
+    [
+        RelationSpec::Raw {
+            id: PICKS[0],
+            form: 17,
+            bytes: bytes[8..].to_vec(),
+        },
+        RelationSpec::Raw {
+            id: PROFILE_SET,
+            form: 18,
+            bytes: vec![0; 40],
+        },
+    ]
+}
+
+fn decode_sketch_line(entity_kind: u8, relation: RelationSpec) -> DecodeResult {
+    let [line, set] = sketch_line_objects(entity_kind);
+    decode_with(&occurrences(), &[line, set, relation], &[PICKS[1]])
+}
+
+fn planar_to_assembly(reference: u32) -> RelationSpec {
+    RelationSpec::Planar {
+        id: 31,
+        operands: [reference, FIRST],
+        picks: PICKS,
+        offset: 0.0,
+        flags: 0x3002,
+        dimension: 50,
+    }
+}
+
+#[test]
+fn a_planar_relation_to_a_layout_sketch_line_states_the_line() {
+    let result = decode_sketch_line(4, planar_to_assembly(0));
+    let rows = records(&result);
+    assert_eq!(rows.len(), 1);
+    let operand = &rows[0]["operands"][0];
+    assert_eq!(operand["reference"], 0);
+    assert_eq!(operand["pick"], PICKS[0]);
+    assert!(operand.get("occurrence").is_none());
+    assert_eq!(operand["line"]["profile_set"], PROFILE_SET);
+    for (field, expected) in [("start", [30.0, 50.0, 0.0]), ("end", [30.0, 10.0, 0.0])] {
+        for (index, want) in expected.into_iter().enumerate() {
+            let value = operand["line"][field][index].as_f64().unwrap();
+            assert!(
+                (value - want).abs() <= EPS_VALUE,
+                "{field} {index}: {value}"
+            );
+        }
+    }
+    assert_eq!(rows[0]["operands"][1]["reference"], FIRST);
+    assert!(rows[0]["operands"][1].get("line").is_none());
+    assert_eq!(count(&result, "assembly.relation-unread"), 0);
+    assert_eq!(count(&result, "assembly.sketch-line-pick-assumed"), 0);
+}
+
+#[test]
+fn an_axial_relation_to_a_layout_sketch_line_charges_the_assumption() {
+    let relation = RelationSpec::Axial {
+        id: 31,
+        operands: [0, FIRST],
+        picks: PICKS,
+        flags: 0x3000,
+        offset: 0.0,
+    };
+    let result = decode_sketch_line(4, relation);
+    assert_eq!(records(&result).len(), 1);
+    assert_eq!(count(&result, "assembly.sketch-line-pick-assumed"), 1);
+}
+
+#[test]
+fn a_proxy_that_picks_no_sketch_line_leaves_the_relation_unread() {
+    for (entity_kind, reference) in [(2, 0), (4, SECOND)] {
+        let result = decode_sketch_line(entity_kind, planar_to_assembly(reference));
+        assert!(records(&result).is_empty());
+        assert_eq!(count(&result, "assembly.relation-unread"), 1);
+        assert!(result.report().losses.iter().any(|loss| {
+            loss.code.local_code() == "assembly.relation-unread"
+                && loss.message.contains("JMTopologyProxy")
+        }));
+    }
 }

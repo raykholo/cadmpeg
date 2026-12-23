@@ -10,6 +10,10 @@
 //! `assembly.ground-disagrees`. A document without a relation list holds no
 //! ground relation.
 //!
+//! A planar relation can hold a face on a line of a layout sketch of the
+//! assembly. That operand names no occurrence, and its record states the ends
+//! of the line in the assembly frame.
+//!
 //! Every relation becomes a record of the native arena `assembly_relations`
 //! with its operand occurrences, the identifier of the pick object of each
 //! operand, its local plane point and normal, its offset or angle, its flag bits and its dimension object. The
@@ -56,6 +60,7 @@ use crate::layout::{
     old_constraints_collection,
 };
 use crate::loss::SolidEdgeLossCode;
+use crate::proxy;
 use crate::psm::{Cluster, Object, TypeTable};
 
 /// The class of the object that lists the relations.
@@ -66,6 +71,10 @@ type OperandGroup = (usize, Option<usize>, usize);
 const COLLECTION_CLASS: &str = "Constraints Collection Object";
 /// The class of a pick object.
 const PICK_CLASS: &str = "CLSID_JMembassy";
+/// The class of a reference plane of the assembly.
+const REF_PLANE_CLASS: &str = "CLSID_JAsmRefPlane";
+/// The class of the object that a proxy of a sketch line names (§5.1).
+const PROFILE_SET_CLASS: &str = "CLSID_JProfileSet";
 const GROUND_CLASS: &str = "CLSID_JAsmGroundConstraint";
 const PLANAR_CLASS: &str = "CLSID_JAsmPlanarConstraint";
 const AXIAL_CLASS: &str = "CLSID_JAsmAxialConstraint";
@@ -138,6 +147,8 @@ struct OperandRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     plane: Option<PlaneRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<LineRecord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     reversed: Option<bool>,
 }
 
@@ -147,9 +158,18 @@ struct PlaneRecord {
     normal: [f64; 3],
 }
 
+/// A line of a layout sketch, with its ends in the assembly frame in
+/// millimetres.
+#[derive(Serialize)]
+struct LineRecord {
+    profile_set: u32,
+    start: [f64; 3],
+    end: [f64; 3],
+}
+
 fn plane_pick(bytes: &[u8]) -> Option<PlaneRecord> {
     if bytes.len() < assembly_plane_pick::LEN
-        || View::u32_le_at(bytes, assembly_plane_pick::MARKER)? != assembly_plane_pick::MARKER_VALUE
+        || View::u16_le_at(bytes, assembly_plane_pick::MARKER)? != assembly_plane_pick::MARKER_VALUE
         || *bytes.get(assembly_plane_pick::TAG)? != assembly_plane_pick::TAG_VALUE
     {
         return None;
@@ -435,16 +455,17 @@ fn pick(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<u32, String
     let object = cluster
         .object(id)
         .ok_or_else(|| format!("the pick object {id:#x} is not in the cluster"))?;
-    if same_class(types.class_name(object.form, object.flags), PICK_CLASS)
-        || same_class(
-            types.class_name(object.form, object.flags),
-            "CLSID_JAsmRefPlane",
-        )
-    {
-        Ok(id)
-    } else {
-        Err(format!("the object {id:#x} is not a {PICK_CLASS}"))
+    let class = types.class_name(object.form, object.flags);
+    if same_class(class, PICK_CLASS) || same_class(class, REF_PLANE_CLASS) {
+        return Ok(id);
     }
+    Err(match class {
+        Some(class) => format!(
+            "the object {id:#x} is of class {}, not {PICK_CLASS}",
+            class.strip_prefix("CLSID_").unwrap_or(class)
+        ),
+        None => format!("the object {id:#x} has no class"),
+    })
 }
 
 fn operand_record(
@@ -457,6 +478,7 @@ fn operand_record(
         reference,
         pick,
         plane: None,
+        line: None,
         reversed: None,
     })
 }
@@ -551,38 +573,75 @@ fn pair(
 ) -> Result<Vec<OperandRecord>, String> {
     let first = word(bytes, assembly_planar::OPERAND_FIRST)?;
     let second = word(bytes, assembly_planar::OPERAND_SECOND)?;
-    let first_pick = pick(cluster, types, word(bytes, assembly_planar::PICK_FIRST)?)?;
-    let second_pick = pick(cluster, types, word(bytes, assembly_planar::PICK_SECOND)?)?;
-    let make_operand = |reference, id| {
-        if reference == 0
-            && cluster.object(id).is_some_and(|object| {
-                same_class(
-                    types.class_name(object.form, object.flags),
-                    "CLSID_JAsmRefPlane",
-                )
-            })
-        {
-            Ok(OperandRecord {
-                occurrence: None,
-                reference,
-                pick: Some(id),
-                plane: None,
-                reversed: None,
-            })
-        } else {
-            operand_record(placements, reference, Some(id))
-        }
+    Ok(vec![
+        pair_operand(
+            cluster,
+            types,
+            placements,
+            first,
+            word(bytes, assembly_planar::PICK_FIRST)?,
+        )?,
+        pair_operand(
+            cluster,
+            types,
+            placements,
+            second,
+            word(bytes, assembly_planar::PICK_SECOND)?,
+        )?,
+    ])
+}
+
+/// One operand of a planar, axial, tangent or gear relation. The occurrence
+/// reference `0` selects the assembly frame, for a reference plane or a line of
+/// a layout sketch of the assembly.
+fn pair_operand(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    placements: &Placements,
+    reference: u32,
+    id: u32,
+) -> Result<OperandRecord, String> {
+    let is_class = |id: u32, canonical: &str| {
+        cluster.object(id).is_some_and(|object| {
+            same_class(types.class_name(object.form, object.flags), canonical)
+        })
     };
-    let mut operands = vec![
-        make_operand(first, first_pick)?,
-        make_operand(second, second_pick)?,
-    ];
-    for (operand, id) in operands.iter_mut().zip([first_pick, second_pick]) {
-        operand.plane = cluster
+    let in_assembly = |line| OperandRecord {
+        occurrence: None,
+        reference,
+        pick: Some(id),
+        plane: None,
+        line,
+        reversed: None,
+    };
+    if reference == 0 && is_class(id, proxy::PROXY_CLASS) {
+        let (profile_set, line) = cluster
             .object(id)
-            .and_then(|object| plane_pick(object.bytes));
+            .and_then(|object| proxy::sketch_line(object.bytes))
+            .filter(|(profile_set, _)| is_class(*profile_set, PROFILE_SET_CLASS))
+            .ok_or_else(|| {
+                format!(
+                    "the object {id:#x} is of class {} and states no line of a sketch",
+                    proxy::PROXY_CLASS
+                )
+            })?;
+        let end = line.end();
+        return Ok(in_assembly(Some(LineRecord {
+            profile_set,
+            start: [line.start.x, line.start.y, line.start.z],
+            end: [end.x, end.y, end.z],
+        })));
     }
-    Ok(operands)
+    let id = pick(cluster, types, id)?;
+    let mut operand = if reference == 0 && is_class(id, REF_PLANE_CLASS) {
+        in_assembly(None)
+    } else {
+        operand_record(placements, reference, Some(id))?
+    };
+    operand.plane = cluster
+        .object(id)
+        .and_then(|object| plane_pick(object.bytes));
+    Ok(operand)
 }
 
 fn placement(
@@ -933,15 +992,27 @@ pub(super) fn project(
             Ok(relation) => {
                 for operand in &relation.record.operands {
                     if let Some(object) = operand.pick.and_then(|id| cluster.object(id)) {
-                        if same_class(
-                            types.class_name(object.form, object.flags),
-                            "CLSID_JAsmRefPlane",
-                        ) {
+                        if same_class(types.class_name(object.form, object.flags), REF_PLANE_CLASS)
+                        {
                             losses.push(SolidEdgeLossCode::AssemblyRefPlanePickAssumed.note(
                                 "JAsmRefPlane is read as a reference-plane pick; a zero occurrence reference selects the assembly frame; plane geometry is unread",
                             ));
                         }
                     }
+                }
+                let settled =
+                    relation.record.kind == "planar" && relation.record.unread_controls.is_none();
+                if !settled
+                    && relation
+                        .record
+                        .operands
+                        .iter()
+                        .any(|operand| operand.line.is_some())
+                {
+                    losses.push(SolidEdgeLossCode::AssemblySketchLinePickAssumed.note(format!(
+                        "relation object {id:#x}: its operand without an occurrence is read as a line of a layout sketch in the assembly frame, as in a planar relation of {} bytes",
+                        assembly_planar::LEN
+                    )));
                 }
                 if relation.record.unread_controls.is_some() {
                     losses.push(SolidEdgeLossCode::AssemblyOldRelationPrefixAssumed.note(format!(

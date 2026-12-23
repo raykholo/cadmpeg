@@ -1703,10 +1703,10 @@ pub(crate) use assembly::{
     assembly_document_with_table, assembly_document_with_visibility, assembly_pattern_document,
     assembly_pattern_document_named, assembly_with_embedded_document, family_document,
     family_document_with_streams, family_info, link_stream, member_table, member_table_of,
-    member_table_with_replacements, plane_pick_bytes, relation_list_body, structure_entry,
-    structure_items, structure_node, structure_stream, visibility_stream, words_bytes,
-    AssemblyPatternSpec, BodyCopySpec, CopySpec, MemberSpec, OccurrenceSpec, RecordSpec,
-    RelationSpec, SiteSpec, PATTERN_OBJECT, PATTERN_SITE,
+    member_table_with_replacements, plane_pick_bytes, relation_list_body, sketch_line_proxy_bytes,
+    structure_entry, structure_items, structure_node, structure_stream, visibility_stream,
+    words_bytes, AssemblyPatternSpec, BodyCopySpec, CopySpec, MemberSpec, OccurrenceSpec,
+    RecordSpec, RelationSpec, SiteSpec, PATTERN_OBJECT, PATTERN_SITE,
 };
 
 mod flange;

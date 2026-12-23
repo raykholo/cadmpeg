@@ -2327,14 +2327,14 @@ note = "Object frame."
 [[record.field]]
 name = "marker"
 offset = 8
-type = "u32"
-value = 0x4B02280C
+type = "u16"
+value = 0x280C
 source = "spec"
-anchor = "| 8 | `u32` plane pick marker `0x4B02280C` |"
+anchor = "| 8 | `u16` plane pick marker `0x280C` |"
 
 [[record.gap]]
-offset = 12
-size = 10
+offset = 10
+size = 12
 note = "Unspecified pick header fields."
 
 [[record.field]]
@@ -7451,6 +7451,58 @@ offset = 30
 type = "u32"
 source = "spec"
 anchor = "| 30 | `u32` count of named faces, `0` for entity kind `15` |"
+
+[[record]]
+name = "sketch_line_proxy"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/proxy.rs"
+section = "7.6"
+anchor = "A proxy of one sketch line stores these fields:"
+size = 34
+
+[[record.gap]]
+offset = 0
+size = 17
+note = "The marker at offset 16 is a field of `topology_proxy`."
+
+[[record.field]]
+name = "entity_kind"
+offset = 17
+type = "u8"
+value = 4
+source = "spec"
+anchor = "| 17 | `u8` `4` |"
+
+[[record.gap]]
+offset = 18
+size = 3
+note = "Fields before the profile set identifier are not read."
+
+[[record.field]]
+name = "profile_set"
+offset = 21
+type = "u32"
+source = "spec"
+anchor = "| 21 | `u32` identifier of the `CLSID_JProfileSet` object of the sketch |"
+
+[[record.field]]
+name = "curve_number"
+offset = 25
+type = "u32"
+source = "spec"
+anchor = "| 25 | `u32` number that differs between the lines of one sketch |"
+
+[[record.gap]]
+offset = 29
+size = 1
+note = "Holds `2`; not read."
+
+[[record.field]]
+name = "record_count"
+offset = 30
+type = "u32"
+source = "spec"
+anchor = "| 30 | `u32` `1` |"
 
 [[record]]
 name = "spline_face"
