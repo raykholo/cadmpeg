@@ -437,6 +437,7 @@ pub(crate) fn bind_current_poses(
             transform,
             last_operation_record_index: None,
             last_operation_transform: None,
+            superseded: false,
         });
     }
     ambiguous

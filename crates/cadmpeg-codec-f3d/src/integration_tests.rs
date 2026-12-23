@@ -76,6 +76,7 @@ mod sidecarless_routes;
 mod sketch_regions;
 mod split_face_secondary_proof;
 mod state_picks;
+mod superseded_poses;
 mod tracking_path_headers;
 mod treatment_losses;
 

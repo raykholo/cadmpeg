@@ -1051,6 +1051,7 @@ fn versioned_joint_relations_preserve_saved_occurrence_poses() {
         transform: Some(saved.try_into().unwrap()),
         last_operation_record_index: None,
         last_operation_transform: None,
+        superseded: false,
     });
     let operand = |ordinal: u32| {
         let path = DesignAssemblyOperandPath::try_new(
@@ -1540,6 +1541,7 @@ fn a_current_pose_path_naming_an_unplaced_carrier_removes_the_assumption() {
         transform: Some(pose(EYE, [1.0, 0.0, 0.0]).try_into().unwrap()),
         last_operation_record_index: None,
         last_operation_transform: None,
+        superseded: false,
     });
     let unbound_path = path(
         903,
@@ -1610,6 +1612,7 @@ fn an_object_snapshot_with_a_resolved_world_path_uses_the_path_pose() {
         transform: Some(saved.try_into().unwrap()),
         last_operation_record_index: None,
         last_operation_transform: None,
+        superseded: false,
     });
     let projection = project(&carriers, &components, &[]);
     assert_close(

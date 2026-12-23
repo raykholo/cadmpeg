@@ -3042,6 +3042,7 @@ mod tests {
                             transform: Some(rows.try_into().unwrap()),
                             last_operation_record_index: None,
                             last_operation_transform: None,
+                            superseded: false,
                         });
                 }
                 let projection =
@@ -3631,6 +3632,7 @@ mod tests {
                 transform: Some(rows.try_into().unwrap()),
                 last_operation_record_index: None,
                 last_operation_transform: None,
+                superseded: false,
             })
         };
         carriers[0].current_pose = pose(0.5);

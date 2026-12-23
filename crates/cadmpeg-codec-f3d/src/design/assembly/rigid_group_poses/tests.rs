@@ -176,6 +176,7 @@ fn local_carrier(rec: u32, with_current_pose: bool) -> DesignComponentOccurrence
             transform: None,
             last_operation_record_index: None,
             last_operation_transform: None,
+            superseded: false,
         });
     }
     co
@@ -205,6 +206,7 @@ fn xref_record(idx: u32, with_pose: bool) -> XrefReference {
             transform: None,
             last_operation_record_index: None,
             last_operation_transform: None,
+            superseded: false,
         }),
         operation_pose: None,
         contained_poses: Vec::new(),

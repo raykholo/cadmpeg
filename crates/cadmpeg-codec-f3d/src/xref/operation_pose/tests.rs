@@ -768,6 +768,7 @@ fn operation_pose_does_not_claim_a_solved_world_pose() {
         transform: definition.transform,
         last_operation_record_index: None,
         last_operation_transform: None,
+        superseded: false,
     });
     assert!(!crate::xref::current_pose_matches(&refs[0]));
 }

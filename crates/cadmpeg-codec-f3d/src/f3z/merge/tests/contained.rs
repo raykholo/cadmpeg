@@ -1370,6 +1370,7 @@ fn component_path_chain_keeps_a_child_local_pose_when_its_source_frame_agrees() 
         transform: current.transform.map(|rows| rows.try_into().unwrap()),
         last_operation_record_index: None,
         last_operation_transform: None,
+        superseded: false,
     });
     let (ir, losses, _) = placed_reference_edit(reference, 100.0, |ir, parents| {
         parents[3].1 = parents[0].1.clone();

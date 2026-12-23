@@ -229,6 +229,7 @@ fn assert_compact_slider(
             transform: Some(rows.try_into().unwrap()),
             last_operation_record_index: None,
             last_operation_transform: None,
+            superseded: false,
         });
         let root = ComponentDefinition {
             root_entity: 1,
@@ -568,6 +569,7 @@ fn rigid_group_operand_in_the_root_component_takes_its_current_pose() {
                 transform: Some(rows.try_into().unwrap()),
                 last_operation_record_index: None,
                 last_operation_transform: None,
+                superseded: false,
             });
         }
         let root = ComponentDefinition {
