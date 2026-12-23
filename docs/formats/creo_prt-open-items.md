@@ -2387,3 +2387,11 @@ a radial envelope and a referenced planar envelope, a half-round boss pointing a
 **Known.** After a `07 NONAME 00` placement header, an unlabelled section-location record stores an `f7` class reference, a compact rotation with an origin, an optional `f7` class reference with entity identifiers, and four `e1`, one for each of these fields when it is null. A record with any other byte at one of these four positions states no frame.
 
 **Need.** One extrusion with an internal sketch, saved, and saved again after one draft setup is defined in the sketch and nothing else changes. Compare the bytes after the section-location frame.
+
+### DE-58. Hole depth choices other than through all
+
+**Question.** Which depth option does a class-911 `depth_choice` state when the row is not a form-1 row with `d0 10 00 00`, and where is its depth value?
+
+**Known.** `creo_prt.md` §6 reads the through-all depth of a form-1 hole. A linear extrusion with a blind depth stores `depth_choice` `c4 10 00 00`. A form-2 hole, which has an entry profile or a drill point, also stores `c4 10 00 00`. A form-2 counterbore row with this value has a four-value dimension table whose last linear value is not used by the decoder and can exceed the thickness of the drilled solid. No record ties `c4 10 00 00` in a form-2 row to a blind or a through-all option. A depth that the decoder measures on the generated geometry is reported with `creo/feature.hole-depth-computed`.
+
+**Need.** Saves of one plate with one hole, each save changing only the depth control: a simple hole blind to a depth less than the thickness; the same hole blind to a depth equal to the thickness; through all; to next; to a selected face. The same five saves for a standard hole with a counterbore. Compare `depth_choice` and the dimension table of each save.

@@ -876,7 +876,7 @@ fn unowned_drilled_templates_do_not_supply_dimensions_or_hide_independent_geomet
             Operation::Hole(Hole {
                 form: HoleForm::Unread,
                 diameter: None,
-                depth: None,
+                depth: crate::decode::operation::HoleDepth::Unread,
                 flat_bottom: false,
                 ref placements,
                 ..
@@ -926,7 +926,7 @@ fn unowned_drilled_templates_do_not_supply_dimensions_or_hide_independent_geomet
             form: HoleForm::Simple,
             direction_from_axis: false,
             diameter: None,
-            depth: None,
+            depth: crate::decode::operation::HoleDepth::Unread,
             ..
         })
     ));

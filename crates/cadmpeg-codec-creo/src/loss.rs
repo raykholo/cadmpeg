@@ -289,6 +289,8 @@ pub(crate) enum CreoLossCode {
     /// A round radius is read from an edge chord with equal components, taken as a
     /// quarter turn that the body does not state.
     FeatureRoundSweepAssumed,
+    /// A hole depth is measured on the hole geometry.
+    FeatureHoleDepthComputed,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -530,6 +532,7 @@ impl CreoLossCode {
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
             Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
             Self::FeatureRoundSweepAssumed => "feature.round-sweep-assumed",
+            Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -708,6 +711,7 @@ impl CreoLossCode {
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureRoundSweepAssumed
+            | Self::FeatureHoleDepthComputed
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -888,6 +892,7 @@ impl CreoLossCode {
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureRoundSweepAssumed
+            | Self::FeatureHoleDepthComputed
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1120,6 +1125,7 @@ mod tests {
                 "feature.shell-removed-face-assumed",
                 "feature.blend-edge-inferred",
                 "feature.round-sweep-assumed",
+                "feature.hole-depth-computed",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",
