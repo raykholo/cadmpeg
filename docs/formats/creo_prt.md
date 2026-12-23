@@ -7782,6 +7782,71 @@ null `iso_tol_tbls_ptr` or a class that does not read, a class table that is not
 ISO 2768-1 table 1, or a class in a binary record. A `standard` that is absent
 where `iso_tol_tbls_ptr` is present does not read.
 
+### 8.12 Model relations
+
+The `LargeText` section stores the relations of the model in `relsymdata`, as
+symbol tables and a code tree. A relation names each operand by a symbol set and
+a symbol index, so it joins its parameters and dimensions by identifier.
+
+**Symbol sets.** `relsym_set_arr` is an `f8` array of sets with the fields `id`,
+`type`, `name`, `ui_order_fixed`, and `symtbl`. Set `0` has `type` `2` and holds
+the model parameters. The set of model dimensions has a null `id`, `type` `8`,
+a null `name`, and `ui_order_fixed` `0`: `f6 08 e1 00`. A `symtbl` is
+`f8 <count> f7 <class> fb` and its rows. The first row of set `0` is the labeled
+prototype; a later row is `e3 [f7 <class>] <name> 00 <sym_class> <attr> e3
+<value>`, followed by the remaining fields. A row ends with `kind_of_val` and
+`kind_of_bak_val`, and a null slot is `e1`. A real `value` is `32`, the label
+`e0 02 value(d_val) 00` or an optional `f7 <class>`, and a scalar of the
+frame-slot lane of §9.1. A dimension row has `sym_class` `22` and the name
+`D<id>`, where `<id>` is the `dim_array` slot of the dimension (§6). The model
+symbol set states no rows when a null slot lies between two rows.
+
+**Code tree.** `relset_code_tree` holds the current statements and
+`relset_bak_code_tree` a backup. The first records label their fields with
+`e0 <type> <name> 00`, each optionally followed by one `f1`, `f2`, or `f3`
+framing byte; later records omit the labels. Nodes are stored in postfix order:
+the target, the operands and operators of the value, and `=`. A statement ends
+with its `line_data`, `e3 97 cf <line> e1`. Between nodes lie structural bytes
+`00`, `01`, `02`, `e1`, `e2`, `e3`, `f1`, `f2`, and class references. A node is
+`e3 <data type>` and its data:
+
+| Data type       | Node                                                                                                        |
+| --------------- | ----------------------------------------------------------------------------------------------------------- |
+| `08`            | `loc_handler`: `e3 f6 <set type> <set index> <symbol index> 00 f6 f6 e1`, then the source text `?...` 00    |
+| `04`            | `const_val`: `e3 34 <integer> <text> 00` or `e3 32 <scalar> <text> 00`; the text is the authored constant   |
+| `20`            | `op_code`: `<code> <symbol> 00 e1 <word>`                                                                   |
+| `eb 01 00 00 10` | `func_call`: `e3 76 01 f6 <name> 00`                                                                        |
+
+Optional `f7 <class>` references precede the fields. The operator codes are
+compact integers: `83 f0` is `=` with word `3`, `02` is `*`, `03` is `/`, and
+`83 f9` is unary `-`, each with word `2`. The read function is
+`SMT_THICKNESS`, which has no argument. A tree with any other byte, data type,
+operator, or function states no statement.
+
+**Section dimensions.** `dim_id_tab` of a section's `gsec3d_ptr` is an array of
+model dimension identifiers, one per row of the section's `dimtab_ptr`. The
+decoder joins a row to its identifier when the array and the complete table have
+the same length and each row's external identifier is its ordinal. A row or a
+`dim_array` element whose value is not the value of the dimension symbol is not
+joined.
+
+**Transfer.** A statement whose target is a dimension replaces the definition of
+that dimension's parameter with its value expression. A dimension that no
+section array names is the `dim_array` element of its identifier, and transfers
+as a parameter `d<id>` of the element's feature; `dim_type` `1`, `3`, `9`, `62`,
+and `209` are lengths and `21` is an angle in degrees. Each model parameter a
+stated expression reads transfers as a user parameter with a real value,
+defined by its own statement where that statement precedes the read, and else by
+its stored value. A plain number that drives a dimension is that number of the model's length unit,
+or of degrees, so the expression multiplies it by one such unit. The stored
+symbol values only refute a reading: a statement whose value does not give its
+target's stored value is not stated. A statement is also not stated when its
+target has two statements, when it reads a dimension whose statement does not
+precede it, when it reads a model parameter with two statements, with a later
+statement, or with a statement that reads a dimension, or when an operand does
+not join. `design.relation-unresolved`
+reports each dimension relation that is not stated.
+
 ## 9. Assembly component table
 
 The second token of the `#UGC:2` header line is the model kind: `PART`,
