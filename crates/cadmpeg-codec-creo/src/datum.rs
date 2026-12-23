@@ -8,6 +8,7 @@ use cadmpeg_core::bytes::find_from as find;
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 
+use crate::decode::uniqueness::UniqueById;
 use crate::scalar;
 use crate::surface::cylinder_frame_readers::positional_cylinder_frames_agree;
 use crate::surface::row_prefix::named_row_identifier;
@@ -180,24 +181,21 @@ pub(crate) fn cylinders(
         losses.push(crate::loss::CreoLossCode::SurfacePrototypeFieldRetained.note(refusal));
     }
     let frame_bounds = crate::surface::complete_surface_array_bounds(payload);
+    let frames = crate::surface::frame_index::FrameIndex::new(&frame_bounds, &rows, &prototypes);
+    let unique_parameters = UniqueById::new(&parameters, |record| record.surface_id);
     let mut cylinders = Vec::new();
     for row in rows
         .iter()
         .filter(|row| row.id != 0 && row.kind == SurfaceKind::Cylinder)
     {
-        let Some(parameter) = crate::surface::unique_surface_parameter(&parameters, row.id) else {
+        let Some(parameter) = unique_parameters.get(row.id) else {
             continue;
         };
         if parameter.offset != row.offset || parameter.rotation_cylinder_refused() {
             continue;
         }
         let named = crate::surface::cylinder_frame_readers::named_rotation_cylinder_frame(
-            row,
-            parameter,
-            &rows,
-            &prototypes,
-            &frame_bounds,
-            &cache,
+            row, parameter, &frames, &cache,
         );
         let frame = parameter
             .positional_cylinder_frame()
