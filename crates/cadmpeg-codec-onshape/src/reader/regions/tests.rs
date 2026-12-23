@@ -1128,3 +1128,139 @@ fn an_arc_between_two_points_of_the_listed_edge_decides_by_its_side() {
         assert_eq!(edges.len(), if closes { 4 } else { 1 });
     }
 }
+
+fn ring_of(name: &str, center: [f64; 2], radius: f64) -> (&str, Value) {
+    let [u, v] = center;
+    (
+        name,
+        json!({"kind":"circle","center":{"u":u,"v":v},"radius":radius}),
+    )
+}
+
+fn arc(center: [f64; 2], radius: f64, from: f64, to: f64) -> Value {
+    let [u, v] = center;
+    json!({"kind":"arc","center":{"u":u,"v":v},"radius":radius,"start_angle":from,"end_angle":to})
+}
+
+/// The face that the whole edge of the circle `name` names, on its inner or outer side.
+fn face_of(curves: &[(&str, Value)], name: &str, inner: bool) -> Mapping<TrimmedRegion> {
+    let sketches = [trim_sketch(curves)];
+    let entity = sketches[0]
+        .entities
+        .iter()
+        .find(|entity| entity.id.as_str() == id("entity", &format!("{NATIVE}/{name}")))
+        .unwrap();
+    let mut listed = Edge::new(entity.id.clone(), &entity.wire(&sketches[0].id)).unwrap();
+    listed.side = if inner { -1 } else { 1 };
+    loop_face(
+        &[listed],
+        &[None],
+        sketches[0].id.as_str(),
+        &sketches,
+        &mut Recovery::default(),
+    )
+    .map(Option::unwrap)
+}
+
+fn used(ring: &[RingUse]) -> &str {
+    let [only] = ring else { panic!("{ring:?}") };
+    only.entity.as_str().rsplit('/').next().unwrap()
+}
+
+#[test]
+fn a_loop_face_takes_only_the_loops_directly_inside_the_loop_as_holes() {
+    let nest = [
+        ring_of("A", [0.0, 0.0], 10.0),
+        ring_of("B", [0.0, 0.0], 6.0),
+        ring_of("C", [0.0, 0.0], 2.0),
+        ring_of("D", [4.0, 0.0], 1.0),
+        ring_of("E", [0.0, 0.0], 1.0),
+    ];
+    for (picked, inside) in [
+        ("A", &["B"][..]),
+        ("B", &["C", "D"][..]),
+        ("C", &["E"][..]),
+        ("E", &[][..]),
+    ] {
+        let face = face_of(&nest, picked, true).unwrap();
+        assert_eq!(used(&face.outer), picked);
+        let mut holes: Vec<_> = face.holes.iter().map(|hole| used(hole)).collect();
+        holes.sort_unstable();
+        assert_eq!(holes, inside, "{picked}");
+    }
+    let outside = face_of(&nest, "C", false).unwrap_err();
+    assert!(outside.contains("outside its source loop"), "{outside}");
+}
+
+#[test]
+fn an_open_arc_divides_only_the_face_that_it_enters() {
+    let sketch = [
+        ring_of("A", [0.0, 0.0], 10.0),
+        ring_of("B", [0.0, 0.0], 2.0),
+        // From a point of A into the face between A and B.
+        ("S", arc([10.0, -4.0], 4.0, FRAC_PI_2, PI)),
+    ];
+    let face = face_of(&sketch, "B", true).unwrap();
+    assert!(face.holes.is_empty());
+    let divided = face_of(&sketch, "A", true).unwrap_err();
+    assert!(divided.contains("open divider"), "{divided}");
+}
+
+/// A slot end: two lines and a left side, closed by a half circle on the right. A short line lies
+/// along the start of the bottom line, so three curve ends meet at the lower left corner.
+fn tied_arc_sketch() -> Vec<(&'static str, Value)> {
+    vec![
+        ("short", line([0.0, 0.0], [1.0, 0.0])),
+        ("bottom", line([0.0, 0.0], [4.0, 0.0])),
+        ("end", arc([4.0, 1.0], 1.0, -FRAC_PI_2, FRAC_PI_2)),
+        ("top", line([4.0, 2.0], [0.0, 2.0])),
+        ("left", line([0.0, 2.0], [0.0, 0.0])),
+    ]
+}
+
+fn tied_outline(curves: &[(&str, Value)]) -> Mapping<Vec<TrimmedRegion>> {
+    let sketches = [trim_sketch(curves)];
+    let mut budget = Recovery::default().budget;
+    tied_net(sketches[0].id.as_str(), &sketches, &mut budget)?.outline(&mut budget)
+}
+
+#[test]
+fn tied_loops_with_an_arc_and_one_face_give_the_loop_without_the_repeated_line() {
+    let regions = tied_outline(&tied_arc_sketch()).unwrap();
+    let [region] = regions.as_slice() else {
+        panic!("{regions:?}")
+    };
+    assert!(region.holes.is_empty());
+    assert!(region.outer.iter().all(|usage| !usage.reversed));
+    let mut names: Vec<_> = region
+        .outer
+        .iter()
+        .map(|usage| usage.entity.as_str().rsplit('/').next().unwrap())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["bottom", "end", "left", "top"]);
+}
+
+#[test]
+fn tied_loops_with_an_arc_refuse_two_faces_another_curve_kind_and_a_crossing() {
+    let mut split = tied_arc_sketch();
+    split.push(("middle", line([2.0, 0.0], [2.0, 2.0])));
+    let faces = tied_outline(&split).unwrap_err();
+    assert!(faces.contains("more than one face"), "{faces}");
+
+    let mut round = tied_arc_sketch();
+    round.push(ring_of("C", [2.0, 1.0], 0.5));
+    let kind = tied_outline(&round).unwrap_err();
+    assert!(kind.contains("other than a line or an arc"), "{kind}");
+
+    // The half circle turns back and crosses the left line twice.
+    let crossing = [
+        ("short", line([3.5, 0.0], [3.7, 0.0])),
+        ("bottom", line([3.5, 0.0], [4.0, 0.0])),
+        ("end", arc([4.0, 1.0], 1.0, FRAC_PI_2, 3.0 * FRAC_PI_2)),
+        ("top", line([4.0, 2.0], [3.5, 2.0])),
+        ("left", line([3.5, 2.0], [3.5, 0.0])),
+    ];
+    let crossed = tied_outline(&crossing).unwrap_err();
+    assert!(crossed.contains("intersect"), "{crossed}");
+}

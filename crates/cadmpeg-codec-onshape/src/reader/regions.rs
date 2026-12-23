@@ -689,8 +689,9 @@ pub(super) fn single_region(sketch: &SketchId, inputs: &topology::Inputs<'_>) ->
 /// loops nested more than one level, are refused.
 ///
 /// Source loops that share vertices or overlap along a line have no separate rings. `stored` is the
-/// count of region ids the query lists; straight curves whose arrangement is one connected net with
-/// that many bounded faces select the union of those faces.
+/// count of region ids the query lists; lines whose arrangement is one connected net with that
+/// many bounded faces select the union of those faces. Arcs are admitted when the net bounds one
+/// face.
 pub(super) fn filtered_profile(
     sketch: &SketchId,
     stored: usize,
@@ -709,7 +710,7 @@ pub(super) fn filtered_profile(
         if stored == 0 {
             return Err(TIED_LOOPS.into());
         }
-        let net = tied_line_net(sketch.as_str(), &sketches, budget)?;
+        let net = tied_net(sketch.as_str(), &sketches, budget)?;
         if net.faces != stored {
             return Err(
                 "the sketch region ids do not match the bounded faces of the tied source loops"
@@ -783,8 +784,8 @@ pub(super) fn filtered_profile(
 
 /// The face that one untrimmed boundary edge names when that edge is a whole edge of a closed
 /// source loop, or the whole of a closed curve and the directed side lies inside the loop. The face is the loop less the loops
-/// directly inside it. A side outside the loop, a loop in a deeper nest, or an open divider that
-/// is not isolated names no face here.
+/// directly inside it; the loops deeper in the nest bound other faces. A side outside the loop, or
+/// an open curve that can enter the face, names no face here.
 fn loop_face(
     edges: &[Edge],
     joins: &[Option<[Join; 2]>],
@@ -824,16 +825,15 @@ fn loop_face(
         return Err("the directed sketch-region side lies outside its source loop".into());
     }
     let containers = ring_containers(topology, budget)?;
-    if containers.iter().any(|c| c.len() > 1) {
-        return Err(
-            "the sketch region has source loops nested more than one level inside its loop".into(),
-        );
-    }
+    // Source loops do not touch, so their containment is a tree: a loop directly inside the
+    // outer loop has one more container than it.
+    let depth = containers.get(outer_index).ok_or(BUDGET_LOSS)?.len();
+    let direct = |held: &[usize]| held.len() == depth + 1 && held.contains(&outer_index);
     let hole_rings: Vec<&Ring> = topology
         .rings
         .iter()
         .zip(&containers)
-        .filter(|(_, held)| held.as_slice() == [outer_index])
+        .filter(|(_, held)| direct(held))
         .map(|(ring, _)| ring)
         .collect();
     for divider in &topology.open {
@@ -844,7 +844,7 @@ fn loop_face(
     let mut holes = Vec::new();
     for (j, hole) in topology.rings.iter().enumerate() {
         budget.work(1)?;
-        if containers.get(j).ok_or(BUDGET_LOSS)?.as_slice() == [outer_index] {
+        if direct(containers.get(j).ok_or(BUDGET_LOSS)?) {
             for (member, _) in &hole.edges {
                 budget.boundary(member)?;
             }
@@ -861,8 +861,8 @@ fn loop_face(
 }
 
 /// Whether an open curve stays out of the face between `outer` and its `holes`: it touches no
-/// other sketch curve, or it is a line that meets the outer ring only at its own ends and lies
-/// outside it, or lies inside a hole.
+/// other sketch curve, or it is a line or arc that meets the outer and hole rings only at its own
+/// ends and lies outside the outer ring, or inside a hole.
 fn divider_clear(
     divider: &Edge,
     topology: &Loops,
@@ -873,7 +873,7 @@ fn divider_clear(
     if isolated(divider, topology, budget)? {
         return Ok(true);
     }
-    if text(&divider.geometry, "kind")? != "line" {
+    if !matches!(text(&divider.geometry, "kind")?, "line" | "arc") {
         return Ok(false);
     }
     let roundoff = boundary_roundoff(std::slice::from_ref(divider));
@@ -887,10 +887,7 @@ fn divider_clear(
             }
         }
     }
-    let middle = [
-        f64::midpoint(divider.a[0], divider.b[0]),
-        f64::midpoint(divider.a[1], divider.b[1]),
-    ];
+    let middle = divider.middle()?;
     budget.work(outer.edges.len())?;
     if !outer.contains(middle)? {
         return Ok(true);
@@ -2323,6 +2320,22 @@ impl Edge {
         })
     }
 
+    /// The point halfway along the parameter of the edge.
+    fn middle(&self) -> Mapping<[f64; 2]> {
+        let Some(conic) = self.conic()? else {
+            return Ok([
+                f64::midpoint(self.a[0], self.b[0]),
+                f64::midpoint(self.a[1], self.b[1]),
+            ]);
+        };
+        let (cosine, sine) = conic.vectors();
+        let (s, c) = f64::midpoint(self.range[0], self.range[1]).sin_cos();
+        Ok([
+            conic.center[0] + cosine[0] * c + sine[0] * s,
+            conic.center[1] + cosine[1] * c + sine[1] * s,
+        ])
+    }
+
     fn trim_conic(&mut self, [from, to]: [f64; 2]) {
         let Some(conic) = self.conic().ok().flatten() else {
             return;
@@ -3398,22 +3411,26 @@ fn push_cut(cuts: &mut [Vec<[f64; 2]>], line: usize, point: [f64; 2]) -> Mapping
     Ok(())
 }
 
-/// The arrangement of the non-construction sketch lines. Lines split where another line crosses,
-/// meets or overlaps them. The net must be one connected piece in which each line piece bounds a
-/// face. A net with a line piece that bounds no face can join an inner loop to an outer loop, and
-/// the face of the inner loop then lies inside another face.
-struct LineNet {
-    lines: Vec<Edge>,
+/// The arrangement of the non-construction sketch lines and arcs. Lines split where another line
+/// crosses, meets or overlaps them; an arc splits at its middle only, so that it and a line with
+/// the same ends stay two pieces. The net must be one connected piece in which each piece bounds a
+/// face. A net with a piece that bounds no face can join an inner loop to an outer loop, and the
+/// face of the inner loop then lies inside another face.
+struct TiedNet {
+    /// The lines and arcs in sketch order.
+    curves: Vec<Edge>,
+    arcs: bool,
     vertices: Vec<[f64; 2]>,
-    /// The lines that run along each piece of the net, by ascending line index. A piece is named
+    /// The curves that run along each piece of the net, by ascending curve index. A piece is named
     /// by its two vertex indices, the lower first.
     pieces: BTreeMap<(usize, usize), Vec<usize>>,
     roundoff: f64,
     faces: usize,
 }
 
-fn tied_line_net(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget) -> Mapping<LineNet> {
-    let mut lines: Vec<Edge> = Vec::new();
+fn tied_net(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget) -> Mapping<TiedNet> {
+    let mut curves: Vec<Edge> = Vec::new();
+    let mut arcs = false;
     budget.work(entity_count(sketches))?;
     if let Some(solved) = sketch::find(sketches, sketch) {
         for entity in &solved.entities {
@@ -3421,35 +3438,57 @@ fn tied_line_net(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget) -
                 continue;
             }
             let edge = Edge::new(entity.id.clone(), &entity.wire(&solved.id))?;
-            if text(&edge.geometry, "kind")? != "line" {
-                return Err(
-                    "tied source loops that include a curve other than a line are not supported yet"
-                        .into(),
-                );
+            match text(&edge.geometry, "kind")? {
+                "line" => {}
+                "arc" => arcs = true,
+                _ => {
+                    return Err(
+                        "tied source loops that include a curve other than a line or an arc are not supported yet"
+                            .into(),
+                    )
+                }
             }
-            lines.push(edge);
+            curves.push(edge);
         }
     }
-    let segments: Vec<([f64; 2], [f64; 2])> = lines.iter().map(|line| (line.a, line.b)).collect();
-    let scale = segments
+    if arcs {
+        attach_tangencies(sketch, &mut curves, sketches, budget)?;
+    }
+    let segments = curves
         .iter()
-        .flat_map(|(start, end)| start.iter().chain(end))
+        .map(|curve| Ok((text(&curve.geometry, "kind")? == "line").then_some((curve.a, curve.b))))
+        .collect::<Mapping<Vec<_>>>()?;
+    let scale = curves
+        .iter()
+        .flat_map(|curve| curve.a.iter().chain(&curve.b))
         .map(|n| n.abs())
         .fold(1.0_f64, f64::max);
     let roundoff = ROUNDOFF_FACTOR * f64::EPSILON * scale;
     let count = segments.len();
     budget.work(count.checked_mul(count).ok_or(BUDGET_LOSS)?)?;
     let sub = |p: [f64; 2], q: [f64; 2]| [p[0] - q[0], p[1] - q[1]];
-    let mut cuts: Vec<Vec<[f64; 2]>> = segments
+    let mut cuts = curves
         .iter()
-        .map(|(start, end)| vec![*start, *end])
-        .collect();
-    for (i, &(start, end)) in segments.iter().enumerate() {
+        .zip(&segments)
+        .map(|(curve, segment)| {
+            Ok(match segment {
+                Some((start, end)) => vec![*start, *end],
+                None => vec![curve.a, curve.middle()?, curve.b],
+            })
+        })
+        .collect::<Mapping<Vec<_>>>()?;
+    for (i, &segment) in segments.iter().enumerate() {
+        let Some((start, end)) = segment else {
+            continue;
+        };
         let along = sub(end, start);
         if along[0].hypot(along[1]) <= roundoff {
             return Err("a tied source loop has a line of zero length".into());
         }
-        for (j, &(other_start, other_end)) in segments.iter().enumerate().skip(i + 1) {
+        for (j, &other) in segments.iter().enumerate().skip(i + 1) {
+            let Some((other_start, other_end)) = other else {
+                continue;
+            };
             let across = sub(other_end, other_start);
             let (along_length, across_length) =
                 (along[0].hypot(along[1]), across[0].hypot(across[1]));
@@ -3508,9 +3547,12 @@ fn tied_line_net(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget) -
     }
     let mut vertices: Vec<[f64; 2]> = Vec::new();
     let mut pieces: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
-    for (line, (&(start, end), points)) in segments.iter().zip(&mut cuts).enumerate() {
-        let along = sub(end, start);
-        points.sort_by(|p, q| dot(sub(*p, start), along).total_cmp(&dot(sub(*q, start), along)));
+    for (curve, (&segment, points)) in segments.iter().zip(&mut cuts).enumerate() {
+        if let Some((start, end)) = segment {
+            let along = sub(end, start);
+            points
+                .sort_by(|p, q| dot(sub(*p, start), along).total_cmp(&dot(sub(*q, start), along)));
+        }
         let mut previous: Option<usize> = None;
         for &point in points.iter() {
             budget.work(vertices.len().max(1))?;
@@ -3528,8 +3570,8 @@ fn tied_line_net(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget) -
                 let along = pieces
                     .entry((from.min(index), from.max(index)))
                     .or_default();
-                if along.last() != Some(&line) {
-                    along.push(line);
+                if along.last() != Some(&curve) {
+                    along.push(curve);
                 }
             }
             previous = Some(index);
@@ -3537,8 +3579,15 @@ fn tied_line_net(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget) -
     }
     let nets: BTreeSet<(usize, usize)> = pieces.keys().copied().collect();
     let faces = net_faces(&vertices, &nets, budget)?;
-    Ok(LineNet {
-        lines,
+    if arcs && faces != 1 {
+        return Err(
+            "tied source loops with arcs that bound more than one face are not supported yet"
+                .into(),
+        );
+    }
+    Ok(TiedNet {
+        curves,
+        arcs,
         vertices,
         pieces,
         roundoff,
@@ -3546,15 +3595,26 @@ fn tied_line_net(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget) -
     })
 }
 
-impl LineNet {
+impl TiedNet {
     /// The union of the bounded faces: one hole-free region inside each simple cycle of the walk
     /// around the net. Two cycles meet at most at a vertex.
+    /// A net with arcs is one loop. It passes the checks of a source loop, and the turning of its
+    /// curves states its sense; the headings between net vertices do not follow an arc.
     fn outline(&self, budget: &mut Budget) -> Mapping<Vec<TrimmedRegion>> {
         self.cycles(budget)?
             .iter()
             .map(|cycle| {
+                let ring = self.ring(cycle, budget)?;
+                let outer = if self.arcs {
+                    let count = ring.edges.len();
+                    budget.work(count.checked_mul(count).ok_or(BUDGET_LOSS)?)?;
+                    admit_ring(&ring, self.roundoff)?;
+                    ring.oriented(true)?
+                } else {
+                    ring.boundary()
+                };
                 Ok(TrimmedRegion {
-                    outer: self.ring(cycle, budget)?,
+                    outer,
                     holes: Vec::new(),
                 })
             })
@@ -3570,7 +3630,8 @@ impl LineNet {
         Ok((v - y).atan2(u - x))
     }
 
-    /// The simple cycles of the outside walk, each counterclockwise, as vertex indices.
+    /// The simple cycles of the outside walk, as vertex indices. Each is counterclockwise when the
+    /// net has lines only.
     fn cycles(&self, budget: &mut Budget) -> Mapping<Vec<Vec<usize>>> {
         let open = "the tied source loop net has no outside boundary";
         let mut neighbors = vec![Vec::new(); self.vertices.len()];
@@ -3628,7 +3689,7 @@ impl LineNet {
         Err(open.into())
     }
 
-    /// The lines that run along the piece from corner `at` of `cycle` to the next.
+    /// The curves that run along the piece from corner `at` of `cycle` to the next.
     fn stretch(&self, cycle: &[usize], at: usize) -> Mapping<&[usize]> {
         let open = "the tied source loop net has no outside boundary";
         let corner = |at: usize| cycle.get(at % cycle.len().max(1)).copied().ok_or(open);
@@ -3637,9 +3698,9 @@ impl LineNet {
         Ok(lines)
     }
 
-    /// The boundary uses of one cycle. Each straight side takes the fewest lines that cover it,
-    /// so no two uses run along one stretch.
-    fn ring(&self, cycle: &[usize], budget: &mut Budget) -> Mapping<Vec<RingUse>> {
+    /// The boundary of one cycle. Each straight side takes the fewest lines that cover it, so no
+    /// two uses run along one stretch.
+    fn ring(&self, cycle: &[usize], budget: &mut Budget) -> Mapping<Ring> {
         let open = "the tied source loop net has no outside boundary";
         let count = cycle.len();
         let corner = |at: usize| cycle.get(at % count.max(1)).copied().ok_or(open);
@@ -3657,45 +3718,50 @@ impl LineNet {
             }
         }
         let begin = begin.ok_or(open)?;
-        let mut uses = Vec::new();
+        let mut edges = Vec::new();
         let mut done = 0;
         while done < count {
             let mut longest: Option<(usize, usize)> = None;
-            for &line in self.stretch(cycle, begin + done)? {
+            for &curve in self.stretch(cycle, begin + done)? {
                 let mut run = 1;
-                while done + run < count && self.stretch(cycle, begin + done + run)?.contains(&line)
+                while done + run < count
+                    && self.stretch(cycle, begin + done + run)?.contains(&curve)
                 {
                     budget.work(1)?;
                     run += 1;
                 }
                 if longest.is_none_or(|(most, _)| run > most) {
-                    longest = Some((run, line));
+                    longest = Some((run, curve));
                 }
             }
-            let (run, line) = longest.ok_or(open)?;
-            let edge = self.lines.get(line).ok_or(open)?;
-            let along = [edge.b[0] - edge.a[0], edge.b[1] - edge.a[1]];
-            let parameter = |vertex: usize| -> Mapping<f64> {
-                let point = self.point(vertex)?;
-                Ok(if distance(point, edge.a) <= self.roundoff {
-                    0.0
-                } else if distance(point, edge.b) <= self.roundoff {
-                    1.0
-                } else {
-                    dot([point[0] - edge.a[0], point[1] - edge.a[1]], along) / dot(along, along)
-                })
+            let (run, curve) = longest.ok_or(open)?;
+            let source = self.curves.get(curve).ok_or(open)?;
+            budget.boundary(source)?;
+            let mut edge = source.clone();
+            let first = self.point(corner(begin + done)?)?;
+            let reversed = if text(&source.geometry, "kind")? == "line" {
+                let along = [source.b[0] - source.a[0], source.b[1] - source.a[1]];
+                let parameter = |point: [f64; 2]| {
+                    if distance(point, source.a) <= self.roundoff {
+                        0.0
+                    } else if distance(point, source.b) <= self.roundoff {
+                        1.0
+                    } else {
+                        dot([point[0] - source.a[0], point[1] - source.a[1]], along)
+                            / dot(along, along)
+                    }
+                };
+                let from = parameter(first);
+                let to = parameter(self.point(corner(begin + done + run)?)?);
+                edge.trim_line([from.min(to), from.max(to)]);
+                to < from
+            } else {
+                distance(first, source.b) <= self.roundoff
             };
-            let from = parameter(corner(begin + done)?)?;
-            let to = parameter(corner(begin + done + run)?)?;
-            budget.boundary(edge)?;
-            uses.push(RingUse {
-                entity: edge.id.clone(),
-                interval: [from.min(to), from.max(to)],
-                reversed: to < from,
-            });
+            edges.push((edge, reversed));
             done += run;
         }
-        Ok(uses)
+        Ok(Ring { edges })
     }
 }
 
