@@ -369,7 +369,7 @@ pub(super) fn rules(
                 thickness: thickness.map(Dimension::Parameter),
                 bend: BendSpec {
                     // `D1` is the inner radius (sldprt.md §2, sheet metal).
-                    radius_side: radius.is_some().then_some(RadiusSide::Inside),
+                    radius_side: radius.is_some().then_some(RadiusSide::Outside),
                     radius: radius.map(Dimension::Parameter),
                     relief: None,
                 },
