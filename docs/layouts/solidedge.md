@@ -3362,6 +3362,20 @@ Unstated regions:
 - `18..21` (3 B): Fields before the body identifier are not read.
 - `25..30` (5 B): Fields before the face name count are not read.
 
+## `spline_edge`
+
+Spec §7.6 · layout: byte offsets · size: 5 B
+
+Offsets are relative to the kind byte. The poles follow the record.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `kind` | `u8` | little | spec | \| 0 \| `u8` `27` \| · value `27` |
+| 1 | 4 | `pole_count` | `u32` | little | spec | \| 1 \| `u32` pole count `n` \| |
+
 ## `spline_face`
 
 Spec §7.6 · layout: byte offsets · size: 9 B

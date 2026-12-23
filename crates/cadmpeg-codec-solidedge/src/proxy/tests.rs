@@ -161,12 +161,28 @@ fn circular_edge_states_a_circle_without_endpoints() {
 }
 
 #[test]
+fn a_circle_record_ends_after_its_ratio() {
+    let witness = super::edge_witness(&analytic(15)[..97], 16).unwrap();
+    assert_eq!(witness.curves.len(), 1);
+}
+
+#[test]
 fn arc_states_a_circle_and_both_endpoints() {
     let witness = super::edge_witness(&analytic(16), 16).unwrap();
     assert_eq!(witness.curves.len(), 1);
     let endpoints = witness.endpoints.unwrap();
     assert!((endpoints[0].get().x - 15.0).abs() < EPS_MM);
     assert!((endpoints[1].get().y - 25.0).abs() < EPS_MM);
+}
+
+#[test]
+fn an_arc_with_a_start_angle_starts_at_that_angle() {
+    let mut bytes = analytic(16);
+    bytes[97..105].copy_from_slice(&std::f64::consts::FRAC_PI_2.to_le_bytes());
+    bytes[105..113].copy_from_slice(&std::f64::consts::PI.to_le_bytes());
+    let endpoints = super::edge_witness(&bytes, 16).unwrap().endpoints.unwrap();
+    assert!((endpoints[0].get().y - 25.0).abs() < EPS_MM);
+    assert!((endpoints[1].get().x - 5.0).abs() < EPS_MM);
 }
 
 #[test]
@@ -390,6 +406,58 @@ fn an_invalid_spline_face_states_no_surface() {
         let mut bytes = whole.clone();
         bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
         assert!(super::face_witness(&bytes).is_none(), "{at} {count}");
+    }
+}
+
+fn spline_edge(flag: u32, weights: &[f64], last: [f64; 3]) -> Vec<u8> {
+    let mut bytes = vec![0x2e, 0x54, 0xc8, 0x71, 0x16, 0x3a];
+    bytes.extend(super::GEOMETRY_TAIL);
+    bytes.push(27);
+    bytes.extend(3_u32.to_le_bytes());
+    for value in [[0.0; 3], [0.01, 0.01, 0.0], last].concat() {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend(flag.to_le_bytes());
+    for value in weights {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend(6_u32.to_le_bytes());
+    for value in [0.0_f64, 0.0, 0.0, 1.0, 1.0, 1.0] {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes
+}
+
+fn spline_edge_of(bytes: &[u8]) -> (cadmpeg_ir::geometry::nurbs::NurbsCurve, bool) {
+    let (picks, complete) = picks_of(bytes);
+    assert!(complete);
+    let witness = picks[0].witness.as_ref().unwrap();
+    let Some(cadmpeg_ir::geometry::InlineCurve::Nurbs(curve)) = witness.curves.first() else {
+        panic!("expected a spline curve");
+    };
+    (curve.clone(), witness.endpoints.is_some())
+}
+
+#[test]
+fn a_spline_edge_states_its_curve_and_distinct_end_poles() {
+    let (curve, ends) = spline_edge_of(&spline_edge(0, &[], [0.02, 0.0, 0.0]));
+    assert_eq!((curve.degree(), curve.pole_count()), (2, 3));
+    assert!((curve.control_points()[2].get().x - 20.0).abs() < EPS_MM);
+    assert!(curve.weights().is_none());
+    assert!(ends);
+    let (curve, ends) = spline_edge_of(&spline_edge(1, &[1.0, 0.5, 1.0], [0.0; 3]));
+    assert_eq!(curve.weights().unwrap()[1].get(), 0.5);
+    assert!(!ends);
+}
+
+#[test]
+fn an_invalid_spline_edge_stays_unread() {
+    let whole = spline_edge(0, &[], [0.02, 0.0, 0.0]);
+    for bytes in [
+        spline_edge(2, &[], [0.02, 0.0, 0.0]),
+        whole[..whole.len() - 1].to_vec(),
+    ] {
+        assert!(!picks_of(&bytes).1);
     }
 }
 

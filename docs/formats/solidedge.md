@@ -1388,10 +1388,11 @@ bytes of the identifier give the geometry class:
 | `74 0C 54 25 15 3A` | straight edge | `u8` `3`, `f64` start point (3), `f64` unit direction (3), `f64` `0`, `f64` length |
 | `76 E3 FE 7C 16 3A` | planar face | `u8` `14`, `f64` point (3), `f64` unit normal (3), `f64` unit vector (3) |
 | `72 C7 D4 1D 15 3A` | vertex | `f64` point (3) |
-| `92 DA 66 66 16 3A` | circular edge | `u8` `15`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0` |
+| `92 DA 66 66 16 3A` | circular edge | `u8` `15`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1` |
 | `BE DA BE 91 16 3A` | cylindrical face | `u8` `23`, `f64` point on the axis (3), `f64` unit axis (3), `f64` radius vector (3) |
 | `A0 09 1D 96 16 3A` | face with another surface | `u8` `24`, then for a spline surface the spline record |
-| `16 66 43 6B 16 3A` | circular arc | `u8` `16`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0`, `f64` end angle |
+| `2E 54 C8 71 16 3A` | spline edge | `u8` `27`, then the spline edge record |
+| `16 66 43 6B 16 3A` | circular arc | `u8` `16`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` start angle, `f64` end angle |
 
 A proxy starts with these fields:
 
@@ -1424,6 +1425,23 @@ pole count less one. A record with another flag, a non-finite value, a weight
 that is not positive, or knots that do not form a knot vector does not state a
 surface.
 
+The spline edge record holds a curve. Its offsets are relative to the kind
+byte:
+
+| Record offset | Field |
+| ---: | --- |
+| 0 | `u8` `27` |
+| 1 | `u32` pole count `n` |
+| 5 | `n` poles of three `f64` |
+
+The `u32` rational flag, the weights and the knot vector follow the poles, with
+the rules of the spline record. The curve degree is the knot count less the
+pole count less one. The decoder does not read the bytes after the knot
+vector. It states the end poles as the edge endpoints when the end poles differ
+and the knot vector repeats each end knot degree plus one times. A record with
+another flag, a non-finite value, a weight that is not positive, or knots that
+do not form a knot vector does not state a curve.
+
 A proxy that selects several edges holds one geometry class identifier and one
 geometry record for each edge, one after the other. Each record is one selected
 edge. A record that repeats an earlier record states its edge once. When some
@@ -1449,7 +1467,7 @@ end angle is at record offset 89. These offsets are relative to the kind byte.
 The start vector of a circle or an arc is perpendicular to the axis, and its
 length is the radius. The point of the arc at angle `t` is the center plus the
 start vector turned by `t` radians about the axis in the right-handed sense.
-The arc starts at `t` = `0` and ends at the end angle.
+The arc starts at the start angle and ends at the end angle.
 
 The end point of a straight edge is the start point plus the length times the
 direction. The unit normal of a planar face points out of the material.
@@ -2568,6 +2586,13 @@ surface names it in its own operands. A face record without a decoded carrier,
 or a number of face records that differs from the stored count (§7.6),
 marks the feature members unstated and charges `feature.selection-unread`.
 
+The bodies that an active offset made are the construction bodies whose records
+(§12.3) name the offset as their creator. A record with the creator form 2
+names no creator object; its body is made by the construction object that its
+feature list holds. The decoder states these bodies on the offset, in the
+native option `result_body`. An extent that ends at one of these bodies (§6.2)
+names the same body.
+
 ### 12.2 Body entries of PartsLiteData
 
 The root stream `PartsLiteData` holds entries. An entry starts with the ASCII
@@ -2790,9 +2815,10 @@ These fields follow the creator form, in this order:
 A record with marker `0x86` has bit `0x0400` of the record form set. It is the
 body that a multi-body Boolean feature changed. Its additional lists name that
 feature and the other bodies. A record of kind 2 with marker `0x9c` is a
-construction body that a mirror made. Its list names the `CLSID_JMConstruction`
-object. A record of kind 1 with marker `0x9c` is a design body that a part copy
-made. Its list names the part copy feature (§6.6).
+construction body that a construction object made, as an offset surface or a
+mirror does. Its list names the `CLSID_JMConstruction` object. A record of kind
+1 with marker `0x9c` is a design body that a part copy made. Its list names the
+part copy feature (§6.6).
 
 The creator form 2 occurs in records of both kinds and with other markers. The
 decoder does not interpret its text. The record then states the features of the

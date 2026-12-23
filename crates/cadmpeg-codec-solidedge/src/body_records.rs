@@ -18,6 +18,8 @@ pub(crate) mod older;
 const OWNER_CLASS: &str = "CLSID_JMPartOwner";
 /// The record kind of a design body.
 const KIND_DESIGN: u8 = 1;
+/// The record kind of a construction body.
+const KIND_CONSTRUCTION: u8 = 2;
 /// The record markers read (§12.3).
 const MARKERS: [u8; 4] = [0x04, 0x84, 0x86, 0x9c];
 /// The marker bit that selects a record form and a tail value.
@@ -51,13 +53,39 @@ pub(crate) struct DesignBody {
     pub(crate) features: BTreeSet<u32>,
 }
 
-/// The design body records of a document, in stored order. `None` where no
-/// record set reads, or where more than one does.
-pub(crate) fn design_bodies(cluster: &Cluster<'_>, types: &TypeTable) -> Option<Vec<DesignBody>> {
+/// The feature objects of one construction body record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ConstructionBody {
+    /// The body identifier (§12.1).
+    pub(crate) body: u32,
+    /// The feature object that created the body. `None` where the record names
+    /// the creator by text.
+    pub(crate) creator: Option<u32>,
+    /// The feature objects that the record lists.
+    pub(crate) features: BTreeSet<u32>,
+}
+
+/// The body records of one owner object, each kind in stored order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct BodyRecords {
+    pub(crate) design: Vec<DesignBody>,
+    pub(crate) construction: Vec<ConstructionBody>,
+}
+
+/// The body records of a document. `None` where no record set reads, or where
+/// more than one does.
+pub(crate) fn body_records(cluster: &Cluster<'_>, types: &TypeTable) -> Option<BodyRecords> {
     let mut sets = cluster
         .objects()
         .filter(|object| types.class_name(object.form, object.flags) == Some(OWNER_CLASS))
-        .filter_map(|object| records(object.bytes).or_else(|| older::records(object.bytes)));
+        .filter_map(|object| {
+            records(object.bytes).or_else(|| {
+                older::records(object.bytes).map(|design| BodyRecords {
+                    design,
+                    ..BodyRecords::default()
+                })
+            })
+        });
     let found = sets.next()?;
     sets.next().is_none().then_some(found)
 }
@@ -83,9 +111,9 @@ fn identifiers(list: &[u8]) -> Option<BTreeSet<u32>> {
         .collect()
 }
 
-/// The design body records of one owner object. `None` unless the counted
-/// records end at [`END`].
-fn records(bytes: &[u8]) -> Option<Vec<DesignBody>> {
+/// The body records of one owner object. `None` unless the counted records end
+/// at [`END`].
+fn records(bytes: &[u8]) -> Option<BodyRecords> {
     let count_at = table_end(bytes)?.checked_add(record_count::RECORD_COUNT)?;
     let count = usize::try_from(View::u32_le_at(bytes, count_at)?).ok()?;
     let mut reader = Reader {
@@ -96,11 +124,11 @@ fn records(bytes: &[u8]) -> Option<Vec<DesignBody>> {
     if count == 0 || count > remaining / (record::LEN + tail::LEN) {
         return None;
     }
-    let mut design = Vec::new();
+    let mut bodies = BodyRecords::default();
     for _ in 0..count {
-        reader.record(&mut design)?;
+        reader.record(&mut bodies)?;
     }
-    (reader.u32()? == END).then_some(design)
+    (reader.u32()? == END).then_some(bodies)
 }
 
 /// A position in the records of one owner object.
@@ -127,8 +155,8 @@ impl<'a> Reader<'a> {
         self.take(count.checked_mul(width)?)
     }
 
-    /// Read the next record and add its body to `design`, if it is a design body.
-    fn record(&mut self, design: &mut Vec<DesignBody>) -> Option<()> {
+    /// Read the next record and add its body to `bodies`, if its kind is read.
+    fn record(&mut self, bodies: &mut BodyRecords) -> Option<()> {
         let head = self.take(record::LEN)?;
         let marker = *head.get(record::MARKER)?;
         if head.get(record::ZERO) != Some(&record::ZERO_VALUE) || !MARKERS.contains(&marker) {
@@ -147,7 +175,9 @@ impl<'a> Reader<'a> {
         if combined != (form & COMBINED != 0) || (combined && form & NAMED != 0) {
             return None;
         }
-        let creator = match *self.take(tail::LEN)?.get(tail::CREATOR_FORM)? {
+        let fixed = self.take(tail::LEN)?;
+        let body = View::u32_le_at(fixed, tail::BODY_ID)?;
+        let creator = match *fixed.get(tail::CREATOR_FORM)? {
             CREATOR_OBJECT => Some(self.u32()?),
             CREATOR_NAME => {
                 self.counted(1)?;
@@ -174,11 +204,16 @@ impl<'a> Reader<'a> {
             self.counted(4)?;
             self.counted(4)?;
         }
-        if head.get(record::KIND) != Some(&KIND_DESIGN) {
-            return Some(());
-        }
         let features = identifiers(list)?;
-        design.push(DesignBody { creator, features });
+        match head.get(record::KIND) {
+            Some(&KIND_DESIGN) => bodies.design.push(DesignBody { creator, features }),
+            Some(&KIND_CONSTRUCTION) => bodies.construction.push(ConstructionBody {
+                body,
+                creator,
+                features,
+            }),
+            _ => {}
+        }
         Some(())
     }
 }
