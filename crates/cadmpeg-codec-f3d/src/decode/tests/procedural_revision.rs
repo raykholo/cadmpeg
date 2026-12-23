@@ -1704,6 +1704,10 @@ fn offset_over_helix(
     (offset.1.distance().get(), **construction)
 }
 
+/// The difference within which a decoded offset distance equals the stored one
+/// after the length-unit scale.
+const EPS_SAME_DISTANCE: f64 = 1e-12;
+
 #[test]
 fn generated_revision_offset_over_an_uncached_helix_surface_round_trips() {
     let smbh = offset_over_helix_smbh("helix_spl_line", false, false);
@@ -1714,7 +1718,7 @@ fn generated_revision_offset_over_an_uncached_helix_surface_round_trips() {
         )
         .expect("offset surface decode");
     let (distance, helix) = offset_over_helix(decoded.ir());
-    assert!((distance - 0.2).abs() < 1e-12);
+    assert!((distance - 0.2).abs() < EPS_SAME_DISTANCE);
     assert_eq!(helix.angle_range().get(), [-0.5, 0.5]);
     let validation = cadmpeg_ir::validate_neutral(decoded.ir()).unwrap();
     assert!(
@@ -1744,6 +1748,54 @@ fn generated_revision_offset_over_an_uncached_helix_surface_round_trips() {
         .decode(&mut Cursor::new(encoded), &DecodeOptions::default())
         .expect("source-less offset surface round trip");
     assert_eq!(offset_over_helix(round_trip.ir()), (distance, helix));
+}
+
+#[test]
+fn source_less_offset_over_a_helix_surface_refuses_a_negated_normal() {
+    use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+    use cadmpeg_ir::geometry::surface_payloads::OffsetSurfaceConstruction;
+
+    let smbh = offset_over_helix_smbh("helix_spl_line", false, false);
+    let decoded = F3dCodec
+        .decode(
+            &mut Cursor::new(f3d_with_smbh(&smbh)),
+            &DecodeOptions::default(),
+        )
+        .expect("offset surface decode");
+    let (mut source_less, _, _) = decoded.into_parts();
+    source_less.source = None;
+    source_less
+        .set_native_unknowns(
+            &cadmpeg_core::decode::test_support::service_decode_context(),
+            "f3d",
+            &[],
+        )
+        .unwrap();
+    for procedural in &mut source_less.geometry.procedural_surfaces {
+        procedural.edit_definition(|definition| {
+            let ProceduralSurfaceDefinition::Offset(payload) = definition else {
+                return;
+            };
+            let mut asm = payload.asm().expect("stated ASM form").to_raw();
+            let cadmpeg_ir::geometry::OffsetAsm::Revision { form } = &mut asm else {
+                panic!("expected revision form")
+            };
+            form.flags[0] = true;
+            *payload = OffsetSurfaceConstruction::try_new(
+                payload.support().clone(),
+                payload.distance().get(),
+                asm,
+            )
+            .expect("negated offset construction");
+        });
+    }
+
+    let mut encoded = Vec::new();
+    let error = F3dCodec
+        .plan(EncodeInput::new(&source_less, None))
+        .and_then(|plan| plan.write_to(&mut encoded))
+        .expect_err("negated helix offset normal");
+    assert!(error.to_string().contains("false first boolean"), "{error}");
 }
 
 #[test]
