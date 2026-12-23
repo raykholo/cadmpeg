@@ -27,6 +27,7 @@ mod primitive_placement;
 mod revolve_direction;
 mod ring_traversal;
 mod shape_placement;
+mod sheet_metal;
 mod sketch_arc_normal;
 mod sketch_bspline;
 mod unknown_key_sweep;

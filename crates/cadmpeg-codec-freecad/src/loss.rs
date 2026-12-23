@@ -83,6 +83,8 @@ pub(crate) enum FreecadLossCode {
     FeatureOperandNotTransferred,
     /// A native operation value cannot be stated in the design layer.
     FeatureNativeValueOmitted,
+    /// A sheet metal object cannot be stated in the design layer.
+    FeatureSheetMetalNotTransferred,
     /// The design has no state that identifies a feature's stored output bodies.
     FeatureOutputNotStated,
     /// A revolution has no complete admitted angular construction.
@@ -263,6 +265,7 @@ impl FreecadLossCode {
             Self::FeatureNativeKindRetained => "feature.native-kind-retained",
             Self::FeatureOperandNotTransferred => "feature.operand-not-transferred",
             Self::FeatureNativeValueOmitted => "feature.native-value-omitted",
+            Self::FeatureSheetMetalNotTransferred => "feature.sheet-metal-not-transferred",
             Self::FeatureOutputNotStated => "feature.output-not-stated",
             Self::FeatureRevolutionNotTransferred => "feature.revolution-not-transferred",
             Self::FeatureJointFlagUnread => "feature.joint-flag-unread",
@@ -337,6 +340,7 @@ impl FreecadLossCode {
             | Self::SketchNativeConstraint
             | Self::SketchConstraintBindingConflict
             | Self::PcurveLocationAmbiguous
+            | Self::FeatureSheetMetalNotTransferred
             | Self::TopologyLocationIdentityBounded => Severity::Blocking,
             Self::WriterRecordOmitted
             | Self::WriterIntervalAssumed
@@ -445,6 +449,7 @@ impl FreecadLossCode {
             | Self::FeatureJointFlagUnread
             | Self::FeatureOperandNotTransferred
             | Self::FeatureNativeValueOmitted
+            | Self::FeatureSheetMetalNotTransferred
             | Self::FeatureOutputNotStated => LossTaxonomy::FeatureHistoryRetained,
             Self::SketchConicNormalAssumed
             | Self::SketchExternalCacheUnresolved
@@ -568,6 +573,7 @@ mod tests {
                 "feature.native-kind-retained",
                 "feature.operand-not-transferred",
                 "feature.native-value-omitted",
+                "feature.sheet-metal-not-transferred",
                 "feature.output-not-stated",
                 "feature.revolution-not-transferred",
                 "feature.removal-without-base",
