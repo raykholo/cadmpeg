@@ -10,7 +10,6 @@
 use crate::nurbs::reader::LEN_TO_MM;
 use crate::nurbs::toks::Cur;
 use crate::sab::Token;
-use cadmpeg_ir::geometry::helix::{HelixSurfaceConstruction, HelixSurfaceProfile};
 use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
 use cadmpeg_ir::math::Point2;
 
@@ -105,32 +104,6 @@ pub fn plane_record_chart(head: &str, tokens: &[Token]) -> Option<NativeChart> {
         } => Some(chart),
         _ => None,
     }
-}
-
-/// Whether the pcurve chart `(u, t)` of a cacheless helix surface is settled.
-///
-/// A `helix_spl_line` stores the profile arc length as `u`. A `helix_spl_circ`
-/// stores the profile angle as `u`, measured from the side that faces the path
-/// axis toward the stored axis direction. That chart is settled for a positive
-/// radius, a zero stored angle, a zero apex factor, and a path that starts at
-/// angle zero.
-#[must_use]
-pub fn helix_chart_is_settled(construction: &HelixSurfaceConstruction) -> bool {
-    let HelixSurfaceProfile::Circle(circle) = construction.profile() else {
-        return true;
-    };
-    let path = construction.path();
-    let [surface_start, _] = construction.dimension_range().get();
-    let [path_start, _] = path.angle_range().get();
-    circle.radius().get() > 0.0
-        && [
-            circle.angle().get(),
-            path.apex_factor().get(),
-            surface_start,
-            path_start,
-        ]
-        .iter()
-        .all(|&value| value == 0.0)
 }
 
 fn sense_sign(reversed: bool) -> f64 {
