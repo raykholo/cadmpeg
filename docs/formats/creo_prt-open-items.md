@@ -1339,6 +1339,14 @@ No single save changes only the attachment edge, so no stored field is proved to
 
 **Need.** Save a flat wall with one flange. Change only its attachment edge to a different edge of the same face, then to an edge of another face, and compare the roster and the feature production for the field that follows the edge. Repeat with a sketched flange section. Save the flange with each height datum option in turn, keeping height 20, to map the type and attribute word to the option. Save a flange with the bend radius set by the flange and not by the sheet, and compare its type-`3` element and attribute word. Save a corner relief of each shape with the same size to learn which elements the shape disables. Change only bend direction in a separate save.
 
+### SP-48. Sketch plane of a sweep that is not on its stored plane
+
+**Question.** Which record states the current sketch plane of a linear sweep whose `gsec3d.plane_id` names a plane parallel to the start cap at another station?
+
+**Known.** `creo_prt.md` §6 places such a section on the class-`204` start cap, which the generated-entity table names by identifier, and reports `feature.section-plane-inferred`. The stored datum does not hold the cap. A datum plane that a mirror copies keeps the plane-row chunk of its source, so the stored row of the copy states the source plane while the cap rows of the copied sweep hold the mirrored plane. The reader takes no plane from such a row and states the copied sweep as a mirror where `creo_prt.md` §6 admits it. For other sweeps, whether the feature states an offset start from that datum, or the datum is stale, is not read. A two-sided sweep whose stored plane is between the caps is not placed.
+
+**Need.** One plate with one square boss that starts on a datum plane, saved; then that datum plane moved without a change to the boss, and saved. Compare `gsec3d.plane_id`, the datum rows that it names, and the cap rows.
+
 ### SP-4065. Extrusion travel direction and profile-relative start offset
 
 **Question.** Which stored fields state the travel direction and the
@@ -1370,6 +1378,14 @@ incomplete (`feature.recognized-incomplete`).
 `fillet`, and section-shape features, changing one operand per save (target
 quilt, thickness, draft angle, neutral plane, or radius) and comparing the
 feature definition fields.
+
+### SP-4066. Pattern layout and mirror plane of a copy
+
+**Question.** Which records state the direction, spacing and count of a pattern, the mirror plane of a copy when that plane is not a datum plane, and the plane of a copied datum?
+
+**Known.** `creo_prt.md` §6 reads the header and the copies of a mirror or pattern group, and the source and datum plane of a mirrored copy whose feature record names them. The reader takes the group information of such a record only in its labelled form. The form without labels, which a second copy in the same file can use, is not read, so that copy stays independent. No pattern direction, spacing or count is read, so each pattern copy stays an independent feature. A copy whose record names no datum plane for the mirror also stays independent. The stored plane row of a copied datum keeps the chunk of its source, and the reader states no plane for that datum. No record orders a copy before its source; the decoder lists a feature behind the features its operands name and reports `creo/feature.timeline-order-inferred`.
+
+**Need.** One plate with one hole, patterned three times at a known spacing along one edge, saved; then saved again at a second spacing. One plate with one boss mirrored about a planar model face, saved. One plate with two bosses, each mirrored about a datum plane in its own mirror feature, saved.
 
 ## 4. Topology and appearance
 
@@ -2227,11 +2243,11 @@ the assembly sections outside `NeuAsmSld.members`.
 
 ### DE-50. Placement of a class-923 datum plane without a prototype
 
-**Question.** Which bytes place a class-923 datum plane whose `NovisGeom` plane row states no prototype or a prototype `local_sys` that the plane-frame rule does not admit, or whose feature owns no plane row?
+**Question.** Which bytes place a class-923 datum plane whose `NovisGeom` plane row states no complete prototype or positional `local_sys`, or whose feature owns no plane row?
 
-**Known.** `creo_prt.md` §6 places a class-923 datum from an owned plane row, a complete definition `local_sys`, or the prototype `local_sys` of its `NovisGeom` plane row. A later `NovisGeom` plane row of a datum feature can hold two scalar slots and no prototype. Some datum features own no plane row at all. A parent table can identify more than one resolved plane with different normals. Two zero scalar slots do not select a normal or identify a signed distance constraint. A body plane through the origin does not supply that reference selector. A prototype outside a complete counted row bound has no unique row association; a bound prototype still requires an admitted `local_sys` frame.
+**Known.** `creo_prt.md` §6 places a class-923 datum from an owned plane row, a complete definition `local_sys`, or the prototype or positional `local_sys` of its `NovisGeom` plane row. Some datum features own no plane row at all. A parent table can identify more than one resolved plane with different normals. The two scalar slots of a later `NovisGeom` plane row do not select a normal or identify a signed distance constraint. A prototype outside a complete counted row bound has no unique row association; a bound prototype still requires an admitted `local_sys` frame.
 
-**Need.** Separate controlled saves for an absent owned plane row, a two-slot `NovisGeom` row without a prototype, and a prototype frame outside the admitted plane-frame grammar. Build one datum parallel to one resolved parent plane. Save at zero offset and at two distinct signed offsets with the parent fixed. Then translate only the parent and save again. Compare the datum definition, dimension owner, parent-reference table, counted plane-row bounds, prototype frame, and body-face plane equations. Repeat with the datum normal reversed and with a second parent constraint. These changes must distinguish an absolute plane coordinate from a signed parent-relative distance and identify the reference that selects the parent and its orientation.
+**Need.** Separate controlled saves for an absent owned plane row, a `NovisGeom` row without an admitted positional chunk, and a prototype frame outside the admitted plane-frame grammar. Build one datum parallel to one resolved parent plane. Save at zero offset and at two distinct signed offsets with the parent fixed. Then translate only the parent and save again. Compare the datum definition, dimension owner, parent-reference table, counted plane-row bounds, prototype frame, and body-face plane equations. Repeat with the datum normal reversed and with a second parent constraint. These changes must distinguish an absolute plane coordinate from a signed parent-relative distance and identify the reference that selects the parent and its orientation.
 
 ### DE-52. Depth, direction and end condition of a protrusion that has only an operation state
 

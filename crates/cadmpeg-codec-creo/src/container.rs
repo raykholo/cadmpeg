@@ -526,6 +526,8 @@ pub(crate) struct PlaneScan {
     pub(crate) local_systems: Vec<PlaneLocalSystem>,
     /// Plane support frames from the DEPDB cross-section namespace.
     pub(crate) cross_section_local_systems: Vec<PlaneLocalSystem>,
+    /// Positional plane support frames in the nonvisible surface namespace.
+    pub(crate) nonvisible_local_systems: Vec<PlaneLocalSystem>,
     /// Plane-specific standard and compact positional envelopes.
     pub(crate) envelopes: Vec<PlaneEnvelopeRecord>,
     /// Plane envelopes retained in the nonvisible surface namespace.
@@ -713,6 +715,10 @@ pub(crate) struct FeatureScan {
     pub(crate) name_records: Vec<FeatureNameRecord>,
     /// Unambiguous or consensus feature-operation projection for each identifier.
     pub(crate) operations: Vec<FeatureOperation>,
+    /// Mirror and pattern groups of the `MdlStatus` creation events.
+    pub(crate) copy_groups: Vec<feature::groups::CopyGroup>,
+    /// `FeatDefs` records of the features that a copy group made.
+    pub(crate) copy_records: Vec<feature::groups::CopyRecord>,
     /// Feature names joined to model feature identifiers by reference data.
     pub(crate) reference_names: Vec<FeatureReferenceName>,
     /// Curve chains in the reference lists of features, from reference data.
@@ -3439,29 +3445,41 @@ pub(crate) fn scan_bytes<'a>(
         &placement_sources,
         &feature_entity_tables,
     );
-    let blend_features = feature_rows
-        .iter()
-        .filter(|row| row.feature_form() == Some(feature::rows::BLEND_FORM))
-        .map(|row| row.feature_id)
-        .filter(|&id| {
-            feature::rows::unanimous_form(&feature_rows, id) == Some(feature::rows::BLEND_FORM)
-        })
-        .collect::<BTreeSet<_>>();
-    if !blend_features.is_empty() {
-        let sketch_planes = plane_local_systems_for_section_data(
-            ctx,
-            nonvisible_geometry_sections.iter(),
-            &nonvisible_rows_per_section,
-            &nonvisible_params_per_section,
-            &mut local_work_cap_losses,
-        )?;
+    let features_of_form = |form| {
+        feature_rows
+            .iter()
+            .filter(|row| row.feature_form() == Some(form))
+            .map(|row| row.feature_id)
+            .filter(|&id| feature::rows::unanimous_form(&feature_rows, id) == Some(form))
+            .collect::<BTreeSet<_>>()
+    };
+    let blend_features = features_of_form(feature::rows::BLEND_FORM);
+    let nonvisible_planes = plane_local_systems_for_section_data(
+        ctx,
+        nonvisible_geometry_sections.iter(),
+        &nonvisible_rows_per_section,
+        &nonvisible_params_per_section,
+        &mut local_work_cap_losses,
+    )?;
+    if !blend_features.is_empty() || !nonvisible_surface_rows.is_empty() {
         placement::place_later_blend_sections(
             &mut feature_section_transforms,
             &feature_definitions,
             &blend_features,
             &feature_entity_tables,
             &placement_sources,
-            &sketch_planes,
+            &nonvisible_planes,
+        );
+        let mut two_section_features = features_of_form(feature::rows::TRAJECTORY_SWEEP_FORM);
+        two_section_features.extend(&blend_features);
+        placement::place_sections_on_start_caps(
+            &mut feature_section_transforms,
+            &feature_definitions,
+            &two_section_features,
+            &feature_entity_tables,
+            &placement_sources,
+            &nonvisible_surface_rows,
+            &nonvisible_planes,
         );
     }
     let (feature_entities, feature_entity_references) = feature_entity_graph(sections)?;
@@ -3470,6 +3488,18 @@ pub(crate) fn scan_bytes<'a>(
         legacy_ascii
             .and_then(|framing| legacy_geom_depend_value(&framing.persistence, "first_quilt_ptr"))
     });
+
+    // These read the borrowed regions, so they come before the move below.
+    let copy_groups = sections
+        .iter()
+        .filter(|section| section.section.name() == "MdlStatus")
+        .flat_map(|section| feature::groups::copy_groups(section.region))
+        .collect();
+    let copy_records = sections
+        .iter()
+        .filter(|section| section.section.name() == "FeatDefs")
+        .flat_map(|section| feature::groups::copy_records(section.region))
+        .collect();
 
     // The `Cow` takes the bytes here, so the scan's borrowed regions end and
     // the framing keeps the owned sections.
@@ -3532,6 +3562,7 @@ pub(crate) fn scan_bytes<'a>(
             local_systems: plane_local_systems,
             cross_section_local_systems: cross_section_plane_local_systems,
             envelopes: plane_envelopes,
+            nonvisible_local_systems: nonvisible_planes,
             nonvisible_envelopes: nonvisible_plane_envelopes,
             cross_section_envelopes: cross_section_plane_envelopes,
             outlines: outline_planes,
@@ -3589,6 +3620,8 @@ pub(crate) fn scan_bytes<'a>(
             revolution_extents: feature_revolution_extents,
             definitions: feature_definitions,
             released_section_owners,
+            copy_groups,
+            copy_records,
             section_transforms: feature_section_transforms,
             operation_states: feature_operation_states,
             name_records: feature_name_records,

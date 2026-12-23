@@ -4642,6 +4642,56 @@ unstated suppression state; later features can consume all its faces.
 
 `MdlStatus` creation-event rows retain feature identities. In `typed_data(MTTyped_CreateData).created_features`, `feat_id` owns `icon_name` and `ft_type`; `prev_feat_id` is a preceding feature identity. These fields do not identify an input body. Display text that names an operation does not change its feature identifier into a body identifier. Generated surface ownership binds result geometry to a feature and does not select the material body changed by that feature.
 
+#### Mirror and pattern groups
+
+A `created_features` row states the fields `feat_id`, `ft_type`, `comp_type`,
+`prev_feat_id`, `feat_name`, `pat_group_header_id`, `is_header` and
+`icon_name`. The row starts after an `e3` or after the `f7` class reference of
+the first row. `feat_id` and `ft_type` are compact integers. `comp_type` is
+`f6`. `prev_feat_id` and `pat_group_header_id` are compact integers or `f6`.
+The two names are NUL-terminated. `is_header` is `00` or `01`. An `f1`, `f3` or
+`e3` follows the row.
+
+A header row has `is_header` `01`. The icon `mirrorgeom` makes its group a
+mirror, and the icon `pattern` makes it a pattern. A row with `is_header` `00`
+whose `pat_group_header_id` names that header is a copy. The rows name the
+header and the copies. They do not name the source feature, the mirror plane or
+the pattern layout. A datum plane that a mirror copies can have no
+`created_features` row.
+
+The `FeatDefs` record of a copied feature names these operands. A feature
+record opens with `e3 <feature id> f6 02`: the feature identifier, a null
+`symbol_key` and `model_type` 2. The group information follows. For a feature
+that no group made, it is `e1`. For a copy, it is `e3` and the labelled fields
+`id`, `type` and `head_feat_id`. `head_feat_id` is the identifier of the group
+header. `id` is a compact integer or `f6`, and the other two fields are compact
+integers. The placement frame and the instruction rows of the feature follow.
+
+The record ends at the next feature record, at the next `feat_defs_<class>`
+label, at the next `feat_id` label, or at the end of the payload. The section of
+the copy comes after its record. The `feat_id` label of that section can name
+the source feature, because the section is a copy. Thus the record can be in
+the bytes between two section labels that name the source. The feature
+identifier of the record, and not the owner of the adjacent section, gives the
+owner of the rows.
+
+Two instruction rows of the record name the operands. A row has the form
+`e3 <type> 18 f6 f6 <operand> f6`: the offset is zero and the row has no
+dimension. In type `909` the operand is the source feature identifier. In type
+`98` the operand is the geometry identifier of the mirror plane. The decoder
+states the copy as a mirror of the source when all of these conditions are true:
+
+- a `mirrorgeom` group names the copy;
+- one record has the identifier of the copy, its `head_feat_id` is the header
+  of that group, and its rows name one source and one plane;
+- the plane identifier names one datum plane;
+- the source and the copy own only planar faces, and the reflection of each
+  source face envelope equals exactly one copy face envelope.
+
+The mirror step depends on the source and on the feature of the datum plane. A
+copy that does not meet these conditions stays an independent feature. A
+pattern copy stays an independent feature.
+
 `MdlStatus` item names can contain feature-kind text as `<Kind> id <N>`. A
 name alone does not select a current native candidate; same-ID names project a
 common operation only under the agreement rule below. A generic material name
@@ -5292,6 +5342,30 @@ of the placed section. The `plane_flip` of the two sections is not compared: a
 later section can store a set flip where the placed section stores `f6`. A later
 section that does not meet the conditions keeps an unread plane.
 
+A linear section sweep that joins a body can have no start cap in `VisibGeom`.
+The generated-entity table of the feature still names the cap: its
+class-`204` entry is the identifier of a `NovisGeom` plane row of the same
+feature, and the positional `local_sys` chunk of that row states the cap plane.
+An unplaced section of the feature takes the origin, normal and u axis of that
+local system, with v = normal x u. The frame is admitted only when:
+
+- the table has the ordered cap form (`204`, `203`, class-`200` sides), the
+  feature owns one section definition and is not a blend or a trajectory sweep;
+- the class-`203` cap has a `VisibGeom` plane that is parallel to the start cap
+  and at another station along the normal;
+- the sketch plane that `gsec3d.plane_id` names has a read plane, a `NovisGeom`
+  positional local system or an `ActDatums` datum, parallel to the start cap;
+- each class-`200` side that has a read plane, and whose source identifier joins
+  a saved line through the order table, holds both ends of that line in the
+  frame, and two of these lines are not parallel.
+
+When the stored sketch plane holds the start cap, the section plane is read.
+When it is at another station outside the two caps, the section is placed on
+the start cap with the loss `feature.section-plane-inferred`. A sketch plane
+from the start cap to the end cap at a station other than the start cap, as of a
+sweep to two sides, states no frame. Stations that differ by no more than the
+tolerance are one station.
+
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,
@@ -5797,9 +5871,16 @@ A binding requires a complete counted frame and exactly one prototype in the row
 `local_sys` of the bound prototype supplies the datum origin, normal, and
 in-plane reference direction by the same rule as a visible first-instance
 plane row; a local system that this rule does not admit states no plane. A
-`NovisGeom` plane row without a prototype states only two scalar slots before
-its compound close; this rule reads no frame from such a row, and the feature
-then states no plane. A `parent_table` of the feature, with
+`NovisGeom` plane row without a prototype states two scalar slots before its
+compound close, and its positional `local_sys` chunk follows that close. The two
+slots state no plane. The chunk has the layout of a visible positional plane
+local system and supplies the datum origin, normal, and in-plane reference
+direction. A row with no chunk, or with a chunk that no plane-frame rule admits,
+states no plane. The row of a copy in a mirror or pattern group states no
+plane. A chunk that repeats the chunk of an earlier datum plane row states no
+plane: a mirrored datum plane keeps the chunk of its source. The comparison
+does not include the `e1` terminator or the class reference after the last row
+of an array. A `parent_table` of the feature, with
 its `creo:parents` option, names the parent features. It does not state how the plane depends on
 them, so the picks of the datum input stay unread.
 A class-923 feature that states no plane by these rules carries the loss
@@ -7642,8 +7723,11 @@ A version 11 timeline lists the stored operations in their order. A feature
 that has `AllFeatur` rows and no stored operation follows the last operation
 whose row precedes its first row. A datum plane or geometry generator with
 neither a row nor an operation precedes them, and a curve relation, which
-names no feature, follows them. The order of a timeline that lists a feature
-without a stored operation beside another feature is inferred.
+names no feature, follows them. A feature whose operand names a feature that
+this order puts after it moves behind that feature. The order of a timeline
+that lists a feature without a stored operation beside another feature, or
+that moved a feature, is inferred. A moved step is an assumption, reported
+once with `creo/feature.timeline-order-inferred`.
 
 A recipe states that a sweep adds or removes material. That an adding sweep
 starts a body or joins one follows from the features before it (§6), so the

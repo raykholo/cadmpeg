@@ -545,6 +545,34 @@ fn a_section_that_takes_the_owner_of_its_sketch_plane_is_charged() {
 }
 
 #[test]
+fn a_section_placed_on_the_start_cap_is_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureSectionPlaneInferred.kind();
+    for stated in [false, true] {
+        let mut scan = crate::test_support::empty_container_scan();
+        let mut transform = crate::placement::FeatureSectionTransform::new(
+            7,
+            Some(7),
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            0,
+        )
+        .expect("section frame");
+        transform.plane_inferred = stated;
+        scan.features.section_transforms.push(transform);
+        let carriers = &feature_carriers(vec![record(50, unread())]);
+        let (mut ir, definition) = part(&["1"]);
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            project(ctx, &scan, carriers, &mut ir, &definition, &mut losses)
+        })
+        .expect("projection");
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, usize::from(stated));
+    }
+}
+
+#[test]
 fn unread_extrusion_direction_names_its_feature_in_a_loss() {
     use crate::decode::operation::{Effect, Extrude, Profile, Travel};
     let extrude = Operation::Extrude(Extrude {
@@ -1013,5 +1041,40 @@ fn a_blend_is_charged_for_what_it_leaves_unread_and_for_what_it_assumes() {
             notes.iter().filter(|note| note.code == kind).count()
         });
         assert_eq!(counts, charged);
+    }
+}
+
+#[test]
+fn a_timeline_that_moves_a_step_is_charged_once() {
+    let kind = crate::loss::CreoLossCode::FeatureTimelineOrderInferred.kind();
+    let plane = crate::decode::operation::PlaneFrame::new(
+        cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0),
+        cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0),
+        cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0),
+    )
+    .expect("mirror plane");
+    let feature = |key: u32| crate::decode::operation::Operation::MirrorCopy {
+        source: feature_id(key),
+        plane_feature: feature_id(key),
+        plane,
+    };
+    for (records, charged) in [
+        (vec![record(50, unread()), record(51, feature(50))], 0),
+        (
+            vec![
+                record(51, feature(50)),
+                record(52, feature(50)),
+                record(50, unread()),
+            ],
+            1,
+        ),
+    ] {
+        let features = records;
+        let timeline = super::regeneration_order(&features);
+        let note = super::timeline_order_loss_note(&timeline, &features);
+        assert_eq!(
+            note.iter().filter(|note| note.code == kind).count(),
+            charged
+        );
     }
 }
