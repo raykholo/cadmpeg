@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The plain edges of a state: the convex edges of closed shells between two
-//! plane faces, each the only face in its plane, whose boundary edges are
-//! straight.
+//! The edges of a state that show the reference side of a Chamfer. Both kinds
+//! are convex edges of closed shells. A plain edge is between two plane faces,
+//! each the only face in its plane, whose boundary edges are straight. A rim
+//! edge is a full circle between a plane face, the only face in its plane, and
+//! a cylinder face whose axis is normal to that plane.
 
 use std::collections::{HashMap, HashSet};
 
@@ -169,7 +171,7 @@ fn can_be_flat(points: &[Point3]) -> bool {
     arms.iter().all(|arm| normal.dot(*arm).abs() <= bound)
 }
 
-/// The parts of one state that show which of its edges are plain.
+/// The parts of one state that show which of its edges are plain or rims.
 #[derive(Default)]
 pub(super) struct PlainEdges {
     /// The outward sides of the plane faces.
@@ -178,6 +180,12 @@ pub(super) struct PlainEdges {
     faces_of_edge: HashMap<i64, Vec<i64>>,
     edges_of_face: HashMap<i64, Vec<i64>>,
     ends: HashMap<i64, [Point3; 2]>,
+    /// One point of each edge between its ends.
+    interiors: HashMap<i64, Point3>,
+    /// The edges that start and end at one vertex.
+    loops_to_start: HashSet<i64>,
+    /// The axis directions of the cylinder faces.
+    axes: HashMap<i64, Vector3>,
     /// The faces of the shells whose every edge has two coedges.
     closed: HashSet<i64>,
     /// The faces that share their surface with no other face.
@@ -227,8 +235,11 @@ impl PlainEdges {
                 HistoricalFaceSurface::Nurbs(surface) => {
                     index.flat_spans.extend(flat_spans(surface));
                 }
-                HistoricalFaceSurface::Cylinder(_)
-                | HistoricalFaceSurface::Cone(_)
+                HistoricalFaceSurface::Cylinder(cylinder) => {
+                    let axis = Vector3::from(*cylinder.frame().axis());
+                    index.axes.insert(sample.face, axis);
+                }
+                HistoricalFaceSurface::Cone(_)
                 | HistoricalFaceSurface::Sphere(_)
                 | HistoricalFaceSurface::Torus(_) => {}
             }
@@ -244,7 +255,15 @@ impl PlainEdges {
             .iter()
             .filter_map(|binding| Some((binding.entity, *points.get(&binding.carrier)?)))
             .collect::<HashMap<_, _>>();
+        index.interiors = topology
+            .edge_samples
+            .iter()
+            .map(|sample| (sample.edge, sample.interior))
+            .collect();
         for edge in &topology.edge_vertices {
+            if edge.start_vertex == edge.end_vertex {
+                index.loops_to_start.insert(edge.edge);
+            }
             let ends = [edge.start_vertex, edge.end_vertex].map(|vertex| vertices.get(&vertex));
             if let [Some(start), Some(end)] = ends {
                 index.ends.insert(edge.edge, [*start, *end]);
@@ -302,6 +321,46 @@ impl PlainEdges {
             && second.is_ahead_of(&first_corners)
             && self.is_alone_in_plane(*one, first)
             && self.is_alone_in_plane(*other, second)
+    }
+
+    /// Whether `edge` is a rim. The check walks the boundary edges of the
+    /// cylinder face once and looks up the plane of the plane face.
+    pub(super) fn contains_rim(&self, edge: i64) -> bool {
+        let Some(&[one, other]) = self.faces_of_edge.get(&edge).map(Vec::as_slice) else {
+            return false;
+        };
+        let Some((plane, side, cylinder, axis)) = [(one, other), (other, one)]
+            .into_iter()
+            .find_map(|(plane, cylinder)| {
+                let side = self.sides.get(&plane)?;
+                Some((plane, side, cylinder, self.axes.get(&cylinder)?))
+            })
+        else {
+            return false;
+        };
+        if self.has_unread_face
+            || !self.loops_to_start.contains(&edge)
+            || [plane, cylinder]
+                .iter()
+                .any(|face| !self.closed.contains(face) || !self.alone.contains(face))
+            || 1.0 - side.outward.dot(*axis).abs() > EPS_PARALLEL_NORMALS
+        {
+            return false;
+        }
+        // A convex rim has the cylinder face behind the plane.
+        self.boundary_points(cylinder)
+            .is_some_and(|points| side.is_ahead_of(&points))
+            && self.is_alone_in_plane(plane, side)
+    }
+
+    /// The ends and one interior point of each boundary edge of `face`.
+    fn boundary_points(&self, face: i64) -> Option<Vec<Point3>> {
+        let mut points = Vec::new();
+        for edge in self.edges_of_face.get(&face)? {
+            points.extend(self.ends.get(edge)?);
+            points.push(*self.interiors.get(edge)?);
+        }
+        Some(points)
     }
 
     /// Whether no other plane face and no flat span of a spline face of the state

@@ -9,6 +9,7 @@ struct Treated {
     /// of its tangent chain.
     slots: &'static [i64],
     plain_edge: bool,
+    rim_edge: bool,
     face_group: bool,
     /// Whether the selection assumes what the records do not show.
     inferred: bool,
@@ -20,6 +21,7 @@ struct Treated {
 const ONE: Treated = Treated {
     slots: &[7],
     plain_edge: true,
+    rim_edge: false,
     face_group: false,
     inferred: false,
     state: 4,
@@ -58,6 +60,7 @@ fn sided(treated: Treated, spec: &Value, roles: [&str; 2]) -> Stated {
     let mut edges = vec![edge_at(7, interior(7.0)), edge_at(8, interior(8.0))];
     for edge in &mut edges {
         edge.plain_edge = treated.plain_edge;
+        edge.rim_edge = treated.rim_edge;
     }
     scope.input_states = vec![state(treated.state, edges)];
     let mut edges = group(0, 100, &[101], EDGES);
@@ -198,4 +201,23 @@ fn the_reference_side_of_an_edge_that_is_not_shown_is_an_assumption() {
             "{treated:?}"
         );
     }
+}
+
+/// A rim shows the side of two distances only.
+#[test]
+fn a_rim_shows_the_side_of_two_distances_and_not_of_an_angle() {
+    let rim = Treated {
+        plain_edge: false,
+        rim_edge: true,
+        ..ONE
+    };
+    let distances = sided(rim, &two_distances(), DISTANCES);
+    assert!(!distances.noted(F3dLossCode::ChamferReferenceFaceAssumed));
+    assert_eq!(
+        chamfer(&distances).sets[0].flip,
+        Some(Dimension::Literal(true))
+    );
+    let angle = sided(rim, &distance_angle(), ["Distance", "Rotate Angle"]);
+    assert!(angle.noted(F3dLossCode::ChamferReferenceFaceAssumed));
+    assert!(angle.noted(F3dLossCode::ChamferAngleReferenceAssumed));
 }

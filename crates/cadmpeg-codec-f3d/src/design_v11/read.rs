@@ -2135,24 +2135,23 @@ impl<'a> Read<'a> {
         input(state, slot)
     }
 
-    /// Whether the records show without an assumption that `group` selects one
-    /// edge of the state before the feature, and that edge is plain
-    /// ([`DesignInputEntity::plain_edge`]).
-    pub(super) fn one_plain_edge(
+    /// The one edge of the state before the feature that the records show
+    /// without an assumption as the selection of `group`.
+    pub(super) fn one_edge(
         scope: &'a DesignParameterScope,
         group: &DesignConstructionOperandGroup,
-    ) -> bool {
-        let Some(selected) = &group.selected else {
-            return false;
-        };
+    ) -> Option<&'a DesignInputEntity> {
+        let selected = group.selected.as_ref()?;
         let ([_], [slot]) = (group.members(), selected.slots.as_slice()) else {
-            return false;
+            return None;
         };
-        selected.entity == DesignGroupEntity::Edge
-            && !selected.inferred
-            && scope.previous_history_state_id() == Some(selected.state_id)
-            && Self::input(scope, selected.state_id, selected.entity, *slot)
-                .is_some_and(|edge| edge.plain_edge)
+        if selected.entity != DesignGroupEntity::Edge
+            || selected.inferred
+            || scope.previous_history_state_id() != Some(selected.state_id)
+        {
+            return None;
+        }
+        Self::input(scope, selected.state_id, selected.entity, *slot)
     }
 
     /// The face slot that the face selection of the Hole `scope` at `record`
@@ -2574,6 +2573,7 @@ mod tests {
                 witness: Witness::default(),
                 reversed: false,
                 plain_edge: false,
+                rim_edge: false,
             }],
         )];
         let mut missing = stored.clone();
@@ -2673,6 +2673,7 @@ mod tests {
                 witness: Witness::default(),
                 reversed: false,
                 plain_edge: false,
+                rim_edge: false,
             }],
         )];
         let mut document = Document::new([stored]);

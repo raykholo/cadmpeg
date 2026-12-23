@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::history_records::{
-    AsmHistoricalCarrierBinding, AsmHistoricalCoedge, AsmHistoricalEdge, AsmHistoricalFaceSample,
-    AsmHistoricalPoint, AsmHistoricalRelation, SharedHistoricalNurbsSurface,
+    AsmHistoricalCarrierBinding, AsmHistoricalCoedge, AsmHistoricalEdge, AsmHistoricalEdgeSample,
+    AsmHistoricalFaceSample, AsmHistoricalPoint, AsmHistoricalRelation,
+    SharedHistoricalNurbsSurface,
 };
 use cadmpeg_ir::geometry::analytic::CylinderSurface;
 use cadmpeg_ir::geometry::nurbs::{NurbsPoleGrid, NurbsSurfaceAxis};
@@ -412,4 +413,238 @@ fn an_edge_of_an_open_shell_is_not_plain() {
     topology = prism(&BLOCK);
     topology.shell_faces = Vec::new().into();
     assert!(plain(&topology, 12).is_empty());
+}
+
+/// A solid of revolution about z. Edge `i` is the circle of radius `radius` at
+/// height `z` of `circles[i]`, and face `f` has the edges of `faces[f]`, one
+/// loop for each.
+fn turned(
+    circles: &[[f64; 2]],
+    faces: &[(HistoricalFaceSurface, &[i64])],
+) -> AsmHistoricalTopology {
+    let id = |index: usize| i64::try_from(index).unwrap();
+    let mut coedges = Vec::new();
+    let mut loops = Vec::new();
+    for (face, (_, edges)) in faces.iter().enumerate() {
+        let mut own = Vec::new();
+        for edge in *edges {
+            let owner_loop = id(coedges.len());
+            coedges.push(AsmHistoricalCoedge {
+                coedge: 0,
+                owner_loop,
+                edge: *edge,
+                next: 0,
+                previous: 0,
+                radial_next: 0,
+            });
+            own.push(owner_loop);
+        }
+        loops.push(AsmHistoricalRelation {
+            owner_ref: id(face),
+            member_refs: own,
+        });
+    }
+    let bindings = |count: usize, first: i64| {
+        (0..count)
+            .map(|entity| AsmHistoricalCarrierBinding {
+                entity: id(entity),
+                carrier: first + id(entity),
+            })
+            .collect::<Vec<_>>()
+    };
+    AsmHistoricalTopology {
+        faces: (0..faces.len()).map(id).collect(),
+        coedge_topology: coedges.into(),
+        face_loops: loops.into(),
+        shell_faces: vec![AsmHistoricalRelation {
+            owner_ref: 0,
+            member_refs: (0..faces.len()).map(id).collect(),
+        }]
+        .into(),
+        face_samples: faces
+            .iter()
+            .enumerate()
+            .map(|(face, (surface, _))| AsmHistoricalFaceSample {
+                face: id(face),
+                surface: surface.clone(),
+                reversed: false,
+            })
+            .collect::<Vec<_>>()
+            .into(),
+        face_surfaces: bindings(faces.len(), 500).into(),
+        edge_vertices: (0..circles.len())
+            .map(|edge| AsmHistoricalEdge {
+                edge: id(edge),
+                start_vertex: id(edge),
+                end_vertex: id(edge),
+            })
+            .collect::<Vec<_>>()
+            .into(),
+        vertex_points: bindings(circles.len(), 0).into(),
+        point_positions: circles
+            .iter()
+            .enumerate()
+            .map(|(point, [radius, z])| AsmHistoricalPoint {
+                point: id(point),
+                position: Point3::new(*radius, 0.0, *z),
+            })
+            .collect::<Vec<_>>()
+            .into(),
+        edge_samples: circles
+            .iter()
+            .enumerate()
+            .map(|(edge, [radius, z])| AsmHistoricalEdgeSample {
+                edge: id(edge),
+                interior: Point3::new(-radius, 0.0, *z),
+                tangent: None,
+                bounds: None,
+                carrier: None,
+            })
+            .collect::<Vec<_>>()
+            .into(),
+        ..AsmHistoricalTopology::default()
+    }
+}
+
+/// The plane face at height `z` with the outward normal `up` along z.
+fn flat(z: f64, up: f64) -> HistoricalFaceSurface {
+    HistoricalFaceSurface::Plane(
+        PlaneSurface::try_new(
+            Point3::new(0.0, 0.0, z),
+            Vector3::new(0.0, 0.0, up),
+            Vector3::new(1.0, 0.0, 0.0),
+        )
+        .unwrap(),
+    )
+}
+
+/// The cylinder of `radius` about an axis along `axis` through the origin.
+fn round(radius: f64, axis: Vector3) -> HistoricalFaceSurface {
+    let across = Vector3::new(0.0, 1.0, 0.0);
+    HistoricalFaceSurface::Cylinder(
+        CylinderSurface::try_new(Point3::new(0.0, 0.0, 0.0), axis, across, radius).unwrap(),
+    )
+}
+
+const Z: Vector3 = Vector3::new(0.0, 0.0, 1.0);
+
+/// A boss of radius 5 from height 0 to 10 on a disk of radius 20 from height -4
+/// to 0. Edge 1 is the concave circle at the foot of the boss.
+fn boss() -> AsmHistoricalTopology {
+    turned(
+        &[[5.0, 10.0], [5.0, 0.0], [20.0, 0.0], [20.0, -4.0]],
+        &[
+            (flat(10.0, 1.0), &[0]),
+            (round(5.0, Z), &[0, 1]),
+            (flat(0.0, 1.0), &[1, 2]),
+            (round(20.0, Z), &[2, 3]),
+            (flat(-4.0, -1.0), &[3]),
+        ],
+    )
+}
+
+/// The edges 0 to `count` that are rims in `topology`.
+fn rims(topology: &AsmHistoricalTopology, count: i64) -> Vec<i64> {
+    let index = PlainEdges::new(topology);
+    (0..count)
+        .filter(|edge| index.contains_rim(*edge))
+        .collect()
+}
+
+#[test]
+fn the_convex_circles_of_a_boss_are_rims() {
+    assert_eq!(rims(&boss(), 4), [0, 2, 3]);
+    assert!(plain(&boss(), 4).is_empty());
+}
+
+/// A bore of radius 5 through a disk: both of its ends are convex.
+#[test]
+fn the_ends_of_a_bore_are_rims() {
+    let tube = turned(
+        &[[5.0, 10.0], [5.0, 0.0], [20.0, 10.0], [20.0, 0.0]],
+        &[
+            (flat(10.0, 1.0), &[0, 2]),
+            (flat(0.0, -1.0), &[1, 3]),
+            (round(5.0, Z), &[0, 1]),
+            (round(20.0, Z), &[2, 3]),
+        ],
+    );
+    assert_eq!(rims(&tube, 4), [0, 1, 2, 3]);
+}
+
+#[test]
+fn an_edge_of_a_block_is_no_rim() {
+    assert!(rims(&prism(&BLOCK), 12).is_empty());
+}
+
+#[test]
+fn an_arc_is_no_rim() {
+    let mut topology = boss();
+    let mut edges = topology.edge_vertices.to_vec();
+    edges[0].end_vertex = 1;
+    topology.edge_vertices = edges.into();
+    assert_eq!(rims(&topology, 4), [2, 3]);
+}
+
+/// The circle of an oblique cylinder in a plane is an ellipse.
+#[test]
+fn an_edge_beside_an_oblique_cylinder_is_no_rim() {
+    let mut topology = boss();
+    let mut samples = topology.face_samples.to_vec();
+    samples[1].surface = round(5.0, Vector3::new(0.6, 0.0, 0.8));
+    topology.face_samples = samples.into();
+    assert_eq!(rims(&topology, 4), [2, 3]);
+}
+
+/// Face 1 is the cylinder of the boss. Another face shares its surface.
+#[test]
+fn an_edge_of_a_shared_cylinder_is_no_rim() {
+    let mut topology = boss();
+    let mut surfaces = topology.face_surfaces.to_vec();
+    surfaces.push(AsmHistoricalCarrierBinding {
+        entity: 99,
+        carrier: surfaces[1].carrier,
+    });
+    topology.face_surfaces = surfaces.into();
+    assert_eq!(rims(&topology, 4), [2, 3]);
+}
+
+/// Face 99 lies in the plane of the top of the boss.
+#[test]
+fn an_edge_of_a_plane_face_that_shares_its_plane_is_no_rim() {
+    let mut topology = boss();
+    topology.faces.push(99);
+    let mut samples = topology.face_samples.to_vec();
+    samples.push(AsmHistoricalFaceSample {
+        face: 99,
+        surface: flat(10.0, 1.0),
+        reversed: false,
+    });
+    topology.face_samples = samples.into();
+    assert_eq!(rims(&topology, 4), [2, 3]);
+}
+
+#[test]
+fn no_edge_is_a_rim_beside_an_unread_face_or_in_an_open_shell() {
+    let mut unread = boss();
+    unread.faces.push(99);
+    assert!(rims(&unread, 4).is_empty());
+    let mut open = boss();
+    open.shell_faces = Vec::new().into();
+    assert!(rims(&open, 4).is_empty());
+}
+
+/// Without a point between its ends, the far edge of a cylinder does not show
+/// on which side of the plane the cylinder lies.
+#[test]
+fn an_edge_beside_an_unsampled_edge_is_no_rim() {
+    let mut topology = boss();
+    topology.edge_samples = topology
+        .edge_samples
+        .iter()
+        .filter(|sample| sample.edge != 1)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
+    assert_eq!(rims(&topology, 4), [2, 3]);
 }
