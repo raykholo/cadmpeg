@@ -452,7 +452,9 @@ pub(super) fn profile(profile: &Profile, context: &Context<'_, '_>) -> Mapping<O
                 })
                 .collect::<Mapping<_>>()?,
         ),
-        Profile::Regions { sketch, regions } => {
+        Profile::Regions {
+            sketch, regions, ..
+        } => {
             let arrangement = context.arrangements.get(context.curves, sketch)?;
             let picks = regions
                 .iter()

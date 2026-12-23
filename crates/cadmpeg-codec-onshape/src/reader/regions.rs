@@ -542,6 +542,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     Ok(Profile::Regions {
         sketch: sketch.ok_or("the sketch-region selection is empty")?,
         regions,
+        every_curve: false,
     })
 }
 
@@ -575,7 +576,7 @@ pub(super) fn single_region(sketch: &SketchId, inputs: &topology::Inputs<'_>) ->
 ///
 /// Source loops that share vertices or overlap along a line have no separate rings. `stored` is the
 /// count of region ids the query lists; straight curves whose arrangement is one connected net with
-/// that many bounded faces select the whole sketch.
+/// that many bounded faces select the union of those faces.
 pub(super) fn filtered_profile(
     sketch: &SketchId,
     stored: usize,
@@ -594,8 +595,8 @@ pub(super) fn filtered_profile(
         if stored == 0 {
             return Err(TIED_LOOPS.into());
         }
-        let faces = tied_line_faces(sketch.as_str(), &sketches, budget)?;
-        if faces != stored {
+        let net = tied_line_net(sketch.as_str(), &sketches, budget)?;
+        if net.faces != stored {
             return Err(
                 "the sketch region ids do not match the bounded faces of the tied source loops"
                     .into(),
@@ -604,9 +605,13 @@ pub(super) fn filtered_profile(
         inputs.sampling_report.borrow_mut().push_coded(
             sketch.as_str(),
             crate::loss::OnshapeLossCode::RegionTiedLoopsAssumed,
-            "the sketch-region query over tied source loops selects the whole sketch because it lists one id per bounded face; no id is matched to a face",
+            "the sketch-region query over tied source loops selects the union of the bounded faces because it lists one id per bounded face; no id is matched to a face",
         );
-        return Ok(Profile::Sketch(sketch.clone()));
+        return Ok(Profile::Regions {
+            sketch: sketch.clone(),
+            regions: net.outline(budget)?,
+            every_curve: true,
+        });
     }
     let topology = cached.as_ref().map_err(Clone::clone)?;
     if topology.open.is_empty() {
@@ -658,6 +663,7 @@ pub(super) fn filtered_profile(
     Ok(Profile::Regions {
         sketch: sketch.clone(),
         regions,
+        every_curve: false,
     })
 }
 
@@ -3281,12 +3287,22 @@ fn push_cut(cuts: &mut [Vec<[f64; 2]>], line: usize, point: [f64; 2]) -> Mapping
     Ok(())
 }
 
-/// The number of bounded faces of the arrangement of the non-construction sketch lines. Lines split
-/// where another line crosses, meets or overlaps them. The net must be one connected piece in which
-/// each line piece bounds a face. A net with a line piece that bounds no face can join an inner
-/// loop to an outer loop, and the face of the inner loop then lies inside another face.
-fn tied_line_faces(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget) -> Mapping<usize> {
-    let mut segments: Vec<([f64; 2], [f64; 2])> = Vec::new();
+/// The arrangement of the non-construction sketch lines. Lines split where another line crosses,
+/// meets or overlaps them. The net must be one connected piece in which each line piece bounds a
+/// face. A net with a line piece that bounds no face can join an inner loop to an outer loop, and
+/// the face of the inner loop then lies inside another face.
+struct LineNet {
+    lines: Vec<Edge>,
+    vertices: Vec<[f64; 2]>,
+    /// The lines that run along each piece of the net, by ascending line index. A piece is named
+    /// by its two vertex indices, the lower first.
+    pieces: BTreeMap<(usize, usize), Vec<usize>>,
+    roundoff: f64,
+    faces: usize,
+}
+
+fn tied_line_net(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget) -> Mapping<LineNet> {
+    let mut lines: Vec<Edge> = Vec::new();
     budget.work(entity_count(sketches))?;
     if let Some(solved) = sketch::find(sketches, sketch) {
         for entity in &solved.entities {
@@ -3300,9 +3316,10 @@ fn tied_line_faces(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget)
                         .into(),
                 );
             }
-            segments.push((edge.a, edge.b));
+            lines.push(edge);
         }
     }
+    let segments: Vec<([f64; 2], [f64; 2])> = lines.iter().map(|line| (line.a, line.b)).collect();
     let scale = segments
         .iter()
         .flat_map(|(start, end)| start.iter().chain(end))
@@ -3379,8 +3396,8 @@ fn tied_line_faces(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget)
         }
     }
     let mut vertices: Vec<[f64; 2]> = Vec::new();
-    let mut nets: BTreeSet<(usize, usize)> = BTreeSet::new();
-    for (&(start, end), points) in segments.iter().zip(&mut cuts) {
+    let mut pieces: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
+    for (line, (&(start, end), points)) in segments.iter().zip(&mut cuts).enumerate() {
         let along = sub(end, start);
         points.sort_by(|p, q| dot(sub(*p, start), along).total_cmp(&dot(sub(*q, start), along)));
         let mut previous: Option<usize> = None;
@@ -3397,12 +3414,178 @@ fn tied_line_faces(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget)
                 }
             };
             if let Some(from) = previous.filter(|from| *from != index) {
-                nets.insert((from.min(index), from.max(index)));
+                let along = pieces
+                    .entry((from.min(index), from.max(index)))
+                    .or_default();
+                if along.last() != Some(&line) {
+                    along.push(line);
+                }
             }
             previous = Some(index);
         }
     }
-    net_faces(&vertices, &nets, budget)
+    let nets: BTreeSet<(usize, usize)> = pieces.keys().copied().collect();
+    let faces = net_faces(&vertices, &nets, budget)?;
+    Ok(LineNet {
+        lines,
+        vertices,
+        pieces,
+        roundoff,
+        faces,
+    })
+}
+
+impl LineNet {
+    /// The union of the bounded faces: one hole-free region inside each simple cycle of the walk
+    /// around the net. Two cycles meet at most at a vertex.
+    fn outline(&self, budget: &mut Budget) -> Mapping<Vec<TrimmedRegion>> {
+        self.cycles(budget)?
+            .iter()
+            .map(|cycle| {
+                Ok(TrimmedRegion {
+                    outer: self.ring(cycle, budget)?,
+                    holes: Vec::new(),
+                })
+            })
+            .collect()
+    }
+
+    fn point(&self, vertex: usize) -> Mapping<[f64; 2]> {
+        Ok(*self.vertices.get(vertex).ok_or(BUDGET_LOSS)?)
+    }
+
+    fn heading(&self, from: usize, to: usize) -> Mapping<f64> {
+        let ([x, y], [u, v]) = (self.point(from)?, self.point(to)?);
+        Ok((v - y).atan2(u - x))
+    }
+
+    /// The simple cycles of the outside walk, each counterclockwise, as vertex indices.
+    fn cycles(&self, budget: &mut Budget) -> Mapping<Vec<Vec<usize>>> {
+        let open = "the tied source loop net has no outside boundary";
+        let mut neighbors = vec![Vec::new(); self.vertices.len()];
+        for &(a, b) in self.pieces.keys() {
+            neighbors.get_mut(a).ok_or(BUDGET_LOSS)?.push(b);
+            neighbors.get_mut(b).ok_or(BUDGET_LOSS)?.push(a);
+        }
+        // The leftmost vertex lies on the outside, and every line from it points right.
+        let start = self
+            .vertices
+            .iter()
+            .enumerate()
+            .min_by(|(_, p), (_, q)| p[0].total_cmp(&q[0]).then(p[1].total_cmp(&q[1])))
+            .map(|(index, _)| index)
+            .ok_or(open)?;
+        let mut first: Option<(f64, usize)> = None;
+        for &next in neighbors.get(start).ok_or(open)? {
+            let heading = self.heading(start, next)?;
+            if first.is_none_or(|(least, _)| heading < least) {
+                first = Some((heading, next));
+            }
+        }
+        let first = first.ok_or(open)?.1;
+        let mut cycles = Vec::new();
+        let mut path: Vec<usize> = Vec::new();
+        let (mut at, mut to) = (start, first);
+        let steps = self.pieces.len().checked_mul(2).ok_or(BUDGET_LOSS)?;
+        for _ in 0..=steps {
+            budget.work(path.len().max(1))?;
+            if let Some(seen) = path.iter().position(|&vertex| vertex == at) {
+                cycles.push(path.split_off(seen));
+            }
+            path.push(at);
+            // Take the first line counterclockwise from the one just walked.
+            let back = self.heading(to, at)?;
+            let mut turn: Option<(f64, usize)> = None;
+            let links = neighbors.get(to).ok_or(open)?;
+            budget.work(links.len())?;
+            for &next in links {
+                if next == at {
+                    continue;
+                }
+                let angle = (self.heading(to, next)? - back).rem_euclid(std::f64::consts::TAU);
+                if turn.is_none_or(|(least, _)| angle < least) {
+                    turn = Some((angle, next));
+                }
+            }
+            (at, to) = (to, turn.ok_or(open)?.1);
+            if (at, to) == (start, first) {
+                // The walk ends where it began, which closes the last cycle.
+                cycles.push(path);
+                return Ok(cycles);
+            }
+        }
+        Err(open.into())
+    }
+
+    /// The lines that run along the piece from corner `at` of `cycle` to the next.
+    fn stretch(&self, cycle: &[usize], at: usize) -> Mapping<&[usize]> {
+        let open = "the tied source loop net has no outside boundary";
+        let corner = |at: usize| cycle.get(at % cycle.len().max(1)).copied().ok_or(open);
+        let (a, b) = (corner(at)?, corner(at + 1)?);
+        let lines = self.pieces.get(&(a.min(b), a.max(b))).ok_or(open)?;
+        Ok(lines)
+    }
+
+    /// The boundary uses of one cycle. Each straight side takes the fewest lines that cover it,
+    /// so no two uses run along one stretch.
+    fn ring(&self, cycle: &[usize], budget: &mut Budget) -> Mapping<Vec<RingUse>> {
+        let open = "the tied source loop net has no outside boundary";
+        let count = cycle.len();
+        let corner = |at: usize| cycle.get(at % count.max(1)).copied().ok_or(open);
+        // Begin at a turn, so that no line's run is split between the two ends of the cycle.
+        let mut begin = None;
+        for at in 0..count {
+            let before = self.stretch(cycle, at + count - 1)?;
+            if !self
+                .stretch(cycle, at)?
+                .iter()
+                .any(|line| before.contains(line))
+            {
+                begin = Some(at);
+                break;
+            }
+        }
+        let begin = begin.ok_or(open)?;
+        let mut uses = Vec::new();
+        let mut done = 0;
+        while done < count {
+            let mut longest: Option<(usize, usize)> = None;
+            for &line in self.stretch(cycle, begin + done)? {
+                let mut run = 1;
+                while done + run < count && self.stretch(cycle, begin + done + run)?.contains(&line)
+                {
+                    budget.work(1)?;
+                    run += 1;
+                }
+                if longest.is_none_or(|(most, _)| run > most) {
+                    longest = Some((run, line));
+                }
+            }
+            let (run, line) = longest.ok_or(open)?;
+            let edge = self.lines.get(line).ok_or(open)?;
+            let along = [edge.b[0] - edge.a[0], edge.b[1] - edge.a[1]];
+            let parameter = |vertex: usize| -> Mapping<f64> {
+                let point = self.point(vertex)?;
+                Ok(if distance(point, edge.a) <= self.roundoff {
+                    0.0
+                } else if distance(point, edge.b) <= self.roundoff {
+                    1.0
+                } else {
+                    dot([point[0] - edge.a[0], point[1] - edge.a[1]], along) / dot(along, along)
+                })
+            };
+            let from = parameter(corner(begin + done)?)?;
+            let to = parameter(corner(begin + done + run)?)?;
+            budget.boundary(edge)?;
+            uses.push(RingUse {
+                entity: edge.id.clone(),
+                interval: [from.min(to), from.max(to)],
+                reversed: to < from,
+            });
+            done += run;
+        }
+        Ok(uses)
+    }
 }
 
 fn net_faces(

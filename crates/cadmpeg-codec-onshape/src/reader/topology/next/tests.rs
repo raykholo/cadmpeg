@@ -258,6 +258,7 @@ mod circular_profile {
 
     fn region(sketch: &SolvedSketch, uses: &[(usize, [f64; 2])]) -> Profile {
         Profile::Regions {
+            every_curve: false,
             sketch: sketch.id.clone(),
             regions: vec![trimmed(sketch, uses)],
         }
@@ -297,11 +298,13 @@ mod circular_profile {
         let mut holed = trimmed(&sketch, &full);
         holed.holes.push(trimmed(&sketch, &full).outer);
         let holed = Profile::Regions {
+            every_curve: false,
             sketch: sketch.id.clone(),
             regions: vec![holed],
         };
         assert!(read(&holed, sketch.clone()).is_err());
         let siblings = Profile::Regions {
+            every_curve: false,
             sketch: sketch.id.clone(),
             regions: vec![trimmed(&sketch, &full), trimmed(&sketch, &[(1, full[0].1)])],
         };

@@ -26,6 +26,9 @@ pub(super) enum Profile {
     Regions {
         sketch: SketchId,
         regions: Vec<TrimmedRegion>,
+        /// The query selects the sketch as a whole, so a feature that takes curves takes every
+        /// solid curve of the sketch.
+        every_curve: bool,
     },
 }
 

@@ -265,7 +265,7 @@ Note: The decoder advances along the stored face axis across the axial extent of
 
 Question: Which stored query fields resolve ambiguous circle-angle `ORDER` crossings, partial boundary edge lists, whole-loop edge picks, and tied line nets without relying on geometric inference?
 
-Known: `onshape.md` §4 documents canonical circle-angle `ORDER` crossing selection (`sketch.region-crossing-order-assumed`), three geometric closures for partial boundaries or whole-loop picks (`sketch.region-boundary-inferred`), and the Euler-count whole-sketch rule for tied line nets under `qSketchRegion(sketch, true)` (`sketch.region-tied-loops-assumed`). None of these forms stores an explicit face-to-deterministic-ID mapping in the query text.
+Known: `onshape.md` §4 documents canonical circle-angle `ORDER` crossing selection (`sketch.region-crossing-order-assumed`), three geometric closures for partial boundaries or whole-loop picks (`sketch.region-boundary-inferred`), and the Euler-count all-faces rule for tied line nets under `qSketchRegion(sketch, true)` (`sketch.region-tied-loops-assumed`). None of these forms stores an explicit face-to-deterministic-ID mapping in the query text.
 
 Need: Save sketches exercising each form with non-symmetric adjacent regions and changed sketch-entity order. Compare deterministic IDs and selected regions in rollback body details against the query payloads.
 
