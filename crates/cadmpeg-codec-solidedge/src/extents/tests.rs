@@ -1023,6 +1023,70 @@ fn external_key_point_keeps_the_stored_vertex_witness() {
     assert_eq!(design_errors(&result), Vec::<String>::new());
 }
 
+/// The text options of an extrusion whose names start with `key-point-`.
+fn key_point_names(result: &DecodeResult) -> Vec<(String, String)> {
+    use cadmpeg_ir::design::options::NativeOption;
+    extrude_of(result)
+        .native_options
+        .iter()
+        .filter(|(key, _)| key.as_str().starts_with("solidedge:key-point-"))
+        .map(|(key, option)| {
+            let NativeOption::Text(Dimension::Literal(text)) = option else {
+                panic!("expected a literal text")
+            };
+            (key.as_str().to_owned(), text.as_str().to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn a_linked_key_point_names_its_source_document() {
+    let [document, source, own] =
+        crate::test_support::LINK_NAMES.map(std::borrow::ToOwned::to_owned);
+    for side in [2.0, 3.0] {
+        let result = extrusion(
+            EXTRUDE,
+            72.0,
+            side,
+            Slot::LinkedKeyPoint([0.003, 0.004, 0.02]),
+        );
+        assert_eq!(
+            key_point_names(&result),
+            [
+                ("solidedge:key-point-own-occurrence".to_owned(), own.clone()),
+                (
+                    "solidedge:key-point-source-document".to_owned(),
+                    document.clone()
+                ),
+                (
+                    "solidedge:key-point-source-occurrence".to_owned(),
+                    source.clone()
+                ),
+            ]
+        );
+        assert!(codes(&result).contains(&"feature.external-vertex-assumed".to_owned()));
+        assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+        assert_eq!(design_errors(&result), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_link_without_names_says_so_and_a_local_vertex_is_no_link() {
+    let external = extrusion(
+        EXTRUDE,
+        72.0,
+        2.0,
+        Slot::ExternalKeyPoint(Some([0.003, 0.004, 0.02])),
+    );
+    assert!(key_point_names(&external).is_empty());
+    assert!(external.report().losses.iter().any(|loss| {
+        loss.code.local_code() == "feature.external-vertex-assumed"
+            && loss.message.contains("source document does not read")
+    }));
+    let local = extrusion(EXTRUDE, 72.0, 2.0, Slot::KeyPoint([0.003, 0.004, 0.02]));
+    assert!(!codes(&local).contains(&"feature.external-vertex-assumed".to_owned()));
+}
+
 #[test]
 fn a_key_point_external_reference_stays_unresolved_without_a_proven_vertex() {
     let result = extrusion(EXTRUDE, 72.0, 2.0, Slot::ExternalKeyPoint(None));

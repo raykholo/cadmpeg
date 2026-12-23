@@ -272,6 +272,7 @@ fn creates_body(entry: &Listed) -> bool {
                 | "JMLoftedProtrusionFunction"
                 | "JMBaseTabFunction"
                 | "JMBaseContourFlangeFunction"
+                | "JMLoftedFlangeAssocFunc"
         ))
 }
 

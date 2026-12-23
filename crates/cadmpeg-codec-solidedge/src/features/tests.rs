@@ -135,6 +135,7 @@ fn function_names_map_to_families() {
         ("JMRevolvedProtrusionFunction", OperationFamily::Revolve),
         ("JMMultiSweepProtrusionFunction", OperationFamily::Sweep),
         ("JMLoftedProtrusionFunction", OperationFamily::Loft),
+        ("JMLoftedFlangeAssocFunc", OperationFamily::Loft),
         ("JMHoleFunction", OperationFamily::Hole),
         ("JMRoundFunction", OperationFamily::Fillet),
         ("JMChamferFunction", OperationFamily::Chamfer),
