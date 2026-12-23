@@ -62,6 +62,7 @@ fn definition() -> FeatureDefinition {
         entity_ref: None,
         rows: vec![order_row(7, 1), order_row(8, 2), order_row(9, 3)],
         offset: 0,
+        first_row: None,
     });
     let line = |entity_id, start: [f64; 2], end: [f64; 2]| {
         FeatureSavedEntity::Line(FeatureSavedLine {

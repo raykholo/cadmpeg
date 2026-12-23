@@ -1635,6 +1635,7 @@ fn equation_function_three_emits_parameterized_coordinate_distance() {
                 external_id,
                 body: Vec::new(),
                 offset: 20,
+                construction: false,
             },
         )
     };

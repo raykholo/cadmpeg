@@ -691,6 +691,7 @@ fn saved_positional_arc_radius_uses_the_dictionary_head() {
                 offset: 0,
             }],
             offset: 0,
+            first_row: None,
         };
         let segments = FeatureSegmentTable {
             declared_count: 1,
@@ -707,11 +708,13 @@ fn saved_positional_arc_radius_uses_the_dictionary_head() {
                 external_id: 42,
                 body: Vec::new(),
                 offset: 0,
+                construction: false,
             }])
             .into_iter()
             .map(crate::feature::segment_rows::SegmentRow::Ordinary)
             .collect(),
             offset: 0,
+            positional: false,
         };
 
         let entities = saved_positional_generated_entities(
@@ -938,6 +941,7 @@ fn saved_arc_replay_reads_each_slot_in_its_own_form() {
             offset: 0,
         }],
         offset: 0,
+        first_row: None,
     };
     let segments = FeatureSegmentTable {
         declared_count: 1,
@@ -954,11 +958,13 @@ fn saved_arc_replay_reads_each_slot_in_its_own_form() {
             external_id: 42,
             body: Vec::new(),
             offset: 0,
+            construction: false,
         }])
         .into_iter()
         .map(crate::feature::segment_rows::SegmentRow::Ordinary)
         .collect(),
         offset: 0,
+        positional: false,
     };
 
     let entities = saved_positional_generated_entities(

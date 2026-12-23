@@ -401,6 +401,7 @@ mod tests {
                 external_id,
                 body: Vec::new(),
                 offset: 0,
+                construction: false,
             })
         };
         let circle = SegmentRow::Circle(FeatureCircleSegment {
@@ -408,6 +409,7 @@ mod tests {
             radius_ref: 8,
             external_id: 6,
             offset: 0,
+            construction: false,
         });
         let curve = |entity_id, source| FeatureEntityTableEntry {
             entity_id,
@@ -433,6 +435,7 @@ mod tests {
                 entity_ref: None,
                 rows: rows.into_iter().collect(),
                 offset: 0,
+                positional: false,
             });
             scan.features.definitions.push(source);
             let sketch =

@@ -594,6 +594,7 @@ mod partial_turn_carrier_tests {
                 dim_type: 21,
                 feature_id: Some(7),
                 value: Some(270.0),
+                attribute: None,
             });
 
         let operation = crate::decode::with_service_context(|ctx| {

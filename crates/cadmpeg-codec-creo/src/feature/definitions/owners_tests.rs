@@ -1498,10 +1498,12 @@ fn path_sketch(owner: u32, name: &str) -> FeatureDefinition {
             external_id: 5,
             body: Vec::new(),
             offset: 0,
+            construction: false,
         })]
         .into_iter()
         .collect(),
         offset: 0,
+        positional: false,
     });
     definition
 }

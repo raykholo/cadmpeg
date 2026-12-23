@@ -136,6 +136,7 @@ fn saved_arc_joins_through_order_table() {
                 .into_iter()
                 .collect(),
             offset: 0,
+            positional: false,
         });
         let entity = oriented
             .saved_section
