@@ -5160,6 +5160,13 @@ and root schema class pair identifies one row; a later candidate with the
 same pair does not create a separate boundary. A feature identifier and
 row-shaped bytes inside an existing row do not create a boundary.
 
+A feature that the model-feature namespaces do not list, such as the internal
+sketch of another feature, has a row in the same stream. Its head also ends the
+row before it: after an `e3` compound close stand a nonzero feature identifier,
+two or more bytes, the first `e3` within fifteen bytes of the identifier, `f6`,
+a complete compact class of 911 or more, and `e1`. Such a row states no
+feature. It can hold a saved section.
+
 The root schema class dispatches the row to its operation-definition grammar.
 Class 916 is a subtractive section-sweep definition and class 917 is an
 additive section-sweep definition; their feature form and recipes discriminate linear
@@ -6559,6 +6566,16 @@ this unique complete frame when the placement header is absent. The search
 then starts at the definition boundary. A labelled section-location frame
 supplies the section location in preference to the unlabelled form.
 
+The labelled section-location record stores `local_sys`, an optional
+`entities_to_hide` array, and then the fields `rigid_data`, `p_dg_data`,
+`p_cosm_data` and `draft_setup_ptr`. A definition with a `07 NONAME 00`
+placement record can store the same record without labels: an `f7` class
+reference, the compact rotation body, optionally an `f7` class reference and
+entity identifiers, and four `e1`, one for each of the four fields that is
+null. The frame is read only when exactly one class reference after the
+`NONAME` header begins a compact rotation with an origin that is closed in this
+way, and no frame with the `e1 e3 e1 e3` close is read.
+
 A frame read from a definition that stores no `07 S2D<N> 00` or `07 NONAME 00`
 placement record states no sketch plane, plane flip or reference row. It is
 not a model-space section transform: the frame is not proven to lie in model
@@ -6611,6 +6628,10 @@ has the same directed axis parallel to the section normal, and stores the same
 positive finite length. The stored cylinder length takes precedence over
 unbound same-feature plane offsets. A missing length or disagreement in start
 plane, direction, or length leaves the extent unresolved.
+
+Another feature can shorten the side faces of a sweep. When the two ordered
+cap planes state an extent and the start cap lies on the section plane, that
+extent is read before the lengths of the arc cylinders.
 
 The complete set of same-feature generated planes and positional cylinders
 defines a blind linear sweep when every cylinder row transfers uniquely, has

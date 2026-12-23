@@ -390,3 +390,62 @@ fn compact_row_reading_loss_names_the_passed_over_packed_rows() {
         .message
         .ends_with("dropped 2 rows of the packed c0..df XX YY reading"));
 }
+
+/// A part with extrusion 42 and the saved section of plane 11, whose frame is
+/// at `z = 20`. `next_row` follows the row of 42. The section is a
+/// positional replay, so an `e3 S2D` name opens it before its nameless
+/// placement.
+fn part_with_a_nameless_section(
+    next_row: &[u8],
+    null_fields: &[u8],
+) -> crate::container::ContainerScan<'static> {
+    let mut allfeatur = vec![42];
+    allfeatur.extend_from_slice(EXTRUSION_ROW_BODY);
+    allfeatur.extend_from_slice(next_row);
+    let mut featdefs = b"feat_defs_917\0template\0\xe3S2D0001\0".to_vec();
+    featdefs.extend_from_slice(b"\x07NONAME\0\0\xf6\xe1\xf6\x0b\0");
+    featdefs.extend_from_slice(b"\xf7\x80\x93\x0f\x18\xe5\x0f\x18\xe5\x0f\x18\xe4\x2f\x34\x00");
+    featdefs.extend_from_slice(null_fields);
+    super::scan_bytes_ok(crate::test_support::build_prt(
+        "c",
+        &[
+            ("AllFeatur", allfeatur),
+            ("FeatDefs", featdefs),
+            ("MdlStatus", b"Protrusion id 42\0".to_vec()),
+        ],
+    ))
+}
+
+/// The bytes after the identifier of the row of extrusion 42.
+const EXTRUSION_ROW_BODY: &[u8] = b"\xeb\x04\xe3\xf6\x83\x95\xe1\x01\xe3";
+
+/// The row of sketch feature 41, which no other record names.
+const UNLISTED_SKETCH_ROW: &[u8] = b"\x29\xeb\x04\xe3\xf6\x83\xb5\xe1\x01\xe3";
+
+#[test]
+fn a_scan_ends_a_feature_row_at_the_row_of_an_unlisted_sketch() {
+    let scan = part_with_a_nameless_section(UNLISTED_SKETCH_ROW, b"\xe1\xe1\xe1\xe1");
+    let [row] = scan.features.rows.as_slice() else {
+        panic!("one feature row: {:?}", scan.features.rows);
+    };
+    assert_eq!(row.feature_id, 42);
+    assert_eq!(*row.body, *EXTRUSION_ROW_BODY);
+}
+
+#[test]
+fn a_scan_places_a_nameless_section_without_an_owner() {
+    let scan = part_with_a_nameless_section(&[], b"\xe1\xe1\xe1\xe1");
+    let [frame] = scan.features.section_transforms.as_slice() else {
+        panic!("one section frame: {:?}", scan.features.section_transforms);
+    };
+    assert_eq!(frame.feature_id, None);
+    assert_eq!(frame.origin(), [0.0, 0.0, 20.0]);
+    assert_eq!(frame.u_axis(), [1.0, 0.0, 0.0]);
+    assert_eq!(frame.normal(), [0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_scan_places_no_section_from_an_incomplete_null_close() {
+    let scan = part_with_a_nameless_section(&[], b"\xe1\xe1\xe1\xe0");
+    assert!(scan.features.section_transforms.is_empty());
+}

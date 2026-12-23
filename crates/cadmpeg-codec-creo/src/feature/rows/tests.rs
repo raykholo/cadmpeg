@@ -181,6 +181,68 @@ fn rows_ignore_a_valid_prefix_inside_an_existing_row() {
     assert_eq!(decoded[0].body[..2], [0xeb, 0x04]);
 }
 
+/// Row 7 of class 917 with the body `aa`, then `next` as the following bytes.
+fn row_then(next: &[u8]) -> Vec<u8> {
+    let mut payload = vec![7, 0x90, 0x01, 0xe3, 0xf6, 0x83, 0x95, 0xe1, 0xaa, 0xe3];
+    payload.extend_from_slice(next);
+    payload
+}
+
+#[test]
+fn a_row_ends_at_the_row_head_of_an_unlisted_feature() {
+    // Sketch feature 8 is not listed. Cut 9 is.
+    let payload = row_then(&[
+        8, 0x88, 0x01, 0x00, 0xe6, 0xe3, 0xf6, 0x83, 0xb5, 0xe1, 0xbb, 0xe3, 9, 0x90, 0x01, 0xe3,
+        0xf6, 0x83, 0x94, 0xe1, 0xcc,
+    ]);
+    let listed = BTreeSet::from([7, 9]);
+
+    let decoded = rows(&payload, &listed, 0);
+    assert_eq!(
+        decoded.iter().map(|row| row.feature_id).collect::<Vec<_>>(),
+        [7, 9]
+    );
+    assert_eq!(*decoded[0].body, payload[1..10]);
+    assert_eq!(*decoded[1].body, payload[23..]);
+
+    let unlisted = super::unlisted_rows(&payload, &listed, 0);
+    let [sketch] = unlisted.as_slice() else {
+        panic!("one unlisted row: {unlisted:?}");
+    };
+    assert_eq!(sketch.feature_id, 8);
+    assert_eq!(*sketch.body, payload[11..22]);
+}
+
+#[test]
+fn a_row_does_not_end_at_bytes_that_only_look_like_an_unlisted_row_head() {
+    let listed = BTreeSet::from([7]);
+    for look_alike in [
+        // Another compound close stands in the attribute bytes.
+        &[8, 0x88, 0x01, 0xe3, 0x05, 0xe3, 0xf6, 0x83, 0xb5, 0xe1][..],
+        // The class is below the row classes.
+        &[8, 0x88, 0x01, 0xe3, 0xf6, 0x83, 0x8e, 0xe1],
+        // No compound close follows the class.
+        &[8, 0x88, 0x01, 0xe3, 0xf6, 0x83, 0xb5, 0xe2],
+        // One attribute byte.
+        &[8, 0x88, 0xe3, 0xf6, 0x83, 0xb5, 0xe1],
+        // The null identifier.
+        &[0, 0x88, 0x01, 0xe3, 0xf6, 0x83, 0xb5, 0xe1],
+        // The class is cut off.
+        &[8, 0x88, 0x01, 0xe3, 0xf6, 0x83],
+    ] {
+        let payload = row_then(look_alike);
+        let decoded = rows(&payload, &listed, 0);
+        assert_eq!(decoded.len(), 1, "{look_alike:02x?}");
+        assert_eq!(*decoded[0].body, payload[1..], "{look_alike:02x?}");
+        assert!(super::unlisted_rows(&payload, &listed, 0).is_empty());
+    }
+    // No compound close stands before the identifier.
+    let mut payload = row_then(&[]);
+    payload.pop();
+    payload.extend_from_slice(&[8, 0x88, 0x01, 0xe3, 0xf6, 0x83, 0xb5, 0xe1]);
+    assert_eq!(*rows(&payload, &listed, 0)[0].body, payload[1..]);
+}
+
 #[test]
 fn class_913_round_replay_scalars_use_bounded_short_form_lane() {
     const EPS_ROUND_REPLAY_TEST: f64 = 1e-12;
