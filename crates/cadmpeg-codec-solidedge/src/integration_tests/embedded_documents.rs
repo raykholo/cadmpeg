@@ -127,6 +127,8 @@ fn an_embedded_body_without_a_mutual_link_belongs_to_an_unplaced_definition() {
     let ir = result.ir();
     let body = &ir.geometry.bodies[0];
     assert_eq!(body.transform, None);
+    assert_eq!(body.color, None);
+    assert!(charged(&result, SolidEdgeLossCode::AttributesPending));
     assert!(root(&result).bodies.is_empty());
     assert!(root(&result).instance_bodies.is_empty());
     let owner = ir

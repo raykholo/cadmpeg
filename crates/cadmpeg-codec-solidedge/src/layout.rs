@@ -2524,6 +2524,10 @@ pub(crate) mod group_mirror_slots {
 pub(crate) mod part_owner_body_tail {
     /// Record length in bytes. Spec §12.3.
     pub(crate) const LEN: usize = 17;
+    /// Offset of `body_id` (`u32`, little-endian). Spec §12.3.
+    pub(crate) const BODY_ID: usize = 0;
+    /// Offset of `style` (`u32`, little-endian). Spec §12.3.
+    pub(crate) const STYLE: usize = 4;
     /// Offset of `one` (`u8`). Spec §12.3.
     pub(crate) const ONE: usize = 8;
     /// Stated value of `one` (`u8`). Spec §12.3.
@@ -2654,4 +2658,56 @@ pub(crate) mod spline_edge {
     pub(crate) const KIND_VALUE: u8 = 27;
     /// Offset of `pole_count` (`u32`, little-endian). Spec §7.6.
     pub(crate) const POLE_COUNT: usize = 1;
+}
+
+/// Byte offsets for the `style_manager_header` record.
+///
+/// Spec §12.4. Record length 16 B.
+pub(crate) mod style_manager_header {
+    /// Record length in bytes. Spec §12.4.
+    pub(crate) const LEN: usize = 16;
+    /// Offset of `style_count` (`u32`, little-endian). Spec §12.4.
+    pub(crate) const STYLE_COUNT: usize = 8;
+}
+
+/// Byte offsets for the `style_manager_entry` record.
+///
+/// Spec §12.4. Record length 20 B.
+pub(crate) mod style_manager_entry {
+    /// Record length in bytes. Spec §12.4.
+    pub(crate) const LEN: usize = 20;
+    /// Offset of `index` (`u32`, little-endian). Spec §12.4.
+    pub(crate) const INDEX: usize = 0;
+    /// Offset of `object` (`u32`, little-endian). Spec §12.4.
+    pub(crate) const OBJECT: usize = 4;
+    /// Offset of `name_count` (`u32`, little-endian). Spec §12.4.
+    pub(crate) const NAME_COUNT: usize = 16;
+}
+
+/// Byte offsets for the `style_manager_entry_end` record.
+///
+/// Spec §12.4. Record length 10 B.
+pub(crate) mod style_manager_entry_end {
+    /// Record length in bytes. Spec §12.4.
+    pub(crate) const LEN: usize = 10;
+}
+
+/// Byte offsets for the `surface_style_object` record.
+///
+/// Spec §12.4. Record length 96 B.
+pub(crate) mod surface_style_object {
+    /// Offset of `material` (`u8`). Spec §12.4.
+    pub(crate) const MATERIAL: usize = 35;
+    /// Offset of `diffuse` (`f32[3]`, little-endian). Spec §12.4.
+    pub(crate) const DIFFUSE: usize = 40;
+    /// Offset of `specular` (`f32[3]`, little-endian). Spec §12.4.
+    pub(crate) const SPECULAR: usize = 52;
+    /// Offset of `ambient` (`f32[3]`, little-endian). Spec §12.4.
+    pub(crate) const AMBIENT: usize = 64;
+    /// Offset of `emission` (`f32[3]`, little-endian). Spec §12.4.
+    pub(crate) const EMISSION: usize = 76;
+    /// Offset of `shininess` (`f32`, little-endian). Spec §12.4.
+    pub(crate) const SHININESS: usize = 88;
+    /// Offset of `opacity` (`f32`, little-endian). Spec §12.4.
+    pub(crate) const OPACITY: usize = 92;
 }

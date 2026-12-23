@@ -15,8 +15,8 @@ use cadmpeg_ir::unknown::part::{Cause, DecodeParts, GivenUpPart, GivenUpRecord, 
 use cadmpeg_ir::{CadIr, SourceFidelity};
 
 use crate::{
-    assembly, brep, container, dialect, embedded, features, loss::SolidEdgeLossCode, partition,
-    parts_lite, settings, sheet_metal,
+    appearance, assembly, brep, container, dialect, embedded, features, loss::SolidEdgeLossCode,
+    partition, parts_lite, settings, sheet_metal,
 };
 use cadmpeg_container::compound::{CompoundEntry, CompoundSnapshot, CompoundStreamEntry};
 use cadmpeg_parasolid::precision;
@@ -66,10 +66,11 @@ pub(crate) fn decode(
                 settings::CLUSTER_STREAM
             )),
         };
+        let mut stored_styles = appearance::Stored::default();
         product.units = match &cluster {
             Ok(cluster) => {
-                let sets = settings::property_sets(ctx, cluster.window());
-                settings::unit_system(&sets, &mut body.losses)
+                stored_styles.settings = settings::property_sets(ctx, cluster.window());
+                settings::unit_system(&stored_styles.settings, &mut body.losses)
             }
             Err(reason) => {
                 body.losses
@@ -147,7 +148,11 @@ pub(crate) fn decode(
                 primary,
                 embedded: false,
             };
-            match partitions.admit(ctx, &source, &mut ir, &mut body.losses)? {
+            let admitted = partitions.admit(ctx, &source, &mut ir, &mut body.losses)?;
+            if let Some(admitted) = &admitted {
+                stored_styles.add(&admitted.keys, &admitted.construction_bodies);
+            }
+            match admitted {
                 Some(admitted) if primary => {
                     primary_bodies += admitted.bodies.len();
                     primary_regions += admitted.regions;
@@ -192,6 +197,9 @@ pub(crate) fn decode(
                 };
                 if let Some(admitted) = partitions.admit(ctx, &source, &mut ir, &mut body.losses)? {
                     keys.extend(admitted.keys);
+                    stored_styles
+                        .embedded
+                        .extend(admitted.bodies.iter().cloned());
                     bodies.extend(admitted.bodies);
                     stored_resolutions.extend(admitted.resolutions);
                 }
@@ -237,6 +245,14 @@ pub(crate) fn decode(
                 )?;
             }
         }
+        appearance::project(
+            ctx,
+            &member,
+            &definition,
+            &stored_styles,
+            &mut ir,
+            &mut body.losses,
+        )?;
         let mut layers = dialect::layers();
         for message in cadmpeg_parasolid::push_extras(
             &mut layers,
@@ -261,8 +277,6 @@ pub(crate) fn decode(
         for part in given_up {
             body.losses.push(part.commit(ctx, &mut ir, &mut fidelity)?);
         }
-        body.losses
-            .push(SolidEdgeLossCode::AttributesPending.note("body colours remain undecoded"));
     }
     let mut precisions = Vec::new();
     for held in &ir.geometry.bodies {
@@ -338,6 +352,9 @@ struct Admitted {
     /// The number of regions of the partition.
     regions: usize,
     design_bodies: Vec<BodyId>,
+    /// The bodies with the construction role, or every body of a construction
+    /// partition.
+    construction_bodies: Vec<BodyId>,
     /// The numbers of bodies without and with the construction role.
     design: usize,
     construction: usize,
@@ -478,7 +495,7 @@ impl Partitions {
                 cadmpeg_core::decode::u64_from_index(candidate.geometry.entity_count()),
                 "admit Solid Edge partition entities",
             )?;
-            let bodies = candidate
+            let bodies: Vec<BodyId> = candidate
                 .geometry
                 .bodies
                 .iter()
@@ -500,6 +517,11 @@ impl Partitions {
             }
             Ok::<_, CodecError>(Admitted {
                 keys: brep::body_keys(&records, stream),
+                construction_bodies: if primary {
+                    brep::construction_bodies(&records, stream, displays)
+                } else {
+                    bodies.clone()
+                },
                 bodies,
                 regions,
                 design_bodies: brep::design_bodies(&records, stream, displays),

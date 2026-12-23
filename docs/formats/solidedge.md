@@ -2865,6 +2865,75 @@ then `JMPartOwnerTransFunction` with one zero byte. The object ends 68 bytes aft
 that zero byte. The first four of these bytes are the `u32` value 2. An older owner
 that stores body records continues after these 68 bytes.
 
+### 12.4 Styles
+
+A style word is a `u32`. It is `0` for no style. When bit 31 is set, the low 31
+bits are a style index. A colour component, a shininess and an opacity are
+binary32 values from 0 to 1.
+
+The one `StyleManager` object of cluster 0 is the style table. The
+`StyleManager` object starts with these fields:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | object frame of the style manager |
+| 8 | `u32` style count `s` |
+| 12 | `u32` highest style index |
+
+`s` style entries follow. A style entry has this layout:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` style index |
+| 4 | `u32` identifier of the style object |
+| 8 | `u32` count of the objects that use the style |
+| 12 | `u32` style word of the parent style, or `0` |
+| 16 | `u32` style name count `n` |
+| 20 | style name: `n` UTF-16LE code units, without a NUL code unit |
+
+After the name, each entry has ten bytes that the reader does not use. A style
+index occurs in one entry. The table holds styles of lines, dimensions, fills,
+views and surfaces. A style of a surface has a style object of class
+`JStyle3d Object`. A `JStyle3d Object` with a material has these fields:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | object frame of the style |
+| 23 | line colour: red, green and blue bytes, and a zero byte |
+| 35 | `u8` `1` when a material follows, `0` when not |
+| 40 | `f32[3]` diffuse colour |
+| 52 | `f32[3]` specular colour |
+| 64 | `f32[3]` ambient colour |
+| 76 | `f32[3]` emission colour |
+| 88 | `f32` shininess |
+| 92 | `f32` opacity |
+
+The decoder reads the diffuse colour and the opacity as the colour of the
+surface. The line colour can differ from the diffuse colour and is not read. A
+style without a material, or with a value outside the range, states no colour.
+
+The property set with index `2` (§2.2) stores two base styles. The values of the
+records `PartStyle` and `ConstructionStyle` are style words. A body record
+(§12.3) also states a style word for its body. The word `0` names no style.
+
+The decoder states each style in use as an appearance. It binds the style of
+`PartStyle` to the product definition. It binds the style of a body, or the style
+of `ConstructionStyle`, to the body. The style of a body record comes before a
+base style.
+
+- The decoder assumes that `PartStyle` is the style of each design body without a
+  style of its own, and that `ConstructionStyle` is the style of each construction
+  body without one. Each body of a construction partition (§10) is a construction
+  body. The two uses charge `appearance.part-style-assumed` (DR-NEW-A).
+- A style word that names no surface style with a material charges
+  `appearance.style-unresolved`.
+- `appearance.body-style-unread` states that no body record reads in the form with
+  byte 3 equal to `0x84`, or that a style word of a body record has no single body.
+- `attributes.decode-pending` states that the style table does not read, or that a
+  body has no style that resolves. It also states the colours that the decoder does
+  not read: those of faces, of the occurrences of an assembly, and of the bodies of
+  an embedded document (§9.17).
+
 ## 13. Document version declarations
 
 The root streams `Versions`, `DocVersion2`, and `BuildVersions` carry document

@@ -326,3 +326,20 @@ fn omitted_unit_settings_have_one_loss_per_set() {
         assert!(!losses[0].message.contains("345"));
     }
 }
+
+#[test]
+fn a_base_style_is_the_nonzero_word_of_its_record() {
+    let bytes = property_set(
+        2,
+        &[
+            ("PartStyle\0\0", RecordValue::Word(2, 0x8000_0005)),
+            ("ConstructionStyle\0\0", RecordValue::Word(2, 0)),
+        ],
+    );
+    let found = sets(&bytes);
+    assert_eq!(super::base_style(&found, "PartStyle"), Some(0x8000_0005));
+    assert_eq!(super::base_style(&found, "ConstructionStyle"), None);
+    assert_eq!(super::base_style(&found, "ThreadStyle"), None);
+    let other = sets(&property_set(1, &[("PartStyle", RecordValue::Word(2, 1))]));
+    assert_eq!(super::base_style(&other, "PartStyle"), None);
+}

@@ -280,6 +280,24 @@ pub(crate) fn design_bodies(
     stream: u32,
     displays: &BTreeMap<u32, crate::parts_lite::Entry>,
 ) -> Vec<BodyId> {
+    bodies_of_role(records, stream, displays, ROLE_DESIGN)
+}
+
+/// The bodies of the partition that have the construction role.
+pub(crate) fn construction_bodies(
+    records: &PrimaryRecords<'_>,
+    stream: u32,
+    displays: &BTreeMap<u32, crate::parts_lite::Entry>,
+) -> Vec<BodyId> {
+    bodies_of_role(records, stream, displays, ROLE_CONSTRUCTION)
+}
+
+fn bodies_of_role(
+    records: &PrimaryRecords<'_>,
+    stream: u32,
+    displays: &BTreeMap<u32, crate::parts_lite::Entry>,
+    role: u32,
+) -> Vec<BodyId> {
     let nodes: Nodes<'_> = records.nodes().map(|node| (node.index(), node)).collect();
     let roles = role_values(&nodes);
     nodes
@@ -287,7 +305,7 @@ pub(crate) fn design_bodies(
         .filter(|node| {
             node.kind() == kind::BODY
                 && stated_role(&roles, node.index(), displays)
-                    .is_some_and(|(number, _)| number == ROLE_DESIGN)
+                    .is_some_and(|(number, _)| number == role)
         })
         .map(|node| body_id(stream, node.index()))
         .collect()

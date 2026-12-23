@@ -13,6 +13,7 @@ use crate::layout::{
 use crate::psm::{Cluster, TypeTable};
 
 pub(crate) mod older;
+pub(crate) mod styles;
 
 /// The object class that holds the body records.
 const OWNER_CLASS: &str = "CLSID_JMPartOwner";

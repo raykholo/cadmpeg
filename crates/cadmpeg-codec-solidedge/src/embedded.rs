@@ -55,7 +55,7 @@ pub(crate) struct Embedded<'s, 'a> {
 }
 
 /// The parsed streams of an object store, which a [`Cluster`] borrows.
-struct Store<'a> {
+pub(crate) struct Store<'a> {
     cluster: View<'a>,
     map: SpaceMap,
     types: TypeTable,
@@ -64,7 +64,7 @@ struct Store<'a> {
 impl<'a> Store<'a> {
     /// The object store of `streams`, or `None` where a stream is absent or
     /// does not read.
-    fn open(
+    pub(crate) fn open(
         ctx: &DecodeContext<'a>,
         streams: &DocStreams<'_, 'a>,
     ) -> Result<Option<Self>, CodecError> {
@@ -91,7 +91,7 @@ impl<'a> Store<'a> {
             }))
     }
 
-    fn objects(&self) -> Option<Objects<'_>> {
+    pub(crate) fn objects(&self) -> Option<Objects<'_>> {
         Some(Objects {
             cluster: Cluster::parse(self.cluster.window(), &self.map)?,
             types: &self.types,
@@ -100,9 +100,9 @@ impl<'a> Store<'a> {
 }
 
 /// The objects of a store with their classes.
-struct Objects<'o> {
-    cluster: Cluster<'o>,
-    types: &'o TypeTable,
+pub(crate) struct Objects<'o> {
+    pub(crate) cluster: Cluster<'o>,
+    pub(crate) types: &'o TypeTable,
 }
 
 impl<'o> Objects<'o> {

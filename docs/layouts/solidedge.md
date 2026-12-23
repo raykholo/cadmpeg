@@ -3411,6 +3411,70 @@ Parsed by:
 | 0 | 1 | `kind` | `u8` | little | spec | \| 0 \| `u8` `27` \| · value `27` |
 | 1 | 4 | `pole_count` | `u32` | little | spec | \| 1 \| `u32` pole count `n` \| |
 
+## `style_manager_header`
+
+Spec §12.4 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 8 | `frame` | `bytes[8]` | little | spec | \| 0 \| object frame of the style manager \| |
+| 8 | 4 | `style_count` | `u32` | little | spec | \| 8 \| `u32` style count `s` \| |
+| 12 | 4 | `highest_index` | `u32` | little | spec | \| 12 \| `u32` highest style index \| |
+
+## `style_manager_entry`
+
+Spec §12.4 · layout: byte offsets · size: 20 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `index` | `u32` | little | spec | \| 0 \| `u32` style index \| |
+| 4 | 4 | `object` | `u32` | little | spec | \| 4 \| `u32` identifier of the style object \| |
+| 8 | 4 | `reference_count` | `u32` | little | spec | \| 8 \| `u32` count of the objects that use the style \| |
+| 12 | 4 | `parent` | `u32` | little | spec | \| 12 \| `u32` style word of the parent style, or `0` \| |
+| 16 | 4 | `name_count` | `u32` | little | spec | \| 16 \| `u32` style name count `n` \| |
+
+## `style_manager_entry_end`
+
+Spec §12.4 · layout: byte offsets · size: 10 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 10 | `unread` | `bytes[10]` | little | spec | ten bytes that the reader does not use |
+
+## `surface_style_object`
+
+Spec §12.4 · layout: byte offsets · size: 96 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 8 | `frame` | `bytes[8]` | little | spec | \| 0 \| object frame of the style \| |
+| 23 | 4 | `line_colour` | `bytes[4]` | little | spec | \| 23 \| line colour: red, green and blue bytes, and a zero byte \| |
+| 35 | 1 | `material` | `u8` | little | spec | \| 35 \| `u8` `1` when a material follows, `0` when not \| |
+| 40 | 12 | `diffuse` | `f32[3]` | little | spec | \| 40 \| `f32[3]` diffuse colour \| |
+| 52 | 12 | `specular` | `f32[3]` | little | spec | \| 52 \| `f32[3]` specular colour \| |
+| 64 | 12 | `ambient` | `f32[3]` | little | spec | \| 64 \| `f32[3]` ambient colour \| |
+| 76 | 12 | `emission` | `f32[3]` | little | spec | \| 76 \| `f32[3]` emission colour \| |
+| 88 | 4 | `shininess` | `f32` | little | spec | \| 88 \| `f32` shininess \| |
+| 92 | 4 | `opacity` | `f32` | little | spec | \| 92 \| `f32` opacity \| |
+
+Unstated regions:
+
+- `8..23` (15 B): Two constant words, a count and three bytes. The spec states no meaning here.
+- `27..35` (8 B): Line pattern and width. The reader does not use them.
+- `36..40` (4 B): A flag word. The spec states no meaning here.
+
 ## Not tabulated
 
 | Area | Spec | Reason |

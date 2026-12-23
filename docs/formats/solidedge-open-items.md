@@ -465,11 +465,19 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 ### DR-4065C. `PartsLiteData` body naming, construction bodies, and undecoded body colours
 
-**Question.** Which field in `PartsLiteData` separates a body's internal name from its display name, how is a construction body distinguished in neutral output, and where are body colours stored?
+**Question.** Which field in `PartsLiteData` separates a body's internal name from its display name, how is a construction body distinguished in neutral output, and where are the colours of faces and occurrences stored?
 
-**Known.** `parts_lite.rs` reads body names from `PartsLiteData` entries (`body.name-assumed`), classifies kind-2 entries as construction bodies (`body.construction`), and leaves body colours undecoded (`attributes.decode-pending`). `solidedge.md` §12.2 documents the entry flags `0x0800` (displayed) and `0x00100000` (full entry). The older body entry states its kind and body identifier. Its display bit is read by analogy (`body.display-assumed`), and its body name and its other flag bits are not read.
+**Known.** `parts_lite.rs` reads body names from `PartsLiteData` entries (`body.name-assumed`), and classifies kind-2 entries as construction bodies (`body.construction`). `solidedge.md` §12.4 states the style table, the base styles and the styles of bodies. The colours of faces and occurrences are not read (`attributes.decode-pending`). `solidedge.md` §12.2 documents the entry flags `0x0800` (displayed) and `0x00100000` (full entry). The older body entry states its kind and body identifier. Its display bit is read by analogy (`body.display-assumed`), and its body name and its other flag bits are not read.
 
-**Need.** Save a part with one design body and one construction body, then save copies changing only the body's display name and only its assigned colour (with unchanged face colours). Compare `PartsLiteData` and attribute streams to isolate the display-name field and colour encoding. In a document that writes the older body entry, save one copy with a design body hidden and one copy with a body renamed.
+**Need.** Save a part with one design body and one construction body, then save copies changing only the body's display name and only the colour of one face. Compare `PartsLiteData` and attribute streams to isolate the display-name field and the colour encoding of the face. Save an assembly with a style on one occurrence. In a document that writes the older body entry, save one copy with a design body hidden and one copy with a body renamed.
+
+### DR-NEW-A. Base style of a body without its own style
+
+**Question.** Does a body whose record states the style word `0` have the base style of its role?
+
+**Known.** `solidedge.md` §12.4 states the records `PartStyle` and `ConstructionStyle` and the style word of a body record (§12.3). The decoder uses the first for design bodies and the second for construction bodies, and charges `appearance.part-style-assumed`.
+
+**Need.** Save a part with one design body and one construction body, both without a style. Save one copy with only the base part style changed and one copy with only the base construction style changed. Export each file with colours and compare the colours of the two bodies.
 
 ### DR-4065D. Unread sheet-metal rule, bend, flange, hem, contour-flange, and corner fields
 

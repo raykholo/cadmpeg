@@ -8047,3 +8047,176 @@ offset = 1
 type = "u32"
 source = "spec"
 anchor = "| 1 | `u32` pole count `n` |"
+
+[[record]]
+name = "style_manager_header"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/styles.rs"
+section = "12.4"
+anchor = "The `StyleManager` object starts with these fields"
+size = 16
+
+[[record.field]]
+name = "frame"
+offset = 0
+type = "bytes[8]"
+source = "spec"
+anchor = "| 0 | object frame of the style manager |"
+
+[[record.field]]
+name = "style_count"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "| 8 | `u32` style count `s` |"
+
+[[record.field]]
+name = "highest_index"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` highest style index |"
+
+[[record]]
+name = "style_manager_entry"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/styles.rs"
+section = "12.4"
+anchor = "A style entry has this layout"
+size = 20
+
+[[record.field]]
+name = "index"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "| 0 | `u32` style index |"
+
+[[record.field]]
+name = "object"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32` identifier of the style object |"
+
+[[record.field]]
+name = "reference_count"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "| 8 | `u32` count of the objects that use the style |"
+
+[[record.field]]
+name = "parent"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` style word of the parent style, or `0` |"
+
+[[record.field]]
+name = "name_count"
+offset = 16
+type = "u32"
+source = "spec"
+anchor = "| 16 | `u32` style name count `n` |"
+
+[[record]]
+name = "style_manager_entry_end"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/styles.rs"
+section = "12.4"
+anchor = "ten bytes that the reader does not use"
+size = 10
+
+[[record.field]]
+name = "unread"
+offset = 0
+type = "bytes[10]"
+source = "spec"
+anchor = "ten bytes that the reader does not use"
+
+[[record]]
+name = "surface_style_object"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/styles.rs"
+section = "12.4"
+anchor = "A `JStyle3d Object` with a material has these fields"
+size = 96
+
+[[record.field]]
+name = "frame"
+offset = 0
+type = "bytes[8]"
+source = "spec"
+anchor = "| 0 | object frame of the style |"
+
+[[record.gap]]
+offset = 8
+size = 15
+note = "Two constant words, a count and three bytes. The spec states no meaning here."
+
+[[record.field]]
+name = "line_colour"
+offset = 23
+type = "bytes[4]"
+source = "spec"
+anchor = "| 23 | line colour: red, green and blue bytes, and a zero byte |"
+
+[[record.gap]]
+offset = 27
+size = 8
+note = "Line pattern and width. The reader does not use them."
+
+[[record.field]]
+name = "material"
+offset = 35
+type = "u8"
+source = "spec"
+anchor = "| 35 | `u8` `1` when a material follows, `0` when not |"
+
+[[record.gap]]
+offset = 36
+size = 4
+note = "A flag word. The spec states no meaning here."
+
+[[record.field]]
+name = "diffuse"
+offset = 40
+type = "f32[3]"
+source = "spec"
+anchor = "| 40 | `f32[3]` diffuse colour |"
+
+[[record.field]]
+name = "specular"
+offset = 52
+type = "f32[3]"
+source = "spec"
+anchor = "| 52 | `f32[3]` specular colour |"
+
+[[record.field]]
+name = "ambient"
+offset = 64
+type = "f32[3]"
+source = "spec"
+anchor = "| 64 | `f32[3]` ambient colour |"
+
+[[record.field]]
+name = "emission"
+offset = 76
+type = "f32[3]"
+source = "spec"
+anchor = "| 76 | `f32[3]` emission colour |"
+
+[[record.field]]
+name = "shininess"
+offset = 88
+type = "f32"
+source = "spec"
+anchor = "| 88 | `f32` shininess |"
+
+[[record.field]]
+name = "opacity"
+offset = 92
+type = "f32"
+source = "spec"
+anchor = "| 92 | `f32` opacity |"

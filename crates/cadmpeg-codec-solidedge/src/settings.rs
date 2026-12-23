@@ -25,8 +25,18 @@ const MAX_NAME_BYTES: usize = 512;
 const LENGTH_PROPERTY: &str = "DefaultDistancePrimary";
 /// The record naming the document angle unit.
 const ANGLE_PROPERTY: &str = "DefaultAnglePrimary";
-/// The index of the property set that stores the document unit settings.
+/// The index of the property set that stores the document unit settings and
+/// the base styles.
 const UNITS_SET_INDEX: u32 = 2;
+
+/// The base style word that the record `name` states, when it is not zero
+/// (§12.4).
+pub(crate) fn base_style(sets: &[PropertySet], name: &str) -> Option<u32> {
+    sets.iter()
+        .filter(|set| set.index == UNITS_SET_INDEX)
+        .find_map(|set| set.word(name))
+        .filter(|word| *word != 0)
+}
 
 /// One property value.
 #[derive(Debug, Clone, Copy, PartialEq)]
