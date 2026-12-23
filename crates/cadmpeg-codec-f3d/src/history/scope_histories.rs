@@ -102,7 +102,7 @@ pub(crate) fn bind_scope_histories(
                     .is_none_or(|&owner| owner == scope.id)
             });
         if let Some(binding) = output_bindings.next() {
-            if output_bindings.next().is_none() {
+            if output_bindings.all(|other| other.blob_name() == binding.blob_name()) {
                 let mut matching = candidates.iter().filter(|history| {
                     historical_brep_source(&history.id).is_some_and(|source| {
                         binding.blob_name().strip_prefix("BREP.") == Some(source)

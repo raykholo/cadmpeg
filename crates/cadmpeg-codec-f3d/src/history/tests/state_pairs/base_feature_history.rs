@@ -290,6 +290,19 @@ fn a_base_feature_reads_the_history_of_its_stored_body_before_a_later_suffix() {
         &mut Vec::new(),
     );
     assert_eq!(bound[&extrude.id], histories[1].id);
+
+    let bind = |second_body: &str| {
+        bind_scope_histories(
+            std::slice::from_ref(&extrude),
+            &[binding(120, "second"), binding(121, second_body)],
+            &[],
+            Default::default(),
+            &histories,
+            &mut Vec::new(),
+        )
+    };
+    assert_eq!(bind("second")[&extrude.id], histories[1].id);
+    assert!(!bind("first").contains_key(&extrude.id));
 }
 
 #[test]
