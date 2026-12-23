@@ -156,9 +156,11 @@ pub(crate) fn enrich_history_move_face_translations(
         .flat_map(|history| &mut history.features)
     {
         let (mode, direction) = match (motions.get(&feature.id), directions.get(&feature.id)) {
-            (Some(motion), _) => (motion.mode, motion.direction),
+            (Some(Some(motion)), _) => (motion.mode, motion.direction),
             (None, Some(direction)) => (FaceMotionMode::Translate, Some(*direction)),
-            (None, None) => continue,
+            // Lanes that disagree on the stored motion state none: the line
+            // reference alone does not give its sense.
+            (Some(None), _) | (None, None) => continue,
         };
         if feature.states_any(&crate::records::MOVE_FACE_PROPERTIES) {
             continue;
@@ -582,6 +584,32 @@ mod tests {
             references: Vec::new(),
             sketch_entities: Vec::new(),
         }
+    }
+
+    #[test]
+    fn lanes_that_disagree_on_a_stored_motion_take_no_line_direction() {
+        use crate::test_support::direct_edits::{face, move_list, Document};
+
+        let lane = |sense| {
+            let mut lane = line_reference_lane(&[Vector3::new(0.0, -1.0, 0.0)], 1);
+            let mut payload = lane.native_payload.to_vec();
+            let faces = [face([4, 4], 9, 1, Document::Reference)];
+            payload.extend(move_list(1, None, sense, 1, &faces));
+            lane.native_payload = payload.into();
+            lane
+        };
+        let mut histories = vec![move_face_history()];
+        enrich_history_move_face_translations_test(&mut histories, &[lane(0), lane(1)]);
+        let properties = &histories[0].features[0].properties;
+        assert!(!properties.contains_key("Mode"));
+        assert!(!properties.contains_key("Direction"));
+
+        // One stored motion with a null direction outranks the line reference.
+        let mut histories = vec![move_face_history()];
+        enrich_history_move_face_translations_test(&mut histories, &[lane(0)]);
+        let properties = &histories[0].features[0].properties;
+        assert_eq!(properties["Mode"], "Translate");
+        assert!(!properties.contains_key("Direction"));
     }
 
     #[test]

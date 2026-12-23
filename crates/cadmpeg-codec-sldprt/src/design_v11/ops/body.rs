@@ -284,8 +284,14 @@ pub(super) fn replace_faces(mut reader: Reader<'_>) -> FeatureOperation {
 /// dimension is an angle.
 pub(super) fn move_faces(mut reader: Reader<'_>) -> FeatureOperation {
     let objects = &reader.context.read.objects;
-    let direction = objects.face_moves.get(&reader.record.id).copied();
-    let motion = objects.face_motions.get(&reader.record.id).copied();
+    let stored = objects.face_motions.get(&reader.record.id).copied();
+    // Where lanes store different motions, the line reference does not give
+    // the sense of the translation.
+    let direction = match stored {
+        Some(_) => None,
+        None => objects.face_moves.get(&reader.record.id).copied(),
+    };
+    let motion = stored.flatten();
     let mut native_options = NativeOptions::new();
     let dimensions = reader.dimensions();
     let holds = |kind| matches!(dimensions[..], [name] if reader.holds(name, kind));

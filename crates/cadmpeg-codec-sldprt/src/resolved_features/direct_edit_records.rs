@@ -315,26 +315,35 @@ fn objects<'a>(
         .collect()
 }
 
-/// The motion of each Move Face on which every lane that holds its object
-/// agrees, by its history record.
+/// The motion of each Move Face for which a lane stores a motion, by its
+/// history record: `None` where the lanes that hold its object do not state
+/// one motion.
 pub(crate) fn face_motions(
     histories: &[FeatureHistory],
     lanes: &[FeatureInputLane],
-) -> BTreeMap<String, FaceMotion> {
-    let mut motions = BTreeMap::<String, Option<FaceMotion>>::new();
+) -> BTreeMap<String, Option<FaceMotion>> {
+    let mut motions = BTreeMap::<String, (bool, Option<FaceMotion>)>::new();
     for lane in lanes {
         for (record, object) in objects(histories, lane, FeatureClass::MoveFace) {
             let payload = &lane.native_payload[..object.end];
-            let motion = only(move_heads(payload, object.start)).map(|(_, _, motion)| motion);
+            let mut heads = move_heads(payload, object.start);
+            let first = heads.next();
+            let stored = first.is_some();
+            let motion = first
+                .filter(|_| heads.next().is_none())
+                .map(|(_, _, motion)| motion);
             motions
                 .entry(record.to_owned())
-                .and_modify(|known| *known = known.filter(|known| motion == Some(*known)))
-                .or_insert(motion);
+                .and_modify(|(any, known)| {
+                    *any |= stored;
+                    *known = known.filter(|known| motion == Some(*known));
+                })
+                .or_insert((stored, motion));
         }
     }
     motions
         .into_iter()
-        .filter_map(|(record, motion)| Some((record, motion?)))
+        .filter_map(|(record, (stored, motion))| stored.then_some((record, motion)))
         .collect()
 }
 

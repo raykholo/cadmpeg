@@ -165,7 +165,14 @@ fn lanes_that_disagree_state_no_motion() {
         crate::test_support::direct_edits::lane("Edit", 7, &move_list(1, LINE, sense, 1, &faces(1)))
     };
     let agreed = history(&[lane(0), lane(0)]);
-    assert_eq!(agreed["edit"].mode, FaceMotionMode::Translate);
-    assert!(history(&[lane(0), lane(1)]).is_empty());
+    assert_eq!(
+        agreed["edit"].map(|motion| motion.mode),
+        Some(FaceMotionMode::Translate)
+    );
+    assert_eq!(history(&[lane(0), lane(1)])["edit"], None);
+    let bare = crate::test_support::direct_edits::lane("Edit", 7, &[0; 64]);
+    assert_eq!(history(&[lane(0), bare.clone()])["edit"], None);
+    assert_eq!(history(&[bare.clone(), lane(0)])["edit"], None);
+    assert!(history(&[bare]).is_empty());
     assert_eq!(lane(0).native_payload[..OBJECT], [0; OBJECT]);
 }

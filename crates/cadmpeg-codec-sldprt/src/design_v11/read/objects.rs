@@ -43,8 +43,9 @@ pub(in crate::design_v11) struct Objects<'a> {
     pub(in crate::design_v11) drafts: HashMap<String, DraftOperands>,
     /// The direction of each face move.
     pub(in crate::design_v11) face_moves: BTreeMap<String, UnitVector3>,
-    /// The motion that each Move Face stores before its face list.
-    pub(in crate::design_v11) face_motions: BTreeMap<String, FaceMotion>,
+    /// The motion that each Move Face stores before its face list, `None`
+    /// where its lanes disagree.
+    pub(in crate::design_v11) face_motions: BTreeMap<String, Option<FaceMotion>>,
     /// The Delete Faces whose record has the form of a deletion that extends
     /// the neighbouring faces.
     pub(in crate::design_v11) extending_deletions: BTreeSet<String>,
