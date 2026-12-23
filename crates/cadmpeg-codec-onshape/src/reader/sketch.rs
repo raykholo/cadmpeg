@@ -978,7 +978,7 @@ pub(super) fn constraint_output(constraint: &Value) -> Mapping<ConstraintOutput>
             (0, 1, 1)
         }
         "HORIZONTAL" | "VERTICAL" | "FIX" | "PARALLEL" | "PERPENDICULAR" | "TANGENT" | "EQUAL"
-        | "CONCENTRIC" | "COINCIDENT" => (0, 1, 0),
+        | "CONCENTRIC" | "COINCIDENT" | "MIRROR" => (0, 1, 0),
         kind => return Err(format!("{kind} sketch constraints are not supported yet")),
     };
     Ok(ConstraintOutput {
@@ -1108,6 +1108,36 @@ fn constraint_row(
             first: entity("localFirst")?,
             second: entity("localSecond")?,
         },
+        "MIRROR" => {
+            if parameter(constraint, "externalMirror").is_ok() {
+                return Err("the mirror line lies outside the sketch".into());
+            }
+            let first = locus("localFirst")?;
+            let second = locus("localSecond")?;
+            let about = entity("localMirror")?;
+            let kind_of = |locus: &Locus| {
+                if locus.kind != LocusKind::Entity {
+                    return Some("point");
+                }
+                entities
+                    .iter()
+                    .find(|entity| entity.id == locus.entity)
+                    .map(|entity| entity.geometry.kind())
+            };
+            if !entities.iter().any(|entity| {
+                entity.id == about && matches!(entity.geometry, SolvedGeometry::Line { .. })
+            }) {
+                return Err("a sketch mirror needs a line to mirror about".into());
+            }
+            if kind_of(&first).is_none() || kind_of(&first) != kind_of(&second) {
+                return Err("a sketch mirror pairs two points or two curves of one kind".into());
+            }
+            Relation::Symmetric {
+                first,
+                second,
+                about,
+            }
+        }
         "COINCIDENT"
             if parameter(constraint, "externalSecond").is_ok()
                 || parameter(constraint, "externalFirst").is_ok() =>

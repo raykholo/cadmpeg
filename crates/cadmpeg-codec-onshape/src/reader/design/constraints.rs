@@ -332,6 +332,15 @@ fn relation(
             a: entity(points, first)?,
             b: entity(points, second)?,
         },
+        Relation::Symmetric {
+            first,
+            second,
+            about,
+        } => SketchRelation::Symmetric {
+            a: points.operand(first)?,
+            b: points.operand(second)?,
+            about: entity(points, about)?,
+        },
         Relation::Coincident { first, second } => SketchRelation::Coincident {
             a: points.operand(first)?,
             b: points.operand(second)?,

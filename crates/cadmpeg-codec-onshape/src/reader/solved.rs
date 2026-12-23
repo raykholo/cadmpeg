@@ -75,11 +75,10 @@ pub(crate) fn apply(history: &mut Value, response: &Value, report: &mut Report) 
                 .to_owned();
             let result = solution
                 .ok_or_else(|| "the solved sketch is missing or repeated".to_owned())
-                .and_then(|solution| {
-                    let row = solution
-                        .get(id.as_str())
-                        .ok_or("the solved sketch has no such entity")?;
-                    solve(entity, row, solution)
+                .and_then(|solution| match solution.get(id.as_str()) {
+                    Some(row) => solve(entity, row, solution),
+                    None if unmoved(entity, solution) == Ok(true) => Ok(()),
+                    None => Err("the solved sketch has no such entity".into()),
                 });
             if let Err(reason) = result {
                 kept.push(format!("{id}: {reason}"));
@@ -110,6 +109,9 @@ fn solve(entity: &mut Value, row: &Value, solution: &Solved<'_>) -> Mapping<()> 
             .and_then(Value::as_object_mut)
             .ok_or("the sketch entity has no geometry")?;
         write(geometry, changes.geometry)?;
+        if changes.counterclockwise {
+            geometry.insert("clockwise".to_owned(), Value::Bool(false));
+        }
     }
     Ok(())
 }
@@ -127,6 +129,9 @@ fn write(row: &mut Row, fields: Vec<(&'static str, f64)>) -> Mapping<()> {
 struct Changes {
     entity: Vec<(&'static str, f64)>,
     geometry: Vec<(&'static str, f64)>,
+    /// The solved ends prove that the curve runs counterclockwise against its
+    /// listed `clockwise`.
+    counterclockwise: bool,
 }
 
 fn changes(entity: &Value, row: &Value, solution: &Solved<'_>) -> Mapping<Changes> {
@@ -137,7 +142,7 @@ fn changes(entity: &Value, row: &Value, solution: &Solved<'_>) -> Mapping<Change
             let [x, y] = pair(row, "position2d")?;
             return Ok(Changes {
                 entity: vec![("x", x), ("y", y)],
-                geometry: Vec::new(),
+                ..Changes::default()
             });
         }
         (Some("BTMSketchTextEntity-1761"), Some("skText")) => {
@@ -152,7 +157,7 @@ fn changes(entity: &Value, row: &Value, solution: &Solved<'_>) -> Mapping<Change
                     ("baselineDirectionY", dy),
                     ("ascent", number(source, "height")?),
                 ],
-                geometry: Vec::new(),
+                ..Changes::default()
             });
         }
         _ => {}
@@ -181,6 +186,7 @@ fn changes(entity: &Value, row: &Value, solution: &Solved<'_>) -> Mapping<Change
             Ok(Changes {
                 entity: parameters(row)?,
                 geometry: vec![("pntX", x), ("pntY", y), ("dirX", dx), ("dirY", dy)],
+                ..Changes::default()
             })
         }
         (Some("BTCurveGeometryCircle-115"), Some("skCircle"), false) => {
@@ -192,6 +198,7 @@ fn changes(entity: &Value, row: &Value, solution: &Solved<'_>) -> Mapping<Change
                     ("yCenter", y),
                     ("radius", number(geometry, "radius")?),
                 ],
+                ..Changes::default()
             })
         }
         (Some("BTCurveGeometryCircle-115"), Some("skArc"), true) => {
@@ -233,6 +240,7 @@ fn arc(
             ("yCenter", y),
             ("radius", number(geometry, "radius")?),
         ],
+        ..Changes::default()
     })
 }
 
@@ -242,7 +250,8 @@ fn nearest_turn(angle: f64, reference: f64) -> f64 {
 }
 
 /// An elliptical arc. The solved sketch states no radii, so the listed radii
-/// hold only where the solved end points lie at the solved parameters.
+/// hold only where the solved end points lie at the solved parameters. The end
+/// points also prove the sense in which the parameters count.
 fn ellipse(
     entity: &Value,
     listed: &Value,
@@ -250,26 +259,34 @@ fn ellipse(
     geometry: &Value,
     solution: &Solved<'_>,
 ) -> Mapping<Changes> {
-    let sense = if super::boolean_field(listed, "clockwise")? {
-        -1.0
-    } else {
-        1.0
-    };
+    let clockwise = super::boolean_field(listed, "clockwise")?;
     let [x, y] = pair(geometry, "center2d")?;
     let [dx, dy] = pair(geometry, "majorAxis2d")?;
     let radii = [number(listed, "radius")?, number(listed, "minorRadius")?];
     let span = parameters(row)?;
-    for ((_, parameter), point) in span.iter().zip(ends(entity, row, solution)?) {
-        let (sine, cosine) = parameter.sin_cos();
-        let [major, minor] = [radii[0] * cosine, radii[1] * sense * sine];
-        let at = [x + major * dx - minor * dy, y + major * dy + minor * dx];
-        if !meets(at, point) {
-            return Err("the solved ends are not on an ellipse with the listed radii".into());
-        }
+    let points = ends(entity, row, solution)?;
+    let reaches = |sense: f64| {
+        span.iter().zip(points).all(|((_, parameter), point)| {
+            let (sine, cosine) = parameter.sin_cos();
+            let [major, minor] = [radii[0] * cosine, radii[1] * sense * sine];
+            meets(
+                [x + major * dx - minor * dy, y + major * dy + minor * dx],
+                point,
+            )
+        })
+    };
+    let counterclockwise = clockwise && !reaches(-1.0);
+    if !reaches(if clockwise && !counterclockwise {
+        -1.0
+    } else {
+        1.0
+    }) {
+        return Err("the solved ends are not on an ellipse with the listed radii".into());
     }
     Ok(Changes {
         entity: span,
         geometry: vec![("xCenter", x), ("yCenter", y), ("xDir", dx), ("yDir", dy)],
+        counterclockwise,
     })
 }
 
@@ -289,6 +306,64 @@ fn spline(entity: &Value, listed: &Value, row: &Value, solution: &Solved<'_>) ->
     } else {
         Err("the solved spline ends at other points and states no control points".into())
     }
+}
+
+/// Whether the solved points of a line segment or circular arc without a solved
+/// row lie where the listed geometry puts them: the ends, and the centre of an
+/// arc. Those points fix the whole curve.
+fn unmoved(entity: &Value, solution: &Solved<'_>) -> Mapping<bool> {
+    if entity.get("btType").and_then(Value::as_str) != Some("BTMSketchCurveSegment-155") {
+        return Ok(false);
+    }
+    let listed = entity
+        .get("geometry")
+        .ok_or("the feature list states no geometry")?;
+    let point = |key: &str| {
+        let row = solution
+            .get(super::text(entity, key)?)
+            .ok_or_else(|| format!("the solved {key} is missing"))?;
+        pair(row, "position2d")
+    };
+    let ends = [
+        ("startPointId", coordinate(entity, "startParam")?),
+        ("endPointId", coordinate(entity, "endParam")?),
+    ];
+    match super::text(listed, "btType")? {
+        "BTCurveGeometryLine-117" => {
+            let [x, y] = [coordinate(listed, "pntX")?, coordinate(listed, "pntY")?];
+            let [dx, dy] = [coordinate(listed, "dirX")?, coordinate(listed, "dirY")?];
+            for (key, along) in ends {
+                if !meets([x + along * dx, y + along * dy], point(key)?) {
+                    return Ok(false);
+                }
+            }
+        }
+        "BTCurveGeometryCircle-115" => {
+            let center = [
+                coordinate(listed, "xCenter")?,
+                coordinate(listed, "yCenter")?,
+            ];
+            if !meets(center, point("centerId")?) {
+                return Ok(false);
+            }
+            let sense = if super::boolean_field(listed, "clockwise")? {
+                -1.0
+            } else {
+                1.0
+            };
+            let axis = coordinate(listed, "yDir")?.atan2(coordinate(listed, "xDir")?);
+            let radius = number(listed, "radius")?;
+            for (key, parameter) in ends {
+                let (sine, cosine) = (axis + sense * parameter).sin_cos();
+                let at = [center[0] + radius * cosine, center[1] + radius * sine];
+                if !meets(at, point(key)?) {
+                    return Ok(false);
+                }
+            }
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
 }
 
 /// The solved start and end point of a curve segment.
