@@ -41,6 +41,7 @@ use crate::feature::entity::{FeatureEntity, FeatureEntityReference, FeatureEntit
 use crate::feature::operations::{
     FeatureOperation, FeatureOperationState, FeatureRecipe, FeatureReferenceName,
 };
+use crate::feature::relations::ModelRelations;
 use crate::feature::rows::{
     FeatureAffectedIds, FeatureChoice, FeatureChoiceField, FeatureGeometryTable,
     FeatureLoopHistoryEntry, FeatureLoopRestoreDirection, FeatureReplayAffectedIds,
@@ -671,6 +672,8 @@ pub(crate) struct FeatureScan {
     pub(crate) legacy_rounds: Vec<crate::legacy_feature::LegacyRoundFeature>,
     /// Dimension elements of the binary `FullMData` and `BasFullData` `dim_array`.
     pub(crate) dimensions: Vec<ModelDimension>,
+    /// Model relations of `LargeText` with the symbols they name.
+    pub(crate) relations: Option<ModelRelations>,
 }
 
 /// Whether a byte prefix is a Creo PSB `.prt`: `#UGC:1` and `#UGC:2` are
@@ -2653,6 +2656,25 @@ fn model_dimensions(sections: &[ScannedSection<'_>]) -> Result<Vec<ModelDimensio
     )
 }
 
+/// The relations of the one `LargeText` section that stores a code tree, with
+/// the `dim_array` elements by identifier.
+fn model_relations(sections: &[ScannedSection<'_>]) -> Option<ModelRelations> {
+    let mut found = sections
+        .iter()
+        .filter(|section| section.section.name() == "LargeText")
+        .filter_map(|section| feature::relations::model_relations(section.region));
+    let mut relations = found.next()?;
+    if found.next().is_some() {
+        relations.statements = None;
+    }
+    relations.model_dimensions = sections
+        .iter()
+        .filter(|section| matches!(section.section.name(), "FullMData" | "BasFullData"))
+        .flat_map(|section| feature::dimensions::numbered_dimensions(section.region))
+        .collect();
+    Some(relations)
+}
+
 fn depdb_recipe_rows(sections: &[ScannedSection<'_>]) -> Result<Vec<FeatureRow>, CodecError> {
     fn recipe_end(payload: &[u8], search_start: usize, recipe: FeatureRecipe) -> Option<usize> {
         let name = match recipe {
@@ -3315,6 +3337,9 @@ pub(crate) fn scan_bytes<'a>(
             .and_then(|framing| legacy_geom_depend_value(&framing.persistence, "first_quilt_ptr"))
     });
 
+    // This reads the borrowed regions, so it comes before the move below.
+    let relations = model_relations(sections);
+
     // The `Cow` takes the bytes here, so the scan's borrowed regions end and
     // the framing keeps the owned sections.
     let mut retained_sections = Vec::new();
@@ -3439,6 +3464,7 @@ pub(crate) fn scan_bytes<'a>(
             entity_tables: feature_entity_tables,
             legacy_rounds: legacy_rounds.rounds,
             dimensions: model_dimensions,
+            relations,
         },
         plane_candidates: crate::decode::analytic::planes::PlaneCandidateMemo::default(),
     })

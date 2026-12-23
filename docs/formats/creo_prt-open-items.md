@@ -2087,6 +2087,24 @@ dimension kind (linear, radial, diametral, angular, arc-length, chamfer,
 coordinate, ordinate, and reference) and record its stored `dim_type` and
 unit.
 
+### DE-59. Model relation forms and dimension joins
+
+**Question.** Which node forms do the remaining relation operators, functions,
+conditions, comments, and string constants have, and which order does
+`dim_id_tab` follow where a section's row ordinals and external identifiers
+differ?
+
+**Known.** `creo_prt.md` §8.12 "The `LargeText` section stores the relations"
+reads `=`, `*`, `/`, unary `-`, numeric constants, symbol references, and
+`SMT_THICKNESS`. A positional `gsec3d_ptr` states no `dim_id_tab` the decoder
+reads.
+
+**Need.** Save one part whose relations use `+`, binary `-`, `^`, a
+parenthesized sum, one built-in function with two arguments, `if`/`endif`, a
+comment line, and a string parameter. For the join, save one sketch with three
+distinct dimensions, delete the first, and drive each of the other two by its
+own parameter.
+
 ## 6. Assembly component table
 
 ### AS-01. Other `ee` frame-slot fills
