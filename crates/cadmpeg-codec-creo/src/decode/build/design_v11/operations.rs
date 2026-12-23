@@ -129,6 +129,7 @@ pub(super) fn operation(
             removed,
             thickness,
             side,
+            ..
         } => dressup::shell(
             removed,
             *thickness,

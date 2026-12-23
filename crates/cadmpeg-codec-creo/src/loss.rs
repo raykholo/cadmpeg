@@ -259,6 +259,8 @@ pub(crate) enum CreoLossCode {
     FeatureBlendSectionAxesInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
+    /// The face a shell removes is the one its entity table references without an offset.
+    FeatureShellRemovedFaceAssumed,
     /// A sweep profile circle is the only source of the sweep table that the
     /// section holds.
     FeatureSweepProfileInferred,
@@ -488,6 +490,7 @@ impl CreoLossCode {
             Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
+            Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
@@ -654,6 +657,7 @@ impl CreoLossCode {
             | Self::FeatureSectionOwnerInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
@@ -822,6 +826,7 @@ impl CreoLossCode {
             | Self::FeatureSectionOwnerInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
@@ -1043,6 +1048,7 @@ mod tests {
                 "feature.section-owner-inferred",
                 "feature.blend-section-axes-inferred",
                 "feature.shell-direction-inferred",
+                "feature.shell-removed-face-assumed",
                 "feature.sweep-profile-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
@@ -1156,6 +1162,10 @@ mod tests {
         assert_eq!(
             super::CreoLossCode::FeatureShellDirectionInferred.code(),
             "feature.shell-direction-inferred"
+        );
+        assert_eq!(
+            super::CreoLossCode::FeatureShellRemovedFaceAssumed.code(),
+            "feature.shell-removed-face-assumed"
         );
         assert_eq!(
             super::CreoLossCode::FeatureShellDefinitionIncomplete.code(),
