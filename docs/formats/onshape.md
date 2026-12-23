@@ -292,7 +292,9 @@ translated offset of the end, and `offsetOppositeDirection` gives its sign.
 
 The parameters do not state whether the face extends beyond its boundary. The
 decoder reads it as extended (`extend` is true) and charges
-`extrude.face-extension-assumed`. They also do not state which intersection
+`extrude.face-extension-assumed`. A default or construction plane has no
+boundary: `extend` is absent, and neither assumption of this paragraph is
+charged. They also do not state which intersection
 ends the extrude where the surface has more than one along the travel. The
 decoder reads the first and charges `extrude.first-intersection-assumed` for
 each terminating face that is not a stored plane. CADIR states `far` for body

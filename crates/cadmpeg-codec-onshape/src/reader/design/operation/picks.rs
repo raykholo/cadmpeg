@@ -200,6 +200,12 @@ fn plane_target(source: &Source<'_>, key: &str) -> Reading<Option<PickTarget>> {
     }))
 }
 
+/// Whether the one query under `key` names a default or construction plane, which has no
+/// boundary.
+pub(super) fn names_plane(source: &Source<'_>, key: &str) -> Reading<bool> {
+    Ok(plane_target(source, key)?.is_some())
+}
+
 /// The plane coincident with `target`.
 fn coincident_plane(target: PickTarget) -> Reading<Construction<kinds::Plane>> {
     Ok(Construction {

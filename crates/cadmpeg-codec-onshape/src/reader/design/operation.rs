@@ -816,14 +816,13 @@ fn extrude(
             if let Some(plane) = plane {
                 Limit::ToPlane(plane)
             } else {
+                let face = bound == "UP_TO_SURFACE" && !picks::names_plane(source, key)?;
                 Limit::ToGeometry {
                     target: match picks::datum_native(source, key)? {
                         Some(target) => target,
                         None => {
                             let state = context.state(source);
-                            if bound == "UP_TO_SURFACE"
-                                && !picks::planar(source, key, state.as_deref())?
-                            {
+                            if face && !picks::planar(source, key, state.as_deref())? {
                                 assumed = Some((
                                     OnshapeLossCode::ExtrudeFirstIntersectionAssumed,
                                     FIRST_INTERSECTION,
@@ -833,7 +832,7 @@ fn extrude(
                         }
                     },
                     offset,
-                    extend: (bound == "UP_TO_SURFACE").then_some(Dimension::Literal(true)),
+                    extend: face.then_some(Dimension::Literal(true)),
                     far: None,
                 }
             }
