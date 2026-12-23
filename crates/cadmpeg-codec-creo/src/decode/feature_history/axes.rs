@@ -703,6 +703,130 @@ mod partial_turn_carrier_tests {
         }));
     }
 
+    /// Move one visible plane to an `ActDatums` boundary plane whose successor
+    /// is the visible end cap.
+    fn store_as_active_boundary(fixture: &mut Fixture, id: u32) {
+        use crate::surface::{
+            InlineType26MinorRadius, LocalSystemClassification, PlaneLocalSystem,
+            SurfaceBodyBoundary, SurfaceKind, SurfaceParameterCarrier, SurfaceParameterRecord,
+        };
+
+        let position = fixture
+            .scan
+            .surfaces
+            .rows
+            .iter()
+            .position(|row| row.id == id)
+            .expect("plane row");
+        let mut row = fixture.scan.surfaces.rows.remove(position);
+        row.next_surface = END_CAP;
+        let offset = row.offset;
+        fixture.scan.planes.datum_boundary_planes.push(
+            crate::datum::boundary_planes::BoundaryPlane {
+                row,
+                parameter: SurfaceParameterRecord {
+                    surface_id: id,
+                    body: Vec::new(),
+                    scalar_tokens: Vec::new(),
+                    opaque_spans: Vec::new(),
+                    scalar_frames: Vec::new(),
+                    carrier: SurfaceParameterCarrier::Unresolved(SurfaceKind::Plane),
+                    type26_minor_radius: InlineType26MinorRadius::Absent,
+                    boundary: SurfaceBodyBoundary::CompoundClose,
+                    offset,
+                    body_offset: offset,
+                },
+                local_system: Some(PlaneLocalSystem {
+                    surface_id: id,
+                    body: Vec::new(),
+                    slots: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0].map(Some),
+                    layout: Some(crate::scalar::PlaneSupportFrameLayout::DirectNormalTriples),
+                    classification: LocalSystemClassification::Unclassified,
+                    row_offset: offset,
+                    offset,
+                }),
+            },
+        );
+        let surface = fixture
+            .ir
+            .geometry
+            .surfaces
+            .iter_mut()
+            .find(|surface| surface.id.as_str() == format!("creo:visibgeom:surface#{id}"))
+            .expect("plane surface");
+        surface.id = SurfaceId::mint(format!("creo:actdatums:surface#{id}")).expect("ID");
+        let face = fixture
+            .ir
+            .geometry
+            .faces
+            .iter_mut()
+            .find(|face| face.id.as_str() == format!("creo:visibgeom:face#{id}"))
+            .expect("plane face");
+        face.surface = surface.id.clone();
+    }
+
+    #[test]
+    fn partial_turn_reads_a_start_cap_stored_as_an_active_boundary_plane() {
+        let mut fixture = fixture();
+        store_as_active_boundary(&mut fixture, START_CAP);
+        let axis = resolve(&fixture, 270.0).expect("settled sense");
+        assert_eq!(axis.origin.get(), Point3::new(0.0, 0.0, 0.0));
+        assert!((axis.direction.get().z - 1.0).abs() < 1.0e-12);
+        assert!(resolve(&fixture, 120.0).is_none());
+    }
+
+    #[test]
+    fn partial_turn_refuses_an_active_boundary_plane_that_is_not_admitted() {
+        let refused = |change: fn(&mut Fixture)| {
+            let mut fixture = fixture();
+            store_as_active_boundary(&mut fixture, START_CAP);
+            change(&mut fixture);
+            resolve(&fixture, 270.0).is_none()
+        };
+        // The successor is not a visible row.
+        assert!(refused(|fixture| {
+            fixture.scan.planes.datum_boundary_planes[0]
+                .row
+                .next_surface = 999;
+        }));
+        // Another feature owns the plane.
+        assert!(refused(|fixture| {
+            fixture.scan.planes.datum_boundary_planes[0].row.feature_id = 8;
+        }));
+        // The plane has no complete chart.
+        assert!(refused(|fixture| {
+            fixture.scan.planes.datum_boundary_planes[0].local_system = None;
+        }));
+        // Two planes carry the identifier.
+        assert!(refused(|fixture| {
+            let plane = fixture.scan.planes.datum_boundary_planes[0].clone();
+            fixture.scan.planes.datum_boundary_planes.push(plane);
+        }));
+        // A nonvisible row carries the identifier too.
+        assert!(refused(|fixture| {
+            let row = fixture.scan.planes.datum_boundary_planes[0].row.clone();
+            fixture.scan.surfaces.nonvisible_rows.push(row);
+        }));
+    }
+
+    #[test]
+    fn partial_turn_checks_an_active_boundary_plane_that_is_a_side() {
+        let with_side = |normal, u_axis| {
+            let mut fixture = fixture();
+            add_face(
+                &mut fixture,
+                79,
+                crate::surface::SurfaceKind::Plane,
+                plane([0.0, 0.0, 0.0], normal, u_axis),
+                &[],
+            );
+            store_as_active_boundary(&mut fixture, 79);
+            resolve(&fixture, 270.0)
+        };
+        assert!(with_side([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]).is_some());
+        assert!(with_side([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]).is_none());
+    }
+
     #[test]
     fn partial_turn_refuses_a_missing_cap() {
         let mut fixture = fixture();
@@ -975,7 +1099,8 @@ fn cap_half_plane(
 /// Every revolved carrier must share one line. Both end caps must be planes
 /// through that line, and the start cap must be the section plane. The positive
 /// direction turns the start cap to the end cap through the stored angle. A half
-/// turn satisfies both directions and stays unread.
+/// turn satisfies both directions and stays unread. An admitted `ActDatums`
+/// boundary plane of the feature counts as one of its planes.
 pub(in super::super) fn partial_turn_revolution_axis(
     scan: &ContainerScan,
     ir: &CadIr,
@@ -989,7 +1114,28 @@ pub(in super::super) fn partial_turn_revolution_axis(
             .iter()
             .filter(|table| table.feature_id == feature_id && table.table_class_id == 29),
     )?;
-    let unique_rows = UniqueById::new(&scan.surfaces.rows, |row| row.id);
+    let boundary_rows = scan
+        .planes
+        .datum_boundary_planes
+        .iter()
+        .filter(|plane| {
+            plane.row.feature_id == feature_id
+                && plane.admitted(
+                    &scan.planes.datum_boundary_planes,
+                    &scan.surfaces.rows,
+                    &scan.surfaces.nonvisible_rows,
+                    &scan.planes.datum_cylinders,
+                )
+        })
+        .map(|plane| &plane.row)
+        .collect::<Vec<_>>();
+    let rows = || {
+        scan.surfaces
+            .rows
+            .iter()
+            .chain(boundary_rows.iter().copied())
+    };
+    let unique_rows = UniqueById::new(rows(), |row| row.id);
     let cap = |class_id| {
         exactly_one(table.entries.iter().filter(|entry| {
             entry.class_id() == class_id
@@ -1008,12 +1154,7 @@ pub(in super::super) fn partial_turn_revolution_axis(
     )?;
 
     let mut owned = Vec::new();
-    for row in scan
-        .surfaces
-        .rows
-        .iter()
-        .filter(|row| row.feature_id == feature_id)
-    {
+    for row in rows().filter(|row| row.feature_id == feature_id) {
         owned.push(unique_rows.get(row.id)?.id);
     }
     let owned_ids = owned.iter().copied().collect::<BTreeSet<_>>();

@@ -5635,6 +5635,9 @@ as an inference when all of these conditions are true:
 - the generated-entity table names exactly one class-204 start cap and one
   class-203 end cap, both planes through the line, and the start cap is the
   section plane;
+- each of these planes is a `VisibGeom` row of the feature or an `ActDatums`
+  boundary plane of the feature whose successor is a `VisibGeom` row (§3.4).
+  A cap in a datum plane can have the `ActDatums` form;
 - the vertices of each cap lie on one side of the line;
 - the turn from the start cap to the end cap equals the dimension value in
   exactly one direction about the line.
