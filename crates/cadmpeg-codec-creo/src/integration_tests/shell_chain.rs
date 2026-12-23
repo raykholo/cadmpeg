@@ -517,7 +517,7 @@ fn a_chamfer_first_created_as_a_shell_is_stated_between_the_extrude_and_the_shel
     // No body states which faces lie beside the chamfer.
     assert!(matches!(set.edges.picks, Picks::Unread));
 
-    assert_wall(&result, 2.0, Some(WallSide::Inside));
+    assert_wall(&result, 2.0, Some(&WallSide::Inside));
     assert_eq!(removed(&result), Some(vec![face(EXTRUDE, END_CAP)]));
 }
 
