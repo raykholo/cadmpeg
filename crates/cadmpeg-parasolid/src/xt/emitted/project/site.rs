@@ -295,8 +295,18 @@ pub fn refine_intersection_charts(
             }
             CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(stored)) => {
                 let Some(chart) = brep.bounded_charts.get(&curve.id) else {
+                    if stored.degree() == 1 {
+                        eprintln!("DIAG {:?} degree-one curve without bounded chart", curve.id);
+                    }
                     continue;
                 };
+                eprintln!(
+                    "DIAG {:?} bounded tol {} sides found {} {}",
+                    curve.id,
+                    chart.fit_tolerance,
+                    side_of(&chart.supports[0]).is_some(),
+                    side_of(&chart.supports[1]).is_some()
+                );
                 let [first, second] = &chart.supports;
                 let (Some(first), Some(second)) = (side_of(first), side_of(second)) else {
                     continue;
@@ -382,6 +392,7 @@ pub fn refine_intersection_charts(
                 for (slot, side) in chart.2.iter().enumerate() {
                     if let Side::Ball(construction) = side {
                         let Some(ball) = rolling.blend(construction, &vertices, 0, &memo)? else {
+                            eprintln!("DIAG {:?} no ball for side {slot}", brep.curves[chart.0].id);
                             return Ok(None);
                         };
                         balls[slot] = Some(ball);
@@ -424,7 +435,14 @@ pub fn refine_intersection_charts(
                         chart.1,
                         [first, second],
                     )?;
+                eprintln!(
+                    "DIAG {:?} start tol {} sides {:?}",
+                    brep.curves[chart.0].id,
+                    chart.3,
+                    chart.2.map(|side| matches!(side, Side::Ball(_)))
+                );
                 if on_sup {
+                    eprintln!("DIAG  stored already on supports");
                     return Ok(None);
                 }
                 for blend in memo.borrow().values().flatten() {
@@ -438,6 +456,7 @@ pub fn refine_intersection_charts(
                     first_feet,
                 )?
                 .map(std::sync::Arc::new) else {
+                    eprintln!("DIAG  refine returned none");
                     return Ok(None);
                 };
                 let reaches = match (ends(chart.1), ends(&solved.curve)) {
@@ -447,6 +466,10 @@ pub fn refine_intersection_charts(
                     }
                     _ => false,
                 };
+                eprintln!(
+                    "DIAG  solved reaches {reaches} chord {}",
+                    solved.chord_error_mm
+                );
                 Ok((reaches && solved.chord_error_mm <= chart.3).then_some(solved))
             };
             let solved = match solves {
@@ -500,6 +523,23 @@ pub fn refine_intersection_charts(
                 for (curve_slot, solved) in refined {
                     let curve = &brep.curves[curve_slot];
                     let carried = edges.get(&curve.id).map_or(&[][..], Vec::as_slice);
+                    eprintln!(
+                        "DIAG {:?} keeps vertices {}",
+                        curve.id,
+                        keeps_vertices(ctx, &curve.geometry, &solved.curve, carried, &vertices)?
+                    );
+                    eprintln!(
+                        "DIAG {:?} keeps pcurves {}",
+                        curve.id,
+                        keeps_support_pcurves(
+                            ctx,
+                            &index,
+                            curve,
+                            &brep.procedural_curves,
+                            &proc_by_id,
+                            &solved
+                        )?
+                    );
                     if keeps_vertices(ctx, &curve.geometry, &solved.curve, carried, &vertices)?
                         && keeps_support_pcurves(
                             ctx,
@@ -530,6 +570,11 @@ pub fn refine_intersection_charts(
             for (curve_slot, solved) in refined {
                 let curve = &brep.curves[curve_slot];
                 let carried = edges.get(&curve.id).map_or(&[][..], Vec::as_slice);
+                eprintln!(
+                    "DIAG {:?} keeps vertices {}",
+                    curve.id,
+                    keeps_vertices(ctx, &curve.geometry, &solved.curve, carried, &vertices)?
+                );
                 if keeps_vertices(ctx, &curve.geometry, &solved.curve, carried, &vertices)? {
                     kept.push((curve_slot, solved));
                 }

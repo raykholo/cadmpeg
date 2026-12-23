@@ -318,7 +318,13 @@ fn refine_with(
             None if point_within_supports(refiner, point.get(), REFINED_CHORD_TOLERANCE_MM)? => {
                 (point.get(), None)
             }
-            None => return None,
+            None => {
+                eprintln!(
+                    "DIAG  no foot: stored point {index}/{} track_or_newton",
+                    points.len()
+                );
+                return None;
+            }
         };
         stored.push((parameter, point, tangent));
         stored_seeds.push(*refiner.seeds.borrow());
@@ -405,7 +411,14 @@ fn refine_with(
                     },
                     &mut refined,
                     &mut chord_error_mm,
-                )?;
+                )
+                .or_else(|| {
+                    eprintln!(
+                        "DIAG  split failed: segment {from}/{last} first departure {:?}",
+                        first_departure.map(|d| d.error)
+                    );
+                    None
+                })?;
                 from += 1;
             }
         }
