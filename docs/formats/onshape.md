@@ -2034,10 +2034,12 @@ stay unsupported.
 A region query can list one whole, untrimmed edge of a closed source loop. When
 the directed side of the edge lies inside the loop, the region is that loop
 with the loops directly inside it as holes, and the reader records
-`sketch.region-boundary-inferred`. An open curve that touches no other sketch
-curve does not partition the face. A directed side outside the loop, loops
-nested more than one level, and an open curve that touches another curve
-refuse, except as the conic rule below states.
+`sketch.region-boundary-inferred`. Loops deeper in the nest bound other faces.
+An open curve that touches no other sketch curve does not partition the face.
+An open line or arc also does not partition it when it meets the loop and the
+holes only at its own ends and lies outside the loop or inside a hole. A
+directed side outside the loop and any other open curve refuse, except as the
+conic rule below states.
 
 A region query can list one edge that lies on no closed source loop, or one
 trimmed part of a conic whose source loop does not give the face. The reader
@@ -2082,9 +2084,9 @@ ids names. A description of an id that no description decodes refuses.
 A conic boundary edge that lists one `INTERSECT` vertex without order data
 names one arc of a conic that other curves meet. The reader reads the face on
 the stated side of the whole source loop of that conic, by the rule above. An
-open curve that touches no other sketch curve is clear. An open line that does
-not enter that face is clear: it meets the loop only at its own ends and lies
-outside it, or it lies inside a hole. Any other open curve refuses. A vertex that stores order data keeps the trimming
+open curve that touches no other sketch curve is clear. An open line or arc that
+does not enter that face is clear, by the rule above. Any other open curve
+refuses. A vertex that stores order data keeps the trimming
 refusal.
 
 A boundary that lists lines closes by a walk when the listed intervals chain
@@ -2148,24 +2150,30 @@ Source loops can tie: more than two non-construction curves end at one
 vertex, as where rectangles share a corner and overlap along a line. The
 curves then form no separate rings. A query `qSketchRegion(sketch, true)` that
 stores deterministic ids reads such a sketch as follows. All non-construction
-curves must be lines. Lines split where another line crosses, meets or overlaps
-them. The resulting net must be one connected piece, no line end may lie
-free, and each line piece must bound a face. A line piece that bounds no
-face can join an inner loop to an outer loop, and the filter then removes the
-face of the inner loop. The query selects every bounded face when the
-count of stored ids equals the count of bounded faces, `edges - vertices + 1`. A
-different count, a curve other than a line, a free line end, a line piece that
-bounds no face, several separate nets, or no stored ids keep the feature
-native. The count is the only check of
-the reading, so the decoder charges `sketch.region-tied-loops-assumed`. The
-decoder does not map a single id to a face.
+curves must be lines or arcs. Lines split where another line crosses, meets or
+overlaps them. An arc does not split at another curve. The resulting net must
+be one connected piece, no curve end may lie free, and each piece must bound a
+face. A piece that bounds no face can join an inner loop to an outer loop, and
+the filter then removes the face of the inner loop. The query selects every
+bounded face when the count of stored ids equals the count of bounded faces,
+`edges - vertices + 1`. A different count, a curve other than a line or an arc,
+a free curve end, a piece that bounds no face, several separate nets, or no
+stored ids keep the feature native. The count is the only check of the reading,
+so the decoder charges `sketch.region-tied-loops-assumed`. The decoder does not
+map a single id to a face.
+
+A net with arcs is read only when it bounds one face. That net is one loop, and
+the ties come from lines that lie on one another. The loop passes the checks of
+a closed source loop, so a curve that crosses or touches another curve away
+from their shared ends refuses. A net with arcs and more than one bounded face
+is not read.
 
 The selection is the union of the bounded faces. The decoder states it as the
 regions inside the walk around the outside of the net: one region without holes
 for each simple cycle of that walk. Two such cycles meet at most at a point.
-Each use is an interval of one source line. Where several lines run along one
-side, the decoder takes the fewest lines that cover the side, and at equal
-reach the earlier line of the sketch, so no two uses run along one stretch.
+Each use is an interval of one source line or a whole source arc. Where several
+lines run along one side, the decoder takes the fewest lines that cover the
+side, and at equal reach the earlier line of the sketch, so no two uses run along one stretch.
 A feature that takes the curves of the selection, such as a thin wall, takes
 every non-construction curve of the sketch.
 
