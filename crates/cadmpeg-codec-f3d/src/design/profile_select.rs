@@ -8290,6 +8290,63 @@ pub(crate) fn bind_sweep_sketch_profiles(
     Ok(bound)
 }
 
+/// Bind the region selections of each Extrude whose sketch-profile operands
+/// select regions of a Sketch each. The profile is the union of the selected
+/// regions; an Extrude with an operand that selects no region stays native.
+pub(crate) fn bind_separate_sketch_extrude_profiles(
+    ctx: &DecodeContext<'_>,
+    profile_work: &ProfileGeometryWork,
+    scopes: &[DesignParameterScope],
+    resolution: &SketchProfileResolution<'_>,
+) -> Result<BoundSketchSelections, CodecError> {
+    use crate::design::decode::operands::sketch_profiles::{
+        separate_sketch_profiles, unresolved_profile_group_loss,
+    };
+
+    let mut bound = BoundSketchSelections {
+        losses: Vec::new(),
+        profiles: HashMap::new(),
+        section_profiles: HashMap::new(),
+    };
+    for scope in scopes {
+        let Some((stream, profiles)) = native_stream(&scope.id).zip(
+            scope
+                .extrude_native_profiles()
+                .filter(|profiles| separate_sketch_profiles(profiles)),
+        ) else {
+            continue;
+        };
+        let items = profiles
+            .iter()
+            .map(|operand| {
+                let owner = format!("Extrude profile {} of {}", operand.record_index, scope.id);
+                (stream, owner, operand)
+            })
+            .collect::<Vec<_>>();
+        let assumed_before = profile_work.assumed_flags();
+        let inferred_before = profile_work.inferred_counts();
+        let selected = bind_planar_selection_operands(ctx, profile_work, &items, resolution)?;
+        bound.losses.extend(selected.losses);
+        if selected.profiles.len() == profiles.len() {
+            bound.profiles.extend(selected.profiles);
+            bound.losses.push(
+                crate::loss::F3dLossCode::FeatureExtrudeProfileGroupUnionAssumed.note(format!(
+                    "Extrude scope {} takes the union of the regions that its {} Sketch-profile operands select, each in a Sketch of its own (DR-165).",
+                    scope.id,
+                    profiles.len(),
+                )),
+            );
+        } else {
+            profile_work.set_assumed_flags(assumed_before);
+            profile_work.set_inferred_counts(inferred_before);
+            bound
+                .losses
+                .push(unresolved_profile_group_loss(profiles.len()));
+        }
+    }
+    Ok(bound)
+}
+
 /// Bind each `PROFILE` group of the Sweep `scope` whose one member is a
 /// sketch-profile operand in a spatial Sketch.
 fn bind_spatial_sweep_profiles(

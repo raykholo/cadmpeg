@@ -480,6 +480,14 @@ pub(super) fn profile(source: &mut Source<'_>) -> OrderedSelection {
             &source.read.unordered_profile_entities,
         );
     }
+    if let Some(profile) = source.read.separate_sketch_profile(source.scope) {
+        source.mark("value.profile", Exactness::Inferred);
+        return super::selections::profile_anchor(
+            profile,
+            &source.read.unordered_sketches,
+            &source.read.unordered_profile_entities,
+        );
+    }
     let Some(profile) = source.read.stored_profile(source.scope) else {
         return source.unread("the profile selection");
     };

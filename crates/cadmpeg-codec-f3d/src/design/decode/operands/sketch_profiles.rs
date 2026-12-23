@@ -64,6 +64,19 @@ pub(crate) fn composable_sketch_profiles(profiles: &[DesignSketchProfileOperand]
         })
 }
 
+/// Several Sketch-profile operands of one Extrude each select regions of a
+/// Sketch of their own when every one carries a region selection and no two
+/// name the same Sketch.
+pub(crate) fn separate_sketch_profiles(profiles: &[DesignSketchProfileOperand]) -> bool {
+    let mut sketches = HashSet::new();
+    profiles.len() > 1
+        && profiles.iter().all(|profile| {
+            !profile.sketch_absent
+                && profile.region_selection.is_some()
+                && sketches.insert(profile.entity_id.as_str())
+        })
+}
+
 /// Resolve the unique sketch-profile frame named by profile-based scopes, and
 /// record the Extrudes whose operands carry text selections.
 pub(crate) fn bind_sketch_profiles(
@@ -168,7 +181,9 @@ pub(crate) fn bind_sketch_profiles(
                             picks,
                         },
                     ),
-                    None if !composable_sketch_profiles(&profiles) => {
+                    None if !composable_sketch_profiles(&profiles)
+                        && !separate_sketch_profiles(&profiles) =>
+                    {
                         losses.push(unresolved_profile_group_loss(profiles.len()));
                     }
                     None => {}

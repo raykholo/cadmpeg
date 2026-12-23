@@ -35,7 +35,7 @@ use crate::records::topology::extrude_selection::{
     DesignExtrudeFaceEncoding, DesignExtrudeFaceRole,
 };
 use crate::records::topology::sketch_profile::{
-    DesignSketchProfileOperand, DesignSketchProfileOperandDraft,
+    DesignSketchProfileOperand, DesignSketchProfileOperandDraft, DesignSketchProfileRegionSelection,
 };
 
 const LENGTH: ValueKind = ValueKind::Quantity(Quantity::LENGTH);
@@ -1220,6 +1220,61 @@ fn a_profile_names_the_regions_that_its_operand_selects() {
     };
     assert_eq!(*held, sketch);
     assert_eq!(*stated, json::from_value(region).unwrap());
+}
+
+/// The operands that select regions of a Sketch each give the picks of all
+/// their regions, and no region where one operand has none.
+#[test]
+fn a_profile_names_the_regions_of_each_sketch_that_its_operands_select() {
+    let selection = || {
+        json::from_value::<DesignSketchProfileRegionSelection>(cadmpeg_core::json!({
+            "record_index": 11, "byte_offset": 0, "class_tag": "301", "region_count_offset": 0,
+            "regions": [], "companion_class_tag": "302", "companion_byte_offset": 0
+        }))
+        .unwrap()
+    };
+    let region = cadmpeg_core::json!({
+        "outer": [{"entity": "f3d:model:sketch-entity#rim"}], "holes": []
+    });
+    let stated = |both: bool| {
+        let mut document = over_face(DISTANCE, UP, false);
+        let first = add_sketch(&mut document);
+        let second = SketchId::mint("f3d:model:sketch#second").unwrap();
+        let mut held = document.sketches.records[0].clone();
+        held.id = second.clone();
+        document.sketches.records.push(held);
+        let scope = &mut document.records.design_parameter_scopes[0];
+        let stored = scope.extrude_mut().unwrap();
+        let mut profile = stored.extrude_profile.take().unwrap();
+        profile.region_selection = Some(selection());
+        let other = DesignSketchProfileOperand::try_new(DesignSketchProfileOperandDraft {
+            record_index: 102,
+            entity_id: "0_43".to_owned().try_into().unwrap(),
+            ..profile.clone().into_draft()
+        });
+        stored.extrude_native_profiles = Some(vec![profile, other.unwrap()]);
+        let mut regions = json::from_value::<Vec<_>>(cadmpeg_core::json!([
+            {"record_index": 101, "selected": {"sketch": first, "regions": [region]}},
+            {"record_index": 102, "selected": {"sketch": second, "regions": [region]}}
+        ]))
+        .unwrap();
+        regions.truncate(if both { 2 } else { 1 });
+        scope.profile_regions = regions;
+        (document.stated(), [first, second])
+    };
+    let held = |stated: &Stated| {
+        let picks = picks(&extrude(stated).profile).iter();
+        picks
+            .filter_map(|pick| match &pick.target {
+                PickTarget::SketchRegion { sketch, .. } => Some(sketch.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let (both, sketches) = stated(true);
+    assert_eq!(held(&both), sketches);
+    let (one, _) = stated(false);
+    assert!(held(&one).is_empty());
 }
 
 fn charged(stated: &Stated, code: F3dLossCode) -> bool {

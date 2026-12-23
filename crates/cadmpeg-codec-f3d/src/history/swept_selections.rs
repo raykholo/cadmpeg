@@ -517,6 +517,17 @@ pub(crate) fn bind_operand_regions(
                     .or_else(|| sources.regions(stream, operand))
             }));
         }
+        if let Some((stream, profiles)) =
+            stream.zip(scope.extrude_native_profiles().filter(|profiles| {
+                crate::design::decode::operands::sketch_profiles::separate_sketch_profiles(profiles)
+            }))
+        {
+            bound.extend(
+                profiles
+                    .iter()
+                    .filter_map(|operand| sources.bound_regions(stream, operand)),
+            );
+        }
         scope.profile_regions = bound;
         let mut group_profiles = Vec::<DesignGroupProfile>::new();
         if let Some(stream) = stream {

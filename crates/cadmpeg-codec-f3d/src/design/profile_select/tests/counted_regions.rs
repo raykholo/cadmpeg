@@ -755,3 +755,140 @@ fn sweep_sketch_profile_selection_binds_trimmed_region() {
         assert!(region.outer.iter().all(|usage| usage.fragment.is_some()));
     });
 }
+
+/// The square of the Sketch with entity suffix `suffix`, whose sides are the
+/// curves `first` to `first + 3`.
+fn square(
+    suffix: u32,
+    first: u32,
+) -> (
+    DesignSketchPlacement,
+    Sketch,
+    Vec<SketchCurveIdentity>,
+    Vec<SketchEntity>,
+) {
+    let entity_id = format!("Sketch_{suffix}");
+    let placement = DesignSketchPlacement {
+        id: format!("stream:placement-{suffix}"),
+        entity_id: crate::records::identity::DesignEntityId::try_from(entity_id).unwrap(),
+        record_index: suffix,
+        ..placement()
+    };
+    let id = neutral_sketch_id(&placement);
+    let corners = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 0.0)];
+    let corners = corners.map(|(u, v)| Point2::new(u, v));
+    let sides = first..first + 4;
+    let curves = sides.clone().map(|side| SketchCurveIdentity {
+        owner_reference: Some(suffix),
+        ..curve(side, u64::from(side), 0)
+    });
+    let lines = sides.zip(corners.windows(2)).map(|(side, ends)| {
+        SketchEntity::new(
+            neutral_sketch_curve_id(&id, u64::from(side), 0),
+            id.clone(),
+            SketchGeometry::line(ends[0], ends[1]).unwrap(),
+        )
+    });
+    let (curves, lines) = (curves.collect(), lines.collect());
+    let sketch = Sketch {
+        id,
+        name: None,
+        visible: None,
+        frame: crate::design::test_support::sketch_frame(),
+        origin: None,
+        profiles: Vec::new(),
+        native_ref: None,
+    };
+    (placement, sketch, curves, lines)
+}
+
+/// The Sketches of the regions that an Extrude with an operand in each of two
+/// Sketches binds, and its loss codes. The second operand names the curves
+/// from `second`; the second Sketch holds the curves from 200.
+fn regions_in_two_sketches(second: u32) -> (Vec<SketchId>, Vec<String>) {
+    let (first_placement, first_sketch, mut curves, mut entities) = square(42, 100);
+    let (second_placement, second_sketch, more_curves, more_entities) = square(43, 200);
+    curves.extend(more_curves);
+    entities.extend(more_entities);
+    let placements = [first_placement, second_placement];
+    let sketches = [first_sketch, second_sketch];
+    let operand = |placement: &DesignSketchPlacement, record_index, first: u32| {
+        let members = (first..first + 4).map(|side| region_member(side, false, [1, 1]));
+        let region = DesignSketchProfileRegion {
+            member_count_offset: 0,
+            region_ordinal: 0,
+            hole: false,
+            members: members.collect(),
+        };
+        let operand = sheet_metal_profile_operand(placement, vec![region], Vec::new());
+        DesignSketchProfileOperand::try_new(
+            crate::records::topology::sketch_profile::DesignSketchProfileOperandDraft {
+                record_index,
+                ..operand.into_draft()
+            },
+        )
+        .unwrap()
+    };
+    let payload = DesignScopePayload::Extrude(Some(DesignExtrudeScope {
+        extrude_native_profiles: Some(vec![
+            operand(&placements[0], 10, 100),
+            operand(&placements[1], 20, second),
+        ]),
+        ..DesignExtrudeScope::default()
+    }));
+    let mut extrude = [DesignParameterScope::empty("stream:scope", payload, 7)];
+    let resolution = super::planar_resolution(&[], &placements, &curves, &sketches, &entities);
+    crate::test_support::with_decode_context(|ctx| {
+        let bound = super::super::bind_separate_sketch_extrude_profiles(
+            ctx,
+            &ProfileGeometryWork::new(),
+            &extrude,
+            &resolution,
+        )
+        .unwrap();
+        crate::history::swept_selections::bind_operand_regions(
+            &mut extrude,
+            &crate::history::swept_selections::OperandSources {
+                groups: &[],
+                faces: &[],
+                profiles: &bound.profiles,
+                section_profiles: &bound.section_profiles,
+                placements: &placements,
+                curves: &curves,
+                sketches: &sketches,
+                spatial_sketches: &[],
+                entities: &entities,
+                arrangements: &cadmpeg_ir::design::regions::Arrangements::default(),
+                linear_tolerance: 1.0e-7,
+            },
+        );
+        let held = extrude[0].profile_regions.iter();
+        let codes = bound.losses.iter();
+        (
+            held.map(|held| held.selected.sketch.clone()).collect(),
+            codes
+                .map(|loss| loss.code.local_code().to_owned())
+                .collect(),
+        )
+    })
+}
+
+#[test]
+fn an_extrude_profile_takes_the_regions_of_each_of_its_sketches() {
+    let (sketches, losses) = regions_in_two_sketches(200);
+    assert_eq!(sketches, [square(42, 100).1.id, square(43, 200).1.id]);
+    assert_eq!(losses, ["feature.extrude-profile-group-union-assumed"]);
+}
+
+#[test]
+fn an_extrude_profile_with_an_unread_sketch_operand_stays_native() {
+    let (sketches, losses) = regions_in_two_sketches(300);
+    assert!(sketches.is_empty());
+    assert_eq!(
+        losses,
+        [
+            "feature.profile-region-unresolved",
+            "feature.extrude-profile-group-native"
+        ]
+    );
+}

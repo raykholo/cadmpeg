@@ -2133,6 +2133,26 @@ impl<'a> Read<'a> {
         Some((self.selected_profile(profile)?, exactness))
     }
 
+    /// The regions that the sketch-profile operands of an extrusion select in
+    /// a sketch each, where every operand has its regions.
+    pub(super) fn separate_sketch_profile(
+        &self,
+        scope: &'a DesignParameterScope,
+    ) -> Option<OrderedSelection> {
+        let profiles = scope.extrude_native_profiles().filter(|profiles| {
+            crate::design::decode::operands::sketch_profiles::separate_sketch_profiles(profiles)
+        })?;
+        let mut picks = Vec::new();
+        for profile in profiles {
+            let held = scope
+                .profile_regions
+                .iter()
+                .find(|held| held.record_index == profile.record_index)?;
+            picks.extend(self.selected_regions(&held.selected)?);
+        }
+        selections::selection(picks).ok()
+    }
+
     /// The profile of an extrusion or a revolution that its records store.
     pub(super) fn stored_profile(
         &self,

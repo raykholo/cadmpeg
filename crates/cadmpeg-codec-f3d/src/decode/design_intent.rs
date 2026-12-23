@@ -1626,6 +1626,12 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
             &design.design_construction_operand_groups,
             &sketch_resolution,
         )?,
+        crate::design::profile_select::bind_separate_sketch_extrude_profiles(
+            ctx,
+            &profile_work,
+            &design.design_parameter_scopes,
+            &sketch_resolution,
+        )?,
     ] {
         losses.extend(bound.losses);
         bound_profiles.extend(bound.profiles);
