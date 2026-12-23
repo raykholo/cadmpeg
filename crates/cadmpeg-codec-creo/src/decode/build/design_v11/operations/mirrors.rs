@@ -39,7 +39,7 @@ pub(super) fn copy(
             method: None,
         },
         layout: PatternLayout::Mirror(MirrorLayout {
-            plane: selections::built(vec![input], plane.value()),
+            plane: cadmpeg_ir::design::construction::Construction::new(vec![input], plane.value()),
             stitch_tolerance: None,
         }),
         instances: PatternInstances::Implicit(Vec::new()),
