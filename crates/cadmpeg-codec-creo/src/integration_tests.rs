@@ -23,6 +23,7 @@ use cadmpeg_ir::codec::{Codec, Confidence, DecodeOptions};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::sketch::SketchRelation;
+use cadmpeg_ir::design::ops::swept::ExtrudeDirection;
 use cadmpeg_ir::design::options::{Boolean, BooleanOp};
 use cadmpeg_ir::design::selection::{PickTarget, Picks};
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
@@ -1907,6 +1908,14 @@ fn nist_ctc_01_closed_solid_volume_accounts_for_native_blind_cut(result: &Editab
         ),
         "profile of feature 3646: {:#?}",
         cut.profile
+    );
+    // The sketch lies on the end face x = 400 with its normal outward; the
+    // floor of the cut is at x = 398.
+    assert_eq!(
+        cut.direction,
+        Some(ExtrudeDirection::ProfileNormal {
+            reversed: Some(Dimension::Literal(true)),
+        })
     );
     let Some(Span::Between { start, end }) = &cut.span else {
         panic!("feature 3646 has a blind termination: {:#?}", cut.span);
