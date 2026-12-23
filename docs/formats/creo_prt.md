@@ -4746,7 +4746,18 @@ operation unresolved.
 The three identifiers before the name and the two closing identifiers are
 compact integers. The repeated closing identifiers delimit the name entry and
 must equal its opening `own-ref-id`. The feature identifier joins the stored
-name to the corresponding independently identified model feature. Multiple names for one feature define a
+name to the corresponding independently identified model feature. The
+`f7 <class>` value varies with the schema stream.
+
+A reference list of one feature opens as
+`<feature-id> f6 [f7 <class>] f8 <count> f7 <array-class> fb e3 f7 <array-class + 1>`.
+Its entries have the name-entry layout above, without the `f7` header after the
+first entry. One attribute byte follows an entry, and `f8 <count> <ids>` can
+follow that byte. An entry of reference type `3` with such an array names a
+curve chain: the feature identifier and name of a sketch, and the identifiers of
+its curves. The entry does not state the role of the chain.
+
+Multiple names for one feature define a
 display name only when their bytes agree.
 
 The current-state record's root schema class selects the operation definition.
@@ -5150,6 +5161,31 @@ body for subsequent Boolean classification.
 
 In a class-916 or class-917 positional feature row, feature form `1` selects a
 linear section sweep and feature form `2` selects a rotational section sweep.
+Feature form `4` selects a trajectory sweep, when every row of the feature
+states that form and no linear or rotational recipe is stored. A linear or
+rotational recipe beside form `4` is a disagreement, and the operation stays
+native. Feature form `8` selects a blend, which stays native.
+
+The feature name record
+`f7 <record-ref> <feature-id> <schema-class> f6 <parent-id> <display-name> 00 f6 00 <recipe> 00`
+is a second witness of a trajectory sweep. The recipe name `featvarswp` states a
+trajectory sweep of either class. The record confirms the form only when every
+name record of the feature states that recipe under the class of the rows.
+Another recipe name, another class, or records that differ leave the operation
+native. A feature with no name record is read from the form alone and is
+reported with `creo/feature.sweep-blend-form-only`. A name record without a row
+of the feature does not state a feature.
+
+A trajectory sweep transfers as a sweep of one constant section. The constant
+section is assumed, not read: `featvarswp` does not distinguish it from a
+variable section (`DE-57`), and every such sweep is reported with
+`creo/feature.sweep-section-constant-assumed`. Its path is inferred, with the
+loss `feature.sweep-path-inferred`, when its reference list holds one curve
+chain of another feature and exactly one section definition that the sweep does
+not own has the `gsec_ptr` name that the chain entry states. Otherwise the path
+is unread. A section entity of a trajectory sweep is a profile entity when a
+generated-table entry of the feature names it as source and resolves to a
+surface row of the feature.
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,
@@ -6722,7 +6758,8 @@ axis generates a sphere and an offset circular section generates a torus.
 It is a profile entity when a class-200 entry with the same `ext_id` binds it to
 a same-feature generated plane or cylinder of the corresponding family. Without
 that generated-carrier binding, the evaluated geometry remains a construction
-entity and does not establish solved trim membership.
+entity and does not establish solved trim membership. For a trajectory sweep, a
+surface row of any family is such a carrier.
 A generated saved circle is a closed one-entity profile. Its traversal uses the
 stored increasing full-turn parameterization.
 Generated saved lines and arcs use their evaluated section-space endpoints as

@@ -39,7 +39,8 @@ use crate::feature::definitions::FeatureDefinition;
 use crate::feature::dimensions::ModelDimension;
 use crate::feature::entity::{FeatureEntity, FeatureEntityReference, FeatureEntityTable};
 use crate::feature::operations::{
-    FeatureOperation, FeatureOperationState, FeatureRecipe, FeatureReferenceName,
+    CurveChainReference, FeatureNameRecord, FeatureOperation, FeatureOperationState, FeatureRecipe,
+    FeatureReferenceName,
 };
 use crate::feature::rows::{
     FeatureAffectedIds, FeatureChoice, FeatureChoiceField, FeatureGeometryTable,
@@ -702,10 +703,15 @@ pub(crate) struct FeatureScan {
     pub(crate) section_transforms: Vec<FeatureSectionTransform>,
     /// Every stored feature-operation state from `MdlStatus` and `DEPDB_DATA`, in byte order.
     pub(crate) operation_states: Vec<FeatureOperationState>,
+    /// Every feature name record from `MdlStatus` and `DEPDB_DATA`, in byte
+    /// order. A record does not prove that its feature exists.
+    pub(crate) name_records: Vec<FeatureNameRecord>,
     /// Unambiguous or consensus feature-operation projection for each identifier.
     pub(crate) operations: Vec<FeatureOperation>,
     /// Feature names joined to model feature identifiers by reference data.
     pub(crate) reference_names: Vec<FeatureReferenceName>,
+    /// Curve chains in the reference lists of features, from reference data.
+    pub(crate) curve_chain_references: Vec<CurveChainReference>,
     /// Named records in the implicit `AllFeatur` walker-order entity table.
     pub(crate) entities: Vec<FeatureEntity>,
     /// Canonical `f7` references between implicit `AllFeatur` entities.
@@ -2682,6 +2688,21 @@ fn feature_reference_names(sections: &[ScannedSection<'_>]) -> Vec<FeatureRefere
     records
 }
 
+fn curve_chain_references(sections: &[ScannedSection<'_>]) -> Vec<CurveChainReference> {
+    let mut records = Vec::new();
+    for section in sections
+        .iter()
+        .filter(|section| section.section.name() == "MdlRefInfo")
+    {
+        let decoded = feature::operations::curve_chain_references(section.region);
+        records.extend(decoded.into_iter().map(|mut record| {
+            record.offset += section.section.offset();
+            record
+        }));
+    }
+    records
+}
+
 fn feature_operation_states(
     sections: &[ScannedSection<'_>],
 ) -> Result<Vec<FeatureOperationState>, CodecError> {
@@ -2690,6 +2711,21 @@ fn feature_operation_states(
             section.section.name() == "MdlStatus" || section.section.name() == "DEPDB_DATA"
         }),
         |bytes| Ok(feature::operations::operation_states(bytes)),
+        |record, base| {
+            record.offset += base;
+        },
+        |record| record.offset,
+    )
+}
+
+fn feature_name_records(
+    sections: &[ScannedSection<'_>],
+) -> Result<Vec<FeatureNameRecord>, CodecError> {
+    collect_section_records_result(
+        sections.iter().filter(|section| {
+            section.section.name() == "MdlStatus" || section.section.name() == "DEPDB_DATA"
+        }),
+        |bytes| Ok(feature::operations::name_records(bytes)),
         |record, base| {
             record.offset += base;
         },
@@ -3238,9 +3274,11 @@ pub(crate) fn scan_bytes<'a>(
     topology::extend_component_curves(&mut face_components, &joined_topology_rows);
     let datum_planes = datum_planes(sections, &mut local_work_cap_losses)?;
     let feature_operation_states = feature_operation_states(sections)?;
+    let feature_name_records = feature_name_records(sections)?;
     let model_dimensions = model_dimensions(sections)?;
     let feature_operations = feature::operations::project_states(&feature_operation_states);
     let feature_reference_names = feature_reference_names(sections);
+    let curve_chain_references = curve_chain_references(sections);
     let structural_feature_ids =
         structural_feature_ids(sections, &surface_rows, &curve_topology_rows)?;
     let candidate_feature_ids = candidate_feature_ids(
@@ -3496,8 +3534,10 @@ pub(crate) fn scan_bytes<'a>(
             definitions: feature_definitions,
             section_transforms: feature_section_transforms,
             operation_states: feature_operation_states,
+            name_records: feature_name_records,
             operations: feature_operations,
             reference_names: feature_reference_names,
+            curve_chain_references,
             entities: feature_entities,
             entity_references: feature_entity_references,
             entity_tables: feature_entity_tables,

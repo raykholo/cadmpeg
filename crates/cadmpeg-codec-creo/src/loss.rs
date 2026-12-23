@@ -250,6 +250,8 @@ pub(crate) enum CreoLossCode {
     FeatureChamferDistanceAssumed,
     /// The stored axis sign of a compact simple hole is read as its drilling direction.
     FeatureHoleDirectionAssumed,
+    /// A sweep path is the sketch that its curve reference names.
+    FeatureSweepPathInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
@@ -266,6 +268,11 @@ pub(crate) enum CreoLossCode {
     FeatureFlangeOperandsUnresolved,
     /// An owner-bound type-10 dimension supplies the assumed flange sweep.
     FeatureFlangeAngleAssumed,
+    /// A trajectory sweep is stated with an assumed constant section.
+    FeatureSweepSectionConstantAssumed,
+    /// A trajectory sweep rests on the feature form, with no feature name
+    /// record to confirm it.
+    FeatureSweepBlendFormOnly,
     /// Parameters whose text names a parameter that closes a cycle of their
     /// relation, and that state no dependency on it.
     DesignParameterReferenceAsText,
@@ -469,6 +476,7 @@ impl CreoLossCode {
             Self::FeatureRecognizedIncomplete => "feature.recognized-incomplete",
             Self::FeatureChamferDistanceAssumed => "feature.chamfer-distance-assumed",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
+            Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
@@ -477,6 +485,8 @@ impl CreoLossCode {
             Self::FeatureWallOperandsUnresolved => "feature.wall-operands-unresolved",
             Self::FeatureFlangeOperandsUnresolved => "feature.flange-operands-unresolved",
             Self::FeatureFlangeAngleAssumed => "feature.flange-angle-assumed",
+            Self::FeatureSweepSectionConstantAssumed => "feature.sweep-section-constant-assumed",
+            Self::FeatureSweepBlendFormOnly => "feature.sweep-blend-form-only",
             Self::DesignParameterReferenceAsText => "design.parameter-reference-as-text",
             Self::DesignParameterKindUnresolved => "design.parameter-kind-unresolved",
             Self::SectionSegmentMissing => "section.segment-missing",
@@ -629,6 +639,7 @@ impl CreoLossCode {
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
+            | Self::FeatureSweepPathInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
@@ -636,6 +647,8 @@ impl CreoLossCode {
             | Self::FeatureWallOperandsUnresolved
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
+            | Self::FeatureSweepSectionConstantAssumed
+            | Self::FeatureSweepBlendFormOnly
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -791,6 +804,7 @@ impl CreoLossCode {
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
+            | Self::FeatureSweepPathInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
@@ -798,6 +812,8 @@ impl CreoLossCode {
             | Self::FeatureWallOperandsUnresolved
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
+            | Self::FeatureSweepSectionConstantAssumed
+            | Self::FeatureSweepBlendFormOnly
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -1006,6 +1022,7 @@ mod tests {
                 "feature.recognized-incomplete",
                 "feature.chamfer-distance-assumed",
                 "feature.hole-direction-assumed",
+                "feature.sweep-path-inferred",
                 "feature.shell-direction-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
@@ -1014,6 +1031,8 @@ mod tests {
                 "feature.wall-operands-unresolved",
                 "feature.flange-operands-unresolved",
                 "feature.flange-angle-assumed",
+                "feature.sweep-section-constant-assumed",
+                "feature.sweep-blend-form-only",
                 "design.parameter-reference-as-text",
                 "design.parameter-kind-unresolved",
                 "section.segment-missing",
@@ -1097,6 +1116,14 @@ mod tests {
         assert_eq!(
             super::CreoLossCode::FeatureHoleDirectionAssumed.code(),
             "feature.hole-direction-assumed"
+        );
+    }
+
+    #[test]
+    fn sweep_path_inference_loss_has_a_stable_code() {
+        assert_eq!(
+            super::CreoLossCode::FeatureSweepPathInferred.code(),
+            "feature.sweep-path-inferred"
         );
     }
 

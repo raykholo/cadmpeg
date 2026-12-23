@@ -1120,6 +1120,24 @@ display name alone does not establish suppression or the current operation.
 
 **Need.** Establish complete named and positional creation-array and event ownership, including repeated feature identifiers in separate events. Bind the current form independently of first or last audit occurrence, display text, and other child rows. Keep historical fields distinct from current recipe and dependency authority.
 
+Feature form `4` is a trajectory sweep and form `8` a blend. No stored field is
+known to state the role of the curve chain in the reference list of a form-`4`
+feature.
+No stored field is known to tie the section of a form-`4` sweep to the start of
+its path. The sketch plane of the section is a datum of a feature that the sweep
+owns. A labelled definition before the section holds placement instructions of
+type `7360` whose first geometry operand is the path sketch feature or one of
+its curves; no read states which end of the path they select.
+
+Save one trajectory sweep whose path starts away from the model origin with a
+first segment that is parallel to no model axis, with a circle section offset
+from the start point by two different distances. Save it again with only the
+start point moved to the other end of the path. Compare the sketch-plane datum,
+the section frames, and the type-`7360` rows.
+
+Save one trajectory sweep twice, changing only the selected path; and one with a
+section that refers to the curves of a second sketch.
+
 Save separate models with one linear sweep, one rotational sweep,
 one trajectory sweep, and one blend. Keep the section profile and placement
 fixed. Change only the feature family, then only its end condition. Compare
@@ -2225,3 +2243,11 @@ the assembly sections outside `NeuAsmSld.members`.
 **Known.** The decoder reads a `Hole` feature with its stored name, and its diameter, depth, head, bottom, and axis stay unread. The body holds no surface, edge, or datum cylinder that the feature owns. A hole feature of the same model that owns geometry reads fully.
 
 **Need.** A model with one hole, saved once as made, once with the hole feature suppressed, and once with the hole feature failed by deleting its placement reference, so that the changed bytes show which state the row stores.
+
+### DE-57. Constant and variable section of a trajectory sweep
+
+**Question.** Which stored field states that the section of a form-`4` sweep stays constant along its path, or changes?
+
+**Known.** `creo_prt.md` §6 reads feature form `4` with the recipe name `featvarswp` as a trajectory sweep and assumes a constant section. Neither the form nor the recipe name states which of the two it is. A variable section can follow additional trajectories or a `trajpar` section relation; their stored form in a sweep is not established, so their absence from the decoded records does not prove a constant section.
+
+**Need.** Two saves of one part along the same path with the same start section: one constant-section sweep and one variable-section sweep whose only change is one section dimension driven by a `trajpar` relation. Compare the feature rows, the choice fields, the owned section definitions and their relation tables, and the name records. A third save that varies the section with a second trajectory and no relation shows whether the two methods share a field.
