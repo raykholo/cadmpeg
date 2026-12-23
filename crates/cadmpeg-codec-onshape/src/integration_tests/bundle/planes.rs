@@ -981,6 +981,14 @@ fn an_extrude_datum_bound_keeps_the_plane_feature_without_a_body_face() {
 }
 
 fn plane_bound_extrude(rows: &Value, bound: &str) -> Value {
+    plane_bound_extrude_from(
+        rows,
+        bound,
+        "query=dummyQuery(id+\"raised-datum.planeOp\",EntityType.FACE);",
+    )
+}
+
+fn plane_bound_extrude_from(rows: &Value, bound: &str, query: &str) -> Value {
     let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
         if !path.ends_with("features.json") {
             return;
@@ -993,7 +1001,7 @@ fn plane_bound_extrude(rows: &Value, bound: &str) -> Value {
             parameters.push(row.clone());
         }
         parameters.push(json!({"parameterId":bound,"queries":[{
-            "queryString":"query=dummyQuery(id+\"raised-datum.planeOp\",EntityType.FACE);",
+            "queryString":query,
             "deterministicIds":["unlisted-plane-face"]
         }]}));
     });
@@ -1038,4 +1046,40 @@ fn an_offset_from_a_datum_bound_keeps_the_offset_and_the_native_plane() {
     let target = end["value"]["target"].to_string();
     assert!(target.contains("raised-datum"), "{target}");
     assert!(target.contains(r#""kind":"native""#), "{target}");
+}
+
+#[test]
+fn a_compressed_datum_query_bounds_and_starts_an_extrude() {
+    // The operation id joins two strings; their lengths are hexadecimal.
+    let query = "query=qCompressed(1.0,\"%B5$QueryM4Sa$entityTypeBa$EntityTypeS4$FACESb$historyTypeS8$CREATIONSb$operationIdB2$IdA1Sc.7$raised-datumplaneOpS9$queryTypeS5$DUMMY\",id);";
+
+    let bounded = plane_bound_extrude_from(
+        &json!([{"parameterId":"endBound","value":"UP_TO_SURFACE"}]),
+        "endBoundEntityFace",
+        query,
+    );
+    let end = &bounded["value"]["span"]["end"];
+    assert_eq!(end["kind"], "to_plane", "{bounded}");
+    assert!(
+        end.to_string()
+            .contains("onshape:model:feature#raised-datum"),
+        "{end}"
+    );
+
+    let started = plane_bound_extrude_from(
+        &json!([
+            {"parameterId":"startOffset","value":true},
+            {"parameterId":"startOffsetBound","value":"ENTITY"}
+        ]),
+        "startOffsetEntity",
+        query,
+    );
+    let origin = &started["value"]["origin"];
+    assert_eq!(origin["kind"], "plane", "{started}");
+    assert!(
+        origin
+            .to_string()
+            .contains("onshape:model:feature#raised-datum"),
+        "{origin}"
+    );
 }
