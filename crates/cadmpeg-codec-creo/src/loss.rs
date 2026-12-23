@@ -257,6 +257,8 @@ pub(crate) enum CreoLossCode {
     FeatureBlendSectionAxesInferred,
     /// A section takes the owner of its sketch plane datum against its record.
     FeatureSectionOwnerInferred,
+    /// The stored axis sign of a compact simple hole is read as its drilling direction.
+    FeatureHoleDirectionAssumed,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A hole depth is measured on the hole geometry.
@@ -495,6 +497,7 @@ impl CreoLossCode {
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
+            Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
@@ -664,6 +667,7 @@ impl CreoLossCode {
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureSectionOwnerInferred
+            | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureHoleDepthComputed
             | Self::FeatureSweepProfileInferred
@@ -835,6 +839,7 @@ impl CreoLossCode {
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureSectionOwnerInferred
+            | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureHoleDepthComputed
             | Self::FeatureSweepProfileInferred
@@ -1059,6 +1064,7 @@ mod tests {
                 "feature.sweep-path-inferred",
                 "feature.blend-section-axes-inferred",
                 "feature.section-owner-inferred",
+                "feature.hole-direction-assumed",
                 "feature.shell-direction-inferred",
                 "feature.hole-depth-computed",
                 "feature.sweep-profile-inferred",
@@ -1168,6 +1174,14 @@ mod tests {
         assert_eq!(
             super::CreoLossCode::FeatureBlendSectionAxesInferred.code(),
             "feature.blend-section-axes-inferred"
+        );
+    }
+
+    #[test]
+    fn hole_direction_loss_has_a_stable_code() {
+        assert_eq!(
+            super::CreoLossCode::FeatureHoleDirectionAssumed.code(),
+            "feature.hole-direction-assumed"
         );
     }
 
