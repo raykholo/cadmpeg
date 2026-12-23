@@ -263,6 +263,8 @@ pub(crate) enum CreoLossCode {
     FeatureSectionPlaneInferred,
     /// A partial revolve's axis and rotation sense follow its generated faces.
     FeatureRevolveSenseInferred,
+    /// A section takes the owner of its sketch plane datum against its record.
+    FeatureSectionOwnerInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A sweep profile circle is the only source of the sweep table that the
@@ -509,6 +511,7 @@ impl CreoLossCode {
             Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
             Self::FeatureSectionPlaneInferred => "feature.section-plane-inferred",
             Self::FeatureRevolveSenseInferred => "feature.revolve-sense-inferred",
+            Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
@@ -683,6 +686,7 @@ impl CreoLossCode {
             | Self::FeatureSectionOwnerInferred
             | Self::FeatureSectionPlaneInferred
             | Self::FeatureRevolveSenseInferred
+            | Self::FeatureSectionOwnerInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -859,6 +863,7 @@ impl CreoLossCode {
             | Self::FeatureSectionOwnerInferred
             | Self::FeatureSectionPlaneInferred
             | Self::FeatureRevolveSenseInferred
+            | Self::FeatureSectionOwnerInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -1087,6 +1092,7 @@ mod tests {
                 "feature.section-owner-inferred",
                 "feature.section-plane-inferred",
                 "feature.revolve-sense-inferred",
+                "feature.section-owner-inferred",
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",
