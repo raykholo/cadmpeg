@@ -373,3 +373,27 @@ fn a_linked_solved_axis_record_states_the_axis_of_its_plain_form() {
     assert!(read(&linked, 195).is_none());
     assert!(read(&plain, 215).is_none());
 }
+
+#[test]
+fn circular_pattern_axis_reads_every_entity_kind_of_the_spacing_frame() {
+    let circular = |bytes: &[u8]| {
+        super::super::exact_extended_circular_pattern_axis(bytes, 0, 221, 20, 23, 10)
+    };
+    let rectangular =
+        |bytes: &[u8]| super::super::exact_rectangular_pattern_direction(bytes, 0, 221, 20, 23, 10);
+    let expected = circular(&spacing_direction_frame());
+    assert!(expected.is_some());
+    for kind in [6_u32, 9, 11] {
+        let mut bytes = spacing_direction_frame();
+        bytes[89..93].copy_from_slice(&kind.to_le_bytes());
+        assert_eq!(circular(&bytes), expected);
+        assert!(rectangular(&bytes).is_none());
+        bytes[93] = 1;
+        assert!(circular(&bytes).is_none());
+    }
+    for kind in [5_u32, 12] {
+        let mut bytes = spacing_direction_frame();
+        bytes[89..93].copy_from_slice(&kind.to_le_bytes());
+        assert!(circular(&bytes).is_none());
+    }
+}
