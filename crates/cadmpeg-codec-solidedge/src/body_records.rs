@@ -12,6 +12,8 @@ use crate::layout::{
 };
 use crate::psm::{Cluster, TypeTable};
 
+pub(crate) mod older;
+
 /// The object class that holds the body records.
 const OWNER_CLASS: &str = "CLSID_JMPartOwner";
 /// The record kind of a design body.
@@ -86,9 +88,30 @@ pub(crate) fn body_records(cluster: &Cluster<'_>, types: &TypeTable) -> Option<B
     let mut sets = cluster
         .objects()
         .filter(|object| types.class_name(object.form, object.flags) == Some(OWNER_CLASS))
-        .filter_map(|object| records(object.bytes));
+        .filter_map(|object| {
+            records(object.bytes).or_else(|| {
+                older::records(object.bytes).map(|design| BodyRecords {
+                    design,
+                    ..BodyRecords::default()
+                })
+            })
+        });
     let found = sets.next()?;
     sets.next().is_none().then_some(found)
+}
+
+/// The offset after the entry table of an owner object. The table starts one
+/// byte later for each further eight entries.
+fn table_end(bytes: &[u8]) -> Option<usize> {
+    let entries = usize::try_from(View::u32_le_at(bytes, owner::ENTRY_COUNT)?).ok()?;
+    entries
+        .checked_mul(entry::LEN)?
+        .checked_add(owner::LEN)?
+        .checked_add(
+            entries
+                .checked_sub(1)
+                .map_or(0, |rest| rest / ENTRIES_PER_BLOCK_BYTE),
+        )
 }
 
 /// The feature object identifiers of a list.
@@ -98,20 +121,10 @@ fn identifiers(list: &[u8]) -> Option<BTreeSet<u32>> {
         .collect()
 }
 
-/// The body records of one owner object. The entry table starts one byte later
-/// for each further eight entries, and the record count follows it. `None`
-/// unless the counted records end at [`END`].
+/// The body records of one owner object. `None` unless the counted records end
+/// at [`END`].
 fn records(bytes: &[u8]) -> Option<BodyRecords> {
-    let entries = usize::try_from(View::u32_le_at(bytes, owner::ENTRY_COUNT)?).ok()?;
-    let count_at = entries
-        .checked_mul(entry::LEN)?
-        .checked_add(owner::LEN)?
-        .checked_add(
-            entries
-                .checked_sub(1)
-                .map_or(0, |rest| rest / ENTRIES_PER_BLOCK_BYTE),
-        )?
-        .checked_add(record_count::RECORD_COUNT)?;
+    let count_at = table_end(bytes)?.checked_add(record_count::RECORD_COUNT)?;
     let count = usize::try_from(View::u32_le_at(bytes, count_at)?).ok()?;
     let mut reader = Reader {
         bytes,
