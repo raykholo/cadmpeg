@@ -4388,6 +4388,8 @@ the inherited prototype without repeating its fields. That elided prototype
 contributes one entry to the declared count but does not create another segment
 entity. A positional segment table is complete when the elided prototype plus
 its complete replay rows equals the declared count.
+The section name before a positional `segtab` can be followed by
+`f7 <table-class>`. The array header then states the same table class.
 Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
 `type`. The wrapper does not change the following field layout. A compact
 `ext_id` value of zero is an identifier; the `f6` control sentinel represents
@@ -4418,7 +4420,10 @@ and `end2` in radians, on the named record and on each positional row. `t1`
 can exceed a full turn. A pair that disagrees with the endpoint angles in that
 order leaves the arc unread. An arc left unread this way is reported with
 `creo/section.segment-geometry-unresolved`, as a native segment where the
-segment table lists it and as a note on the sketch where it does not.
+segment table lists it and as a note on the sketch where it does not. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`, the arc about
+`(-325, 0)` from `(-325, 20)` to `(-325, -20)` stores `t0` as `12` and `t1` as
+`14`: it is the left end of a slot.
 
 The two parameters read the single-byte literals `11` positive pi, `12` pi/2,
 `13` 2 pi, `14` 3 pi/2, `15` negative pi, and `16` negative pi/2; the form
@@ -6291,11 +6296,15 @@ IEEE-754 value `<bytes8>`.
 Their `19 <bytes7>` and `32 <bytes7>` forms encode the big-endian IEEE-754 value
 `3f <bytes7>`.
 In the saved-section scalar lane, `dd` maps to IEEE prefix `40 0c`; its six
-payload bytes are the remaining IEEE bytes.
+payload bytes are the remaining IEEE bytes. In the `end1` and `end2`
+coordinates of a saved arc, `dd` maps to `c0 0c`: the stored `t0` and `t1`
+angles of the arc fix the sign of each endpoint.
+In the same lane, `97` maps to `40 0c` with the same six-byte tail.
 In the same lane, `b3`, `cb`, and `d6` map to IEEE prefixes `bf e0`, `bf f8`,
 and `c0 04`, respectively; their six payload bytes are the remaining IEEE
 bytes.
-In the `radius` field of a named saved arc or circle, the prefixes `5b..a3`
+In the `radius` field of a named saved arc or circle, and in the radius slot
+of a positional saved arc row, the prefixes `5b..a3`
 and `b7` use the positive DICT head rule of §2.3. This rule takes precedence
 over the other saved-section forms of those prefixes.
 The positional `var_arr` scalar lane maps `64`, `69`, `9c`, `9d`, `9f`, `a0`,
@@ -6792,6 +6801,9 @@ closed one-entity profile when a same-feature generated cylinder binds that
 identity. Without that generated-cylinder binding, it remains construction
 geometry.
 
+The first circle of a section stream is a labelled `entity(circle)` record, also
+when the section around it is positional. That record belongs to the saved
+entities of the section whose bytes hold it.
 A saved line, arc, or circle with complete section-space geometry and an
 `order_table` join defines a neutral sketch entity under that row's `ext_id`.
 Every saved-section row remains a sketch design entity when its analytic

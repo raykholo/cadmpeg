@@ -1126,6 +1126,13 @@ display name alone does not establish suppression or the current operation.
 
 **Need.** Establish complete named and positional creation-array and event ownership, including repeated feature identifiers in separate events. Bind the current form independently of first or last audit occurrence, display text, and other child rows. Keep historical fields distinct from current recipe and dependency authority.
 
+The saved-section scalar lane reads `dd` as `40 0c`, and the endpoints of a
+saved arc read it as `c0 0c`. The lane also reads `97` as `40 0c`, and the
+`var_arr` coordinate lane reads `dd` as `c0 0c`. No stored fact states the sign
+of `dd` in a saved line, a saved centre, a spline or conic end, or a `t0` or
+`t1` slot. Save one section with a line and a circle centre at a negative
+coordinate between 3.5 and 4.
+
 Save separate models with one linear sweep, one rotational sweep,
 one trajectory sweep, and one blend. Keep the section profile and placement
 fixed. Change only the feature family, then only its end condition. Compare

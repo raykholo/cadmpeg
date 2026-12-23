@@ -2434,8 +2434,17 @@ fn positional_segment_table(
         .map_or(end, |window_end| window_end.min(end));
     let name_end = find_bytes(payload, b"S2D", start, name_search_end)?;
     let nul = payload[name_end..end].iter().position(|&byte| byte == 0)?;
-    let cursor = nul + name_end + 1;
+    let mut cursor = nul + name_end + 1;
+    // The name can be followed by a reference to the table class, which the
+    // table then states again after its row count.
+    let mut leading_class = None;
+    if payload.get(cursor) == Some(&psb::token::ENTITY_REF) {
+        let (class, next) = psb::reference_id(payload, cursor + 1).ok()?;
+        leading_class = Some(class);
+        cursor = next;
+    }
     segment_table_body(payload, cursor, cursor, end, PrototypeRow::Elided)
+        .filter(|table| leading_class.is_none_or(|class| table.entity_ref == Some(class)))
 }
 
 /// Whether a segment table's declared count includes an elided prototype row.
@@ -5861,6 +5870,13 @@ fn saved_section_scalar(
     if matches!(prefix, 0x90 | 0xd7) && offset + 7 <= end {
         return (None, offset + 7);
     }
+    if prefix == 0x97 && offset + 7 <= end {
+        let mut raw = [0; 8];
+        raw[..2].copy_from_slice(&[0x40, 0x0c]);
+        raw[2..].copy_from_slice(&payload[offset + 1..offset + 7]);
+        // endian-exception: reconstructed-scalar
+        return (Some(f64::from_be_bytes(raw)), offset + 7);
+    }
     if prefix == 0x41 && offset + 8 <= end {
         let mut raw = [0; 8];
         raw[0] = 0x3f;
@@ -5937,6 +5953,22 @@ fn saved_radius_scalar(
         return (Some(value), next);
     }
     saved_section_scalar(payload, offset, end, cache)
+}
+
+/// Decode the radius slot of a positional saved arc, whose positive DICT
+/// prefixes use the DICT head rule.
+fn saved_positional_radius_scalar(
+    payload: &[u8],
+    offset: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> (Option<f64>, usize) {
+    if let Some((value, next)) =
+        scalar::decode_positive_dict(payload, offset).filter(|&(_, next)| next <= end)
+    {
+        return (Some(value), next);
+    }
+    saved_arc_scalar(payload, offset, end, cache)
 }
 
 /// The `gen_info` value a replayed `save_entity_ptr(line)` row stores before
@@ -6377,6 +6409,23 @@ fn saved_arc_scalar(
     decoded
 }
 
+/// Read a coordinate of a saved arc. In an arc record `dd` supplies the IEEE
+/// prefix `c0 0c`; the stored angles of the arc fix the sign.
+fn saved_arc_coordinate(
+    payload: &[u8],
+    offset: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> (Option<f64>, usize) {
+    if let Some([0xdd, tail @ ..]) = payload.get(offset..end).and_then(|rest| rest.get(..7)) {
+        let mut raw = [0xc0, 0x0c, 0, 0, 0, 0, 0, 0];
+        raw[2..].copy_from_slice(tail);
+        // endian-exception: reconstructed-scalar
+        return (Some(f64::from_be_bytes(raw)), offset + 7);
+    }
+    saved_section_scalar(payload, offset, end, cache)
+}
+
 /// Read a saved-arc parameter, an angle in radians. The single-byte literals
 /// are `11` pi, `12` pi/2, `13` 2 pi, `14` 3 pi/2, `15` -pi and `16` -pi/2;
 /// `<n> <literal>` replaces the last `n + 1` bytes of one.
@@ -6551,9 +6600,16 @@ fn saved_positional_generated_entities(
             let arc_row = matches!(segment.kind, FeatureSegmentKind::Arc(_));
             let (value, next) = if arc_row && filled >= 10 {
                 saved_arc_parameter(payload, cursor, row_end, cache)
+            } else if arc_row
+                && matches!(filled, 4 | 5 | 7 | 8)
+                && payload.get(cursor) == Some(&0xdd)
+            {
+                saved_arc_coordinate(payload, cursor, row_end, cache)
             } else if arc_row && matches!(filled, 2 | 6 | 9) && payload.get(cursor) == Some(&0x18) {
                 // The third coordinate of a section point is zero.
                 (Some(0.0), cursor + 1)
+            } else if arc_row && filled == 3 {
+                saved_positional_radius_scalar(payload, cursor, row_end, cache)
             } else {
                 saved_arc_scalar(payload, cursor, row_end, cache)
             };
@@ -6683,11 +6739,18 @@ fn saved_circular_entities(
                     .map_or(body_end, |row_start| {
                         saved_positional_body_end(payload, row_start)
                     });
-                let first = saved_named_scalars::<3>(payload, b"end1", body_start, body_end, cache)
-                    .unwrap_or([None; 3]);
-                let second =
-                    saved_named_scalars::<3>(payload, b"end2", body_start, body_end, cache)
-                        .unwrap_or([None; 3]);
+                let coordinates = |name| {
+                    saved_named_scalars_in::<3>(
+                        payload,
+                        name,
+                        (body_start, body_end),
+                        cache,
+                        saved_arc_coordinate,
+                    )
+                    .unwrap_or([None; 3])
+                };
+                let first = coordinates(b"end1".as_slice());
+                let second = coordinates(b"end2".as_slice());
                 let parameter = |name| {
                     saved_named_scalars_in::<1>(
                         payload,
@@ -7038,6 +7101,17 @@ fn positional_saved_section(
         saved_positional_generated_entities(payload, start, end, cache, order_table, segments);
     let conic = saved_conic_entities(payload, start, end, cache);
     entities.extend(conic);
+    // The first circle or arc of a section stream is a labelled record, also
+    // inside a positional section. The rows that follow an arc are read above.
+    let positional_offsets = entities
+        .iter()
+        .map(saved_entity_offset)
+        .collect::<BTreeSet<_>>();
+    entities.extend(
+        saved_circular_entities(payload, start, end, cache, order_table, segments)
+            .into_iter()
+            .filter(|entity| !positional_offsets.contains(&saved_entity_offset(entity))),
+    );
     entities.as_mut_slice().sort_by_key(saved_entity_offset);
     let offset = entities.first().map(saved_entity_offset)?;
     Some(FeatureSavedSection { entities, offset })
