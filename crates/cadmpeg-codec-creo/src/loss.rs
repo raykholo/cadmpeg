@@ -296,9 +296,12 @@ pub(crate) enum CreoLossCode {
     FeatureHoleDepthComputed,
     /// A hole length is the table row that the section relations select.
     FeatureHoleLengthInferred,
-    /// The contour changes and the affected edges of a round or chamfer
-    /// contradict each other.
+    /// Two stored edge lists of a round or chamfer contradict each other: its
+    /// contour changes, and its affected edges or its edge references.
     FeatureBlendEdgesContradicted,
+    /// A round or chamfer refers to edges that are stated by their stored
+    /// identifiers only.
+    FeatureBlendEdgesUnnamed,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -551,6 +554,7 @@ impl CreoLossCode {
             Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
             Self::FeatureHoleLengthInferred => "feature.hole-length-inferred",
             Self::FeatureBlendEdgesContradicted => "feature.blend-edges-contradicted",
+            Self::FeatureBlendEdgesUnnamed => "feature.blend-edges-unnamed",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -736,6 +740,7 @@ impl CreoLossCode {
             | Self::FeatureHoleDepthComputed
             | Self::FeatureHoleLengthInferred
             | Self::FeatureBlendEdgesContradicted
+            | Self::FeatureBlendEdgesUnnamed
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -923,6 +928,7 @@ impl CreoLossCode {
             | Self::FeatureHoleDepthComputed
             | Self::FeatureHoleLengthInferred
             | Self::FeatureBlendEdgesContradicted
+            | Self::FeatureBlendEdgesUnnamed
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1162,6 +1168,7 @@ mod tests {
                 "feature.hole-depth-computed",
                 "feature.hole-length-inferred",
                 "feature.blend-edges-contradicted",
+                "feature.blend-edges-unnamed",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",

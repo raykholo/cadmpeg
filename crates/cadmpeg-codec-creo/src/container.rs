@@ -698,6 +698,8 @@ pub(crate) struct FeatureScan {
     pub(crate) replay_affected_ids: Vec<FeatureReplayAffectedIds>,
     /// Contours that rounds and chamfers remove from and insert in faces.
     pub(crate) face_contours: Vec<feature::contours::FaceContours>,
+    /// Edges that rounds and chamfers were given.
+    pub(crate) edge_refs: Vec<feature::edge_refs::FeatureEdgeRefs>,
     /// Affected geometry, edge, and quilt arrays from class-946 replay rows.
     pub(crate) surface_merge_replay_affected_ids:
         Vec<crate::feature::rows::FeatureSurfaceMergeAffectedIds>,
@@ -3449,6 +3451,8 @@ pub(crate) fn scan_bytes<'a>(
     let surface_merge_replay_affected_ids =
         feature::rows::surface_merge_replay_affected_ids(&feature_rows, &feature_affected_ids)?;
     let feature_loop_restore_directions = feature::rows::loop_restore_directions(&feature_rows);
+    let feature_edge_refs =
+        feature::edge_refs::edge_refs(feature_rows.iter().chain(&unlisted_feature_rows));
     let nonvisible_plane_envelopes = plane_envelopes_for_section_rows(
         ctx,
         nonvisible_geometry_sections.iter(),
@@ -3712,6 +3716,7 @@ pub(crate) fn scan_bytes<'a>(
             affected_ids: feature_affected_ids,
             replay_affected_ids: feature_replay_affected_ids,
             face_contours,
+            edge_refs: feature_edge_refs,
             surface_merge_replay_affected_ids,
             loop_restore_directions: feature_loop_restore_directions,
             revolution_extents: feature_revolution_extents,
