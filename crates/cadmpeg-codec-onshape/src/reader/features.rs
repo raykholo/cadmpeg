@@ -465,27 +465,29 @@ fn second_bound(feature: &Value) -> Option<&str> {
     .flatten()
 }
 
-/// The construction planes that bound an extrude, by the parameter that names them.
+/// The construction planes that bound an extrude or reflect a mirror, by the parameter that names
+/// them.
 pub(super) fn plane_bounds(
     feature: &Value,
     history: &History,
 ) -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>> {
     let mut bounds = std::collections::BTreeMap::new();
-    if feature.get("featureType").and_then(Value::as_str) != Some("extrude") {
-        return bounds;
-    }
-    let start = enabled(feature, "startOffset").unwrap_or(false)
+    let kind = feature.get("featureType").and_then(Value::as_str);
+    let extrude = kind == Some("extrude");
+    let start = extrude
+        && enabled(feature, "startOffset").unwrap_or(false)
         && value(feature, "startOffsetBound") == Some("ENTITY");
     for (key, active) in [
         (
             "endBoundEntityFace",
-            value(feature, "endBound") == Some("UP_TO_SURFACE"),
+            extrude && value(feature, "endBound") == Some("UP_TO_SURFACE"),
         ),
         (
             "secondDirectionBoundEntityFace",
-            second_bound(feature) == Some("UP_TO_SURFACE"),
+            extrude && second_bound(feature) == Some("UP_TO_SURFACE"),
         ),
         ("startOffsetEntity", start),
+        ("mirrorPlane", kind == Some("mirror")),
     ] {
         if !active {
             continue;
