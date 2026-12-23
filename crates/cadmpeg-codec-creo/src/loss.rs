@@ -277,6 +277,8 @@ pub(crate) enum CreoLossCode {
     FeatureBlendEdgeInferred,
     /// A hole depth is measured on the hole geometry.
     FeatureHoleDepthComputed,
+    /// A feature value binds a dimension parameter that no stored field names.
+    FeatureDimensionBindingInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -517,6 +519,7 @@ impl CreoLossCode {
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
             Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
             Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
+            Self::FeatureDimensionBindingInferred => "feature.dimension-binding-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -692,6 +695,7 @@ impl CreoLossCode {
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureHoleDepthComputed
+            | Self::FeatureDimensionBindingInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -869,6 +873,7 @@ impl CreoLossCode {
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureHoleDepthComputed
+            | Self::FeatureDimensionBindingInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1098,6 +1103,7 @@ mod tests {
                 "feature.shell-removed-face-assumed",
                 "feature.blend-edge-inferred",
                 "feature.hole-depth-computed",
+                "feature.dimension-binding-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",
