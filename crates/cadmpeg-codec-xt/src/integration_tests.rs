@@ -514,6 +514,11 @@ mod writer;
 /// A solid ball of radius 2 mm: one face, bounded by a vertex loop at each
 /// pole, on a `SPUN_SURF` of a meridian circle that states `poles`.
 fn ball_file(poles: Option<[[f64; 3]; 2]>) -> Vec<u8> {
+    ball_file_with(poles, |_| {})
+}
+
+/// The [`ball_file`] with the further records that `more` pushes.
+fn ball_file_with(poles: Option<[[f64; 3]; 2]>, more: impl FnOnce(&mut XtNodes)) -> Vec<u8> {
     let (base, axis, radius) = ([0.0; 3], [0.0, 0.0, 1.0], 0.002);
     let (south, north) = ([0.0, 0.0, -radius], [0.0, 0.0, radius]);
     let mut nodes = XtNodes::new();
@@ -537,6 +542,7 @@ fn ball_file(poles: Option<[[f64; 3]; 2]>) -> Vec<u8> {
         Some(poles) => nodes.spun_surface_with_poles(20, 21, base, axis, poles),
         None => nodes.spun_surface(20, 21, base, axis),
     };
+    more(&mut nodes);
     let mut stream = b"PS".to_vec();
     for field in [
         &b": TRANSMIT FILE (partition) ball"[..],
@@ -573,6 +579,8 @@ fn a_spun_meridian_circle_between_its_poles_is_a_sphere() {
         };
         assert!((sphere.radius().get() - 2.0).abs() < 1.0e-12);
         assert!(model.procedural_surfaces.is_empty());
+        // The sphere states all of its profile circle.
+        assert!(model.curves.is_empty());
         assert_eq!(model.loops.len(), 2);
     }
 }
@@ -586,4 +594,26 @@ fn a_spun_circle_without_stated_poles_stays_a_revolution() {
         SurfaceGeometry::Procedural { .. }
     ));
     assert_eq!(model.procedural_surfaces.len(), 1);
+}
+
+#[test]
+fn a_sphere_keeps_a_profile_still_referenced_and_an_unused_circle() {
+    let (south, north) = ([0.0, 0.0, -0.002], [0.0, 0.0, 0.002]);
+    // A second spun surface revolves the sphere's profile, and a second
+    // circle is one no record uses.
+    let file = ball_file_with(Some([north, south]), |nodes| {
+        nodes
+            .spun_surface(22, 21, [0.0; 3], [0.0, 0.0, 1.0])
+            .circle(
+                23,
+                [0.01, 0.0, 0.0],
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0],
+                0.001,
+            );
+    });
+    let decoded = decode(&file).unwrap();
+    let model = &decoded.ir().geometry;
+    assert_eq!(model.procedural_surfaces.len(), 1);
+    assert_eq!(model.curves.len(), 2);
 }

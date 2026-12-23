@@ -88,13 +88,13 @@ use crate::xt::policy::{
 };
 use crate::xt::project::{
     annotate_node, bound_trim_range, canonical_pcurve_trim_range, classify_body_kinds,
-    copy_endpoint_witnesses, curve_tag, decoded_tolerance, emit_topology,
+    copy_endpoint_witnesses, curve_tag, decoded_tolerance, drop_consumed_curves, emit_topology,
     extend_endpoint_witnesses, extend_linear_pcurve_domains, finalize_point_topology,
     ordered_curve_candidates, ordered_point_candidates, ordered_surface_candidates,
-    prune_unreferenced_unknown_carriers, resolve_offsets, retain_live_unknown_links,
-    retain_unresolved_topology_carriers, surface_tag, unknown_stream_record, ChainCutLoops,
-    DerivedBodyKind, OffsetEmitter, TopologyBudgets, TopologyLosses, TopologyProjection,
-    TopologyStream, UnresolvedTopologyStream, XtProjectionHost,
+    prune_unreferenced_unknown_carriers, resolve_offsets, retain_live_annotations,
+    retain_live_unknown_links, retain_unresolved_topology_carriers, surface_tag,
+    unknown_stream_record, ChainCutLoops, DerivedBodyKind, OffsetEmitter, TopologyBudgets,
+    TopologyLosses, TopologyProjection, TopologyStream, UnresolvedTopologyStream, XtProjectionHost,
 };
 use crate::xt::record::FixedLayout;
 use crate::xt::topology::{CompositeCurve, Graph, Node, OffsetSurface};
@@ -572,6 +572,8 @@ struct DecodeState {
     completion_streams: Vec<(usize, usize, StreamHandle)>,
     model_endpoint_witnesses: EndpointWitnesses,
     support_uv_lane_geometry_exhausted: bool,
+    /// The profile circles that a sphere states in full.
+    sphere_profiles: BTreeSet<CurveId>,
     /// The edges whose tolerance their intersection chart raised, with the
     /// tolerance each EDGE record states.
     chart_edges: BTreeMap<cadmpeg_ir::ids::EdgeId, Option<cadmpeg_ir::scalar::PositiveLength>>,
@@ -711,6 +713,7 @@ fn decode_parsed<'a>(
         completion_streams: Vec::new(),
         model_endpoint_witnesses: EndpointWitnesses::new(),
         support_uv_lane_geometry_exhausted: false,
+        sphere_profiles: BTreeSet::new(),
         chart_edges: BTreeMap::new(),
         blend_boundaries: BlendBoundaries::default(),
         completed_rail_orders: crate::xt::carrier::blend::CompletedRailOrders::default(),
@@ -2553,6 +2556,7 @@ fn emit_swept_and_spun_surfaces(
         annotations,
         counts,
         native_facts,
+        sphere_profiles,
         ..
     } = state;
     let si = pass.si;
@@ -2722,6 +2726,7 @@ fn emit_swept_and_spun_surfaces(
         });
         if let Some(sphere) = sphere {
             spun_spheres.insert(spun.xmt, sphere.inward);
+            sphere_profiles.insert(profile);
             surfaces_by_xmt.insert(spun.xmt, surface_id);
             counts.spun_surfaces += 1;
             continue;
@@ -3551,6 +3556,7 @@ fn finish_decode(
         completion_streams,
         model_endpoint_witnesses: _,
         support_uv_lane_geometry_exhausted,
+        sphere_profiles,
         chart_edges,
         completed_rail_orders,
         blend_boundaries,
@@ -3624,6 +3630,7 @@ fn finish_decode(
             .retain_stream_data(ctx, si, &streams[si], &mut unknowns[unknown_index])?;
     }
     prune_unreferenced_unknown_carriers(&mut ir);
+    let consumed_curves = drop_consumed_curves(ctx, &mut ir, &sphere_profiles)?;
     {
         let fallback_projection = ParasolidProjectionPolicy::new(host.profiles);
         let projection: &dyn EmittedProjectionHost = match host.hooks.projection() {
@@ -3666,6 +3673,9 @@ fn finish_decode(
         retain_live_unknown_links(&ir, &mut unknowns, &mut annotations, projection)?;
     }
     let mut annotations = annotations.build();
+    if consumed_curves > 0 {
+        retain_live_annotations(&ir, &unknowns, &mut annotations);
+    }
     if !record_provenance {
         annotations.provenance.clear();
     }

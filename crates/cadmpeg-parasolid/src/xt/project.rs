@@ -4815,6 +4815,37 @@ pub fn prune_unreferenced_carriers(
     ir: &mut CadIr,
     unknowns: &[cadmpeg_ir::unknown::UnknownRecord],
 ) -> Result<PrunedCarriers, CodecError> {
+    prune_carriers(ctx, ir, unknowns, &|_| true)
+}
+
+/// Drop each curve of `consumed` that no face, edge, retained construction,
+/// or carrier geometry references: the decode read it into a carrier that
+/// does not name it, so its absence is no loss. An unknown-record link states
+/// where a carrier was read and is no use of it. Returns the number of
+/// dropped curves.
+///
+/// # Errors
+///
+/// Propagates the nesting refusal of the reference walk.
+pub(crate) fn drop_consumed_curves(
+    ctx: &DecodeContext<'_>,
+    ir: &mut CadIr,
+    consumed: &BTreeSet<CurveId>,
+) -> Result<usize, CodecError> {
+    if consumed.is_empty() {
+        return Ok(0);
+    }
+    let consumed: Membership<_> = consumed.iter().map(CurveId::as_str).collect();
+    Ok(prune_carriers(ctx, ir, &[], &|id| consumed.contains(id))?.curves)
+}
+
+/// [`prune_unreferenced_carriers`] over the carriers that `droppable` holds.
+fn prune_carriers(
+    ctx: &DecodeContext<'_>,
+    ir: &mut CadIr,
+    unknowns: &[cadmpeg_ir::unknown::UnknownRecord],
+    droppable: &dyn Fn(&str) -> bool,
+) -> Result<PrunedCarriers, CodecError> {
     use cadmpeg_ir::schema::rewrite::typed::RewriteIdentities;
     let geometry = &ir.geometry;
     let (surfaces, curves) = (geometry.surfaces.len(), geometry.curves.len());
@@ -4897,13 +4928,19 @@ pub fn prune_unreferenced_carriers(
         for &slot in roots.filter_map(|id| slot_by_id.get(id)).chain(&targets) {
             references[slot] += 1;
         }
-        let mut dropped: Vec<usize> = (0..total).filter(|&slot| references[slot] == 0).collect();
+        let mut candidate = ctx.alloc_filled(total, false, "select prunable carriers")?;
+        for (&id, &slot) in &slot_by_id {
+            candidate[slot] = droppable(id);
+        }
+        let mut dropped: Vec<usize> = (0..total)
+            .filter(|&slot| candidate[slot] && references[slot] == 0)
+            .collect();
         while let Some(slot) = dropped.pop() {
             keep[slot] = false;
             let start = slot.checked_sub(1).map_or(0, |previous| ends[previous]);
             for &target in &targets[start..ends[slot]] {
                 references[target] -= 1;
-                if references[target] == 0 {
+                if candidate[target] && references[target] == 0 {
                     dropped.push(target);
                 }
             }
