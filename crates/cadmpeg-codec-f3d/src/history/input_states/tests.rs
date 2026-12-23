@@ -198,6 +198,7 @@ fn a_state_holds_the_geometry_of_the_entities_that_the_operands_select() {
         },
         reversed: false,
         plain_edge: false,
+        rim_edge: false,
     };
     let face = DesignInputEntity {
         entity: DesignGroupEntity::Face,
@@ -208,6 +209,7 @@ fn a_state_holds_the_geometry_of_the_entities_that_the_operands_select() {
         },
         reversed: true,
         plain_edge: false,
+        rim_edge: false,
     };
     assert_eq!(
         states,
