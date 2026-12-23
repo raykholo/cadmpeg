@@ -658,6 +658,19 @@ equal to `false` the selection is every region of the sketch. With `true`
 it excludes each region fully contained in another region. A selected region retains the loops directly inside it as hole
 boundaries.
 
+A filtered `BTMIndividualSketchRegionQuery-140` can read a sketch whose one
+non-construction curve entity is a text (ONSHAPE-055). No stored member holds
+the glyph outlines, so the text has no curve parameter range. The reader
+selects the whole sketch when the count of `deterministicIds` equals the count
+of outer outlines of the text characters. It counts two for `i`, `j`, `:`,
+`;`, `=`, `!`, `?` and `"`; one for each other ASCII letter and digit and for
+`.`, `,`, `-`, `+`, `/`, `(`, `)`, `'`, `_` and `&`; and none for a space. It
+records `sketch.region-text-outlines-assumed`. The selection stays refused for
+another count, for any other character, for a sketch that joins the text with
+other curves or a second text, for a text without `fontName`, `ascent` or a
+baseline direction, and for a text with a true mirror flag, a nonempty
+`controlBoxIds` or another parameter row that the design text does not state.
+
 A `BTMIndividualQuery-138` whose `queryString` is exactly
 `query = qSketchRegion(id + "<featureId>", <true or false>);` selects as the
 `BTMIndividualSketchRegionQuery-140` of that feature with that

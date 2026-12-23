@@ -117,6 +117,8 @@ pub(in crate::reader) enum SolvedGeometry {
     Text {
         anchor: Point2,
         content: cadmpeg_ir::design::ops::sketch::TextContent,
+        /// `anchor` and `content` state every control that the record stores.
+        controls_stated: bool,
     },
     Native {
         native_kind: NonBlankString,
@@ -197,7 +199,9 @@ impl SolvedGeometry {
                     "periodic": false,
                 },
             }),
-            Self::Text { anchor, content } => {
+            Self::Text {
+                anchor, content, ..
+            } => {
                 json!({"kind":"text", "anchor":point_json(*anchor), "content":content})
             }
             Self::Native { native_kind } => {
@@ -256,7 +260,9 @@ impl SolvedGeometry {
                 knots,
                 points,
             } => PlanarCurve::Nurbs(spline(degree, knots, points)?),
-            Self::Text { content, anchor } => {
+            Self::Text {
+                content, anchor, ..
+            } => {
                 point(*anchor)?;
                 return Ok(EntityDefinition::Defined {
                     form: Box::new(EntityForm::Text(Box::new(

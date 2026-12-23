@@ -117,7 +117,7 @@ fn keep_text_controls(
             Ok(rows) => {
                 let rows: Vec<_> = rows
                     .iter()
-                    .filter(|row| !text_stated(stored, row))
+                    .filter(|row| !super::super::sketch::text_stated(stored, row))
                     .collect();
                 for key in rows.iter().filter_map(|row| row["parameterId"].as_str()) {
                     if !unread.contains(&key) {
@@ -141,18 +141,6 @@ fn keep_text_controls(
         clauses.extend(unread_clause(&format!("sketch text {name} field"), &unread));
     }
     Ok(clauses)
-}
-
-/// Whether the design text of `entity` states its parameter row `row`. A false
-/// mirror flag leaves the text as it is.
-fn text_stated(entity: &Value, row: &Value) -> bool {
-    match row["parameterId"].as_str() {
-        Some(key @ ("text" | "fontName")) => entity
-            .get(key)
-            .is_none_or(|direct| row.get("value") == Some(direct)),
-        Some("mirrorHorizontal" | "mirrorVertical") => row["value"] == Value::Bool(false),
-        _ => false,
-    }
 }
 
 fn reserve<T>(rows: &mut Vec<T>, count: usize) -> Result<(), CodecError> {
