@@ -8,10 +8,14 @@ use serde_json::Value;
 
 mod evaluations;
 mod next;
+mod start;
 mod swept;
+pub(in crate::reader) use start::StartGap;
 
 const PROFILE_NORMAL_PARALLEL_TOLERANCE: f64 = 1e-9;
 const PROFILE_PLANE_OFFSET_TOLERANCE_MM: f64 = 1e-6;
+/// The most boundary edges one face point test reads.
+const ROWS_PER_FACE: usize = 10_000;
 
 use super::refusal::{Cause, Reading, Refusal};
 use super::selection::{Axis, Picked};
@@ -144,6 +148,8 @@ pub(crate) struct State {
     faces: BTreeMap<String, Value>,
     /// Faces of bodies that no composite consumes.
     live_faces: BTreeSet<String>,
+    /// The body of each face of a live solid body.
+    solid_faces: BTreeMap<String, String>,
     edges: BTreeMap<String, Value>,
     absent_edges: BTreeMap<String, String>,
     absent_faces: BTreeMap<String, String>,
@@ -579,6 +585,27 @@ impl<'a> Inputs<'a> {
             .notes
             .append(&mut loaded.notes);
         state
+    }
+
+    /// The state before `feature` from its own rollback response, without
+    /// the notes of its samples. A state read from the final snapshot is not one.
+    pub(in crate::reader) fn rollback_state(
+        &self,
+        ordinal: usize,
+        feature: &Value,
+    ) -> Option<State> {
+        if !self.indices.contains(&ordinal) {
+            return None;
+        }
+        load(
+            self.bundle,
+            self.prefix,
+            ordinal,
+            self.mid,
+            feature,
+            &mut super::Report::default(),
+        )
+        .ok()
     }
 
     /// The stored state before the edge blend `feature`.
@@ -1193,6 +1220,7 @@ fn load_response(
 ) -> Mapping<State> {
     let mut faces = BTreeMap::new();
     let mut live_faces = BTreeSet::new();
+    let mut solid_faces = BTreeMap::new();
     let mut edges = BTreeMap::new();
     let mut bodies = BTreeSet::new();
     let mut vertices = BTreeMap::new();
@@ -1210,6 +1238,9 @@ fn load_response(
             }
             if !consumed {
                 live_faces.insert(face_id.to_owned());
+                if body.get("type").and_then(Value::as_str) == Some("SOLID") {
+                    solid_faces.insert(face_id.to_owned(), text(body, "id")?.to_owned());
+                }
             }
         }
         let mut body_vertices = BTreeSet::new();
@@ -1302,6 +1333,7 @@ fn load_response(
         },
         faces,
         live_faces,
+        solid_faces,
         edges,
         absent_edges: BTreeMap::new(),
         absent_faces: BTreeMap::new(),
@@ -2188,6 +2220,7 @@ impl State {
             },
             faces: BTreeMap::new(),
             live_faces: BTreeSet::new(),
+            solid_faces: BTreeMap::new(),
             absent_edges: BTreeMap::new(),
             absent_faces: BTreeMap::new(),
             refused_queries: BTreeMap::new(),
