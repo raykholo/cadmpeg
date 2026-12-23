@@ -33,13 +33,14 @@ def feature(name, shape):
     return result
 
 
-def view(name, source, x, y):
+def view(name, source, x, y, direction=V(0, 0, 1), scale=1, rotation=0):
     result = doc.addObject("TechDraw::DrawViewPart", name)
     result.Source = [source]
-    result.Direction = V(0, 0, 1)
+    result.Direction = direction
     result.XDirection = V(1, 0, 0)
     result.ScaleType = "Custom"
-    result.Scale = 1
+    result.Scale = scale
+    result.Rotation = rotation
     page.addView(result)
     result.X, result.Y = x, y
     doc.recompute()
@@ -82,6 +83,15 @@ apart = view("ApartView", feature("Apart", Part.Compound([
 dimension("Apart135", "Angle", apart, ("Edge0", "Edge1"), 135)
 
 
+# A segment that starts at the middle of another: either half of that one could
+# be the arm. FreeCAD takes its second end.
+tee = view("TeeView", feature("Tee", Part.Compound([
+    Part.makeLine(V(-10, 0, 0), V(10, 0, 0)),
+    Part.makeLine(V(0, 0, 0), V(8, 8, 0)),
+])), 150, 270)
+dimension("Tee", "Angle", tee, ("Edge0", "Edge1"), 45)
+
+
 def sector(name, axis, first, last, x):
     center = V(5, 7, 0)
     arc = Part.ArcOfCircle(
@@ -99,6 +109,22 @@ dimension("ArcDiameter", "Diameter", under, (arc_edge(under),), 20)
 # A circle that turns about -z.
 turned = sector("Turned", -1, 10, 100, 150)
 dimension("TurnedRadius", "Radius", turned, (arc_edge(turned),), 10)
+
+# Turned views. A square seen from the front, scaled and turned a quarter: each
+# of its sides lands where another was.
+corners = [V(0, 0, 0), V(10, 0, 0), V(10, 0, 10), V(0, 0, 10)]
+quarter = view(
+    "QuarterView", feature("Square", Part.makePolygon(corners + corners[:1])),
+    60, 150, direction=V(0, -1, 0), scale=2, rotation=90,
+)
+dimension("QuarterSides", "Angle", quarter, ("Edge0", "Edge1"), 90)
+dimension("QuarterCorner", "Angle3Pt", quarter, ("Vertex1", "Vertex0", "Vertex2"), 45)
+# FreeCAD measures an axis distance across the turned view: the bottom side stands upright.
+dimension("QuarterWidth", "DistanceX", quarter, ("Edge0",), 0)
+dimension("QuarterLength", "Distance", quarter, ("Edge1",), 10)
+tilted = view("TiltedView", doc.getObject("Sector"), 150, 150, rotation=30)
+dimension("TiltedRadius", "Radius", tilted, (arc_edge(tilted),), 10)
+dimension("TiltedDiameter", "Diameter", tilted, (arc_edge(tilted),), 20)
 
 saved = os.path.join(work, "techdraw-angles.FCStd")
 doc.saveAs(saved)

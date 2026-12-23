@@ -156,6 +156,77 @@ fn arc_dimensions_state_the_radius_and_anchors_on_the_arc() {
 }
 
 #[test]
+fn a_turned_view_states_its_dimensions_before_the_turn() {
+    let result = decode(FIXTURE.to_vec());
+    assert_valid_document(result.ir());
+    let ir = result.ir();
+    // The square of side 10 seen from the front, about the middle of its view.
+    // The view is turned a quarter, and twice its size on the page.
+    let [first, second, third] = [[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0]];
+    assert_value(ir, "QuarterSides", std::f64::consts::FRAC_PI_2);
+    assert_near(
+        &value_and_anchors(ir, "QuarterSides").1,
+        &[first, third],
+        "QuarterSides",
+    );
+    assert_near(
+        &[apex(ir, "QuarterSides").unwrap()],
+        &[second],
+        "QuarterSides",
+    );
+    assert_value(ir, "QuarterCorner", std::f64::consts::FRAC_PI_4);
+    assert_near(
+        &value_and_anchors(ir, "QuarterCorner").1,
+        &[second, third],
+        "QuarterCorner",
+    );
+    assert_near(
+        &[apex(ir, "QuarterCorner").unwrap()],
+        &[first],
+        "QuarterCorner",
+    );
+    assert_value(ir, "QuarterLength", 10.0);
+    assert_near(
+        &value_and_anchors(ir, "QuarterLength").1,
+        &[second, third],
+        "QuarterLength",
+    );
+    // The application measures an axis distance across the turned view.
+    assert_eq!(value_and_anchors(ir, "QuarterWidth").0, None);
+    assert_near(
+        &value_and_anchors(ir, "QuarterWidth").1,
+        &[first, second],
+        "QuarterWidth",
+    );
+    // The sector turned 30 degrees states what it states unturned.
+    for (turned, level) in [
+        ("TiltedRadius", "ArcRadius"),
+        ("TiltedDiameter", "ArcDiameter"),
+    ] {
+        let (value, anchors) = value_and_anchors(ir, level);
+        assert_value(ir, turned, value.unwrap());
+        assert_near(&value_and_anchors(ir, turned).1, &anchors, turned);
+    }
+}
+
+#[test]
+fn a_segment_from_the_middle_of_another_states_no_angle_and_says_why() {
+    let result = decode(FIXTURE.to_vec());
+    assert_valid_document(result.ir());
+    assert_eq!(value_and_anchors(result.ir(), "Tee"), (None, Vec::new()));
+    assert_eq!(apex(result.ir(), "Tee"), None);
+    assert!(
+        result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| { loss.message.contains("#Tee:") && loss.message.contains("equally far") }),
+        "{:?}",
+        result.report().losses
+    );
+}
+
+#[test]
 fn saved_geometry_that_leaves_the_model_states_nothing_and_reports_it() {
     for (entry, name, from, to) in [
         // A point that no edge of the view ends at.

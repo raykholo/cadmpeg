@@ -995,6 +995,43 @@ fn a_dimension_display_states_at_most_two_anchors() {
     assert_errors(&mut ir, "more than two anchors", 1);
 }
 
+/// A presentation of `dimension` whose display states the vertex of an angle.
+fn with_apex(dimension: PmiDimension, placement: Option<Placement>) -> CadIr {
+    let mut ir = with_dimension(dimension);
+    let semantic = ir.model.pmi[0].id.clone();
+    let mut presentation = Presentation::new(None, placement, vec![semantic]);
+    presentation.form = Some(PresentationForm::Dimension(DimensionDisplay {
+        number_format: None,
+        negated: None,
+        line_directions: None,
+        anchors: Vec::new(),
+        line_at: None,
+        apex: Some(point(1.0, 2.0)),
+    }));
+    ir.model.pmi.push(PmiAnnotation::new(
+        pmi_id("show"),
+        Vec::new(),
+        PmiDefinition::Presentation(presentation),
+    ));
+    ir
+}
+
+#[test]
+fn an_apex_is_stated_on_an_angular_dimension_in_a_frame() {
+    let plane = || Some(Placement::plane(Transform::identity()));
+    let angular = || PmiDimension::new(PmiDimensionKind::Angular);
+
+    let mut ir = with_apex(angular(), plane());
+    assert_errors(&mut ir, "vertex", 0);
+
+    let linear = PmiDimension::new(PmiDimensionKind::Linear);
+    let mut ir = with_apex(linear, plane());
+    assert_errors(&mut ir, "vertex is stated with no angular dimension", 1);
+
+    let mut ir = with_apex(angular(), None);
+    assert_errors(&mut ir, "gives no frame", 1);
+}
+
 #[test]
 fn negated_or_line_directions_are_refused_on_an_angular_dimension() {
     let angular = PmiDimension::new(PmiDimensionKind::Angular);

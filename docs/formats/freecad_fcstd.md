@@ -2669,10 +2669,12 @@ have additional controls.
 An exact reference measurement has `MeasureType=1` (projected) without a custom
 enumeration list, and local `References2D` entries that all target one `DrawViewPart` with stored false `Perspective`. Horizontal
 and vertical distance require zero Rotation. Distance, radius, diameter, and
-angle are rotation invariant. A dimension of `Type` `Angle3Pt` names three `VertexN` elements
+angle do not change with Rotation. A dimension of `Type` `Angle3Pt` names three `VertexN` elements
 of the view. Every other measured dimension names `EdgeN` elements: two for `Angle` and one
-otherwise. Each saved shape has one root with identity location, and there is one saved shape per
-reference subelement, in reference order. A root edge is not degenerate and has one
+otherwise. There is one saved shape per reference subelement, in reference order. Each saved
+shape has one root, whose location is the identity or a rotation about the Z axis through the
+origin. Saved geometry at its location is in the view frame before Rotation: a view that Rotation
+turns states an edge in the turned frame, and the root location turns it back. A root edge is not degenerate and has one
 located-at-zero 3D curve representation with its trim interval. A root vertex is its point.
 
 The current source projection consists of trimmed lines, full circles, and circular arcs, the

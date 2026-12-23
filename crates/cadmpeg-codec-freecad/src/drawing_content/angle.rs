@@ -33,19 +33,30 @@ fn unit(vector: [f64; 2]) -> Option<[f64; 2]> {
         .then(|| [vector[0] / length, vector[1] / length])
 }
 
+/// A segment's ends are equally far from where the lines meet, so either side
+/// of it could be the arm of the angle.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct EquallyFar;
+
 /// The angle between two segments, at the point where their lines meet. Each
 /// arm runs from that point to the end of its segment that is farther from it,
 /// which the arm's anchor is. A segment whose ends are equally far states no
 /// arm, except where the lines are perpendicular and either end gives the same
-/// angle.
-pub(super) fn between_lines(first: [[f64; 2]; 2], second: [[f64; 2]; 2]) -> Option<Angle> {
-    let directions = [
-        unit(difference(first[1], first[0]))?,
-        unit(difference(second[1], second[0]))?,
-    ];
+/// angle. Parallel lines and a segment of no length give no angle.
+pub(super) fn between_lines(
+    first: [[f64; 2]; 2],
+    second: [[f64; 2]; 2],
+) -> Result<Option<Angle>, EquallyFar> {
+    let (Some(first_direction), Some(second_direction)) = (
+        unit(difference(first[1], first[0])),
+        unit(difference(second[1], second[0])),
+    ) else {
+        return Ok(None);
+    };
+    let directions = [first_direction, second_direction];
     let sine = cross(directions[0], directions[1]);
     if !sine.is_finite() || sine.abs() <= ANGULAR_TOLERANCE {
-        return None;
+        return Ok(None);
     }
     let along = cross(difference(second[0], first[0]), directions[1]) / sine;
     let apex = [
@@ -59,21 +70,21 @@ pub(super) fn between_lines(first: [[f64; 2]; 2], second: [[f64; 2]; 2]) -> Opti
             x.hypot(y)
         });
         if (start - end).abs() <= POINT_TOLERANCE && !perpendicular {
-            return None;
+            return Err(EquallyFar);
         }
         let far = if start > end { ends[0] } else { ends[1] };
         let sense = dot(difference(far, apex), direction).signum();
-        Some((far, [direction[0] * sense, direction[1] * sense]))
+        Ok((far, [direction[0] * sense, direction[1] * sense]))
     };
     let (first_end, first_arm) = arm(first, directions[0])?;
     let (second_end, second_arm) = arm(second, directions[1])?;
-    Some(Angle {
+    Ok(Some(Angle {
         value: cross(first_arm, second_arm)
             .abs()
             .atan2(dot(first_arm, second_arm)),
         apex,
         arms: [first_end, second_end],
-    })
+    }))
 }
 
 /// The angle at the second of three points, between the first and the third.
@@ -98,7 +109,9 @@ mod tests {
 
     // The segments and the values that `FreeCAD` 26.3 states for them.
     fn degrees(first: [[f64; 2]; 2], second: [[f64; 2]; 2]) -> Option<f64> {
-        between_lines(first, second).map(|angle| angle.value.to_degrees())
+        between_lines(first, second)
+            .unwrap()
+            .map(|angle| angle.value.to_degrees())
     }
 
     fn assert_degrees(first: [[f64; 2]; 2], second: [[f64; 2]; 2], expected: f64) {
@@ -133,7 +146,9 @@ mod tests {
 
     #[test]
     fn the_anchors_and_the_vertex_follow_the_arms() {
-        let angle = between_lines([[0.0, 0.0], [10.0, 0.0]], [[20.0, 5.0], [30.0, 15.0]]).unwrap();
+        let angle = between_lines([[0.0, 0.0], [10.0, 0.0]], [[20.0, 5.0], [30.0, 15.0]])
+            .unwrap()
+            .unwrap();
         assert_eq!(angle.apex, [15.0, 0.0]);
         assert_eq!(angle.arms, [[0.0, 0.0], [30.0, 15.0]]);
     }
@@ -144,7 +159,10 @@ mod tests {
         assert_eq!(degrees(level, [[0.0, 5.0], [10.0, 5.0]]), None);
         assert_eq!(degrees(level, [[0.0, 5.0], [0.0, 5.0]]), None);
         // The lines meet at the middle of `level`, so either side is as long.
-        assert_eq!(degrees(level, [[0.0, 0.0], [8.0, 8.0]]), None);
+        assert_eq!(
+            between_lines(level, [[0.0, 0.0], [8.0, 8.0]]).unwrap_err(),
+            EquallyFar
+        );
         // At a right angle both sides give the same value.
         assert_eq!(degrees(level, [[0.0, 0.0], [0.0, 8.0]]), Some(90.0));
     }

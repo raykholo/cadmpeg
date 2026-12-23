@@ -266,6 +266,20 @@ fn text_at_a_point_is_charged_for_the_axes_that_it_does_not_state() {
     );
 }
 
+/// STEP has nothing for the vertex of an angle that a dimension display states.
+#[test]
+fn an_angle_vertex_is_charged_as_how_a_dimension_is_drawn() {
+    let definition = r#"{"kind":"presentation","semantics":[],"curves":[],"assets":[],
+        "text":"t","placement":{"kind":"plane","value":{"plane":PLANE}},
+        "form":{"kind":"dimension","anchors":[],"apex":[1.0,2.0]}}"#;
+    is_charged(
+        &faces(&[]),
+        definition,
+        StepLossCode::PmiAnnotationReduced,
+        "how the lines of a dimension are drawn",
+    );
+}
+
 /// A semantic annotation that is marked, and one whose visibility is stated.
 #[test]
 fn a_mark_and_a_visibility_are_charged() {

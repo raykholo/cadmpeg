@@ -423,6 +423,47 @@ mod tests {
     use super::*;
     use cadmpeg_ir::geometry::analytic::{CylinderSurface, PlaneSurface, SphereSurface};
 
+    fn arc(range: [f64; 2]) -> Arc {
+        Arc::new(
+            [1.0, 2.0],
+            10.0,
+            [[1.0, 0.0], [0.0, 1.0]],
+            range.map(f64::to_radians),
+        )
+    }
+
+    fn assert_bounds(arc: &Arc, expected: ([f64; 2], [f64; 2])) {
+        let (low, high) = arc.bounds();
+        let expected = expected.0.into_iter().chain(expected.1);
+        for (actual, expected) in low.into_iter().chain(high).zip(expected) {
+            assert!((actual - expected).abs() < 1.0e-9, "{actual} {expected}");
+        }
+    }
+
+    #[test]
+    fn an_arc_across_the_seam_is_bounded_by_the_axis_it_crosses() {
+        let cosine = 30.0_f64.to_radians().cos();
+        // From 330 degrees to 390, across the parameter zero.
+        let expected = ([1.0 + 10.0 * cosine, -3.0], [11.0, 7.0]);
+        assert_bounds(&arc([330.0, 390.0]), expected);
+        assert_bounds(&arc([-30.0, 30.0]), expected);
+        // The same ends taken the long way around reach the other extremes.
+        assert_bounds(
+            &arc([30.0, 330.0]),
+            ([-9.0, -8.0], [1.0 + 10.0 * cosine, 12.0]),
+        );
+    }
+
+    #[test]
+    fn an_arc_covers_a_part_of_itself_across_the_seam_only() {
+        let whole = arc([300.0, 420.0]);
+        assert!(whole.covers(&arc([330.0, 390.0])));
+        assert!(whole.covers(&arc([-60.0, 60.0])));
+        assert!(whole.covers(&arc([10.0, 50.0])));
+        assert!(!whole.covers(&arc([30.0, 90.0])));
+        assert!(!whole.covers(&arc([60.0, 300.0])));
+    }
+
     #[test]
     fn envelopes_refuse_surfaces_that_need_silhouettes() {
         let origin = Point3::new(0.0, 0.0, 0.0);

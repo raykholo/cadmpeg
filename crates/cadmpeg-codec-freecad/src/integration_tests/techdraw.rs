@@ -832,26 +832,6 @@ fn a_dimension_of_a_clipped_view_keeps_its_measurement_and_anchors() {
 }
 
 #[test]
-fn a_rotated_view_gives_no_axis_distance_but_its_anchors() {
-    use crate::test_support::test_archive::rewrite_entry;
-    let fixture = include_bytes!("../../../../corpus/freecad_fcstd/fixtures/techdraw.FCStd");
-    let bytes = rewrite_entry(fixture, "Document.xml", |bytes| {
-        let source = std::str::from_utf8(bytes).unwrap();
-        let flat = "<Float value=\"0.0000000000000000\"/>";
-        assert!(source.contains(flat));
-        source
-            .replace(flat, "<Float value=\"30.0000000000000000\"/>")
-            .into_bytes()
-    });
-    let result = decode(bytes);
-    assert_valid_document(result.ir());
-    assert_eq!(
-        value_and_anchors(result.ir(), "Length"),
-        (None, vec![[-15.0, 5.0], [15.0, 5.0]])
-    );
-}
-
-#[test]
 fn display_flags_do_not_refuse_a_measurement() {
     use crate::test_support::test_archive::rewrite_entry;
     let fixture = include_bytes!("../../../../corpus/freecad_fcstd/fixtures/techdraw.FCStd");

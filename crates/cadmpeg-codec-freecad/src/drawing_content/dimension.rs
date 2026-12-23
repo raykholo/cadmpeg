@@ -9,9 +9,11 @@ use cadmpeg_ir::ids::Identity;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::FiniteReal;
+use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::units::FiniteVector;
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::angle::EquallyFar;
 use super::reference::saved_arc;
 use super::{angle, property, Properties};
 use crate::annotation::{dimension_type, enumeration_entry, enumeration_property, DimensionType};
@@ -21,6 +23,9 @@ use crate::brep::{
 use crate::facts::attribute;
 use crate::loss::FreecadLossCode;
 use crate::native::{AnnotationRuntimeType, ObjectRecord};
+
+/// The rounding that a saved rotation and its directions carry.
+const PLACEMENT_TOLERANCE: f64 = 1.0e-12;
 
 /// What a dimension's saved reference geometry states: the value the
 /// dimension measures, its end anchors in the frame of its view, and the
@@ -83,9 +88,16 @@ pub(super) fn measure(
         let owned = properties.get(owner).map_or(&[][..], Vec::as_slice);
         let kind = dimension_type(ctx, owned)?;
         match exact_reference(ctx, &measures, properties, owner, entries, &kind, &sources) {
-            Ok(Some(measurement)) => {
+            Ok(Some(Ok(measurement))) => {
                 measurements.insert(owner.to_owned(), measurement);
             }
+            Ok(Some(Err(EquallyFar))) => losses.push(
+                FreecadLossCode::DrawingDimensionGeometryNotTransferred.note(format!(
+                    "{owner}: the saved reference geometry states no value and no anchors: a \
+                     segment's ends are equally far from where the lines meet, so either side \
+                     of it could be the arm of the angle"
+                )),
+            ),
             Ok(None) => losses.push(
                 FreecadLossCode::DrawingDimensionGeometryNotTransferred.note(format!(
                     "{owner}: the saved reference geometry states no value and no anchors"
@@ -170,7 +182,7 @@ fn exact_reference(
     entries: &BTreeMap<String, cadmpeg_core::decode::View<'_>>,
     kind: &DimensionType,
     sources: &super::reference::Sources<'_>,
-) -> Result<Option<Measurement>, CodecError> {
+) -> Result<Option<Result<Measurement, EquallyFar>>, CodecError> {
     let owned = properties.get(owner).map_or(&[][..], Vec::as_slice);
     let measure = enumeration_property(ctx, owned, "MeasureType")?;
     if enumeration_entry(measure.as_ref(), &["True", "Projected"]) != Some("Projected") {
@@ -242,14 +254,19 @@ fn exact_reference(
         let [root_use] = tables.roots else {
             return Ok(None);
         };
-        if root_use.location.resolve(tables.locations)?
-            != cadmpeg_ir::transform::Transform::identity()
-        {
+        // The saved geometry is in the frame of the view before its rotation.
+        // A turned view states an edge in the turned frame, and the location
+        // of its root turns it back.
+        let placement = root_use.location.resolve(tables.locations)?;
+        if !in_view_plane(&placement) {
             return Ok(None);
         }
         let root = tables.tshapes.resolve(root_use.shape)?;
         let representations = match &root.geometry {
             TextTShapeGeometry::Vertex { point, .. } => {
+                let Some(point) = placement.apply_point(point.get()) else {
+                    return Ok(None);
+                };
                 let point = point.get();
                 if point.z != 0.0 {
                     return Ok(None);
@@ -276,6 +293,9 @@ fn exact_reference(
             .checked_sub(1)
             .and_then(|index| tables.curves.get(index))
         else {
+            return Ok(None);
+        };
+        let Some(curve) = placed(curve, &placement) else {
             return Ok(None);
         };
         curves.push((curve, *parameter_range));
@@ -316,7 +336,9 @@ fn exact_reference(
         let [first, apex, third] = vertices.as_slice() else {
             return Ok(None);
         };
-        return Ok(angle::at_point([*first, *apex, *third]).map(angular));
+        return Ok(angle::at_point([*first, *apex, *third])
+            .map(angular)
+            .map(Ok));
     }
     let anchors = |points: [[f64; 2]; 2]| {
         points
@@ -369,7 +391,7 @@ fn exact_reference(
                 || axis.y != 0.0
                 || axis.z.abs() != 1.0
                 || direction.z != 0.0
-                || direction.x.hypot(direction.y) != 1.0
+                || (direction.x.hypot(direction.y) - 1.0).abs() > PLACEMENT_TOLERANCE
                 || radius.get() <= 0.0
             {
                 return Ok(None);
@@ -430,15 +452,53 @@ fn exact_reference(
             {
                 return Ok(None);
             }
-            angle::between_lines(
+            match angle::between_lines(
                 segment(first_origin, first, *first_range),
                 segment(second_origin, second, *second_range),
-            )
-            .map(angular)
+            ) {
+                Ok(angle) => angle.map(angular),
+                Err(tie) => return Ok(Some(Err(tie))),
+            }
         }
         _ => None,
     };
-    Ok(measured)
+    Ok(measured.map(Ok))
+}
+
+/// Whether `placement` turns the view plane about its origin and keeps it.
+fn in_view_plane(placement: &Transform) -> bool {
+    let [across, up, out] = placement.affine_rows();
+    out == [0.0, 0.0, 1.0, 0.0]
+        && [across[2], across[3], up[2], up[3]] == [0.0; 4]
+        && (across[0] - up[1]).abs() <= PLACEMENT_TOLERANCE
+        && (across[1] + up[0]).abs() <= PLACEMENT_TOLERANCE
+        && (across[0].hypot(up[0]) - 1.0).abs() <= PLACEMENT_TOLERANCE
+}
+
+/// A saved curve where `placement` puts it. A curve that stays in place keeps
+/// its stored numbers.
+fn placed(curve: &TextCurve, placement: &Transform) -> Option<TextCurve> {
+    if *placement == Transform::identity() {
+        return Some(curve.clone());
+    }
+    match curve {
+        TextCurve::Line { origin, direction } => Some(TextCurve::Line {
+            origin: placement.apply_point(origin.get())?,
+            direction: placement.apply_vector(direction.get())?,
+        }),
+        TextCurve::Circle {
+            center,
+            axis,
+            ref_direction,
+            radius,
+        } => Some(TextCurve::Circle {
+            center: placement.apply_point(center.get())?,
+            axis: placement.apply_vector(axis.get())?,
+            ref_direction: placement.apply_vector(ref_direction.get())?,
+            radius: *radius,
+        }),
+        _ => None,
+    }
 }
 
 /// A saved point in the frame of its view, whose y axis is up.
