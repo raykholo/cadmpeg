@@ -68,6 +68,7 @@ use crate::loss::FreecadLossCode;
 use crate::native::{id_key, payload_of, ObjectRecord, PropertyRecord};
 
 mod key;
+mod repeated;
 
 use key::Key;
 
@@ -688,7 +689,8 @@ fn tip_state_ids(
             if let Some(topology) = drained.get_mut(key) {
                 if !topology.bodies.is_empty() {
                     topology.finalize();
-                    let map = matches(topology, &mut current.resolved)?;
+                    let mut map = matches(topology, &mut current.resolved)?;
+                    repeated::pair(topology, &current.resolved.records, &mut map)?;
                     for id in topology
                         .edges
                         .iter()

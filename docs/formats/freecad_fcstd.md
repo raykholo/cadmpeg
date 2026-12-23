@@ -1388,7 +1388,11 @@ state includes the carrier records its topology references, including carriers s
 another stored shape. The same closure applies to the current state of each
 document Group member. Carrier references are closed before full-snapshot matching (§5.4). The `Tip`'s
 `Shape` repeats the body's own `Shape`; where the body's own `Shape` holds no shape, the `Tip`'s
-holds the body's current state. The `AddSubShape` of `Pad`, `Pocket`, `Revolution`, `Groove`,
+holds the body's current state. The body's copy can leave out pcurves, write a zero with the other
+sign, and store a curve once for each edge that the `Tip`'s copy shares it between, so a face or edge
+of the `Tip`'s shape that full-snapshot matching leaves unpaired is the face or edge of the body's
+shape with the same geometry and the same vertex positions, where each shape has only one. The
+`AddSubShape` of `Pad`, `Pocket`, `Revolution`, `Groove`,
 `Hole`, and every `Additive` and `Subtractive` feature holds the feature's tool body, an
 evaluation of its own; a document that names the tool shape by the feature's effect stores it as
 `AddShape` or `SubShape`. Every other intermediate shape (a sketch's or a datum's shape, a binder's
