@@ -64,6 +64,7 @@ fn complete_local_system_rejects_a_nonfinite_slot() {
     let cache = ScalarCache {
         entries: vec![1.0, f64::NAN],
         paired_byte_1_by_tail: BTreeMap::new(),
+        ..ScalarCache::default()
     };
     let mut body = Vec::new();
     for _ in 0..9 {
@@ -85,6 +86,7 @@ fn positional_torus_prefix_holds_the_admitted_finite_frame() {
     let finite = ScalarCache {
         entries: vec![1.0],
         paired_byte_1_by_tail: BTreeMap::new(),
+        ..ScalarCache::default()
     };
     let (frame, cursor) = decode_positional_torus_local_system_prefix(&body, &finite)
         .expect("the twelve finite coordinates are admitted");
@@ -94,6 +96,7 @@ fn positional_torus_prefix_holds_the_admitted_finite_frame() {
     let nonfinite = ScalarCache {
         entries: vec![f64::NAN],
         paired_byte_1_by_tail: BTreeMap::new(),
+        ..ScalarCache::default()
     };
     assert!(decode_positional_torus_local_system_prefix(&body, &nonfinite).is_none());
 }
