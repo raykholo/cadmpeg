@@ -308,31 +308,23 @@ fn length(metres: f64) -> Result<Dimension<Length>, String> {
         .ok_or_else(|| "a stored length is not finite".to_owned())
 }
 
-/// The charges of an extrusion that ends at a key point (§6.2). `sides_proved`
-/// states that a limit to both sides is known to reach the same distance on
-/// each side.
+/// The charge of an extrusion that ends at a key point (§6.2).
 pub(crate) fn charge_key_point(
     operation: &FeatureOperation,
     object: u32,
-    sides_proved: bool,
     losses: &mut Vec<LossNote>,
 ) {
     let FeatureOperation::Extrude(extrude) = operation else {
         return;
     };
     let at_point = |limit: &Limit<Length>| matches!(limit, Limit::ToPoint(_));
-    let (key_point, both) = match &extrude.span {
-        Some(Span::Between { start, end }) => (at_point(start) || at_point(end), false),
+    let key_point = match &extrude.span {
+        Some(Span::Between { start, end }) => at_point(start) || at_point(end),
         Some(Span::Symmetric {
             limit: Some(limit), ..
-        }) => (at_point(limit), true),
-        _ => (false, false),
+        }) => at_point(limit),
+        _ => false,
     };
-    if key_point && both && !sides_proved {
-        losses.push(SolidEdgeLossCode::FeatureKeyPointSidesAssumed.note(format!(
-            "feature object {object:#x}: the extent to both sides is assumed to reach the key point on one side and the same distance on the other"
-        )));
-    }
     if key_point {
         losses.push(SolidEdgeLossCode::FeatureKeyPointPickAssumed.note(format!(
             "feature object {object:#x}: the key point limit uses the topology proxy identifier as a native vertex pick; its portable persistent topology reference is not resolved"
@@ -1251,7 +1243,7 @@ pub(crate) fn project(
                         entry.object
                     )));
                 }
-                charge_key_point(&operation, entry.object, false, losses);
+                charge_key_point(&operation, entry.object, losses);
                 if let (Some(combined), FeatureOperation::Extrude(extrude)) =
                     (&combined, &mut operation)
                 {

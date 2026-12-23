@@ -802,7 +802,6 @@ fn a_key_point_extent_to_both_sides_is_symmetric_about_the_profile() {
         assert!((point.resolved.as_ref().unwrap().get().z - 20.0).abs() < EPS_VALUE);
         assert_eq!(design_errors(&result), Vec::<String>::new());
         let codes = codes(&result);
-        assert!(codes.contains(&"feature.key-point-sides-assumed".to_owned()));
         assert!(codes.contains(&"feature.key-point-pick-assumed".to_owned()));
         assert!(!codes.contains(&"feature.extent-unread".to_owned()));
     }

@@ -95,7 +95,6 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureOpenProfileSideUnread,
     FeatureOpenProfileSideAssumed,
     FeatureKeyPointPickAssumed,
-    FeatureKeyPointSidesAssumed,
     FeatureLimitPlanesAssumed,
     FeatureLimitOrderAssumed,
     FeatureLimitBodyAssumed,
@@ -452,10 +451,6 @@ impl SolidEdgeLossCode {
             ),
             Self::FeatureLoftGuidesAssumed => (
                 "feature.loft-guides-assumed",
-                LossTaxonomy::DecodeDiagnostic,
-            ),
-            Self::FeatureKeyPointSidesAssumed => (
-                "feature.key-point-sides-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
             Self::FeatureLimitPlanesAssumed => (

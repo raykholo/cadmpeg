@@ -475,7 +475,6 @@ fn a_surface_ends_at_the_key_point_of_each_direction() {
     assert_eq!(point_of(end), [-50.0, -30.0, 0.0]);
     assert_eq!(point_of(start), [50.0, 30.0, 40.0]);
     assert!(charges(&result, "feature.key-point-pick-assumed"));
-    assert!(!charges(&result, "feature.key-point-sides-assumed"));
 }
 
 #[test]
@@ -492,7 +491,6 @@ fn a_symmetric_surface_to_a_key_point_reaches_it_on_each_side() {
     };
     assert_eq!(point_of(limit), [-50.0, -30.0, 0.0]);
     assert!(charges(&result, "feature.key-point-pick-assumed"));
-    assert!(!charges(&result, "feature.key-point-sides-assumed"));
 }
 
 #[test]

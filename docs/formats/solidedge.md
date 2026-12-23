@@ -1047,9 +1047,13 @@ and a native vertex pick that names the proxy object. It charges
 `feature.key-point-pick-assumed` because the proxy identifier is used as
 the pick name and its portable persistent topology reference is unresolved.
 With side `3` the object names one point and the feature names no second
-limit. The decoder reads a symmetric extent whose limit is that point and
-charges `feature.key-point-sides-assumed`: side `3` extends every other
-extruded extent equally to both sides.
+limit. The extent reaches the distance of the key point from the profile plane,
+along the profile normal, on each side of that plane. The total is twice that
+distance. A finite depth with side `3` is different: it is the total of both
+sides (§6.3). The decoder reads a symmetric extent whose limit is the point. A
+feature with side `3` can keep a second extent from an earlier two-direction
+state; that extent has no effect, and the decoder does not read it. This rule is
+observed on protrusions, cutouts and extruded surfaces.
 A missing extent or vertex slot, a zero reference, or a reference outside
 the cluster leaves the feature unresolved with `feature.extent-unread`.
 The retained finite depth does not replace the point limit. A wrong extent
