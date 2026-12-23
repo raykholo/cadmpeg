@@ -152,8 +152,8 @@ impl Profile {
     }
 }
 
-/// A circle or arc in model space: the points `centre + u cos t + v sin t`
-/// for `t` from `start` through `sweep` radians.
+/// A circle, an ellipse or an arc of one in model space: the points
+/// `centre + u cos t + v sin t` for `t` from `start` through `sweep` radians.
 struct ModelArc {
     centre: Vector3,
     u: Vector3,
@@ -919,6 +919,33 @@ fn profile_geometry(ir: &CadIr, id: &SketchId, frame: FrameValue) -> Profile {
                     sweep: (end.get() - start.get()).rem_euclid(std::f64::consts::TAU),
                 });
             }
+            PlanarCurve::Ellipse {
+                center,
+                major,
+                radii: [first, second],
+                range,
+            } => {
+                let (c, [du, dv]) = (center.get(), major.get());
+                let (first, second) = (first.get(), second.get());
+                let [start, sweep] = range.map_or([0.0, std::f64::consts::TAU], |[start, end]| {
+                    let sweep = (end.get() - start.get()).rem_euclid(std::f64::consts::TAU);
+                    [start.get(), sweep]
+                });
+                let combined = |across: f64, up: f64| {
+                    Vector3::new(
+                        x.x * across + y.x * up,
+                        x.y * across + y.y * up,
+                        x.z * across + y.z * up,
+                    )
+                };
+                arcs.push(ModelArc {
+                    centre: model_point(&frame, c.u, c.v),
+                    u: combined(first * du, first * dv),
+                    v: combined(-second * dv, second * du),
+                    start,
+                    sweep,
+                });
+            }
             _ => {}
         }
     }
@@ -1036,32 +1063,8 @@ pub(crate) fn project(
                 } else {
                     open_side::read(ir, cluster, types, &object, end, &profiles, &run)
                 };
-                match open_side {
-                    Ok((options, several)) => {
-                        if !options.is_empty() {
-                            losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(
-                                format!(
-                                    "feature object {:#x}: the side of the open profile is assumed to follow the walk that the member with the lowest object key sets, with the profile normal towards the viewer",
-                                    object.id
-                                ),
-                            ));
-                        }
-                        if several {
-                            losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(
-                                format!(
-                                    "feature object {:#x}: the profile has several open chains; its side is assumed to select the material of each chain",
-                                    object.id
-                                ),
-                            ));
-                        }
-                        if let FeatureOperation::Extrude(extrude) = &mut operation {
-                            extrude.native_options.extend(options);
-                        }
-                    }
-                    Err(reason) => losses.push(
-                        SolidEdgeLossCode::FeatureOpenProfileSideUnread
-                            .note(format!("feature object {:#x}: {reason}", object.id)),
-                    ),
+                if let FeatureOperation::Extrude(extrude) = &mut operation {
+                    open_side::state(open_side, object.id, &mut extrude.native_options, losses);
                 }
                 if profile_side_unread {
                     losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
@@ -1143,9 +1146,10 @@ pub(crate) fn project(
                 Ok(operation)
             })(),
             Shape::Revolve { cut } => {
-                let sketch = end
+                let stored = end
                     .checked_add(crate::sketches::PROFILE_AFTER_NAME)
-                    .and_then(|at| View::u32_le_at(object.bytes, at))
+                    .and_then(|at| View::u32_le_at(object.bytes, at));
+                let sketch = stored
                     .and_then(|profile| {
                         crate::sketches::stated_sketch(ir, &id, profile, "revolution").ok()
                     })
@@ -1160,6 +1164,15 @@ pub(crate) fn project(
                 revolve(cluster, types, &object, end, &profile, losses).map(|mut operation| {
                     if let FeatureOperation::Revolve(ref mut definition) = operation {
                         definition.output = output(cut);
+                        let run = ProfileRun {
+                            sketches: std::slice::from_ref(&profile.id),
+                            geometry: std::slice::from_ref(&profile),
+                            stored: 1,
+                        };
+                        let profiles = stored.as_slice();
+                        let side =
+                            open_side::read(ir, cluster, types, &object, end, profiles, &run);
+                        open_side::state(side, object.id, &mut definition.native_options, losses);
                     }
                     operation
                 })

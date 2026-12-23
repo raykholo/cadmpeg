@@ -590,7 +590,7 @@ A second member table follows. The second member table starts at the end of the 
 | 17 | `u32` entry count `c` |
 | 21 | `c` `u32` member identifiers |
 
-The count `c` is not more than `n`. The entries of the two tables pair by
+The table has this form in older and newer documents. The count `c` is not more than `n`. The entries of the two tables pair by
 index up to the first entry of the second table that repeats a different
 entry of the first one. When both entries of a pair name a curve, the two
 curves have the same ends, and the decoder states the curve of the first
@@ -598,8 +598,9 @@ table.
 
 An entry of the first table can name no profile item: its object is deleted
 or absent, or the identifier now belongs to an object of another kind. A
-profile item is a dimension or an object whose class name ends in `2d`. When
-the paired entry of the second table names a line, circle, arc or spline, the
+profile item is a dimension, an elliptical arc or an object whose class name
+ends in `2d`. When
+the paired entry of the second table names a line, circle, arc, elliptical arc or spline, the
 decoder reads that curve as the member and charges
 `sketch.current-member-assumed`. The deleted and unread readings above do not
 apply to that entry.
@@ -608,6 +609,10 @@ A paired curve of the identifier `0xFFFFFFFF` can be the axis line of a
 revolved profile. The decoder states it, with the same loss, only when it is a
 line and each of its ends meets one curve end that meets no other curve end. It
 does not state a line that has the same two ends as a line of the profile.
+The paired object can also be a `CLSID_JMTopologyProxy` object, which is not a
+curve. The profile of the revolved feature is then open when its curves do not
+close it. The decoder states no closing line, and the profile side gives the
+material (§6.2).
 A paired curve of the identifier `0xFFFFFFFD` is not a boundary curve of the
 profile. It is not stated.
 
@@ -645,6 +650,27 @@ axis towards the local y axis. The byte at offset 34 is the direction in
 which the arc runs from the start angle to the end angle: `1` from the local
 x axis towards the local y axis, `0` in the opposite sense. Any other value is
 read as `1` with `sketch.arc-direction-assumed`.
+
+A member of class `Elliptical Arc Object` is an arc of an ellipse, in an
+object of 71 bytes. Lengths are in the profile frame:
+
+| Offset | Field |
+| ---: | --- |
+| 10 | two `f64`: centre x and y |
+| 26 | two `f64`: x and y of the axis vector |
+| 42 | `f64` ratio of the other radius to the length of the axis vector |
+| 50 | `u8` direction, with the values of an arc |
+| 51 | `f64` start angle |
+| 59 | `f64` end angle |
+
+The length of the axis vector is one radius. An angle `t` gives the point
+centre + cos `t` · `a` + ratio · sin `t` · `b`, where `a` is the axis vector
+and `b` is `a` turned by 90 degrees from the local x axis towards the local y
+axis. The end angle agrees with this rule. The decoder reads the start angle
+with the same rule and charges `sketch.elliptical-arc-assumed` (DR-3807). When
+the ratio is more than `1`, the sketch states the other radius as the major
+one and turns both angles by 90 degrees. A zero axis vector or a ratio that is
+not positive makes the member unread with `sketch.unread`.
 
 A member of class `CLSID_JBspCurve2d` is a spline curve.
 The `u32` at object offset 18 is the pole count `n`.
@@ -702,8 +728,8 @@ The decoder states one sketch for each profile in all other cases:
   closes alone.
 - The profiles have different planes or opposite normals.
 - Curves cross or touch, or a chain stays open after all profiles are joined.
-- A profile holds a spline or a curve that does not read, or the profile is a
-  standalone sketch (§5.1).
+- A profile holds a spline, an elliptical arc or a curve that does not read, or
+  the profile is a standalone sketch (§5.1).
 
 A feature with function `JMLoftedProtrusionFunction` stores the identifiers
 of its section profiles in loft order. The first is the `u32` 72 bytes after
@@ -890,7 +916,7 @@ feature, value `2` sweeps towards the profile normal and value `1` away
 from it. Value `6` extends a cutout of kind `14` or `16` to both sides of the
 profile plane.
 
-The profile side is a `Double Value Object` of an extruded feature. Value `1`
+The profile side is a `Double Value Object` of an extruded or revolved feature. Value `1`
 is the left side of the profile and value `2` is the right side. The slot
 names no object in the first feature of a document. For a closed profile, the
 profile side does not change the extent, the side or the geometry of the
@@ -910,9 +936,16 @@ open profile, the direction that left and right refer to is not settled
   viewer. Value `2` selects the right.
 - The selected side is the material that a cutout removes and that a protrusion
   adds.
-- The same walk applies to lines, arcs and clamped splines. An arc travels from
-  its stored start angle to its stored end angle in its stored direction. A
+- The same walk applies to lines, arcs, elliptical arcs and clamped splines. An
+  arc travels from its stored start angle to its stored end angle in its stored
+  direction. A
   clamped spline travels from its first pole to its last pole.
+
+A revolved feature with an open profile uses the same rules. Its profile does
+not have to end on the revolution axis: the open ends can lie on the body or
+outside it. The selected side is a side of the profile in the profile plane,
+and the revolution sweeps it. The decoder does not close the profile along the
+axis.
 
 The decoder states `solidedge:open-profile-side` as native text `left` or
 `right` relative to the first curve of the chain in the sketch, in the
@@ -1410,6 +1443,14 @@ object stores:
 | 106 | `u32` identifier of the `CLSID_JMPart` object with function `JMFastPatternFunction` |
 | 337 | `u32` identifier of the seed feature |
 
+An older group form stores both identifiers later. The decoder uses it when
+offset 107, and not offset 106, names the pattern part (§4.2):
+
+| Offset | Field |
+| ---: | --- |
+| 107 | `u32` identifier of the pattern part |
+| 339 | `u32` identifier of the seed feature |
+
 The profile of the `JMFastPatternFunction` object (§5.3) has one
 `CLSID_JPattern2d` member.
 
@@ -1424,6 +1465,13 @@ occurrence of the GUID `{0145EEC0-1602-11CE-B7EE-08003601E53B}` in it. With
 | `E` + 30 | `u32` second count |
 | `E` + 34 | `f64` first spacing, or the angle between instances |
 | `E` + 42 | `f64` second spacing |
+
+An older object of class `Rectangular Pattern Object` can store each of these
+fields 8 bytes earlier: the kind at `E` + 6, the counts at `E` + 18 and
+`E` + 22, and the spacings at `E` + 26 and `E` + 34. The decoder uses this form
+only when the word at `E` + 14 is not a pattern kind and the word at `E` + 6 is
+`2`. This class name does not state the kind: a circular pattern uses it too.
+The rectangular kind of the earlier form is not read. `feature.legacy-operands-assumed` applies.
 
 The `CLSID_JPattern2d` object references its sketch geometry by
 `u32` triples of `0x10`, `0x80000000` and an object identifier. A

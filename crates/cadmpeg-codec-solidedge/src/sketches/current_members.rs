@@ -7,14 +7,18 @@ use std::collections::BTreeMap;
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 
-use super::{ARC_CLASS, ASSUMED_EMPTY_MEMBER, CIRCLE_CLASS, LINE_CLASS, SPLINE_CLASS, WORD};
+use super::{
+    ARC_CLASS, ASSUMED_EMPTY_MEMBER, CIRCLE_CLASS, ELLIPTICAL_ARC_CLASS, LINE_CLASS, SPLINE_CLASS,
+    WORD,
+};
 use crate::extents::DIMENSION_CLASS;
 use crate::layout::{profile_2d, profile_2d_current_members as current};
 use crate::psm::{Cluster, Object, TypeTable};
 
 /// Distance in millimetres within which two curve ends are one point.
 pub(crate) const EPS_ENDPOINT: f64 = 1e-6;
-/// The last letters of the class name of every profile item but a dimension.
+/// The last letters of the class name of every profile item but a dimension and
+/// an elliptical arc.
 const PROFILE_ITEM_SUFFIX: &str = "2d";
 
 /// The second member table of `list`, whose first table has `first` entries.
@@ -68,11 +72,13 @@ pub(super) fn replacements(
         if first.contains(&new) {
             break;
         }
-        let names_item = class_of(old)
-            .is_some_and(|class| class == DIMENSION_CLASS || class.ends_with(PROFILE_ITEM_SUFFIX));
+        let names_item = class_of(old).is_some_and(|class| {
+            matches!(class, DIMENSION_CLASS | ELLIPTICAL_ARC_CLASS)
+                || class.ends_with(PROFILE_ITEM_SUFFIX)
+        });
         let names_curve = matches!(
             class_of(new),
-            Some(LINE_CLASS | CIRCLE_CLASS | ARC_CLASS | SPLINE_CLASS)
+            Some(LINE_CLASS | CIRCLE_CLASS | ARC_CLASS | ELLIPTICAL_ARC_CLASS | SPLINE_CLASS)
         );
         if old != ASSUMED_EMPTY_MEMBER && !names_item && names_curve {
             found.insert(index, new);
@@ -85,7 +91,9 @@ pub(super) fn replacements(
 /// with no end, and an error a curve whose ends are not known.
 pub(crate) fn curve_ends(curve: &PlanarCurve) -> Result<Option<[(f64, f64); 2]>, ()> {
     match curve {
-        PlanarCurve::Point(_) | PlanarCurve::Circle { .. } => Ok(None),
+        PlanarCurve::Point(_)
+        | PlanarCurve::Circle { .. }
+        | PlanarCurve::Ellipse { range: None, .. } => Ok(None),
         PlanarCurve::Line { start, end } => {
             let (a, b) = (start.get(), end.get());
             Ok(Some([(a.u, a.v), (b.u, b.v)]))
@@ -99,6 +107,19 @@ pub(crate) fn curve_ends(curve: &PlanarCurve) -> Result<Option<[(f64, f64); 2]>,
             let (c, r) = (center.get(), radius.get());
             let at = |angle: f64| (c.u + r * angle.cos(), c.v + r * angle.sin());
             Ok(Some([at(start.get()), at(end.get())]))
+        }
+        PlanarCurve::Ellipse {
+            center,
+            major,
+            radii: [first, second],
+            range: Some(range),
+        } => {
+            let (c, [x, y]) = (center.get(), major.get());
+            Ok(Some(range.map(|angle| {
+                let along = first.get() * angle.get().cos();
+                let across = second.get() * angle.get().sin();
+                (c.u + along * x - across * y, c.v + along * y + across * x)
+            })))
         }
         PlanarCurve::Nurbs(spline) => {
             // The reader takes the order from the first knot, so the start is
