@@ -106,17 +106,16 @@ pub(crate) fn project(
             .and_then(|object| {
                 let mut plane = plane(&object)?;
                 let placed = plane.resolved.as_ref().ok_or("the plane has no position")?;
-                let unfollowed = match parents::inputs(cluster, types, &object, placed, &earlier) {
-                    Ok(inputs) => {
-                        plane.inputs = inputs;
-                        None
-                    }
-                    Err(reason) => Some(reason),
-                };
-                Ok((plane, unfollowed))
+                let followed = parents::inputs(cluster, types, &object, placed, &earlier, ir).map(
+                    |followed| {
+                        plane.inputs = followed.inputs;
+                        followed.assumed
+                    },
+                );
+                Ok((plane, followed))
             });
         match result {
-            Ok((plane, unfollowed)) => {
+            Ok((plane, followed)) => {
                 if let Some(feature) = feature_indices
                     .get(&feature_id(entry.object))
                     .and_then(|&i| ir.design.features.get_mut(i))
@@ -125,21 +124,27 @@ pub(crate) fn project(
                     feature.definition.operation = FeatureOperation::Datum(Box::new(Datum {
                         element: DatumElement::Plane(plane),
                         link: None,
-                        native_options: if unfollowed.is_some() {
+                        native_options: if followed.is_err() {
                             stored_options(cluster, types, entry.object)
                         } else {
                             NativeOptions::new()
                         },
                         source_settings: BTreeMap::new(),
                     }));
-                    let Some(reason) = unfollowed else {
-                        losses.push(SolidEdgeLossCode::FeaturePlaneOriginAssumed.note(format!(
-                            "reference-plane object {:#x}: the plane follows its parents; no \
-                             known operand states its origin in the plane, or its x axis where no \
-                             operand directs it, and both are stated at their stored position",
-                            entry.object
-                        )));
-                        continue;
+                    let reason = match followed {
+                        Ok(assumed) => {
+                            if let Some(assumed) = assumed {
+                                losses.push(SolidEdgeLossCode::FeaturePlaneOriginAssumed.note(
+                                    format!(
+                                        "reference-plane object {:#x}: the plane follows its \
+                                         parents; {assumed}",
+                                        entry.object
+                                    ),
+                                ));
+                            }
+                            continue;
+                        }
+                        Err(reason) => reason,
                     };
                     let unread = unread_construction(cluster, types, entry.object);
                     if !unread.is_empty() {

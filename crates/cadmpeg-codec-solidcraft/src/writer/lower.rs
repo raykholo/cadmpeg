@@ -49,6 +49,8 @@ pub(super) struct Lineage {
     pub body_ids: BTreeMap<BodyId, String>,
     pub datum_planes: BTreeMap<FeatureId, u64>,
     pub datum_plane_frames: BTreeMap<FeatureId, PlaneFrame>,
+    /// The datum planes written fixed because they have no live form.
+    pub frozen_planes: Vec<FeatureId>,
     pub splits: BTreeMap<FeatureId, SplitFaceMeta>,
     pub losses: RefCell<Vec<cadmpeg_ir::report::loss::LossNote>>,
     pub sketch_frames: BTreeMap<SketchId, ([f64; 3], [f64; 3])>,

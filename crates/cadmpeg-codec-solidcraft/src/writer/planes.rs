@@ -7,15 +7,18 @@
 //! anchored at the face point so the datum frame matches the emitted origin.
 //! The plane then follows the face. An unread offset
 //! parent is recovered when the resolved frame is that offset of one principal
-//! plane and the offset's number agrees. Anything else is refused. A
-//! parameterized plane is never frozen into a custom frame.
+//! plane and the offset's number agrees. A datum plane with resolved frame and
+//! literal values whose inputs have no live form here (several inputs, or one
+//! source-only pick) is written fixed, and the export report states the cut.
+//! Anything else is refused. A parameterized plane is never frozen into a
+//! custom frame.
 
 use std::collections::BTreeMap;
 
 use cadmpeg_core::{json, CodecError};
 use cadmpeg_ir::design::construction::{
-    kinds, Construction, ConstructionInput, ConstructionKind, FrameValue, InputReference,
-    PlaneValue, Relation, ScalarDimension, Subject,
+    kinds, AnyConstruction, Construction, ConstructionInput, ConstructionKind, FrameValue,
+    InputReference, PlaneValue, Relation, ScalarDimension, Subject,
 };
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::parameter::ParameterValue;
@@ -62,6 +65,64 @@ pub(super) fn construction_plane_ref(
     ownership: PlaneOwnership<'_>,
 ) -> Result<LoweredPlane, CodecError> {
     plane_ref(ir, plane, lineage, Some(ownership))
+}
+
+/// The resolved frame of a datum plane that has no live form, as a custom
+/// plane. `None` for a plane that must stay a refusal.
+pub(super) fn frozen_plane(plane: &Construction<kinds::Plane>) -> Option<LoweredPlane> {
+    if has_native_options(plane)
+        || !plane.after.is_empty()
+        || plane.solution.is_some()
+        || !literal(&plane.inputs)
+    {
+        return None;
+    }
+    let source_only = matches!(plane.inputs.as_slice(), [input] if picks_source_only(input));
+    if plane.inputs.len() < 2 && !source_only {
+        return None;
+    }
+    let resolved = plane.resolved.as_ref()?;
+    Some(LoweredPlane {
+        plane: custom_plane(resolved),
+        frame: frame_of(resolved),
+    })
+}
+
+/// Whether no input, at any depth, binds a parameter.
+fn literal(inputs: &[ConstructionInput]) -> bool {
+    inputs.iter().all(|input| {
+        let value = matches!(
+            input.value,
+            None | Some(
+                ScalarDimension::Length(Dimension::Literal(_))
+                    | ScalarDimension::Angle(Dimension::Literal(_))
+                    | ScalarDimension::Ratio(Dimension::Literal(_))
+            )
+        );
+        value
+            && match &input.reference {
+                Some(InputReference::Built(built)) => match built.as_ref() {
+                    AnyConstruction::Point(built) => literal(&built.inputs),
+                    AnyConstruction::Direction(built) => literal(&built.inputs),
+                    AnyConstruction::Axis(built) => literal(&built.inputs),
+                    AnyConstruction::Plane(built) => literal(&built.inputs),
+                    AnyConstruction::Frame(built) => literal(&built.inputs),
+                    AnyConstruction::Curve(built) => literal(&built.inputs),
+                },
+                Some(InputReference::Picks(_)) | None => true,
+            }
+    })
+}
+
+/// Whether the input picks one entity that only the source can name.
+fn picks_source_only(input: &ConstructionInput) -> bool {
+    let Some(InputReference::Picks(selection)) = &input.reference else {
+        return false;
+    };
+    let Picks::Named(picks) = &selection.picks else {
+        return false;
+    };
+    matches!(picks.as_slice(), [pick] if matches!(pick.target, PickTarget::Native { .. }))
 }
 
 pub(super) fn mirror_plane_ref(

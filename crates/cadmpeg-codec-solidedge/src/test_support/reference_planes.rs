@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{cluster_and_map, document, navigator_body, put_reals, put_words, type_table, Object};
+use super::{
+    arc_body, cluster_and_map, document, navigator_body, profile_2d_body, profile_body, put_reals,
+    put_words, type_table, Object, ProfileFrame,
+};
 
 /// The object offsets of the counted construction function name of a synthetic
 /// plane, and of its end.
@@ -31,6 +34,11 @@ pub(crate) enum PlanePart {
     /// A straight edge of one metre: its start and direction.
     Edge([f64; 3], [f64; 3]),
     Vertex([f64; 3]),
+    /// A listed profile on a frame, with the object of its member list.
+    Profile(ProfileFrame, u32),
+    ProfileList(Vec<u32>),
+    /// A counterclockwise arc about the profile origin: radius, start, end.
+    Arc(f64, f64, f64),
 }
 
 fn proxy(class: [u8; 6], kind: Option<u8>, reals: &[f64]) -> Vec<u8> {
@@ -53,7 +61,7 @@ fn plane_body(point: [f64; 3], normal: [f64; 3], x_axis: [f64; 3]) -> Vec<u8> {
 }
 
 /// A document whose base planes are the objects 1 (XY), 2 (YZ) and 3 (XZ), and
-/// whose navigator lists the planes of `parts` in order.
+/// whose navigator lists the planes and profiles of `parts` in order.
 pub(crate) fn driven_planes_document(parts: &[(u32, PlanePart)]) -> Vec<u8> {
     let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
     let mut objects: Vec<_> = [(z, x), (x, y), ([0.0, -1.0, 0.0], x)]
@@ -107,6 +115,14 @@ pub(crate) fn driven_planes_document(parts: &[(u32, PlanePart)]) -> Vec<u8> {
             PlanePart::Vertex(point) => {
                 (4, proxy([0x72, 0xc7, 0xd4, 0x1d, 0x15, 0x3a], None, point))
             }
+            PlanePart::Profile(frame, list) => {
+                listed.push(*id);
+                (5, profile_body(frame, *list, 0))
+            }
+            PlanePart::ProfileList(members) => (6, profile_2d_body(members)),
+            PlanePart::Arc(radius, start, end) => {
+                (7, arc_body(&[0.0, 0.0, *radius, *start, *end], 1))
+            }
         };
         objects.push(Object {
             id: *id,
@@ -128,6 +144,9 @@ pub(crate) fn driven_planes_document(parts: &[(u32, PlanePart)]) -> Vec<u8> {
         "Double Value Object",
         "CLSID_JDim",
         "CLSID_JMTopologyProxy",
+        "CLSID_JProfile",
+        "CLSID_JProfile2d",
+        "CLSID_JArc2d",
     ];
     document(&[
         ("PSMcluster0", cluster),

@@ -717,6 +717,8 @@ struct FreezeCut {
     targets: Vec<NonBlankString>,
     trigger: FeatureId,
     frozen: Vec<FeatureId>,
+    /// A datum plane written fixed, which severs its links to live features.
+    fixed_plane: bool,
 }
 
 #[cfg(test)]
@@ -894,7 +896,7 @@ fn serialize_features(
                     .as_ref()
                     .and_then(|id| assembly.components.get(id))
                     .is_some_and(|&id| id != 0);
-                let lowered_plane = super::planes::construction_plane_ref(
+                let lowered_plane = match super::planes::construction_plane_ref(
                     ir,
                     plane,
                     &lowered.lineage,
@@ -902,7 +904,22 @@ fn serialize_features(
                         non_root_component,
                         body_components,
                     },
-                )?;
+                ) {
+                    Err(CodecError::NotImplemented(reason)) => {
+                        let Some(frozen) = super::planes::frozen_plane(plane) else {
+                            return Err(CodecError::NotImplemented(reason));
+                        };
+                        let feature = &item.feature.id;
+                        lowered.lineage.losses.borrow_mut().push(
+                            SolidcraftLossCode::WriterDatumPlaneFrozen.note(format!(
+                                "Feature {feature} has no live SolidCraft plane: {reason}. The plane is written fixed at its resolved frame and does not follow its inputs."
+                            )),
+                        );
+                        lowered.lineage.frozen_planes.push(feature.clone());
+                        frozen
+                    }
+                    result => result?,
+                };
                 lowered.lineage.datum_planes.insert(item.feature.id.clone(), item.id);
                 lowered.lineage.datum_plane_frames.insert(
                     item.feature.id.clone(),
@@ -1987,6 +2004,7 @@ fn build_document(
                     .map(|item| item.feature.id.clone());
                 if let (Some(targets), Some(trigger)) = (targets, trigger) {
                     freeze.push(FreezeCut {
+                        fixed_plane: false,
                         targets,
                         trigger,
                         frozen: lowered
@@ -2050,6 +2068,7 @@ fn build_document(
                     )),
                 );
                 freeze.push(FreezeCut {
+                    fixed_plane: false,
                     targets,
                     trigger: trigger.clone(),
                     frozen: vec![trigger.clone()],
@@ -2184,6 +2203,7 @@ fn build_document(
                         );
                         emitted = emitted_names(&downstream.sources, &downstream.records);
                         freeze.push(FreezeCut {
+                            fixed_plane: false,
                             targets: vec![import_name],
                             trigger: lowered
                                 .features
@@ -2262,6 +2282,17 @@ fn build_document(
             let subsumed = freeze.iter().map(|boundary| boundary.frozen.len()).sum();
             outcome_note(live, frozen_imports, subsumed, stored_imports)
         });
+    // After the import count: a fixed plane is a cut with no STEP import.
+    for plane in std::mem::take(&mut lowered.lineage.frozen_planes) {
+        if let Some(targets) = emitted.get(&plane) {
+            freeze.push(FreezeCut {
+                fixed_plane: true,
+                targets: targets.clone(),
+                trigger: plane.clone(),
+                frozen: vec![plane],
+            });
+        }
+    }
     let losses = std::mem::take(&mut *lowered.lineage.losses.borrow_mut());
     let lowering = lowering_report(
         ir,
@@ -2572,7 +2603,11 @@ fn lowering_report(
                 omitted,
                 joints,
                 &timeline_index,
-                live_from,
+                if cut.fixed_plane {
+                    usize::MAX
+                } else {
+                    live_from
+                },
             );
             freeze_boundaries.push(FreezeBoundary {
                 boundary_targets: cut.targets,
@@ -3201,6 +3236,47 @@ mod tests {
             output["features"][0]["plane"]["plane"]["origin"],
             json!([1.0, 2.0, 3.0])
         );
+    }
+
+    #[test]
+    fn a_datum_with_no_live_form_is_written_fixed_and_reported() {
+        let face = || PickTarget::Native { within: None };
+        let resolved = plane_value([1.0, 2.0, 3.0], UnitVector3::Z_AXIS, UnitVector3::X_AXIS);
+        let angle = || {
+            Some(ScalarDimension::Angle(Dimension::Literal(
+                cadmpeg_ir::scalar::Angle::new(0.5).unwrap(),
+            )))
+        };
+        for inputs in [
+            // Two inputs: an edge to turn about and an angle to a face.
+            vec![
+                plane_input(Relation::Coincident, face(), None, None),
+                plane_input(Relation::Angle, face(), angle(), None),
+            ],
+            // One input on a face that only the source names.
+            vec![plane_input(Relation::Coincident, face(), None, None)],
+        ] {
+            let mut ir = design::cube();
+            push_plane(&mut ir, constructed_plane(inputs, Some(resolved.clone())));
+            let id = ir.design.features.last().unwrap().id.clone();
+            let built = build_document(&ir, Encoding::Json, None).unwrap();
+            assert_eq!(built.frozen_imports, 0);
+            assert_eq!(built.document["features"][0]["plane"]["type"], "custom");
+            assert_eq!(
+                built.document["features"][0]["plane"]["plane"]["origin"],
+                json!([1.0, 2.0, 3.0])
+            );
+            assert_eq!(built.losses.len(), 1);
+            assert_eq!(
+                built.losses[0].code,
+                crate::loss::SolidcraftLossCode::WriterDatumPlaneFrozen.kind()
+            );
+            let [boundary] = built.lowering.freeze_boundaries.as_slice() else {
+                panic!("expected one cut")
+            };
+            assert_eq!(boundary.trigger_feature, id);
+            assert_eq!(boundary.frozen_features, vec![id]);
+        }
     }
 
     #[test]

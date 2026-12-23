@@ -89,6 +89,8 @@ pub(crate) enum SolidcraftLossCode {
     SplitSideInferred,
     /// The writer replaced an unsupported result or history prefix with STEP.
     WriterHistoryStepFallback,
+    /// A datum plane with no live form is written fixed at its resolved frame.
+    WriterDatumPlaneFrozen,
     /// A text parameter has no numeric value, so the writer omits it.
     WriterTextParameterOmitted,
     /// The sheet's parameters remain editable without the sheet layout.
@@ -148,6 +150,7 @@ impl SolidcraftLossCode {
         Self::PendingChangeUnread,
         Self::SplitSideInferred,
         Self::WriterHistoryStepFallback,
+        Self::WriterDatumPlaneFrozen,
         Self::WriterTextParameterOmitted,
         Self::WriterSpreadsheetLayoutOmitted,
         Self::WriterSketchTextOmitted,
@@ -197,6 +200,7 @@ impl SolidcraftLossCode {
             Self::PendingChangeUnread => "document.pending-change-unread",
             Self::SplitSideInferred => "history.split-side-inferred",
             Self::WriterHistoryStepFallback => "writer.history-step-fallback",
+            Self::WriterDatumPlaneFrozen => "writer.datum-plane-frozen",
             Self::WriterTextParameterOmitted => "writer.text-parameter-omitted",
             Self::WriterSpreadsheetLayoutOmitted => "writer.spreadsheet-layout-omitted",
             Self::WriterSketchTextOmitted => "writer.sketch-text-omitted",
@@ -252,6 +256,7 @@ impl SolidcraftLossCode {
             | Self::AssemblyLinksUndecoded
             | Self::PendingChangeUnread
             | Self::WriterHistoryStepFallback
+            | Self::WriterDatumPlaneFrozen
             | Self::WriterSketchTextOmitted
             | Self::WriterPositionHistoryBaked
             | Self::WriterSuppressedOccurrenceOmitted
@@ -279,6 +284,7 @@ impl SolidcraftLossCode {
             | Self::SketchConstraintNative
             | Self::SplitSideInferred
             | Self::WriterHistoryStepFallback
+            | Self::WriterDatumPlaneFrozen
             | Self::WriterPresentationFeatureOmitted
             | Self::WriterAssemblyMarkerOmitted
             | Self::WriterProductMarkerOmitted
@@ -397,6 +403,7 @@ mod tests {
                 "document.pending-change-unread",
                 "history.split-side-inferred",
                 "writer.history-step-fallback",
+                "writer.datum-plane-frozen",
                 "writer.text-parameter-omitted",
                 "writer.spreadsheet-layout-omitted",
                 "writer.sketch-text-omitted",
