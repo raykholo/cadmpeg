@@ -104,23 +104,7 @@ pub(super) fn project(
         );
     }
     sweep_trajectory::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline, losses)?;
-    for record in &timeline {
-        if !matches!(&record.operation, Operation::Round(round) if round.radius.is_some()) {
-            continue;
-        }
-        let Some(key) = crate::identity::numbered_identity(record.id.as_str(), names::FEATURE)
-        else {
-            continue;
-        };
-        if crate::decode::feature_history::round::round_radius_rests_on_chord(
-            scan, ir, carriers, key,
-        )? {
-            losses.push(crate::loss::CreoLossCode::FeatureRoundSweepAssumed.note(format!(
-                "The round radius is read from an edge chord with equal components across the axis, which assumes a quarter turn: {}",
-                record.id
-            )));
-        }
-    }
+    losses.extend(round_sweep_loss_notes(scan, ir, carriers, &timeline)?);
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
@@ -752,6 +736,35 @@ fn path_sweep_loss_notes<'a>(
         )));
     }
     notes
+}
+
+/// One note for each round in `timeline` whose stated radius rests on the
+/// quarter turn assumed for an edge chord.
+fn round_sweep_loss_notes(
+    scan: &ContainerScan,
+    ir: &CadIr,
+    carriers: &SourceUnitCarriers,
+    timeline: &[&FeatureRecord],
+) -> Result<Vec<LossNote>, CodecError> {
+    let mut notes = Vec::new();
+    for record in timeline {
+        if !matches!(&record.operation, Operation::Round(round) if round.radius.is_some()) {
+            continue;
+        }
+        let Some(key) = crate::identity::numbered_identity(record.id.as_str(), names::FEATURE)
+        else {
+            continue;
+        };
+        if crate::decode::feature_history::round::round_radius_rests_on_chord(
+            scan, ir, carriers, key,
+        )? {
+            notes.push(crate::loss::CreoLossCode::FeatureRoundSweepAssumed.note(format!(
+                "The round radius is read from an edge chord with equal components across the axis, which assumes a quarter turn: {}",
+                record.id
+            )));
+        }
+    }
+    Ok(notes)
 }
 
 /// The loss notes of the flange features among `operations`: every flange
