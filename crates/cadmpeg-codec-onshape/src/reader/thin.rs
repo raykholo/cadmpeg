@@ -193,10 +193,10 @@ pub(super) fn feature(
                 if entity.get("btType").and_then(Value::as_str) == Some("BTMSketchCurve-4") =>
             {
                 closed = true;
-                clockwise = geometry
-                    .get("clockwise")
-                    .and_then(Value::as_bool)
-                    .ok_or("stored thin curve sense is missing")?;
+                if geometry.get("clockwise").and_then(Value::as_bool).is_none() {
+                    return Err("stored thin curve sense is missing".into());
+                }
+                clockwise = super::regions::side_clockwise(entity)?;
             }
             _ => return Err("stored thin curve direction is unresolved".into()),
         }

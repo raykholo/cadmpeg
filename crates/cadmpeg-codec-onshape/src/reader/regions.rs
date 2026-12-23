@@ -321,13 +321,7 @@ fn face_region(
                 trimmed_conic = true;
             }
         }
-        let clockwise = super::boolean_field(
-            inputs
-                .sketch_entity(native, source_id)?
-                .get("geometry")
-                .unwrap_or(&Value::Null),
-            "clockwise",
-        )?;
+        let clockwise = side_clockwise(inputs.sketch_entity(native, source_id)?)?;
         resolved.side =
             side.as_i64().ok_or("boundary side is missing")? * if clockwise { -1 } else { 1 };
         outside &= resolved.side == -1;
@@ -2277,6 +2271,19 @@ fn conic_interval(
         range: Some([start, end]),
     };
     Ok(axes.major_first().range.unwrap_or([start, end]))
+}
+
+/// Whether the sides of the curve of the sketch record `entity` count
+/// clockwise. The sense of a clockwise ellipse is not proven.
+pub(super) fn side_clockwise(entity: &Value) -> Mapping<bool> {
+    let geometry = entity.get("geometry").unwrap_or(&Value::Null);
+    let clockwise = super::boolean_field(geometry, "clockwise")?;
+    let ellipse =
+        geometry.get("btType").and_then(Value::as_str) == Some("BTCurveGeometryEllipse-1189");
+    if ellipse && (clockwise || super::boolean_field(geometry, super::solved::ASSUMED_SENSE)?) {
+        return Err("the side of a clockwise sketch ellipse is not proven".into());
+    }
+    Ok(clockwise)
 }
 
 pub(super) fn curve_endpoints(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {

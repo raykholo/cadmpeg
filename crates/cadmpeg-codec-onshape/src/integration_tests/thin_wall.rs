@@ -369,3 +369,32 @@ fn accounting_consumes_thin_domain_and_the_stored_direction() {
         validate(result);
     }
 }
+
+#[test]
+fn the_wall_side_of_a_clockwise_ellipse_is_not_read() {
+    let bytes = edit(
+        &thin_after_producer(false, false, "NEW", None),
+        |path, response| {
+            if !path.ends_with("features.json") {
+                return;
+            }
+            response["features"][0]["entities"]
+                .as_array_mut()
+                .unwrap()
+                .truncate(1);
+            let entity = &mut response["features"][0]["entities"][0];
+            entity["btType"] = json!("BTMSketchCurve-4");
+            entity["geometry"] = json!({"btType":"BTCurveGeometryEllipse-1189",
+                "xCenter":0.001,"yCenter":0.002,"xDir":1.0,"radius":0.005,"minorRadius":0.003,"clockwise":true});
+        },
+    );
+    let result = decode(&bytes);
+    assert!(
+        result.report().losses.iter().any(|loss| loss
+            .message
+            .contains("the side of a clockwise sketch ellipse is not proven")),
+        "{:?}",
+        result.report().losses
+    );
+    validate(result);
+}
