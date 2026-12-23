@@ -485,6 +485,7 @@ fn code_of(value: f64) -> Option<i64> {
         .map(i64::from)
 }
 
+pub(crate) mod attached_contour;
 pub(crate) mod contour;
 pub(crate) mod corner;
 pub(crate) mod flange;

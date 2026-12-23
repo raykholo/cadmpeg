@@ -2,11 +2,10 @@
 //! Construction surface operations.
 
 use crate::extents::{measure_slot, named, slot, MM_PER_M};
-use crate::features::{feature_id, Kind, Listed};
+use crate::features::{counted_name_end, feature_id, Kind, Listed};
 use crate::layout::construction_offset_slots;
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
-use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::dressup::{Offset, OffsetResult, OffsetSet};
@@ -17,23 +16,8 @@ use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::Length;
 use std::collections::BTreeMap;
 
-fn function_end(bytes: &[u8]) -> Option<usize> {
-    let name = b"JMOffsetSurfaceAssocFunc\0";
-    let mut ends = bytes
-        .windows(name.len())
-        .enumerate()
-        .filter_map(|(at, value)| {
-            (value == name
-                && at
-                    .checked_sub(4)
-                    .and_then(|start| View::u32_le_at(bytes, start))
-                    .and_then(|count| usize::try_from(count).ok())
-                    == Some(name.len()))
-            .then_some(at + name.len())
-        });
-    let end = ends.next()?;
-    ends.next().is_none().then_some(end)
-}
+/// The function name of a surface offset, with its zero byte.
+const OFFSET_FUNCTION: &[u8] = b"JMOffsetSurfaceAssocFunc\0";
 
 fn read_offset(
     cluster: &Cluster<'_>,
@@ -96,7 +80,7 @@ pub(crate) fn project(
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        let Some(end) = function_end(object.bytes) else {
+        let Some(end) = counted_name_end(object.bytes, OFFSET_FUNCTION) else {
             continue;
         };
         let Some(feature) = ir
@@ -220,11 +204,11 @@ mod tests {
         let name = b"JMOffsetSurfaceAssocFunc\0";
         let mut bytes = 25_u32.to_le_bytes().to_vec();
         bytes.extend_from_slice(name);
-        assert_eq!(function_end(&bytes), Some(bytes.len()));
+        assert_eq!(counted_name_end(&bytes, OFFSET_FUNCTION), Some(bytes.len()));
         bytes[0] = 0;
-        assert_eq!(function_end(&bytes), None);
+        assert_eq!(counted_name_end(&bytes, OFFSET_FUNCTION), None);
         bytes[0] = 25;
         bytes.extend_from_within(..);
-        assert_eq!(function_end(&bytes), None);
+        assert_eq!(counted_name_end(&bytes, OFFSET_FUNCTION), None);
     }
 }

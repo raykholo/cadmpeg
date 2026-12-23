@@ -79,7 +79,7 @@ pub(crate) struct SweepProfiles {
 
 /// The entries of the list whose header starts at `at`, and the offset after
 /// the list. `None` where the stored block is too short to hold the list.
-fn sweep_list(bytes: &[u8], at: usize) -> Option<(Vec<u32>, usize)> {
+pub(crate) fn sweep_list(bytes: &[u8], at: usize) -> Option<(Vec<u32>, usize)> {
     let count = usize::try_from(View::u32_le_at(
         bytes,
         at.checked_add(sweep_list_header::COUNT)?,
@@ -159,6 +159,7 @@ fn profile_offsets(function: &str) -> &'static [usize] {
         "JMHoleFunction"
         | "JMFlangeFunction"
         | "JMBaseContourFlangeFunction"
+        | "JMContourFlangeFunction"
         | "JMFastPatternFunction" => &[PROFILE_AFTER_NAME_SHORT],
         _ => &[],
     }

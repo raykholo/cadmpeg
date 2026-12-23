@@ -547,6 +547,26 @@ pub(crate) fn function_span(object: &Object<'_>) -> Option<(String, usize)> {
     Some((String::from_utf8(name.to_vec()).ok()?, end))
 }
 
+/// The offset after the one occurrence of `name` in `bytes` that follows its
+/// own `u32` byte count. `name` includes its zero byte. `None` where the bytes
+/// hold no counted occurrence or more than one.
+pub(crate) fn counted_name_end(bytes: &[u8], name: &[u8]) -> Option<usize> {
+    let mut ends = bytes
+        .windows(name.len())
+        .enumerate()
+        .filter_map(|(at, value)| {
+            (value == name
+                && at
+                    .checked_sub(4)
+                    .and_then(|start| View::u32_le_at(bytes, start))
+                    .and_then(|count| usize::try_from(count).ok())
+                    == Some(name.len()))
+            .then_some(at + name.len())
+        });
+    let end = ends.next()?;
+    ends.next().is_none().then_some(end)
+}
+
 /// The operation family of a function name. The families are the decoder's
 /// reading of each function: a protrusion and a cutout extrude, a thin wall
 /// shells, and a base tab and a flange are sheet-metal features.
@@ -566,6 +586,7 @@ fn function_family(function: &str) -> Option<OperationFamily> {
         | "JMFlangeFunction"
         | "JMMultiFlangeFunction"
         | "JMBaseContourFlangeFunction"
+        | "JMContourFlangeFunction"
         | "JMHemAssocFunction"
         | "JMUnfoldFunction"
         | "JMRefoldFunction" => OperationFamily::SheetMetal,
@@ -1248,6 +1269,7 @@ pub(crate) fn project<'a>(
     crate::sheet_metal::flange::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::hem::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::contour::project(&cluster, &types, &listed, ir, losses);
+    crate::sheet_metal::attached_contour::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::unfold::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::corner::project(&cluster, &types, &listed, ir, losses);
     crate::lofts::project(&cluster, &types, &listed, ir, losses);
