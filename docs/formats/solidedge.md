@@ -4075,5 +4075,3 @@ factor and the option code. They are the native options `neutral_factor` and
 `option_code`, with `sheet-metal.lofted-flange-unread`. A field that does not
 read adds the same code and marks the feature incomplete. A feature without
 two readable sections or without a positive thickness stays an unresolved loft.
-
-
