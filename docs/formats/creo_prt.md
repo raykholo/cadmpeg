@@ -1856,12 +1856,14 @@ When `flip` is negative (`f6`), curve traversal starts at `end2` around
 with its last IEEE byte replaced. Placing both rails into `local_sys` defines a
 ruled surface between the two rails.
 
-The native chart of a `ruled_srf` face has `u` from zero to one along both rails
-in their traversal order, and `v` from zero on `curve_1` to one on `curve_2`. On
-an `arc_z` rail `u` is the fraction of the angle from `t0` to `t1`. On a `line`
-rail `u` is the fraction of the length. The surface joins the rail points of
-equal `u` with a straight line. An edge at constant `u` is thus a straight line,
-and an edge at `v = 0` or `v = 1` is the rail.
+The native chart of a `ruled_srf` face has `u` from zero to one along both
+rails in their traversal order, and `v` from zero on `curve_1` to one on
+`curve_2`. On an `arc_z` rail `u` is the fraction of the angle from `t0` to
+`t1`. On a `line` rail `u` is the fraction of the length. The surface joins
+the rail points of equal `u` with a straight line. An edge at constant `u` is
+thus a straight line, and an edge at `v = 0` or `v = 1` is the rail. No record
+states that for a `line` rail; it is an assumption, reported with
+`creo/geometry.ruled-line-rail-parameter-assumed`.
 
 A repeated `tab_cyl` cubic-curve replay has this structure:
 

@@ -134,8 +134,14 @@ pub(super) fn transfer_and_record_scanned_geometry(
         transfer_positional_tori(ctx, scan, ir, annotations, source_carriers)?;
     let positional_line_extrusion_plane_count =
         transfer_positional_line_extrusion_planes(ctx, scan, ir, annotations, source_carriers)?;
-    let _positional_ruled_arc_z_surface_count =
-        transfer_positional_ruled_arc_z_surfaces(ctx, scan, ir, annotations, source_carriers)?;
+    let _positional_ruled_arc_z_surface_count = transfer_positional_ruled_arc_z_surfaces(
+        ctx,
+        scan,
+        ir,
+        annotations,
+        transfer_losses,
+        source_carriers,
+    )?;
     let tabulated_cylinder_spline_extrusion_count = transfer_tabulated_cylinder_spline_extrusions(
         ctx,
         scan,

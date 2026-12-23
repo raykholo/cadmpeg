@@ -551,16 +551,18 @@ from bounded source fields and independent carrier or vertex constraints.
 **Question.** Which complete profile, direction, and chart production defines a
 `0x2a` side row outside the admitted `tab_cyl` and `ruled_srf` forms?
 
-**Known.** `creo_prt.md` §3.2 admits linear-extrusion `tab_cyl` directrix frames
-(`00 0c 9a`) and labelled and positional `ruled_srf` rows carrying a
+**Known.** `creo_prt.md` §3.2 admits linear-extrusion `tab_cyl` directrix
+frames (`00 0c 9a`) and labelled and positional `ruled_srf` rows carrying a
 twelve-slot `local_sys`, a finite `height`, and two rail records, of which one
 is an `arc_z` (`type = 15`) and the other an `arc_z` or a `line`
-(`crates/cadmpeg-codec-creo/src/surface/ruled_arc_z.rs`). A `ruled_srf` row with
-two `line` rails stores no parameter bounds and stays unread. Other `0x2a` surface
-rows retain their family discriminator, feature owner, successor, and bounded
-positional body. Incident curve headers connect the side-face uses to placed
-planar caps and adjacent side-face uses. The cap frames and face references
-establish the incident face graph.
+(`crates/cadmpeg-codec-creo/src/surface/ruled_arc_z.rs`). A `ruled_srf` row
+with two `line` rails stores no parameter bounds and stays unread. Other
+`0x2a` surface rows retain their family discriminator, feature owner,
+successor, and bounded positional body. Incident curve headers connect the
+side-face uses to placed planar caps and adjacent side-face uses. The cap
+frames and face references establish the incident face graph. No record states
+the parameter of a `line` rail; the decoder takes the fraction of its length
+and reports `creo/geometry.ruled-line-rail-parameter-assumed`.
 
 **Need.** Determine the scalar extent, profile carrier, direction binding, and
 both parameter senses from the owning row and prototype fields.

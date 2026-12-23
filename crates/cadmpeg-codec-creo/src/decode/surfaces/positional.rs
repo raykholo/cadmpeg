@@ -732,11 +732,13 @@ pub(in super::super) fn transfer_positional_ruled_arc_z_surfaces(
     scan: &ContainerScan,
     ir: &mut CadIr,
     annotations: &mut AnnotationBuilder,
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
     source_carriers: &mut SourceUnitCarriers,
 ) -> Result<usize, cadmpeg_core::CodecError> {
     let parameters = UniqueById::new(&scan.surfaces.parameters, |record| record.surface_id);
     let rows = UniqueById::new(&scan.surfaces.rows, |row| row.id);
     let mut transferred = 0;
+    let mut line_railed = 0_usize;
     for record in &scan.surfaces.parameters {
         if parameters
             .get(record.surface_id)
@@ -847,6 +849,16 @@ pub(in super::super) fn transfer_positional_ruled_arc_z_surfaces(
             ),
         )?;
         transferred += 1;
+        if frame.first.arc_z().is_none() || frame.second.arc_z().is_none() {
+            line_railed += 1;
+        }
+    }
+    if line_railed != 0 {
+        losses.push(
+            crate::loss::CreoLossCode::GeometryRuledLineRailAssumed.note(format!(
+                "{line_railed} ruled surface(s) take the parameter of a line rail as the fraction of its length, which no record states"
+            )),
+        );
     }
     Ok(transferred)
 }
