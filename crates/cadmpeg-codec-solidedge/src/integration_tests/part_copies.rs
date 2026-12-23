@@ -2,17 +2,21 @@
 
 use crate::test_support;
 
+const YZ_PLANE: [[f64; 3]; 2] = [[0.0; 3], [1.0, 0.0, 0.0]];
+
 #[test]
 fn part_copy_linked_stored_and_wrong_class() {
     use cadmpeg_ir::design::feature::{FeatureOperation, StoredOrigin};
     for (plane, valid_source, linked) in [
-        (true, true, false),
-        (false, true, false),
-        (true, false, false),
-        (true, true, true),
+        (Some(YZ_PLANE), true, false),
+        (None, true, false),
+        (Some(YZ_PLANE), false, false),
+        (Some(YZ_PLANE), true, true),
     ] {
         let bytes = test_support::feature_document(&[test_support::Feature::PartCopy {
             plane,
+            option: 44.0,
+            status: None,
             valid_source,
             linked,
             suppressed: false,
@@ -69,7 +73,9 @@ fn part_copy_linked_stored_and_wrong_class() {
 fn part_copy_result_body_needs_one_design_body_and_no_other_body_feature() {
     use cadmpeg_ir::design::feature::FeatureOperation;
     let copy_state = |suppressed| test_support::Feature::PartCopy {
-        plane: false,
+        plane: None,
+        option: 44.0,
+        status: None,
         valid_source: true,
         linked: false,
         suppressed,
@@ -147,7 +153,9 @@ fn part_copy_document_reads_under_both_class_names_and_needs_a_whole_link() {
             (Vec::new(), false),
         ] {
             let features = [test_support::Feature::PartCopy {
-                plane: false,
+                plane: None,
+                option: 44.0,
+                status: None,
                 valid_source: true,
                 linked: true,
                 suppressed: false,
@@ -185,7 +193,9 @@ fn part_copy_result_body_reads_the_design_role_of_an_older_entry() {
     for (kind, resolved) in [(1, true), (2, false)] {
         let bytes = test_support::feature_document_streams(
             &[test_support::Feature::PartCopy {
-                plane: false,
+                plane: None,
+                option: 44.0,
+                status: None,
                 valid_source: true,
                 linked: false,
                 suppressed: false,
@@ -217,4 +227,143 @@ fn part_copy_result_body_reads_the_design_role_of_an_older_entry() {
         let expected = resolved.then(|| vec![ir.geometry.bodies[0].id.clone()]);
         assert_eq!(*bodies, expected, "{kind}");
     }
+}
+
+/// The link and the messages of `feature.part-copy-unread` of one part copy.
+fn linked_copy(
+    plane: Option<[[f64; 3]; 2]>,
+    option: f64,
+    status: Option<u32>,
+) -> (cadmpeg_ir::design::feature::Link, String) {
+    use cadmpeg_ir::design::feature::{FeatureOperation, StoredOrigin};
+    let result = test_support::decode(test_support::feature_document(&[
+        test_support::Feature::PartCopy {
+            plane,
+            option,
+            status,
+            valid_source: true,
+            linked: true,
+            suppressed: false,
+            older_classes: false,
+        },
+    ]));
+    let FeatureOperation::Stored {
+        origin: StoredOrigin::Linked(link),
+        ..
+    } = &result.ir().design.features[0].definition.operation
+    else {
+        panic!("expected linked stored body")
+    };
+    let unread = result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code.local_code() == "feature.part-copy-unread")
+        .map(|loss| loss.message.as_str())
+        .collect::<Vec<_>>()
+        .join("; ");
+    ((**link).clone(), unread)
+}
+
+#[test]
+fn part_copy_mirror_plane_states_a_reflection_in_millimetres() {
+    // The plane x = 0.01 m maps x to 20 mm - x.
+    let offset = [[0.01, 0.5, 0.25], [1.0, 0.0, 0.0]];
+    // The plane with the normal (0.6, 0.8, 0) through (0.01, 0, 0) m is 6 mm
+    // from the origin: I - 2 n n^T and 2 * 6 * n.
+    let oblique = [[0.01, 0.0, 0.0], [0.6, 0.8, 0.0]];
+    for (plane, expected) in [
+        (
+            YZ_PLANE,
+            [
+                [-1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+            ],
+        ),
+        (
+            offset,
+            [
+                [-1.0, 0.0, 0.0, 20.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+            ],
+        ),
+        (
+            oblique,
+            [
+                [0.28, -0.96, 0.0, 7.2],
+                [-0.96, -0.28, 0.0, 9.6],
+                [0.0, 0.0, 1.0, 0.0],
+            ],
+        ),
+    ] {
+        let (link, unread) = linked_copy(Some(plane), 44.0, Some(0));
+        let rows = link.transform.expect("a mirror").affine_rows();
+        for (row, wanted) in rows.iter().flatten().zip(expected.iter().flatten()) {
+            assert!((row - wanted).abs() < 1e-12, "{rows:?}");
+        }
+        assert!(unread.contains("mirror-plane association"));
+    }
+    let (link, unread) = linked_copy(None, 44.0, Some(0));
+    assert!(link.transform.is_none());
+    assert!(!unread.contains("mirror"));
+    // Another option value does not establish the role of the plane.
+    let (link, unread) = linked_copy(Some(YZ_PLANE), 45.0, Some(0));
+    assert!(link.transform.is_none());
+    assert!(unread.contains("mirror plane"));
+}
+
+#[test]
+fn part_copy_status_states_the_link_state() {
+    use cadmpeg_ir::design::feature::LinkState;
+    for (status, state) in [
+        (Some(0), Some(LinkState::Current)),
+        (Some(0x88), Some(LinkState::OutOfDate)),
+        (Some(1), None),
+        (None, None),
+    ] {
+        let (link, unread) = linked_copy(None, 44.0, status);
+        assert_eq!(link.state, state);
+        assert_eq!(link.associative, Some(true));
+        assert_eq!(unread.contains("link state"), state.is_none());
+        assert!(!unread.contains("associativity"));
+    }
+}
+
+#[test]
+fn part_copy_with_a_broken_link_is_a_stored_body_without_a_link() {
+    use cadmpeg_ir::design::feature::{FeatureOperation, StoredOrigin};
+    let bytes = test_support::feature_document_streams(
+        &[test_support::Feature::Part("JMBodyFeatureAssocFunc")],
+        None,
+        &[],
+        &[(
+            "PARASOLID/STREAM0.P_B",
+            test_support::role_partition_with_identifier(
+                "MONIKER/BODY_ID_ATTRIB",
+                "SE 7.0.0.1 Type86",
+                Some(1.0),
+            ),
+        )],
+    );
+    let result = test_support::decode(bytes);
+    let ir = result.ir();
+    let FeatureOperation::Stored {
+        bodies,
+        origin: StoredOrigin::Base {},
+        ..
+    } = &ir.design.features[0].definition.operation
+    else {
+        panic!("expected a stored body")
+    };
+    assert_eq!(*bodies, Some(vec![ir.geometry.bodies[0].id.clone()]));
+    let codes = result
+        .report()
+        .losses
+        .iter()
+        .map(|loss| loss.code.local_code())
+        .collect::<Vec<_>>();
+    assert!(codes.contains(&"feature.part-copy-assumed"));
+    assert!(!codes.contains(&"feature.kind-unknown"));
 }

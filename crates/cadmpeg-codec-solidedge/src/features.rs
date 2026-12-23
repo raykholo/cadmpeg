@@ -15,7 +15,9 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::container::{Container, Folder, OrderedKind, Rollback, UnorderedKind};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::evaluation::{CurrentState, EvaluationStatus};
-use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation, OperationFamily};
+use cadmpeg_ir::design::feature::{
+    Feature, FeatureDefinition, FeatureOperation, OperationFamily, StoredOrigin,
+};
 use cadmpeg_ir::design::ids::{ContainerId, FeatureId};
 use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::options::NativeOption;
@@ -932,6 +934,16 @@ fn function_family(function: &str) -> Option<OperationFamily> {
 
 /// The operation of a listed feature, and the name that no family covers.
 fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
+    if matches!(kind, Kind::Function(Some(function)) if function == part_copy::BODY_FUNCTION) {
+        let stored = FeatureOperation::Stored {
+            bodies: None,
+            tessellations: Vec::new(),
+            origin: StoredOrigin::Base {},
+            native_options: BTreeMap::new(),
+            source_settings: BTreeMap::new(),
+        };
+        return Some((stored, None));
+    }
     let family = match kind {
         Kind::Group => Some(OperationFamily::Pattern),
         Kind::Other(class) if class == "CLSID_JProfile" => Some(OperationFamily::Sketch),

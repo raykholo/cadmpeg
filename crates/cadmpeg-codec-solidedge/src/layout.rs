@@ -1391,7 +1391,7 @@ pub(crate) mod bsp_curve_2d {
 
 /// Byte offsets for the `part_copy` record.
 ///
-/// Spec §6.6. Record length 520 B.
+/// Spec §6.6. Record length 540 B.
 ///
 /// ```text
 /// Offsets start after the counted function name and its zero byte.
@@ -1405,14 +1405,22 @@ pub(crate) mod part_copy {
     pub(crate) const DOUBLE_2: usize = 124;
     /// Offset of `double_3` (`u32`, little-endian). Spec §6.6.
     pub(crate) const DOUBLE_3: usize = 152;
-    /// Offset of `optional_plane` (`u32`, little-endian). Spec §6.6.
-    #[cfg(test)]
-    pub(crate) const OPTIONAL_PLANE: usize = 180;
+    /// Offset of `mirror_plane` (`u32`, little-endian). Spec §6.6.
+    pub(crate) const MIRROR_PLANE: usize = 180;
     /// Offset of `double_4` (`u32`, little-endian). Spec §6.6.
     pub(crate) const DOUBLE_4: usize = 208;
     /// Offset of `second_source` (`u32`, little-endian). Spec §6.6.
     #[cfg(test)]
     pub(crate) const SECOND_SOURCE: usize = 516;
+    /// Offset of `status_class` (`bytes[16]`). Spec §6.6.
+    pub(crate) const STATUS_CLASS: usize = 520;
+    /// Stated value of `status_class` (`bytes[16]`). Spec §6.6.
+    pub(crate) const STATUS_CLASS_VALUE: [u8; 16] = [
+        0x63, 0x00, 0x11, 0xc8, 0x35, 0x16, 0x08, 0x41, 0xa0, 0x95, 0x08, 0xc7, 0x46, 0x9e, 0x08,
+        0x1a,
+    ];
+    /// Offset of `status` (`u32`, little-endian). Spec §6.6.
+    pub(crate) const STATUS: usize = 536;
 }
 
 /// Byte offsets for the `part_reference` record.

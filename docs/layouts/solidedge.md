@@ -1788,7 +1788,7 @@ Unstated regions:
 
 ## `part_copy`
 
-Spec §6.6 · layout: byte offsets · size: 520 B
+Spec §6.6 · layout: byte offsets · size: 540 B
 
 Offsets start after the counted function name and its zero byte.
 
@@ -1801,10 +1801,12 @@ Parsed by:
 | 96 | 4 | `double_1` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 124 | 4 | `double_2` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 152 | 4 | `double_3` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
-| 180 | 4 | `optional_plane` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
+| 180 | 4 | `mirror_plane` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 208 | 4 | `double_4` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 264 | 4 | `plane` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 516 | 4 | `second_source` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
+| 520 | 16 | `status_class` | `bytes[16]` | little | spec | The current function layout stores the 16-byte class identifier |
+| 536 | 4 | `status` | `u32` | little | spec | The `u32` at `p` + 536 is the update status of the link. |
 
 Unstated regions:
 

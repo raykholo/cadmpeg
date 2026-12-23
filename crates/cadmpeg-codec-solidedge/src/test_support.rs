@@ -403,7 +403,12 @@ pub(crate) enum Feature<'a> {
     /// A `CLSID_JMPart` with this function name.
     Part(&'a str),
     PartCopy {
-        plane: bool,
+        /// The point in metres and the unit normal of the mirror plane.
+        plane: Option<[[f64; 3]; 2]>,
+        /// The fourth double.
+        option: f64,
+        /// The link status after its class identifier.
+        status: Option<u32>,
         valid_source: bool,
         linked: bool,
         suppressed: bool,
@@ -478,14 +483,19 @@ pub(crate) fn feature_document_streams(
             Feature::Part(function) => (1, part_body(function)),
             Feature::PartCopy {
                 plane,
+                option,
+                status,
                 valid_source,
                 linked,
                 suppressed,
                 older_classes,
             } => {
+                use crate::layout::part_copy::{
+                    DOUBLE_1, DOUBLE_2, DOUBLE_3, DOUBLE_4, SECOND_SOURCE, SOURCE,
+                };
                 let mut body = part_body_state("JMPartCopyFunction", u32::from(*suppressed) * 0x10);
                 let end = body.len();
-                body.resize(end + crate::layout::part_copy::SECOND_SOURCE + 4, 0);
+                body.resize(end + SECOND_SOURCE + 4, 0);
                 let source_id = 1000 + id * 10;
                 classes.push(match (*valid_source, *older_classes) {
                     (true, false) => "CLSID_JMPartReference",
@@ -498,21 +508,14 @@ pub(crate) fn feature_document_streams(
                     flags: 0,
                     body: vec![0; 16],
                 });
-                for offset in [
-                    crate::layout::part_copy::SOURCE,
-                    crate::layout::part_copy::SECOND_SOURCE,
-                ] {
-                    body[end + offset..end + offset + 4].copy_from_slice(&source_id.to_le_bytes());
+                for offset in [SOURCE, SECOND_SOURCE] {
+                    put_words(&mut body, end + 8 + offset, &[source_id]);
                 }
                 if *linked {
                     let source = objects.last_mut().unwrap();
                     source.body.resize(24, 0);
                     source.body[20..24].copy_from_slice(&4000_u32.to_le_bytes());
-                    classes.push(if *older_classes {
-                        "JSite"
-                    } else {
-                        "CLSID_JSite"
-                    });
+                    classes.push(["CLSID_JSite", "JSite"][usize::from(*older_classes)]);
                     objects.push(Object {
                         id: 4000,
                         form: u16::try_from(classes.len() - 1).unwrap(),
@@ -522,27 +525,38 @@ pub(crate) fn feature_document_streams(
                 }
                 classes.push("Double Value Object");
                 let form = u16::try_from(classes.len() - 1).unwrap();
-                for (index, offset) in [
-                    crate::layout::part_copy::DOUBLE_1,
-                    crate::layout::part_copy::DOUBLE_2,
-                    crate::layout::part_copy::DOUBLE_3,
-                    crate::layout::part_copy::DOUBLE_4,
-                ]
-                .into_iter()
-                .enumerate()
+                for (index, offset) in [DOUBLE_1, DOUBLE_2, DOUBLE_3, DOUBLE_4]
+                    .into_iter()
+                    .enumerate()
                 {
+                    let value = [1.0, 1.0, 1.0, *option][index];
                     let value_id = source_id + 1 + u32::try_from(index).unwrap();
                     objects.push(Object {
                         id: value_id,
                         form,
                         flags: 0,
-                        body: 1.0_f64.to_le_bytes().to_vec(),
+                        body: value.to_le_bytes().to_vec(),
                     });
                     body[end + offset..end + offset + 4].copy_from_slice(&value_id.to_le_bytes());
                 }
-                if *plane {
-                    let at = end + crate::layout::part_copy::OPTIONAL_PLANE;
-                    body[at..at + 4].copy_from_slice(&1_u32.to_le_bytes());
+                if let Some([point, normal]) = plane {
+                    use crate::layout::reference_plane;
+                    let plane_id = source_id + 5;
+                    let mut plane = vec![0; reference_plane::LEN - 8];
+                    put_reals(&mut plane, reference_plane::POINT, point);
+                    put_reals(&mut plane, reference_plane::NORMAL, normal);
+                    objects.push(Object {
+                        id: plane_id,
+                        form: 0,
+                        flags: 0,
+                        body: plane,
+                    });
+                    let at = end + 8 + crate::layout::part_copy::MIRROR_PLANE;
+                    put_words(&mut body, at, &[plane_id]);
+                }
+                if let Some(status) = status {
+                    body.extend_from_slice(&crate::layout::part_copy::STATUS_CLASS_VALUE);
+                    body.extend_from_slice(&status.to_le_bytes());
                 }
                 (1, body)
             }

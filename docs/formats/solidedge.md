@@ -498,6 +498,7 @@ byte. The function names are:
 | `JMFlangeFunction` | sheet-metal flange |
 | `JMMultiFlangeFunction` | sheet-metal flange |
 | `JMBodyStateToggleAssocFunction` | conversion of a construction body to a design body |
+| `JMBodyFeatureAssocFunc` | stored body without a link (§6.6) |
 
 A `CLSID_JMGroup` feature is a mirror copy or a pattern.
 
@@ -1201,16 +1202,24 @@ Let `p` be the offset after the counted function name, including its zero byte (
 | 96 | `Double Value Object` | Assumed x scale |
 | 124 | `Double Value Object` | Assumed y scale |
 | 152 | `Double Value Object` | Assumed z scale |
-| 180 | `ReferencePlaneObject` | Optional plane |
+| 180 | `ReferencePlaneObject` | Mirror plane; `0` in a copy without a mirror |
 | 208 | `Double Value Object` | Native numeric option |
 | 264 | `ReferencePlaneObject` | Plane |
 | 516 | `CLSID_JMPartReference` | Second source reference |
 
 A `CLSID_JMPartReference` names a `CLSID_JSite` with the `u32` at object offset 28. An older document declares these classes as `JMPartReference Object` (§4.2) and `JSite` (§9.2), with the same layout. The site's `JSite<N>/\x01Ole` stream uses the document-link reader of §9.3. A readable document path states an external product definition, and `Link.document` names that definition. Do not print this path in diagnostics.
 
-Read the double objects as in §6.1. Read the first three as x, y and z scale factors under `feature.part-copy-assumed`. Keep each readable factor as a native option. Equal positive factors also state `Link.scale`; unequal factors have no uniform scale. Keep the fourth double as `copy_double_4`, with no semantic assumption.
+Read the double objects as in §6.1. Read the first three as x, y and z scale factors under `feature.part-copy-assumed`. Keep each readable factor as a native option. Equal positive factors also state `Link.scale`; unequal factors have no uniform scale. Keep the fourth double as `copy_double_4`. It is `44` in a copy with a mirror and in a copy without one.
 
-If the first slot names a `CLSID_JMPartReference`, state `FeatureOperation::Stored` with `StoredOrigin::Linked`. Otherwise keep the native operation. The linked source picks, placement, associativity and mirror controls are unread. Mark the feature `unstated`. The document stores each body in its final state only. State the body in `bodies` when all of these conditions hold: the part copy is not suppressed, it is the only unsuppressed feature that can change body state, no feature is rolled back, and the root product definition has one body with the design role (§12.1). Otherwise the result body is unresolved. Charge `feature.part-copy-unread` for an unresolved result body and for the absent operands, including an unread document path or numeric slot. Omit a value that does not read. DR-1017 lists the saves needed to resolve these operands.
+The slot at `p` + 180 is the only object slot that differs between a plain copy and the same copy with a mirror. It names the plane about which the source body is mirrored. The plane object has the layout of §8.2. With unit normal `n` and the plane at signed distance `d` from the origin along `n`, the mirror maps a point `x` to `x - 2(n·x - d)n`. State this reflection as `Link.transform` when the slot names a readable plane and the fourth double is `44`. The slot can also hold the plane of a flattened copy, and the value that selects a flattened copy is not known. With another fourth double, state no transform and name the mirror plane in `feature.part-copy-unread`. The transform holds the plane position of the save. It does not keep the association with the plane, and the loss names that association. The scale is assumed to apply before the mirror.
+
+The current function layout stores the 16-byte class identifier `{C8110063-1635-4108-A095-08C7469E081A}` at `p` + 520. The `u32` at `p` + 536 is the update status of the link. The value `0` states that the copy is up to date. The value `0x88` states that the source changed after the last update of the copy. An update of the copy sets the value to `0` again. State `LinkState::Current` and `LinkState::OutOfDate`. With another class identifier or another status value, the link state is unread. The value `0x88` is assumed to have no other cause, such as a missing source, under `feature.part-copy-assumed`. The status is the state at the save of the copy. It does not state a later change of the source.
+
+The last `u32` of the `CLSID_JMPartReference` and the last `u32` of the link stream can differ in a copy that is up to date. Do not derive the link state from them.
+
+A part copy follows its source. When the link is broken, the feature keeps its object identifier, its function name changes to `JMBodyFeatureAssocFunc`, and the part reference, the site and the link stream are removed. State `Link.associative` as true for a `JMPartCopyFunction` with a readable part reference. State a `JMBodyFeatureAssocFunc` as `FeatureOperation::Stored` with `StoredOrigin::Base`: it holds a body and no link. Both readings charge `feature.part-copy-assumed`, because the forms of a frozen link and of a body feature with another history are not known.
+
+If the first slot names a `CLSID_JMPartReference`, state `FeatureOperation::Stored` with `StoredOrigin::Linked`. Otherwise keep the native operation. The source selection, the source configuration, the placement by a coordinate system, a frozen link and the flatten option are unread. Mark the feature `unstated`. The document stores each body in its final state only. State the body in `bodies` of a part copy or a body feature when all of these conditions hold: the feature is not suppressed, it is the only unsuppressed feature that can change body state, no feature is rolled back, and the root product definition has one body with the design role (§12.1). Otherwise the result body is unresolved. Charge `feature.part-copy-unread` for an unresolved result body and for the absent operands, including an unread document path or numeric slot. Omit a value that does not read. DR-1017 lists the saves needed to resolve these operands.
 
 ## 7. Holes, rounds, chamfers and thin walls
 

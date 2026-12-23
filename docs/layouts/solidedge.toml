@@ -4258,7 +4258,7 @@ kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/features/part_copy.rs"
 section = "6.6"
 anchor = "Each slot below is a little-endian `u32` object identifier"
-size = 520
+size = 540
 note = "Offsets start after the counted function name and its zero byte."
 
 [[record.gap]]
@@ -4315,7 +4315,7 @@ size = 24
 note = "Unstated bytes."
 
 [[record.field]]
-name = "optional_plane"
+name = "mirror_plane"
 offset = 180
 type = "u32"
 source = "spec"
@@ -4356,6 +4356,21 @@ offset = 516
 type = "u32"
 source = "spec"
 anchor = "Each slot below is a little-endian `u32` object identifier"
+
+[[record.field]]
+name = "status_class"
+offset = 520
+type = "bytes[16]"
+value = [0x63, 0x00, 0x11, 0xC8, 0x35, 0x16, 0x08, 0x41, 0xA0, 0x95, 0x08, 0xC7, 0x46, 0x9E, 0x08, 0x1A]
+source = "spec"
+anchor = "The current function layout stores the 16-byte class identifier"
+
+[[record.field]]
+name = "status"
+offset = 536
+type = "u32"
+source = "spec"
+anchor = "The `u32` at `p` + 536 is the update status of the link."
 
 [[record]]
 name = "part_reference"
