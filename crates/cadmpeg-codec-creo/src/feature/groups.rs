@@ -128,18 +128,88 @@ fn instruction_operand(body: &[u8], kind: u32) -> Option<u32> {
     operands.next().is_none().then_some(operand)
 }
 
-/// The source feature and the mirror plane geometry that the definition of a
-/// mirrored copy names.
-pub(crate) fn mirror_operands(body: &[u8]) -> Option<(u32, u32)> {
-    Some((
-        instruction_operand(body, COPY_SOURCE_INSTRUCTION)?,
-        instruction_operand(body, MIRROR_PLANE_INSTRUCTION)?,
-    ))
+/// The source feature and the mirror plane geometry that the instruction rows
+/// of one copy record name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MirrorOperands {
+    pub(crate) source_id: u32,
+    pub(crate) plane_id: u32,
+}
+
+/// The `FeatDefs` record of one feature that a copy group made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CopyRecord {
+    pub(crate) feature_id: u32,
+    pub(crate) header_id: u32,
+    pub(crate) mirror: Option<MirrorOperands>,
+}
+
+fn mirror_operands(body: &[u8]) -> Option<MirrorOperands> {
+    Some(MirrorOperands {
+        source_id: instruction_operand(body, COPY_SOURCE_INSTRUCTION)?,
+        plane_id: instruction_operand(body, MIRROR_PLANE_INSTRUCTION)?,
+    })
+}
+
+/// The offset after `label` at `offset`.
+fn after(data: &[u8], offset: usize, label: &[u8]) -> Option<usize> {
+    data.get(offset..)?
+        .starts_with(label)
+        .then(|| offset.checked_add(label.len()))?
+}
+
+/// Read `e3 <feature id> f6 02` at `offset`: the identifier and the offset of
+/// the group information that follows.
+fn feature_record(data: &[u8], offset: usize) -> Option<(u32, usize)> {
+    let offset = after(data, offset, &[token::COMPOUND_CLOSE])?;
+    let (feature_id, offset) = complete_compact_int(data, offset)?;
+    let offset = after(data, offset, b"\xf6\x02")?;
+    matches!(data.get(offset), Some(&(0xe1 | token::COMPOUND_CLOSE)))
+        .then_some((feature_id, offset))
+}
+
+/// The `head_feat_id` of the labelled group information at `offset`. The null
+/// form `e1` names no group.
+fn group_information(data: &[u8], offset: usize) -> Option<u32> {
+    let offset = after(data, offset, b"\xe3\xe0\x01id\0")?;
+    let (_, offset) = nullable(data, offset)?;
+    let offset = after(data, offset, b"\xe0\x01type\0")?;
+    let (_, offset) = complete_compact_int(data, offset)?;
+    let offset = after(data, offset, b"\xe0\x01head_feat_id\0")?;
+    complete_compact_int(data, offset).map(|(header_id, _)| header_id)
+}
+
+/// The records of copied features in one `FeatDefs` payload. A record ends at
+/// the next feature record, at the next template and at the next section owner
+/// label. Its section can follow under a label that names the source feature.
+pub(crate) fn copy_records(payload: &[u8]) -> Vec<CopyRecord> {
+    let is_label = |offset| {
+        after(payload, offset, b"feat_defs_")
+            .or_else(|| after(payload, offset, b"\xe0\x01feat_id\0"))
+            .is_some()
+    };
+    let bounds = (0..payload.len())
+        .filter(|&offset| is_label(offset) || feature_record(payload, offset).is_some())
+        .collect::<Vec<_>>();
+    let ends = bounds.iter().copied().skip(1).chain([payload.len()]);
+    bounds
+        .iter()
+        .zip(ends)
+        .filter_map(|(&start, end)| {
+            let (feature_id, information) = feature_record(payload, start)?;
+            let header_id = group_information(payload, information)?;
+            Some(CopyRecord {
+                feature_id,
+                header_id,
+                mirror: mirror_operands(payload.get(information..end)?),
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{copy_groups, mirror_operands, CopyGroup, CopyGroupKind};
+    use super::{copy_groups, copy_records, CopyGroup, CopyGroupKind, CopyRecord, MirrorOperands};
     use std::collections::BTreeSet;
 
     fn records() -> Vec<u8> {
@@ -179,17 +249,89 @@ mod tests {
         assert_eq!(copy_groups(payload), []);
     }
 
-    #[test]
-    fn a_mirrored_copy_names_its_source_and_plane() {
-        let body = b"\xe3\x62\x18\xf6\xf6\x06\xf6\x00\x00\xe3\x83\x8d\x18\xf6\xf6\x43\xf6";
-        assert_eq!(mirror_operands(body), Some((67, 6)));
+    /// The labelled record of `feature` in the group with header 104, up to its
+    /// instruction rows.
+    fn head(feature: u8) -> Vec<u8> {
+        let mut head = vec![0xe3, feature];
+        head.extend_from_slice(
+            b"\xf6\x02\xe3\xe0\x01id\0\x00\xe0\x01type\0\x49\xe0\x01head_feat_id\0\x68\
+            \xe0\x00more_info\0\xe1\xf1\xf7\x07\xe3\x0f\x18\xe5",
+        );
+        head
+    }
+
+    /// The row that names plane 6 and the row that names source feature 67.
+    const PLANE: &[u8] = b"\xe3\x62\x18\xf6\xf6\x06\xf6\x00\x00";
+    const SOURCE: &[u8] = b"\xe3\x83\x8d\x18\xf6\xf6\x43\xf6\x00\x00";
+
+    fn record(feature_id: u32, mirror: Option<(u32, u32)>) -> CopyRecord {
+        CopyRecord {
+            feature_id,
+            header_id: 104,
+            mirror: mirror.map(|(source_id, plane_id)| MirrorOperands {
+                source_id,
+                plane_id,
+            }),
+        }
     }
 
     #[test]
-    fn a_second_plane_operand_leaves_the_mirror_unread() {
-        let body =
-            b"\xe3\x62\x18\xf6\xf6\x06\xf6\xe3\x62\x18\xf6\xf6\x04\xf6\xe3\x83\x8d\x18\xf6\xf6\x43\xf6";
-        assert_eq!(mirror_operands(body), None);
-        assert_eq!(mirror_operands(b"\xe3\x62\x18\xf6\xf6\x06\xf6"), None);
+    fn a_copy_record_names_its_header_source_and_plane() {
+        // The section after the record has a label that names the source.
+        let payload = [
+            head(107).as_slice(),
+            PLANE,
+            SOURCE,
+            b"\xe0\x01feat_id\0\x43\xe0\x00ref_model_info\0",
+        ]
+        .concat();
+        assert_eq!(copy_records(&payload), [record(107, Some((67, 6)))]);
+    }
+
+    #[test]
+    fn a_copy_record_takes_no_operand_of_the_next_record() {
+        for next in [
+            head(108).as_slice(),
+            b"\xe3\x6c\xf6\x02\xe1\xe3",
+            b"feat_defs_917\0",
+            b"\xe0\x01feat_id\0\x6c",
+        ] {
+            let payload = [head(107).as_slice(), PLANE, next, PLANE, SOURCE].concat();
+            assert_eq!(copy_records(&payload)[0], record(107, None), "{next:?}");
+        }
+        let payload = [
+            head(107).as_slice(),
+            PLANE,
+            SOURCE,
+            head(108).as_slice(),
+            PLANE,
+        ]
+        .concat();
+        assert_eq!(
+            copy_records(&payload),
+            [record(107, Some((67, 6))), record(108, None)]
+        );
+    }
+
+    #[test]
+    fn a_feature_record_without_group_information_is_no_copy() {
+        let payload = [
+            b"\xe3\x6b\xf6\x02\xe1\xe3\x0f\x18\xe5".as_slice(),
+            PLANE,
+            SOURCE,
+        ]
+        .concat();
+        assert_eq!(copy_records(&payload), []);
+        // A record that ends in its group information names no header.
+        assert_eq!(copy_records(&head(107)[..24]), []);
+    }
+
+    #[test]
+    fn a_second_operand_of_one_kind_leaves_the_mirror_unread() {
+        let other = b"\xe3\x62\x18\xf6\xf6\x04\xf6";
+        for rows in [[PLANE, other, SOURCE].concat(), PLANE.to_vec()] {
+            let payload = [head(107), rows].concat();
+            assert_eq!(copy_records(&payload), [record(107, None)]);
+        }
     }
 }
