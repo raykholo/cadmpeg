@@ -601,12 +601,36 @@ pub(crate) fn bind(
                     .unwrap_or_else(|| member_slots(&members, slots, whole));
                 let member_evidence =
                     member_evidence(group, *state_id, &member_slots, whole, operands, identities);
+                let fillet = scope
+                    .is_some_and(|scope| matches!(scope.payload(), DesignScopePayload::Fillet(_)));
+                let closed = (fillet && !whole && group.lost_edge_references.is_empty())
+                    .then(|| {
+                        let open = open_member_candidates(group, &member_evidence, operands);
+                        closed_member_slots(&member_slots, &open)
+                    })
+                    .filter(|closed| *closed != member_slots);
+                let closed_members = closed.is_some();
+                let (member_slots, member_evidence) = match closed {
+                    Some(closed) => {
+                        losses.push(crate::loss::F3dLossCode::HistoricalEdgeSelectionDistinctMembersAssumed.note(
+                            format!(
+                                "Group {} has unresolved members that take the last candidates left to them after its other members, with the assumption that its members select distinct edges. Members with the same candidates take them in increasing stable-slot order; the member order is assumed.",
+                                group.id
+                            ),
+                        ));
+                        let evidence = self::member_evidence(
+                            group, *state_id, &closed, whole, operands, identities,
+                        );
+                        (closed, evidence)
+                    }
+                    None => (member_slots, member_evidence),
+                };
                 group.selected = Some(DesignGroupSelection {
                     entity: DesignGroupEntity::Edge,
                     state_id: *state_id,
                     member_slots,
                     slots: if whole { slots.clone() } else { Vec::new() },
-                    inferred: *inferred || member_order_assumed,
+                    inferred: *inferred || member_order_assumed || closed_members,
                     member_evidence,
                 });
             }
@@ -814,6 +838,78 @@ fn member_evidence(
         out
     } else {
         Vec::new()
+    }
+}
+
+/// The candidate edges of each unresolved member that all leave the model with
+/// the feature.
+fn open_member_candidates(
+    group: &DesignConstructionOperandGroup,
+    evidence: &[Option<DesignMemberEvidence>],
+    operands: &OperandIndex<'_>,
+) -> Vec<Option<BTreeSet<i64>>> {
+    group
+        .members()
+        .iter()
+        .zip(evidence)
+        .map(|(member, evidence)| {
+            let Some(DesignMemberEvidence::Unresolved(DesignUnresolvedMember {
+                reason: DesignUnresolvedMemberReason::MultipleCandidates,
+                candidate_slots,
+            })) = evidence
+            else {
+                return None;
+            };
+            let operand = find_group_operand(group, member.value, operands)?;
+            candidate_slots
+                .iter()
+                .all(|edge| operand.transition_deleted_edge_slots.contains(edge))
+                .then(|| candidate_slots.iter().copied().collect())
+        })
+        .collect()
+}
+
+/// Give each set of open members its edges where, without the edges that other
+/// members hold, the members with that candidate set are as many as its edges
+/// and no open member has a smaller set inside it.
+fn closed_member_slots(
+    member_slots: &[Option<i64>],
+    open: &[Option<BTreeSet<i64>>],
+) -> Vec<Option<i64>> {
+    let mut slots = member_slots.to_vec();
+    loop {
+        let held = slots.iter().flatten().copied().collect::<BTreeSet<_>>();
+        let remaining = open
+            .iter()
+            .zip(&slots)
+            .map(|(candidates, slot)| match (candidates, slot) {
+                (Some(candidates), None) => Some(
+                    candidates
+                        .difference(&held)
+                        .copied()
+                        .collect::<BTreeSet<_>>(),
+                ),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let closed = remaining.iter().flatten().find(|set| {
+            let within = remaining
+                .iter()
+                .flatten()
+                .filter(|other| !other.is_empty() && other.is_subset(set));
+            !set.is_empty()
+                && within.clone().count() == set.len()
+                && within.clone().all(|other| other == *set)
+        });
+        let Some(closed) = closed else {
+            return slots;
+        };
+        let mut edges = closed.iter().copied();
+        for (slot, set) in slots.iter_mut().zip(&remaining) {
+            if set.as_ref() == Some(closed) {
+                *slot = edges.next();
+            }
+        }
     }
 }
 

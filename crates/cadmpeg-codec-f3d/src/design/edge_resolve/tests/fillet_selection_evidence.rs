@@ -284,3 +284,77 @@ fn historical_fillet_selection_evidence_covers_alias_partial_conflict_ambiguity_
         ]
     );
 }
+
+#[test]
+fn a_partial_fillet_group_closes_the_members_left_with_as_many_edges() {
+    let scopes = [fixed_scope()];
+    let mut wire = json::to_value(group(2, 10)).unwrap();
+    wire["members"] = cadmpeg_core::json!([10, 11, 12, 13]);
+    wire["member_offsets"] = cadmpeg_core::json!([0, 11, 22, 33]);
+    wire["role"] = cadmpeg_core::json!(
+        crate::records::topology::extrude_selection::DesignOperandRole::BODIES_B.raw()
+    );
+    let group: crate::records::topology::construction::DesignConstructionOperandGroup =
+        json::from_value(wire).unwrap();
+    let open = |record, candidates: Vec<i64>| {
+        let mut operand = recipe_edge_operand(record, &[], &[]);
+        operand.transition_deleted_edge_slots = vec![21, 22, 23, 24, 25];
+        operand.recipe_selectors = vec![
+            crate::records::topology::edge_recipe::DesignEdgeRecipeSelectorContext {
+                selector: 0,
+                clauses: Vec::new(),
+                incidence_matching_edge_slots: candidates,
+                boundary_count_matching_edge_slots: Vec::new(),
+            },
+        ];
+        operand
+    };
+    let mut settled = recipe_edge_operand(10, &[], &[]);
+    settled.resolved_edge_slot = Some(21);
+    let operands = [
+        settled,
+        open(11, vec![21, 22, 23]),
+        open(12, vec![21, 22, 23]),
+        open(13, vec![24, 25]),
+    ];
+    let mut bound = [group];
+    let selected = [(
+        bound[0].id.clone(),
+        group_edges::GroupEdges::State {
+            state_id: 7,
+            slots: vec![21],
+            unresolved: operands[1..].iter().map(|op| op.id.clone()).collect(),
+            inferred: false,
+        },
+    )]
+    .into();
+    let mut losses = Vec::new();
+    group_edges::bind(
+        &mut bound,
+        &group_edges::BindInputs {
+            scopes: &scopes,
+            histories: &[],
+            scope_histories: &std::collections::HashMap::default(),
+            selected: &selected,
+            operands: &operands,
+            identities: &[],
+            equal_radius_blend_groups: &std::collections::HashSet::default(),
+        },
+        &mut losses,
+    );
+    let selection = bound[0].selected.as_ref().expect("partial selection");
+    assert_eq!(selection.member_slots, [Some(21), Some(22), Some(23), None]);
+    assert!(selection.slots.is_empty());
+    assert!(selection.inferred);
+    assert_eq!(
+        selection.member_evidence[3],
+        Some(DesignMemberEvidence::Unresolved(DesignUnresolvedMember {
+            reason: DesignUnresolvedMemberReason::MultipleCandidates,
+            candidate_slots: vec![24, 25],
+        }))
+    );
+    assert_eq!(
+        losses[0].code.local_code(),
+        "history.edge-selection-distinct-members-assumed"
+    );
+}

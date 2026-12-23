@@ -112,3 +112,48 @@ fn only_a_blend_proven_group_assumes_member_order_and_charges_a_loss() {
         }
     }
 }
+
+fn open(edges: &[i64]) -> Option<std::collections::BTreeSet<i64>> {
+    Some(edges.iter().copied().collect())
+}
+
+#[test]
+fn members_close_on_the_edges_that_other_members_leave() {
+    let shared = open(&[30, 31, 32, 33]);
+    assert_eq!(
+        super::closed_member_slots(
+            &[None, Some(33), None, None],
+            &[shared.clone(), None, shared.clone(), shared],
+        ),
+        [Some(30), Some(33), Some(31), Some(32)]
+    );
+}
+
+#[test]
+fn a_closed_member_narrows_the_members_that_share_its_edge() {
+    assert_eq!(
+        super::closed_member_slots(
+            &[None, None, Some(2)],
+            &[open(&[1, 3]), open(&[1, 2]), None],
+        ),
+        [Some(3), Some(1), Some(2)]
+    );
+}
+
+#[test]
+fn members_that_leave_a_choice_of_edges_take_none() {
+    // Fewer members than edges, more members than edges, and a member with a
+    // candidate outside the others' set.
+    for candidates in [
+        vec![open(&[1, 2, 3]), open(&[1, 2, 3])],
+        vec![open(&[1, 2]), open(&[1, 2]), open(&[1, 2])],
+        vec![open(&[1, 2]), open(&[2, 3])],
+    ] {
+        let members = vec![None; candidates.len()];
+        assert_eq!(
+            super::closed_member_slots(&members, &candidates),
+            members,
+            "{candidates:?}"
+        );
+    }
+}
