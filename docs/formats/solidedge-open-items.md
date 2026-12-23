@@ -196,22 +196,19 @@ of that slot requires an independent check before the decoder can read it.
 
 ### DR-1280. Old collection entry controls
 
-**Question.** What do the old collection control and entry controls select?
+**Question.** What do the old collection control and entry controls select? Are
+they the name counts of a references collection?
 
 **Known.** Collection form 1 stores a four-byte control after the count and
 entries with an identifier and a control word. Entry controls take values 0 and 1.
 Collection form 3 stores a byte bitmap and five-byte entries with a zero mark.
+A references collection stores its entries with the same two form bytes. There,
+the word before each identifier of form 1 is the byte count of a name, and the
+byte after each identifier of form 3 is the count byte of a name. An empty name
+gives the relation entries of both forms.
 
 **Need.** Save an assembly with one relation enabled, then suppressed. Compare
 the collection controls and the relation state.
-
-### DR-1198. Older references collection layout
-
-**Question.** How does the older `References Collection Object` store occurrence identifiers?
-
-**Known.** Older type tables name the classes `JAsmReference` and `JSite`; newer type tables name them `CLSID_JAsmReference` and `CLSID_JSite`. Four older assembly documents contain four references collections, 17 reference objects and 12 site objects, with root `JSite<N>` storages and an `Attach` stream. At the current collection identifier offset, three of 17 identifiers resolve to reference objects. No single identifier offset from 0 through 16 resolves all identifiers. In eight newer assembly documents, every listed identifier resolves at the current offset, and all 158 reference site fields name site-class objects.
-
-**Need.** Save an assembly with two occurrences, then add one occurrence while keeping the first two unchanged. Compare the references collection bytes, type table and object table to establish the count, identifier framing and order.
 
 ### DR-1247. Drawing active sheet and property blocks
 
@@ -410,6 +407,14 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 **Known.** Mirror seed slots can name `CLSID_JMPart`, `JDocStore` or `NameServer` objects. An unlisted part that the copy list of an earlier mirror names is a copy that this mirror made (§8.2). The decoder states the earlier mirror as the seed when all of its copies are seeds. CADIR has no pick for one copy of an implicit mirror with several seeds, so a seed list with only some of the copies stays unresolved. Another unlisted part can reference more than one part. These links do not establish a unique feature result. The decoder keeps such a mirror unresolved and names the seed class in its loss. It does not search arbitrary links for a substitute seed.
 
 **Need.** Save a base document with two listed protrusions. Save a mirror of only the first feature, then a copy with only its seed changed to the second feature. Save a separate copy with only the seed selection changed to the body. Repeat with fast mirror. Compare the seed class, direct links and feature-list membership after each edit.
+
+### DR-4389. Lists of pattern and mirror groups without a carrier
+
+**Question.** Where do a pattern group and a mirror group with no carrier store the positions of their result lists, and what do the fields between their member and seed identifiers hold?
+
+**Known.** Section 4.2 states the member, seed and predecessor slots relative to the function name. A result list has one of two forms and no fixed position. The decoder searches the object for each list whose identifiers are all parts, or all members of one group, and accepts one run of the chain.
+
+**Need.** Save an older document with a user-defined pattern of two features, then a copy with a third feature in the pattern. Save a mirror of one feature, then a copy that mirrors two features, and a copy with only the mirror plane changed. Compare the group objects.
 
 ### DR-3811. Empty profile-side selection with several profiles
 
