@@ -250,6 +250,9 @@ pub(crate) enum CreoLossCode {
     FeatureHoleDirectionAssumed,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
+    /// A round's or chamfer's edges, and a chamfer's unread setbacks, follow
+    /// the faces beside its blend face in the finished body.
+    FeatureBlendEdgeInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -467,6 +470,7 @@ impl CreoLossCode {
             Self::FeatureChamferDistanceAssumed => "feature.chamfer-distance-assumed",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
+            Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -626,6 +630,7 @@ impl CreoLossCode {
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureBlendEdgeInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -787,6 +792,7 @@ impl CreoLossCode {
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureBlendEdgeInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1001,6 +1007,7 @@ mod tests {
                 "feature.chamfer-distance-assumed",
                 "feature.hole-direction-assumed",
                 "feature.shell-direction-inferred",
+                "feature.blend-edge-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",
