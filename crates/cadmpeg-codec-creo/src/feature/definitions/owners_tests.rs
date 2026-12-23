@@ -908,6 +908,7 @@ fn segment_tables_type_complete_circle_rows() {
         vec![FeatureCircleSegment {
             center_id: 2,
             radius_ref: 1,
+            construction: false,
             external_id: 22,
             offset: 10,
         }]
@@ -1138,6 +1139,58 @@ fn segment_rows_expand_compact_slots_and_accept_the_c1_type_wrapper() {
         payload[10..],
         "the retained body includes the optional type wrapper and row close"
     );
+}
+
+#[test]
+fn segment_rows_state_the_stored_construction_class() {
+    for (named_wrapper, named_class) in [(&b""[..], false), (&b"\xc0\x80"[..], true)] {
+        let mut payload = b"segtab_ptr\0\xf8\x04\xf7\x01\xfb\xe2type\0".to_vec();
+        payload.extend_from_slice(named_wrapper);
+        payload.extend_from_slice(
+            b"\x02dir\0\xf8\x03\x00\xe5\xe4pointid\0\xf8\x02\x01\x02cntrid\0\xf6\
+              arcorient\0\x00verhor\0\x00radius\0\xf6radius2\0\xf6ext_id\0\x01\
+              \xf2\xf7\x01\xe2",
+        );
+        for (wrapper, external_id) in [(&[][..], 2), (&[0xc0, 0x80], 3), (&[0xc1, 0x00], 4)] {
+            payload.extend_from_slice(wrapper);
+            payload.extend_from_slice(&[2, 0xe5, 0xe4, 9, 11, 0xf6, 0, 0, 0xf6, 0xf6]);
+            payload.extend_from_slice(&[external_id, 0xe2]);
+        }
+
+        let segments = segment_table(&payload, 0, payload.len()).expect("segment table");
+
+        let classes = segments
+            .rows
+            .ordinary()
+            .map(|row| (row.external_id, row.construction))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            classes,
+            [(1, named_class), (2, false), (3, true), (4, true)]
+        );
+    }
+}
+
+#[test]
+fn circle_rows_state_the_stored_construction_class() {
+    let mut payload = b"segtab_ptr\0\xf8\x03\xf7\x01\xfb\xe2type\0\x02dir\0\xf8\x03\x00\xe5\xe4\
+        pointid\0\xf8\x02\x01\x02cntrid\0\xf6arcorient\0\x00verhor\0\x00radius\0\xf6\
+        radius2\0\xf6ext_id\0\x01\xf2\xf7\x01\xe2"
+        .to_vec();
+    for (wrapper, external_id) in [(&[0xc0, 0x80][..], 2), (&[][..], 3)] {
+        payload.extend_from_slice(wrapper);
+        payload.extend_from_slice(&[0x0a, 0x00, 0xe5, 0xf6, 0xe4, 9, 0, 0, 4, 0xf6]);
+        payload.extend_from_slice(&[external_id, 0xe2]);
+    }
+
+    let segments = segment_table(&payload, 0, payload.len()).expect("segment table");
+
+    let classes = segments
+        .rows
+        .circles()
+        .map(|row| (row.external_id, row.construction))
+        .collect::<Vec<_>>();
+    assert_eq!(classes, [(2, true), (3, false)]);
 }
 
 #[test]

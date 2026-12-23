@@ -197,6 +197,7 @@ fn retained_circle_scan() -> crate::container::ContainerScan<'static> {
             crate::feature::definitions::FeatureCircleSegment {
                 center_id: 0,
                 radius_ref: 0,
+                construction: false,
                 external_id: 11,
                 offset: 0,
             },
@@ -282,9 +283,8 @@ fn assert_retained_circle_is_the_profile(scan: &crate::container::ContainerScan<
         .any(|loss| loss.code == crate::loss::CreoLossCode::FeatureSweepProfileInferred.kind()));
 }
 
-#[test]
-fn a_solved_retained_table_circle_is_the_profile() {
-    let mut scan = retained_circle_scan();
+/// Give the circle of `scan` a solved centre and radius.
+fn solve_circle(scan: &mut crate::container::ContainerScan<'_>) {
     let row = |variable_type, value| crate::feature::definitions::FeatureVariableRow {
         variable_type,
         key: 0,
@@ -309,12 +309,17 @@ fn a_solved_retained_table_circle_is_the_profile() {
             rows_end: 0,
             offset: 0,
         });
-    assert_retained_circle_is_the_profile(&scan);
 }
 
 #[test]
-fn a_saved_retained_table_circle_is_the_profile() {
+fn a_solved_retained_table_circle_is_the_profile() {
     let mut scan = retained_circle_scan();
+    solve_circle(&mut scan);
+    assert_retained_circle_is_the_profile(&scan);
+}
+
+/// Give the circle of `scan` a saved-section copy.
+fn save_circle(scan: &mut crate::container::ContainerScan<'_>) {
     let definition = &mut scan.features.definitions[0];
     definition.order_table = Some(crate::feature::definitions::FeatureOrderTable {
         declared_count: 1,
@@ -340,5 +345,149 @@ fn a_saved_retained_table_circle_is_the_profile() {
         )],
         offset: 0,
     });
+}
+
+#[test]
+fn a_saved_retained_table_circle_is_the_profile() {
+    let mut scan = retained_circle_scan();
+    save_circle(&mut scan);
     assert_retained_circle_is_the_profile(&scan);
+}
+
+#[test]
+fn a_construction_circle_is_not_the_profile() {
+    for state in [solve_circle, save_circle] {
+        let mut scan = retained_circle_scan();
+        state(&mut scan);
+        let table = scan.features.definitions[0]
+            .segments
+            .as_mut()
+            .expect("segment table");
+        table.rows = std::iter::once(crate::feature::segment_rows::SegmentRow::Circle(
+            crate::feature::definitions::FeatureCircleSegment {
+                center_id: 0,
+                radius_ref: 0,
+                external_id: 11,
+                construction: true,
+                offset: 0,
+            },
+        ))
+        .collect();
+        let mut carriers = crate::decode::source_carriers::SourceUnitCarriers::default();
+        crate::decode::with_service_context(|ctx| {
+            super::transfer_sketches(
+                ctx,
+                &scan,
+                &mut cadmpeg_ir::document::CadIr::empty(),
+                &mut cadmpeg_ir::AnnotationBuilder::new(),
+                &mut Vec::new(),
+                &mut carriers,
+            )
+        })
+        .expect("transfer the sketches");
+        let [section] = carriers.sections() else {
+            panic!("one section expected");
+        };
+        assert!(section.curves.iter().all(|curve| curve.stored.construction));
+        assert!(section.profiles.is_empty());
+    }
+}
+
+#[test]
+fn a_row_without_a_read_class_leaves_its_points_unstated() {
+    let mut scan = empty_section_scan();
+    let definition = &mut scan.features.definitions[0];
+    definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
+        declared_count: 1,
+        has_elided_prototype: false,
+        entity_ref: None,
+        rows: std::iter::once(crate::feature::segment_rows::SegmentRow::Opaque(
+            crate::feature::definitions::FeatureOpaqueSegment {
+                kind: 99,
+                directions: [None; 3],
+                point_ids: [Some(3), Some(4)],
+                center_id: None,
+                arc_orientation: None,
+                vertical_horizontal: None,
+                radius_ref: None,
+                radius2_ref: None,
+                external_id: 5,
+                body: Vec::new(),
+                offset: 0,
+            },
+        ))
+        .collect(),
+        offset: 0,
+    });
+    let mut carriers = crate::decode::source_carriers::SourceUnitCarriers::default();
+    crate::decode::with_service_context(|ctx| {
+        super::transfer_sketches(
+            ctx,
+            &scan,
+            &mut cadmpeg_ir::document::CadIr::empty(),
+            &mut cadmpeg_ir::AnnotationBuilder::new(),
+            &mut Vec::new(),
+            &mut carriers,
+        )
+    })
+    .expect("transfer the sketches");
+    let [section] = carriers.sections() else {
+        panic!("one section expected");
+    };
+    let points = section
+        .unstated_points
+        .iter()
+        .filter_map(|record| record.rsplit('#').next())
+        .collect::<Vec<_>>();
+    assert_eq!(points, ["3", "4"]);
+}
+
+#[test]
+fn a_row_stated_as_construction_without_a_stored_class_is_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureSectionConstructionInferred.kind();
+    // Rows that share an identifier are stated as construction.
+    for (second_id, charged) in [(6, 0), (5, 1)] {
+        let mut scan = empty_section_scan();
+        let line = |external_id, point_ids| crate::feature::definitions::FeatureSegment {
+            kind: crate::feature::definitions::FeatureSegmentKind::Line(point_ids),
+            directions: [None; 3],
+            center_id: None,
+            arc_orientation: None,
+            vertical_horizontal: None,
+            radius_ref: None,
+            radius2_ref: None,
+            construction: false,
+            external_id,
+            body: Vec::new(),
+            offset: 0,
+        };
+        scan.features.definitions[0].segments =
+            Some(crate::feature::definitions::FeatureSegmentTable {
+                declared_count: 2,
+                has_elided_prototype: false,
+                entity_ref: None,
+                rows: [line(5, [1, 2]), line(second_id, [2, 3])]
+                    .into_iter()
+                    .map(crate::feature::segment_rows::SegmentRow::Ordinary)
+                    .collect(),
+                offset: 0,
+            });
+        let mut carriers = crate::decode::source_carriers::SourceUnitCarriers::default();
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            super::transfer_sketches(
+                ctx,
+                &scan,
+                &mut cadmpeg_ir::document::CadIr::empty(),
+                &mut cadmpeg_ir::AnnotationBuilder::new(),
+                &mut losses,
+                &mut carriers,
+            )
+        })
+        .expect("transfer the sketches");
+        assert_eq!(
+            losses.iter().filter(|loss| loss.code == kind).count(),
+            charged
+        );
+    }
 }
