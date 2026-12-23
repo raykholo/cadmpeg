@@ -258,7 +258,7 @@ fn saved_arc_overflowing_endpoint_radius_is_not_geometry() {
 fn only_an_arc_dropped_for_its_parameters_without_a_segment_row_is_unread() {
     use crate::feature::definitions::{FeatureSavedArc, FeatureSavedEntity};
     use std::f64::consts::PI;
-    let (definition, _) = saved_arc_carrier_definition([Some(0.0); 3], Some(2.0));
+    let (definition, _) = saved_arc_carrier_definition([Some(0.0); 3], Some(2.0), UNIT_ENDPOINTS);
     let arc = |entity_id, parameters| {
         FeatureSavedEntity::Arc(FeatureSavedArc {
             entity_id,
