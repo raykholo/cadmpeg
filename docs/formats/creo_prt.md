@@ -5366,6 +5366,16 @@ from the start cap to the end cap at a station other than the start cap, as of a
 sweep to two sides, states no frame. Stations that differ by no more than the
 tolerance are one station.
 
+
+The profile of a trajectory sweep is the one section definition that the
+feature owns, when that section has a solved profile. Its sketch plane, in-plane
+axes and origin are the compact section-location frame of a definition with a
+`07 S2D<N> 00` header. A mirrored or patterned copy of a feature keeps the frame
+of its source, so the frame is stated only where the finished body confirms it:
+the feature's one generated-entity table names the section cap face with its one
+class-`204` entry, that face is a solved plane that the feature owns, and it
+lies in the plane of the frame. Without that face the sketch plane is unread.
+
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,
@@ -6674,6 +6684,21 @@ frame. A bounded positional definition beginning `e3 S2D<digits> 00` also admits
 this unique complete frame when the placement header is absent. The search
 then starts at the definition boundary. A labelled section-location frame
 supplies the section location in preference to the unlabelled form.
+
+A definition with a `07 S2D<N> 00` placement header closes the same compact body
+in the same way: an `f7` class reference, the body, and `e1 e3 e1 e3`, with
+exactly one such body after the header. Its columns are the two in-plane
+directions, the normal and the origin. It is kept as a separate section-record
+frame: it places a trajectory sweep section that the finished body confirms and
+no other section.
+
+One framing byte `f1`, `f2` or `f3` can stand between the `local_sys` field name
+and its `f9 04 03` array header. The array is read as without that byte and kept
+as a framed frame. Only the path sketch of a trajectory sweep reads it: it
+states that sketch's plane where it is the definition's one section-location
+frame, the one that `rigid_data` follows, and it lies in the plane that
+`gsec3d.plane_id` names, a datum or a `NovisGeom` plane row. It places no other
+section, and states no datum plane or coordinate system.
 
 A frame read from a definition that stores no `07 S2D<N> 00` or `07 NONAME 00`
 placement record states no sketch plane, plane flip or reference row. It is

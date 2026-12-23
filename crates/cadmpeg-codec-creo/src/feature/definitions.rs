@@ -35,6 +35,14 @@ pub(crate) enum FeatureParameterFrameKind {
     LocalSystem,
     /// `transf` transform field.
     Transform,
+    /// `local_sys` field with one framing byte before its array header. It is
+    /// kept apart from the other frames: only the path sketch plane of a sweep
+    /// reads it.
+    FramedLocalSystem,
+    /// Compact section-location body of a definition with a `07 S2D` header.
+    /// A copied section keeps the frame of its source, so placement does not
+    /// read it.
+    SectionRecord,
 }
 
 /// Record that owns a definition-space parameter frame.
@@ -7087,8 +7095,6 @@ pub(crate) fn unlabelled_section_location_frame(
     end: usize,
     cache: &scalar::ScalarCache,
 ) -> Option<FeatureParameterFrame> {
-    const CLOSE: &[u8] = b"\xe1\xe3\xe1\xe3";
-    const BODY_WINDOW: usize = 48;
     let header = find_bytes(payload, NAMELESS_PLACEMENT_HEADER, start, end).or_else(|| {
         find_bytes(payload, b"\x07S2D", start, end)
             .is_none()
@@ -7098,6 +7104,26 @@ pub(crate) fn unlabelled_section_location_frame(
         let length = name.iter().position(|byte| *byte == 0)?;
         (length > 0 && name.get(..length)?.iter().all(u8::is_ascii_digit)).then_some(start)
     })?;
+    let (class_offset, body) = compact_frame_before_close(payload, header, end, cache)?;
+    Some(FeatureParameterFrame {
+        kind: FeatureParameterFrameKind::LocalSystem,
+        owner: FeatureParameterFrameOwner::SectionLocation,
+        decoded_values: section_location_values(body, cache),
+        body: body.to_vec(),
+        offset: class_offset,
+    })
+}
+
+/// The one class reference and compact rotation body before an `e1 e3 e1 e3`
+/// close between `header` and `end`.
+fn compact_frame_before_close<'a>(
+    payload: &'a [u8],
+    header: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<(usize, &'a [u8])> {
+    const CLOSE: &[u8] = b"\xe1\xe3\xe1\xe3";
+    const BODY_WINDOW: usize = 48;
     let mut found = Vec::new();
     for close in cadmpeg_core::bytes::find_iter(&payload[header..end], CLOSE) {
         let close = header + close;
@@ -7123,12 +7149,30 @@ pub(crate) fn unlabelled_section_location_frame(
     let [(class_offset, body)] = found.as_slice() else {
         return None;
     };
+    Some((*class_offset, *body))
+}
+
+/// The compact section-location frame of a definition with a `07 S2D<N> 00`
+/// header, read as the frame before the close like the nameless form.
+pub(crate) fn section_record_frame(
+    payload: &[u8],
+    start: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<FeatureParameterFrame> {
+    let header = find_bytes(payload, b"\x07S2D", start, end)?;
+    let name = payload.get(header + b"\x07S2D".len()..end)?;
+    let length = name.iter().position(|byte| *byte == 0)?;
+    if length == 0 || !name.get(..length)?.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let (class_offset, body) = compact_frame_before_close(payload, header, end, cache)?;
     Some(FeatureParameterFrame {
-        kind: FeatureParameterFrameKind::LocalSystem,
+        kind: FeatureParameterFrameKind::SectionRecord,
         owner: FeatureParameterFrameOwner::SectionLocation,
-        decoded_values: section_location_values(body, cache),
+        decoded_values: compact_section_location_frame(body, cache),
         body: body.to_vec(),
-        offset: *class_offset,
+        offset: class_offset,
     })
 }
 
@@ -7169,19 +7213,27 @@ fn definitions_in_ranges(
             .map_or(payload.len(), |entry| entry.offset);
         let schema_end = next_schema_start[index];
         let mut parameter_frames = Vec::new();
-        for &(needle, kind) in &[
+        for &(label, kind) in &[
             (
-                b"local_sys\0\xf9\x04\x03".as_slice(),
+                b"local_sys\0".as_slice(),
                 FeatureParameterFrameKind::LocalSystem,
             ),
-            (
-                b"transf\0\xf9\x04\x03".as_slice(),
-                FeatureParameterFrameKind::Transform,
-            ),
+            (b"transf\0".as_slice(), FeatureParameterFrameKind::Transform),
         ] {
             let mut from = start;
-            while let Some(field_offset) = find_bytes(payload, needle, from, end) {
-                let body_start = field_offset + needle.len();
+            while let Some(field_offset) = find_bytes(payload, label, from, end) {
+                let mut array = field_offset + label.len();
+                // One framing byte can precede the `local_sys` array header.
+                let framed = kind == FeatureParameterFrameKind::LocalSystem
+                    && matches!(payload.get(array), Some(0xf1..=0xf3));
+                if framed {
+                    array += 1;
+                }
+                from = field_offset + label.len();
+                let body_start = array + b"\xf9\x04\x03".len();
+                if body_start > end || payload.get(array..body_start) != Some(b"\xf9\x04\x03") {
+                    continue;
+                }
                 let body_end = cadmpeg_core::bytes::find_byte_in(
                     payload,
                     psb::token::NAMED_RECORD,
@@ -7199,7 +7251,11 @@ fn definitions_in_ranges(
                     scalar::decode_feature_local_system_slots(&body, &cache)
                 };
                 parameter_frames.push(FeatureParameterFrame {
-                    kind,
+                    kind: if framed {
+                        FeatureParameterFrameKind::FramedLocalSystem
+                    } else {
+                        kind
+                    },
                     owner,
                     decoded_values,
                     body,
@@ -7209,13 +7265,15 @@ fn definitions_in_ranges(
             }
         }
         if positional
-            && !parameter_frames
-                .iter()
-                .any(|frame| frame.owner == FeatureParameterFrameOwner::SectionLocation)
+            && !parameter_frames.iter().any(|frame| {
+                frame.owner == FeatureParameterFrameOwner::SectionLocation
+                    && frame.kind != FeatureParameterFrameKind::FramedLocalSystem
+            })
         {
-            parameter_frames.extend(unlabelled_section_location_frame(
-                payload, start, end, &cache,
-            ));
+            parameter_frames.extend(
+                unlabelled_section_location_frame(payload, start, end, &cache)
+                    .or_else(|| section_record_frame(payload, start, end, &cache)),
+            );
         }
         parameter_frames
             .as_mut_slice()
