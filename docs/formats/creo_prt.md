@@ -4979,7 +4979,30 @@ A picked edge with a decoded carrier holds
 that carrier in `Picked.witness.curves`. A picked face of the transferred body
 holds its decoded carrier in `Picked.witness.surface`. Carrier geometry alone
 does not establish input-state trim limits, points, or endpoints.
-The roster lists affected edges and is not proven to contain the edge that a round or chamfer replaces (DE-53). The decoder reads the roster as the selection and does not replace it with an edge chosen by face adjacency.
+The roster lists affected edges and is not proven to contain the edge that a round or chamfer replaces (DE-53). No stored field is known to name that edge.
+
+A round's or chamfer's replaced edge is inferred from the finished body where
+each surface row of the feature admits exactly one pair of support faces. The
+selection then holds one bounded edge name per blend face, the two support faces
+beside it, in place of the roster picks, and carries
+`feature.blend-edge-inferred`. Every neighbor of the blend face is a plane. For a
+round of one stated radius the blend face is a cylinder of that radius, and
+exactly two neighbors are tangent to it along every edge they share with it. For
+a chamfer the blend face is a plane, and exactly one pair of neighbors meets in a
+line that every edge either neighbor shares with the blend face runs parallel to,
+each neighbor's edges at one distance from that line; a stated chamfer distance
+equals both distances. A chamfer that states no distance takes its setbacks from
+those two distances: one distance where they are equal, otherwise two, the
+smaller first, with no reference face. The order of two unequal distances across
+the two faces is not known. Every face that `geoms_affected` lists for the blend
+is a neighbor of a blend face. Each support face is listed in
+`geoms_affected`, is made by an extrude before the blend, shares no edge with the
+other in the finished body, and is listed as affected by no feature that follows
+the blend. A side face is named by the section entity that the extrude's
+generated-entity table joins to its surface. A cap is named by its end of the
+sweep where exactly two faces without such a join lie across the sweep
+direction. Any face that fails a condition, or a listed face beside no blend
+face, leaves the whole selection as the roster gives it.
 The bodies containing those selected edges are the feature's modified outputs.
 In the legacy ASCII feature graph, the unique Sld_Features root owns direct
 first_feat_ptr and next_feat_ptr feature nodes. A feature node has one scalar
