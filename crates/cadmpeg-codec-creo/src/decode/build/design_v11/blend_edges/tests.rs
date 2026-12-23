@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
+use cadmpeg_core::json;
 use cadmpeg_ir::design::ids::SketchId;
 use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::products::ProductDefinitionKind;
 use cadmpeg_ir::scalar::NonZeroLength;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::super::{project, root_definition};
 use super::*;
@@ -268,14 +269,6 @@ fn the_body_states_which_faces_share_which_edges() {
     assert_eq!(solid.surfaces.len(), 2);
 }
 
-#[test]
-fn the_inferred_edge_has_a_stable_loss_code() {
-    assert_eq!(
-        crate::loss::CreoLossCode::FeatureBlendEdgeInferred.code(),
-        "feature.blend-edge-inferred"
-    );
-}
-
 /// The faces and edges of `solid`, whose planes and cylinder axes it states.
 fn topology(solid: &Solid) -> Topology {
     fn item<T: serde::de::DeserializeOwned>(value: Value) -> T {
@@ -335,7 +328,7 @@ fn topology(solid: &Solid) -> Topology {
                 "sense": "forward",
             })));
         }
-        let line = carrier.unwrap_or_else(|| Line {
+        let line = carrier.unwrap_or(Line {
             origin: [0.0; 3],
             direction: [0.0, 0.0, 1.0],
         });

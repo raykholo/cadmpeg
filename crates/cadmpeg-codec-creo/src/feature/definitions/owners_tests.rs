@@ -1299,6 +1299,19 @@ fn positional_segment_table_reads_the_row_in_the_prototype_position() {
     );
 }
 
+/// A positional segment table that declares `count` rows, holds `position` in
+/// its prototype frame and two rows after it.
+fn positional_table_with_position(count: u8, position: &[u8]) -> Vec<u8> {
+    let mut payload = b"\xe3S2D0004\0\xf8".to_vec();
+    payload.push(count);
+    payload.extend_from_slice(b"\xf7\x01\xfb\xe2");
+    payload.extend_from_slice(position);
+    payload.extend_from_slice(b"\xf2\xf7\x01\xe2");
+    payload.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 42, 0xe2, 0xe3]);
+    payload.extend_from_slice(&[2, 0, 0, 0, 8, 9, 0xf6, 0, 0, 0xf6, 0xf6, 43, 0xe2]);
+    payload
+}
+
 #[test]
 fn positional_segment_table_is_elided_only_for_an_empty_prototype_frame() {
     // Three rows are declared and two follow the frame.

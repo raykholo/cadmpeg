@@ -35,11 +35,14 @@ use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::legacy::PrincipalUnitSystem;
 
 mod blend_edges;
+mod driven_values;
 pub(in crate::decode) mod names;
 mod operations;
 mod options;
 mod parameters;
+mod relations;
 mod sketches;
+mod sweep_planes;
 
 const TIMELINE: IdentityNamespace = cadmpeg_ir::identity_namespace!("creo", "model", "timeline");
 const SECTIONS: IdentityNamespace = cadmpeg_ir::identity_namespace!("creo", "model", "sections");
@@ -76,10 +79,14 @@ pub(super) fn project(
         definition,
         losses,
     )?;
+    relations::project(scan, carriers, ir, &owners, length_unit, definition, losses);
     sketches::project(ctx, carriers.sections(), &timeline, &owners, &names, ir)?;
     parameters::omit_measured_display(ir);
     project_scope(ctx, ir, definition, &timeline, &owners, &names)?;
     blend_edges::apply(scan, ir, &timeline, &owners, &names, losses);
+    sweep_planes::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline)?;
+    // After the passes that read the numbers.
+    driven_values::apply(scan, ir);
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
@@ -213,6 +220,19 @@ pub(super) fn project(
         losses.push(
             crate::loss::CreoLossCode::FeatureBlendSectionAxesInferred.note(format!(
                 "A later blend section takes the in-plane axes of the placed section: FeatDefs offset {}",
+                transform.offset
+            )),
+        );
+    }
+    for transform in scan
+        .features
+        .section_transforms
+        .iter()
+        .filter(|transform| transform.plane_inferred)
+    {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionPlaneInferred.note(format!(
+                "A section is on the start cap of its sweep and not on the stored sketch plane: FeatDefs offset {}",
                 transform.offset
             )),
         );
@@ -549,6 +569,7 @@ fn project_feature(
             FeatureOperation::Patch(value) => Some(&mut value.source_settings),
             FeatureOperation::SheetMetal(value) => Some(&mut value.source_settings),
             FeatureOperation::Curve(value) => Some(&mut value.source_settings),
+            FeatureOperation::Pattern(value) => Some(&mut value.source_settings),
             FeatureOperation::Native {
                 source_settings, ..
             }

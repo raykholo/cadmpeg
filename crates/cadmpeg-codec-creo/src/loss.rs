@@ -102,6 +102,8 @@ pub(crate) enum CreoLossCode {
     BrepCompactFrameBoundaryUnresolved,
     /// A saved section spline cannot form a NURBS curve.
     SectionSplineUnresolved,
+    /// An `ActEntity` datum point or datum curve record does not match the read layout.
+    DatumRecordUnresolved,
     /// A named surface-prototype field's bounded scalar body states no slots
     /// and is retained opaque.
     SurfacePrototypeFieldRetained,
@@ -257,6 +259,8 @@ pub(crate) enum CreoLossCode {
     FeatureBlendSectionAxesInferred,
     /// A section takes the owner of its sketch plane datum against its record.
     FeatureSectionOwnerInferred,
+    /// A section is on the start cap of its sweep, not on its stored sketch plane.
+    FeatureSectionPlaneInferred,
     /// The stored axis sign of a compact simple hole is read as its drilling direction.
     FeatureHoleDirectionAssumed,
     /// Shell wall direction follows linked planar surface offsets.
@@ -296,6 +300,9 @@ pub(crate) enum CreoLossCode {
     DesignParameterReferenceAsText,
     /// Section dimensions whose stored type has no established quantity.
     DesignParameterKindUnresolved,
+    /// Model relations that drive a dimension and are not read or do not join
+    /// it.
+    DesignRelationUnresolved,
     /// Declared section segment rows did not decode.
     SectionSegmentMissing,
     /// Declared section relation rows did not decode.
@@ -401,6 +408,7 @@ impl CreoLossCode {
                 "geometry.brep-compact-frame-boundary-unresolved"
             }
             Self::SectionSplineUnresolved => "geometry.section-spline-unresolved",
+            Self::DatumRecordUnresolved => "geometry.datum-record-unresolved",
             Self::SurfacePrototypeFieldRetained => "geometry.surface-prototype-field-retained",
             Self::SweepEnvelopeReplayUnresolved => "geometry.sweep-envelope-replay-unresolved",
             Self::PcurveSampleCoordinatesDropped => "geometry.pcurve-sample-coordinates-dropped",
@@ -497,6 +505,7 @@ impl CreoLossCode {
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
+            Self::FeatureSectionPlaneInferred => "feature.section-plane-inferred",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
@@ -514,6 +523,7 @@ impl CreoLossCode {
             Self::FeatureSweepBlendFormOnly => "feature.sweep-blend-form-only",
             Self::DesignParameterReferenceAsText => "design.parameter-reference-as-text",
             Self::DesignParameterKindUnresolved => "design.parameter-kind-unresolved",
+            Self::DesignRelationUnresolved => "design.relation-unresolved",
             Self::SectionSegmentMissing => "section.segment-missing",
             Self::SectionRelationMissing => "section.relation-missing",
             Self::SectionRelationTableMalformed => "section.relation-table-malformed",
@@ -609,6 +619,7 @@ impl CreoLossCode {
             | Self::PmiAngularUnitAssumed
             | Self::PmiDimensionLimitFormAssumed
             | Self::SectionSplineUnresolved
+            | Self::DatumRecordUnresolved
             | Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
             | Self::SurfaceRowRepeated
@@ -667,6 +678,7 @@ impl CreoLossCode {
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureSectionOwnerInferred
+            | Self::FeatureSectionPlaneInferred
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureHoleDepthComputed
@@ -709,6 +721,7 @@ impl CreoLossCode {
             | Self::AssemblyConstraintsNotTransferred
             | Self::DesignParameterReferenceAsText
             | Self::DesignParameterKindUnresolved
+            | Self::DesignRelationUnresolved
             | Self::TopologyFaceBoundaryUnstated
             | Self::NonVisibleCarrierVisibilityNotStated
             | Self::GeneralToleranceUnresolved => Severity::Warning,
@@ -805,6 +818,7 @@ impl CreoLossCode {
             | Self::VisibGeomCurveAmbiguous
             | Self::SectionSegmentGeometryUnresolved
             | Self::SectionSplineUnresolved
+            | Self::DatumRecordUnresolved
             | Self::SurfacePrototypeFieldRetained
             | Self::SweepEnvelopeReplayUnresolved
             | Self::PcurveSampleCoordinatesDropped
@@ -839,6 +853,7 @@ impl CreoLossCode {
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureSectionOwnerInferred
+            | Self::FeatureSectionPlaneInferred
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureHoleDepthComputed
@@ -876,9 +891,9 @@ impl CreoLossCode {
             Self::AssemblyComponentsExternal | Self::AssemblyMemberReferenceUnresolved => {
                 LossTaxonomy::AssemblyComponentsExternal
             }
-            Self::DesignParameterReferenceAsText | Self::DesignParameterKindUnresolved => {
-                LossTaxonomy::ParametricRecordOmitted
-            }
+            Self::DesignParameterReferenceAsText
+            | Self::DesignParameterKindUnresolved
+            | Self::DesignRelationUnresolved => LossTaxonomy::ParametricRecordOmitted,
             Self::NonVisibleCarrierVisibilityNotStated | Self::GeneralToleranceUnresolved => {
                 LossTaxonomy::MetadataNotTransferred
             }
@@ -982,6 +997,7 @@ mod tests {
                 "geometry.brep-compact-frame-component-unresolved",
                 "geometry.brep-compact-frame-boundary-unresolved",
                 "geometry.section-spline-unresolved",
+                "geometry.datum-record-unresolved",
                 "geometry.surface-prototype-field-retained",
                 "geometry.plane-compact-frame-unresolved",
                 "geometry.plane-angular-frame-unresolved",
@@ -1064,6 +1080,7 @@ mod tests {
                 "feature.sweep-path-inferred",
                 "feature.blend-section-axes-inferred",
                 "feature.section-owner-inferred",
+                "feature.section-plane-inferred",
                 "feature.hole-direction-assumed",
                 "feature.shell-direction-inferred",
                 "feature.hole-depth-computed",
@@ -1081,6 +1098,7 @@ mod tests {
                 "feature.sweep-blend-form-only",
                 "design.parameter-reference-as-text",
                 "design.parameter-kind-unresolved",
+                "design.relation-unresolved",
                 "section.segment-missing",
                 "section.relation-missing",
                 "section.relation-table-malformed",

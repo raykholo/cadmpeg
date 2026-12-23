@@ -24,6 +24,7 @@ use super::sketches::Owners;
 mod curves;
 mod datums;
 mod dressup;
+mod mirrors;
 pub(super) mod selections;
 mod surfacing;
 mod swept;
@@ -117,6 +118,7 @@ pub(super) fn operation(
         Operation::DatumPlane(frame) => datums::plane(frame.as_ref(), options),
         Operation::CoordinateSystem(frame) => datums::frame(frame.as_ref(), options),
         Operation::StoredGeometry => native("stored_geometry", options)?,
+        Operation::DatumPoints(points) => datums::points(points, options),
         Operation::Extrude(extrude) => swept::extrude(extrude, &record.id, stated, options),
         Operation::Revolve(revolve) => swept::revolve(revolve, &record.id, stated, options),
         Operation::Sweep(sweep) => swept::sweep(sweep, &record.id, stated, options),
@@ -158,6 +160,11 @@ pub(super) fn operation(
         Operation::BoundaryBlend => unresolved(OperationFamily::Loft, options),
         Operation::Intersect => curves::intersection(options),
         Operation::Mirror => unresolved(OperationFamily::Pattern, options),
+        Operation::MirrorCopy {
+            source,
+            plane_feature,
+            plane,
+        } => mirrors::copy(source, plane_feature, plane, options),
         Operation::TreeNode(node) => native(
             match node {
                 TreeNode::Annotations => "annotations",

@@ -5,8 +5,10 @@ use crate::feature::definitions::{
     BinaryFlag, FeatureDefinition, FeatureSection3d, FeatureSectionOrientation,
     FeatureSectionReferencePlane, ReferencePlanes,
 };
-use crate::placement::{place_later_blend_sections, FeatureSectionTransform};
+use crate::feature::entity::{entry_payload, FeatureEntityTable, FeatureEntityTableEntry};
+use crate::placement::{place_later_blend_sections, FeatureSectionTransform, PlacementSources};
 use crate::surface::PlaneLocalSystem;
+use std::collections::BTreeSet;
 
 fn blend_section(id: u32, offset: usize, reference_ids: [u32; 2]) -> FeatureDefinition {
     let mut definition = blank_definition();
@@ -62,17 +64,45 @@ fn later_blend_section_takes_the_stored_plane_and_the_first_axes() {
         datum(2, crate::axis::Axis::X, 0.0),
         datum(6, crate::axis::Axis::Z, 0.0),
     ];
+    let place_with_cap =
+        |later: FeatureDefinition, planes: &[PlaneLocalSystem], blend: bool, cap: Option<f64>| {
+            let mut transforms = vec![first.clone()];
+            let features: BTreeSet<u32> = blend.then_some(42).into_iter().collect();
+            // The end cap of the blend, a visible plane at this `y`.
+            let visible = cap.map(|y| PlaneLocalSystem {
+                surface_id: 75,
+                slots: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, y, 0.0].map(Some),
+                ..plane.clone()
+            });
+            let entry = FeatureEntityTableEntry {
+                payload: entry_payload(203, None, None, None),
+                entity_id: 75,
+                prefixed: false,
+                offset: 0,
+                end_offset: 1,
+            };
+            let table = FeatureEntityTable::new(42, 29, vec![entry], &BTreeSet::new(), 0);
+            place_later_blend_sections(
+                &mut transforms,
+                &[blend_section(42, 100, [2, 6]), later],
+                &features,
+                std::slice::from_ref(&table),
+                &PlacementSources {
+                    datums: &datums,
+                    surface_rows: &[],
+                    model_planes: visible.as_slice(),
+                    outline_planes: &[],
+                    plane_envelopes: &[],
+                    surface_parameters: &[],
+                    geometry_tables: &[],
+                    affected_ids: &[],
+                },
+                planes,
+            );
+            transforms
+        };
     let place = |later: FeatureDefinition, planes: &[PlaneLocalSystem], blend: bool| {
-        let mut transforms = vec![first.clone()];
-        let features: std::collections::BTreeSet<u32> = blend.then_some(42).into_iter().collect();
-        place_later_blend_sections(
-            &mut transforms,
-            &[blend_section(42, 100, [2, 6]), later],
-            &features,
-            &datums,
-            planes,
-        );
-        transforms
+        place_with_cap(later, planes, blend, None)
     };
     let planes = std::slice::from_ref(&plane);
 
@@ -83,6 +113,13 @@ fn later_blend_section_takes_the_stored_plane_and_the_first_axes() {
     assert_eq!(placed[1].v_axis(), [0.0, 0.0, -1.0]);
     assert_eq!(placed[1].feature_id, None);
     assert!(placed[1].axes_inferred);
+
+    // The end cap holds the later section, or else the first. A cap at
+    // neither shows that the stored plane is that of a mirrored source.
+    for (cap, count) in [(30.0, 2), (0.0, 2), (-30.0, 1)] {
+        let later = blend_section(43, 200, [2, 6]);
+        assert_eq!(place_with_cap(later, planes, true, Some(cap)).len(), count);
+    }
 
     for orientation in [
         FeatureSectionOrientation {

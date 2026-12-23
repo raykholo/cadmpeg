@@ -7,10 +7,11 @@ use cadmpeg_core::decode::View;
 use cadmpeg_ir::scalar::PositiveReal;
 
 /// `dim_type` of a round's radius dimension.
-const ROUND_DIMENSION_KIND: u32 = 3;
+pub(crate) const ROUND_DIMENSION_KIND: u32 = 3;
 /// `dim_type` of a chamfer's distance dimension.
-const CHAMFER_DISTANCE_DIMENSION_KIND: u32 = 9;
-const SHELL_WALL_DIMENSION_KIND: u32 = 209;
+pub(crate) const CHAMFER_DISTANCE_DIMENSION_KIND: u32 = 9;
+/// `dim_type` of a shell's wall thickness dimension.
+pub(crate) const SHELL_WALL_DIMENSION_KIND: u32 = 209;
 /// `dim_type` of an angular dimension. Its value is in degrees.
 pub(crate) const ANGULAR_DIMENSION_TYPE: u32 = 21;
 
@@ -120,6 +121,19 @@ pub(crate) struct ElementSpan {
 pub(crate) fn dimensions(payload: &[u8]) -> Vec<ModelDimension> {
     array_elements(payload)
         .map(|elements| elements.into_iter().filter_map(|(_, row)| row).collect())
+        .unwrap_or_default()
+}
+
+/// Every dimension element of the unique `dim_array` in `payload` with its
+/// slot, the dimension identifier.
+pub(crate) fn numbered_dimensions(payload: &[u8]) -> Vec<(u32, ModelDimension)> {
+    array_elements(payload)
+        .map(|elements| {
+            elements
+                .into_iter()
+                .filter_map(|(span, row)| Some((u32::try_from(span.slot).ok()?, row?)))
+                .collect()
+        })
         .unwrap_or_default()
 }
 

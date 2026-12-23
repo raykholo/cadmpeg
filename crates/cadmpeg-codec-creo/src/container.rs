@@ -42,6 +42,7 @@ use crate::feature::operations::{
     CurveChainReference, FeatureNameRecord, FeatureOperation, FeatureOperationState, FeatureRecipe,
     FeatureReferenceName,
 };
+use crate::feature::relations::ModelRelations;
 use crate::feature::rows::{
     FeatureAffectedIds, FeatureChoice, FeatureChoiceField, FeatureGeometryTable,
     FeatureLoopHistoryEntry, FeatureLoopRestoreDirection, FeatureReplayAffectedIds,
@@ -524,6 +525,8 @@ pub(crate) struct PlaneScan {
     pub(crate) local_systems: Vec<PlaneLocalSystem>,
     /// Plane support frames from the DEPDB cross-section namespace.
     pub(crate) cross_section_local_systems: Vec<PlaneLocalSystem>,
+    /// Positional plane support frames in the nonvisible surface namespace.
+    pub(crate) nonvisible_local_systems: Vec<PlaneLocalSystem>,
     /// Plane-specific standard and compact positional envelopes.
     pub(crate) envelopes: Vec<PlaneEnvelopeRecord>,
     /// Plane envelopes retained in the nonvisible surface namespace.
@@ -668,6 +671,8 @@ pub(crate) struct FeatureScan {
     pub(crate) name_records: Vec<FeatureNameRecord>,
     /// Unambiguous or consensus feature-operation projection for each identifier.
     pub(crate) operations: Vec<FeatureOperation>,
+    /// Mirror and pattern groups of the `MdlStatus` creation events.
+    pub(crate) copy_groups: Vec<feature::groups::CopyGroup>,
     /// Features with a stored operation that the audit trail deletes and no
     /// current-model record names. They have no entry in `operations`.
     pub(crate) deleted_feature_ids: Vec<u32>,
@@ -686,6 +691,8 @@ pub(crate) struct FeatureScan {
     pub(crate) legacy_rounds: Vec<crate::legacy_feature::LegacyRoundFeature>,
     /// Dimension elements of the binary `FullMData` and `BasFullData` `dim_array`.
     pub(crate) dimensions: Vec<ModelDimension>,
+    /// Model relations of `LargeText` with the symbols they name.
+    pub(crate) relations: Option<ModelRelations>,
 }
 
 /// Whether a byte prefix is a Creo PSB `.prt`: `#UGC:1` and `#UGC:2` are
@@ -2745,6 +2752,25 @@ fn model_dimensions(sections: &[ScannedSection<'_>]) -> Result<Vec<ModelDimensio
     )
 }
 
+/// The relations of the one `LargeText` section that stores a code tree, with
+/// the `dim_array` elements by identifier.
+fn model_relations(sections: &[ScannedSection<'_>]) -> Option<ModelRelations> {
+    let mut found = sections
+        .iter()
+        .filter(|section| section.section.name() == "LargeText")
+        .filter_map(|section| feature::relations::model_relations(section.region));
+    let mut relations = found.next()?;
+    if found.next().is_some() {
+        relations.statements = None;
+    }
+    relations.model_dimensions = sections
+        .iter()
+        .filter(|section| matches!(section.section.name(), "FullMData" | "BasFullData"))
+        .flat_map(|section| feature::dimensions::numbered_dimensions(section.region))
+        .collect();
+    Some(relations)
+}
+
 fn depdb_recipe_rows(sections: &[ScannedSection<'_>]) -> Result<Vec<FeatureRow>, CodecError> {
     fn recipe_end(payload: &[u8], search_start: usize, recipe: FeatureRecipe) -> Option<usize> {
         let name = match recipe {
@@ -2905,11 +2931,12 @@ fn placement_outline_planes(
 ) -> Vec<surface::OutlinePlane> {
     let mut result = Vec::new();
     result.extend(outline_planes.iter().cloned());
+    let outlined = outline_planes
+        .iter()
+        .map(|outline| outline.surface_id)
+        .collect::<BTreeSet<_>>();
     for plane in positional_frame_planes {
-        if !outline_planes
-            .iter()
-            .any(|outline| outline.surface_id == plane.surface_id)
-        {
+        if !outlined.contains(&plane.surface_id) {
             result.push(plane.clone());
         }
     }
@@ -3409,41 +3436,55 @@ pub(crate) fn scan_bytes<'a>(
     )?;
     let feature_revolution_extents =
         feature::rows::revolution_extents(&feature_rows, &model_dimensions);
+    let placement_sources = placement::PlacementSources {
+        datums: &datum_planes,
+        surface_rows: &surface_rows,
+        model_planes: &plane_local_systems,
+        outline_planes: &placement_outline_planes,
+        plane_envelopes: &plane_envelopes,
+        surface_parameters: &surface_parameters,
+        geometry_tables: &feature_geometry_tables,
+        affected_ids: &feature_affected_ids,
+    };
     let mut feature_section_transforms = placement::resolve(
         &feature_definitions,
-        &placement::PlacementSources {
-            datums: &datum_planes,
-            surface_rows: &surface_rows,
-            model_planes: &plane_local_systems,
-            outline_planes: &placement_outline_planes,
-            plane_envelopes: &plane_envelopes,
-            surface_parameters: &surface_parameters,
-            geometry_tables: &feature_geometry_tables,
-            affected_ids: &feature_affected_ids,
-        },
+        &placement_sources,
         &feature_entity_tables,
     );
-    let blend_features = feature_rows
-        .iter()
-        .map(|row| row.feature_id)
-        .filter(|&id| {
-            feature::rows::unanimous_form(&feature_rows, id) == Some(feature::rows::BLEND_FORM)
-        })
-        .collect::<BTreeSet<_>>();
-    if !blend_features.is_empty() {
-        let sketch_planes = plane_local_systems_for_section_data(
-            ctx,
-            nonvisible_geometry_sections.iter(),
-            &nonvisible_rows_per_section,
-            &nonvisible_params_per_section,
-            &mut local_work_cap_losses,
-        )?;
+    let features_of_form = |form| {
+        feature_rows
+            .iter()
+            .map(|row| row.feature_id)
+            .filter(|&id| feature::rows::unanimous_form(&feature_rows, id) == Some(form))
+            .collect::<BTreeSet<_>>()
+    };
+    let blend_features = features_of_form(feature::rows::BLEND_FORM);
+    let nonvisible_planes = plane_local_systems_for_section_data(
+        ctx,
+        nonvisible_geometry_sections.iter(),
+        &nonvisible_rows_per_section,
+        &nonvisible_params_per_section,
+        &mut local_work_cap_losses,
+    )?;
+    if !blend_features.is_empty() || !nonvisible_surface_rows.is_empty() {
         placement::place_later_blend_sections(
             &mut feature_section_transforms,
             &feature_definitions,
             &blend_features,
-            &datum_planes,
-            &sketch_planes,
+            &feature_entity_tables,
+            &placement_sources,
+            &nonvisible_planes,
+        );
+        let mut two_section_features = features_of_form(feature::rows::TRAJECTORY_SWEEP_FORM);
+        two_section_features.extend(&blend_features);
+        placement::place_sections_on_start_caps(
+            &mut feature_section_transforms,
+            &feature_definitions,
+            &two_section_features,
+            &feature_entity_tables,
+            &placement_sources,
+            &nonvisible_surface_rows,
+            &nonvisible_planes,
         );
     }
     let (feature_entities, feature_entity_references) = feature_entity_graph(sections)?;
@@ -3461,6 +3502,14 @@ pub(crate) fn scan_bytes<'a>(
         legacy_ascii
             .and_then(|framing| legacy_geom_depend_value(&framing.persistence, "first_quilt_ptr"))
     });
+
+    // These read the borrowed regions, so they come before the move below.
+    let copy_groups = sections
+        .iter()
+        .filter(|section| section.section.name() == "MdlStatus")
+        .flat_map(|section| feature::groups::copy_groups(section.region))
+        .collect();
+    let relations = model_relations(sections);
 
     // The `Cow` takes the bytes here, so the scan's borrowed regions end and
     // the framing keeps the owned sections.
@@ -3522,6 +3571,7 @@ pub(crate) fn scan_bytes<'a>(
             local_systems: plane_local_systems,
             cross_section_local_systems: cross_section_plane_local_systems,
             envelopes: plane_envelopes,
+            nonvisible_local_systems: nonvisible_planes,
             nonvisible_envelopes: nonvisible_plane_envelopes,
             cross_section_envelopes: cross_section_plane_envelopes,
             outlines: outline_planes,
@@ -3578,6 +3628,7 @@ pub(crate) fn scan_bytes<'a>(
             loop_restore_directions: feature_loop_restore_directions,
             revolution_extents: feature_revolution_extents,
             definitions: feature_definitions,
+            copy_groups,
             released_section_owners,
             section_transforms: feature_section_transforms,
             operation_states: feature_operation_states,
@@ -3591,6 +3642,7 @@ pub(crate) fn scan_bytes<'a>(
             entity_tables: feature_entity_tables,
             legacy_rounds: legacy_rounds.rounds,
             dimensions: model_dimensions,
+            relations,
         },
         plane_candidates: crate::decode::analytic::planes::PlaneCandidateMemo::default(),
     })

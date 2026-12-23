@@ -35,6 +35,14 @@ pub(crate) enum FeatureParameterFrameKind {
     LocalSystem,
     /// `transf` transform field.
     Transform,
+    /// `local_sys` field with one framing byte before its array header. It is
+    /// kept apart from the other frames: only the path sketch plane of a sweep
+    /// reads it.
+    FramedLocalSystem,
+    /// Compact section-location body of a definition with a `07 S2D` header.
+    /// A copied section keeps the frame of its source, so placement does not
+    /// read it.
+    SectionRecord,
 }
 
 /// Record that owns a definition-space parameter frame.
@@ -4123,12 +4131,12 @@ fn order_table(payload: &[u8], start: usize, end: usize) -> Option<FeatureOrderT
             *value = read;
             field = next;
         }
-        match view.child(field, close)?.window() {
-            [] => Some(()),
-            b"\xe0\x01rg_ref_id\0\xf6" => Some(()),
-            _ => None,
-        }?;
-        Some(order_row(values, row_offset?))
+        let null_reference = match view.child(field, close)?.window() {
+            [] => false,
+            b"\xe0\x01rg_ref_id\0\xf6" => true,
+            _ => return None,
+        };
+        Some((order_row(values, row_offset?), null_reference))
     })();
     let Ok((_, next)) = psb::reference_id(payload, close + 2) else {
         return None;
@@ -4139,9 +4147,10 @@ fn order_table(payload: &[u8], start: usize, end: usize) -> Option<FeatureOrderT
     }
     let mut rows = Vec::new();
     let mut pairs = OrderPairs::default();
+    let null_reference = matches!(prototype, Some((_, true)));
     let first_row = prototype
-        .clone()
-        .flatten()
+        .as_ref()
+        .and_then(|(row, _)| row.clone())
         .filter(|row| pairs.admit(row.external_id, row.internal_id, row.bitmask));
     // A decoded prototype row is one of the declared rows. A declared count of
     // zero with the prototype row present states a body-row count the table
@@ -4172,7 +4181,7 @@ fn order_table(payload: &[u8], start: usize, end: usize) -> Option<FeatureOrderT
             break;
         };
         let mut tail = view.child(next, end)?;
-        if prototype == Some(true) && tail.u8() != Some(0xf6) {
+        if null_reference && tail.u8() != Some(0xf6) {
             break;
         }
         let next = tail.position();
@@ -6087,6 +6096,47 @@ fn saved_positional_radius_scalar(
 /// its coordinates.
 const SAVED_LINE_GEN_INFO: u8 = 0x08;
 
+/// The type of a line row, as in `segtab_ptr`.
+const SAVED_LINE_TYPE: u32 = 2;
+
+/// What a positional saved row states between its identifier and its fields.
+struct SavedRowHead {
+    kind: Option<u32>,
+    /// The offset just past the `e2` that closes the head.
+    after: usize,
+}
+
+/// Reads `[f7 <class>] [[c0 80 | c1 00] <type>] e2` from `cursor`.
+fn saved_row_head(
+    payload: &[u8],
+    mut cursor: usize,
+    end: usize,
+    references: &mut Vec<u32>,
+) -> Option<SavedRowHead> {
+    while cursor < end && payload.get(cursor) == Some(&psb::token::ENTITY_REF) {
+        let (reference, next) = psb::reference_id(payload, cursor + 1).ok()?;
+        references.push(reference);
+        cursor = next;
+    }
+    let wrapped = matches!(
+        payload.get(cursor..cursor + 2),
+        Some([0xc0, 0x80] | [0xc1, 0x00])
+    );
+    if wrapped {
+        cursor += 2;
+    }
+    let mut kind = None;
+    if wrapped || payload.get(cursor) != Some(&0xe2) {
+        let (value, next) = segment_int(payload, cursor);
+        kind = Some(value?);
+        cursor = next;
+    }
+    (cursor < end && payload.get(cursor) == Some(&0xe2)).then_some(SavedRowHead {
+        kind,
+        after: cursor + 1,
+    })
+}
+
 fn saved_line_block(
     payload: &[u8],
     mut cursor: usize,
@@ -6099,6 +6149,7 @@ fn saved_line_block(
             .position(|byte| *byte == 0xe3)
             .map_or(segment_end, |relative| cursor + relative + 1);
     }
+    let table_start = cursor;
     let mut entities = Vec::new();
     while cursor < segment_end {
         if payload.get(cursor) == Some(&0xe3) {
@@ -6129,6 +6180,16 @@ fn saved_line_block(
             break;
         }
         let record_offset = cursor;
+        // A row opens the table or follows the `e3` that closes the one
+        // before it. Bytes read from another place can pass as a row head.
+        let after_close = record_offset
+            .checked_sub(1)
+            .and_then(|previous| payload.get(previous))
+            == Some(&0xe3);
+        if record_offset != table_start && !after_close {
+            cursor += 1;
+            continue;
+        }
         let mut references = Vec::new();
         let mut attributes = Vec::new();
         loop {
@@ -6163,11 +6224,21 @@ fn saved_line_block(
             cursor += 1;
             continue;
         };
-        if payload.get(next) != Some(&0xe2) {
+        let Some(head) = saved_row_head(payload, next, segment_end, &mut references) else {
             cursor += 1;
             continue;
+        };
+        cursor = head.after;
+        if head.kind.is_some_and(|kind| kind != SAVED_LINE_TYPE) {
+            // A named record can follow the head directly; it ends the rows.
+            if payload.get(cursor) != Some(&psb::token::NAMED_RECORD) {
+                cursor = payload[cursor..segment_end]
+                    .iter()
+                    .position(|byte| *byte == 0xe3)
+                    .map_or(segment_end, |relative| cursor + relative);
+            }
+            continue;
         }
-        cursor = next + 1;
         let mut values = [None; 8];
         let mut filled: usize = 0;
         while cursor < segment_end && filled < 6 {
@@ -7318,8 +7389,6 @@ pub(crate) fn unlabelled_section_location_frame(
     end: usize,
     cache: &scalar::ScalarCache,
 ) -> Option<FeatureParameterFrame> {
-    const CLOSE: &[u8] = b"\xe1\xe3\xe1\xe3";
-    const BODY_WINDOW: usize = 48;
     let header = find_bytes(payload, NAMELESS_PLACEMENT_HEADER, start, end).or_else(|| {
         find_bytes(payload, b"\x07S2D", start, end)
             .is_none()
@@ -7329,6 +7398,26 @@ pub(crate) fn unlabelled_section_location_frame(
         let length = name.iter().position(|byte| *byte == 0)?;
         (length > 0 && name.get(..length)?.iter().all(u8::is_ascii_digit)).then_some(start)
     })?;
+    let (class_offset, body) = compact_frame_before_close(payload, header, end, cache)?;
+    Some(FeatureParameterFrame {
+        kind: FeatureParameterFrameKind::LocalSystem,
+        owner: FeatureParameterFrameOwner::SectionLocation,
+        decoded_values: section_location_values(body, cache),
+        body: body.to_vec(),
+        offset: class_offset,
+    })
+}
+
+/// The one class reference and compact rotation body before an `e1 e3 e1 e3`
+/// close between `header` and `end`.
+fn compact_frame_before_close<'a>(
+    payload: &'a [u8],
+    header: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<(usize, &'a [u8])> {
+    const CLOSE: &[u8] = b"\xe1\xe3\xe1\xe3";
+    const BODY_WINDOW: usize = 48;
     let mut found = Vec::new();
     for close in cadmpeg_core::bytes::find_iter(&payload[header..end], CLOSE) {
         let close = header + close;
@@ -7354,12 +7443,30 @@ pub(crate) fn unlabelled_section_location_frame(
     let [(class_offset, body)] = found.as_slice() else {
         return None;
     };
+    Some((*class_offset, *body))
+}
+
+/// The compact section-location frame of a definition with a `07 S2D<N> 00`
+/// header, read as the frame before the close like the nameless form.
+pub(crate) fn section_record_frame(
+    payload: &[u8],
+    start: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<FeatureParameterFrame> {
+    let header = find_bytes(payload, b"\x07S2D", start, end)?;
+    let name = payload.get(header + b"\x07S2D".len()..end)?;
+    let length = name.iter().position(|byte| *byte == 0)?;
+    if length == 0 || !name.get(..length)?.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let (class_offset, body) = compact_frame_before_close(payload, header, end, cache)?;
     Some(FeatureParameterFrame {
-        kind: FeatureParameterFrameKind::LocalSystem,
+        kind: FeatureParameterFrameKind::SectionRecord,
         owner: FeatureParameterFrameOwner::SectionLocation,
-        decoded_values: section_location_values(body, cache),
+        decoded_values: compact_section_location_frame(body, cache),
         body: body.to_vec(),
-        offset: *class_offset,
+        offset: class_offset,
     })
 }
 
@@ -7400,19 +7507,27 @@ fn definitions_in_ranges(
             .map_or(payload.len(), |entry| entry.offset);
         let schema_end = next_schema_start[index];
         let mut parameter_frames = Vec::new();
-        for &(needle, kind) in &[
+        for &(label, kind) in &[
             (
-                b"local_sys\0\xf9\x04\x03".as_slice(),
+                b"local_sys\0".as_slice(),
                 FeatureParameterFrameKind::LocalSystem,
             ),
-            (
-                b"transf\0\xf9\x04\x03".as_slice(),
-                FeatureParameterFrameKind::Transform,
-            ),
+            (b"transf\0".as_slice(), FeatureParameterFrameKind::Transform),
         ] {
             let mut from = start;
-            while let Some(field_offset) = find_bytes(payload, needle, from, end) {
-                let body_start = field_offset + needle.len();
+            while let Some(field_offset) = find_bytes(payload, label, from, end) {
+                let mut array = field_offset + label.len();
+                // One framing byte can precede the `local_sys` array header.
+                let framed = kind == FeatureParameterFrameKind::LocalSystem
+                    && matches!(payload.get(array), Some(0xf1..=0xf3));
+                if framed {
+                    array += 1;
+                }
+                from = field_offset + label.len();
+                let body_start = array + b"\xf9\x04\x03".len();
+                if body_start > end || payload.get(array..body_start) != Some(b"\xf9\x04\x03") {
+                    continue;
+                }
                 let body_end = cadmpeg_core::bytes::find_byte_in(
                     payload,
                     psb::token::NAMED_RECORD,
@@ -7430,7 +7545,11 @@ fn definitions_in_ranges(
                     scalar::decode_feature_local_system_slots(&body, &cache)
                 };
                 parameter_frames.push(FeatureParameterFrame {
-                    kind,
+                    kind: if framed {
+                        FeatureParameterFrameKind::FramedLocalSystem
+                    } else {
+                        kind
+                    },
                     owner,
                     decoded_values,
                     body,
@@ -7440,13 +7559,15 @@ fn definitions_in_ranges(
             }
         }
         if positional
-            && !parameter_frames
-                .iter()
-                .any(|frame| frame.owner == FeatureParameterFrameOwner::SectionLocation)
+            && !parameter_frames.iter().any(|frame| {
+                frame.owner == FeatureParameterFrameOwner::SectionLocation
+                    && frame.kind != FeatureParameterFrameKind::FramedLocalSystem
+            })
         {
-            parameter_frames.extend(unlabelled_section_location_frame(
-                payload, start, end, &cache,
-            ));
+            parameter_frames.extend(
+                unlabelled_section_location_frame(payload, start, end, &cache)
+                    .or_else(|| section_record_frame(payload, start, end, &cache)),
+            );
         }
         parameter_frames
             .as_mut_slice()

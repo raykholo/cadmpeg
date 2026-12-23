@@ -351,6 +351,7 @@ banner and is not a current product-release discriminator.
 | `NovisGeom`                      | Invisible and construction PSB geometry.                                                                             |
 | `AllFeatur`                      | Feature rows, generated-entity tables, affected-geometry identifiers, feature references, and DEPDB section recipes. |
 | `FeatDefs`                       | Feature definitions, section recipes, placement records, outlines, dimensions, and saved section entities.           |
+| `ActEntity`                      | Datum points and composite datum curves.                                                                             |
 | `Geomlists`                      | Body-count and quilt-discriminator fields.                                                                           |
 | Legacy ASCII `Sld_GeomDepend`    | The `first_quilt_ptr` quilt-discriminator field in the persistence object tree.                                      |
 | `ActDatums`                      | Active datum-plane and datum-cylinder geometry under `act_datum_geoms → srf_array`.                                  |
@@ -4419,6 +4420,40 @@ unstated suppression state; later features can consume all its faces.
 
 `MdlStatus` creation-event rows retain feature identities. In `typed_data(MTTyped_CreateData).created_features`, `feat_id` owns `icon_name` and `ft_type`; `prev_feat_id` is a preceding feature identity. These fields do not identify an input body. Display text that names an operation does not change its feature identifier into a body identifier. Generated surface ownership binds result geometry to a feature and does not select the material body changed by that feature.
 
+#### Mirror and pattern groups
+
+A `created_features` row states the fields `feat_id`, `ft_type`, `comp_type`,
+`prev_feat_id`, `feat_name`, `pat_group_header_id`, `is_header` and
+`icon_name`. The row starts after an `e3` or after the `f7` class reference of
+the first row. `feat_id` and `ft_type` are compact integers. `comp_type` is
+`f6`. `prev_feat_id` and `pat_group_header_id` are compact integers or `f6`.
+The two names are NUL-terminated. `is_header` is `00` or `01`. An `f1`, `f3` or
+`e3` follows the row.
+
+A header row has `is_header` `01`. The icon `mirrorgeom` makes its group a
+mirror, and the icon `pattern` makes it a pattern. A row with `is_header` `00`
+whose `pat_group_header_id` names that header is a copy. The rows name the
+header and the copies. They do not name the source feature, the mirror plane or
+the pattern layout. A datum plane that a mirror copies can have no
+`created_features` row.
+
+The definition of a mirrored copy holds two instruction rows that name these
+operands. A row has the form `e3 <type> 18 f6 f6 <operand> f6`: the offset is
+zero and the row has no dimension. In type `909` the operand is the source
+feature identifier. In type `98` the operand is the geometry identifier of the
+mirror plane. The decoder states the copy as a mirror of the source when all of
+these conditions are true:
+
+- a `mirrorgeom` group names the copy;
+- one definition that the copy owns names one source and one plane;
+- the plane identifier names one datum plane;
+- the source and the copy own only planar faces, and the reflection of each
+  source face envelope equals exactly one copy face envelope.
+
+The mirror step depends on the source and on the feature of the datum plane. A
+copy that does not meet these conditions stays an independent feature. A
+pattern copy stays an independent feature.
+
 `MdlStatus` item names can contain feature-kind text as `<Kind> id <N>`. A
 name alone does not select a current native candidate; same-ID names project a
 common operation only under the agreement rule below. A generic material name
@@ -5073,6 +5108,16 @@ Where the segment row of a curve states no line or arc, such as a circle, the
 curves are not ordered and the path is the sketch. It is unread when a curve has
 no class-`533` entry or no segment row, when its row is a point, or when the
 segments do not make one open or closed run by their point identifiers.
+
+The profile of a trajectory sweep is the one section definition that the
+feature owns, when that section has a solved profile. Its sketch plane, in-plane
+axes and origin are the compact section-location frame of a definition with a
+`07 S2D<N> 00` header. A mirrored or patterned copy of a feature keeps the frame
+of its source, so the frame is stated only where the finished body confirms it:
+the feature's one generated-entity table names the section cap face with its one
+class-`204` entry, that face is a solved plane that the feature owns, and it
+lies in the plane of the frame. Without that face the sketch plane is unread.
+
 A section entity of a trajectory sweep or a blend is a profile
 entity when a generated-table entry of the feature names it as source and
 resolves to a surface row of the feature. A blend transfers as a loft when the
@@ -5088,11 +5133,38 @@ normal and offset. Such a section is placed when one section of the blend has a
 frame, both sections state the same two type-`5` reference planes with the same
 flips, both store the same section flip and reference flip, and both planes are
 datum planes that are normal to the sketch plane and
-hold the first origin. The origin is the meet of the three planes. The in-plane
+hold the first origin. Where the blend has two sections, each read plane that
+the generated-entity table names as a class-`203` or class-`204` cap, and that
+is parallel to them, holds one of the two; a mirrored copy keeps the sketch
+plane of its source. The origin is the meet of the three planes. The in-plane
 axes are those of the placed section, with the loss
 `feature.blend-section-axes-inferred`. The `plane_flip` of the two sections is
 not compared: a later section can store a set flip where the placed section
 stores `f6`.
+
+A linear section sweep that joins a body can have no start cap in `VisibGeom`.
+The generated-entity table of the feature still names the cap: its
+class-`204` entry is the identifier of a `NovisGeom` plane row of the same
+feature, and the positional `local_sys` chunk of that row states the cap plane.
+An unplaced section of the feature takes the origin, normal and u axis of that
+local system, with v = normal x u. The frame is admitted only when:
+
+- the table has the ordered cap form (`204`, `203`, class-`200` sides), the
+  feature owns one section definition and is not a blend or a trajectory sweep;
+- the class-`203` cap has a `VisibGeom` plane that is parallel to the start cap
+  and at another station along the normal;
+- the sketch plane that `gsec3d.plane_id` names has a read plane, a `NovisGeom`
+  positional local system or an `ActDatums` datum, parallel to the start cap;
+- each class-`200` side that has a read plane, and whose source identifier joins
+  a saved line through the order table, holds both ends of that line in the
+  frame, and two of these lines are not parallel.
+
+When the stored sketch plane holds the start cap, the section plane is read.
+When it is at another station outside the two caps, the section is placed on
+the start cap with the loss `feature.section-plane-inferred`. A sketch plane
+from the start cap to the end cap at a station other than the start cap, as of a
+sweep to two sides, states no frame. Stations that differ by no more than the
+tolerance are one station.
 
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
@@ -5624,9 +5696,16 @@ A binding requires a complete counted frame and exactly one prototype in the row
 `local_sys` of the bound prototype supplies the datum origin, normal, and
 in-plane reference direction by the same rule as a visible first-instance
 plane row; a local system that this rule does not admit states no plane. A
-`NovisGeom` plane row without a prototype states only two scalar slots before
-its compound close; this rule reads no frame from such a row, and the feature
-then states no plane. A `parent_table` of the feature, with
+`NovisGeom` plane row without a prototype states two scalar slots before its
+compound close, and its positional `local_sys` chunk follows that close. The two
+slots state no plane. The chunk has the layout of a visible positional plane
+local system and supplies the datum origin, normal, and in-plane reference
+direction. A row with no chunk, or with a chunk that no plane-frame rule admits,
+states no plane. The row of a copy in a mirror or pattern group states no
+plane. A chunk that repeats the chunk of an earlier datum plane row states no
+plane: a mirrored datum plane keeps the chunk of its source. The comparison
+does not include the `e1` terminator or the class reference after the last row
+of an array. A `parent_table` of the feature, with
 its `creo:parents` option, names the parent features. It does not state how the plane depends on
 them, so the picks of the datum input stay unread.
 A class-923 feature that states no plane by these rules carries the loss
@@ -6180,6 +6259,32 @@ radius unread. A read height or radius reports
 The attachment, width, relief, bend position, and direction remain unread and
 report `creo/feature.flange-operands-unresolved` (DE-49).
 
+### Datum points and datum curves
+
+`ActEntity` stores datum points and composite datum curves. Scalar arrays use
+the `fillet_srf` stream encoding of the curved-edge fillet carrier.
+
+The datum point table starts with one named `entity_ptr(point)` record with the
+fields `id`, `type` = 1, `gen_info`, `flip`, `pnt` = `f8 03` and three scalars,
+`ref_id` and `feat_id`, then `f1 f7 <ref> e3 21`, the NUL-terminated point name
+and display bytes that end at `e2 10`. A table of one point ends with `f2`. A
+table of more points continues with the class record `e0 00 entity(point) 00 f1
+e3 f7 <ref>` and positional rows
+`<id> 01 e2 02 <flip> <3 scalars> <ref_id> <feat_id> e3 21 <name> 00 <display>`.
+Each row has the display bytes of the named record. `e3` follows a row that has
+a successor and `f2` follows the last row. `pnt` is the model-space position and
+`feat_id` is the datum point feature that owns the point.
+
+A composite datum curve starts with the named `entity_ptr(compcrv)` record.
+Its `comprefs` array names its components. A composite with one component stores
+it as the named `entity(spline)` record that follows: `id` equal to the
+`component_ptr`, `type` = 12, `gen_info`, `flip`, `tan_cond` = 0, `i_pnts` =
+`f9 <n> 03` and the interpolated points, `end_tangts` = `f9 02 03` and the two
+end derivatives, and `params` = `f8 <n>` and strictly increasing parameters.
+The curve is the clamped cubic spline through the points at those parameters
+with those end derivatives. The record does not name the feature that owns the
+curve or a sweep that follows it.
+
 ## 7. DEPDB layout
 
 `Sld_Xsections.xsec_geom.crv_array` rows store one-sided section contours with six-reference `[0, P, 0, N, S, 0]` tails. They do not encode final-solid loops or trim topology. Reconstruct the final B-rep by evaluating the profile and its `protextrude` or `protrevolve` operation. Embedded `1f 9d 10` streams use Unix-compress LZW with header flag `10` and block mode `0`; they contain display, XML, color, and shader data.
@@ -6440,6 +6545,21 @@ this unique complete frame when the placement header is absent. The search
 then starts at the definition boundary. A labelled section-location frame
 supplies the section location in preference to the unlabelled form.
 
+A definition with a `07 S2D<N> 00` placement header closes the same compact body
+in the same way: an `f7` class reference, the body, and `e1 e3 e1 e3`, with
+exactly one such body after the header. Its columns are the two in-plane
+directions, the normal and the origin. It is kept as a separate section-record
+frame: it places a trajectory sweep section that the finished body confirms and
+no other section.
+
+One framing byte `f1`, `f2` or `f3` can stand between the `local_sys` field name
+and its `f9 04 03` array header. The array is read as without that byte and kept
+as a framed frame. Only the path sketch of a trajectory sweep reads it: it
+states that sketch's plane where it is the definition's one section-location
+frame, the one that `rigid_data` follows, and it lies in the plane that
+`gsec3d.plane_id` names, a datum or a `NovisGeom` plane row. It places no other
+section, and states no datum plane or coordinate system.
+
 A frame read from a definition that stores no `07 S2D<N> 00` or `07 NONAME 00`
 placement record states no sketch plane, plane flip or reference row. It is
 not a model-space section transform: the frame is not proven to lie in model
@@ -6633,7 +6753,13 @@ entity row is complete. Saved line rows may contain `f0 f7 <ref>`,
 `f1 f7 <ref>`, or bare `f7 <ref>` references between their identity, attribute,
 and coordinate fields. A replayed `save_entity_ptr(line)` row stores its
 `gen_info` value `08` before the first coordinate; that byte occupies no
-coordinate slot. A saved line retains its identity, references,
+coordinate slot.
+A positional saved row opens as
+`<id> [f7 <class>] [[c0 80 | c1 00] <type>] e2`. `id` is the saved-section
+identifier. A head is read only where a row opens: at the start of the table or
+after the `e3` that closes the row before. `type` has the values of the `segtab`
+type field, and the wrapper states the construction class. A row that states a
+type other than `2` is not a line. A saved line retains its identity, references,
 attributes, and ordered coordinate prefix when a structural boundary occurs
 before all six endpoint-coordinate slots.
 The saved line body begins at the row's first reference, attribute, or entity
@@ -7620,6 +7746,80 @@ rule that does not read, and the angular rule stays stated. Such a rule has a
 null `iso_tol_tbls_ptr` or a class that does not read, a class table that is not
 ISO 2768-1 table 1, or a class in a binary record. A `standard` that is absent
 where `iso_tol_tbls_ptr` is present does not read.
+
+### 8.12 Model relations
+
+The `LargeText` section stores the relations of the model in `relsymdata`, as
+symbol tables and a code tree. A relation names each operand by a symbol set and
+a symbol index, so it joins its parameters and dimensions by identifier.
+
+**Symbol sets.** `relsym_set_arr` is an `f8` array of sets with the fields `id`,
+`type`, `name`, `ui_order_fixed`, and `symtbl`. Set `0` has `type` `2` and holds
+the model parameters. The set of model dimensions has a null `id`, `type` `8`,
+a null `name`, and `ui_order_fixed` `0`: `f6 08 e1 00`. A `symtbl` is
+`f8 <count> f7 <class> fb` and its rows. The first row of set `0` is the labeled
+prototype; a later row is `e3 [f7 <class>] <name> 00 <sym_class> <attr> e3
+<value>`, followed by the remaining fields. A row ends with `kind_of_val` and
+`kind_of_bak_val`, and a null slot is `e1`. A real `value` is `32`, the label
+`e0 02 value(d_val) 00` or an optional `f7 <class>`, and a scalar of the
+frame-slot lane of §9.1. A dimension row has `sym_class` `22` and the name
+`D<id>`, where `<id>` is the `dim_array` slot of the dimension (§6). The model
+symbol set states no rows when a null slot lies between two rows.
+
+**Code tree.** `relset_code_tree` holds the current statements and
+`relset_bak_code_tree` a backup. The first records label their fields with
+`e0 <type> <name> 00`, each optionally followed by one `f1`, `f2`, or `f3`
+framing byte; later records omit the labels. Nodes are stored in postfix order:
+the target, the operands and operators of the value, and `=`. A statement ends
+with its `line_data`, `e3 97 cf <line> e1`. Between nodes lie structural bytes
+`00`, `01`, `02`, `e1`, `e2`, `e3`, `f1`, `f2`, and class references. A node is
+`e3 <data type>` and its data:
+
+| Data type       | Node                                                                                                        |
+| --------------- | ----------------------------------------------------------------------------------------------------------- |
+| `08`            | `loc_handler`: `e3 f6 <set type> <set index> <symbol index> 00 f6 f6 e1`, then the source text `?...` 00    |
+| `04`            | `const_val`: `e3 34 <integer> <text> 00` or `e3 32 <scalar> <text> 00`; the text is the authored constant   |
+| `20`            | `op_code`: `<code> <symbol> 00 e1 <word>`                                                                   |
+| `eb 01 00 00 10` | `func_call`: `e3 76 01 f6 <name> 00`                                                                        |
+
+Optional `f7 <class>` references precede the fields. The operator codes are
+compact integers: `83 f0` is `=` with word `3`, `02` is `*`, `03` is `/`, and
+`83 f9` is unary `-`, each with word `2`. The read function is
+`SMT_THICKNESS`, which has no argument. A tree with any other byte, data type,
+operator, or function states no statement.
+
+**Section dimensions.** `dim_id_tab` of a section's `gsec3d_ptr` is an array of
+model dimension identifiers, one per row of the section's `dimtab_ptr`. The
+decoder joins a row to its identifier when the array and the complete table have
+the same length and each row's external identifier is its ordinal. A row or a
+`dim_array` element whose value is not the value of the dimension symbol is not
+joined.
+
+**Transfer.** A statement whose target is a dimension replaces the definition of
+that dimension's parameter with its value expression. A dimension that no
+section array names is the `dim_array` element of its identifier, and transfers
+as a parameter `d<id>` of the element's feature; `dim_type` `1`, `3`, `9`, `62`,
+and `209` are lengths and `21` is an angle in degrees. Each model parameter a
+stated expression reads transfers as a user parameter with a real value,
+defined by its own statement where that statement precedes the read, and else by
+its stored value. A plain number that drives a dimension is that number of the model's length unit,
+or of degrees, so the expression multiplies it by one such unit. The stored
+symbol values only refute a reading: a statement whose value does not give its
+target's stored value is not stated. A statement is also not stated when its
+target has two statements, when it reads a dimension whose statement does not
+precede it, when it reads a model parameter with two statements, with a later
+statement, or with a statement that reads a dimension, or when an operand does
+not join. `design.relation-unresolved`
+reports each dimension relation that is not stated.
+
+**Feature values.** A feature value binds the parameter `d<id>` of its
+`dim_array` element, and then follows the relation. The element's `feat_id`
+names the feature and its `dim_type` the value. A round radius is the only
+`dim_type` `3` element of the feature. A chamfer distance with `dim_type` `9`
+and a shell thickness with `dim_type` `209` are the only element of the
+feature. A revolve angle is the only `dim_type` `21` element of the feature,
+where its rows select `FROM_NONE | TO_ANGLE`. The value and the parameter
+must agree. No other feature value binds a parameter (DE-60).
 
 ## 9. Assembly component table
 
