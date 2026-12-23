@@ -7,7 +7,10 @@ use std::io::Cursor;
 use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
-use cadmpeg_ir::design::ops::body::{Pattern, PatternInstances, PatternSeeds};
+use cadmpeg_ir::design::names::InstanceIndex;
+use cadmpeg_ir::design::ops::body::{
+    InstanceChange, InstanceOverride, Pattern, PatternInstances, PatternSeeds,
+};
 use cadmpeg_ir::design::ops::shared::{
     CircularLayout, LinearLayout, MirrorLayout, PatternLayout, PatternRun, Spacing,
 };
@@ -106,7 +109,7 @@ fn circular(counts: u32, step: f64, centre: [f64; 2]) -> DecodeResult {
         frame: &XY,
         seed: 10,
         kind: 2,
-        counts: [counts, 0],
+        counts: [counts, 1],
         steps: [step, 0.0],
         geometry: &[Member2d::Arc([centre[0], centre[1], 0.01, 0.0, TAU])],
         guid: true,
@@ -976,7 +979,11 @@ fn a_mirror_of_a_fast_pattern_function_part_stays_unresolved() {
 
 /// A pattern of three occurrences with a pitch of 12 mm along +x, over
 /// `pattern_seeds`, and a mirror of `mirror_seeds` about x = 20 mm.
-fn mirrored_pattern(pattern_seeds: &[u32], mirror_seeds: &[u32], suppressed: u32) -> DecodeResult {
+fn mirrored_pattern(
+    pattern_seeds: &[u32],
+    mirror_seeds: &[u32],
+    suppressed: &[usize],
+) -> DecodeResult {
     decode(crate::test_support::mirrored_pattern_document(
         &PatternSpec {
             frame: &XY,
@@ -1001,7 +1008,7 @@ const PATTERN_PART: u32 = 12;
 
 #[test]
 fn a_mirror_of_only_a_pattern_turns_its_steps_over() {
-    let result = mirrored_pattern(&[10], &[PATTERN_PART], 0);
+    let result = mirrored_pattern(&[10], &[PATTERN_PART], &[]);
     assert_eq!(seed_features(&result), [feature_id(10)]);
     let PatternLayout::Linear(LinearLayout { first, .. }) = &pattern(&result).layout else {
         panic!(
@@ -1021,7 +1028,7 @@ fn a_mirror_of_only_a_pattern_turns_its_steps_over() {
 
 #[test]
 fn a_mirror_of_a_pattern_and_its_seed_is_a_true_mirror() {
-    let result = mirrored_pattern(&[10], &[10, PATTERN_PART], 0);
+    let result = mirrored_pattern(&[10], &[10, PATTERN_PART], &[]);
     assert_eq!(
         seed_features(&result),
         [10, crate::test_support::FAST_GROUP].map(feature_id)
@@ -1031,7 +1038,7 @@ fn a_mirror_of_a_pattern_and_its_seed_is_a_true_mirror() {
 
 #[test]
 fn a_fast_pattern_takes_the_seed_list_of_its_part() {
-    let result = mirrored_pattern(&[10, 13], &[10], 0);
+    let result = mirrored_pattern(&[10, 13], &[10], &[]);
     let id = feature_id(crate::test_support::FAST_GROUP);
     let feature = result
         .ir()
@@ -1060,7 +1067,7 @@ fn a_fast_pattern_takes_the_seed_list_of_its_part() {
 
 #[test]
 fn a_mirror_of_a_pattern_with_some_of_its_seeds_stays_unresolved() {
-    let result = mirrored_pattern(&[10, 13], &[10, PATTERN_PART], 0);
+    let result = mirrored_pattern(&[10, 13], &[10, PATTERN_PART], &[]);
     assert!(unresolved(&result));
     let reason = group_loss(&result, "feature.pattern-unread").unwrap();
     assert!(reason.contains("1 of its 2 seeds"), "{reason}");
@@ -1068,8 +1075,115 @@ fn a_mirror_of_a_pattern_with_some_of_its_seeds_stays_unresolved() {
 
 #[test]
 fn a_pattern_with_a_suppressed_occurrence_is_not_turned_over() {
-    let result = mirrored_pattern(&[10], &[PATTERN_PART], 1);
+    let result = mirrored_pattern(&[10], &[PATTERN_PART], &[2]);
     assert!(unresolved(&result));
     let reason = group_loss(&result, "feature.pattern-unread").unwrap();
     assert!(reason.contains("suppressed occurrence"), "{reason}");
+}
+
+fn skipped(indices: &[&[i32]]) -> PatternInstances {
+    PatternInstances::Implicit(
+        indices
+            .iter()
+            .map(|index| InstanceOverride {
+                index: InstanceIndex(index.to_vec()),
+                change: InstanceChange::Skipped,
+            })
+            .collect(),
+    )
+}
+
+fn valid(result: &DecodeResult) -> bool {
+    let mut ir = result.ir().clone();
+    ir.source = None;
+    cadmpeg_ir::validate::validate_neutral(&ir).unwrap().is_ok()
+}
+
+/// A smart pattern of 3 by 2 occurrences with the record flags `made` and the
+/// suppressed table entries `suppressed`.
+fn recorded_grid(made: &[u32], suppressed: &[usize]) -> DecodeResult {
+    decode(crate::test_support::recorded_smart_pattern_document(
+        &PatternSpec {
+            frame: &XY,
+            seed: 0,
+            kind: 1,
+            counts: [3, 2],
+            steps: [0.025, 0.022],
+            geometry: &[
+                Member2d::Line([0.0, 0.0, 0.05, 0.0]),
+                Member2d::Line([0.05, 0.0, 0.05, 0.022]),
+            ],
+            guid: true,
+        },
+        &[10],
+        made,
+        suppressed,
+    ))
+}
+
+#[test]
+fn a_suppressed_occurrence_is_a_skipped_instance_at_its_grid_position() {
+    // The second index runs first, so entry 4 is (2, 0) and entry 1 is (0, 1).
+    let result = recorded_grid(&[0, 0, 1, 1, 0, 1], &[1, 4]);
+    assert_eq!(pattern(&result).instances, skipped(&[&[0, 1], &[2, 0]]));
+    assert_eq!(count_of(&result, "feature.pattern-occurrences-assumed"), 0);
+    assert!(valid(&result));
+}
+
+#[test]
+fn a_suppressed_circular_occurrence_is_named_by_its_angle_step() {
+    let result = decode(crate::test_support::recorded_smart_pattern_document(
+        &PatternSpec {
+            frame: &XY,
+            seed: 0,
+            kind: 2,
+            counts: [3, 1],
+            steps: [FRAC_PI_3, 0.0],
+            geometry: &[Member2d::Arc([0.01, 0.02, 0.01, 0.0, TAU])],
+            guid: true,
+        },
+        &[10],
+        &[0, 1, 0],
+        &[2],
+    ));
+    assert_eq!(pattern(&result).instances, skipped(&[&[2]]));
+    assert!(valid(&result));
+}
+
+#[test]
+fn records_that_disagree_with_the_table_leave_the_pattern_unresolved() {
+    for (made, suppressed) in [
+        (&[0, 1, 1, 1, 1, 1][..], &[4][..]),
+        (&[0, 1, 1, 1, 0, 1][..], &[][..]),
+    ] {
+        let result = recorded_grid(made, suppressed);
+        assert!(unresolved(&result), "{made:?}");
+        let reason = group_loss(&result, "feature.pattern-unread").unwrap();
+        assert!(reason.contains("disagree"), "{reason}");
+    }
+}
+
+#[test]
+fn a_suppressed_seed_entry_leaves_the_pattern_unresolved() {
+    let result = recorded_grid(&[0, 1, 1, 1, 1, 1], &[0]);
+    assert!(unresolved(&result));
+    let reason = group_loss(&result, "feature.pattern-unread").unwrap();
+    assert!(reason.contains("occurrence table"), "{reason}");
+}
+
+#[test]
+fn a_fast_pattern_states_its_suppressed_occurrence_under_a_true_mirror() {
+    let result = mirrored_pattern(&[10], &[10, PATTERN_PART], &[2]);
+    let id = feature_id(crate::test_support::FAST_GROUP);
+    let feature = result
+        .ir()
+        .design
+        .features
+        .iter()
+        .find(|feature| feature.id == id)
+        .unwrap();
+    let FeatureOperation::Pattern(repeated) = &feature.definition.operation else {
+        panic!("expected a pattern");
+    };
+    assert_eq!(repeated.instances, skipped(&[&[2, 0]]));
 }

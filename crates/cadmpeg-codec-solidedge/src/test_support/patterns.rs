@@ -81,13 +81,77 @@ fn pattern_2d_body(spec: &PatternSpec<'_>) -> Vec<u8> {
         object.extend_from_slice(&PATTERN_GUID);
     }
     let after = object.len();
-    object.resize(after + 50, 0);
+    let [first, second] = spec.counts;
+    let total = first * second;
+    object.resize(after + 78 + 12 * usize::try_from(total).unwrap(), 0);
+    object[after + 74..after + 78].copy_from_slice(&total.to_le_bytes());
+    for k in 0..total {
+        let at = after + 78 + 12 * usize::try_from(k).unwrap();
+        for (offset, index) in [(0, k / second), (2, k % second)] {
+            let index = u16::try_from(index).unwrap();
+            object[at + offset..at + offset + 2].copy_from_slice(&index.to_le_bytes());
+        }
+    }
     object[after + 14..after + 18].copy_from_slice(&spec.kind.to_le_bytes());
     object[after + 26..after + 30].copy_from_slice(&spec.counts[0].to_le_bytes());
     object[after + 30..after + 34].copy_from_slice(&spec.counts[1].to_le_bytes());
     object[after + 34..after + 42].copy_from_slice(&spec.steps[0].to_le_bytes());
     object[after + 42..after + 50].copy_from_slice(&spec.steps[1].to_le_bytes());
     object.split_off(8)
+}
+
+/// Set both suppression words of the table entries `entries` in the body of a
+/// pattern object whose parameters start at the object offset `base`.
+fn suppress(body: &mut [u8], base: usize, entries: &[usize]) {
+    for entry in entries {
+        put_words(body, base + 78 + 12 * entry + 4, &[1, 1]);
+    }
+}
+
+/// A smart-pattern group over `seeds` whose occurrence records give `made` for
+/// the grid of `spec`, and whose pattern object has the table entries
+/// `suppressed`. `made` is the flag of each record.
+pub(crate) fn recorded_smart_pattern_document(
+    spec: &PatternSpec<'_>,
+    seeds: &[u32],
+    made: &[u32],
+    suppressed: &[usize],
+) -> Vec<u8> {
+    let [first, second] = spec.counts;
+    let mut records = vec![0_u8; 48 - 8];
+    put_words(&mut records, 40, &spec.counts);
+    for (k, &flag) in (0..first * second).zip(made) {
+        let label = format!("OccR{}C{}\0", k / second, k % second);
+        for word in [flag, 1, u32::try_from(label.len()).unwrap()] {
+            records.extend_from_slice(&word.to_le_bytes());
+        }
+        records.extend_from_slice(label.as_bytes());
+    }
+    let words = list_words(seeds);
+    // The name follows the records; its object offset is not fixed.
+    let start = records.len().max(100);
+    records.resize(start, 0);
+    push_name(&mut records, "JMSmartPatternFunction");
+    // The end of the name as an object offset.
+    let end = records.len() + 8;
+    records.resize(end + 116 + 4 * words.len() - 8, 0);
+    put_words(&mut records, end + 68, &[PATTERN_SET + 1]);
+    put_words(&mut records, end + 116, &words);
+    let mut extra = pattern_profile_objects(spec);
+    for object in &mut extra {
+        if object.id == FIRST_MEMBER {
+            let at = object
+                .body
+                .windows(PATTERN_GUID.len())
+                .rposition(|window| window == PATTERN_GUID)
+                .unwrap()
+                + PATTERN_GUID.len()
+                + 8;
+            suppress(&mut object.body, at, suppressed);
+        }
+    }
+    let listed = [SEED, SECOND_SEED, GROUP];
+    assemble_listed(records, extra, &listed)
 }
 
 fn group_body() -> Vec<u8> {
@@ -340,8 +404,13 @@ pub(crate) fn older_pattern_document(spec: &PatternSpec<'_>, class: &str) -> Vec
     let mut extra = pattern_profile_objects(spec);
     for object in &mut extra {
         if object.id == PATTERN_2D_OBJECT {
-            // The parameters are the last 50 bytes; their first 8 are unstated.
-            let start = object.body.len() - 50;
+            // The first 8 bytes of the parameters are unstated.
+            let start = object
+                .body
+                .windows(PATTERN_GUID.len())
+                .rposition(|window| window == PATTERN_GUID)
+                .unwrap()
+                + PATTERN_GUID.len();
             object.body.drain(start..start + 8);
             object.body.extend_from_slice(&[0; 8]);
         }
@@ -499,14 +568,14 @@ pub(crate) const FAST_GROUP: u32 = 14;
 
 /// A document with a fast pattern, group [`FAST_GROUP`], whose part lists
 /// `pattern_seeds`, and a mirror of `mirror_seeds` about the plane x = 20 mm.
-/// The fast-pattern part is object 12. `suppressed` is the word of the pattern
-/// object that states a suppressed occurrence. The navigator lists the features
+/// The fast-pattern part is object 12. `suppressed` are the table entries of the
+/// pattern object that state a suppressed occurrence. The navigator lists the features
 /// 10 and 13, the pattern group and the mirror group 11.
 pub(crate) fn mirrored_pattern_document(
     spec: &PatternSpec<'_>,
     pattern_seeds: &[u32],
     mirror_seeds: &[u32],
-    suppressed: u32,
+    suppressed: &[usize],
 ) -> Vec<u8> {
     let mut group = group_body();
     put_words(&mut group, 106, &[FAST_PART]);
@@ -533,8 +602,7 @@ pub(crate) fn mirrored_pattern_document(
                 .unwrap()
                 + PATTERN_GUID.len()
                 + 8;
-            object.body.resize(at + 110 - 8, 0);
-            put_words(&mut object.body, at + 106, &[suppressed]);
+            suppress(&mut object.body, at, suppressed);
         }
     }
     let mut plane = vec![0; 61 - 8];
@@ -606,6 +674,12 @@ fn source_body(source: &CopySource<'_>, first_list: u32) -> Vec<u8> {
     let first = 106 + 4 * seeds + shift;
     let mut group = vec![0_u8; first + 13 * lists.len() - 8];
     put_words(&mut group, 40, &grid);
+    for k in 0..grid[0] * grid[1] {
+        let at = 48 + 20 * usize::try_from(k).unwrap();
+        put_words(&mut group, at, &[u32::from(k != 0), 1, 8]);
+        let label = format!("OccR{}C{}\0", k / grid[1], k % grid[1]);
+        group[at + 4..at + 12].copy_from_slice(label.as_bytes());
+    }
     put_words(&mut group, 92 + shift, &[source.seeds]);
     put_words(
         &mut group,

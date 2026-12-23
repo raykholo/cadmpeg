@@ -1500,7 +1500,8 @@ occurrence of the GUID `{0145EEC0-1602-11CE-B7EE-08003601E53B}` in it. With
 | `E` + 30 | `u32` second count |
 | `E` + 34 | `f64` first spacing, or the angle between instances |
 | `E` + 42 | `f64` second spacing |
-| `E` + 106 | `u32`, `0` when no occurrence is suppressed |
+| `E` + 74 | `u32` entry count `m` of the occurrence table |
+| `E` + 78 | `m` entries of 12 bytes: the occurrence table |
 
 An older object of class `Rectangular Pattern Object` can store each of these
 fields 8 bytes earlier: the kind at `E` + 6, the counts at `E` + 18 and
@@ -1525,10 +1526,28 @@ the profile normal `A` (§5.1).
 
 All values are in profile coordinates, metres and radians.
 
-The words at `E` + 106 and `E` + 110 are `1` in a pattern with one suppressed
-occurrence and `0` in the same pattern without it. Which word states the
-position of the occurrence is not known. A pattern whose word at `E` + 106 is
-not zero stays unresolved.
+The count `m` is the product of the two counts. An entry of the occurrence
+table states one position of the grid:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u16` index along the first direction |
+| 2 | `u16` index along the second direction |
+| 4 | `u32` first suppression word |
+| 8 | `u32` second suppression word |
+
+The entries run over the second index first, so entry `k` has the indices
+`k` / `c2` and `k` mod `c2` for the second count `c2`. The entry with both
+indices zero is the seed. The two suppression words are `1` for a suppressed
+occurrence and `0` for each other occurrence. For a circular pattern, the
+first index is the number of angle steps from the seed. A table with another
+count, another order of indices or other suppression words leaves the pattern
+unresolved. An older pattern object can hold no table that reads. The decoder
+then states all occurrences and charges `feature.pattern-occurrences-assumed`.
+
+The design states each suppressed occurrence as a skipped instance. A
+linear pattern of two runs names it by both indices, and a circular pattern or
+a pattern of one run by the first index.
 
 A counted object list has a 12-byte header: the `u32` `0x80000010`, the `u32`
 entry count `n`, and the `u32` `0x80000000`. `n` entries of 20 bytes follow
@@ -1545,10 +1564,11 @@ these fields after the end of the name:
 | 116 | counted object list of the seed features |
 
 The profile has one `CLSID_JPattern2d` member with the parameters above. The
-first count includes the seed. The decoder states all occurrences, because the
-group fields after the seed list are not read, and charges
-`feature.pattern-occurrences-assumed`. The group also stores occurrence counts,
-seeds and copy lists as §8.3 states.
+first count includes the seed. The group also stores occurrence records, seeds
+and copy lists as §8.3 states. Its records and the occurrence table must give
+the same counts and the same suppressed occurrences. When they do not, the
+pattern stays unresolved. When the records do not read, the decoder takes the
+table and charges `feature.pattern-occurrences-assumed`.
 
 A group with the function `JMUserDefinedPatternFunction` stores the counted
 object list of its member features 32 bytes after the end of its function name.
@@ -1615,7 +1635,9 @@ pattern of the same seeds with the turned steps. For a circular pattern it
 assumes that the axis is reflected and the sense of rotation reversed. It makes
 the same assumption for a smart pattern, and both charge
 `feature.mirror-layout-assumed`. A mirror that selects a pattern with only some
-of its seeds, or without them beside other features, stays unresolved.
+of its seeds, or without them beside other features, stays unresolved. A mirror
+of only a pattern that has a suppressed occurrence also stays unresolved,
+because the place of that occurrence after the turn is not known.
 
 When a seed is an unlisted `CLSID_JMPart` and the seeds do not read as above,
 the reader takes the picked features as the seeds under these conditions:
@@ -1671,15 +1693,28 @@ own object starts with its occurrences:
 | ---: | --- |
 | 40 | `u32` first occurrence count |
 | 44 | `u32` second occurrence count |
-| 48 | `n` occurrence records of 20 bytes |
+| 48 | `n` occurrence records |
 
 The number of records `n` is the product of the two counts and includes the
-seed occurrence, which is the first record. A mirror has two. A record is a
-`u32` flag, which is `0` in the first record, and one counted label: the `u32`
-`1`, the `u32` `8` and 8 bytes of text.
+seed occurrence, which is the first record. A mirror has two. The records run
+over the second index first. An occurrence record states one position of the
+grid:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` flag, `1` for a copy that the pattern makes |
+| 4 | `u32` `1` |
+| 8 | `u32` byte count of the label, its zero byte included |
+| 12 | the label `OccR<i>C<j>` and a zero byte, 8 bytes for one-digit indices |
+
+`<i>` and `<j>` are the indices along the first and the second direction, in
+decimal. The flag is `0` for the seed and for a suppressed occurrence. A
+suppressed occurrence has no copy list entry for its copies.
 
 The seed list and the copy-list identifiers follow the records. Each record
-after the second moves them by 20 bytes. With `c` seeds and `s` = 20·(`n` − 2):
+after the second moves them by its length, which is 20 bytes for one-digit
+indices. With `c` seeds and `s` the total length of the records after the
+second:
 
 | Offset | Field |
 | ---: | --- |

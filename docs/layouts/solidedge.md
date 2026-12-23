@@ -659,6 +659,34 @@ Unstated regions:
 - `0..92` (92 B): §8.2 states no field before the seed count.
 - `100..329` (229 B): Offsets after the seed list move with the seed count c. §8.2 states the copy list identifier at 106 + 4·c and the mirror plane identifier at 325 + 4·c. §8.3 states the function name length at 232 + 4·c.
 
+## `group_occurrence`
+
+Spec §8.3 · layout: byte offsets · size: 20 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns/group_operands.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `flag` | `u32` | little | spec | \| 0 \| `u32` flag, `1` for a copy that the pattern makes \| |
+| 4 | 4 | `tag` | `u32` | little | spec | \| 4 \| `u32` `1` \| · value `1` |
+| 8 | 4 | `label_len` | `u32` | little | spec | \| 8 \| `u32` byte count of the label, its zero byte included \| |
+| 12 | 8 | `label` | `u8[8]` | little | spec | \| 12 \| the label `OccR<i>C<j>` and a zero byte, 8 bytes for one-digit indices \| |
+
+## `pattern_occurrence`
+
+Spec §8.1 · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 2 | `first_index` | `u16` | little | spec | \| 0 \| `u16` index along the first direction \| |
+| 2 | 2 | `second_index` | `u16` | little | spec | \| 2 \| `u16` index along the second direction \| |
+| 4 | 4 | `first_flag` | `u32` | little | spec | \| 4 \| `u32` first suppression word \| |
+| 8 | 4 | `second_flag` | `u32` | little | spec | \| 8 \| `u32` second suppression word \| |
+
 ## `group_occurrences`
 
 Spec §8.3 · layout: byte offsets · size: 52 B
@@ -670,11 +698,11 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 40 | 4 | `first_count` | `u32` | little | spec | \| 40 \| `u32` first occurrence count \| |
 | 44 | 4 | `second_count` | `u32` | little | spec | \| 44 \| `u32` second occurrence count \| |
+| 48 | 4 | `records` | `u32` | little | spec | \| 48 \| `n` occurrence records \| |
 
 Unstated regions:
 
 - `0..40` (40 B): §8.3 states no field before the occurrence counts.
-- `48..52` (4 B): The start of the first occurrence record.
 
 ## `reference_plane`
 

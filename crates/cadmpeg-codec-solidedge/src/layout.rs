@@ -513,6 +513,34 @@ pub(crate) mod mirror_group {
     pub(crate) const FIRST_SEED: usize = 96;
 }
 
+/// Byte offsets for the `group_occurrence` record.
+///
+/// Spec §8.3. Record length 20 B.
+pub(crate) mod group_occurrence {
+    /// Offset of `flag` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FLAG: usize = 0;
+    /// Offset of `tag` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const TAG: usize = 4;
+    /// Offset of `label_len` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const LABEL_LEN: usize = 8;
+    /// Offset of `label` (`u8[8]`). Spec §8.3.
+    pub(crate) const LABEL: usize = 12;
+}
+
+/// Byte offsets for the `pattern_occurrence` record.
+///
+/// Spec §8.1. Record length 12 B.
+pub(crate) mod pattern_occurrence {
+    /// Offset of `first_index` (`u16`, little-endian). Spec §8.1.
+    pub(crate) const FIRST_INDEX: usize = 0;
+    /// Offset of `second_index` (`u16`, little-endian). Spec §8.1.
+    pub(crate) const SECOND_INDEX: usize = 2;
+    /// Offset of `first_flag` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const FIRST_FLAG: usize = 4;
+    /// Offset of `second_flag` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const SECOND_FLAG: usize = 8;
+}
+
 /// Byte offsets for the `group_occurrences` record.
 ///
 /// Spec §8.3. Record length 52 B.
@@ -521,6 +549,8 @@ pub(crate) mod group_occurrences {
     pub(crate) const FIRST_COUNT: usize = 40;
     /// Offset of `second_count` (`u32`, little-endian). Spec §8.3.
     pub(crate) const SECOND_COUNT: usize = 44;
+    /// Offset of `records` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const RECORDS: usize = 48;
 }
 
 /// Byte offsets for the `reference_plane` record.

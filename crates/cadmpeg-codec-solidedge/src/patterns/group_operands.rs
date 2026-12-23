@@ -9,13 +9,13 @@ use cadmpeg_core::decode::View;
 use super::{MIRROR_COPIES_BASE, SMART_PATTERN_FUNCTION, USER_PATTERN_FUNCTION};
 use crate::extents::PART_CLASS;
 use crate::features::{Listed, GROUP_CLASS};
-use crate::layout::{group_occurrences, mirror_group};
+use crate::layout::{group_occurrence, group_occurrences, mirror_group};
 use crate::proxy::counted_name_end;
 use crate::psm::{Cluster, Object, TypeTable};
 
 /// The occurrences of a mirror, the seed occurrence included.
 const MIRROR_OCCURRENCES: usize = 2;
-/// Bytes of one occurrence record.
+/// Bytes of one occurrence record of a mirror.
 const OCCURRENCE_LEN: usize = 20;
 /// Bytes of one seed identifier, and of one part identifier.
 const ID_LEN: usize = 4;
@@ -23,6 +23,48 @@ const ID_LEN: usize = 4;
 const COPY_LIST_STRIDE: usize = 13;
 /// Bytes from the copy-list count to the first copy-list identifier.
 const COUNT_BEFORE_COPY_LISTS: usize = 5;
+
+/// The occurrence records of a smart pattern (§8.3).
+pub(super) struct Records {
+    /// The first and the second count.
+    pub(super) counts: [usize; 2],
+    /// Whether the flag of each record is set, in record order.
+    pub(super) made: Vec<bool>,
+    /// Bytes of all the records.
+    len: usize,
+}
+
+/// The occurrence records of `group`. `None` where a record does not have the
+/// label of its grid position or a flag of `0` or `1`.
+pub(super) fn occurrences(group: &Object<'_>) -> Option<Records> {
+    let word = |at: usize| View::u32_le_at(group.bytes, at);
+    let count = |at: usize| word(at).and_then(|value| usize::try_from(value).ok());
+    let counts = [
+        count(group_occurrences::FIRST_COUNT)?,
+        count(group_occurrences::SECOND_COUNT)?,
+    ];
+    let total = counts[0].checked_mul(counts[1])?;
+    if total == 0 {
+        return None;
+    }
+    let mut made = Vec::new();
+    let mut at = group_occurrences::RECORDS;
+    for index in 0..total {
+        let flag = word(at.checked_add(group_occurrence::FLAG)?)?;
+        let one = word(at.checked_add(group_occurrence::TAG)?)?;
+        let label = format!("OccR{}C{}\0", index / counts[1], index % counts[1]);
+        let stated = count(at.checked_add(group_occurrence::LABEL_LEN)?)?;
+        let start = at.checked_add(group_occurrence::LABEL)?;
+        let end = start.checked_add(stated)?;
+        if flag > 1 || one != 1 || group.bytes.get(start..end)? != label.as_bytes() {
+            return None;
+        }
+        made.push(flag == 1);
+        at = end;
+    }
+    let len = at.checked_sub(group_occurrences::RECORDS)?;
+    Some(Records { counts, made, len })
+}
 
 /// The seed count of `group` and its copy-list identifiers, one for each
 /// occurrence that it adds to the seeds. A group other than a pattern is read as
@@ -35,16 +77,18 @@ fn copy_lists(group: &Object<'_>) -> Option<(usize, Vec<u32>)> {
         return None;
     }
     let smart = counted_name_end(group.bytes, SMART_PATTERN_FUNCTION).is_some();
-    let occurrences = if smart {
-        count_at(group_occurrences::FIRST_COUNT)?
-            .checked_mul(count_at(group_occurrences::SECOND_COUNT)?)?
+    // The records after the second move the lists.
+    let (occurrences, shift) = if smart {
+        let records = self::occurrences(group)?;
+        (
+            records.made.len(),
+            records
+                .len
+                .checked_sub(MIRROR_OCCURRENCES.checked_mul(OCCURRENCE_LEN)?)?,
+        )
     } else {
-        MIRROR_OCCURRENCES
+        (MIRROR_OCCURRENCES, 0)
     };
-    // Each occurrence record after the second moves the lists.
-    let shift = occurrences
-        .checked_sub(MIRROR_OCCURRENCES)?
-        .checked_mul(OCCURRENCE_LEN)?;
     let seeds = count_at(mirror_group::SEED_COUNT.checked_add(shift)?)?;
     let first = seeds
         .checked_mul(ID_LEN)?

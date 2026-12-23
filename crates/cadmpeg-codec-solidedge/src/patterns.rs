@@ -18,7 +18,10 @@ use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::construction::{kinds, AxisValue, Construction, FrameValue};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::ops::body::{Pattern, PatternInstances, PatternSeeds};
+use cadmpeg_ir::design::names::InstanceIndex;
+use cadmpeg_ir::design::ops::body::{
+    InstanceChange, InstanceOverride, Pattern, PatternInstances, PatternSeeds,
+};
 use cadmpeg_ir::design::ops::shared::{
     CircularLayout, LinearLayout, LinearRun, MirrorLayout, PatternLayout, PatternRun, RunSides,
     Spacing,
@@ -38,7 +41,8 @@ use crate::features::part_groups::{mirror_group as mirror_group_of, MirrorGroup}
 use crate::features::{feature_id, function_span, Kind, Listed, GROUP_CLASS};
 use crate::layout::{
     arc_2d, fast_mirror_slots, fast_pattern_slots, group_mirror_slots, line_2d, mirror_group,
-    pattern_group, pattern_group_older, smart_pattern_slots, user_pattern_slots,
+    pattern_group, pattern_group_older, pattern_occurrence, smart_pattern_slots,
+    user_pattern_slots,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::proxy::counted_name_end;
@@ -85,9 +89,12 @@ const FIRST_COUNT_AFTER_GUID: usize = 26;
 const SECOND_COUNT_AFTER_GUID: usize = 30;
 const FIRST_STEP_AFTER_GUID: usize = 34;
 const SECOND_STEP_AFTER_GUID: usize = 42;
-/// Bytes from the end of the GUID to the word that is not zero when an
-/// occurrence is suppressed (§8.1).
-const SUPPRESSED_AFTER_GUID: usize = 106;
+/// Bytes from the end of the GUID to the entry count of the occurrence table,
+/// and to its first entry (§8.1).
+const TABLE_COUNT_AFTER_GUID: usize = 74;
+const TABLE_AFTER_GUID: usize = 78;
+/// Bytes of one entry of the occurrence table.
+const TABLE_ENTRY_LEN: usize = 12;
 /// Bytes by which the parameters of the older pattern object come earlier (§8.1).
 const OLDER_PARAMETER_SHIFT: usize = 8;
 /// The pattern kinds (§8.1).
@@ -237,11 +244,112 @@ fn seeds(ids: &[u32]) -> Result<PatternSeeds, String> {
     })
 }
 
-fn pattern(seeds: PatternSeeds, layout: PatternLayout) -> FeatureOperation {
+/// The occurrences that the table of a pattern object states (§8.1).
+struct Occurrences {
+    /// The first and the second count.
+    counts: [usize; 2],
+    /// The grid position of each suppressed occurrence.
+    suppressed: Vec<[usize; 2]>,
+    /// Whether the table reads. An older pattern object can hold none.
+    stated: bool,
+}
+
+impl Occurrences {
+    /// Whether each occurrence after the first is made, in table order.
+    fn made(&self) -> impl Iterator<Item = bool> + '_ {
+        let [first, second] = self.counts;
+        (0..first)
+            .flat_map(move |i| (0..second).map(move |j| [i, j]))
+            .skip(1)
+            .map(|at| !self.suppressed.contains(&at))
+    }
+
+    /// The overrides that leave the suppressed occurrences out of `layout`.
+    fn skipped(&self, layout: &PatternLayout) -> Result<Vec<InstanceOverride>, String> {
+        let two_runs = matches!(layout, PatternLayout::Linear(linear) if linear.second.is_some());
+        let coordinate = |value: usize| {
+            i32::try_from(value).map_err(|_| "an occurrence index is too large".to_owned())
+        };
+        self.suppressed
+            .iter()
+            .map(|&[i, j]| {
+                let index = if two_runs {
+                    vec![coordinate(i)?, coordinate(j)?]
+                } else if j == 0 {
+                    vec![coordinate(i)?]
+                } else {
+                    return Err("a pattern of one run states a second index".to_owned());
+                };
+                Ok(InstanceOverride {
+                    index: InstanceIndex(index),
+                    change: InstanceChange::Skipped,
+                })
+            })
+            .collect()
+    }
+}
+
+/// The occurrence table of the pattern object `object`, whose parameters stand
+/// at the offset `base` (§8.1). The entries run over the second index first.
+fn occurrence_table(object: &Object<'_>, base: usize) -> Result<Occurrences, String> {
+    let unread = || "the occurrence table of the pattern object does not read".to_owned();
+    let at = |offset: usize| base.checked_add(offset).ok_or_else(unread);
+    let number = |offset: usize| {
+        View::u32_le_at(object.bytes, at(offset)?)
+            .and_then(|value| usize::try_from(value).ok())
+            .ok_or_else(unread)
+    };
+    let counts = [
+        number(FIRST_COUNT_AFTER_GUID)?,
+        number(SECOND_COUNT_AFTER_GUID)?,
+    ];
+    let total = counts[0].checked_mul(counts[1]).ok_or_else(unread)?;
+    if total == 0 || number(TABLE_COUNT_AFTER_GUID)? != total {
+        return Err(unread());
+    }
+    let mut suppressed = Vec::new();
+    let mut entry = at(TABLE_AFTER_GUID)?;
+    for index in 0..total {
+        let field = |offset: usize| entry.checked_add(offset).ok_or_else(unread);
+        let half = |offset: usize| {
+            View::u16_le_at(object.bytes, field(offset)?)
+                .map(usize::from)
+                .ok_or_else(unread)
+        };
+        let flag = |offset: usize| View::u32_le_at(object.bytes, field(offset)?).ok_or_else(unread);
+        let position = [
+            half(pattern_occurrence::FIRST_INDEX)?,
+            half(pattern_occurrence::SECOND_INDEX)?,
+        ];
+        if position != [index / counts[1], index % counts[1]] {
+            return Err(unread());
+        }
+        match (
+            flag(pattern_occurrence::FIRST_FLAG)?,
+            flag(pattern_occurrence::SECOND_FLAG)?,
+        ) {
+            (0, 0) => {}
+            (1, 1) if index != 0 => suppressed.push(position),
+            _ => return Err(unread()),
+        }
+        entry = field(TABLE_ENTRY_LEN)?;
+    }
+    Ok(Occurrences {
+        counts,
+        suppressed,
+        stated: true,
+    })
+}
+
+fn pattern(
+    seeds: PatternSeeds,
+    layout: PatternLayout,
+    skipped: Vec<InstanceOverride>,
+) -> FeatureOperation {
     FeatureOperation::Pattern(Box::new(Pattern {
         seeds,
         layout,
-        instances: PatternInstances::Implicit(Vec::new()),
+        instances: PatternInstances::Implicit(skipped),
         native_options: BTreeMap::new(),
         source_settings: BTreeMap::new(),
     }))
@@ -398,7 +506,11 @@ impl PatternGroup<'_> {
         }
     }
 
-    fn layout(&self, cluster: &Cluster<'_>, types: &TypeTable) -> Result<PatternLayout, String> {
+    fn layout(
+        &self,
+        cluster: &Cluster<'_>,
+        types: &TypeTable,
+    ) -> Result<(PatternLayout, Occurrences), String> {
         let profile = match self {
             Self::Smart(group, end) => slot(group, *end, smart_pattern_slots::PROFILE)?,
             Self::Fast(_, part, end) => slot(part, *end, PROFILE_AFTER_NAME_SHORT)?,
@@ -490,16 +602,28 @@ fn read_pattern(
 ) -> Result<FeatureOperation, String> {
     let source = PatternGroup::Fast(*group, *part, end);
     let ids = source.seeds(cluster, types, listed, assumed)?;
-    Ok(pattern(seeds(&ids)?, source.layout(cluster, types)?))
+    let (layout, occurrences) = source.layout(cluster, types)?;
+    if !occurrences.stated {
+        assumed.push(
+            SolidEdgeLossCode::FeaturePatternOccurrencesAssumed.note(format!(
+                "the pattern of feature object {:#x} is read with all its occurrences; its \
+                 older pattern object holds no occurrence table that reads",
+                group.id
+            )),
+        );
+    }
+    let skipped = occurrences.skipped(&layout)?;
+    Ok(pattern(seeds(&ids)?, layout, skipped))
 }
 
 /// The layout that the profile `profile` of a pattern states: its one
-/// `CLSID_JPattern2d` member in the profile frame (§8.1).
+/// `CLSID_JPattern2d` member in the profile frame, and the occurrences that its
+/// table states (§8.1).
 fn profile_layout(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     profile: u32,
-) -> Result<PatternLayout, String> {
+) -> Result<(PatternLayout, Occurrences), String> {
     let frame = profile_frame(cluster, types, profile)
         .ok_or_else(|| "its profile frame does not read".to_owned())?;
     let members = profile_members(cluster, types, profile)
@@ -513,18 +637,28 @@ fn profile_layout(
         return Err("its profile has no single pattern-2d member".to_owned());
     };
     let base = parameter_base(types, &object)?;
-    let suppressed = base
-        .checked_add(SUPPRESSED_AFTER_GUID)
-        .and_then(|at| View::u32_le_at(object.bytes, at));
-    if types.assumed_class(object.form, object.flags).is_none()
-        && suppressed.is_some_and(|word| word != 0)
-    {
-        return Err(
-            "the pattern object states a suppressed occurrence, whose position is not read"
-                .to_owned(),
-        );
-    }
-    sketch_layout(cluster, types, &frame, &object, base)
+    let layout = sketch_layout(cluster, types, &frame, &object, base)?;
+    let occurrences = match occurrence_table(&object, base) {
+        Err(_) if types.assumed_class(object.form, object.flags).is_some() => {
+            let count = |offset: usize, what: &str| {
+                let at = base
+                    .checked_add(offset)
+                    .ok_or_else(|| "an offset overflows".to_owned())?;
+                usize::try_from(word(&object, at, what)?)
+                    .map_err(|_| format!("the {what} is too large"))
+            };
+            Occurrences {
+                counts: [
+                    count(FIRST_COUNT_AFTER_GUID, "first count")?,
+                    count(SECOND_COUNT_AFTER_GUID, "second count")?,
+                ],
+                suppressed: Vec::new(),
+                stated: false,
+            }
+        }
+        read => read?,
+    };
+    Ok((layout, occurrences))
 }
 
 /// The pattern of a group that stores `JMSmartPatternFunction` in its own
@@ -539,15 +673,29 @@ fn read_smart_pattern(
 ) -> Result<FeatureOperation, String> {
     let source = PatternGroup::Smart(*group, end);
     let ids = source.seeds(cluster, types, listed, assumed)?;
-    let layout = source.layout(cluster, types)?;
-    assumed.push(
-        SolidEdgeLossCode::FeaturePatternOccurrencesAssumed.note(format!(
-            "the smart pattern of feature object {:#x} is read with all its occurrences; the \
-             fields after its seed list are not read",
-            group.id
-        )),
-    );
-    Ok(pattern(seeds(&ids)?, layout))
+    let (layout, occurrences) = source.layout(cluster, types)?;
+    match group_operands::occurrences(group) {
+        Some(records) => {
+            if records.counts != occurrences.counts
+                || !records.made.iter().copied().skip(1).eq(occurrences.made())
+            {
+                return Err(
+                    "the occurrence records of the group and the table of the pattern object \
+                     disagree"
+                        .to_owned(),
+                );
+            }
+        }
+        None => assumed.push(
+            SolidEdgeLossCode::FeaturePatternOccurrencesAssumed.note(format!(
+                "the smart pattern of feature object {:#x} is read with the occurrences of its \
+                 pattern object; its own occurrence records do not read",
+                group.id
+            )),
+        ),
+    }
+    let skipped = occurrences.skipped(&layout)?;
+    Ok(pattern(seeds(&ids)?, layout, skipped))
 }
 
 /// The offset `E` of the parameters of a part pattern's pattern-2d object: the
@@ -960,7 +1108,13 @@ fn mirror_operation(
                 ids.len()
             ));
         }
-        let layout = source.layout(cluster, types)?;
+        let (layout, occurrences) = source.layout(cluster, types)?;
+        if !occurrences.suppressed.is_empty() {
+            return Err(format!(
+                "the mirror selects only the pattern {id:#x}, which has a suppressed occurrence; \
+                 the place of that occurrence after the steps are turned over is not known"
+            ));
+        }
         if matches!(source, PatternGroup::Smart(..)) || matches!(layout, PatternLayout::Circular(_))
         {
             assumed.push(SolidEdgeLossCode::FeatureMirrorLayoutAssumed.note(format!(
@@ -969,7 +1123,7 @@ fn mirror_operation(
             )));
         }
         let turned = turned_over(layout, &plane)?;
-        return Ok(pattern(seeds(&repeated)?, turned));
+        return Ok(pattern(seeds(&repeated)?, turned, Vec::new()));
     }
     Ok(pattern(
         seeds(ids)?,
@@ -977,6 +1131,7 @@ fn mirror_operation(
             plane,
             stitch_tolerance: None,
         }),
+        Vec::new(),
     ))
 }
 
