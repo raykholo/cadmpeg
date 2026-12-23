@@ -8008,6 +8008,15 @@ statement, or with a statement that reads a dimension, or when an operand does
 not join. `design.relation-unresolved`
 reports each dimension relation that is not stated.
 
+**Feature values.** A feature value binds the parameter `d<id>` of its
+`dim_array` element, and then follows the relation. The element's `feat_id`
+names the feature and its `dim_type` the value. A round radius is the only
+`dim_type` `3` element of the feature. A chamfer distance with `dim_type` `9`
+and a shell thickness with `dim_type` `209` are the only element of the
+feature. A revolve angle is the only `dim_type` `21` element of the feature,
+where its rows select `FROM_NONE | TO_ANGLE`. The value and the parameter
+must agree. No other feature value binds a parameter (DE-60).
+
 ## 9. Assembly component table
 
 The second token of the `#UGC:2` header line is the model kind: `PART`,
