@@ -756,6 +756,9 @@ pub(crate) enum F3dLossCode {
     /// the one distinct assignment of edges that two of each member's faces
     /// share.
     HistoricalEdgeSelectionFirstSidePairAssumed,
+    /// A treatment group's member candidates name as many deleted edges as it
+    /// has members, and the members are assumed to select distinct edges.
+    HistoricalEdgeSelectionDistinctMembersAssumed,
     HistoricalEdgeSelectionSideNeighborAssumed,
     /// A Chamfer face member keeps a loop edge of its face whose continuity
     /// with the adjacent face is undetermined, with the assumption that the
@@ -1942,6 +1945,9 @@ impl F3dLossCode {
             Self::HistoricalEdgeSelectionFirstSidePairAssumed => {
                 "history.edge-selection-first-side-pair-assumed"
             }
+            Self::HistoricalEdgeSelectionDistinctMembersAssumed => {
+                "history.edge-selection-distinct-members-assumed"
+            }
             Self::HistoricalEdgeContinuityAssumedSharp => "history.edge-continuity-assumed-sharp",
             Self::HistoricalEdgeFaceMemberChangedFaceAssumed => {
                 "history.edge-face-member-changed-face-assumed"
@@ -2841,6 +2847,7 @@ impl F3dLossCode {
             | Self::HistoricalEdgeSelectionLeftoverAssumed
             | Self::HistoricalEdgeSelectionSideNeighborAssumed
             | Self::HistoricalEdgeSelectionFirstSidePairAssumed
+            | Self::HistoricalEdgeSelectionDistinctMembersAssumed
             | Self::HistoricalEdgeContinuityAssumedSharp
             | Self::HistoricalEdgeFaceMemberChangedFaceAssumed
             | Self::HistoricalEdgeHistoryInferred
@@ -3491,6 +3498,7 @@ impl F3dLossCode {
             | Self::HistoricalEdgeSelectionLeftoverAssumed
             | Self::HistoricalEdgeSelectionSideNeighborAssumed
             | Self::HistoricalEdgeSelectionFirstSidePairAssumed
+            | Self::HistoricalEdgeSelectionDistinctMembersAssumed
             | Self::HistoricalEdgeContinuityAssumedSharp
             | Self::HistoricalEdgeFaceMemberChangedFaceAssumed
             | Self::HistoricalEdgeHistoryInferred
@@ -4293,6 +4301,7 @@ mod tests {
                 "history.edge-selection-deleted-set-assumed",
                 "history.edge-selection-leftover-assumed",
                 "history.edge-selection-first-side-pair-assumed",
+                "history.edge-selection-distinct-members-assumed",
                 "history.edge-selection-side-neighbor-assumed",
                 "history.edge-continuity-assumed-sharp",
                 "history.edge-face-member-changed-face-assumed",

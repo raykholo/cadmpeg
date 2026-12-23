@@ -167,7 +167,7 @@ fn treatment_group_charges_the_first_side_pair_assumption() {
     );
 }
 
-fn two_reference_operand(
+pub(super) fn two_reference_operand(
     record_index: u32,
     lanes: [&[i64]; 2],
     deleted: &[i64],

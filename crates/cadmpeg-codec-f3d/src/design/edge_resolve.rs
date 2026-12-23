@@ -11,7 +11,7 @@ use crate::records::{
 };
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub(crate) mod group_edges;
 mod surface_patch;
@@ -253,7 +253,9 @@ fn treatment_group(
         treatment_group_with_corners(group, input, ctx, (&mut assumptions, shared_transition))?;
     let complete = selection.complete().is_some();
     selection = mark_side_neighbor_selection(group, input.operands, selection, losses);
-    if complete && (assumptions.deleted_set || assumptions.first_side_pair) {
+    if complete
+        && (assumptions.deleted_set || assumptions.first_side_pair || assumptions.distinct_members)
+    {
         selection = selection.assumed();
     }
     if complete && assumptions.deleted_set {
@@ -265,6 +267,12 @@ fn treatment_group(
     if complete && assumptions.first_side_pair {
         losses.push(crate::loss::F3dLossCode::HistoricalEdgeSelectionFirstSidePairAssumed.note(format!(
             "Group {} is read with the assumption that each member whose first side names two or three faces selects an edge that two of those faces share, and that the members select distinct edges.",
+            group.id
+        )));
+    }
+    if complete && assumptions.distinct_members {
+        losses.push(crate::loss::F3dLossCode::HistoricalEdgeSelectionDistinctMembersAssumed.note(format!(
+            "Group {} is read with the assumption that its members select distinct edges; their candidates then name one edge set, without saying which member selects which edge.",
             group.id
         )));
     }
@@ -446,6 +454,9 @@ struct EdgeGroupAssumptions {
     /// A member whose first side names three faces selects an edge that two
     /// of them share, and the members select distinct edges.
     first_side_pair: bool,
+    /// The members select distinct edges of the set that their candidates
+    /// name together.
+    distinct_members: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -937,8 +948,12 @@ fn edge_group_with_transition_chain(
         // Standard recipes resolve member by member; their group may also
         // take the edges its transition deletes.
         if allow_edge_treatment_transition_chain {
-            let slots = shared_reference_deleted_edge_group_candidates(&matched_operands, ctx)?;
+            let mut slots = shared_reference_deleted_edge_group_candidates(&matched_operands, ctx)?;
             assumptions.deleted_set = slots.is_some();
+            if slots.is_none() && group.lost_edge_references.is_empty() {
+                slots = closed_candidate_edge_group(&matched_operands, ctx)?;
+                assumptions.distinct_members = slots.is_some();
+            }
             slots
         } else {
             None
@@ -2624,6 +2639,46 @@ fn shared_reference_deleted_edge_group_candidates(
         return Ok(None);
     }
     Ok(Some(deleted.clone()))
+}
+
+/// The edges of a group of standard recipes whose candidates together name as
+/// many transition-deleted edges as the group has members, where each member
+/// can take a distinct one. The set is the same under every such assignment.
+fn closed_candidate_edge_group(
+    operands: &[&DesignEdgeOperand],
+    ctx: &DecodeContext<'_>,
+) -> Result<Option<Vec<i64>>, CodecError> {
+    let mut candidate_sets = Vec::new();
+    let mut covered = BTreeSet::new();
+    for operand in operands {
+        if operand.recipe_structure.is_none() {
+            return Ok(None);
+        }
+        let candidates = match resolved_edge_operand(operand) {
+            Some(edge) => vec![edge],
+            None => match edge_group_assignment_candidates(
+                &operand.recipe_selectors,
+                edge_operand_reference_edge_sets(operand),
+            ) {
+                Some(EdgeAssignmentCandidates::Edges(edges)) => edges,
+                Some(EdgeAssignmentCandidates::Context) | None => return Ok(None),
+            },
+        };
+        if candidates
+            .iter()
+            .any(|edge| !operand.transition_deleted_edge_slots.contains(edge))
+        {
+            return Ok(None);
+        }
+        covered.extend(candidates.iter().copied());
+        candidate_sets.push(candidates);
+    }
+    if covered.len() != operands.len()
+        || bipartite_assignment(&candidate_sets, None, ctx)?.is_none()
+    {
+        return Ok(None);
+    }
+    Ok(Some(covered.into_iter().collect()))
 }
 
 /// Resolve a legacy single-member treatment whose selected edge persists in
