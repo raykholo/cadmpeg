@@ -501,6 +501,9 @@ fn points_stated_as_construction_from_their_curves_are_charged() {
         }]);
         let points = Points::new(&section).expect("points");
         let note = points.construction_note(&section.id);
-        assert_eq!(note.map(|note| note.code), construction.then_some(kind));
+        assert_eq!(
+            note.map(|note| note.code),
+            construction.then(|| kind.clone())
+        );
     }
 }
