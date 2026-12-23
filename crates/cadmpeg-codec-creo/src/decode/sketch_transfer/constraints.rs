@@ -2221,6 +2221,7 @@ mod tests {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![FeatureOrderRow {
                 internal_id: 7,
                 external_id: 42,
@@ -2243,6 +2244,7 @@ mod tests {
         definition.segments = Some(FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: [crate::feature::segment_rows::SegmentRow::Ordinary(
                 FeatureSegment {
@@ -2433,6 +2435,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: [crate::feature::segment_rows::SegmentRow::Ordinary(segment)]
                     .into_iter()
@@ -2486,6 +2489,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: [crate::feature::segment_rows::SegmentRow::Ordinary(
                     crate::feature::definitions::FeatureSegment {

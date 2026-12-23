@@ -95,6 +95,7 @@ fn pending_replay(external_ids: &[u32]) -> FeatureDefinition {
             declared_count: u32::try_from(external_ids.len()).expect("fixture value fits u32"),
             has_prototype: false,
             entity_ref: Some(1),
+            first_row: None,
             rows: external_ids
                 .iter()
                 .enumerate()
@@ -328,6 +329,47 @@ fn withholds_saved_section_owner_for_partial_reused_or_duplicate_entity_sets() {
     let duplicate =
         { bind_trimmed_definition_owners(duplicate.into(), &[generated_entity_table(667, &[9])]) };
     assert_eq!(duplicate[0].identity.owner_feature_id(), None);
+}
+
+#[test]
+fn two_copies_of_a_section_bind_the_one_on_the_internal_sketch_datum() {
+    let copy = |plane| {
+        let mut definition = pending_trimmed_definition(&[9, 10]);
+        definition.section_3d = Some(FeatureSection3d {
+            sketch_plane_entity_id: Some(plane),
+            sketch_plane_flip: None,
+            reference_planes: crate::feature::definitions::ReferencePlanes::Named(Vec::new()),
+            reference_plane_datum_geometry_id: None,
+            orientation: FeatureSectionOrientation::default(),
+            dimension_ids: Vec::new(),
+            offset: 0,
+        });
+        definition
+    };
+    let chosen = |planes: [u32; 2]| {
+        crate::feature::definitions::owners_chosen_by_sketch_datum(
+            &planes.map(copy),
+            &[generated_entity_table(42, &[9, 10])],
+            &BTreeSet::new(),
+        )
+    };
+    assert_eq!(chosen([44, 90]), [42]);
+    assert!(chosen([90, 91]).is_empty());
+    assert!(chosen([44, 44]).is_empty());
+    let owners = |planes: [u32; 2]| {
+        bind_replay_definition_owners(
+            planes.map(copy).into(),
+            &[generated_entity_table(42, &[9, 10])],
+            &BTreeSet::new(),
+        )
+        .iter()
+        .map(|definition| definition.identity.owner_feature_id())
+        .collect::<Vec<_>>()
+    };
+
+    assert_eq!(owners([30, 44]), [None, Some(42)]);
+    assert_eq!(owners([30, 31]), [None, None]);
+    assert_eq!(owners([44, 44]), [None, None]);
 }
 
 #[test]
@@ -1265,4 +1307,65 @@ fn an_owner_names_a_definition_without_an_identifier_only_when_no_other_definiti
         ..pending_replay(&[])
     };
     assert_eq!(ids(vec![with(None, Some(247)), bound]), [0, 247]);
+}
+
+#[test]
+fn positional_segment_table_reads_the_row_in_the_prototype_position() {
+    let mut payload = b"\xe3S2D0004\0\xf8\x03\xf7\x01\xfb\xe2\xf7\x02".to_vec();
+    payload.extend_from_slice(&[2, 0, 0, 0, 5, 6, 0xf6, 0, 0, 0xf6, 0xf6, 41, 0xe2]);
+    payload.extend_from_slice(b"\xf2\xf7\x01\xe2");
+    payload.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 42, 0xe2, 0xe3]);
+    payload.extend_from_slice(&[2, 0, 0, 0, 8, 9, 0xf6, 0, 0, 0xf6, 0xf6, 43, 0xe2]);
+
+    let segments =
+        { positional_segment_table(&payload, 0, payload.len()) }.expect("segment table admitted");
+
+    assert!(!segments.has_elided_prototype);
+    assert!(segments.is_complete());
+    assert_eq!(
+        segments
+            .rows
+            .ordinary()
+            .map(|row| row.external_id)
+            .collect::<Vec<_>>(),
+        [41, 42, 43]
+    );
+}
+
+/// A positional segment table that declares `count` rows, holds `position` in
+/// its prototype frame and two rows after it.
+fn positional_table_with_position(count: u8, position: &[u8]) -> Vec<u8> {
+    let mut payload = b"\xe3S2D0004\0\xf8".to_vec();
+    payload.push(count);
+    payload.extend_from_slice(b"\xf7\x01\xfb\xe2");
+    payload.extend_from_slice(position);
+    payload.extend_from_slice(b"\xf2\xf7\x01\xe2");
+    payload.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 42, 0xe2, 0xe3]);
+    payload.extend_from_slice(&[2, 0, 0, 0, 8, 9, 0xf6, 0, 0, 0xf6, 0xf6, 43, 0xe2]);
+    payload
+}
+
+#[test]
+fn positional_segment_table_is_elided_only_for_an_empty_prototype_frame() {
+    // Three rows are declared and two follow the frame.
+    let empty = positional_table_with_position(3, &[]);
+    let segments =
+        positional_segment_table(&empty, 0, empty.len()).expect("segment table admitted");
+    assert!(segments.has_elided_prototype);
+    assert!(segments.is_complete());
+
+    for position in [
+        // A partial row.
+        &[0xf7, 0x02, 2, 0, 0, 0, 5, 6, 0xf6, 0, 0, 0xf6, 0xf6, 41][..],
+        // Bytes that are not a row.
+        &[0x07][..],
+    ] {
+        let payload = positional_table_with_position(3, position);
+        let segments =
+            positional_segment_table(&payload, 0, payload.len()).expect("segment table admitted");
+
+        assert!(!segments.has_elided_prototype);
+        assert!(!segments.is_complete());
+        assert_eq!(segments.rows.ordinary().count(), 2);
+    }
 }
