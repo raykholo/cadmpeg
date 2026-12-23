@@ -273,3 +273,177 @@ fn an_unstated_distance_keeps_its_decoded_quantity() {
     );
     crate::test_support::review::validate(result);
 }
+
+fn line(
+    entity: &str,
+    start: [f64; 2],
+    direction: [f64; 2],
+    construction: bool,
+) -> serde_json::Value {
+    json!({
+        "btType":"BTMSketchCurveSegment-155","entityId":entity,"isConstruction":construction,
+        "startParam":0.0,"endParam":0.01,
+        "geometry":{"btType":"BTCurveGeometryLine-117","pntX":start[0],"pntY":start[1],
+            "dirX":direction[0],"dirY":direction[1]}
+    })
+}
+
+fn coincident(name: &str, first: &str, second: &str) -> serde_json::Value {
+    json!({"constraintType":"COINCIDENT","entityId":name,"parameters":[
+        {"parameterId":"localFirst","value":first},
+        {"parameterId":"localSecond","value":second}]})
+}
+
+fn drawn(name: &str) -> serde_json::Value {
+    json!({"kind":"entity","value":id("entity", &format!("drawn-profile/{name}"))})
+}
+
+#[test]
+fn a_curve_with_no_point_ids_names_its_points_by_its_own_id() {
+    let bytes = changed(|response| {
+        let sketch = &mut response["features"][0];
+        let entities = sketch["entities"].as_array_mut().unwrap();
+        entities.push(line("across", [0.1, 0.0], [1.0, 0.0], false));
+        entities.push(line("upward", [0.11, 0.0], [0.0, 1.0], false));
+        // Clockwise from (0.21, 0.1): that point is its counterclockwise end.
+        entities.push(json!({
+            "btType":"BTMSketchCurveSegment-155","entityId":"bend",
+            "startParam":0.0,"endParam":std::f64::consts::FRAC_PI_2,
+            "geometry":{"btType":"BTCurveGeometryCircle-115","xCenter":0.2,"yCenter":0.1,
+                "xDir":1.0,"yDir":0.0,"radius":0.01,"clockwise":true}
+        }));
+        entities.push(json!({
+            "btType":"BTMSketchCurve-4","entityId":"round",
+            "geometry":{"btType":"BTCurveGeometryCircle-115","xCenter":0.3,"yCenter":0.1,"radius":0.01}
+        }));
+        for (entity, x) in [("on-bend", 0.21), ("on-round", 0.3)] {
+            entities.push(json!({"btType":"BTMSketchPoint-158","entityId":entity,"x":x,"y":0.1}));
+        }
+        sketch["constraints"] = json!([
+            coincident("corner", "across.end", "upward.start"),
+            coincident("turn", "bend.start", "on-bend"),
+            coincident("middle", "round.center", "on-round"),
+        ]);
+    });
+    let result = crate::test_support::review::decode(&bytes);
+    for (name, a, b) in [
+        ("corner", "across.end", "upward.start"),
+        ("turn", "bend.end", "on-bend"),
+        ("middle", "round.center", "on-round"),
+    ] {
+        assert_eq!(
+            constraint(&result, name)["relation"],
+            json!({"kind":"coincident","value":{"a":drawn(a),"b":drawn(b)}})
+        );
+    }
+    crate::test_support::review::validate(result);
+}
+
+#[test]
+fn a_stored_point_id_wins_over_the_spelling_of_another_curve() {
+    let bytes = changed(|response| {
+        let sketch = &mut response["features"][0];
+        let first = sketch["entities"][0].as_object_mut().unwrap();
+        first.remove("startPointId");
+        first.remove("endPointId");
+        sketch["entities"][1]["startPointId"] = json!("outline.side0.end");
+        sketch["constraints"] = json!([coincident("named", "outline.side0.end", "line2.end")]);
+    });
+    let result = crate::test_support::review::decode(&bytes);
+    assert_eq!(
+        constraint(&result, "named")["relation"]["value"]["a"],
+        drawn("outline.side1.start")
+    );
+}
+
+fn centerline(second: &str, direction: &str) -> serde_json::Value {
+    json!({"constraintType":"CENTERLINE_DIMENSION","entityId":"across-axis","parameters":[
+        {"parameterId":"localFirst","value":"axis"},
+        {"parameterId":"localSecond","value":second},
+        {"parameterId":"direction","value":direction},
+        {"parameterId":"length","expression":"30 mm"}]})
+}
+
+fn centerline_bytes(second: &str, direction: &str) -> Vec<u8> {
+    changed(|response| {
+        let sketch = &mut response["features"][0];
+        sketch["entities"].as_array_mut().unwrap().push(line(
+            "axis",
+            [0.0, -0.005],
+            [1.0, 0.0],
+            true,
+        ));
+        sketch["constraints"] = json!([centerline(second, direction)]);
+    })
+}
+
+#[test]
+fn a_centerline_dimension_is_the_doubled_distance_to_the_line() {
+    // The point is 15 mm from the line.
+    let result = crate::test_support::review::decode(&centerline_bytes("line1.end", "MINIMUM"));
+    assert_eq!(
+        constraint(&result, "across-axis")["relation"],
+        json!({"kind":"distance","value":{
+            "a":drawn("outline.side1.end"),"b":drawn("axis"),"doubled":true,
+            "value":{"kind":"parameter","value":id("parameter", "drawn-profile/across-axis")}}})
+    );
+    crate::test_support::review::validate(result);
+}
+
+#[test]
+fn a_centerline_dimension_of_another_form_stays_native() {
+    for (second, direction) in [("outline.side2", "MINIMUM"), ("line1.end", "HORIZONTAL")] {
+        let result = crate::test_support::review::decode(&centerline_bytes(second, direction));
+        let row = constraint(&result, "across-axis");
+        assert_eq!(row["relation"]["kind"], "native");
+        assert_eq!(
+            row["relation"]["value"]["kind"],
+            "onshape:CENTERLINE_DIMENSION"
+        );
+        let reason = if direction == "MINIMUM" {
+            "a centerline dimension needs one point and one line"
+        } else {
+            "a directed centerline dimension is not supported yet"
+        };
+        assert!(result
+            .report()
+            .losses()
+            .iter()
+            .any(|loss| loss.detail.contains(reason)));
+        crate::test_support::review::validate(result);
+    }
+}
+
+#[test]
+fn a_dimension_to_an_operand_outside_the_sketch_says_so() {
+    for (query, reason) in [
+        (
+            json!({"deterministicIds":["JHD"]}),
+            "a dimension operand points outside the sketch",
+        ),
+        (
+            json!({"queryString":"qOrigin(EntityType.VERTEX)"}),
+            "a dimension to the sketch origin is not supported yet",
+        ),
+    ] {
+        let bytes = changed(|response| {
+            response["features"][0]["constraints"] = json!([
+                {"constraintType":"DISTANCE","entityId":"outward","parameters":[
+                    {"parameterId":"externalFirst","queries":[query.clone()]},
+                    {"parameterId":"localSecond","value":"line1.end"},
+                    {"parameterId":"length","expression":"30 mm"}]}
+            ]);
+        });
+        let result = crate::test_support::review::decode(&bytes);
+        assert_eq!(
+            constraint(&result, "outward")["relation"]["value"]["kind"],
+            "onshape:DISTANCE"
+        );
+        assert!(result
+            .report()
+            .losses()
+            .iter()
+            .any(|loss| loss.detail.contains(reason)));
+        crate::test_support::review::validate(result);
+    }
+}
