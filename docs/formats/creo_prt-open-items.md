@@ -1447,6 +1447,21 @@ feature definition fields.
 
 **Need.** Save a revolved section with two centerlines and two sketch points, then save it again after the centerlines and points are drawn in another order. Compare the `segtab` row order, `order_table`, and the saved row identifiers.
 
+### SP-4069. Construction class of reference lines and section points
+
+**Question.** Which stored field states the construction class of a reference
+line, of rows that share an identifier and of a section point?
+
+**Known.** `creo_prt.md` §5 reads the class that a segment row wrapper states.
+No read field states it for a row with a plain `type` that resolves to an
+unbounded reference line, for rows that share an identifier, or for a point.
+The decoder assumes construction for these and reports
+`creo/feature.section-construction-inferred`.
+
+**Need.** Save one section with a construction centerline, a construction
+line, a real line that shares an end with it, and a free construction point,
+then toggle the class of each and compare the rows.
+
 ## 4. Topology and appearance
 
 ### TP-01. Current feature-to-body binding

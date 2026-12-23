@@ -270,6 +270,9 @@ pub(crate) enum CreoLossCode {
     FeatureSweepSectionFrameInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
+    /// A section row or point is stated as construction from what meets it, not
+    /// from a stored construction class.
+    FeatureSectionConstructionInferred,
     /// A sweep profile circle is the only source of the sweep table that the
     /// section holds.
     FeatureSweepProfileInferred,
@@ -520,6 +523,7 @@ impl CreoLossCode {
             Self::FeatureRevolveSenseInferred => "feature.revolve-sense-inferred",
             Self::FeatureSweepSectionFrameInferred => "feature.sweep-section-frame-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
+            Self::FeatureSectionConstructionInferred => "feature.section-construction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
             Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
@@ -698,6 +702,7 @@ impl CreoLossCode {
             | Self::FeatureRevolveSenseInferred
             | Self::FeatureSweepSectionFrameInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
@@ -878,6 +883,7 @@ impl CreoLossCode {
             | Self::FeatureRevolveSenseInferred
             | Self::FeatureSweepSectionFrameInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
@@ -1110,6 +1116,7 @@ mod tests {
                 "feature.revolve-sense-inferred",
                 "feature.sweep-section-frame-inferred",
                 "feature.shell-direction-inferred",
+                "feature.section-construction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",
                 "feature.blend-edge-inferred",
