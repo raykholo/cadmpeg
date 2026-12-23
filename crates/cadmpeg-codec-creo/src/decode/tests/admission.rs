@@ -639,6 +639,58 @@ fn a_curve_chain_reference_binds_its_section_through_the_scan() {
 }
 
 #[test]
+fn a_class_949_feature_named_by_a_curve_chain_is_the_sketch_of_its_section() {
+    use crate::decode::feature_history::outputs::curve_chain_sketch_definition;
+    use crate::decode::sketch_ids::listed_section_feature_id;
+    use cadmpeg_ir::design::feature::FeatureOperation;
+
+    // Feature 67 draws curve 71 from section entity 5.
+    let table = b"\xf8\x01\xf7\x51\xfb\xe3\x47\x82\x15\x05\xf6\xe3";
+    let mut definition =
+        b"feat_defs_40\0segtab_ptr\0\xf8\x02\xf7\x01\xfb\xe2schema\xf2\xf7\x01\xe2".to_vec();
+    definition.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 5, 0xe2, 0xe3]);
+    definition.extend_from_slice(&[2, 0, 0, 0, 8, 9, 0xf6, 0, 0, 0xf6, 0xf6, 6, 0xe2, 0xe3]);
+    definition.extend_from_slice(b"gsec_ptr\0\xe0\x0aname\0PATH\0");
+    let prt = |class: u32, reference_type: u8, curve: u8| {
+        let mut list = b"\xe3\x07\xf6\xf8\x01\xf7\x20\xfb\xe3\xf7\x21\x05".to_vec();
+        list.push(reference_type);
+        list.extend_from_slice(b"\x43PATH\0\x05\x05\x00\xf8\x01");
+        list.extend_from_slice(&[curve, 0xe3]);
+        build_prt(
+            "c",
+            &[
+                ("MdlRefInfo", list),
+                ("AllFeatur", allfeatur_row(67, [0xeb, 0x04], class, table)),
+                ("FeatDefs", definition.clone()),
+            ],
+        )
+    };
+
+    let data = prt(949, 3, 0x47);
+    let scan = container::scan_bytes_ok(data.clone());
+    let section = curve_chain_sketch_definition(&scan, 67).expect("sketch feature section");
+    assert_eq!(section.section_name(), Some(b"PATH".as_slice()));
+    assert_eq!(
+        listed_section_feature_id(&scan, section.identity.id()),
+        Some(67)
+    );
+    let decoded = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+    assert!(!matches!(
+        design::feature(decoded.ir(), 67).definition.operation,
+        FeatureOperation::Native { .. }
+    ));
+
+    // Another class, another reference type and a curve that the feature's
+    // entity table does not hold state no sketch.
+    for (class, reference_type, curve) in [(917, 3, 0x47), (949, 0, 0x47), (949, 3, 0x48)] {
+        let scan = container::scan_bytes_ok(prt(class, reference_type, curve));
+        assert!(curve_chain_sketch_definition(&scan, 67).is_none());
+    }
+}
+
+#[test]
 fn decode_preserves_stored_feature_identifier_keyword() {
     let data = build_prt("c", &[("MdlStatus", b"Surface ID 45\0".to_vec())]);
 
