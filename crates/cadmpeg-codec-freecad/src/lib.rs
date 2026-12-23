@@ -1280,7 +1280,7 @@ impl CodecBackend for FcstdCodec {
                 process_beyond_depth = true;
             }
             if ctx.depth() >= DecodeDepth::Design {
-                design::v11::project(
+                let stated = design::v11::project(
                     ctx,
                     &mut ir,
                     product::document_definition_id()?,
@@ -1297,6 +1297,11 @@ impl CodecBackend for FcstdCodec {
                     &stored_sketches,
                     &mut transfer_losses,
                 )?;
+                design_native_losses.retain(|loss| {
+                    loss.feature
+                        .as_ref()
+                        .is_none_or(|feature| !stated.contains(feature))
+                });
                 process::project(
                     &mut ir,
                     &graph.objects,
@@ -1531,7 +1536,7 @@ impl CodecBackend for FcstdCodec {
         let mut losses = if ctx.container_only() {
             Vec::new()
         } else {
-            gui_losses.extend(design_native_losses);
+            gui_losses.extend(design_native_losses.into_iter().map(|loss| loss.note));
             gui_losses
         };
         // Charged on both decode branches: a schema outside the declared rows
