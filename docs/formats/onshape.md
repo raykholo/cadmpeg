@@ -555,12 +555,11 @@ A `MIDPOINT` constraint with `localMidpoint` binds that point to the midpoint
 of `localEntity1` and `localEntity2`. With two operands, `localEntity1` and
 `localEntity2` identify a point and a line. A `HORIZONTAL` or `VERTICAL`
 constraint states one line, two points, or one point and a sketch-origin
-operand in `externalSecond`. An external origin operand of a
+operand in `externalSecond`. An external operand of a
 `COINCIDENT` constraint can occupy either operand position. A `MIRROR`
 constraint states `localFirst` and `localSecond` symmetric about the sketch
-line `localMirror`; both operands are points or both are curves of one kind. A
-mirror line in `externalMirror` lies outside the sketch and the constraint stays
-native.
+line `localMirror`, or about the line that `externalMirror` names outside the
+sketch; both operands are points or both are curves of one kind.
 `MAJOR_DIAMETER` and `MINOR_DIAMETER` store an ellipse diameter in `length`.
 
 A constraint operand names a point by its stored `startPointId`, `endPointId`
@@ -575,10 +574,43 @@ point operand and one line operand it is twice the distance from the point to
 the line, and projects as a doubled distance. Two line operands, or a
 `direction` other than `MINIMUM`, leave a native relation.
 
-A `LENGTH`, `DISTANCE`, `CENTERLINE_DIMENSION`, `RADIUS`, `DIAMETER` or `ANGLE`
-constraint with an `externalFirst` or `externalSecond` operand stays a native
-relation. The loss reason states that the operand points outside the sketch,
-or that a dimension to the sketch origin is not supported.
+An `external...` parameter names one operand outside the sketch by a query. The
+decoder reads these operands:
+
+| Operand | Query | Trace in the sketch |
+|---|---|---|
+| Model origin | `deterministicIds` `IB`, `qOrigin(EntityType.VERTEX)`, or the `Origin` feature | The projected point |
+| Default plane | `deterministicIds` `JDC` (`Top`), `JCC` (`Front`) or `JEC` (`Right`), the plane's creation query, or its `planeOp` `dummyQuery` | The line in which the plane cuts the sketch |
+| Vertex | Its id in the body details of the state before the sketch | The projected `point` |
+| Edge on a line or circle | Its id in the same body details | The projected line; a line normal to the sketch gives a point; a circle must be parallel to the sketch |
+
+A query with an empty `queryString` and one deterministic id selects by that id.
+The projection is along the sketch normal. The solved sketch must meet the trace
+to 1e-6 mm, or 1e-6 rad for an angle; otherwise the constraint stays native. A
+default plane parallel to the sketch, an edge on another curve, an absent id and
+more than one query also leave a native constraint. Each case charges
+`sketch.constraint-not-supported` with the name of the operand.
+
+The design states the model origin as the sketch's own origin where both are one
+point, and else as a pick of the principal origin. It states a default plane as a
+pick of the principal plane, and an edge or vertex as a native pick by its id with
+its stored geometry as the witness. An edge pick also names the producing feature
+where the stored states prove one. A sketch line that a `COINCIDENT` constraint
+puts on an outside line is `Collinear` with it.
+
+A `DISTANCE`, `CENTERLINE_DIMENSION` or `ANGLE` constraint can have one external
+operand, and the solved sketch must measure the stated value. A distance is
+between points, between a point and a line, or between parallel lines. A
+`HORIZONTAL` or `VERTICAL` distance needs two points. A `LENGTH`, `RADIUS` or
+`DIAMETER` constraint with an external operand stays native.
+
+A `PROJECTED` constraint holds a sketch entity on the projection of an edge or
+vertex. `projectionType` `USE` names the edge or vertex in `externalSecond`.
+`USE_END` names the vertex of a curve end in `externalVertex` and the projected
+edge in `externalVertexEdge`; a `USE` row of the same sketch must project that
+edge. A projected point is `Coincident` with the vertex, a line is `Collinear`
+with the edge, and a circle or arc is `Concentric` with the edge and `Equal` to
+it. Another `projectionType` leaves a native constraint (ONSHAPE-046).
 
 A `BTMIndividualSketchRegionQuery-140` whose `queryString` is
 `query = qSketchRegion(id + "<featureId>", <filterInnerLoops>);` selects

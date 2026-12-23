@@ -328,6 +328,18 @@ Conflict: The wrong sense places the instances of a partial turn on the other si
 
 Note: The decoder reads the edge on a full-turn circular pattern only.
 
+## ONSHAPE-046 — Sketch projection of an edge outside the sketch plane
+
+Question: Which direction and which extent does a `PROJECTED` constraint use for an edge that does not lie in the sketch plane?
+
+Known: `projectionType` is `USE` for a curve and `USE_END` for its end. The row stores the source edge or vertex and the sketch entity, and no direction.
+
+Need: Project a tilted line, a circle on a plane that is tilted to the sketch, and a line normal to the sketch. Compare the solved entities with the stored edges.
+
+Conflict: A projection along another direction than the sketch normal gives another curve.
+
+Note: The decoder projects along the sketch normal and keeps the relation only where the solved entity agrees. A tilted circle stays native.
+
 ## ONSHAPE-4408 — Hem fold placement for the outer alignment
 
 Question: Where does the fold of a `sheetMetalHem` with `hemAlignment` `OUTER` lie relative to the selected edge?

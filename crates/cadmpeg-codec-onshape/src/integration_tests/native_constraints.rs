@@ -423,7 +423,7 @@ fn a_dimension_to_an_operand_outside_the_sketch_says_so() {
         ),
         (
             json!({"queryString":"qOrigin(EntityType.VERTEX)"}),
-            "a dimension to the sketch origin is not supported yet",
+            "the solved sketch measures",
         ),
     ] {
         let bytes = changed(|response| {

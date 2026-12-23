@@ -88,7 +88,7 @@ pub(crate) enum OperandKind {
 }
 
 /// The sampled geometry of one edge of a stored state, in millimetres.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(in crate::reader) struct EdgeSample {
     pub(in crate::reader) edge: String,
     pub(in crate::reader) interior: [f64; 3],
@@ -140,6 +140,22 @@ pub(crate) struct State {
     complete_vertices: bool,
     vertices: BTreeMap<String, Value>,
 }
+
+/// The stored geometry of an edge or vertex of a state, in millimetres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::reader) enum Carrier {
+    Point([f64; 3]),
+    Line {
+        through: [f64; 3],
+        direction: [f64; 3],
+    },
+    Circle {
+        center: [f64; 3],
+        normal: [f64; 3],
+        radius: f64,
+    },
+}
+
 pub(crate) struct Inputs<'a> {
     bundle: &'a Bundle<'a>,
     prefix: &'a str,
@@ -515,6 +531,36 @@ impl<'a> Inputs<'a> {
                 .insert(ordinal, Rc::new(state.input.clone()));
         }
         Ok(state)
+    }
+
+    /// The state before the sketch `feature`, without the notes of its edge
+    /// samples: a sketch reads the carriers of the edges, not the samples.
+    pub(in crate::reader) fn sketched_state(
+        &self,
+        ordinal: usize,
+        feature: &Value,
+    ) -> Mapping<State> {
+        if self.indices.contains(&ordinal) {
+            return load(
+                self.bundle,
+                self.prefix,
+                ordinal,
+                self.mid,
+                feature,
+                &mut super::Report::default(),
+            );
+        }
+        let charged = self.sampling_report.take();
+        let state = self.load(ordinal, feature);
+        let mut loaded = self.sampling_report.replace(charged);
+        loaded
+            .notes
+            .retain(|note| crate::loss::OnshapeLossCode::SnapshotInputStateAssumed.matches(note));
+        self.sampling_report
+            .borrow_mut()
+            .notes
+            .append(&mut loaded.notes);
+        state
     }
 
     /// The stored state before the edge blend `feature`.
@@ -1246,6 +1292,35 @@ fn load_response(
     })
 }
 
+fn edge_carrier(edge: &Value) -> Mapping<Carrier> {
+    let curve = edge.get("curve").ok_or("the edge has no analytic curve")?;
+    let field = |key: &str, factor: f64| {
+        let row = curve
+            .get(key)
+            .ok_or_else(|| format!("the edge curve states no {key}"))?;
+        vector(row, factor)
+    };
+    match text(curve, "type")? {
+        "LINE" => Ok(Carrier::Line {
+            through: field("origin", 1000.0).or_else(|_| {
+                let start = edge
+                    .pointer("/geometry/startPoint")
+                    .ok_or("the edge states no point of its line")?;
+                vector(start, 1000.0)
+            })?,
+            direction: unit(field("direction", 1.0)?)?,
+        }),
+        "CIRCLE" => Ok(Carrier::Circle {
+            center: field("origin", 1000.0)?,
+            normal: unit(field("normal", 1.0).or_else(|_| field("direction", 1.0))?)?,
+            radius: super::number(curve, "radius")? * 1000.0,
+        }),
+        kind => Err(format!(
+            "the edge lies on a {kind} curve, which has no reading here"
+        )),
+    }
+}
+
 /// The witness frame of a face whose surface is a plane or a cylinder. Any
 /// other surface, or a surface with a missing or non-finite frame, has none.
 fn face_sample(id: &str, face: &Value) -> Option<FaceSample> {
@@ -1800,6 +1875,21 @@ impl State {
             }
         }
         Err("the selected vertex has no stored position".into())
+    }
+
+    /// The stored geometry of the edge or vertex `id`, or `None` where the
+    /// state lists neither under that id.
+    pub(in crate::reader) fn carrier(&self, id: &str) -> Option<Mapping<Carrier>> {
+        if let Some(vertex) = self.vertices.get(id) {
+            return Some(
+                vertex
+                    .get("point")
+                    .and_then(|point| vector(point, 1000.0).ok())
+                    .map(Carrier::Point)
+                    .ok_or_else(|| "the vertex states no position".into()),
+            );
+        }
+        self.edges.get(id).map(edge_carrier)
     }
 
     /// The stored orientation of the face: `false` reverses its surface normal.

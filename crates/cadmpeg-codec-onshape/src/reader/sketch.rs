@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 const SPLINE_DOMAIN_TOLERANCE: f64 = 1e-9;
-const POINT_U_TOLERANCE: f64 = 1e-6;
-const POINT_V_TOLERANCE: f64 = 1e-6;
 const EPS_FRAME_X_IN_PLANE: f64 = 64.0 * f64::EPSILON;
 const EPS_FRAME_ROUNDOFF: f64 = 64.0 * f64::EPSILON;
 use std::collections::BTreeMap;
@@ -24,10 +22,12 @@ use super::{
     id, number, optional_rows, query as compressed, rows, text, topology, Mapping,
 };
 
+mod outside;
 mod record;
+use outside::{Outside, Trace};
 pub(in crate::reader) use record::{
-    find, find_entity, spline, Aligned, Locus, LocusKind, Operand, Relation, SketchFrame,
-    SolvedEntity, SolvedGeometry, SolvedRelation, SolvedSketch,
+    find, find_entity, spline, External, Located, Locus, LocusKind, Operand, Reference, Relation,
+    SketchFrame, SolvedEntity, SolvedGeometry, SolvedRelation, SolvedSketch,
 };
 const ORIGIN_ID: &str = "IB";
 pub(super) fn frame(
@@ -810,11 +810,12 @@ pub(super) fn map(
         ordinal,
         history,
     };
+    let outside = Outside::new(inputs, history, ordinal, feature, frame);
     for (index, constraint) in optional_rows(feature, "constraints")?.iter().enumerate() {
         let stated = constraint_row(
             (constraint, index),
             &scope,
-            &plane,
+            &outside,
             &loci,
             &sketch.entities,
             staged,
@@ -960,23 +961,6 @@ pub(super) fn names_origin(query: &Value) -> bool {
             && query.get("btType").and_then(Value::as_str)
                 == Some("BTMIndividualCreatedByQuery-137"))
 }
-fn projected_origin(plane: &Value) -> Mapping<[f64; 2]> {
-    let origin = topology::vector(
-        plane.get("origin").ok_or("the sketch frame is missing")?,
-        1.0,
-    )?;
-    let normal = topology::unit(topology::vector(
-        plane.get("normal").ok_or("the sketch frame is missing")?,
-        1.0,
-    )?)?;
-    let u = topology::unit(topology::vector(
-        plane.get("u_axis").ok_or("the sketch frame is missing")?,
-        1.0,
-    )?)?;
-    let v = topology::cross(normal, u);
-    let dot = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
-    Ok([0.0 - dot(origin, u), 0.0 - dot(origin, v)])
-}
 
 pub(super) struct ConstraintOutput {
     pub entities: usize,
@@ -990,6 +974,8 @@ pub(super) fn constraint_output(constraint: &Value) -> Mapping<ConstraintOutput>
         "LENGTH" | "DISTANCE" | "CENTERLINE_DIMENSION" | "RADIUS" | "DIAMETER" | "ANGLE" => {
             (0, 1, 1)
         }
+        // A projected circle holds its centre and its radius.
+        "PROJECTED" => (0, 2, 0),
         "HORIZONTAL" | "VERTICAL" | "FIX" | "PARALLEL" | "PERPENDICULAR" | "TANGENT" | "EQUAL"
         | "CONCENTRIC" | "COINCIDENT" | "MIRROR" => (0, 1, 0),
         kind => return Err(format!("{kind} sketch constraints are not supported yet")),
@@ -1038,7 +1024,7 @@ fn dimension_record(
 fn constraint_row(
     (constraint, index): (&Value, usize),
     scope: &DimensionScope<'_>,
-    plane: &Value,
+    outside: &Outside<'_, '_>,
     loci: &BTreeMap<String, Locus>,
     entities: &[SolvedEntity],
     staged: &Staged,
@@ -1066,10 +1052,10 @@ fn constraint_row(
     // A Horizontal or Vertical constraint states one line, or its first point
     // and a second point: a sketch point (`localSecond`) or the model origin
     // (`externalSecond`), which Onshape stores for a point snapped to it.
-    let aligned = || -> Mapping<(Locus, Option<Aligned>)> {
+    let aligned = || -> Mapping<(Locus, Option<Reference>)> {
         let first = locus("localFirst")?;
         if parameter(constraint, "localSecond").is_ok() {
-            return Ok((first, Some(Aligned::Locus(locus("localSecond")?))));
+            return Ok((first, Some(locus("localSecond")?.into())));
         }
         if parameter(constraint, "externalSecond").is_ok() {
             let [query] = queries(constraint, "externalSecond")? else {
@@ -1078,7 +1064,7 @@ fn constraint_row(
             if !names_origin(query) {
                 return Err("the external point of a horizontal or vertical constraint does not identify the sketch origin".into());
             }
-            return Ok((first, Some(Aligned::Origin)));
+            return Ok((first, Some(Reference::External(outside.origin()?))));
         }
         if first.kind != LocusKind::Entity {
             return Err("an endpoint constraint needs explicit loci".into());
@@ -1115,19 +1101,15 @@ fn constraint_row(
         },
         "EQUAL" => Relation::Equal {
             first: entity("localFirst")?,
-            second: entity("localSecond")?,
+            second: entity("localSecond")?.into(),
         },
         "CONCENTRIC" => Relation::Concentric {
             first: entity("localFirst")?,
-            second: entity("localSecond")?,
+            second: entity("localSecond")?.into(),
         },
         "MIRROR" => {
-            if parameter(constraint, "externalMirror").is_ok() {
-                return Err("the mirror line lies outside the sketch".into());
-            }
             let first = locus("localFirst")?;
             let second = locus("localSecond")?;
-            let about = entity("localMirror")?;
             let kind_of = |locus: &Locus| {
                 if locus.kind != LocusKind::Entity {
                     return Some("point");
@@ -1137,14 +1119,34 @@ fn constraint_row(
                     .find(|entity| entity.id == locus.entity)
                     .map(|entity| entity.geometry.kind())
             };
-            if !entities.iter().any(|entity| {
-                entity.id == about && matches!(entity.geometry, SolvedGeometry::Line { .. })
+            let about = if parameter(constraint, "externalMirror").is_ok() {
+                None
+            } else {
+                Some(entity("localMirror")?)
+            };
+            if about.as_ref().is_some_and(|about| {
+                !entities.iter().any(|entity| {
+                    entity.id == *about && matches!(entity.geometry, SolvedGeometry::Line { .. })
+                })
             }) {
                 return Err("a sketch mirror needs a line to mirror about".into());
             }
             if kind_of(&first).is_none() || kind_of(&first) != kind_of(&second) {
                 return Err("a sketch mirror pairs two points or two curves of one kind".into());
             }
+            let about: Reference = match about {
+                Some(about) => about.into(),
+                None => {
+                    let operand =
+                        outside
+                            .operand(constraint, "externalMirror")
+                            .map_err(|reason| {
+                                format!("the mirror line lies outside the sketch: {reason}")
+                            })?;
+                    outside::require_mirrored(&first, &second, &operand, entities)?;
+                    Reference::External(operand.reference)
+                }
+            };
             Relation::Symmetric {
                 first,
                 second,
@@ -1160,26 +1162,48 @@ fn constraint_row(
             } else {
                 ("externalFirst", "localSecond")
             };
-            let [query] = queries(constraint, external)? else {
-                return Err("multiple external constraint references are not supported yet".into());
-            };
-            if !names_origin(query) {
-                return Err("the external coincident reference does not identify the sketch origin; this constraint is not supported yet".into());
+            let operand = outside.operand(constraint, external)?;
+            let first = locus(local)?;
+            let at = Trace::of(&first, entities)?;
+            if !at.meets(&operand.trace) {
+                return Err(format!(
+                    "the operand coincident with {} is not at {} in the solved sketch",
+                    operand.name, operand.name
+                ));
             }
-            let point = locus(local)?;
-            let [u, v] = projected_origin(plane)?;
-            let at = locus_position(&point, entities)?;
-            if (at.u - u).abs() > POINT_U_TOLERANCE || (at.v - v).abs() > POINT_V_TOLERANCE {
-                return Err("the point coincident with the origin is not at the origin in the solved sketch; this constraint is not supported yet".into());
+            match (&at, &operand.trace) {
+                (Trace::Line(_), Trace::Line(_)) => Relation::Collinear {
+                    first: first.entity,
+                    second: operand.reference,
+                },
+                (Trace::Circle { .. }, Trace::Circle { .. }) => {
+                    return Err(format!(
+                        "two coincident circles have no single relation: {}",
+                        operand.name
+                    ))
+                }
+                _ => Relation::Coincident {
+                    first,
+                    second: Reference::External(operand.reference),
+                },
             }
-            Relation::OnOrigin {
-                point,
-                origin: [u, v],
+        }
+        "PROJECTED" => {
+            let projection = outside.projection(constraint, &locus("localFirst")?, entities)?;
+            if let Some(size) = projection.size {
+                relations.push(SolvedRelation {
+                    id: SketchConstraintId::mint(format!("{}-size", cid.as_str()))
+                        .map_err(|_| "the sketch constraint id is not an id")?,
+                    constraint_type: kind.to_owned(),
+                    relation: size,
+                    operands: operands(constraint, loci, None)?,
+                });
             }
+            projection.place
         }
         "COINCIDENT" => Relation::Coincident {
             first: locus("localFirst")?,
-            second: locus("localSecond")?,
+            second: locus("localSecond")?.into(),
         },
         "MIDPOINT" => {
             if parameter(constraint, "localMidpoint").is_err() {
@@ -1257,7 +1281,7 @@ fn constraint_row(
                     ],
                     relation: Relation::Coincident {
                         first: end,
-                        second: source,
+                        second: source.into(),
                     },
                 });
             }
@@ -1270,22 +1294,32 @@ fn constraint_row(
             if super::boolean_field(constraint, "drivenDimension")? {
                 return Err("driven sketch dimensions are not supported yet".into());
             }
-            for external in ["externalFirst", "externalSecond"] {
-                if parameter(constraint, external).is_err() {
-                    continue;
+            let named = |key: &str| {
+                parameter(constraint, key).is_ok_and(|row| {
+                    rows(row, "queries").map_or(true, |queries| !queries.is_empty())
+                })
+            };
+            let external = match (named("externalFirst"), named("externalSecond")) {
+                (false, false) => None,
+                (true, false) => Some(("externalFirst", "localSecond")),
+                (false, true) => Some(("externalSecond", "localFirst")),
+                (true, true) => {
+                    return Err("both dimension operands point outside the sketch".into())
                 }
-                let operands = queries(constraint, external)?;
-                if operands.is_empty() {
-                    continue;
-                }
-                let origin = matches!(operands, [query] if names_origin(query));
-                return Err(if origin {
-                    "a dimension to the sketch origin is not supported yet".into()
-                } else {
-                    "a dimension operand points outside the sketch; this constraint is not supported yet"
-                        .into()
-                });
-            }
+            };
+            let external = external
+                .map(|(external, local)| -> Mapping<_> {
+                    if !matches!(kind, "DISTANCE" | "CENTERLINE_DIMENSION" | "ANGLE") {
+                        return Err(format!(
+                            "a {kind} dimension measures a sketch curve, and its operand points outside the sketch"
+                        ));
+                    }
+                    let operand = outside.operand(constraint, external).map_err(|reason| {
+                        format!("a dimension operand points outside the sketch: {reason}")
+                    })?;
+                    Ok((operand, locus(local)?, external == "externalFirst"))
+                })
+                .transpose()?;
             let key = match kind {
                 "LENGTH" | "CENTERLINE_DIMENSION" => "length",
                 "DISTANCE" => "distance",
@@ -1316,6 +1350,7 @@ fn constraint_row(
                 staged,
             )?;
             let value = dimension.id.clone();
+            let measured = dimension.value;
             parameter_record = Some(dimension);
             dimension_row = Some((
                 row,
@@ -1325,6 +1360,18 @@ fn constraint_row(
                 },
             ));
             match kind {
+                _ if external.is_some() => {
+                    let Some((operand, local, leads)) = external else {
+                        return Err("the external dimension operand is missing".into());
+                    };
+                    outside::dimension(
+                        kind,
+                        constraint,
+                        (operand, local, leads),
+                        (value, measured),
+                        entities,
+                    )?
+                }
                 "LENGTH" => Relation::Length {
                     of: entity("localFirst")?,
                     value,
@@ -1372,8 +1419,8 @@ fn constraint_row(
                         }
                     }
                     Relation::Distance {
-                        first,
-                        second,
+                        first: first.into(),
+                        second: second.into(),
                         value,
                         axis,
                     }
@@ -1400,14 +1447,14 @@ fn constraint_row(
                         return Err("a centerline dimension needs one point and one line".into());
                     }
                     Relation::DistanceAcross {
-                        point,
-                        centerline: line.entity,
+                        point: point.into(),
+                        centerline: line.entity.into(),
                         value,
                     }
                 }
                 "ANGLE" => Relation::Angle {
-                    first: entity("localFirst")?,
-                    second: entity("localSecond")?,
+                    first: entity("localFirst")?.into(),
+                    second: entity("localSecond")?.into(),
                     value,
                 },
                 "RADIUS" => Relation::Radius {
