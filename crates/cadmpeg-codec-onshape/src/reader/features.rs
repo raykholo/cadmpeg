@@ -515,6 +515,11 @@ pub(super) fn datum_plane(feature: &Value, key: &str) -> Reading<Option<String>>
     let [leaf] = leaves.as_slice() else {
         return Ok(None);
     };
+    datum_leaf(leaf)
+}
+
+/// The plane feature whose plane the resolved query `leaf` names.
+pub(super) fn datum_leaf(leaf: &Value) -> Reading<Option<String>> {
     if leaf.get("queryType").and_then(Value::as_str) != Some("DUMMY")
         || leaf.get("entityType").and_then(Value::as_str) != Some("FACE")
         || leaf.get("historyType").and_then(Value::as_str) != Some("CREATION")

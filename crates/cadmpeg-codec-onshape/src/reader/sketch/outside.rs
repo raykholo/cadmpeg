@@ -1,22 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The constraint operands that lie outside their sketch.
 //!
-//! An operand is read when it names the model origin, a default plane, or an
-//! edge or vertex of the state before the sketch. A relation states it only
-//! where the solved sketch meets the trace of its stored geometry.
+//! An operand is read when it names the model origin, a default plane, a face,
+//! edge or vertex of the state before the sketch, or, through a stored query
+//! with the same id, a construction plane or an entity of an earlier sketch. A
+//! relation states it only where the solved sketch meets the trace of its
+//! stored geometry.
 
 use std::cell::OnceCell;
 
 use cadmpeg_ir::design::ids::{ParameterId, SketchEntityId};
+use cadmpeg_ir::math::Point2;
 use serde_json::Value;
 
-use super::super::features::{parameter, queries, value};
+use super::super::features::{datum_leaf, parameter, queries, value};
 use super::super::history::History;
 use super::super::topology::{Carrier, Inputs, OperandKind, State};
-use super::super::{id, optional_rows, rows, topology, Mapping};
+use super::super::{id, optional_rows, query, rows, topology, Mapping};
 use super::{
-    created_default_plane, dummy_plane_operation, locus_position, names_origin, External, Located,
-    Locus, LocusKind, Reference, Relation, SketchFrame, SolvedEntity, SolvedGeometry,
+    created_default_plane, dummy_plane_operation, find, locus_position, names_origin, External,
+    Located, Locus, LocusKind, Reference, Relation, SketchFrame, SolvedEntity, SolvedGeometry,
+    SolvedSketch,
 };
 
 /// How far the solved sketch can lie from a stored operand, in millimetres.
@@ -124,18 +128,42 @@ impl<'a, 'b> Outside<'a, 'b> {
         let state = self
             .state
             .get_or_init(|| self.inputs.sketched_state(self.ordinal, self.feature))
-            .as_ref()
-            .map_err(|reason| {
-                format!("the state that holds external reference {native} is not read: {reason}")
-            })?;
-        let carrier = state
-            .carrier(native)
-            .ok_or_else(|| {
-                format!(
-                    "external reference {native} does not identify the sketch origin, a default plane, or an edge or vertex of the state before the sketch"
-                )
-            })?
-            .map_err(|reason| format!("external reference {native}: {reason}"))?;
+            .as_ref();
+        if let Ok(state) = state {
+            if let Some(carrier) = state.carrier(native) {
+                return self.stored(state, native, carrier, &projector);
+            }
+            if let Some(plane) = state.face_plane(native) {
+                return self.face(native, plane, &projector);
+            }
+        }
+        if let Some(named) = self.named(native)? {
+            return match named {
+                Named::Plane(plane) => self.datum(native, &plane, &projector),
+                Named::Sketched { sketch, entity } => {
+                    self.sketched(native, &sketch, &entity, &projector)
+                }
+            };
+        }
+        match state {
+            Err(reason) => Err(format!(
+                "the state that holds external reference {native} is not read: {reason}"
+            )),
+            Ok(_) => Err(format!(
+                "external reference {native} does not identify the sketch origin, a default plane, or a face, edge or vertex of the state before the sketch, and no stored query names it as a construction plane or a sketch entity"
+            )),
+        }
+    }
+
+    /// The edge or vertex `native` of `state`.
+    fn stored(
+        &self,
+        state: &State,
+        native: &str,
+        carrier: Mapping<Carrier>,
+        projector: &Projector,
+    ) -> Mapping<Operand> {
+        let carrier = carrier.map_err(|reason| format!("external reference {native}: {reason}"))?;
         let witness = match carrier {
             Carrier::Point(position) => Located::Vertex(position),
             Carrier::Line { .. } | Carrier::Circle { .. } => Located::Edge(
@@ -150,13 +178,8 @@ impl<'a, 'b> Outside<'a, 'b> {
         };
         // The stored states prove the producers of edges, not of vertices.
         let producer = matches!(witness, Located::Edge(_))
-            .then(|| {
-                self.inputs
-                    .producer(self.ordinal, native, OperandKind::Edge)
-                    .ok()
-            })
-            .flatten()
-            .filter(|producer| self.history.features.contains_key(&id("feature", producer)));
+            .then(|| self.producer(native, OperandKind::Edge))
+            .flatten();
         Ok(Operand {
             trace: projector
                 .carrier(carrier)
@@ -166,6 +189,142 @@ impl<'a, 'b> Outside<'a, 'b> {
                 producer,
                 witness,
             },
+            name: format!("external reference {native}"),
+        })
+    }
+
+    fn producer(&self, native: &str, kind: OperandKind) -> Option<String> {
+        self.inputs
+            .producer(self.ordinal, native, kind)
+            .ok()
+            .filter(|producer| self.history.features.contains_key(&id("feature", producer)))
+    }
+
+    /// The planar face `native`, which shows as a line where it is normal to
+    /// the sketch.
+    fn face(
+        &self,
+        native: &str,
+        plane: Mapping<([f64; 3], [f64; 3])>,
+        projector: &Projector,
+    ) -> Mapping<Operand> {
+        let refuse = |reason: String| format!("external reference {native}: {reason}");
+        let (origin, normal) = plane.map_err(refuse)?;
+        Ok(Operand {
+            trace: projector.upright(origin, normal).map_err(refuse)?,
+            reference: External::Topology {
+                native: native.to_owned(),
+                producer: self.producer(native, OperandKind::Face),
+                witness: Located::Face { origin, normal },
+            },
+            name: format!("external reference {native}"),
+        })
+    }
+
+    /// What the stored queries of the studio that select the id `native` alone
+    /// name it.
+    fn named(&self, native: &str) -> Mapping<Option<Named>> {
+        let mut pending: Vec<&Value> = self.inputs.features().iter().collect();
+        let mut found: Option<Named> = None;
+        while let Some(node) = pending.pop() {
+            match node {
+                Value::Array(children) => pending.extend(children),
+                Value::Object(fields) => {
+                    pending.extend(fields.values());
+                    let selects = fields
+                        .get("deterministicIds")
+                        .and_then(Value::as_array)
+                        .is_some_and(
+                            |ids| matches!(ids.as_slice(), [only] if only.as_str() == Some(native)),
+                        );
+                    let Some(named) = selects.then(|| Named::of(node)).flatten() else {
+                        continue;
+                    };
+                    if found.as_ref().is_some_and(|found| *found != named) {
+                        return Err(format!(
+                            "the stored queries name external reference {native} in two ways"
+                        ));
+                    }
+                    found = Some(named);
+                }
+                _ => {}
+            }
+        }
+        Ok(found)
+    }
+
+    /// The plane of the construction plane feature `plane`.
+    fn datum(&self, native: &str, plane: &str, projector: &Projector) -> Mapping<Operand> {
+        let refuse =
+            |reason: String| format!("external reference {native}, a construction plane: {reason}");
+        let frame = self.history.plane(plane).map_err(refuse)?;
+        Ok(Operand {
+            trace: projector
+                .upright(frame.origin, topology::unit(frame.normal).map_err(refuse)?)
+                .map_err(refuse)?,
+            reference: External::Datum(plane.to_owned()),
+            name: format!("external reference {native}"),
+        })
+    }
+
+    /// The curve or point `entity` of the earlier sketch `sketch`.
+    fn sketched(
+        &self,
+        native: &str,
+        sketch: &str,
+        entity: &str,
+        projector: &Projector,
+    ) -> Mapping<Operand> {
+        let refuse =
+            |reason: String| format!("external reference {native}, a sketch entity: {reason}");
+        let sketches = self.inputs.sketches.borrow();
+        let solved = find(&sketches, &id("sketch", sketch))
+            .ok_or_else(|| refuse("its sketch has no solved geometry before this sketch".into()))?;
+        let frame = Projector::new(solved.frame).map_err(refuse)?;
+        let (carrier, reference) = match sketch_entity(solved, sketch, entity).map_err(refuse)? {
+            Sketched::Curve(curve) => {
+                let carrier = match curve.geometry {
+                    SolvedGeometry::Point { position } => Carrier::Point(frame.lift(position)),
+                    SolvedGeometry::Line { start, end } => {
+                        let through = frame.lift(start);
+                        Carrier::Line {
+                            through,
+                            direction: topology::unit(topology::sub(frame.lift(end), through))
+                                .map_err(refuse)?,
+                        }
+                    }
+                    SolvedGeometry::Circle { center, radius }
+                    | SolvedGeometry::Arc { center, radius, .. } => Carrier::Circle {
+                        center: frame.lift(center),
+                        normal: frame.normal,
+                        radius,
+                    },
+                    _ => {
+                        return Err(refuse(format!(
+                            "a sketch {} has no reading against another sketch",
+                            curve.geometry.kind()
+                        )))
+                    }
+                };
+                (carrier, External::SketchEntity(curve.id.clone()))
+            }
+            Sketched::Point(point) => {
+                let position = frame.lift(point);
+                (
+                    Carrier::Point(position),
+                    External::Topology {
+                        native: native.to_owned(),
+                        producer: Some(sketch.to_owned()).filter(|sketch| {
+                            self.history.features.contains_key(&id("feature", sketch))
+                        }),
+                        witness: Located::Vertex(position),
+                    },
+                )
+            }
+        };
+        Ok(Operand {
+            trace: projector.carrier(carrier).map_err(refuse)?,
+            reference,
             name: format!("external reference {native}"),
         })
     }
@@ -257,6 +416,95 @@ impl<'a, 'b> Outside<'a, 'b> {
     }
 }
 
+/// What a stored query names a deterministic id.
+#[derive(Debug, PartialEq)]
+enum Named {
+    /// The plane of this construction plane feature.
+    Plane(String),
+    /// An entity, or an end or center of one, of this sketch feature.
+    Sketched { sketch: String, entity: String },
+}
+
+impl Named {
+    /// The creation that the text of `source` states, where this reader reads it.
+    fn of(source: &Value) -> Option<Self> {
+        let text = source.get("queryString")?.as_str()?;
+        if text.trim().is_empty() {
+            return None;
+        }
+        let leaves = query::resolved_leaves(source).ok()?;
+        let [leaf] = leaves.as_slice() else {
+            return None;
+        };
+        if let Some(plane) = datum_leaf(leaf).ok()? {
+            return Some(Self::Plane(plane));
+        }
+        let field = |key: &str| leaf.get(key).and_then(Value::as_str);
+        if field("queryType") != Some("SKETCH_ENTITY")
+            || field("historyType") != Some("CREATION")
+            || !matches!(field("entityType"), Some("EDGE" | "VERTEX"))
+        {
+            return None;
+        }
+        let [operation] = leaf.get("operationId")?.as_array()?.as_slice() else {
+            return None;
+        };
+        Some(Self::Sketched {
+            sketch: operation.as_str()?.strip_suffix(".wireOp")?.to_owned(),
+            entity: field("sketchEntityId")?.to_owned(),
+        })
+    }
+}
+
+/// A whole entity of a sketch, or one point of it.
+enum Sketched<'a> {
+    Curve(&'a SolvedEntity),
+    Point(Point2),
+}
+
+/// The entity or point that the name `name` states in `sketch`, the sketch of
+/// the feature `native`.
+fn sketch_entity<'a>(sketch: &'a SolvedSketch, native: &str, name: &str) -> Mapping<Sketched<'a>> {
+    let entity = |name: &str| sketch.entity(&id("entity", &format!("{native}/{name}")));
+    if let Some(whole) = entity(name) {
+        return Ok(Sketched::Curve(whole));
+    }
+    let end = |curve: &SolvedEntity, start: bool| match curve.geometry {
+        SolvedGeometry::Line { start: a, end: b } => Ok(Sketched::Point(if start { a } else { b })),
+        SolvedGeometry::Arc { .. } => curve.geometry.arc_end(start).map(Sketched::Point),
+        _ => Err("the named point is not an end of its curve".to_owned()),
+    };
+    for curve in &sketch.entities {
+        if let [first, last] = curve.endpoint_refs.as_slice() {
+            if first == name || last == name {
+                return end(curve, first == name);
+            }
+        }
+    }
+    // A curve that stores no id for a point is named by its own id and a
+    // suffix. The stored direction of an arc is not kept, so its ends are not
+    // told apart here.
+    if let Some((owner, suffix)) = name.rsplit_once('.') {
+        match (entity(owner), suffix) {
+            (Some(curve), "start" | "end")
+                if matches!(curve.geometry, SolvedGeometry::Line { .. }) =>
+            {
+                return end(curve, suffix == "start");
+            }
+            (Some(curve), "center") => {
+                if let SolvedGeometry::Circle { center, .. }
+                | SolvedGeometry::Arc { center, .. }
+                | SolvedGeometry::Ellipse { center, .. } = curve.geometry
+                {
+                    return Ok(Sketched::Point(center));
+                }
+            }
+            _ => {}
+        }
+    }
+    Err(format!("the sketch has no readable entity or point {name}"))
+}
+
 /// The default plane that `query` names.
 fn default_plane(query: &Value) -> Option<&'static str> {
     let named = |name: &str| {
@@ -344,6 +592,38 @@ impl Projector {
         [dot3(from, self.u), dot3(from, self.v)]
     }
 
+    /// The model position of the sketch point `point`.
+    fn lift(&self, point: Point2) -> [f64; 3] {
+        std::array::from_fn(|axis| {
+            self.origin[axis] + point.u * self.u[axis] + point.v * self.v[axis]
+        })
+    }
+
+    /// The line in which the plane through `through` with the unit normal
+    /// `normal` cuts the sketch. `None` where the two planes are parallel.
+    fn cut(&self, through: [f64; 3], normal: [f64; 3]) -> Option<Trace> {
+        let across = [dot3(normal, self.u), dot3(normal, self.v)];
+        let sine = across[0].hypot(across[1]);
+        if sine <= OPERAND_PARALLEL_TOLERANCE {
+            return None;
+        }
+        let along = dot3(normal, topology::sub(through, self.origin)) / (sine * sine);
+        let foot = across.map(|n| n * along);
+        Some(Trace::Line([
+            foot,
+            [foot[0] - across[1] / sine, foot[1] + across[0] / sine],
+        ]))
+    }
+
+    /// The line as which a plane that is normal to the sketch shows in it.
+    fn upright(&self, through: [f64; 3], normal: [f64; 3]) -> Mapping<Trace> {
+        if dot3(normal, self.normal).abs() > OPERAND_PARALLEL_TOLERANCE {
+            return Err("the plane is not normal to the sketch".into());
+        }
+        self.cut(through, normal)
+            .ok_or_else(|| "the plane is parallel to the sketch".into())
+    }
+
     /// The line in which the default plane `name` cuts the sketch.
     fn plane(&self, name: &str) -> Mapping<Trace> {
         let normal = match name {
@@ -351,17 +631,8 @@ impl Projector {
             "Front" => [0.0, -1.0, 0.0],
             _ => [1.0, 0.0, 0.0],
         };
-        let across = [dot3(normal, self.u), dot3(normal, self.v)];
-        let sine = across[0].hypot(across[1]);
-        if sine <= OPERAND_PARALLEL_TOLERANCE {
-            return Err(format!("the {name} plane is parallel to the sketch"));
-        }
-        let along = -dot3(normal, self.origin) / (sine * sine);
-        let through = across.map(|n| n * along);
-        Ok(Trace::Line([
-            through,
-            [through[0] - across[1] / sine, through[1] + across[0] / sine],
-        ]))
+        self.cut([0.0; 3], normal)
+            .ok_or_else(|| format!("the {name} plane is parallel to the sketch"))
     }
 
     fn carrier(&self, carrier: Carrier) -> Mapping<Trace> {

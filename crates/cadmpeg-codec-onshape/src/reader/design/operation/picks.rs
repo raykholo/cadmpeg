@@ -114,6 +114,11 @@ pub(in crate::reader::design) fn outside(external: &External) -> Mapping<Ordered
         External::Plane(name) => {
             principal(principal_entity(name).ok_or("the default plane name is unknown")?)
         }
+        External::Datum(native) => pick(PickTarget::Feature(
+            cadmpeg_ir::design::ids::FeatureId::mint(crate::reader::id("feature", native))
+                .map_err(|_| "invalid construction plane feature")?,
+        )),
+        External::SketchEntity(entity) => pick(PickTarget::SketchEntity(entity.clone())),
         External::Topology {
             native: id,
             producer,
@@ -136,6 +141,13 @@ pub(in crate::reader::design) fn outside(external: &External) -> Mapping<Ordered
                     })
                 }
                 Located::Edge(sample) => sample.as_deref().map(witness),
+                Located::Face { origin, normal } => FinitePoint3::new((*origin).into())
+                    .zip(UnitVector3::new((*normal).into()))
+                    .map(|(point, direction)| Witness {
+                        point: Some(point),
+                        direction: Some(direction),
+                        ..Witness::default()
+                    }),
             };
             picked
         }

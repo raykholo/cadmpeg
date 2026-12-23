@@ -631,12 +631,24 @@ decoder reads these operands:
 | Default plane | `deterministicIds` `JDC` (`Top`), `JCC` (`Front`) or `JEC` (`Right`), the plane's creation query, or its `planeOp` `dummyQuery` | The line in which the plane cuts the sketch |
 | Vertex | Its id in the body details of the state before the sketch | The projected `point` |
 | Edge on a line or circle | Its id in the same body details | The projected line; a line normal to the sketch gives a point; a circle must be parallel to the sketch |
+| Planar face | Its id in the same body details | The line in which the face plane cuts the sketch; the face plane must be normal to the sketch |
+| Construction plane | An id that a stored query of the studio names as the `.planeOp` of a `cPlane` feature before the sketch | The line in which the plane cuts the sketch; the plane must be normal to the sketch |
+| Sketch curve or point | An id that a stored query of the studio names as a `SKETCH_ENTITY` of the `.wireOp` of a sketch before this one | The projected point, line or circle of the solved entity; a circle must be parallel to the sketch |
 
 A query with an empty `queryString` and one deterministic id selects by that id.
+The body details hold no construction plane and no sketch wire. A deterministic
+id names one entity of the studio, so a query that stores the same single id with
+a creation text identifies it: a `DUMMY` face of a `.planeOp`, or a
+`SKETCH_ENTITY` edge or vertex with its `sketchEntityId`. The query can belong to
+any feature. Two such queries that name the id differently identify nothing. An
+id that the body details do not hold and no such query names stays unread
+(ONSHAPE-063).
 The projection is along the sketch normal. The solved sketch must meet the trace
 to 1e-6 mm, or 1e-6 rad for an angle; otherwise the constraint stays native. A
-default plane parallel to the sketch, an edge on another curve, an absent id and
-more than one query also leave a native constraint. Each case charges
+default plane parallel to the sketch, a face or construction plane that is not
+normal to the sketch, a face that is not planar, an edge or sketch curve on
+another carrier, an unread id and more than one query also leave a native
+constraint. Each case charges
 `sketch.constraint-not-supported` with the name of the operand.
 
 A `TANGENT`, `EQUAL` or `CONCENTRIC` constraint can have one external operand,
@@ -649,9 +661,12 @@ curves only. Two outside lines and every other pair also stay native.
 
 The design states the model origin as the sketch's own origin where both are one
 point, and else as a pick of the principal origin. It states a default plane as a
-pick of the principal plane, and an edge or vertex as a native pick by its id with
-its stored geometry as the witness. An edge pick also names the producing feature
-where the stored states prove one. A sketch line that a `COINCIDENT` constraint
+pick of the principal plane, a construction plane as a pick of its feature, and a
+sketch curve or point entity as a pick of that entity. It states a face, edge or
+vertex, and an end or center of a sketch curve, as a native pick by its id with
+its stored geometry as the witness; the witness of a face is the origin and
+normal of its plane. A face or edge pick also names the producing feature where
+the stored states prove one, and the pick of a curve end names its sketch. A sketch line that a `COINCIDENT` constraint
 puts on an outside line is `Collinear` with it.
 
 A `DISTANCE`, `CENTERLINE_DIMENSION` or `ANGLE` constraint can have one external

@@ -360,6 +360,11 @@ impl<'a> Inputs<'a> {
         value.is_finite().then_some(value)
     }
 
+    /// The features of the Part Studio, in their stored order.
+    pub(in crate::reader) fn features(&self) -> &'a [Value] {
+        self.features
+    }
+
     pub(crate) fn sketch_plane(&self, native: &str) -> Mapping<Option<Value>> {
         let snapshot = self
             .snapshot
@@ -2007,6 +2012,26 @@ impl State {
             );
         }
         self.edges.get(id).map(edge_carrier)
+    }
+
+    /// The origin, in millimetres, and the unit normal of the planar face
+    /// `id`. `None` when the state holds no such face.
+    pub(in crate::reader) fn face_plane(&self, id: &str) -> Option<Mapping<([f64; 3], [f64; 3])>> {
+        let face = self.faces.get(id)?;
+        let plane = || -> Mapping<([f64; 3], [f64; 3])> {
+            let surface = face.get("surface").ok_or("the face has no surface")?;
+            if text(surface, "type")? != "PLANE" {
+                return Err("the face is not planar".into());
+            }
+            let origin = surface
+                .get("origin")
+                .ok_or("the face plane has no origin")?;
+            let normal = surface
+                .get("normal")
+                .ok_or("the face plane has no normal")?;
+            Ok((vector(origin, 1000.0)?, unit(vector(normal, 1.0)?)?))
+        };
+        Some(plane())
     }
 
     /// The stored edges of the loops of `face_id`, each once.

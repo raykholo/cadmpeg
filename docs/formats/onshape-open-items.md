@@ -504,3 +504,15 @@ Need: Extrude texts that hold characters with counters, separate dots, nested ou
 Conflict: A font that draws an outline inside a counter, such as a dotted zero, gives a face that the filtered query excludes and a whole-text profile includes.
 
 Note: The decoder selects the whole text when the region ids count the outer outlines of its characters (`onshape.md`, sketch-region queries), and charges `sketch.region-text-outlines-assumed`.
+
+## ONSHAPE-063 — Ids of sketch curves that no stored query names
+
+Question: Which entity does a deterministic id of a constraint operand name when no body details file holds the id and no stored query names it?
+
+Known: The body details hold no sketch wire and no construction plane. A query that stores the same id with a creation text identifies the entity (`onshape.md`, external operands). The response of the sketch geometry endpoint states sketch entity ids and no deterministic id.
+
+Need: Save a sketch with constraints on several curves and points of an earlier sketch, on a mate connector, and on the body of a derived studio. Capture the deterministic id of each with its creation query, and compare the order and form of the ids with the stored entities.
+
+Conflict: An operand that is read from the solved geometry alone can name another curve that lies on the same line.
+
+Note: The decoder keeps the constraint native with `sketch.constraint-not-supported`.
