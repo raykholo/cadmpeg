@@ -309,6 +309,12 @@ fn exact_pattern_direction_frame(
             1
         }
         (spacing::LEN, 7 | 8 | 10) if bytes.get(start + spacing::SPACING_FLAG) == Some(&0) => 1,
+        // A circular axis also names these entity kinds.
+        (spacing::LEN, 6 | 9 | 11)
+            if circular_axis && bytes.get(start + spacing::SPACING_FLAG) == Some(&0) =>
+        {
+            1
+        }
         (compact::LEN, 7 | 8)
         | (compact_extent::LEN, 8 | 10)
         | (linked::LEN, 7)
