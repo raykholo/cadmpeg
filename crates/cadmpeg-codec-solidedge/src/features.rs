@@ -39,6 +39,10 @@ pub(crate) const GROUP_CLASS: &str = "CLSID_JMGroup";
 const FOLDER_CLASS: &str = "CLSID_JMFeatureGroup";
 /// The class of a feature that creates a construction body.
 const CONSTRUCTION_CLASS: &str = "CLSID_JMConstruction";
+/// The class of an assembly feature that copies components.
+const ASSEMBLY_COPY_CLASS: &str = "CLSID_JAssemblyCopyFeature";
+/// The class of an assembly feature that acts on several occurrences.
+const MULTI_PART_CLASS: &str = "CLSID_JAsmMultiPartFeature";
 /// The class of the object that owns the part's features.
 const OWNER_CLASS: &str = "CLSID_JMPartOwner";
 
@@ -225,28 +229,25 @@ pub(crate) fn navigator(cluster: &Cluster<'_>, types: &TypeTable) -> Navigator {
 /// The last built feature that the part owner states, or 0 where no feature is
 /// rolled back (§4.3).
 fn owner_last_feature(cluster: &Cluster<'_>, types: &TypeTable) -> Option<u32> {
-    use crate::layout::part_owner_rollback;
-    const NAME: &[u8] = b"JMTransmigrateAssocFunction\0";
     let mut stated = cluster
         .objects()
-        .filter(|object| types.class_name(object.form, object.flags) == Some("CLSID_JMPartOwner"))
-        .filter_map(|object| {
-            let at = object
-                .bytes
-                .windows(NAME.len())
-                .position(|window| window == NAME)?;
-            let word = |after: usize| {
-                View::u32_le_at(
-                    object.bytes,
-                    at.checked_add(NAME.len())?.checked_add(after)?,
-                )
-            };
-            (word(part_owner_rollback::MARKER)? == 16
-                && word(part_owner_rollback::FLAGS)? == 0x8000_0000)
-                .then(|| word(part_owner_rollback::LAST_FEATURE))?
-        });
+        .filter(|object| types.class_name(object.form, object.flags) == Some(OWNER_CLASS))
+        .filter_map(|object| stated_last_feature(object.bytes));
     let last = stated.next()?;
     stated.next().is_none().then_some(last)
+}
+
+/// The last-feature identifier of one part owner object (§4.3).
+fn stated_last_feature(owner: &[u8]) -> Option<u32> {
+    use crate::layout::part_owner_rollback;
+    const NAME: &[u8] = b"JMTransmigrateAssocFunction\0";
+    let at = owner
+        .windows(NAME.len())
+        .position(|window| window == NAME)?;
+    let word =
+        |after: usize| View::u32_le_at(owner, at.checked_add(NAME.len())?.checked_add(after)?);
+    (word(part_owner_rollback::MARKER)? == 16 && word(part_owner_rollback::FLAGS)? == 0x8000_0000)
+        .then(|| word(part_owner_rollback::LAST_FEATURE))?
 }
 
 fn chain_order(cluster: &Cluster<'_>, types: &TypeTable) -> Result<Vec<u32>, &'static str> {
@@ -279,6 +280,15 @@ fn chain_order(cluster: &Cluster<'_>, types: &TypeTable) -> Result<Vec<u32>, &'s
         )
         .ok_or("a part has no predecessor slot")?;
         predecessors.insert(object.id, previous);
+    }
+    if predecessors.is_empty() && types.has_legacy_feature_storage() {
+        for object in cluster.objects().filter(|object| {
+            types.class_name(object.form, object.flags) == Some(CONSTRUCTION_CLASS)
+        }) {
+            let previous = construction_predecessor(object.bytes)
+                .ok_or("a construction function does not read")?;
+            predecessors.insert(object.id, previous);
+        }
     }
     follow_constructions(cluster, types, &mut predecessors);
     for previous in predecessors.values_mut() {
@@ -348,6 +358,12 @@ fn chain_assumption(cluster: &Cluster<'_>, types: &TypeTable, listed: &[Listed])
             "; the chain passes through construction objects, whose predecessor is read after \
              their function name; one with no readable predecessor starts the chain",
         );
+        if !listed
+            .iter()
+            .any(|entry| matches!(entry.kind, Kind::Function(_) | Kind::Group))
+        {
+            text.push_str("; the document has no part function, so they are its only features");
+        }
     }
     let placed: BTreeSet<u32> = listed.iter().map(|entry| entry.object).collect();
     let unplaced = cluster
@@ -462,14 +478,17 @@ fn ordered_chain(predecessors: &BTreeMap<u32, u32>) -> Result<Vec<u32>, &'static
     Ok(order)
 }
 
-/// Whether the cluster holds an object of a feature class.
+/// Whether the cluster holds an object of a feature class, or a part owner
+/// that names a last feature or does not read. A part owner that names no
+/// feature is not a feature: an assembly document can hold one (§4.3).
 pub(crate) fn has_feature_objects(cluster: &Cluster<'_>, types: &TypeTable) -> bool {
-    cluster.objects().any(|object| {
-        matches!(
-            types.class_name(object.form, object.flags),
-            Some(PART_CLASS | GROUP_CLASS | OWNER_CLASS | "PartObject" | "JMPartOwner")
-        )
-    })
+    cluster
+        .objects()
+        .any(|object| match types.class_name(object.form, object.flags) {
+            Some(PART_CLASS | GROUP_CLASS | CONSTRUCTION_CLASS) => true,
+            Some(OWNER_CLASS) => stated_last_feature(object.bytes) != Some(0),
+            _ => false,
+        })
 }
 
 /// The next little-endian `u32` of `bytes` at `*at`, advancing past it.
@@ -1181,8 +1200,9 @@ pub(crate) fn state_current_bodies(ir: &mut CadIr) {
     }
 }
 
-/// Preserve assembly copy definitions independently of the part navigator.
-fn assembly_copies(
+/// State the assembly copy definitions and the multi-part features (§9.16)
+/// independently of the part navigator.
+fn assembly_features(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     definition: &ProductDefinitionId,
@@ -1191,13 +1211,15 @@ fn assembly_copies(
 ) {
     let listed: Vec<_> = cluster
         .objects()
-        .filter(|object| {
-            types.class_name(object.form, object.flags) == Some("CLSID_JAssemblyCopyFeature")
-        })
-        .map(|object| Listed {
-            object: object.id,
-            kind: Kind::Other("CLSID_JAssemblyCopyFeature".into()),
-            suppressed: None,
+        .filter_map(|object| {
+            let class = types
+                .class_name(object.form, object.flags)
+                .filter(|class| [ASSEMBLY_COPY_CLASS, MULTI_PART_CLASS].contains(class))?;
+            Some(Listed {
+                object: object.id,
+                kind: Kind::Other(class.to_owned()),
+                suppressed: None,
+            })
         })
         .collect();
     let Some(Timeline { mut features, .. }) = timeline(&listed, &BTreeMap::new(), losses) else {
@@ -1208,9 +1230,14 @@ fn assembly_copies(
     }
     let objects = listed
         .iter()
+        .filter(|entry| matches!(&entry.kind, Kind::Other(class) if class == ASSEMBLY_COPY_CLASS))
         .map(|entry| (feature_id(entry.object), entry.object))
         .collect::<BTreeMap<_, _>>();
     for feature in &mut features {
+        if !objects.contains_key(&feature.id) {
+            feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
+            continue;
+        }
         let Some(object) = objects.get(&feature.id).and_then(|&id| cluster.object(id)) else {
             continue;
         };
@@ -1271,7 +1298,9 @@ fn assembly_copies(
         });
     }
     ir.design.features.extend(features);
-    losses.push(SolidEdgeLossCode::AssemblyCopyOperandsPending.note("assembly copy definitions retain native object links; source selection and reversal are not decoded"));
+    if !objects.is_empty() {
+        losses.push(SolidEdgeLossCode::AssemblyCopyOperandsPending.note("assembly copy definitions retain native object links; source selection and reversal are not decoded"));
+    }
 }
 
 fn copy_header(bytes: &[u8]) -> Option<(String, u32, u32)> {
@@ -1317,8 +1346,8 @@ pub(crate) fn charge_legacy_operands(losses: &mut Vec<LossNote>) {
 /// Read the feature order of the document and state it as one timeline on
 /// `definition`. A stream that does not parse adds `feature.storage-unread`.
 /// A document with feature objects and no navigator adds
-/// `feature.navigator-absent`; one with no feature objects, such as an
-/// assembly, adds nothing. Features state their family and no operands.
+/// `feature.navigator-absent`; one with no feature objects adds nothing, also
+/// where it holds the part owner of an assembly. Features state their family and no operands.
 pub(crate) fn project<'a>(
     ctx: &DecodeContext<'a>,
     snapshot: &DocStreams<'_, 'a>,
@@ -1401,7 +1430,7 @@ pub(crate) fn project<'a>(
             (last, listed, sections.apart, sections.built)
         }
         Navigator::Absent => {
-            assembly_copies(&cluster, &types, definition, ir, losses);
+            assembly_features(&cluster, &types, definition, ir, losses);
             if has_feature_objects(&cluster, &types) {
                 losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note(
                     "the document has feature objects and no part feature navigator; the feature \

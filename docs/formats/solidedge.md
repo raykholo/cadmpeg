@@ -397,6 +397,11 @@ features with one construction object as predecessor are a branch.
 Groups and construction objects that have no place in the chain are not
 stated; the loss text gives their number.
 
+A document of the older class `PartObject` can hold construction objects and
+no part function. The decoder then applies the chain rules to all construction
+objects, and the text of `feature.chain-assumed` names this reading. Each
+construction object must state its function name and its predecessor slot.
+
 A group replaces its carrier part in the chain. In the navigator form,
 the carrier identifier is at group offset 106 (§8.1). Older group forms
 use offset 107 for a fast pattern and offset 125 for a fast mirror.
@@ -457,6 +462,15 @@ stores the same position: after the ASCII text
 `JMTransmigrateAssocFunction` and its zero byte, the `u32` values at offsets
 60, 64 and 68 are `16`, `0x80000000` and the identifier of the last built
 feature, or `0` when no feature is rolled back.
+
+A `CLSID_JMPartOwner` object is not a feature. An assembly document can hold
+one that names no last feature. In an assembly document, the
+`Assembly Top Level Owner Object` stores the navigator name of §4.1. Where a
+section follows the name, its entries are the three `JAsmRefPlane` base planes
+and no feature; it does not list the features of §9.16. A document with no navigator and no part,
+group or construction object has no feature list to read, and the decoder adds
+no loss for it. When the owner names a last feature, or its rollback words do
+not read, the decoder charges `feature.navigator-absent`.
 
 A `CLSID_JMFeatureGroup` object lists the features of one folder. The `u32`
 at object offset 8 is the member count `c`. `c` pairs follow it, each the
@@ -1428,6 +1442,17 @@ reference-class object in object-table order. The decoder charges
 `assembly.occurrence-order-assumed` for this reading. Per-identifier losses
 apply when the collection supplies the occurrence list.
 
+A part or sheet-metal document (§1.1) has no references collection and no
+occurrences. It can hold sites of two kinds. A `CLSID_JSite` or `JSite` object
+holds the source link of a part copy, and a `CLSID_JMPartReference` object
+names it (§6.6). A `CLSID_JImageSite` object holds the picture of a
+`CLSID_JImageFrame2d` object, which is a member of a profile. Its storage
+`JSite<N>` has the stream `JImageData` and no link stream. The decoder does not
+transfer the picture; `sketch.relations-unread` counts the profile member. A
+link site that no `CLSID_JMPartReference` object names charges
+`assembly.reference-unread`. An assembly document with sites and no references
+collection charges `assembly.occurrence-unread`.
+
 ### 9.2 Occurrence object
 
 A `CLSID_JAsmReference` or `JAsmReference` object stores:
@@ -1914,6 +1939,11 @@ Let `T` = 16 + 2 × `n`. The `u32` at `T` + 4 names a
 `CLSID_JAssemblyCopyReference`. For a mirror copy, the `u32` at `T` + 8
 names the assembly reference plane (`JAsmRefPlane`). A plane change changes
 this link. The name length determines both link positions.
+
+A `CLSID_JAsmMultiPartFeature` object is a feature of the assembly that acts on
+several occurrences. The decoder states it as a native feature with unstated
+members. `feature.kind-unknown` names its class. DR-1862 holds its layout.
+
 ## 10. Kernel stream map
 
 The `PARASOLID` storage contains binary kernel streams. A primary partition

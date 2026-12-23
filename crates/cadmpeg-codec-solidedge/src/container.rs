@@ -24,27 +24,28 @@ const PSM_ROOTS: &str = "PSMroots";
 const FAMILY_INFO: &str = "FamilyInfo";
 const FAMILY_PUBLISH: &str = "FOAPublishData";
 
-/// Root storage classes of part, sheet-metal, and assembly documents.
-const DOCUMENT_CLASSES: [CompoundClassId; 3] = [
-    CompoundClassId::from_guid(
-        0x23c5_2e80,
-        0x4698,
-        0x11ce,
-        [0xb3, 0x07, 0x08, 0x00, 0x36, 0x3a, 0x1e, 0x02],
-    ),
-    CompoundClassId::from_guid(
-        0xdd85_22e0,
-        0x2375,
-        0x11d0,
-        [0xac, 0x05, 0x08, 0x00, 0x36, 0xfd, 0x18, 0x02],
-    ),
-    CompoundClassId::from_guid(
-        0x00c6_bf00,
-        0x483b,
-        0x11ce,
-        [0x95, 0x1a, 0x08, 0x00, 0x36, 0x01, 0xbe, 0x52],
-    ),
-];
+/// Root storage class of a part document.
+const PART_CLASS: CompoundClassId = CompoundClassId::from_guid(
+    0x23c5_2e80,
+    0x4698,
+    0x11ce,
+    [0xb3, 0x07, 0x08, 0x00, 0x36, 0x3a, 0x1e, 0x02],
+);
+/// Root storage class of a sheet-metal document.
+const SHEET_METAL_CLASS: CompoundClassId = CompoundClassId::from_guid(
+    0xdd85_22e0,
+    0x2375,
+    0x11d0,
+    [0xac, 0x05, 0x08, 0x00, 0x36, 0xfd, 0x18, 0x02],
+);
+/// Root storage class of an assembly document.
+const ASSEMBLY_CLASS: CompoundClassId = CompoundClassId::from_guid(
+    0x00c6_bf00,
+    0x483b,
+    0x11ce,
+    [0x95, 0x1a, 0x08, 0x00, 0x36, 0x01, 0xbe, 0x52],
+);
+const DOCUMENT_CLASSES: [CompoundClassId; 3] = [PART_CLASS, SHEET_METAL_CLASS, ASSEMBLY_CLASS];
 /// Root storage class of a family-of-assemblies document.
 const FAMILY_CLASS: CompoundClassId = CompoundClassId::from_guid(
     0x04d6_13a0,
@@ -193,6 +194,12 @@ impl<'s, 'a> DocStreams<'s, 'a> {
             prefix,
             member,
         })
+    }
+
+    /// Whether the root storage class is that of a part or a sheet-metal
+    /// document.
+    pub(crate) fn is_part(&self) -> bool {
+        [PART_CLASS, SHEET_METAL_CLASS].contains(&self.snapshot.root_class())
     }
 
     /// Whether the active member places the occurrence object `id`.

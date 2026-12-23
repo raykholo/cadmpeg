@@ -3,6 +3,7 @@
 
 use std::io::Cursor;
 
+use cadmpeg_container::compound::CompoundClassId;
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
 use cadmpeg_ir::products::{Occurrence, ProductDefinition, Storage};
@@ -11,10 +12,11 @@ use super::link_path;
 use crate::layout::file_moniker;
 use crate::test_support::{
     assembly_document, assembly_document_unprefixed, assembly_document_with_structure,
-    assembly_document_with_table, assembly_document_with_visibility, break_stream, family_document,
-    family_info, link_stream, member_table, member_table_of, mirror_document, structure_entry,
-    structure_items, structure_node, structure_stream, visibility_stream, MemberSpec, MirrorSpec,
-    OccurrenceSpec, RecordSpec, SiteSpec,
+    assembly_document_with_table, assembly_document_with_visibility, break_stream, cluster_and_map,
+    document_with_root, family_document, family_info, link_stream, member_table, member_table_of,
+    mirror_document, structure_entry, structure_items, structure_node, structure_stream,
+    type_table, visibility_stream, MemberSpec, MirrorSpec, Object, OccurrenceSpec, RecordSpec,
+    SiteSpec, ASSEMBLY, PART, SHEET_METAL,
 };
 use crate::SolidEdgeCodec;
 
@@ -925,5 +927,52 @@ fn unread_assembly_storage_keeps_the_decode() {
         assert_eq!(count(&result, "assembly.storage-unread"), 1);
         assert!(occurrences(&result).is_empty());
         assert_eq!(count(&result, "feature.storage-unread"), 1);
+    }
+}
+
+/// A document of root class `root` with one object, 10, of class `class`, and
+/// its site storage with the stream `name`.
+fn site_document(root: CompoundClassId, class: &str, name: &str) -> DecodeResult {
+    let (cluster, map) = cluster_and_map(&[Object {
+        id: SITE,
+        form: 0,
+        flags: 0,
+        body: vec![0; 24],
+    }]);
+    decode(document_with_root(
+        root,
+        &[("PSMroots", Vec::new()), ("JSitesList", Vec::new())],
+        &[
+            ("PSMcluster0", cluster),
+            ("PSMspacemap/0x00000000", map),
+            ("PSMtypetable", type_table(&[class], &[])),
+            (name, link_stream([ABSOLUTE, RELATIVE], [None, None])),
+        ],
+    ))
+}
+
+#[test]
+fn picture_site_of_a_part_is_no_occurrence() {
+    for root in [PART, SHEET_METAL] {
+        let result = site_document(root, "CLSID_JImageSite", "JSite10/JImageData");
+        assert_eq!(count(&result, "assembly.occurrence-unread"), 0);
+        assert_eq!(count(&result, "assembly.reference-unread"), 0);
+    }
+}
+
+#[test]
+fn part_site_that_no_part_reference_names_is_a_lost_link() {
+    for class in ["CLSID_JSite", "JSite"] {
+        let result = site_document(PART, class, "JSite10/\u{1}Ole");
+        assert_eq!(count(&result, "assembly.occurrence-unread"), 0);
+        assert_eq!(count(&result, "assembly.reference-unread"), 1);
+    }
+}
+
+#[test]
+fn assembly_with_sites_and_no_collection_keeps_the_occurrence_loss() {
+    for class in ["CLSID_JSite", "CLSID_JImageSite"] {
+        let result = site_document(ASSEMBLY, class, "JSite10/\u{1}Ole");
+        assert_eq!(count(&result, "assembly.occurrence-unread"), 1);
     }
 }

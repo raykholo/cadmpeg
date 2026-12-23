@@ -429,6 +429,14 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save an empty synchronous part. Save a copy with one synchronous protrusion, and a copy with one ordered protrusion after it. Compare the owner entry count, the section entries and the link words. Then save a part with one feature of each non-basic kind (folder, assembly copy, sheet-metal rule, or body-level command) per copy, and compare the bytes at the navigator entry boundary.
 
+### DR-1862. Operands of a multi-part assembly feature
+
+**Question.** Which fields of a `CLSID_JAsmMultiPartFeature` object state its operation, its target occurrences and its name?
+
+**Known.** The object belongs to the `CLSID_JAsmMultiPartFeatures` collection. It names `CLSID_JAsmReference` objects at a constant stride. A `u32` code-unit count and a UTF-16LE name follow the repeated part. The decoder states the feature and none of these fields.
+
+**Need.** Save an assembly with two parts and one assembly cutout that goes through both parts. Save one copy with only the cutout depth changed, one with one part removed from the cutout, and one with a third part added. Compare the feature object, its repeated part and the objects that it names.
+
 ### DR-4065B. Intersection-curve chart reduction and tolerant-edge carrier widening
 
 **Question.** What do the angular and parameter error fields of an `INTERSECTION` chart store, and when does a tolerant edge widen its tolerance past the document tolerance?

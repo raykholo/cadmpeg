@@ -595,3 +595,98 @@ fn a_chain_through_a_construction_object_names_its_assumption() {
         .message
         .contains("1 group or construction object"));
 }
+
+/// A part owner whose rollback words name the last feature `last` (§4.3).
+fn owner_body(last: u32) -> Vec<u8> {
+    use crate::layout::part_owner_rollback as rollback;
+    let mut body = vec![0; 20];
+    body.extend_from_slice(b"JMTransmigrateAssocFunction\0");
+    let at = body.len();
+    body.resize(at + rollback::LAST_FEATURE + 4, 0);
+    for (offset, value) in [
+        (rollback::MARKER, 16_u32),
+        (rollback::FLAGS, 0x8000_0000),
+        (rollback::LAST_FEATURE, last),
+    ] {
+        body[at + offset..at + offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    body
+}
+
+#[test]
+fn a_part_owner_that_names_no_feature_adds_no_loss() {
+    for class in ["CLSID_JMPartOwner", "JMPartOwner"] {
+        for (last, charged) in [(0, false), (9, true)] {
+            let (cluster, map) = test_support::cluster_and_map(&[test_support::Object {
+                id: 1,
+                form: 0,
+                flags: 0,
+                body: owner_body(last),
+            }]);
+            let result = decode(test_support::document_with_root(
+                test_support::ASSEMBLY,
+                &[("PSMroots", Vec::new()), ("JSitesList", Vec::new())],
+                &[
+                    ("PSMcluster0", cluster),
+                    ("PSMspacemap/0x00000000", map),
+                    ("PSMtypetable", test_support::type_table(&[class], &[])),
+                ],
+            ));
+            assert!(result.ir().design.features.is_empty());
+            assert_eq!(
+                loss_codes(&result).contains(&"feature.navigator-absent".to_owned()),
+                charged
+            );
+        }
+    }
+}
+
+#[test]
+fn construction_functions_alone_state_the_order_of_an_older_document() {
+    use test_support::{cluster_and_map, document, part_body, type_table, Object};
+
+    let decode_chain = |links: [(u32, u32); 2], classes: &[&str]| {
+        let objects = links.map(|(id, previous)| {
+            let mut body = part_body("JMLoftedSurfaceAssocFunc");
+            body.resize(body.len() + 40, 0);
+            body.extend_from_slice(&previous.to_le_bytes());
+            Object {
+                id,
+                form: 0,
+                flags: 0,
+                body,
+            }
+        });
+        let (cluster, map) = cluster_and_map(&objects);
+        decode(document(&[
+            ("PSMcluster0", cluster),
+            ("PSMspacemap/0x00000000", map),
+            ("PSMtypetable", type_table(classes, &[])),
+        ]))
+    };
+    let older = ["Construction object", "PartObject"];
+    let result = decode_chain([(20, 31), (31, 0)], &older);
+    let ids: Vec<_> = result
+        .ir()
+        .design
+        .features
+        .iter()
+        .map(|feature| feature.id.clone())
+        .collect();
+    assert_eq!(ids, [31, 20].map(crate::features::feature_id));
+    assert!(result.report().losses.iter().any(|loss| {
+        loss.code.local_code() == "feature.chain-assumed"
+            && loss.message.contains("the document has no part function")
+    }));
+    assert!(!loss_codes(&result).contains(&"feature.navigator-absent".to_owned()));
+
+    // Two roots state no order, and the current storage form has no such chain.
+    for (links, classes) in [
+        ([(20, 0), (31, 0)], &older[..]),
+        ([(20, 31), (31, 0)], &["CLSID_JMConstruction"][..]),
+    ] {
+        let result = decode_chain(links, classes);
+        assert!(result.ir().design.features.is_empty());
+        assert!(loss_codes(&result).contains(&"feature.navigator-absent".to_owned()));
+    }
+}

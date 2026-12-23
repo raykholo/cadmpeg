@@ -20,7 +20,10 @@
 //! document (`relations`) state the grounded joints and agree with it. A value
 //! that §9.2 does not give adds `assembly.grounding-unread`. A space map or
 //! type table stream that does not open adds `assembly.storage-unread`. A
-//! document with no references collection adds nothing.
+//! part or sheet-metal document with neither a references collection nor a
+//! reference object has no occurrences: its sites hold the links of part
+//! copies and the pictures of sketches. A site there that no part reference
+//! names adds `assembly.reference-unread`.
 //!
 //! Stored lengths are metres and CADIR states millimetres. The stored rotation
 //! `R` maps a row vector `p` to `p R + t`; CADIR applies a transform to a
@@ -46,8 +49,8 @@ use crate::extents::MM_PER_M;
 use crate::layout::{
     assembly_reference, assembly_reference_early_tail, file_moniker, file_moniker_extension,
     link_stream_header, occurrence_structure_entry, occurrence_structure_header,
-    occurrence_structure_node, occurrence_structure_property, references_collection,
-    visibility_header, visibility_record,
+    occurrence_structure_node, occurrence_structure_property, part_reference,
+    references_collection, visibility_header, visibility_record,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
@@ -58,6 +61,8 @@ mod relations;
 const COLLECTION_CLASS: &str = "References Collection Object";
 /// The class of an occurrence.
 const REFERENCE_CLASSES: [&str; 2] = ["CLSID_JAsmReference", "JAsmReference"];
+/// The class of the source reference of a part copy.
+const PART_REFERENCE_CLASS: &str = "CLSID_JMPartReference";
 /// The class of a referenced document's site.
 pub(crate) const SITE_CLASSES: [&str; 2] = ["CLSID_JSite", "JSite"];
 /// The up-level counts of the absolute and the relative moniker (§9.3).
@@ -525,6 +530,43 @@ fn hidden_occurrences<'a>(
     Some(hidden)
 }
 
+/// Whether `cluster` holds an object of a class for which `is_class` holds.
+fn holds(cluster: &Cluster<'_>, types: &TypeTable, is_class: impl Fn(&str) -> bool) -> bool {
+    cluster.objects().any(|object| {
+        types
+            .class_name(object.form, object.flags)
+            .is_some_and(&is_class)
+    })
+}
+
+/// Charge the sites of a part document that no part reference names (§6.6).
+fn charge_part_sites(cluster: &Cluster<'_>, types: &TypeTable, losses: &mut Vec<LossNote>) {
+    let of_class = |wanted: &[&str]| {
+        cluster
+            .objects()
+            .filter(|object| {
+                types
+                    .class_name(object.form, object.flags)
+                    .is_some_and(|name| wanted.contains(&name))
+            })
+            .collect::<Vec<_>>()
+    };
+    let named: BTreeSet<u32> = of_class(&[PART_REFERENCE_CLASS])
+        .iter()
+        .filter_map(|object| View::u32_le_at(object.bytes, part_reference::SITE))
+        .collect();
+    let unnamed = of_class(&SITE_CLASSES)
+        .iter()
+        .filter(|site| !named.contains(&site.id))
+        .count();
+    if unnamed > 0 {
+        losses.push(SolidEdgeLossCode::AssemblyReferenceUnread.note(format!(
+            "{unnamed} site object(s) of a part document are named by no part reference; their \
+             document links are not transferred"
+        )));
+    }
+}
+
 pub(crate) fn site_stream(site: u32) -> String {
     format!("JSite{site}/\u{1}Ole")
 }
@@ -596,6 +638,13 @@ pub(crate) fn project<'a>(
         })
         .count();
     let listing = listing(&cluster, &types);
+    if snapshot.is_part()
+        && listing.is_none()
+        && !holds(&cluster, &types, |name| REFERENCE_CLASSES.contains(&name))
+    {
+        charge_part_sites(&cluster, &types, losses);
+        return Ok(());
+    }
     if (sites > 0 || storage_sites > 0)
         && listing.as_ref().is_none_or(|listing| listing.declared == 0)
     {

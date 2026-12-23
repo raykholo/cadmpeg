@@ -47,6 +47,9 @@ fn part_copy_linked_stored_and_wrong_class() {
             assert!(codes.contains(&"feature.part-copy-assumed"));
             assert!(codes.contains(&"feature.part-copy-unread"));
             assert!(!codes.contains(&"feature.kind-unknown"));
+            // The site of the link is not an occurrence.
+            assert!(!codes.contains(&"assembly.occurrence-unread"));
+            assert!(!codes.contains(&"assembly.reference-unread"));
             assert_eq!(native_options.len(), 4);
         } else {
             assert!(matches!(

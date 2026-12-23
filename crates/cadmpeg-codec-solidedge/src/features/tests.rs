@@ -583,7 +583,7 @@ fn assembly_copy_with_an_unread_header_leaves_its_members_unstated() {
         &cadmpeg_ir::identity_namespace!("solidedge", "model", "test"),
         7_u32,
     );
-    super::assembly_copies(&cluster, &types, &definition, &mut ir, &mut losses);
+    super::assembly_features(&cluster, &types, &definition, &mut ir, &mut losses);
     assert_eq!(
         ir.design.features[0].unstated,
         Some(cadmpeg_ir::topology::Unstated::Members)
@@ -614,7 +614,7 @@ fn assembly_copy_definition_survives_without_part_navigator() {
         &cadmpeg_ir::identity_namespace!("solidedge", "model", "test"),
         7_u32,
     );
-    super::assembly_copies(&cluster, &types, &definition, &mut ir, &mut losses);
+    super::assembly_features(&cluster, &types, &definition, &mut ir, &mut losses);
     assert_eq!(ir.design.features.len(), 1);
     assert_eq!(
         ir.design.features[0].name.as_deref(),
@@ -647,6 +647,45 @@ fn assembly_copy_definition_survives_without_part_navigator() {
             ))
         );
     }
+}
+
+#[test]
+fn multi_part_feature_is_a_native_feature_with_unstated_members() {
+    let (bytes, map) = cluster_and_map(&[Object {
+        id: 803,
+        form: 0,
+        flags: 0x2000,
+        body: vec![0; 40],
+    }]);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let types = TypeTable::parse(&type_table(&["CLSID_JAsmMultiPartFeature"], &[])).unwrap();
+    let mut ir = cadmpeg_ir::document::CadIr::empty();
+    let mut losses = Vec::new();
+    let definition = cadmpeg_ir::ids::ProductDefinitionId::compose(
+        &cadmpeg_ir::identity_namespace!("solidedge", "model", "test"),
+        7_u32,
+    );
+    super::assembly_features(&cluster, &types, &definition, &mut ir, &mut losses);
+    let [feature] = ir.design.features.as_slice() else {
+        panic!("one feature")
+    };
+    assert_eq!(feature.id, super::feature_id(803));
+    assert_eq!(
+        feature.unstated,
+        Some(cadmpeg_ir::topology::Unstated::Members)
+    );
+    assert!(matches!(
+        &feature.definition.operation,
+        cadmpeg_ir::design::feature::FeatureOperation::Native { native_options, .. }
+            if native_options.is_empty()
+    ));
+    assert_eq!(ir.design.scopes[0].definition, definition);
+    let codes: Vec<_> = losses.iter().map(|loss| loss.code.local_code()).collect();
+    assert_eq!(
+        codes,
+        ["feature.kind-unknown", "feature.suppression-unread"]
+    );
 }
 
 #[test]
