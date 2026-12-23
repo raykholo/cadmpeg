@@ -1143,6 +1143,8 @@ pub(crate) enum F3dLossCode {
     FeatureSplitToolExtensionAssumed,
     FeatureSplitToolExtensionUnresolved,
     FeatureSplitBodyFaceToolGroupAssumed,
+    /// A `Split` scope with no tool group is cut by the face operand at reference zero.
+    FeatureSplitBodyDirectFaceToolAssumed,
     /// A Split tool stays native when its face or WorkPlane selection is unresolved.
     FeatureSplitToolFaceUnresolved,
     /// A Split Body tool of Sketch curves is projected along the Sketch normal.
@@ -2257,6 +2259,9 @@ impl F3dLossCode {
             Self::FeatureSplitBodyFaceToolGroupAssumed => {
                 "feature.split-body-face-tool-group-assumed"
             }
+            Self::FeatureSplitBodyDirectFaceToolAssumed => {
+                "feature.split-body-direct-face-tool-assumed"
+            }
             Self::FeatureSplitSketchNormalAssumed => "feature.split-sketch-normal-assumed",
             Self::FeatureSplitToolFaceUnresolved => "feature.split-tool-face-unresolved",
             Self::FeatureSplitToolExtensionAssumed => "feature.split-tool-extension-assumed",
@@ -3042,6 +3047,7 @@ impl F3dLossCode {
             | Self::FeatureSplitToolExtensionAssumed
             | Self::FeatureSplitToolExtensionUnresolved
             | Self::FeatureSplitBodyFaceToolGroupAssumed
+            | Self::FeatureSplitBodyDirectFaceToolAssumed
             | Self::FeatureSplitToolFaceUnresolved
             | Self::HoleTerminationUnresolved
             | Self::FeatureSplitSketchNormalAssumed
@@ -3687,6 +3693,7 @@ impl F3dLossCode {
             | Self::FeatureSplitToolExtensionAssumed
             | Self::FeatureSplitToolExtensionUnresolved
             | Self::FeatureSplitBodyFaceToolGroupAssumed
+            | Self::FeatureSplitBodyDirectFaceToolAssumed
             | Self::FeatureSplitToolFaceUnresolved
             | Self::HoleTerminationUnresolved
             | Self::FeatureSplitSketchNormalAssumed
@@ -4498,6 +4505,7 @@ mod tests {
                 "feature.split-tool-extension-assumed",
                 "feature.split-tool-extension-unresolved",
                 "feature.split-body-face-tool-group-assumed",
+                "feature.split-body-direct-face-tool-assumed",
                 "feature.split-tool-face-unresolved",
                 "feature.split-sketch-normal-assumed",
                 "feature.surface-extend-distance-nonpositive",

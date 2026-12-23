@@ -1088,18 +1088,18 @@ fn split(
     }))
 }
 
-/// The tool that `group` selects: the plane of its one datum or principal
-/// entity, else its members. The stored choice to extend the tool does not
-/// change a split by a plane, so there it is a source setting.
+/// The tool that `picks` of the record `held` select: the plane of their one
+/// datum or principal entity, else the picks. The stored choice to extend the
+/// tool does not change a split by a plane, so there it is a source setting.
 fn split_tool(
-    group: &DesignConstructionOperandGroup,
+    picks: Vec<Picked>,
+    held: ToolRecord,
     extend: Option<bool>,
     sketch_normal: bool,
     source_settings: &mut NativeOptions,
     source: &mut Source<'_>,
 ) -> SplitTool {
     const OPERAND: &str = "the splitting tool";
-    let picks = source.read.members(source.scope, group);
     if let Some(plane) = plane_tool(&picks, source, OPERAND) {
         if let Some(extend) = extend {
             source_settings.insert(
@@ -1112,7 +1112,7 @@ fn split_tool(
     if let Some(reason) = unresolved_split_tool(&picks).filter(|_| !sketch_normal) {
         source.assume(
             F3dLossCode::FeatureSplitToolFaceUnresolved,
-            format_args!("tool group {}: {reason}", group.record_index),
+            format_args!("{held}: {reason}"),
         );
     }
     SplitTool::Geometry {
@@ -1125,6 +1125,32 @@ fn split_tool(
             }
         }),
     }
+}
+
+/// The record at reference zero of a split, which holds its tool.
+#[derive(Clone, Copy)]
+enum ToolRecord {
+    Group(u32),
+    Face(u32),
+}
+
+impl std::fmt::Display for ToolRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Group(record) => write!(f, "tool group {record}"),
+            Self::Face(record) => write!(f, "tool face {record}"),
+        }
+    }
+}
+
+/// The face operand at reference zero of a split that stores no tool group.
+fn direct_tool_face<'a>(source: &Source<'a>) -> Option<&'a DesignFaceOperand> {
+    source
+        .read
+        .direct_faces(source.scope)
+        .first()
+        .copied()
+        .filter(|face| face.scope_reference_ordinal == 0)
 }
 
 /// The plane of a tool that picks one datum or principal entity alone.
@@ -1219,7 +1245,7 @@ pub(crate) fn restate_split_tool_faces(
             };
             unresolved_split_tool(picks.as_slice())
                 .is_none()
-                .then(|| format!("feature {}: tool group ", feature.id))
+                .then(|| format!("feature {}: tool ", feature.id))
         })
         .collect();
     if cleared.is_empty() {
@@ -1243,10 +1269,13 @@ fn sketch_split_method(picks: &[Picked]) -> Option<SplitMethod> {
     .then(|| SplitMethod::Project(Box::new(ProjectionDirection::SketchNormal)))
 }
 
-/// A split of bodies stores its tool group before its target group.
+/// A split of bodies stores its tool group, or its tool face alone, before its
+/// target group.
 fn split_body(extend: Option<bool>, source: &mut Source<'_>) -> Option<FeatureOperation> {
-    let [tool, targets] = source.read.groups(source.scope) else {
-        return None;
+    let (tool, targets) = match source.read.groups(source.scope) {
+        [tool, targets] => (tool, targets),
+        [targets] => return split_body_by_face(targets, extend, source),
+        _ => return None,
     };
     if targets.role() != DesignOperandRole::BODIES_A {
         return None;
@@ -1278,11 +1307,53 @@ fn split_body(extend: Option<bool>, source: &mut Source<'_>) -> Option<FeatureOp
         );
     }
     let targets = source.members(Some(targets), "the target bodies");
-    let tools = split_tool(tool, extend, method.is_some(), &mut source_settings, source);
+    let tools = split_tool(
+        picks,
+        ToolRecord::Group(tool.record_index),
+        extend,
+        method.is_some(),
+        &mut source_settings,
+        source,
+    );
     Some(split(
         targets,
         tools,
         method,
+        PieceForm::Bodies,
+        source_settings,
+    ))
+}
+
+/// A split of the bodies of `targets` by the face recipe at reference zero.
+fn split_body_by_face(
+    targets: &DesignConstructionOperandGroup,
+    extend: Option<bool>,
+    source: &mut Source<'_>,
+) -> Option<FeatureOperation> {
+    if targets.role() != DesignOperandRole::BODIES_A || targets.scope_reference_ordinal != 1 {
+        return None;
+    }
+    let tool = direct_tool_face(source)
+        .filter(|face| face.recipe_kind == crate::records::recipes::ConstructionRecipeKind::Face)?;
+    let record = tool.record_index();
+    source.assume(
+        F3dLossCode::FeatureSplitBodyDirectFaceToolAssumed,
+        format_args!("the face recipe of record {record}, which no tool group lists, is read as the splitting surface (DR-118)"),
+    );
+    let targets = source.members(Some(targets), "the target bodies");
+    let mut source_settings = NativeOptions::new();
+    let tools = split_tool(
+        vec![source.read.pick(source.scope, record)],
+        ToolRecord::Face(record),
+        extend,
+        false,
+        &mut source_settings,
+        source,
+    );
+    Some(split(
+        targets,
+        tools,
+        None,
         PieceForm::Bodies,
         source_settings,
     ))
@@ -1378,8 +1449,21 @@ fn split_face(source: &mut Source<'_>) -> Option<FeatureOperation> {
         source.unstated("the split method");
     }
     let mut source_settings = NativeOptions::new();
-    let tools = match tool {
-        Some(tool) => split_tool(tool, extend, false, &mut source_settings, source),
+    let held = match tool {
+        Some(tool) => Some((
+            source.read.members(source.scope, tool),
+            ToolRecord::Group(tool.record_index),
+        )),
+        None => direct_tool_face(source).map(|face| {
+            let record = face.record_index();
+            (
+                vec![source.read.pick(source.scope, record)],
+                ToolRecord::Face(record),
+            )
+        }),
+    };
+    let tools = match held {
+        Some((picks, held)) => split_tool(picks, held, extend, false, &mut source_settings, source),
         None => SplitTool::Geometry {
             tools: source.unread("the splitting tool"),
             extend: None,

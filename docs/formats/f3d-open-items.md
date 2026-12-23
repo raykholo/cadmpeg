@@ -1960,13 +1960,13 @@ A Form scope that fails a condition keeps the membership that the other cage rul
 
 **Question.** Which tool does a `Split` scope select when reference zero is a direct face operand record instead of a counted tool group?
 
-**Known.** The face operand has a complete `face_recipe_data` frame and an exact scope reference at reference zero.
+**Known.** The face operand has a complete `face_recipe_data` frame and an exact scope reference at reference zero. The target body group is reference one. The decoder reads the face as the splitting tool and reports `feature.split-body-direct-face-tool-assumed`.
 
 **Need.** Controlled Split changes that select a face as the tool, with one and with several target bodies.
 
 **Conflict.** None.
 
-**Note.** The face operand record is validated as a frame. The Split operation keeps its existing projection rules.
+**Note.** A face recipe that names no one face of the state before the split keeps its native record as the tool.
 
 ### TS-07. T-spline cage decode-failure taxonomy
 
