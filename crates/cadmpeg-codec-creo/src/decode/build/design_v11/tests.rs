@@ -869,3 +869,47 @@ fn finished_body_proves_only_unique_surface_producers_active() {
     ir.geometry.faces.clear();
     assert!(active_features(&ir, &bodies, &timeline, &names).is_empty());
 }
+
+#[test]
+fn a_partial_revolve_beside_an_axis_is_reported_and_marked_inferred() {
+    use crate::decode::operation::{Effect, Profile, RevolutionAxis, Revolve};
+    let axis = RevolutionAxis {
+        origin: cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0))
+            .expect("origin"),
+        direction: cadmpeg_ir::units::NonzeroVector3::new(cadmpeg_ir::math::Vector3::new(
+            0.0, 0.0, 1.0,
+        ))
+        .expect("direction"),
+    };
+    let records = vec![record(
+        1,
+        Operation::Revolve(Revolve {
+            profile: Profile::Unread,
+            axis: Some(axis),
+            angle: PositiveAngle::new(1.0),
+            effect: Effect::Join,
+            solid: None,
+        }),
+    )];
+    let carriers = feature_carriers(records.clone());
+    let (ir, losses) = project_model(records, Vec::new());
+
+    assert!(losses
+        .iter()
+        .any(|loss| loss.code.to_string() == "creo/feature.revolve-sense-inferred"));
+    let mut annotations = AnnotationBuilder::new();
+    mark_inferred(
+        &crate::test_support::empty_container_scan(),
+        &carriers,
+        &ir,
+        &mut annotations,
+    )
+    .expect("marks");
+    let annotations = annotations.build();
+    assert!(annotations.exactness().iter().any(|(key, note)| {
+        key.to_string() == feature_id(1).to_string()
+            && note.fields().iter().any(|(field, mark)| {
+                field.as_str() == "definition.operation.value.axis" && *mark == Exactness::Inferred
+            })
+    }));
+}
