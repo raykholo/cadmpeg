@@ -470,6 +470,14 @@ extrema.
 reproduce the same envelope. Those assignments need an independent chart
 witness to select a frame.
 
+### GS-40. Role of an unoriented plane slot
+
+**Question.** What does a plane slot with orientation `00` state about its feature?
+
+**Known.** The slot has the header `<geom_id> 22 <feat_id> 00 f6 00`, an envelope of ten zeros, a plane local system, and a null `list_id` and `list_type`. It occurs in the visible and in the nonvisible surface array and counts as one slot of either. Its `feat_id` is the feature that also owns the surface rows around it. In the visible array it follows a row with boundary `06`, and no curve row names its identifier as a face. In the nonvisible array it follows a row with boundary `06` or `f6`, and nonvisible curve rows name some of the slots as a face and not the others. The decoder counts the slot and does not state its plane.
+
+**Need.** Save a feature that builds such planes. Change only its angle, then only one of its offsets, and compare the local system of each slot to find the operand that each plane follows.
+
 ### GS-39. Curve-row extended linkage link values
 
 **Question.** What integer values do the extended curve-row `<compact-link>` forms `ea XX YY ZZ` (4 bytes) and `eb XX YY ZZ WW` (5 bytes) encode?
