@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeMap;
 use std::f64::consts::FRAC_PI_2;
 
 use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry};
@@ -7,7 +8,7 @@ use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::scalar::PositiveLength;
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
-use super::boundary;
+use super::{boundary, state};
 use crate::surface::{
     PositionalRuledArcZFrame, PositionalRuledArcZRail, PositionalRuledLineRail, PositionalRuledRail,
 };
@@ -111,4 +112,44 @@ fn an_edge_whose_vertices_leave_the_chart_path_stays_unread() {
         boundary(&frame, &on_the_line, [[4.0, 0.0, 0.0], [0.0, 4.1, 0.0]], 7),
         None
     );
+}
+
+#[test]
+fn a_ruling_stated_by_endpoints_and_by_samples_is_one_edge() {
+    let frame = line_to_arc();
+    let vertices = [[0.0, 4.0, 0.0], [0.0, 2.0, 6.0]];
+    let endpoints = boundary(&frame, &[[1.0, 0.0], [1.0, 1.0]], vertices, 7);
+    let samples = boundary(&frame, &[[1.0, 0.0], [1.0, 0.5], [1.0, 1.0]], vertices, 9);
+    assert!(endpoints.is_some() && samples.is_some());
+    let mut boundaries = BTreeMap::new();
+    state(&mut boundaries, (3, 4), endpoints.clone());
+    state(&mut boundaries, (3, 4), samples);
+    assert_eq!(boundaries[&(3, 4)], endpoints);
+}
+
+#[test]
+fn paths_that_state_different_edges_leave_the_use_unread() {
+    let frame = line_to_arc();
+    let ruling = boundary(
+        &frame,
+        &[[1.0, 0.0], [1.0, 1.0]],
+        [[0.0, 4.0, 0.0], [0.0, 2.0, 6.0]],
+        7,
+    );
+    let rail = boundary(
+        &frame,
+        &[[0.0, 0.0], [1.0, 0.0]],
+        [[4.0, 0.0, 0.0], [0.0, 4.0, 0.0]],
+        7,
+    );
+    assert!(ruling.is_some() && rail.is_some());
+    for other in [rail, None] {
+        for [first, second] in [[ruling.clone(), other.clone()], [other, ruling.clone()]] {
+            let mut boundaries = BTreeMap::new();
+            state(&mut boundaries, (3, 4), first);
+            state(&mut boundaries, (3, 4), second);
+            state(&mut boundaries, (3, 4), ruling.clone());
+            assert_eq!(boundaries[&(3, 4)], None);
+        }
+    }
 }
