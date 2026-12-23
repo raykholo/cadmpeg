@@ -55,6 +55,13 @@ impl<'a> ActiveBodies<'a> {
         (!matches.any(|candidate| candidate != body)).then_some(body)
     }
 
+    /// Whether an active body of any kind has `slot` in `source`.
+    pub(super) fn holds(&self, slot: i64, source: Option<&str>) -> bool {
+        self.by_slot
+            .get(&slot)
+            .is_some_and(|bodies| bodies.iter().any(|body| self.in_source(body, source)))
+    }
+
     /// Whether the only body at `slot` in `source` is a saved free edge.
     pub(super) fn is_saved_edge(&self, slot: i64, source: Option<&str>) -> bool {
         source.is_some()

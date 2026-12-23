@@ -576,7 +576,8 @@ pub(crate) enum F3dLossCode {
     FeatureRectangularPatternDirectionRecordDisagrees,
     /// A feature scope has no complete unique ASM output transition interval.
     FeatureOutputStateChainUnbound,
-    /// An affected body slot has no unique active body in the selected BREP.
+    /// Active bodies of the selected BREP have an affected body slot, and none
+    /// of them is the one result body of the slot.
     FeatureOutputBodyUnbound,
     FeatureSweepResultModeInferred,
     /// The section of a Sweep with a guide rail is assumed to keep the stated
