@@ -1144,6 +1144,13 @@ from the start point by two different distances. Save it again with only the
 start point moved to the other end of the path. Compare the sketch-plane datum,
 the section frames, and the type-`7360` rows.
 
+`creo_prt.md` §6 "`ActEntity` stores datum points and composite datum curves" reads the datum point table and
+a composite curve of one component. No read record ties that curve to a feature
+or to the path of a sweep, and the positional forms of a second component and of
+a second composite are not read. Save one part with two datum curves through
+points, one of them with two segments of different kinds, and one sweep along
+each curve.
+
 The saved-section scalar lane reads `dd` as `40 0c`, and the endpoints of a
 saved arc read it as `c0 0c`. The lane also reads `97` as `40 0c`, and the
 `var_arr` coordinate lane reads `dd` as `c0 0c`. No stored fact states the sign

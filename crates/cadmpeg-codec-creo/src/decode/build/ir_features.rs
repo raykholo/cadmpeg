@@ -14,6 +14,7 @@ use crate::feature::operations::{FeatureOperation, OperationKind};
 use crate::feature::rows::FeatureRow;
 use crate::feature::schema::SchemaClass;
 
+use super::super::act_entity::datum_point_operation;
 use super::super::curve_expressions::transfer_curve_expression_features;
 use super::super::feature_history::axes::geometry_generator_features;
 use super::super::feature_history::dependencies::{
@@ -419,6 +420,9 @@ fn stated_operation(
             return Ok(read);
         }
     }
+    if let Some(points) = datum_point_operation(scan, feature_id) {
+        return Ok(points);
+    }
     Ok(
         unbounded_feature_plane_operation(scan, ir, source_carriers, feature_id)?.unwrap_or_else(
             || Operation::Native {
@@ -461,6 +465,9 @@ fn row_operation(
         schema_classes,
     )? {
         return Ok(read);
+    }
+    if let Some(points) = datum_point_operation(scan, feature_id) {
+        return Ok(points);
     }
     Ok(
         unbounded_feature_plane_operation(scan, ir, source_carriers, feature_id)?.unwrap_or_else(

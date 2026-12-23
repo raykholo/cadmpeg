@@ -102,6 +102,8 @@ pub(crate) enum CreoLossCode {
     BrepCompactFrameBoundaryUnresolved,
     /// A saved section spline cannot form a NURBS curve.
     SectionSplineUnresolved,
+    /// An `ActEntity` datum point or datum curve record does not match the read layout.
+    DatumRecordUnresolved,
     /// A named surface-prototype field's bounded scalar body states no slots
     /// and is retained opaque.
     SurfacePrototypeFieldRetained,
@@ -406,6 +408,7 @@ impl CreoLossCode {
                 "geometry.brep-compact-frame-boundary-unresolved"
             }
             Self::SectionSplineUnresolved => "geometry.section-spline-unresolved",
+            Self::DatumRecordUnresolved => "geometry.datum-record-unresolved",
             Self::SurfacePrototypeFieldRetained => "geometry.surface-prototype-field-retained",
             Self::SweepEnvelopeReplayUnresolved => "geometry.sweep-envelope-replay-unresolved",
             Self::PcurveSampleCoordinatesDropped => "geometry.pcurve-sample-coordinates-dropped",
@@ -616,6 +619,7 @@ impl CreoLossCode {
             | Self::PmiAngularUnitAssumed
             | Self::PmiDimensionLimitFormAssumed
             | Self::SectionSplineUnresolved
+            | Self::DatumRecordUnresolved
             | Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
             | Self::SurfaceRowRepeated
@@ -814,6 +818,7 @@ impl CreoLossCode {
             | Self::VisibGeomCurveAmbiguous
             | Self::SectionSegmentGeometryUnresolved
             | Self::SectionSplineUnresolved
+            | Self::DatumRecordUnresolved
             | Self::SurfacePrototypeFieldRetained
             | Self::SweepEnvelopeReplayUnresolved
             | Self::PcurveSampleCoordinatesDropped
@@ -992,6 +997,7 @@ mod tests {
                 "geometry.brep-compact-frame-component-unresolved",
                 "geometry.brep-compact-frame-boundary-unresolved",
                 "geometry.section-spline-unresolved",
+                "geometry.datum-record-unresolved",
                 "geometry.surface-prototype-field-retained",
                 "geometry.plane-compact-frame-unresolved",
                 "geometry.plane-angular-frame-unresolved",
