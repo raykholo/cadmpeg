@@ -470,6 +470,8 @@ mod partial_turn_carrier_tests {
     /// A ring sector about model z: the start cap holds the profile on +x and
     /// the end cap holds it on -y, three quarters of a turn about +z.
     fn fixture() -> Fixture {
+        use crate::surface::SurfaceKind;
+
         let mut fixture = Fixture {
             scan: crate::test_support::empty_container_scan(),
             ir: CadIr::empty(),
@@ -507,7 +509,6 @@ mod partial_turn_carrier_tests {
             )
             .expect("section frame"),
         );
-        use crate::surface::SurfaceKind;
         add_face(
             &mut fixture,
             START_CAP,
