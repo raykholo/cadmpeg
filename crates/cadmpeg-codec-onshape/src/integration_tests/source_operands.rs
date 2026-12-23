@@ -1191,6 +1191,24 @@ fn a_variable_fillet_states_whether_the_radius_changes_smoothly() {
 }
 
 #[test]
+fn a_variable_fillet_without_a_transition_flag_charges_the_linear_law() {
+    let bytes = variable_fillet(&[vertex_item("v0", "3 mm")], |fillet| {
+        rows(fillet).retain(|row| row["parameterId"] != "smoothTransition");
+    });
+    let result = decode(&bytes);
+    let operation = design_operation(result.ir(), "Corner round");
+    let (_, law) = station_radii(&operation);
+    assert_eq!(law, json!({"kind":"linear"}));
+    assert!(result.report().losses.iter().any(|loss| {
+        loss.code.local_code() == "history.fillet-interpolation-assumed"
+            && loss
+                .message
+                .contains("smoothTransition false or omitted is read as a linear law")
+    }));
+    validate(result);
+}
+
+#[test]
 fn a_variable_fillet_without_vertex_settings_keeps_the_constant_radius() {
     let bytes = variable_fillet(&[], |_| {});
     let result = decode(&bytes);

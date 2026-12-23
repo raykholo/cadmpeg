@@ -1337,8 +1337,8 @@ every end of a selected edge that the item's vertex names. An edge with no end
 that an item names keeps the constant `radius`. Each other edge states a radius
 at fraction 0 and at fraction 1. An end that no item names on such an edge
 takes `radius` and charges `history.fillet-end-radius-assumed`.
-`smoothTransition` states the law between the two radii: false is read as
-linear and true as smooth, with `history.fillet-interpolation-assumed`
+`smoothTransition` states the law between the two radii: false or omitted is
+read as linear and true as smooth, with `history.fillet-interpolation-assumed`
 (ONSHAPE-051).
 
 The fillet stays native, and the reason names the parameter, for a vertex that

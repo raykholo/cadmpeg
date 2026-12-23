@@ -43,7 +43,7 @@ pub(super) const FILLET_SECTION: &str =
 /// The assumption a variable fillet states about the radius between two
 /// stations: the record stores only the `smoothTransition` flag.
 pub(super) const FILLET_INTERPOLATION: &str =
-    "the record states no curve between vertex radii; smoothTransition false is read as a linear law and true as a smooth law (ONSHAPE-051)";
+    "the record states no curve between vertex radii; smoothTransition false or omitted is read as a linear law and true as a smooth law (ONSHAPE-051)";
 
 /// The assumption a variable fillet states when an item names only one end
 /// of a selected edge: the other end takes the feature's `radius`.

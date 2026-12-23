@@ -324,4 +324,4 @@ Known: The record stores a radius for each vertex and the `smoothTransition` fla
 
 Need: Save one edge with two different vertex radii twice, with `smoothTransition` false and true, and compare the blend radius at intermediate points of each final body.
 
-Note: The decoder reads false as a linear law and true as a smooth law, and charges `history.fillet-interpolation-assumed`.
+Note: The decoder reads false or an omitted flag as a linear law and true as a smooth law, and charges `history.fillet-interpolation-assumed`.
