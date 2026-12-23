@@ -165,6 +165,9 @@ pub(crate) enum CreoLossCode {
     /// A NURBS boundary or plane-generator carrier refused a lane, so the
     /// curve named by its surface row stays a structural record.
     NurbsBoundaryCarrierUnresolved,
+    /// A fillet edge takes the carrier boundary that lies in the plane it meets; no
+    /// record names the boundary.
+    FilletBoundaryCurveInferred,
     /// `VisibGeom` surface rows share a non-unique identity.
     VisibGeomSurfaceAmbiguous,
     /// The packed `c0..df XX YY` reading of surface rows replaces rows that
@@ -477,6 +480,7 @@ impl CreoLossCode {
             }
             Self::LegacySurfaceCarrierUnresolved => "geometry.legacy-surface-carrier-unresolved",
             Self::NurbsBoundaryCarrierUnresolved => "geometry.nurbs-boundary-carrier-unresolved",
+            Self::FilletBoundaryCurveInferred => "geometry.fillet-boundary-curve-inferred",
             Self::VisibGeomSurfaceAmbiguous => "geometry.visibgeom-surface-ambiguous",
             Self::SurfaceRowPackedReading => "geometry.surface-row-packed-reading",
             Self::SurfaceRowCompactReading => "geometry.surface-row-compact-reading",
@@ -691,6 +695,7 @@ impl CreoLossCode {
             | Self::PeriodicTwinCarrierAssumed
             | Self::LegacySurfaceCarrierUnresolved
             | Self::NurbsBoundaryCarrierUnresolved
+            | Self::FilletBoundaryCurveInferred
             | Self::SectionSegmentGeometryUnresolved
             | Self::FeatureNeutralSemanticsIncomplete
             | Self::FeatureSweepIncomplete
@@ -849,6 +854,7 @@ impl CreoLossCode {
             | Self::RoundCarrierOwnerUnresolved
             | Self::LegacySurfaceCarrierUnresolved
             | Self::NurbsBoundaryCarrierUnresolved
+            | Self::FilletBoundaryCurveInferred
             | Self::VisibGeomSurfaceAmbiguous
             | Self::VisibGeomCurveAmbiguous
             | Self::SectionSegmentGeometryUnresolved
@@ -1076,6 +1082,7 @@ mod tests {
                 "product.general-tolerance-unresolved",
                 "geometry.legacy-surface-carrier-unresolved",
                 "geometry.nurbs-boundary-carrier-unresolved",
+                "geometry.fillet-boundary-curve-inferred",
                 "geometry.visibgeom-surface-ambiguous",
                 "geometry.surface-row-packed-reading",
                 "geometry.surface-row-compact-reading",
