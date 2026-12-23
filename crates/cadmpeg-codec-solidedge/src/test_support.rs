@@ -1601,6 +1601,8 @@ pub(crate) use assembly::{
     RelationSpec, SiteSpec, PATTERN_OBJECT, PATTERN_SITE,
 };
 
+pub(crate) mod multi_part;
+
 mod flange;
 pub(crate) use flange::{flange_document, FlangeSpec};
 

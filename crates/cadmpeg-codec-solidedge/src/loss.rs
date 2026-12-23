@@ -59,6 +59,8 @@ pub(crate) enum SolidEdgeLossCode {
     AssemblyCopyHeaderUnread,
     AssemblyCopyOperandsPending,
     AssemblyCopyOrientationAssumed,
+    AssemblyFeatureUnread,
+    AssemblyFeatureOperandsAssumed,
     FeatureTypeRelationUnread,
     FeatureNavigatorAbsent,
     FeatureNavigatorTailUnread,
@@ -361,6 +363,13 @@ impl SolidEdgeLossCode {
             ),
             Self::AssemblyCopyOrientationAssumed => (
                 "assembly.copy-orientation-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::AssemblyFeatureUnread => {
+                ("assembly.feature-unread", LossTaxonomy::RecordNotTyped)
+            }
+            Self::AssemblyFeatureOperandsAssumed => (
+                "assembly.feature-operands-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
             Self::FeatureLegacyOperandsAssumed => (

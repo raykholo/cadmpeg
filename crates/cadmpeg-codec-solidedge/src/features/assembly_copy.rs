@@ -331,7 +331,7 @@ pub(super) fn made(ir: &CadIr) -> BTreeSet<OccurrenceId> {
     made
 }
 
-fn component_pick(source: &Occurrence) -> Picked {
+pub(super) fn component_pick(source: &Occurrence) -> Picked {
     Picked {
         target: PickTarget::Component,
         context: Some(PickContext::Occurrence(OccurrencePath(vec![PathStep {

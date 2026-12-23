@@ -7942,3 +7942,63 @@ offset = 56
 type = "f64[3]"
 source = "spec"
 anchor = "| 56 | three `f64`: the unit X direction |"
+
+[[record]]
+name = "multi_part_header"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/multi_part.rs"
+section = "9.18"
+anchor = "Its header has 16 bytes:"
+size = 16
+
+[[record.gap]]
+offset = 0
+size = 12
+note = "Object frame and four bytes."
+
+[[record.field]]
+name = "item_count"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` item count `m` |"
+
+[[record]]
+name = "embedded_feature_key"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/multi_part.rs"
+section = "9.18"
+anchor = "has the 8-byte layout below."
+size = 8
+
+[[record.gap]]
+offset = 0
+size = 4
+note = "The first word is not read."
+
+[[record.field]]
+name = "feature"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32` identifier of the `CLSID_JMWeldFeature` object of the embedded document |"
+
+[[record]]
+name = "reference_engine"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/multi_part.rs"
+section = "9.18"
+anchor = "The `u32` at offset 8 of the `CLSID_JReferenceEngine` object is the identifier"
+size = 12
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "Object frame."
+
+[[record.field]]
+name = "site"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "The `u32` at offset 8 of the `CLSID_JReferenceEngine` object is the identifier"

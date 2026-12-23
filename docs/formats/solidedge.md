@@ -2183,28 +2183,92 @@ whose directions are not unit and perpendicular.
 
 ### 9.18 Multi-part features
 
-A `CLSID_JAsmMultiPartFeature` object names the occurrences that an assembly
-feature works on. The `u32` at offset 12 is the item count `m`. `m` items
-follow from offset 16:
+A `CLSID_JAsmMultiPartFeature` object is a feature of the assembly that works
+on several occurrences. Its header has 16 bytes:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | 8-byte object frame |
+| 8 | 4 bytes |
+| 12 | `u32` item count `m` |
+
+`m` items follow the header. An item has these fields in sequence:
 
 | Field | Content |
 | --- | --- |
 | object | `u32` object identifier |
 | zero | `u32` `0` |
-| kind | `u32`: `2` or `4` |
-| text | `u32` byte count and UTF-16LE text |
-| key | `u32` byte count and the key |
+| part count | `u32` number `p` of key parts |
+| key | `p` key parts: each is a `u32` byte count and that number of bytes |
 
-An item of kind `2` has the text `References`. Its key is the 4-byte
-identifier of a `CLSID_JAsmReference` object and equals the object
-identifier. An item of kind `4` has the text `AsmEmbeddedOccurrencesManager`
-with a terminating zero unit. The meaning of its key is open (DR-4491).
+The first key part is a UTF-16LE text without a terminator. It selects the
+form of the item:
 
-A `u32` count and that number of pairs follow the items. A pair is a `u32`
-key and a `u32` object identifier. Its object is a `CLSID_JDoubleValue`
-object or a `CLSID_JProfile` object. The counted UTF-16LE name of the feature
-follows the pairs. The object names occurrences and stores no placement of
-one. The decoder does not read this object.
+- `References`, with 2 key parts: the item names an occurrence. The second
+  part is the 4-byte identifier of a `CLSID_JAsmReference` object and equals the
+  object identifier.
+- `JAsmEmbeddedOccurrencesManager`, with 4 key parts: the item names a feature
+  of an embedded document. The second part is the 4-byte identifier of a
+  `CLSID_JReferenceEngine` object of this document and equals the object
+  identifier. The third part is the 4-byte identifier of the
+  `CLSID_JMWeldFeaturesOwner` object of the embedded document. The fourth part
+  has the 8-byte layout below.
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` |
+| 4 | `u32` identifier of the `CLSID_JMWeldFeature` object of the embedded document |
+
+The `u32` at offset 8 of the `CLSID_JReferenceEngine` object is the identifier
+`N` of a `CLSID_JSite` object. The storage `JSite<N>` holds the embedded
+document, with its own type table, space maps and clusters (§3).
+
+A `u32` count and that number of operand pairs follow the items. A pair is a
+`u32` key and a `u32` object identifier. The `u32` code-unit count and the
+UTF-16LE name of the feature follow the pairs. The bytes after the name are not
+read.
+
+A `CLSID_JMWeldFeature` object stores its function name in the form of a
+construction object (§4.2). The function `JMWeldExtrudedCutoutFunction` is an
+extruded cutout. It stores its profile, extent kind, side, profile side and
+depth at the offsets of a cutout with one profile (§6.1). The names of its
+profile and its values are identifiers of the embedded document. The embedded
+document stores the profile a second time, on the same frame.
+
+The decoder reads the keys of the pairs by comparison with these slots:
+
+| Key | Operand |
+| ---: | --- |
+| 2 | the profile |
+| 4 | the extent kind |
+| 5 | the side |
+| 17 | the profile side |
+
+The decoder states the feature as a cut of the profile of key `2`, with the
+extent of the embedded cutout. The occurrences that the items name are its
+participants. The decoder assumes that the cut changes these instances and not
+the referenced documents. It charges `assembly.feature-operands-assumed` for
+this reading. The stored placements and the bodies of the referenced documents
+do not change. The features of one assembly are in a group without an order.
+The decoder does not read their suppressed state and charges
+`feature.suppression-unread`.
+
+The feature stays native in these conditions:
+
+- An operand pair and its slot do not have the same value, or only one of them
+  names a value.
+- The two profiles do not have the same frame, or the embedded cutout has
+  several profiles.
+- The extent kind is not `13`, `14` or `16`.
+- The embedded feature has another function, or the embedded document does not
+  read.
+
+A native feature keeps its participants. Its native options hold the
+identifiers of the items, the keys and objects of the pairs, the function and
+the profile. The decoder charges `assembly.feature-unread`. The same loss names
+a pair with another key, an item of another form, and an occurrence that the
+document does not state (DR-4491).
+
 ## 10. Kernel stream map
 
 The `PARASOLID` storage contains binary kernel streams. A primary partition

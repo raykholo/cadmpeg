@@ -183,37 +183,12 @@ fn open_chain(
     Ok(result)
 }
 
-/// The side of an open profile, and whether several open chains share it.
-pub(super) fn read(
-    ir: &CadIr,
-    cluster: &Cluster<'_>,
-    types: &TypeTable,
-    object: &Object<'_>,
-    end: usize,
-    profiles: &[u32],
-    run: &ProfileRun<'_>,
-) -> Result<(BTreeMap<CodecName, NativeOption>, bool), String> {
-    let mut options = BTreeMap::new();
-    let Some(open) = open_chain(ir, cluster, types, profiles)? else {
-        return Ok((options, false));
-    };
-    if run.stored != run.sketches.len() {
-        return Err("not every profile reads".into());
-    }
-    let shift = run
-        .stored
-        .checked_sub(1)
-        .and_then(|n| n.checked_mul(crate::sketches::LOFT_SECTION_STRIDE))
-        .and_then(|n| end.checked_add(n))
-        .ok_or("profile-side offset overflows")?;
-    let value = double_slot(
-        cluster,
-        types,
-        object,
-        shift,
-        multi_profile_slots::PROFILE_SIDE,
-        "open-profile side",
-    )?;
+/// The side of an open profile as a native option, empty for a closed profile,
+/// and whether several open chains share it.
+pub(super) type Side = (BTreeMap<CodecName, NativeOption>, bool);
+
+/// The side that the stored profile-side `value` selects on `open`.
+fn selected(open: OpenSide, value: f64) -> Result<Side, String> {
     let side = if is(value, 1.0) {
         LEFT
     } else if is(value, 2.0) {
@@ -233,8 +208,55 @@ pub(super) fn read(
     let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), KEY)
         .ok_or("invalid open-profile side key")?;
     let text = NonBlankString::new(side.to_owned()).ok_or("empty open-profile side token")?;
-    options.insert(key, NativeOption::Text(Dimension::Literal(text)));
+    let options = BTreeMap::from([(key, NativeOption::Text(Dimension::Literal(text)))]);
     Ok((options, open.chains > 1))
+}
+
+/// The side of `profile`, whose stored profile side is `value`.
+pub(super) fn read_value(
+    ir: &CadIr,
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    profile: u32,
+    value: impl FnOnce() -> Result<f64, String>,
+) -> Result<Side, String> {
+    match open_chain(ir, cluster, types, &[profile])? {
+        Some(open) => selected(open, value()?),
+        None => Ok((BTreeMap::new(), false)),
+    }
+}
+
+/// The side of the open profiles of the feature `object`.
+pub(super) fn read(
+    ir: &CadIr,
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+    profiles: &[u32],
+    run: &ProfileRun<'_>,
+) -> Result<Side, String> {
+    let Some(open) = open_chain(ir, cluster, types, profiles)? else {
+        return Ok((BTreeMap::new(), false));
+    };
+    if run.stored != run.sketches.len() {
+        return Err("not every profile reads".into());
+    }
+    let shift = run
+        .stored
+        .checked_sub(1)
+        .and_then(|n| n.checked_mul(crate::sketches::LOFT_SECTION_STRIDE))
+        .and_then(|n| end.checked_add(n))
+        .ok_or("profile-side offset overflows")?;
+    let value = double_slot(
+        cluster,
+        types,
+        object,
+        shift,
+        multi_profile_slots::PROFILE_SIDE,
+        "open-profile side",
+    )?;
+    selected(open, value)
 }
 
 #[cfg(test)]

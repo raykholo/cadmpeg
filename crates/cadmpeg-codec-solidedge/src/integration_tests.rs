@@ -10,6 +10,7 @@ mod edges;
 
 mod body_targets;
 mod family_assemblies;
+mod multi_part_features;
 
 use std::io::Cursor;
 

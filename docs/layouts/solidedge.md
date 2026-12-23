@@ -3335,6 +3335,51 @@ Unstated regions:
 
 - `0..8` (8 B): §9.17 states no field before the origin.
 
+## `multi_part_header`
+
+Spec §9.18 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/multi_part.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 12 | 4 | `item_count` | `u32` | little | spec | \| 12 \| `u32` item count `m` \| |
+
+Unstated regions:
+
+- `0..12` (12 B): Object frame and four bytes.
+
+## `embedded_feature_key`
+
+Spec §9.18 · layout: byte offsets · size: 8 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/multi_part.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 4 | 4 | `feature` | `u32` | little | spec | \| 4 \| `u32` identifier of the `CLSID_JMWeldFeature` object of the embedded document \| |
+
+Unstated regions:
+
+- `0..4` (4 B): The first word is not read.
+
+## `reference_engine`
+
+Spec §9.18 · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/multi_part.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `site` | `u32` | little | spec | The `u32` at offset 8 of the `CLSID_JReferenceEngine` object is the identifier |
+
+Unstated regions:
+
+- `0..8` (8 B): Object frame.
+
 ## Not tabulated
 
 | Area | Spec | Reason |

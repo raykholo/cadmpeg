@@ -49,6 +49,9 @@ use crate::psm::{Cluster, Object, TypeTable};
 pub(crate) const PART_CLASS: &str = "CLSID_JMPart";
 /// The class of a stored number.
 pub(crate) const DOUBLE_CLASS: &str = "Double Value Object";
+/// The class of a stored number in an assembly and in its embedded document
+/// (§9.18).
+const DOUBLE_CLASS_ASSEMBLY: &str = "CLSID_JDoubleValue";
 /// The class of a stored dimension.
 pub(crate) const DIMENSION_CLASS: &str = "CLSID_JDim";
 /// The class of a stored revolve axis.
@@ -207,6 +210,25 @@ pub(crate) fn dimension_value(object: &Object<'_>, what: &str) -> Result<f64, St
         .ok_or_else(|| format!("the {what} object is not a readable dimension"))
 }
 
+/// Whether `class` stores a number.
+fn is_double(class: &str) -> bool {
+    matches!(class, DOUBLE_CLASS | DOUBLE_CLASS_ASSEMBLY)
+}
+
+/// The number that object `id` stores.
+pub(crate) fn number(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    id: u32,
+    what: &str,
+) -> Result<f64, String> {
+    let (found, class) = named(cluster, types, id, what)?;
+    if !is_double(class) {
+        return Err(format!("the {what} object is of class {class}"));
+    }
+    real_at(&found, double_value::VALUE, what)
+}
+
 /// The value of a `Double Value Object`.
 pub(crate) fn double_slot(
     cluster: &Cluster<'_>,
@@ -216,12 +238,7 @@ pub(crate) fn double_slot(
     after: usize,
     what: &str,
 ) -> Result<f64, String> {
-    let id = slot(object, end, after)?;
-    let (found, class) = named(cluster, types, id, what)?;
-    if class != DOUBLE_CLASS {
-        return Err(format!("the {what} object is of class {class}"));
-    }
-    real_at(&found, double_value::VALUE, what)
+    number(cluster, types, slot(object, end, after)?, what)
 }
 
 /// The value of a `Double Value Object` slot that may be empty. `None` where the
@@ -253,7 +270,7 @@ pub(crate) fn measure_slot(
     let id = slot(object, end, after)?;
     let (found, class) = named(cluster, types, id, what)?;
     match class {
-        DOUBLE_CLASS => real_at(&found, double_value::VALUE, what),
+        class if is_double(class) => real_at(&found, double_value::VALUE, what),
         DIMENSION_CLASS => dimension_value(&found, what),
         other => Err(format!("the {what} object is of class {other}")),
     }
@@ -1070,6 +1087,112 @@ pub(crate) fn create_first_body(listed: &[Listed], ir: &mut CadIr) {
     }
 }
 
+/// State the side of an open profile on `extrude`, the operation of feature
+/// object `feature`, and charge its reading.
+fn state_open_side(
+    feature: u32,
+    side: Result<open_side::Side, String>,
+    extrude: &mut Extrude,
+    losses: &mut Vec<LossNote>,
+) {
+    match side {
+        Ok((options, several)) => {
+            if !options.is_empty() {
+                losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(format!(
+                    "feature object {feature:#x}: the side of the open profile is assumed to follow the walk that the first listed member sets, with the profile normal towards the viewer"
+                )));
+            }
+            if several {
+                losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(format!(
+                    "feature object {feature:#x}: the profile has several open chains; its side is assumed to select the material of each chain"
+                )));
+            }
+            extrude.native_options.extend(options);
+        }
+        Err(reason) => losses.push(
+            SolidEdgeLossCode::FeatureOpenProfileSideUnread
+                .note(format!("feature object {feature:#x}: {reason}")),
+        ),
+    }
+}
+
+/// A cutout whose slots are in one document and whose profile is in another
+/// (§9.18).
+pub(crate) struct EmbeddedCutout<'c, 'a> {
+    /// The document of the cutout.
+    pub(crate) cluster: &'c Cluster<'a>,
+    pub(crate) types: &'c TypeTable,
+    pub(crate) object: &'c Object<'a>,
+    /// The offset after the function name of the cutout.
+    pub(crate) end: usize,
+    /// The document of the profile.
+    pub(crate) profile_cluster: &'c Cluster<'a>,
+    pub(crate) profile_types: &'c TypeTable,
+    pub(crate) profile: u32,
+    /// The stated sketch of the profile.
+    pub(crate) sketch: &'c SketchId,
+}
+
+/// The cut that `cutout` states for the assembly feature object `feature`. Its
+/// participants are its targets, so the operation names none, and its profile
+/// is in the current state because the feature is in no ordered container.
+pub(crate) fn embedded_cutout(
+    cutout: &EmbeddedCutout<'_, '_>,
+    feature: u32,
+    ir: &CadIr,
+    losses: &mut Vec<LossNote>,
+) -> Result<FeatureOperation, String> {
+    let EmbeddedCutout {
+        cluster,
+        types,
+        object,
+        end,
+        ..
+    } = *cutout;
+    let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
+    if ![KIND_FINITE, KIND_THROUGH_NEXT, KIND_THROUGH_ALL]
+        .iter()
+        .any(|code| is(kind, *code))
+    {
+        return Err(format!("the extent kind {kind} is not 13, 14 or 16"));
+    }
+    let geometry: Vec<Profile> = profile_of(ir, cutout.sketch).into_iter().collect();
+    let run = ProfileRun {
+        sketches: std::slice::from_ref(cutout.sketch),
+        geometry: &geometry,
+        stored: 1,
+        keys: &BTreeMap::new(),
+    };
+    let FeatureOperation::Extrude(mut extrude) =
+        extrude(cluster, types, object, end, true, &run)?.operation
+    else {
+        return Err("the cutout is not an extrusion".to_owned());
+    };
+    extrude.profile.at = Anchor::Current;
+    extrude.output.boolean = Some(Boolean::Apply {
+        op: BooleanOp::Cut,
+        targets: None,
+    });
+    let side = open_side::read_value(
+        ir,
+        cutout.profile_cluster,
+        cutout.profile_types,
+        cutout.profile,
+        || {
+            double_slot(
+                cluster,
+                types,
+                object,
+                end,
+                multi_profile_slots::PROFILE_SIDE,
+                "open-profile side",
+            )
+        },
+    );
+    state_open_side(feature, side, &mut extrude, losses);
+    Ok(FeatureOperation::Extrude(extrude))
+}
+
 /// State the extent of each extrude and revolve feature whose profile is a
 /// stated sketch. A feature that does not read keeps its unresolved operation
 /// and adds `feature.extent-unread`.
@@ -1134,32 +1257,9 @@ pub(crate) fn project(
                     limit_note,
                 } = extrude(cluster, types, &object, end, cut, &run)?;
                 losses.extend(limit_note);
-                match open_side::read(ir, cluster, types, &object, end, &profiles, &run) {
-                    Ok((options, several)) => {
-                        if !options.is_empty() {
-                            losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(
-                                format!(
-                                    "feature object {:#x}: the side of the open profile is assumed to follow the walk that the first listed member sets, with the profile normal towards the viewer",
-                                    object.id
-                                ),
-                            ));
-                        }
-                        if several {
-                            losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(
-                                format!(
-                                    "feature object {:#x}: the profile has several open chains; its side is assumed to select the material of each chain",
-                                    object.id
-                                ),
-                            ));
-                        }
-                        if let FeatureOperation::Extrude(extrude) = &mut operation {
-                            extrude.native_options.extend(options);
-                        }
-                    }
-                    Err(reason) => losses.push(
-                        SolidEdgeLossCode::FeatureOpenProfileSideUnread
-                            .note(format!("feature object {:#x}: {reason}", object.id)),
-                    ),
+                let side = open_side::read(ir, cluster, types, &object, end, &profiles, &run);
+                if let FeatureOperation::Extrude(extrude) = &mut operation {
+                    state_open_side(object.id, side, extrude, losses);
                 }
                 if profile_side_unread {
                     losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(

@@ -527,8 +527,8 @@ Compare the slots, the proxy records and the construction bodies.
 
 ### DR-4491. Multi-part feature operands
 
-**Question.** What do the pair keys and the key of a kind `4` item of a multi-part feature state?
+**Question.** Which other operand keys and functions does a multi-part feature have, and where is its suppressed state?
 
-**Known.** §9.18 gives the items, which name the occurrences, and the keyed list of values and profiles. A kind `4` item names an object of the embedded occurrence manager, and its key is longer than one identifier. The keys of the pairs identify values and the profile of the feature. Their meaning is not established.
+**Known.** §9.18 gives the items, the operand pairs and the link to the feature of the embedded document. Keys `2`, `4`, `5` and `17` name the profile, the extent kind, the side and the profile side of an extruded cutout through all material. The key of a finite depth, of a limit and of other options is not established. The function names and slots of an assembly hole and of a revolved cutout are not established. The first word of the fourth key part and the bytes after the feature name are open. The assumption that the cut changes the instances and not the referenced documents has no field that states it.
 
-**Need.** Save an assembly cutout through two parts. Change only its depth, then only its extent kind, then only its side, and compare the pairs. Add a part that is in a subassembly and compare the kind `4` item. Repeat with an assembly hole and an assembly revolved cutout.
+**Need.** Save an assembly cutout through two parts with a finite depth. Change only its depth, then only its extent kind, then only its side, and compare the pairs with the slots of the embedded feature. Suppress the feature and compare the objects of both documents. Add a part that is in a subassembly and compare its item. Repeat with an assembly hole and an assembly revolved cutout.

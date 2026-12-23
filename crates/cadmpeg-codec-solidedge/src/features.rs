@@ -4,6 +4,7 @@
 //! and no operands.
 
 mod assembly_copy;
+pub(crate) mod multi_part;
 pub(crate) mod part_copy;
 pub(crate) mod part_groups;
 mod unlisted;
@@ -1344,9 +1345,24 @@ fn assembly_copies(
             }
         }
     }
+    state_group(
+        cadmpeg_ir::identity_key!("assembly-copies"),
+        features,
+        definition,
+        ir,
+    );
+}
+
+/// State `features` as one group with no order in the design of `definition`.
+fn state_group(
+    key: cadmpeg_ir::ids::IdentityKey,
+    features: Vec<Feature>,
+    definition: &ProductDefinitionId,
+    ir: &mut CadIr,
+) {
     let id = ContainerId::from(cadmpeg_ir::ids::Identity::compose(
         &cadmpeg_ir::identity_namespace!("solidedge", "model", "container"),
-        cadmpeg_ir::identity_key!("assembly-copies"),
+        key,
     ));
     ir.design.containers.push(Container::Unordered {
         id: id.clone(),
@@ -1507,6 +1523,12 @@ pub(crate) fn project<'a>(
         }
         Navigator::Absent => {
             assembly_copies(&cluster, &types, definition, ir, losses);
+            let source = multi_part::Source {
+                snapshot,
+                cluster: &cluster,
+                types: &types,
+            };
+            multi_part::project(ctx, &source, definition, ir, losses)?;
             if has_feature_objects(&cluster, &types) {
                 losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note(
                     "the document has feature objects and no part feature navigator; the feature \
