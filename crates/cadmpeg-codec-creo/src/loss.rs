@@ -289,8 +289,8 @@ pub(crate) enum CreoLossCode {
     /// The face a shell removes is the one its entity table references without an offset.
     FeatureShellRemovedFaceAssumed,
     /// A round's or chamfer's edges that no contour record states, and a
-    /// chamfer's unread setbacks, follow the faces beside its blend face in the
-    /// finished body.
+    /// chamfer's unread setbacks or the face of its first stored size, follow
+    /// the faces beside its blend face in the finished body.
     FeatureBlendEdgeInferred,
     /// A round radius is read from an edge chord with equal components, taken as a
     /// quarter turn that the body does not state.

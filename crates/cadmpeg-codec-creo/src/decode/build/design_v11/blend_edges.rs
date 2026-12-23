@@ -36,7 +36,7 @@ use crate::decode::feature_history::selections::{
     agreed_feature_edge_ids, agreed_feature_geometry_ids,
 };
 use crate::decode::feature_record::FeatureRecord;
-use crate::decode::operation::Operation;
+use crate::decode::operation::{ChamferPair, Operation};
 use crate::feature::contours::FaceContours;
 use crate::identity::numbered_identity;
 use crate::vecmath::{cross, dot, normalize, scale, sub, unit_length};
@@ -90,12 +90,30 @@ enum Treatment {
     },
 }
 
-/// One replaced edge: the faces it lay between and, for a chamfer, the two
-/// setbacks in ascending order.
+/// One replaced edge: the faces it lay between and, for a chamfer, the vector
+/// across the edge from it to the blend's line on each of those faces.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Replaced {
     faces: [u32; 2],
-    setbacks: Option<[f64; 2]>,
+    offsets: Option<[[f64; 3]; 2]>,
+}
+
+/// The face on which the first of a chamfer's two values is measured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FirstFace {
+    One(u32),
+    /// The two values are the same from both faces.
+    Either,
+}
+
+/// The size of a chamfer and, for each of its edges, the face of its first
+/// value.
+#[derive(Debug, Clone, PartialEq)]
+struct SizedChamfer {
+    size: ChamferSize,
+    first: Vec<FirstFace>,
+    /// The size is the feature's stored pair and not the measured setbacks.
+    stored: bool,
 }
 
 fn solid(geometry: &Topology) -> Solid {
@@ -266,11 +284,11 @@ fn meet(first: Plane, second: Plane) -> Option<Line> {
     })
 }
 
-/// The one distance from `corner` of the edges a face shares with the blend,
-/// where all of them run parallel to `corner` and lie in the face and in the
-/// blend face.
-fn setback(corner: Line, support: Plane, blend: Plane, edges: &[Option<Line>]) -> Option<f64> {
-    let mut found = None;
+/// The one vector across `corner` from it to the edges a face shares with the
+/// blend, where all of them run parallel to `corner` and lie in the face and in
+/// the blend face.
+fn offset(corner: Line, support: Plane, blend: Plane, edges: &[Option<Line>]) -> Option<[f64; 3]> {
+    let mut found: Option<[f64; 3]> = None;
     for edge in edges {
         let line = (*edge)?;
         if !parallel(line.direction, corner.direction)
@@ -279,11 +297,14 @@ fn setback(corner: Line, support: Plane, blend: Plane, edges: &[Option<Line>]) -
         {
             return None;
         }
-        let distance = line_distance(line.origin, corner);
-        if distance <= LINEAR || found.is_some_and(|other: f64| (other - distance).abs() > LINEAR) {
+        let away = sub(line.origin, corner.origin);
+        let across = sub(away, scale(corner.direction, dot(away, corner.direction)));
+        if length(across) <= LINEAR
+            || found.is_some_and(|other| length(sub(other, across)) > LINEAR)
+        {
             return None;
         }
-        found = Some(distance);
+        found = Some(across);
     }
     found
 }
@@ -309,21 +330,21 @@ fn between(
                     .all(|(_, plane, edges)| tangent_support(*plane, axis, radius, edges)))
             .then_some(Replaced {
                 faces,
-                setbacks: None,
+                offsets: None,
             })
         }
         (Treatment::Chamfer { distance }, &Surface::Plane(blend)) => {
-            let near = setback(corner, first.1, blend, first.2)?;
-            let far = setback(corner, second.1, blend, second.2)?;
+            let near = offset(corner, first.1, blend, first.2)?;
+            let far = offset(corner, second.1, blend, second.2)?;
             distance
                 .is_none_or(|stated| {
                     [near, far]
                         .iter()
-                        .all(|across| (across - stated).abs() <= LINEAR)
+                        .all(|across| (length(*across) - stated).abs() <= LINEAR)
                 })
                 .then_some(Replaced {
                     faces,
-                    setbacks: Some([near.min(far), near.max(far)]),
+                    offsets: Some([near, far]),
                 })
         }
         _ => None,
@@ -704,26 +725,124 @@ fn borders_every(solid: &Solid, made: &[u32], listed: &[u32]) -> bool {
     })
 }
 
-/// The size a chamfer's edges state, where all of them have the same setbacks.
-/// Unequal setbacks are stated smaller first: the record does not say which
-/// face takes which.
-fn chamfer_size(edges: &[Replaced]) -> Option<ChamferSize> {
-    let [near, far] = edges.first()?.setbacks?;
-    let same = edges.iter().all(|edge| {
-        edge.setbacks.is_some_and(|[other_near, other_far]| {
-            (other_near - near).abs() <= LINEAR && (other_far - far).abs() <= LINEAR
+impl SizedChamfer {
+    /// What the note on the inferred edge says of the size.
+    fn note(&self) -> &'static str {
+        match (&self.size, self.stored) {
+            (_, true) => " and the face of the first of its two stored sizes",
+            (ChamferSize::Distances { .. }, false) => " and its two setbacks, the smaller first,",
+            _ => " and its setbacks",
+        }
+    }
+
+    /// What the note on a stored edge says of the size.
+    fn stored_edge_note(&self) -> &'static str {
+        if self.stored {
+            "The face of the first of the two stored chamfer sizes is"
+        } else {
+            "The chamfer setbacks are"
+        }
+    }
+
+    /// The faces of the first value, for the note.
+    fn sides(&self) -> String {
+        let faces = self
+            .first
+            .iter()
+            .filter_map(|first| match first {
+                FirstFace::One(face) => Some(*face),
+                FirstFace::Either => None,
+            })
+            .collect::<BTreeSet<_>>();
+        if faces.is_empty() {
+            return String::new();
+        }
+        let named = faces
+            .iter()
+            .take(crate::loss::NAMED_INSTANCES_PER_NOTE)
+            .map(|face| format!("{FACE}{face}"))
+            .collect::<Vec<_>>();
+        let more = match faces.iter().skip(named.len()).count() {
+            0 => String::new(),
+            more => format!(" and {more} more"),
+        };
+        format!("; the first size is measured on {}{more}", named.join(", "))
+    }
+}
+
+/// The face of the first value of `edge`, where `fits` takes the vectors to the
+/// blend's line on the face of the first value and on the other face. `None`
+/// where neither face fits.
+fn first_face(edge: &Replaced, fits: impl Fn([f64; 3], [f64; 3]) -> bool) -> Option<FirstFace> {
+    let [near, far] = edge.offsets?;
+    let [first, second] = edge.faces;
+    match (fits(near, far), fits(far, near)) {
+        (true, true) => Some(FirstFace::Either),
+        (true, false) => Some(FirstFace::One(first)),
+        (false, true) => Some(FirstFace::One(second)),
+        (false, false) => None,
+    }
+}
+
+/// Whether `pair` gives the blend's line at `on` on the face of its first value
+/// and at `other` on the other face.
+fn fits(pair: ChamferPair, on: [f64; 3], other: [f64; 3]) -> bool {
+    let is = |across, distance: PositiveLength| (length(across) - distance.get()).abs() <= LINEAR;
+    match pair {
+        ChamferPair::Distances([first, second]) => is(on, first) && is(other, second),
+        ChamferPair::DistanceAngle { distance, angle } => {
+            let back = scale(on, -1.0);
+            let blend = sub(other, on);
+            let measured = length(cross(back, blend)).atan2(dot(back, blend));
+            is(on, distance) && (measured - angle.get()).abs() * length(blend) <= LINEAR
+        }
+    }
+}
+
+/// The size of a chamfer, where one size fits all of its edges: the stored
+/// pair where the edges have it, otherwise the measured setbacks, the smaller
+/// first.
+fn chamfer_size(edges: &[Replaced], pair: Option<ChamferPair>) -> Option<SizedChamfer> {
+    let stored = pair.and_then(|pair| {
+        Some(SizedChamfer {
+            first: edges
+                .iter()
+                .map(|edge| first_face(edge, |on, other| fits(pair, on, other)))
+                .collect::<Option<_>>()?,
+            size: match pair {
+                ChamferPair::Distances([first, second]) => ChamferSize::Distances {
+                    first: Some(Dimension::Literal(first)),
+                    second: Some(Dimension::Literal(second)),
+                },
+                ChamferPair::DistanceAngle { distance, angle } => ChamferSize::DistanceAngle {
+                    distance: Some(Dimension::Literal(distance)),
+                    angle: Some(Dimension::Literal(angle)),
+                },
+            },
+            stored: true,
         })
     });
-    if !same {
-        return None;
+    if stored.is_some() {
+        return stored;
     }
-    Some(if (far - near).abs() <= LINEAR {
-        ChamferSize::Distance(Dimension::Literal(PositiveLength::new(near)?))
-    } else {
-        ChamferSize::Distances {
-            first: Some(Dimension::Literal(PositiveLength::new(near)?)),
-            second: Some(Dimension::Literal(PositiveLength::new(far)?)),
-        }
+    let [one, other] = edges.first()?.offsets?.map(length);
+    let near = PositiveLength::new(one.min(other))?;
+    let far = PositiveLength::new(one.max(other))?;
+    let measured = ChamferPair::Distances([near, far]);
+    Some(SizedChamfer {
+        first: edges
+            .iter()
+            .map(|edge| first_face(edge, |on, other| fits(measured, on, other)))
+            .collect::<Option<_>>()?,
+        size: if far.get() - near.get() <= LINEAR {
+            ChamferSize::Distance(Dimension::Literal(near))
+        } else {
+            ChamferSize::Distances {
+                first: Some(Dimension::Literal(near)),
+                second: Some(Dimension::Literal(far)),
+            }
+        },
+        stored: false,
     })
 }
 
@@ -922,7 +1041,7 @@ enum Origin {
 struct Inference {
     feature: FeatureId,
     picks: Vec<Picked>,
-    size: Option<ChamferSize>,
+    size: Option<SizedChamfer>,
     choices: bool,
     origin: Origin,
 }
@@ -1006,7 +1125,12 @@ struct Blend<'a> {
 }
 
 impl Blend<'_> {
-    fn selected(&self, picks: Vec<Picked>, size: Option<ChamferSize>, origin: Origin) -> Inference {
+    fn selected(
+        &self,
+        picks: Vec<Picked>,
+        size: Option<SizedChamfer>,
+        origin: Origin,
+    ) -> Inference {
         Inference {
             feature: self.record.id.clone(),
             picks,
@@ -1022,8 +1146,12 @@ impl Blend<'_> {
     }
 
     /// The size of a chamfer from the edges it replaced.
-    fn measured(&self, edges: &[Replaced]) -> Option<ChamferSize> {
-        chamfer_size(edges)
+    fn measured(&self, edges: &[Replaced]) -> Option<SizedChamfer> {
+        let pair = match &self.record.operation {
+            Operation::Chamfer(chamfer) => chamfer.pair,
+            _ => None,
+        };
+        chamfer_size(edges, pair)
     }
 
     /// The selection of `picks`, with the size from `edges` where the chamfer
@@ -1189,34 +1317,28 @@ fn leave_unread(operation: &mut FeatureOperation) {
     }
 }
 
-/// The loss note of what `inference` does not read from the feature. Stored
-/// edges with a stated size have none.
-fn note(inference: &Inference) -> Option<String> {
-    let size = match (&inference.size, inference.origin) {
-        (None, Origin::Stored) => return None,
-        (None, _) => "",
-        (Some(ChamferSize::Distances { .. }), Origin::Stored) => {
-            "The two chamfer setbacks, whose order across the two faces is not known,"
-        }
-        (Some(_), Origin::Stored) => "The chamfer setbacks",
-        (Some(ChamferSize::Distances { .. }), _) => {
-            " and its two setbacks, whose order across the two faces is not known,"
-        }
-        (Some(_), _) => " and its setbacks",
-    };
-    let feature = &inference.feature;
-    Some(match inference.origin {
-        Origin::Stored => format!("{size} are inferred from the finished body: {feature}"),
-        Origin::NamedByBody => format!("Each blended edge{size} is inferred from the faces beside the blend face in the finished body; the stored edge references name no face: {feature}"),
-        Origin::Body => format!("Each blended edge{size} is inferred from the faces beside the blend face in the finished body; its stored contours do not settle it: {feature}"),
-    })
-}
-
 /// The notes on what `inference` does not take from a stored value.
 fn notes(inference: &Inference) -> Vec<LossNote> {
     let feature = &inference.feature;
+    let (size, sides) = inference
+        .size
+        .as_ref()
+        .map_or(("", String::new()), |size| (size.note(), size.sides()));
+    let inferred = match (inference.origin, &inference.size) {
+        (Origin::Stored, None) => None,
+        (Origin::Stored, Some(size)) => Some(format!(
+            "{} read from the finished body: {feature}{sides}",
+            size.stored_edge_note()
+        )),
+        (Origin::NamedByBody, _) => Some(format!(
+            "Each blended edge{size} is inferred from the faces beside the blend face in the finished body; the stored edge references name no face: {feature}{sides}"
+        )),
+        (Origin::Body, _) => Some(format!(
+            "Each blended edge{size} is inferred from the faces beside the blend face in the finished body; its stored contours do not settle it: {feature}{sides}"
+        )),
+    };
     let unnamed = inference.unnamed();
-    note(inference)
+    inferred
         .map(|note| crate::loss::CreoLossCode::FeatureBlendEdgeInferred.note(note))
         .into_iter()
         .chain((unnamed > 0).then(|| {
@@ -1316,7 +1438,7 @@ pub(super) fn apply(
                 };
                 set.edges.picks = picks.picks;
                 if sized {
-                    set.size = inference.size;
+                    set.size = inference.size.map(|sized| sized.size);
                 }
             }
             _ => continue,

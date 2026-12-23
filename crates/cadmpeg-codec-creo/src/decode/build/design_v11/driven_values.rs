@@ -4,7 +4,8 @@
 //! A relation states a parameter `d<id>` for the `dim_array` element `<id>`.
 //! The element's `feat_id` and `dim_type` say which value of which feature it
 //! stores. Where they name one element, the feature's value binds that
-//! parameter in place of its number. The stored values only refute the join.
+//! parameter in place of its number. The two elements of a chamfer state its
+//! two values in element order. The stored values only refute the join.
 
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
@@ -24,9 +25,9 @@ use crate::feature::dimensions::{
 /// Relative agreement a feature's number needs with its parameter's value.
 const VALUE_AGREEMENT: f64 = 1e-9;
 
-/// Binds each round radius, chamfer distance, shell thickness and revolve
-/// angle to the parameter of the one `dim_array` element that states it, and
-/// returns the features with such a value.
+/// Binds each round radius, chamfer distance or angle, shell thickness and
+/// revolve angle to the parameter of the one `dim_array` element that states
+/// it, and returns the features with such a value.
 pub(super) fn apply(scan: &ContainerScan, ir: &mut CadIr) -> Vec<FeatureId> {
     let mut bound = Vec::new();
     let Some(relations) = &scan.features.relations else {
@@ -85,6 +86,45 @@ pub(super) fn apply(scan: &ContainerScan, ir: &mut CadIr) -> Vec<FeatureId> {
                     if let Some(ChamferSize::Distance(distance)) = &mut set.size {
                         bound_here |= follow(distance, |distance| distance.get(), value, id);
                     }
+                }
+            }
+            // The two elements of a pair state its values in element order.
+            FeatureOperation::Chamfer(chamfer) if owned().count() == 2 => {
+                let leads = owned().next().is_some_and(|(other, _)| other == slot);
+                let [set] = chamfer.sets.as_mut_slice() else {
+                    continue;
+                };
+                match (&mut set.size, element.dim_type, leads) {
+                    (
+                        Some(
+                            ChamferSize::Distances {
+                                first: Some(length),
+                                ..
+                            }
+                            | ChamferSize::DistanceAngle {
+                                distance: Some(length),
+                                ..
+                            },
+                        ),
+                        CHAMFER_DISTANCE_DIMENSION_KIND,
+                        true,
+                    )
+                    | (
+                        Some(ChamferSize::Distances {
+                            second: Some(length),
+                            ..
+                        }),
+                        CHAMFER_DISTANCE_DIMENSION_KIND,
+                        false,
+                    ) => bound_here |= follow(length, |length| length.get(), value, id),
+                    (
+                        Some(ChamferSize::DistanceAngle {
+                            angle: Some(angle), ..
+                        }),
+                        ANGULAR_DIMENSION_TYPE,
+                        false,
+                    ) => bound_here |= follow(angle, |angle| angle.get(), value, id),
+                    _ => {}
                 }
             }
             FeatureOperation::Shell(shell) if only(SHELL_WALL_DIMENSION_KIND) => {
