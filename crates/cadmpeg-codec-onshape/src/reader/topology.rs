@@ -88,7 +88,7 @@ pub(crate) enum OperandKind {
 }
 
 /// The sampled geometry of one edge of a stored state, in millimetres.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(in crate::reader) struct EdgeSample {
     pub(in crate::reader) edge: String,
     pub(in crate::reader) interior: [f64; 3],
@@ -138,8 +138,25 @@ pub(crate) struct State {
     absent_edges: BTreeMap<String, String>,
     absent_faces: BTreeMap<String, String>,
     complete_vertices: bool,
-    vertices: BTreeSet<String>,
+    /// The vertices, with their positions in millimetres where stated.
+    vertices: BTreeMap<String, Option<[f64; 3]>>,
 }
+
+/// The stored geometry of an edge or vertex of a state, in millimetres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::reader) enum Carrier {
+    Point([f64; 3]),
+    Line {
+        through: [f64; 3],
+        direction: [f64; 3],
+    },
+    Circle {
+        center: [f64; 3],
+        normal: [f64; 3],
+        radius: f64,
+    },
+}
+
 pub(crate) struct Inputs<'a> {
     bundle: &'a Bundle<'a>,
     prefix: &'a str,
@@ -512,6 +529,36 @@ impl<'a> Inputs<'a> {
                 .insert(ordinal, Rc::new(state.input.clone()));
         }
         Ok(state)
+    }
+
+    /// The state before the sketch `feature`, without the notes of its edge
+    /// samples: a sketch reads the carriers of the edges, not the samples.
+    pub(in crate::reader) fn sketched_state(
+        &self,
+        ordinal: usize,
+        feature: &Value,
+    ) -> Mapping<State> {
+        if self.indices.contains(&ordinal) {
+            return load(
+                self.bundle,
+                self.prefix,
+                ordinal,
+                self.mid,
+                feature,
+                &mut super::Report::default(),
+            );
+        }
+        let charged = self.sampling_report.take();
+        let state = self.load(ordinal, feature);
+        let mut loaded = self.sampling_report.replace(charged);
+        loaded
+            .notes
+            .retain(|note| crate::loss::OnshapeLossCode::SnapshotInputStateAssumed.matches(note));
+        self.sampling_report
+            .borrow_mut()
+            .notes
+            .append(&mut loaded.notes);
+        state
     }
 
     /// The stored state before the edge blend `feature`.
@@ -1128,7 +1175,7 @@ fn load_response(
     let mut live_faces = BTreeSet::new();
     let mut edges = BTreeMap::new();
     let mut bodies = BTreeSet::new();
-    let mut vertices = BTreeSet::new();
+    let mut vertices = BTreeMap::new();
     let mut complete_vertices = true;
     let mut samples = Vec::new();
     for body in rows(response, "bodies")? {
@@ -1148,7 +1195,11 @@ fn load_response(
         let mut body_vertices = BTreeSet::new();
         for vertex in optional_rows(body, "vertices")? {
             let vertex_id = text(vertex, "id")?;
-            if !vertices.insert(vertex_id.to_owned()) || !body_vertices.insert(vertex_id.to_owned())
+            let position = vertex
+                .get("point")
+                .and_then(|point| vector(point, 1000.0).ok());
+            if vertices.insert(vertex_id.to_owned(), position).is_some()
+                || !body_vertices.insert(vertex_id.to_owned())
             {
                 return Err("bodydetails repeats an input vertex id".into());
             }
@@ -1238,6 +1289,35 @@ fn load_response(
         complete_vertices,
         vertices,
     })
+}
+
+fn edge_carrier(edge: &Value) -> Mapping<Carrier> {
+    let curve = edge.get("curve").ok_or("the edge has no analytic curve")?;
+    let field = |key: &str, factor: f64| {
+        let row = curve
+            .get(key)
+            .ok_or_else(|| format!("the edge curve states no {key}"))?;
+        vector(row, factor)
+    };
+    match text(curve, "type")? {
+        "LINE" => Ok(Carrier::Line {
+            through: field("origin", 1000.0).or_else(|_| {
+                let start = edge
+                    .pointer("/geometry/startPoint")
+                    .ok_or("the edge states no point of its line")?;
+                vector(start, 1000.0)
+            })?,
+            direction: unit(field("direction", 1.0)?)?,
+        }),
+        "CIRCLE" => Ok(Carrier::Circle {
+            center: field("origin", 1000.0)?,
+            normal: unit(field("normal", 1.0).or_else(|_| field("direction", 1.0))?)?,
+            radius: super::number(curve, "radius")? * 1000.0,
+        }),
+        kind => Err(format!(
+            "the edge lies on a {kind} curve, which has no reading here"
+        )),
+    }
 }
 
 /// The witness frame of a face whose surface is a plane or a cylinder. Any
@@ -1725,7 +1805,20 @@ impl State {
                 },
             );
         }
-        self.vertices.contains(id).then_some("point")
+        self.vertices.contains_key(id).then_some("point")
+    }
+
+    /// The stored geometry of the edge or vertex `id`, or `None` where the
+    /// state lists neither under that id.
+    pub(in crate::reader) fn carrier(&self, id: &str) -> Option<Mapping<Carrier>> {
+        if let Some(position) = self.vertices.get(id) {
+            return Some(
+                position
+                    .map(Carrier::Point)
+                    .ok_or_else(|| "the vertex states no position".into()),
+            );
+        }
+        self.edges.get(id).map(edge_carrier)
     }
 
     /// The stored orientation of the face: `false` reverses its surface normal.
@@ -1942,7 +2035,7 @@ impl State {
             absent_edges: BTreeMap::new(),
             absent_faces: BTreeMap::new(),
             complete_vertices: true,
-            vertices: BTreeSet::new(),
+            vertices: BTreeMap::new(),
             edges: edges
                 .into_iter()
                 .filter_map(|edge| Some((edge.get("id")?.as_str()?.to_owned(), edge)))

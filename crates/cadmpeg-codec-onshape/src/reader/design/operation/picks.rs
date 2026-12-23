@@ -24,6 +24,7 @@ use crate::reader::derived::BooleanBody;
 use crate::reader::design::Source;
 use crate::reader::refusal::{Cause, Reading, Refusal};
 use crate::reader::selection::{Entities, Profile};
+use crate::reader::sketch::{External, Located};
 use crate::reader::topology::{EdgeSample, FaceSample, InputState};
 use crate::reader::{features, query, rows};
 
@@ -98,6 +99,48 @@ pub(super) fn native(id: &str, within: Option<NativeOwner>) -> Mapping<Picked> {
         value: NativeNameValue::Text(NonBlankString::new(id).ok_or("a selected id is blank")?),
     });
     Ok(picked)
+}
+
+/// The pick of `external`, geometry outside the sketch that names it.
+pub(in crate::reader::design) fn outside(external: &External) -> Mapping<OrderedSelection> {
+    let principal = |entity| {
+        pick(PickTarget::Principal {
+            entity,
+            container: None,
+        })
+    };
+    let picked = match external {
+        External::Origin(_) => principal(PrincipalEntity::Origin),
+        External::Plane(name) => {
+            principal(principal_entity(name).ok_or("the default plane name is unknown")?)
+        }
+        External::Topology {
+            native: id,
+            producer,
+            witness: located,
+        } => {
+            let owner = producer
+                .as_deref()
+                .map(|producer| {
+                    cadmpeg_ir::design::ids::FeatureId::mint(crate::reader::id("feature", producer))
+                        .map(NativeOwner::Feature)
+                        .map_err(|_| "invalid producing feature")
+                })
+                .transpose()?;
+            let mut picked = native(id, owner)?;
+            picked.witness = match located {
+                Located::Vertex(position) => {
+                    FinitePoint3::new((*position).into()).map(|point| Witness {
+                        point: Some(point),
+                        ..Witness::default()
+                    })
+                }
+                Located::Edge(sample) => sample.as_deref().map(witness),
+            };
+            picked
+        }
+    };
+    selection(vec![picked])
 }
 
 /// The remark of a query list whose ids are not all read.
