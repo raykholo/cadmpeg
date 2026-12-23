@@ -8009,7 +8009,7 @@ target has two statements, when it reads a dimension whose statement does not
 precede it, when it reads a model parameter with two statements, with a later
 statement, or with a statement that reads a dimension, or when an operand does
 not join. `design.relation-unresolved`
-reports each dimension relation that is not stated.
+reports each dimension relation that is not stated. No unit is assumed here: the `dim_type` or the dimension row type of the target states its quantity, and a statement is stated only where its value equals the stored value of the target in model units. A model whose length unit is unread takes millimetres, which `creo/geometry.length-unit-assumed` reports.
 
 **Feature values.** A feature value binds the parameter `d<id>` of its
 `dim_array` element, and then follows the relation. The element's `feat_id`
