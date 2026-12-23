@@ -2304,6 +2304,16 @@ an embedded definition that no occurrence places, and charges
 `assembly.embedded-body-unlinked`. The decoder does not read the features of
 the embedded document.
 
+The embedded document has its own `PartsLiteData` stream (§12.2) in the storage
+of the site. The body identifiers of its entries are in the identifier space of
+that document. The decoder reads the role, name and display state of a body of
+the embedded document only from the entries of that stream. It charges
+`body.display-unread` when the document has bodies and one of these conditions
+holds: the stream is absent, empty or unreadable, or a body matches no body
+entry. A body with the construction role (§12.1) is not an instance body of an
+occurrence. It belongs to the embedded definition that no occurrence places,
+and charges `body.construction`.
+
 ## 10. Kernel stream map
 
 The `PARASOLID` storage contains binary kernel streams. A primary partition
@@ -2663,7 +2673,7 @@ none.
 
 ### 12.2 Body entries of PartsLiteData
 
-The root stream `PartsLiteData` holds entries. An entry starts with the ASCII
+The stream `PartsLiteData` in the root storage of a document holds entries. An entry starts with the ASCII
 bytes `QQQQ` and a `u32` value. All integers are little-endian. A body entry
 with the value 8 has this layout.
 
@@ -2691,11 +2701,15 @@ the feature name, `32 + 2n`.
 The body name changes when the body is renamed; the feature name does not.
 
 An entry with the kind `4` states a copy of an occurrence body in an embedded
-document (§9.17). Its body identifier is at offset 20, and the fields after
-the feature name have other offsets. The decoder does not read it.
+document (§9.17). Its fields through the feature name have the offsets of the
+first table. The fields after the feature name have other offsets, and the
+decoder reads no body name from this entry. The decoder reads bit `0x0800` of
+its flag word as the display state, by analogy with a design body entry, and
+charges `body.display-assumed` (DR-4065C). The target rules below do not use
+this entry.
 
 The entry kind agrees with the role number of §12.1: kinds 1 and 15 for role
-number 86 and kind 2 for role number 96. A sheet-metal body is a design
+number 86, kind 2 for role number 96 and kind 4 for role number 94. A sheet-metal body is a design
 body. The body identifier equals the first value
 of the REAL_VALUES node of the body's role attribute. The entry ordinal equals
 the second value of that node. An entry of another kind, and an entry whose

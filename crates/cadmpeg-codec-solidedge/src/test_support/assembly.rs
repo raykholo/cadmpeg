@@ -818,6 +818,7 @@ fn assembly_streams_with_collection(
 const ENGINE: u32 = 4000;
 
 /// One copy of an occurrence body in an embedded document (§9.17).
+#[derive(Clone, Copy)]
 pub(crate) struct BodyCopySpec {
     /// The part feature, whose identifier is the body identifier.
     pub(crate) part: u32,
@@ -829,6 +830,17 @@ pub(crate) struct BodyCopySpec {
     pub(crate) node_reference: u32,
 }
 
+/// One embedded document of an assembly.
+pub(crate) struct EmbeddedSpec {
+    /// The site whose storage holds the document.
+    pub(crate) site: u32,
+    /// The body copy of the occurrence.
+    pub(crate) copy: BodyCopySpec,
+    pub(crate) partition: Option<Vec<u8>>,
+    /// The `PartsLiteData` stream of the document.
+    pub(crate) parts_lite: Option<Vec<u8>>,
+}
+
 /// An assembly of the one occurrence `occurrence` whose site `embedded`
 /// embeds a document with the body copy `copy` of that occurrence and the
 /// primary partition `partition`.
@@ -838,37 +850,58 @@ pub(crate) fn assembly_with_embedded_document(
     copy: &BodyCopySpec,
     partition: Option<Vec<u8>>,
 ) -> Vec<u8> {
-    use crate::layout::{external_reference, inter_part_node, weld_part_tail};
+    assembly_with_embedded_documents(
+        occurrence,
+        &[EmbeddedSpec {
+            site: embedded,
+            copy: *copy,
+            partition,
+            parts_lite: None,
+        }],
+    )
+}
+
+/// An assembly of the one occurrence `occurrence` that embeds `documents`,
+/// each named by its own reference engine.
+pub(crate) fn assembly_with_embedded_documents(
+    occurrence: &OccurrenceSpec,
+    documents: &[EmbeddedSpec],
+) -> Vec<u8> {
+    use crate::layout::inter_part_node;
 
     let mut classes = ASSEMBLY_CLASSES.to_vec();
     let engine_form = u16::try_from(classes.len()).unwrap();
     classes.extend(["CLSID_JReferenceEngine", "CLSID_JInterPartNode"]);
-    let mut node = vec![0_u8; 72 - 8];
-    put_words(
-        &mut node,
-        inter_part_node::OCCURRENCE,
-        &[occurrence.id, copy.node_reference],
-    );
-    put_words(&mut node, 68, &[occurrence.id]);
-    let extra = vec![
-        Object {
-            id: ENGINE,
+    let mut extra = Vec::new();
+    for (engine, document) in (ENGINE..).zip(documents) {
+        let mut node = vec![0_u8; 72 - 8];
+        put_words(
+            &mut node,
+            inter_part_node::OCCURRENCE,
+            &[occurrence.id, document.copy.node_reference],
+        );
+        put_words(&mut node, 68, &[occurrence.id]);
+        extra.push(Object {
+            id: engine,
             form: engine_form,
             flags: 0,
-            body: embedded.to_le_bytes().to_vec(),
-        },
-        Object {
-            id: copy.node,
+            body: document.site.to_le_bytes().to_vec(),
+        });
+        extra.push(Object {
+            id: document.copy.node,
             form: engine_form + 1,
             flags: 0,
             body: node,
-        },
-    ];
-    let sites = [occurrence.site, embedded].map(|id| SiteSpec {
-        id,
-        links: (id != embedded).then_some(["C:\\A\\PART.PAR", "PART.PAR"]),
-        long: [None, None],
-    });
+        });
+    }
+    let sites: Vec<SiteSpec<'_>> = std::iter::once(occurrence.site)
+        .chain(documents.iter().map(|document| document.site))
+        .map(|id| SiteSpec {
+            id,
+            links: (id == occurrence.site).then_some(["C:\\A\\PART.PAR", "PART.PAR"]),
+            long: [None, None],
+        })
+        .collect();
     let mut files = assembly_streams_with_classes(
         &[occurrence.id],
         std::slice::from_ref(occurrence),
@@ -878,7 +911,20 @@ pub(crate) fn assembly_with_embedded_document(
         None,
         &classes,
     );
+    for document in documents {
+        files.extend(embedded_streams(occurrence, document));
+    }
+    document_of(&files)
+}
 
+/// The streams of the embedded document `document`, by path.
+fn embedded_streams(
+    occurrence: &OccurrenceSpec,
+    document: &EmbeddedSpec,
+) -> Vec<(String, Vec<u8>)> {
+    use crate::layout::{external_reference, weld_part_tail};
+
+    let copy = &document.copy;
     let mut part = super::part_body("JMWeldMPartAssocFunction");
     part.resize(part.len() + weld_part_tail::REFERENCE, 0);
     part.extend_from_slice(&copy.reference.to_le_bytes());
@@ -920,14 +966,13 @@ pub(crate) fn assembly_with_embedded_document(
             "PSMtypetable",
             Some(type_table(&["CLSID_JMPart", "CLSID_JExtRefObject"], &[])),
         ),
-        ("PARASOLID/STREAM0.P_B", partition),
+        ("PARASOLID/STREAM0.P_B", document.partition.clone()),
+        ("PartsLiteData", document.parts_lite.clone()),
     ];
-    files.extend(
-        streams
-            .into_iter()
-            .filter_map(|(path, bytes)| Some((format!("JSite{embedded}/{path}"), bytes?))),
-    );
-    document_of(&files)
+    streams
+        .into_iter()
+        .filter_map(|(path, bytes)| Some((format!("JSite{}/{path}", document.site), bytes?)))
+        .collect()
 }
 
 /// The `FamilyInfo` stream naming `active`.

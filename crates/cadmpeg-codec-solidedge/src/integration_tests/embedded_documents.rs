@@ -8,7 +8,7 @@ use cadmpeg_ir::products::{ProductDefinition, Storage};
 
 use super::*;
 use crate::loss::SolidEdgeLossCode;
-use test_support::{BodyCopySpec, OccurrenceSpec};
+use test_support::{BodyCopySpec, EmbeddedSpec, OccurrenceSpec};
 
 const EPS_POINT_MM: f64 = 1.0e-9;
 const EMBEDDED_SITE: u32 = 60;
@@ -190,4 +190,164 @@ fn a_part_without_a_primary_partition_names_what_it_stores() {
         .unwrap();
     assert!(loss.message.contains("PARASOLID/SKETCH.P_B"));
     assert!(loss.message.contains("0 body entry(ies)"));
+}
+
+/// A partition of one body with the identifier 20 and the role string
+/// `SE 9 <role>`.
+fn body_of_role(role: &str) -> Vec<u8> {
+    test_support::role_partition_with_identifier(
+        "MONIKER/BODY_ID_ATTRIB",
+        &format!("SE 9 {role}"),
+        Some(20.0),
+    )
+}
+
+/// An assembly that embeds one document of the body `partition` and the
+/// stream `parts_lite`.
+fn embedding(partition: Vec<u8>, parts_lite: Option<Vec<u8>>) -> cadmpeg_ir::codec::DecodeResult {
+    decode(test_support::assembly_with_embedded_documents(
+        &occurrence(),
+        &[EmbeddedSpec {
+            site: EMBEDDED_SITE,
+            copy: copy(),
+            partition: Some(partition),
+            parts_lite,
+        }],
+    ))
+}
+
+#[test]
+fn an_entry_of_the_embedded_document_names_its_body() {
+    let entry = test_support::body_entry(0x0010_0800, 1, 20, "Housing");
+    let result = embedding(body_of_role("Type86"), Some(entry));
+    let [body] = &result.ir().geometry.bodies[..] else {
+        panic!("one body: {:?}", result.ir().geometry.bodies);
+    };
+    assert_eq!(body.name.as_deref(), Some("Housing"));
+    assert_eq!(body.visible, Some(true));
+    assert!(charged(&result, SolidEdgeLossCode::BodyNameAssumed));
+    assert!(!charged(&result, SolidEdgeLossCode::BodyDisplayUnread));
+    assert_valid(&result);
+}
+
+#[test]
+fn a_copy_entry_states_the_display_of_an_embedded_body() {
+    for (flags, visible) in [(0x0010_0800, true), (0x0010_0000, false)] {
+        let entry = test_support::body_entry(flags, 4, 20, "Copy");
+        let result = embedding(copied_body(), Some(entry));
+        let body = &result.ir().geometry.bodies[0];
+        assert_eq!(body.visible, Some(visible));
+        assert_eq!(body.name, None);
+        assert_eq!(root(&result).instance_bodies.len(), 1);
+        assert!(charged(&result, SolidEdgeLossCode::BodyDisplayAssumed));
+        assert!(!charged(&result, SolidEdgeLossCode::BodyDisplayUnread));
+        assert_valid(&result);
+    }
+}
+
+#[test]
+fn a_construction_body_of_an_embedded_document_is_no_body_of_the_occurrence() {
+    // The role string of the first body states no role number.
+    for (partition, entry) in [
+        (
+            test_support::role_partition_with_identifier(
+                "MONIKER/BODY_ID_ATTRIB",
+                "SE 9",
+                Some(20.0),
+            ),
+            test_support::older_body_entry(0x0800, 2, 20),
+        ),
+        (
+            body_of_role("Type96"),
+            test_support::body_entry(0x0010_0800, 2, 20, "Construction"),
+        ),
+    ] {
+        let result = embedding(partition, Some(entry));
+        let ir = result.ir();
+        let body = &ir.geometry.bodies[0];
+        assert_eq!(body.transform, None);
+        assert!(root(&result).bodies.is_empty());
+        assert!(root(&result).instance_bodies.is_empty());
+        let owner = ir
+            .model
+            .product_definitions
+            .iter()
+            .find(|definition| definition.bodies.contains(&body.id))
+            .unwrap();
+        assert_eq!(owner.storage, Storage::Embedded);
+        assert!(charged(&result, SolidEdgeLossCode::BodyConstruction));
+        assert!(!charged(
+            &result,
+            SolidEdgeLossCode::AssemblyEmbeddedBodyUnlinked
+        ));
+        assert!(!charged(
+            &result,
+            SolidEdgeLossCode::AssemblyInstanceBodyAssumed
+        ));
+        assert_valid(&result);
+    }
+}
+
+#[test]
+fn an_embedded_body_without_an_entry_reports_its_unread_display() {
+    let other = test_support::body_entry(0x0010_0800, 4, 21, "Copy");
+    for (parts_lite, reason) in [
+        (None, "is absent"),
+        (Some(Vec::new()), "is present but empty"),
+        (Some(other), "match no body entry"),
+    ] {
+        let result = embedding(copied_body(), parts_lite);
+        assert_eq!(result.ir().geometry.bodies[0].visible, None);
+        let unread: Vec<_> = result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| loss.code.local_code() == "body.display-unread")
+            .collect();
+        let [loss] = &unread[..] else {
+            panic!("one loss for {reason}: {unread:?}");
+        };
+        assert!(loss.message.contains(reason), "{}", loss.message);
+        assert!(loss.message.contains("JSite60"), "{}", loss.message);
+    }
+}
+
+#[test]
+fn an_embedded_document_without_a_body_reports_no_unread_display() {
+    let result = decode(test_support::assembly_with_embedded_document(
+        &occurrence(),
+        EMBEDDED_SITE,
+        &copy(),
+        None,
+    ));
+    assert!(!charged(&result, SolidEdgeLossCode::BodyDisplayUnread));
+}
+
+#[test]
+fn equal_identifiers_of_two_embedded_documents_read_their_own_entries() {
+    let document = |site: u32, node: u32, flags: u32, name: &str| EmbeddedSpec {
+        site,
+        copy: BodyCopySpec { node, ..copy() },
+        partition: Some(body_of_role("Type86")),
+        parts_lite: Some(test_support::body_entry(flags, 1, 20, name)),
+    };
+    let result = decode(test_support::assembly_with_embedded_documents(
+        &occurrence(),
+        &[
+            document(EMBEDDED_SITE, 70, 0x0010_0800, "First"),
+            document(EMBEDDED_SITE + 1, 71, 0x0010_0000, "Second"),
+        ],
+    ));
+    let mut states: Vec<_> = result
+        .ir()
+        .geometry
+        .bodies
+        .iter()
+        .map(|body| (body.name.as_deref(), body.visible))
+        .collect();
+    states.sort_unstable();
+    assert_eq!(
+        states,
+        [(Some("First"), Some(true)), (Some("Second"), Some(false))]
+    );
 }

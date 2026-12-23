@@ -4,8 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use cadmpeg_core::decode::View;
+use cadmpeg_core::decode::{DecodeContext, View};
+use cadmpeg_core::CodecError;
 
+use crate::container::DocStreams;
 use crate::layout::{
     parts_lite_body_entry as entry, parts_lite_body_name as body_name,
     parts_lite_older_body_entry as older,
@@ -23,6 +25,8 @@ const FULL_ENTRY: u32 = 0x0010_0000;
 const KIND_DESIGN: u32 = 1;
 /// The entry kind of a construction body.
 const KIND_CONSTRUCTION: u32 = 2;
+/// The entry kind of a copy of an occurrence body in an embedded document.
+const KIND_OCCURRENCE_COPY: u32 = 4;
 /// The entry kind of a design body added after the first.
 const KIND_ADDED_DESIGN: u32 = 15;
 
@@ -33,6 +37,42 @@ pub(crate) struct Entry {
     pub(crate) displayed: bool,
     pub(crate) name: Option<String>,
     pub(crate) older_role: Option<OlderRole>,
+    /// Whether the entry states a copy of an occurrence body.
+    pub(crate) occurrence_copy: bool,
+}
+
+/// Why a document states no body entries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unread {
+    Absent,
+    Empty,
+    Unreadable,
+}
+
+impl Unread {
+    pub(crate) fn reason(self) -> &'static str {
+        match self {
+            Self::Absent => "absent",
+            Self::Empty => "present but empty",
+            Self::Unreadable => "present but unreadable",
+        }
+    }
+}
+
+/// The body entries of the document `streams` by body identifier.
+pub(crate) fn read<'a>(
+    ctx: &DecodeContext<'a>,
+    streams: &DocStreams<'_, 'a>,
+) -> Result<Result<BTreeMap<u32, Entry>, Unread>, CodecError> {
+    let Some(entry) = streams.stream(STREAM) else {
+        return Ok(Err(Unread::Absent));
+    };
+    match streams.open(ctx, entry) {
+        Ok(stream) if stream.window().is_empty() => Ok(Err(Unread::Empty)),
+        Ok(stream) => Ok(Ok(entries(stream.window()))),
+        Err(error @ CodecError::ResourceLimit(_)) => Err(error),
+        Err(_) => Ok(Err(Unread::Unreadable)),
+    }
 }
 
 /// The body role that the kind of an older body entry states.
@@ -147,7 +187,10 @@ fn body_entry(bytes: &[u8], start: usize, form: Form) -> Option<(u32, Entry)> {
     match form {
         Form::Current => {
             let kind = word(entry::KIND)?;
-            matches!(kind, KIND_DESIGN | KIND_CONSTRUCTION | KIND_ADDED_DESIGN).then_some(())?;
+            let occurrence_copy = kind == KIND_OCCURRENCE_COPY;
+            (occurrence_copy
+                || matches!(kind, KIND_DESIGN | KIND_CONSTRUCTION | KIND_ADDED_DESIGN))
+            .then_some(())?;
             let flags = word(entry::FLAGS)?;
             (flags & FULL_ENTRY != 0).then_some(())?;
             let tail = feature_name_end(entry::NAME_COUNT, entry::LEN)?;
@@ -155,8 +198,13 @@ fn body_entry(bytes: &[u8], start: usize, form: Form) -> Option<(u32, Entry)> {
                 word(entry::BODY_ID)?,
                 Entry {
                     displayed: flags & DISPLAYED != 0,
-                    name: body_name_at(bytes, tail),
+                    name: if occurrence_copy {
+                        None
+                    } else {
+                        body_name_at(bytes, tail)
+                    },
                     older_role: None,
+                    occurrence_copy,
                 },
             ))
         }
@@ -174,6 +222,7 @@ fn body_entry(bytes: &[u8], start: usize, form: Form) -> Option<(u32, Entry)> {
                     displayed: flags & DISPLAYED != 0,
                     name: None,
                     older_role: Some(older_role),
+                    occurrence_copy: false,
                 },
             ))
         }
@@ -260,6 +309,24 @@ mod tests {
             [(4, false), (5, true)]
         );
     }
+
+    #[test]
+    fn a_copy_entry_states_its_display_and_no_name() {
+        let mut bytes = body_entry(0x0010_0800, 4, 7, "Copy");
+        bytes.extend(body_entry(0x0010_0000, 4, 8, "Copy"));
+        bytes.extend(body_entry(0x0000_0800, 4, 9, "Copy"));
+        let read = entries(&bytes);
+        assert_eq!(read.len(), 2);
+        for (identifier, displayed) in [(7, true), (8, false)] {
+            let entry = read.get(&identifier).expect("copy entry");
+            assert_eq!(entry.displayed, displayed);
+            assert_eq!(entry.name, None);
+            assert_eq!(entry.older_role, None);
+            assert!(entry.occurrence_copy);
+        }
+        assert_eq!(design_entries(&bytes), DesignEntries::Absent);
+    }
+
     #[test]
     fn one_design_entry_states_one_design_body() {
         let bytes = body_entry(0x0010_0800, 1, 1, "Body");

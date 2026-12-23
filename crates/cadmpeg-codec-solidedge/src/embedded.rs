@@ -6,7 +6,8 @@
 //! assembly feature can change, in the coordinates of the assembly. A body
 //! whose link to its occurrence reads becomes an instance body of that
 //! occurrence. A body without such a link belongs to an embedded definition
-//! that no occurrence places.
+//! that no occurrence places. A construction body belongs to that definition
+//! with and without a link.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,6 +25,7 @@ use crate::container::DocStreams;
 use crate::features::counted_name_end;
 use crate::layout::{external_reference, inter_part_node, reference_engine, weld_part_tail};
 use crate::loss::SolidEdgeLossCode;
+use crate::parts_lite::Unread;
 use crate::psm::{Cluster, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
 use crate::settings::CLUSTER_STREAM;
 
@@ -202,13 +204,49 @@ fn link(assembly: &Objects<'_>, embedded: &Objects<'_>, part: &[u8]) -> Option<L
 }
 
 impl Embedded<'_, '_> {
+    /// Charge the admitted `bodies` whose display state no body entry of the
+    /// embedded document states. `unread` says why the document states no
+    /// entries at all.
+    pub(crate) fn charge_unread_displays(
+        &self,
+        unread: Option<Unread>,
+        bodies: &[BodyId],
+        ir: &CadIr,
+        losses: &mut Vec<LossNote>,
+    ) {
+        let bodies: BTreeSet<&BodyId> = bodies.iter().collect();
+        let unstated = ir
+            .geometry
+            .bodies
+            .iter()
+            .filter(|body| body.visible.is_none() && bodies.contains(&body.id))
+            .count();
+        if unstated == 0 {
+            return;
+        }
+        let site = self.site;
+        losses.push(SolidEdgeLossCode::BodyDisplayUnread.note(match unread {
+            Some(unread) => format!(
+                "PartsLiteData of the embedded document JSite{site} is {}; the names and display \
+                 states of {unstated} body(ies) are unread",
+                unread.reason()
+            ),
+            None => format!(
+                "{unstated} body(ies) of the embedded document JSite{site} match no body entry of \
+                 its PartsLiteData; their names and display states are unread"
+            ),
+        }));
+    }
+
     /// State the admitted `bodies` of the embedded document on `ir`. `keys`
-    /// maps the body identifiers of its partitions to the bodies.
+    /// maps the body identifiers of its partitions to the bodies, and
+    /// `construction` holds the bodies with the construction role.
     pub(crate) fn state(
         &self,
         ctx: &DecodeContext<'_>,
         keys: &BTreeMap<u32, BodyId>,
         bodies: &[BodyId],
+        construction: &BTreeSet<BodyId>,
         ir: &mut CadIr,
         losses: &mut Vec<LossNote>,
     ) -> Result<(), CodecError> {
@@ -226,7 +264,7 @@ impl Embedded<'_, '_> {
             let Some(link) = self.links.get(identifier) else {
                 continue;
             };
-            if root.occurrences.contains(&link.occurrence) {
+            if root.occurrences.contains(&link.occurrence) && !construction.contains(body) {
                 shown
                     .entry(&link.occurrence)
                     .or_default()
@@ -258,26 +296,39 @@ impl Embedded<'_, '_> {
                 self.site
             )));
         }
-        let unlinked: Vec<BodyId> = bodies
+        let unplaced: Vec<BodyId> = bodies
             .iter()
             .filter(|body| !transforms.contains_key(*body))
             .cloned()
             .collect();
-        if unlinked.is_empty() {
+        if unplaced.is_empty() {
             return Ok(());
         }
-        losses.push(
-            SolidEdgeLossCode::AssemblyEmbeddedBodyUnlinked.note(format!(
-            "{} body(ies) of the embedded document JSite{} name no transferred occurrence; they \
-             belong to an embedded definition that no occurrence places",
-            unlinked.len(),
-            self.site
-        )),
-        );
+        let constructions = unplaced
+            .iter()
+            .filter(|body| construction.contains(*body))
+            .count();
+        let unlinked = unplaced.len() - constructions;
+        if constructions > 0 {
+            losses.push(SolidEdgeLossCode::BodyConstruction.note(format!(
+                "{constructions} construction body(ies) of the embedded document JSite{} belong \
+                 to an embedded definition that no occurrence places",
+                self.site
+            )));
+        }
+        if unlinked > 0 {
+            losses.push(
+                SolidEdgeLossCode::AssemblyEmbeddedBodyUnlinked.note(format!(
+                    "{unlinked} body(ies) of the embedded document JSite{} name no transferred \
+                     occurrence; they belong to an embedded definition that no occurrence places",
+                    self.site
+                )),
+            );
+        }
         ctx.charge_entities(1, "project Solid Edge embedded document")?;
         let mut definition =
             ProductDefinition::new(embedded_definition(self.site), Storage::Embedded);
-        definition.bodies = unlinked;
+        definition.bodies = unplaced;
         ir.model.product_definitions.push(definition);
         Ok(())
     }

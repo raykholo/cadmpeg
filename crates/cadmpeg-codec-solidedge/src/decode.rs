@@ -99,26 +99,16 @@ pub(crate) fn decode(
             )?;
         }
         sheet_metal::complete_scope(&mut ir);
-        let displays = match member.stream(parts_lite::STREAM) {
-            Some(entry) => match member.open(ctx, entry) {
-                Ok(stream) => {
-                    if stream.window().is_empty() {
-                        body.losses.push(SolidEdgeLossCode::BodyDisplayUnread.note(
-                            "PartsLiteData is present but empty; body display states are unread",
-                        ));
-                    }
-                    parts_lite::entries(stream.window())
-                }
-                Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
-                Err(_) => {
-                    body.losses.push(SolidEdgeLossCode::BodyDisplayUnread.note(
-                        "PartsLiteData is present but unreadable; body display states are unread",
-                    ));
-                    std::collections::BTreeMap::new()
-                }
-            },
-            None => std::collections::BTreeMap::new(),
-        };
+        let displays = parts_lite::read(ctx, &member)?.unwrap_or_else(|unread| {
+            if unread != parts_lite::Unread::Absent {
+                body.losses
+                    .push(SolidEdgeLossCode::BodyDisplayUnread.note(format!(
+                        "PartsLiteData is {}; body display states are unread",
+                        unread.reason()
+                    )));
+            }
+            std::collections::BTreeMap::new()
+        });
         let mut found = false;
         let mut partitions = Partitions::default();
         let mut all_design_bodies_read = true;
@@ -167,8 +157,12 @@ pub(crate) fn decode(
             }
         }
         for embedded in embedded::documents(ctx, &member)? {
+            let entries = parts_lite::read(ctx, &embedded.streams)?;
+            let unread = entries.as_ref().err().copied();
+            let displays = entries.unwrap_or_default();
             let mut keys = std::collections::BTreeMap::new();
             let mut bodies = Vec::new();
+            let mut construction = std::collections::BTreeSet::new();
             for (ordinal, entry) in snapshot.entries().iter().enumerate() {
                 let CompoundEntry::Stream(entry) = entry else {
                     continue;
@@ -186,17 +180,26 @@ pub(crate) fn decode(
                     snapshot: &snapshot,
                     entry,
                     ordinal,
-                    displays: &std::collections::BTreeMap::new(),
+                    displays: &displays,
                     primary: true,
                     embedded: true,
                 };
                 if let Some(admitted) = partitions.admit(ctx, &source, &mut ir, &mut body.losses)? {
                     keys.extend(admitted.keys);
                     bodies.extend(admitted.bodies);
+                    construction.extend(admitted.construction_bodies);
                     stored_resolutions.extend(admitted.resolutions);
                 }
             }
-            embedded.state(ctx, &keys, &bodies, &mut ir, &mut body.losses)?;
+            embedded.charge_unread_displays(unread, &bodies, &ir, &mut body.losses);
+            embedded.state(
+                ctx,
+                &keys,
+                &bodies,
+                &construction,
+                &mut ir,
+                &mut body.losses,
+            )?;
         }
         let Partitions { kernels, given_up } = partitions;
         if !other_partitions.is_empty() {
@@ -338,6 +341,7 @@ struct Admitted {
     /// The number of regions of the partition.
     regions: usize,
     design_bodies: Vec<BodyId>,
+    construction_bodies: Vec<BodyId>,
     /// The numbers of bodies without and with the construction role.
     design: usize,
     construction: usize,
@@ -503,6 +507,7 @@ impl Partitions {
                 bodies,
                 regions,
                 design_bodies: brep::design_bodies(&records, stream, displays),
+                construction_bodies: brep::construction_bodies(&records, stream, displays),
                 design,
                 construction,
                 terminated: records.is_terminated(),
