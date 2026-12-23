@@ -49,7 +49,8 @@ its direction is at offset 288. The decoder reads the vertex position and
 keeps a point limit with a native proxy pick (§6.2). Need the persistent
 reference from that proxy to the upstream vertex under parameter edits
 and feature suppression, and the role of the plane reference.
-For side `3`, the end that is opposite to the key point is unproved. The loss
+For a protrusion with side `3`, the end that is opposite to the key point is
+unproved. A cutout reaches the key point distance on each side (§6.2). The loss
 `feature.key-point-sides-assumed` states which ends the stored vertices hold
 (§6.2). Save a protrusion with side `3` and one key point as the last feature
 of a part, so that no later feature changes its end faces. Save it again with

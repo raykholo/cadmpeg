@@ -800,13 +800,20 @@ fn a_key_point_extent_to_both_sides_is_symmetric_about_the_profile() {
         assert!((point.resolved.as_ref().unwrap().get().z - 20.0).abs() < EPS_VALUE);
         assert_eq!(design_errors(&result), Vec::<String>::new());
         let codes = codes(&result);
-        assert!(codes.contains(&"feature.key-point-sides-assumed".to_owned()));
-        assert!(result.report().losses.iter().any(|loss| {
-            loss.code.local_code() == "feature.key-point-sides-assumed"
-                && loss
-                    .message
-                    .ends_with("the stored vertices do not show either end of the extent")
-        }));
+        // The rule is proved for a cutout and assumed for a protrusion.
+        assert_eq!(
+            result.report().losses.iter().any(|loss| {
+                loss.code.local_code() == "feature.key-point-sides-assumed"
+                    && loss
+                        .message
+                        .ends_with("the stored vertices do not show either end of the extent")
+            }),
+            function == EXTRUDE
+        );
+        assert_eq!(
+            codes.contains(&"feature.key-point-sides-assumed".to_owned()),
+            function == EXTRUDE
+        );
         assert!(codes.contains(&"feature.key-point-pick-assumed".to_owned()));
         assert!(!codes.contains(&"feature.extent-unread".to_owned()));
     }

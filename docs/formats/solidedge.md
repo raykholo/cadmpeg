@@ -1031,18 +1031,22 @@ and a native vertex pick that names the proxy object. It charges
 `feature.key-point-pick-assumed` because the proxy identifier is used as
 the pick name and its portable persistent topology reference is unresolved.
 With side `3` the object names one point and the feature names no second
-limit. The decoder reads a symmetric extent whose limit is that point and
-charges `feature.key-point-sides-assumed`: side `3` extends every other
-extruded extent equally to both sides. The distance of the extent is the
-distance of the key point from the profile plane, along the profile normal.
-The decoder compares the walls that the profile lines and arcs sweep with the
-stored vertices. An end of the extent is held when each wall has a stored
-vertex at that end. The loss states whether the stored vertices hold the end
-at the key point and the opposite end at the same distance, only one of them,
-or neither. Other features can add or remove these vertices, so the result
-does not prove the assumption and does not remove the loss. A key point in the
-profile plane, a profile without lines and arcs, and a profile that does not
-read completely give the result "neither".
+limit. The extent reaches the distance of the key point from the profile plane,
+along the profile normal, on each side of that plane. The total is twice that
+distance. A finite depth with side `3` is different: it is the total of both
+sides (§6.3). The decoder reads a symmetric extent whose limit is the point. A
+cutout with side `3` can keep a finite extent for a second direction from an
+earlier edit; that extent has no effect, and the decoder does not read it.
+
+This rule is observed on cutouts. For a protrusion the decoder assumes it and
+charges `feature.key-point-sides-assumed`. It then compares the walls that the
+profile lines and arcs sweep with the stored vertices. An end of the extent is
+held when each wall has a stored vertex at that end. The loss states whether the
+stored vertices hold the end at the key point and the opposite end at the same
+distance, only one of them, or neither. Other features can add or remove these
+vertices, so the result does not prove the assumption and does not remove the
+loss. A key point in the profile plane, a profile without lines and arcs, and a
+profile that does not read completely give the result "neither".
 A missing extent or vertex slot, a zero reference, or a reference outside
 the cluster leaves the feature unresolved with `feature.extent-unread`.
 The retained finite depth does not replace the point limit. A wrong extent

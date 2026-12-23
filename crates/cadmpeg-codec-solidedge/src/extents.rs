@@ -1277,12 +1277,14 @@ pub(crate) fn project(
                     Some(Limit::ToPoint(point)) => Some(point.resolved),
                     _ => None,
                 };
-                if let Some(point) = key_point.filter(|_| both) {
+                // A cutout to both sides reaches the key point distance on each
+                // side (§6.2).
+                if let Some(point) = key_point.filter(|_| both && !cut) {
                     let ends = point.map_or(StoredEnds::Neither, |point| {
                         key_point_ends::stored_ends(ir, &run, point)
                     });
                     losses.push(SolidEdgeLossCode::FeatureKeyPointSidesAssumed.note(format!(
-                        "feature object {:#x}: the extent to both sides is assumed to reach the key point on one side and the same distance on the other; {}",
+                        "feature object {:#x}: the protrusion to both sides is assumed to reach the key point distance on each side, as a cutout does; {}",
                         entry.object,
                         ends.finding()
                     )));
