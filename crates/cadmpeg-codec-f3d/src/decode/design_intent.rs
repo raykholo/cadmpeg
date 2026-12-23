@@ -1641,6 +1641,7 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
     crate::design::swept_selections::bind_operand_regions(
         &mut design.design_parameter_scopes,
         &crate::design::swept_selections::OperandSources {
+            profile_curves: &design.design_profile_curve_selections,
             groups: &design.design_construction_operand_groups,
             placements: &design.design_sketch_placements,
             curves: &design.sketch_curve_identities,

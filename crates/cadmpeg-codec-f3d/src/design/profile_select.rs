@@ -4789,6 +4789,25 @@ impl<'a> SketchProfileResolution<'a> {
     }
 }
 
+pub(crate) fn operand_curve_regions(
+    group: &DesignConstructionOperandGroup,
+    sources: &super::swept_selections::OperandSources<'_>,
+) -> Option<crate::design::profiles::PlanarProfileRef> {
+    let resolution = EntitySelectionPathResolution {
+        operands: &[],
+        profile_curves: sources.profile_curves,
+        placements: sources.placements,
+        curve_identities: sources.curves,
+        sketches: sources.sketches,
+        sketch_entities: sources.entities,
+        spatial_sketches: &[],
+        spatial_sketch_entities: &[],
+    };
+    resolve_profile_curve_regions(group, &resolution)?
+        .planar()
+        .cloned()
+}
+
 fn resolve_profile_curve_regions(
     group: &DesignConstructionOperandGroup,
     resolution: &EntitySelectionPathResolution<'_>,

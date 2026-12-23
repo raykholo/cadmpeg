@@ -793,6 +793,7 @@ pub(crate) enum F3dLossCode {
     /// A Thread companion tail stores `01 00 00` and the marked reciprocal Hole tails that name the Thread store Thread flag `0`. Read the marked form of an active Thread.
     FeatureThreadFlagMarkedFormAssumed,
     /// Extrude profile selections skipped the sketch arrangement search at a local cap.
+    FeatureProfileRegionUnmatched,
     FeatureProfileArrangementCapped,
     FeatureProfileJoinEnvelopeCapped,
     FeatureProfileCrossingRunsCapped,
@@ -1852,6 +1853,7 @@ impl F3dLossCode {
                 "feature.extrude-profile-face-set-disputed"
             }
             Self::FeatureExtrudeProfileFaceCurved => "feature.extrude-profile-face-curved",
+            Self::FeatureProfileRegionUnmatched => "feature.profile-region-unmatched",
             Self::FeatureProfileArrangementCapped => "feature.profile-arrangement-capped",
             Self::FeatureProfileJoinEnvelopeCapped => "feature.profile-join-envelope-capped",
             Self::FeatureProfileCrossingRunsCapped => "feature.profile-crossing-runs-capped",
@@ -2675,6 +2677,7 @@ impl F3dLossCode {
             | Self::FeatureThreadSuppressionUnbound
             | Self::FeatureThreadFlagFormAssumed
             | Self::FeatureThreadFlagMarkedFormAssumed
+            | Self::FeatureProfileRegionUnmatched
             | Self::FeatureProfileArrangementCapped
             | Self::FeatureProfileJoinEnvelopeCapped
             | Self::FeatureProfileCrossingRunsCapped
@@ -3275,6 +3278,7 @@ impl F3dLossCode {
             | Self::FeatureThreadSuppressionUnbound
             | Self::FeatureThreadFlagFormAssumed
             | Self::FeatureThreadFlagMarkedFormAssumed
+            | Self::FeatureProfileRegionUnmatched
             | Self::FeatureProfileArrangementCapped
             | Self::FeatureProfileJoinEnvelopeCapped
             | Self::FeatureProfileCrossingRunsCapped

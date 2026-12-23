@@ -60,12 +60,20 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
         SketchEntity::new(
             first_entity.clone(),
             sketch.clone(),
-            SketchGeometry::line(Point2::new(0.0, 0.0), Point2::new(1.0, 0.0)).unwrap(),
+            SketchGeometry::circle(
+                Point2::new(0.0, 0.0),
+                cadmpeg_ir::scalar::Length::new(2.0).unwrap(),
+            )
+            .unwrap(),
         ),
         SketchEntity::new(
             second_entity.clone(),
             sketch.clone(),
-            SketchGeometry::line(Point2::new(0.0, 1.0), Point2::new(1.0, 1.0)).unwrap(),
+            SketchGeometry::circle(
+                Point2::new(0.0, 0.0),
+                cadmpeg_ir::scalar::Length::new(9.0).unwrap(),
+            )
+            .unwrap(),
         ),
     ];
     let mut source = Sketch {
@@ -166,6 +174,7 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
         crate::design::swept_selections::bind_operand_regions(
             &mut scopes,
             &crate::design::swept_selections::OperandSources {
+                profile_curves: &[],
                 groups: &[],
                 placements: &placements,
                 curves: &curves,
@@ -186,6 +195,42 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
             bound.selected.regions.iter().map(outer).collect::<Vec<_>>(),
             [[second_entity.clone()], [first_entity.clone()]]
         );
+    }
+
+    let mut annulus = operand.clone();
+    for (ring, hole) in annulus
+        .region_selection
+        .as_mut()
+        .unwrap()
+        .regions
+        .iter_mut()
+        .zip([false, true])
+    {
+        ring.region_ordinal = 0;
+        ring.hole = hole;
+    }
+    for scope in scopes(&annulus) {
+        let mut scopes = [scope];
+        crate::design::swept_selections::bind_operand_regions(
+            &mut scopes,
+            &crate::design::swept_selections::OperandSources {
+                profile_curves: &[],
+                groups: &[],
+                placements: std::slice::from_ref(&placement),
+                curves: &curves,
+                sketches: std::slice::from_ref(&source),
+                entities: &sketch_entities,
+                arrangements: &cadmpeg_ir::design::regions::Arrangements::default(),
+            },
+        );
+        let [bound] = scopes[0].profile_regions.as_slice() else {
+            panic!("one selected operand")
+        };
+        let [region] = bound.selected.regions.as_slice() else {
+            panic!("one annular region")
+        };
+        assert_eq!(region.outer[0].entity, second_entity);
+        assert_eq!(region.holes[0][0].entity, first_entity);
     }
 
     let one_region = |holes: [bool; 2]| {

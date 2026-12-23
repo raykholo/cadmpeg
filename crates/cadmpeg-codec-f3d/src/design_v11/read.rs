@@ -127,6 +127,7 @@ pub(super) struct Read<'a> {
     pub(super) index: &'a Index<'a>,
     pub(super) features: &'a BTreeSet<FeatureId>,
     scope: Scope<'a>,
+    unmatched_profiles: RefCell<BTreeSet<(String, u32)>>,
     assumed_faces: RefCell<BTreeSet<(String, i64)>>,
     model_faces: HashMap<String, Vec<cadmpeg_ir::ids::FaceId>>,
     pub(super) unordered_sketches: BTreeSet<SketchId>,
@@ -491,6 +492,7 @@ impl<'a> Read<'a> {
             index,
             features,
             scope,
+            unmatched_profiles: RefCell::default(),
             assumed_faces: RefCell::default(),
             model_faces: HashMap::new(),
             unordered_sketches: BTreeSet::new(),
@@ -869,6 +871,11 @@ impl<'a> Read<'a> {
     }
 
     pub(super) fn report_face_assumptions(&self, losses: &mut Vec<LossNote>) {
+        for (scope, record) in self.unmatched_profiles.take() {
+            losses.push(crate::loss::F3dLossCode::FeatureProfileRegionUnmatched.note(
+                format!("Scope {scope}: profile operand {record} does not match a unique region of the decoded sketch curves; retain its native pick."),
+            ));
+        }
         for (scope, slot) in self.assumed_faces.take() {
             losses.push(crate::loss::F3dLossCode::HistoricalFaceSlotIdentityAssumed.note(
                 format!("Scope {scope}: historical face slot {slot} is assumed to select the unique model face in the bound BREP source"),
@@ -1824,6 +1831,9 @@ impl<'a> Read<'a> {
             .find(|held| held.record_index == profile.record_index)
             .and_then(|held| self.selected_regions(&held.selected))
             .unwrap_or_else(|| {
+                self.unmatched_profiles
+                    .borrow_mut()
+                    .insert((scope.id.clone(), profile.record_index));
                 let part = PickTarget::Native {
                     within: Some(within.clone()),
                 };

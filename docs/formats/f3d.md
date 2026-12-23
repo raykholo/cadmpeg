@@ -4776,3 +4776,10 @@ to that loop. Profile joins use the document linear tolerance.
 A Loft profile section can select an outer curve loop and inner curve loops
 in one profile operand. The outer loop bounds the region. The inner loops
 bound its holes. Each curve identity belongs to the selected sketch.
+
+Profile operands of `Extrude`, Loft profile sections, and the legacy `Face`
+base flange use the decoded curve-loop selection when its boundaries match
+unique sketch loops. The design layer retains the outer boundary and each
+hole as sketch-entity uses. If a region operand cannot bind to a unique
+region of the decoded sketch curves, the pick stays native and the decoder
+charges `feature.profile-region-unmatched`.

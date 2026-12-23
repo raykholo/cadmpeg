@@ -1148,6 +1148,33 @@ fn a_profile_names_the_regions_that_its_operand_selects() {
     assert_eq!(*stated, json::from_value(region).unwrap());
 }
 
+#[test]
+fn an_unmatched_profile_keeps_its_native_pick_and_reports_the_reason() {
+    let mut document = over_face(DISTANCE, UP, false);
+    add_sketch(&mut document);
+    let scope = &mut document.records.design_parameter_scopes[0];
+    scope
+        .extrude_mut()
+        .unwrap()
+        .extrude_profile
+        .as_mut()
+        .unwrap()
+        .region_selection = Some(
+        json::from_value(cadmpeg_core::json!({
+            "record_index": 11, "byte_offset": 0, "class_tag": "301", "region_count_offset": 0,
+            "regions": [], "companion_class_tag": "302", "companion_byte_offset": 0
+        }))
+        .unwrap(),
+    );
+    let stated = document.stated();
+    assert!(matches!(
+        picks(&extrude(&stated).profile)[0].target,
+        PickTarget::Native { .. }
+    ));
+    assert_eq!(names(&extrude(&stated).profile), [101]);
+    assert!(charged(&stated, F3dLossCode::FeatureProfileRegionUnmatched));
+}
+
 fn charged(stated: &Stated, code: F3dLossCode) -> bool {
     stated.losses.iter().any(|loss| loss.code == code.kind())
 }

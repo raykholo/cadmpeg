@@ -158,6 +158,47 @@ fn binding_with_regions(
         )
         .unwrap()
     });
+    if selected == Some(&[(11, 115, true), (12, 116, false)][..]) {
+        let mut scopes = [DesignParameterScope::empty(
+            &format!("{STREAM}:scope#7"),
+            DesignScopePayload::Loft(None),
+            7,
+        )];
+        let mut second = profile_group.clone();
+        second.id = format!("{STREAM}:construction-group#10");
+        second.record_index = 10;
+        second
+            .try_set_members(vec![crate::records::identity::Located {
+                value: 101,
+                offset: 0,
+            }])
+            .unwrap();
+        second.sketch_profile.as_mut().unwrap().record_index = 101;
+        let groups = [profile_group.clone(), second];
+        crate::design::swept_selections::bind_operand_regions(
+            &mut scopes,
+            &crate::design::swept_selections::OperandSources {
+                profile_curves: &profile_curves,
+                groups: &groups,
+                placements: &placements,
+                curves: &curves,
+                sketches: &sketches,
+                entities: &sketch_entities,
+                arrangements: &cadmpeg_ir::design::regions::Arrangements::default(),
+            },
+        );
+        let [bound, second] = scopes[0].profile_regions.as_slice() else {
+            panic!("two Loft profile operands must bind");
+        };
+        assert_eq!(bound.record_index, 100);
+        assert_eq!(second.record_index, 101);
+        assert_eq!(bound.selected.regions, second.selected.regions);
+        let [region] = bound.selected.regions.as_slice() else {
+            panic!("one annular region must bind");
+        };
+        assert_eq!(region.outer[0].entity, sketch_entities[0].id().clone());
+        assert_eq!(region.holes[0][0].entity, sketch_entities[1].id().clone());
+    }
     let profile = revolutions[0].profile.clone();
     (losses, profile_group, sketch_id, profile, profile_curves)
 }

@@ -205,6 +205,8 @@ fn limits(
 
 /// The sketches that operands name regions of.
 pub(crate) struct OperandSources<'a> {
+    pub(crate) profile_curves:
+        &'a [crate::records::topology::entity_selection::DesignProfileCurveSelection],
     pub(crate) groups: &'a [DesignConstructionOperandGroup],
     pub(crate) placements: &'a [DesignSketchPlacement],
     pub(crate) curves: &'a [SketchCurveIdentity],
@@ -230,14 +232,35 @@ impl OperandSources<'_> {
             return None;
         }
         let sketch = self.sketches.iter().find(|sketch| sketch.id == id)?;
-        let loops = resolved_sketch_profile_regions(
-            stream,
-            operand,
-            sketch,
-            self.curves,
-            self.entities,
-            false,
-        )?;
+        let loops = self
+            .groups
+            .iter()
+            .filter(|group| {
+                native_stream(&group.id) == Some(stream)
+                    && group
+                        .sketch_profile
+                        .as_ref()
+                        .is_some_and(|held| held.record_index == operand.record_index)
+            })
+            .find_map(
+                |group| match super::profile_select::operand_curve_regions(group, self)? {
+                    PlanarProfileRef::SketchRegions {
+                        sketch: selected,
+                        regions,
+                    } if selected == id => Some(regions.into_iter().collect::<Vec<_>>()),
+                    _ => None,
+                },
+            )
+            .or_else(|| {
+                resolved_sketch_profile_regions(
+                    stream,
+                    operand,
+                    sketch,
+                    self.curves,
+                    self.entities,
+                    false,
+                )
+            })?;
         Some(DesignProfileRegions {
             record_index: operand.record_index,
             selected: DesignSelectedRegions {
