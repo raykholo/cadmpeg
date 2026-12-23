@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::component_paths::is_profile_feature_object;
-use super::sheet_classes::{BEND_CLASS, EDGE_FLANGE_CLASS, SKETCH_FOLDER_CLASS};
+use super::sheet_classes::{BEND_CLASS, EDGE_FLANGE_CLASS, SKETCH_BEND_CLASS, SKETCH_FOLDER_CLASS};
 use crate::records::{Feature, FeatureHistory, FeatureInputLane, ObjectId};
 
 /// The classes whose block holds the children of class `child`.
@@ -19,6 +19,7 @@ fn owner_classes(child: &str) -> &'static [&'static str] {
             "moSM3dBend_c",
             "moMoveCopyBody_c",
         ],
+        SKETCH_BEND_CLASS => &["moSMBaseFlange_c", "moSMMiteredFlange_c"],
         _ => &[],
     }
 }

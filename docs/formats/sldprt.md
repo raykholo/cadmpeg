@@ -2842,7 +2842,11 @@ owner writes its children after it, with their profile features and its
 `moFoldUpDownSketchFolder_c`, so the owner of a child is the nearest object
 before it, by the first name marker that holds each object identifier, that is
 none of these. A `moOneBend_c` is the child of a `moEdgeFlange_c`, `moHem_c`,
-`moSolidToSheetMetal_c`, `moSM3dBend_c`, or `moMoveCopyBody_c`. The source
+`moSolidToSheetMetal_c`, `moSM3dBend_c`, or `moMoveCopyBody_c`. A
+`moSketchBend_c` is the child of a `moSMBaseFlange_c` or `moSMMiteredFlange_c`:
+the bend at one corner of the flange's profile. It is not the Sketched Bend
+step, whose class is `moSM3dBend_c`; that step bends the sheet and keeps its
+source kind. The source
 stores one body state for an owner and its children, at the last child: the
 states before the owner and after the last child differ by one pair of coaxial
 cylinders for each bend of a flange, whose radii differ by the sheet

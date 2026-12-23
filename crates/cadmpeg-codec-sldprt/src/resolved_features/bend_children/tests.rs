@@ -154,3 +154,23 @@ fn a_shared_object_identifier_binds_no_bend() {
     ]);
     assert!(owners(&[shared_owner], &[lane(&[1, 2])]).is_empty());
 }
+
+#[test]
+fn a_profile_flange_owns_the_corner_bends_after_it_and_no_other_class_does() {
+    let history = history(&[
+        ("base", 1, Some("moSMBaseFlange_c")),
+        ("a", 2, Some(SKETCH_BEND_CLASS)),
+        ("b", 3, Some(SKETCH_BEND_CLASS)),
+        ("miter", 4, Some("moSMMiteredFlange_c")),
+        ("c", 5, Some(SKETCH_BEND_CLASS)),
+        ("edge", 6, Some(EDGE_FLANGE_CLASS)),
+        ("d", 7, Some(SKETCH_BEND_CLASS)),
+        ("flat", 8, Some("moSMBaseFlange_c")),
+        ("e", 9, Some(BEND_CLASS)),
+    ]);
+    let found = owners(&[history], &[lane(&[1, 2, 3, 4, 5, 6, 7, 8, 9])]);
+    assert_eq!(
+        pairs(&found),
+        [("a", "base"), ("b", "base"), ("c", "miter")]
+    );
+}

@@ -832,3 +832,28 @@ fn a_bend_that_the_source_suppresses_without_its_owner_keeps_its_source_kind() {
     assert!(step(false));
     assert!(!step(true));
 }
+
+#[test]
+fn a_corner_bend_of_a_base_flange_records_the_bend_of_the_flange() {
+    let decoded = super::decode(sldprt_with_keyword_classes(
+        br#"<Keywords><Feature Name="Base" Type="Label A" id="31"/><Feature Name="Corner" Type="Label B" id="32"/><Feature Name="Body" Type="Label C" id="33"/><Feature Name="Loose" Type="Label B" id="34"/></Keywords>"#,
+        &[
+            ("moSMBaseFlange_c", "Base", 31),
+            ("moSketchBend_c", "Corner", 32),
+            ("moSheetMetal_c", "Body", 33),
+            ("moSketchBend_c", "Loose", 34),
+        ],
+    ));
+    let ir = decoded.ir();
+    assert_eq!(
+        native_step(ir, "Corner", BEND_OWNER),
+        Some((
+            "sldprt:sketched_bend",
+            Some(TimelineMarker::BendRecord),
+            Some(id_of(ir, "Base"))
+        ))
+    );
+    assert_eq!(native_step(ir, "Base", BEND_OWNER), None);
+    assert_eq!(native_step(ir, "Loose", BEND_OWNER), None);
+    crate::design_v11::tests::assert_no_design_findings(ir);
+}
