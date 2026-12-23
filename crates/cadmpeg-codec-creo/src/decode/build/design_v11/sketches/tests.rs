@@ -484,3 +484,23 @@ fn a_minted_end_is_construction_only_when_no_real_curve_ends_at_it() {
     section.unstated_points.insert(format!("{RECORD}:point#2"));
     assert_eq!(classes(&section), [Some(true), None, None, None]);
 }
+
+#[test]
+fn points_stated_as_construction_from_their_curves_are_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureSectionConstructionInferred.kind();
+    for construction in [false, true] {
+        let section = section_of(vec![SectionEntity {
+            construction,
+            ..curve(
+                "axis",
+                SectionGeometry::Native {
+                    native_kind: NonBlankString::new("line").expect("kind"),
+                },
+                &[1, 2],
+            )
+        }]);
+        let points = Points::new(&section).expect("points");
+        let note = points.construction_note(&section.id);
+        assert_eq!(note.map(|note| note.code), construction.then_some(kind));
+    }
+}

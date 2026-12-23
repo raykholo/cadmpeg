@@ -441,3 +441,53 @@ fn a_row_without_a_read_class_leaves_its_points_unstated() {
         .collect::<Vec<_>>();
     assert_eq!(points, ["3", "4"]);
 }
+
+#[test]
+fn a_row_stated_as_construction_without_a_stored_class_is_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureSectionConstructionInferred.kind();
+    // Rows that share an identifier are stated as construction.
+    for (second_id, charged) in [(6, 0), (5, 1)] {
+        let mut scan = empty_section_scan();
+        let line = |external_id, point_ids| crate::feature::definitions::FeatureSegment {
+            kind: crate::feature::definitions::FeatureSegmentKind::Line(point_ids),
+            directions: [None; 3],
+            center_id: None,
+            arc_orientation: None,
+            vertical_horizontal: None,
+            radius_ref: None,
+            radius2_ref: None,
+            construction: false,
+            external_id,
+            body: Vec::new(),
+            offset: 0,
+        };
+        scan.features.definitions[0].segments =
+            Some(crate::feature::definitions::FeatureSegmentTable {
+                declared_count: 2,
+                has_elided_prototype: false,
+                entity_ref: None,
+                rows: [line(5, [1, 2]), line(second_id, [2, 3])]
+                    .into_iter()
+                    .map(crate::feature::segment_rows::SegmentRow::Ordinary)
+                    .collect(),
+                offset: 0,
+            });
+        let mut carriers = crate::decode::source_carriers::SourceUnitCarriers::default();
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            super::transfer_sketches(
+                ctx,
+                &scan,
+                &mut cadmpeg_ir::document::CadIr::empty(),
+                &mut cadmpeg_ir::AnnotationBuilder::new(),
+                &mut losses,
+                &mut carriers,
+            )
+        })
+        .expect("transfer the sketches");
+        assert_eq!(
+            losses.iter().filter(|loss| loss.code == kind).count(),
+            charged
+        );
+    }
+}

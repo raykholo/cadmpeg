@@ -252,6 +252,9 @@ pub(crate) enum CreoLossCode {
     FeatureSweepPathInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
+    /// A section row or point is stated as construction from what meets it, not
+    /// from a stored construction class.
+    FeatureSectionConstructionInferred,
     /// A sweep profile circle is the only source of the sweep table that the
     /// section holds.
     FeatureSweepProfileInferred,
@@ -478,6 +481,7 @@ impl CreoLossCode {
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
+            Self::FeatureSectionConstructionInferred => "feature.section-construction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
@@ -641,6 +645,7 @@ impl CreoLossCode {
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
@@ -806,6 +811,7 @@ impl CreoLossCode {
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
@@ -1024,6 +1030,7 @@ mod tests {
                 "feature.hole-direction-assumed",
                 "feature.sweep-path-inferred",
                 "feature.shell-direction-inferred",
+                "feature.section-construction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",

@@ -4306,7 +4306,7 @@ entities identified by their row offsets and do not participate in profile,
 trim, generated-carrier, or solver-incidence joins through that value.
 Only uniquely identified segments propagate solved section coordinates.
 Segment type `5` is an isolated point entity. It stores one defined `pointid`;
-the second point slot is a control sentinel.
+the second point slot is a control sentinel. No stored field states the class of such a line, of rows that share an identifier or of a section point; the decoder assumes it and reports `creo/feature.section-construction-inferred`.
 
 An arc radius is the distance from its center to an endpoint in `var_arr`. A trim-vertex identifier is distinct from a `segtab` point identifier.
 
