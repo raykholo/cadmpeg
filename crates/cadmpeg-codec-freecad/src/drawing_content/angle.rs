@@ -8,7 +8,7 @@ use super::reference::{near, POINT_TOLERANCE};
 const ANGULAR_TOLERANCE: f64 = 1.0e-12;
 
 /// An angle in radians, its vertex, and a point on each of its two arms.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Angle {
     pub(super) value: f64,
     pub(super) apex: [f64; 2],

@@ -146,9 +146,8 @@ impl<'a> Sources<'a> {
                         Primitive::Circle { center, radius }
                     } else {
                         let [start, end] = range;
-                        if !(end - start > 0.0
-                            && end - start < std::f64::consts::TAU - SWEEP_TOLERANCE)
-                        {
+                        let sweep = end - start;
+                        if sweep <= 0.0 || sweep >= std::f64::consts::TAU - SWEEP_TOLERANCE {
                             return None;
                         }
                         let reference = point(*frame.reference().as_raw());

@@ -99,10 +99,10 @@ fn two_line_and_three_point_angles_state_their_value_references_and_vertex() {
             [0.0, -7.5],
         ),
     ] {
-        let (semantic, _) = dimension(ir, name);
-        assert_eq!(semantic.dimension, PmiDimensionKind::Angular, "{name}");
+        let (_, angle) = dimension(ir, name);
+        assert_eq!(angle.dimension, PmiDimensionKind::Angular, "{name}");
         assert_eq!(
-            semantic.angle_selection,
+            angle.angle_selection,
             Some(if name == "Rest" {
                 AngleSelection::Large
             } else {
