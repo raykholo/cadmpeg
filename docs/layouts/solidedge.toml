@@ -3330,11 +3330,11 @@ anchor = "| 12 | `u32` name code-unit count `n` |"
 [[record]]
 name = "assembly_copy_links"
 kind = "byte"
-size = 12
+size = 36
 endianness = "little"
 section = "9.16"
 anchor = "Let `T` = 16 + 2 × `n`."
-parsed_by = "crates/cadmpeg-codec-solidedge/src/features.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
 
 [[record.gap]]
 offset = 0
@@ -3354,6 +3354,235 @@ offset = 8
 type = "u32"
 source = "spec"
 anchor = "For a mirror copy, the `u32` at `T` + 8"
+
+[[record.field]]
+name = "coordinate_system"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "The `u32` at `T` + 12 is the identifier of a coordinate system"
+
+[[record.gap]]
+offset = 16
+size = 16
+note = "§9.16 states no field between the coordinate system and the row count."
+
+[[record.field]]
+name = "count"
+offset = 32
+type = "u32"
+source = "spec"
+anchor = "The `u32` at `T` + 32 is the row count `m`"
+
+[[record]]
+name = "assembly_copy_row"
+kind = "byte"
+size = 80
+endianness = "little"
+section = "9.16"
+anchor = "A row is 80 bytes:"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
+
+[[record.field]]
+name = "kind"
+offset = 0
+type = "u32"
+value = 2
+source = "spec"
+anchor = "| 0 | `u32` `2` |"
+
+[[record.field]]
+name = "name_length"
+offset = 4
+type = "u32"
+value = 20
+source = "spec"
+anchor = "| 4 | `u32` byte count of the name, `20` |"
+
+[[record.field]]
+name = "name"
+offset = 8
+type = "bytes[20]"
+value = [0x52, 0x00, 0x65, 0x00, 0x66, 0x00, 0x65, 0x00, 0x72, 0x00, 0x65, 0x00, 0x6e, 0x00, 0x63, 0x00, 0x65, 0x00, 0x73, 0x00]
+source = "spec"
+anchor = "| 8 | `References` in UTF-16LE |"
+
+[[record.field]]
+name = "value_length"
+offset = 28
+type = "u32"
+value = 4
+source = "spec"
+anchor = "| 28 | `u32` `4` |"
+
+[[record.field]]
+name = "seed"
+offset = 32
+type = "u32"
+source = "spec"
+anchor = "| 32 | `u32` identifier of the seed |"
+
+[[record.field]]
+name = "result"
+offset = 36
+type = "u32"
+source = "spec"
+anchor = "| 36 | `u32` identifier of the `CLSID_JAsmReference` object of the result |"
+
+[[record.field]]
+name = "external"
+offset = 40
+type = "u32"
+source = "spec"
+anchor = "| 40 | `u32` identifier of the `CLSID_JExtRefObject` object of the row |"
+
+[[record.field]]
+name = "second_head"
+offset = 44
+type = "bytes[32]"
+source = "spec"
+anchor = "| 44 | the 32 bytes at offset 0 again |"
+
+[[record.field]]
+name = "result_repeat"
+offset = 76
+type = "u32"
+source = "spec"
+anchor = "| 76 | `u32` identifier of the result again |"
+
+[[record]]
+name = "assembly_copy_placement"
+kind = "byte"
+size = 104
+endianness = "little"
+section = "9.16"
+anchor = "A closing placement of 104 bytes follows the rows:"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
+
+[[record.field]]
+name = "rotation"
+offset = 0
+type = "f64[9]"
+source = "spec"
+anchor = "| 0 | nine `f64`: a rotation, row-major |"
+
+[[record.field]]
+name = "translation"
+offset = 72
+type = "f64[3]"
+source = "spec"
+anchor = "| 72 | three `f64`: a translation, in metres |"
+
+[[record.field]]
+name = "unit"
+offset = 96
+type = "f64"
+source = "spec"
+anchor = "| 96 | `f64` `1` |"
+
+[[record]]
+name = "assembly_copy_reference"
+kind = "byte"
+size = 15
+endianness = "little"
+section = "9.16"
+anchor = "stores the identifier of the `CLSID_JSite` object of that assembly"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
+
+[[record.gap]]
+offset = 0
+size = 11
+note = "Object frame and three bytes."
+
+[[record.field]]
+name = "site"
+offset = 11
+type = "u32"
+source = "spec"
+anchor = "as a `u32` at offset 11"
+
+[[record]]
+name = "external_reference"
+kind = "byte"
+size = 172
+endianness = "little"
+section = "9.16"
+anchor = "The `CLSID_JExtRefObject` object of a row stores:"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
+
+[[record.gap]]
+offset = 0
+size = 56
+note = "§9.16 states no field before the reference form."
+
+[[record.field]]
+name = "form"
+offset = 56
+type = "u32"
+source = "spec"
+anchor = "| 56 | `u32` reference form |"
+
+[[record.gap]]
+offset = 60
+size = 8
+note = "§9.16 states no field between the reference form and the rotation."
+
+[[record.field]]
+name = "rotation"
+offset = 68
+type = "f64[9]"
+source = "spec"
+anchor = "| 68 | nine `f64`: the rotation of the seed, row-major |"
+
+[[record.field]]
+name = "translation"
+offset = 140
+type = "f64[3]"
+source = "spec"
+anchor = "| 140 | three `f64`: the translation of the seed, in metres |"
+
+[[record.field]]
+name = "unit"
+offset = 164
+type = "f64"
+source = "spec"
+anchor = "| 164 | `f64` `1` |"
+
+[[record]]
+name = "assembly_reference_plane"
+note = "Offsets are relative to the end of the counted name."
+kind = "byte"
+size = 80
+endianness = "little"
+section = "9.16"
+anchor = "Let `P` be the offset after the name of a `JAsmRefPlane` object"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "§9.16 states no field between the name and the point."
+
+[[record.field]]
+name = "point"
+offset = 8
+type = "f64[3]"
+source = "spec"
+anchor = "| `P` + 8 | three `f64`: a point on the plane, in metres |"
+
+[[record.field]]
+name = "normal"
+offset = 32
+type = "f64[3]"
+source = "spec"
+anchor = "| `P` + 32 | three `f64`: the unit normal |"
+
+[[record.field]]
+name = "x_axis"
+offset = 56
+type = "f64[3]"
+source = "spec"
+anchor = "| `P` + 56 | three `f64`: the unit X axis in the plane |"
 
 [[record]]
 name = "drawing_dimension_header"

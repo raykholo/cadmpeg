@@ -662,6 +662,28 @@ pub(crate) fn assembly_document_with_relation_classes(
     ))
 }
 
+/// As [`assembly_document`], with the objects that `objects` returns. Their
+/// classes `added` follow the classes of an assembly; `objects` takes the form
+/// of the first one.
+pub(crate) fn assembly_document_with_objects(
+    occurrences: &[OccurrenceSpec],
+    sites: &[SiteSpec<'_>],
+    added: &[&str],
+    objects: impl FnOnce(u16) -> Vec<Object>,
+) -> Vec<u8> {
+    let listed: Vec<u32> = occurrences.iter().map(|spec| spec.id).collect();
+    let first = u16::try_from(ASSEMBLY_CLASSES.len()).unwrap();
+    document_of(&assembly_streams_with_classes(
+        &listed,
+        occurrences,
+        sites,
+        None,
+        objects(first),
+        None,
+        &[&ASSEMBLY_CLASSES[..], added].concat(),
+    ))
+}
+
 pub(crate) fn assembly_document_unprefixed(
     listed: &[u32],
     occurrences: &[OccurrenceSpec],

@@ -583,7 +583,15 @@ fn assembly_copy_with_an_unread_header_leaves_its_members_unstated() {
         &cadmpeg_ir::identity_namespace!("solidedge", "model", "test"),
         7_u32,
     );
-    super::assembly_copies(&cluster, &types, &definition, &mut ir, &mut losses);
+    super::assembly_copies(
+        &cluster,
+        &types,
+        &definition,
+        &mut |_| panic!("no source document"),
+        &mut ir,
+        &mut losses,
+    )
+    .unwrap();
     assert_eq!(
         ir.design.features[0].unstated,
         Some(cadmpeg_ir::topology::Unstated::Members)
@@ -614,7 +622,15 @@ fn assembly_copy_definition_survives_without_part_navigator() {
         &cadmpeg_ir::identity_namespace!("solidedge", "model", "test"),
         7_u32,
     );
-    super::assembly_copies(&cluster, &types, &definition, &mut ir, &mut losses);
+    super::assembly_copies(
+        &cluster,
+        &types,
+        &definition,
+        &mut |_| panic!("no source document"),
+        &mut ir,
+        &mut losses,
+    )
+    .unwrap();
     assert_eq!(ir.design.features.len(), 1);
     assert_eq!(
         ir.design.features[0].name.as_deref(),

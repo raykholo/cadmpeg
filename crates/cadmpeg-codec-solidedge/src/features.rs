@@ -22,9 +22,11 @@ use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::refs::{Member, Position};
 use cadmpeg_ir::design::scope::DesignScope;
 use cadmpeg_ir::document::CadIr;
-use cadmpeg_ir::ids::ProductDefinitionId;
+use cadmpeg_ir::ids::{OccurrenceId, ProductDefinitionId};
+use cadmpeg_ir::products::{ExternalDocument, ProductDefinition, Storage};
 use cadmpeg_ir::report::loss::LossNote;
 
+use crate::assembly::copies;
 use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION};
 use crate::layout::{
     folder_object, function_object, group_feature_object, navigator_prefix, part_owner_bodies,
@@ -1275,9 +1277,10 @@ fn assembly_copies(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     definition: &ProductDefinitionId,
+    document: &mut dyn FnMut(u32) -> Result<ProductDefinition, CodecError>,
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
-) {
+) -> Result<(), CodecError> {
     let listed: Vec<_> = cluster
         .objects()
         .filter(|object| {
@@ -1290,15 +1293,22 @@ fn assembly_copies(
         })
         .collect();
     let Some(Timeline { mut features, .. }) = timeline(&listed, &BTreeMap::new(), losses) else {
-        return;
+        return Ok(());
     };
     if features.is_empty() {
-        return;
+        return Ok(());
     }
     let objects = listed
         .iter()
         .map(|entry| (feature_id(entry.object), entry.object))
         .collect::<BTreeMap<_, _>>();
+    let mut created: BTreeSet<OccurrenceId> = ir
+        .design
+        .features
+        .iter()
+        .flat_map(|feature| copies::created(&feature.definition.operation))
+        .cloned()
+        .collect();
     for feature in &mut features {
         let Some(object) = objects.get(&feature.id).and_then(|&id| cluster.object(id)) else {
             continue;
@@ -1324,6 +1334,22 @@ fn assembly_copies(
                         NativeOption::Integer(Dimension::Literal(i64::from(value))),
                     );
                 }
+            }
+        }
+        match copies::mirror(cluster, types, &object, ir, &created) {
+            Ok(mirror) => {
+                state_mirror(object.id, mirror, feature, document, ir, losses)?;
+                created.extend(
+                    copies::created(&feature.definition.operation)
+                        .into_iter()
+                        .cloned(),
+                );
+            }
+            Err(reason) => {
+                losses.push(SolidEdgeLossCode::AssemblyCopyOperandsPending.note(format!(
+                    "the assembly copy definition {:#x} retains native object links: {reason}",
+                    object.id
+                )))
             }
         }
     }
@@ -1360,7 +1386,70 @@ fn assembly_copies(
         });
     }
     ir.design.features.extend(features);
-    losses.push(SolidEdgeLossCode::AssemblyCopyOperandsPending.note("assembly copy definitions retain native object links; source selection and reversal are not decoded"));
+    Ok(())
+}
+
+/// State `mirror` on the feature of the assembly copy definition `object`.
+fn state_mirror(
+    object: u32,
+    mirror: copies::Mirror,
+    feature: &mut Feature,
+    document: &mut dyn FnMut(u32) -> Result<ProductDefinition, CodecError>,
+    ir: &mut CadIr,
+    losses: &mut Vec<LossNote>,
+) -> Result<(), CodecError> {
+    let mut operation = mirror.operation;
+    if let FeatureOperation::Native { native_options, .. } = &mut feature.definition.operation {
+        operation.native_options = std::mem::take(native_options);
+    }
+    if let (Some(system), Some(key)) = (
+        mirror.coordinate_system,
+        CodecName::new(
+            &cadmpeg_ir::codec_id!("solidedge"),
+            "copy-coordinate-system-object",
+        ),
+    ) {
+        operation.native_options.insert(
+            key,
+            NativeOption::Integer(Dimension::Literal(i64::from(system))),
+        );
+    }
+    if let Some(site) = mirror.source_site {
+        let source = crate::assembly::site_definition(site);
+        if ir
+            .model
+            .product_definitions
+            .iter()
+            .all(|definition| definition.id != source)
+        {
+            let source = document(site)?;
+            if matches!(&source.storage, Storage::External(external) if external.path.is_none()) {
+                losses.push(SolidEdgeLossCode::AssemblyReferenceUnread.note(format!(
+                    "the link of site object {site:#x} does not read; the source assembly of a \
+                     copy is kept without a document path"
+                )));
+            }
+            ir.model.product_definitions.push(source);
+        }
+    }
+    let count = operation.results.len();
+    feature.definition.operation = FeatureOperation::MirrorComponents(Box::new(operation));
+    losses.push(SolidEdgeLossCode::AssemblyCopyMirrorAssumed.note(format!(
+        "the assembly copy definition {object:#x} is read as a mirror of {count} component(s); a \
+         result of reference form 1 is read as the opposite-hand component, and the reversed axis \
+         of another result comes from the stored placements"
+    )));
+    if !mirror.unread.is_empty() {
+        feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
+        losses.push(
+            SolidEdgeLossCode::AssemblyCopyOrientationUnread.note(format!(
+            "the assembly copy definition {object:#x} has results whose orientation does not read; \
+             each one keeps its stored placement: {}",
+            mirror.unread.join("; ")
+        )),
+        );
+    }
+    Ok(())
 }
 
 fn copy_header(bytes: &[u8]) -> Option<(String, u32, u32)> {
@@ -1490,7 +1579,21 @@ pub(crate) fn project<'a>(
             (last, listed, sections.apart, sections.built)
         }
         Navigator::Absent => {
-            assembly_copies(&cluster, &types, definition, ir, losses);
+            let mut document = |site: u32| -> Result<ProductDefinition, CodecError> {
+                ctx.charge_entities(1, "project Solid Edge referenced document")?;
+                let path = snapshot
+                    .stream(&crate::assembly::site_stream(site))
+                    .and_then(|entry| snapshot.open(ctx, entry).ok())
+                    .and_then(|view| crate::assembly::link_path(view.window()));
+                Ok(ProductDefinition::new(
+                    crate::assembly::site_definition(site),
+                    Storage::External(ExternalDocument {
+                        path,
+                        ..ExternalDocument::default()
+                    }),
+                ))
+            };
+            assembly_copies(&cluster, &types, definition, &mut document, ir, losses)?;
             if has_feature_objects(&cluster, &types) {
                 losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note(
                     "the document has feature objects and no part feature navigator; the feature \

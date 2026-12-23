@@ -2168,6 +2168,80 @@ Let `T` = 16 + 2 × `n`. The `u32` at `T` + 4 names a
 `CLSID_JAssemblyCopyReference`. For a mirror copy, the `u32` at `T` + 8
 names the assembly reference plane (`JAsmRefPlane`). A plane change changes
 this link. The name length determines both link positions.
+The `u32` at `T` + 4 is `0` where the seeds are occurrences of the assembly
+itself. The `u32` at `T` + 12 is the identifier of a coordinate system object
+(`CLSID_JMCoordinateSystem`), or `0`.
+
+The definition lists the occurrences that it mirrors. The `u32` at `T` + 32 is
+the row count `m`, and `m` rows follow at `T` + 36. A row is 80 bytes:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` `2` |
+| 4 | `u32` byte count of the name, `20` |
+| 8 | `References` in UTF-16LE |
+| 28 | `u32` `4` |
+| 32 | `u32` identifier of the seed |
+| 36 | `u32` identifier of the `CLSID_JAsmReference` object of the result |
+| 40 | `u32` identifier of the `CLSID_JExtRefObject` object of the row |
+| 44 | the 32 bytes at offset 0 again |
+| 76 | `u32` identifier of the result again |
+
+The seed is a `CLSID_JAsmReference` object. Where the definition names a
+`CLSID_JAssemblyCopyReference` object, the identifier of the seed belongs to
+the object storage of another assembly document. The copy reference object
+stores the identifier of the `CLSID_JSite` object of that assembly
+as a `u32` at offset 11. The result is always an occurrence of this document
+(§9.2).
+
+A closing placement of 104 bytes follows the rows:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | nine `f64`: a rotation, row-major |
+| 72 | three `f64`: a translation, in metres |
+| 96 | `f64` `1` |
+
+The decoder reads only a definition whose closing placement is the identity.
+
+The `CLSID_JExtRefObject` object of a row stores:
+
+| Offset | Field |
+| ---: | --- |
+| 56 | `u32` reference form |
+| 68 | nine `f64`: the rotation of the seed, row-major |
+| 140 | three `f64`: the translation of the seed, in metres |
+| 164 | `f64` `1` |
+
+The placement is the placement of the seed (§9.2) at the last update of the
+definition.
+
+A `JAsmRefPlane` object has the header of an assembly copy definition. Let `P` be the offset after the name of a `JAsmRefPlane` object. The object stores:
+
+| Offset | Field |
+| ---: | --- |
+| `P` + 8 | three `f64`: a point on the plane, in metres |
+| `P` + 32 | three `f64`: the unit normal |
+| `P` + 56 | three `f64`: the unit X axis in the plane |
+
+A definition changes no body. It creates the result occurrences, and the
+decoder states it as a mirror of components. A result is the reflection of
+its seed in the plane, in one of two orientations:
+
+- Reference form `1`: the result names another document than its seed. The
+  decoder reads this document as the opposite-hand component.
+- Reference form `5` or `7`: the result names the document of its seed. The
+  placement of the result is the reflected placement of the seed with one axis
+  of the seed reversed, which makes it a proper rotation. No field that states
+  the axis is known (DR-1100). The decoder compares the stored placements of
+  the seed and of the result and states the one axis that satisfies them.
+
+The decoder charges `assembly.copy-mirror-assumed` for this reading. Where the
+form has another value, does not agree with the two documents, or no axis
+satisfies the placements, the result keeps its stored placement and the
+decoder charges `assembly.copy-orientation-unread`. Where the plane, a row, an
+occurrence or the closing placement does not read, the definition stays native
+and the decoder charges `assembly.copy-operands-pending`.
 ## 10. Kernel stream map
 
 The `PARASOLID` storage contains binary kernel streams. A primary partition

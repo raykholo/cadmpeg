@@ -1408,19 +1408,107 @@ Unstated regions:
 
 ## `assembly_copy_links`
 
-Spec §9.16 · layout: byte offsets · size: 12 B
+Spec §9.16 · layout: byte offsets · size: 36 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/features.rs`
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 4 | 4 | `reference` | `u32` | little | spec | The `u32` at `T` + 4 names a |
 | 8 | 4 | `plane` | `u32` | little | spec | For a mirror copy, the `u32` at `T` + 8 |
+| 12 | 4 | `coordinate_system` | `u32` | little | spec | The `u32` at `T` + 12 is the identifier of a coordinate system |
+| 32 | 4 | `count` | `u32` | little | spec | The `u32` at `T` + 32 is the row count `m` |
 
 Unstated regions:
 
 - `0..4` (4 B): Word before the reference link.
+- `16..32` (16 B): §9.16 states no field between the coordinate system and the row count.
+
+## `assembly_copy_row`
+
+Spec §9.16 · layout: byte offsets · size: 80 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `kind` | `u32` | little | spec | \| 0 \| `u32` `2` \| · value `2` |
+| 4 | 4 | `name_length` | `u32` | little | spec | \| 4 \| `u32` byte count of the name, `20` \| · value `20` |
+| 8 | 20 | `name` | `bytes[20]` | little | spec | \| 8 \| `References` in UTF-16LE \| · value `[82, 0, 101, 0, 102, 0, 101, 0, 114, 0, 101, 0, 110, 0, 99, 0, 101, 0, 115, 0]` |
+| 28 | 4 | `value_length` | `u32` | little | spec | \| 28 \| `u32` `4` \| · value `4` |
+| 32 | 4 | `seed` | `u32` | little | spec | \| 32 \| `u32` identifier of the seed \| |
+| 36 | 4 | `result` | `u32` | little | spec | \| 36 \| `u32` identifier of the `CLSID_JAsmReference` object of the result \| |
+| 40 | 4 | `external` | `u32` | little | spec | \| 40 \| `u32` identifier of the `CLSID_JExtRefObject` object of the row \| |
+| 44 | 32 | `second_head` | `bytes[32]` | little | spec | \| 44 \| the 32 bytes at offset 0 again \| |
+| 76 | 4 | `result_repeat` | `u32` | little | spec | \| 76 \| `u32` identifier of the result again \| |
+
+## `assembly_copy_placement`
+
+Spec §9.16 · layout: byte offsets · size: 104 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 72 | `rotation` | `f64[9]` | little | spec | \| 0 \| nine `f64`: a rotation, row-major \| |
+| 72 | 24 | `translation` | `f64[3]` | little | spec | \| 72 \| three `f64`: a translation, in metres \| |
+| 96 | 8 | `unit` | `f64` | little | spec | \| 96 \| `f64` `1` \| |
+
+## `assembly_copy_reference`
+
+Spec §9.16 · layout: byte offsets · size: 15 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 11 | 4 | `site` | `u32` | little | spec | as a `u32` at offset 11 |
+
+Unstated regions:
+
+- `0..11` (11 B): Object frame and three bytes.
+
+## `external_reference`
+
+Spec §9.16 · layout: byte offsets · size: 172 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 56 | 4 | `form` | `u32` | little | spec | \| 56 \| `u32` reference form \| |
+| 68 | 72 | `rotation` | `f64[9]` | little | spec | \| 68 \| nine `f64`: the rotation of the seed, row-major \| |
+| 140 | 24 | `translation` | `f64[3]` | little | spec | \| 140 \| three `f64`: the translation of the seed, in metres \| |
+| 164 | 8 | `unit` | `f64` | little | spec | \| 164 \| `f64` `1` \| |
+
+Unstated regions:
+
+- `0..56` (56 B): §9.16 states no field before the reference form.
+- `60..68` (8 B): §9.16 states no field between the reference form and the rotation.
+
+## `assembly_reference_plane`
+
+Spec §9.16 · layout: byte offsets · size: 80 B
+
+Offsets are relative to the end of the counted name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 24 | `point` | `f64[3]` | little | spec | \| `P` + 8 \| three `f64`: a point on the plane, in metres \| |
+| 32 | 24 | `normal` | `f64[3]` | little | spec | \| `P` + 32 \| three `f64`: the unit normal \| |
+| 56 | 24 | `x_axis` | `f64[3]` | little | spec | \| `P` + 56 \| three `f64`: the unit X axis in the plane \| |
+
+Unstated regions:
+
+- `0..8` (8 B): §9.16 states no field between the name and the point.
 
 ## `drawing_dimension_header`
 

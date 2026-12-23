@@ -1082,12 +1082,98 @@ pub(crate) mod assembly_copy_header {
 
 /// Byte offsets for the `assembly_copy_links` record.
 ///
-/// Spec §9.16. Record length 12 B.
+/// Spec §9.16. Record length 36 B.
 pub(crate) mod assembly_copy_links {
+    /// Record length in bytes. Spec §9.16.
+    pub(crate) const LEN: usize = 36;
     /// Offset of `reference` (`u32`, little-endian). Spec §9.16.
     pub(crate) const REFERENCE: usize = 4;
     /// Offset of `plane` (`u32`, little-endian). Spec §9.16.
     pub(crate) const PLANE: usize = 8;
+    /// Offset of `coordinate_system` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const COORDINATE_SYSTEM: usize = 12;
+    /// Offset of `count` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const COUNT: usize = 32;
+}
+
+/// Byte offsets for the `assembly_copy_row` record.
+///
+/// Spec §9.16. Record length 80 B.
+pub(crate) mod assembly_copy_row {
+    /// Record length in bytes. Spec §9.16.
+    pub(crate) const LEN: usize = 80;
+    /// Offset of `kind` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const KIND: usize = 0;
+    /// Stated value of `kind` (`u32`). Spec §9.16.
+    pub(crate) const KIND_VALUE: u32 = 0x0000_0002;
+    /// Offset of `name_length` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const NAME_LENGTH: usize = 4;
+    /// Stated value of `name_length` (`u32`). Spec §9.16.
+    pub(crate) const NAME_LENGTH_VALUE: u32 = 0x0000_0014;
+    /// Offset of `name` (`bytes[20]`). Spec §9.16.
+    pub(crate) const NAME: usize = 8;
+    /// Stated value of `name` (`bytes[20]`). Spec §9.16.
+    pub(crate) const NAME_VALUE: [u8; 20] = *b"R\0e\0f\0e\0r\0e\0n\0c\0e\0s\0";
+    /// Offset of `value_length` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const VALUE_LENGTH: usize = 28;
+    /// Stated value of `value_length` (`u32`). Spec §9.16.
+    pub(crate) const VALUE_LENGTH_VALUE: u32 = 0x0000_0004;
+    /// Offset of `seed` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const SEED: usize = 32;
+    /// Offset of `result` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const RESULT: usize = 36;
+    /// Offset of `external` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const EXTERNAL: usize = 40;
+    /// Offset of `second_head` (`bytes[32]`). Spec §9.16.
+    pub(crate) const SECOND_HEAD: usize = 44;
+    /// Offset of `result_repeat` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const RESULT_REPEAT: usize = 76;
+}
+
+/// Byte offsets for the `assembly_copy_placement` record.
+///
+/// Spec §9.16. Record length 104 B.
+pub(crate) mod assembly_copy_placement {
+    /// Offset of `rotation` (`f64[9]`, little-endian). Spec §9.16.
+    pub(crate) const ROTATION: usize = 0;
+    /// Offset of `translation` (`f64[3]`, little-endian). Spec §9.16.
+    pub(crate) const TRANSLATION: usize = 72;
+    /// Offset of `unit` (`f64`, little-endian). Spec §9.16.
+    pub(crate) const UNIT: usize = 96;
+}
+
+/// Byte offsets for the `assembly_copy_reference` record.
+///
+/// Spec §9.16. Record length 15 B.
+pub(crate) mod assembly_copy_reference {
+    /// Offset of `site` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const SITE: usize = 11;
+}
+
+/// Byte offsets for the `external_reference` record.
+///
+/// Spec §9.16. Record length 172 B.
+pub(crate) mod external_reference {
+    /// Offset of `form` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const FORM: usize = 56;
+    /// Offset of `rotation` (`f64[9]`, little-endian). Spec §9.16.
+    pub(crate) const ROTATION: usize = 68;
+    /// Offset of `translation` (`f64[3]`, little-endian). Spec §9.16.
+    pub(crate) const TRANSLATION: usize = 140;
+    /// Offset of `unit` (`f64`, little-endian). Spec §9.16.
+    pub(crate) const UNIT: usize = 164;
+}
+
+/// Byte offsets for the `assembly_reference_plane` record.
+///
+/// Spec §9.16. Record length 80 B.
+pub(crate) mod assembly_reference_plane {
+    /// Offset of `point` (`f64[3]`, little-endian). Spec §9.16.
+    pub(crate) const POINT: usize = 8;
+    /// Offset of `normal` (`f64[3]`, little-endian). Spec §9.16.
+    pub(crate) const NORMAL: usize = 32;
+    /// Offset of `x_axis` (`f64[3]`, little-endian). Spec §9.16.
+    pub(crate) const X_AXIS: usize = 56;
 }
 
 /// Byte offsets for the `drawing_dimension_header` record.

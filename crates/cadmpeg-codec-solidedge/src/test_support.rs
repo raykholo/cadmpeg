@@ -1650,6 +1650,11 @@ pub(crate) use assembly::{
     RelationSpec, SiteSpec, PATTERN_OBJECT, PATTERN_SITE,
 };
 
+mod assembly_copies;
+pub(crate) use assembly_copies::{
+    assembly_copy_document, AssemblyCopySpec, CopyRow, COPY_OBJECT, COPY_SYSTEM_OBJECT,
+};
+
 mod flange;
 pub(crate) use flange::{flange_document, FlangeSpec};
 

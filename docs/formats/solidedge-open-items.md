@@ -236,13 +236,13 @@ references to sheet rank and tab position. Compare the collection header
 across view-section counts. Change each sheet property separately to assign
 the opaque prefix and name-extension fields.
 
-### DR-1100. Associative assembly mirror seed and reversal
+### DR-1100. Associative assembly mirror reversal
 
-**Question.** Which objects store the seed selection and local reversal of an associative assembly mirror, and does an assembly mirror use the assembly copy definition?
+**Question.** Which field of an assembly copy definition states the reversed axis of a result, what do the coordinate system link and the closing placement state, and does an assembly mirror use the assembly copy definition?
 
-**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). An assembly mirror copy definition is a `CLSID_JAssemblyCopyFeature`. After its counted UTF-16LE name, the word at relative offset 4 links to `CLSID_JAssemblyCopyReference`; the word at relative offset 8 links to its `JAsmRefPlane` (§9.16). The plane link changes with the selected plane.
+**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). An assembly mirror copy definition is a `CLSID_JAssemblyCopyFeature`. It names the mirror plane and lists the seed, the result and an external reference object for each mirrored occurrence (§9.16). Reference form `1` occurs where the result names another document, and `5` or `7` where it names the document of the seed. The reversed axis agrees with the stored placements of the seed and the result. The forms `5` and `7` occur with the same axis, so the form does not state the axis. The coordinate system link is set where the seeds belong to another assembly. The closing placement is the identity in each known definition.
 
-**Need.** Retain an assembly mirror feature through save and reopen. Change only its seed selection, then only its reversal control. Compare the definition and reference objects. Compare an assembly mirror feature with an assembly mirror copy of the same source. Read both `AssemblyCopies.CountEx` and `AssemblyMirrors.Count` on reopen.
+**Need.** Retain an assembly mirror feature through save and reopen. Change only the reversal control of one component to each axis, and compare the external reference objects. Copy a source assembly onto a coordinate system that is not the assembly origin, and compare the closing placement. Compare an assembly mirror feature with an assembly mirror copy of the same source. Read both `AssemblyCopies.CountEx` and `AssemblyMirrors.Count` on reopen.
 
 ### DR-1034. Flange constants and options
 
