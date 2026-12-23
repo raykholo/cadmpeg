@@ -257,6 +257,9 @@ pub(crate) enum CreoLossCode {
     FeatureBlendEdgeInferred,
     /// A hole depth is measured on the hole geometry.
     FeatureHoleDepthComputed,
+    /// A sweep profile circle is the only source of the sweep table that the
+    /// section holds.
+    FeatureSweepProfileInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -480,6 +483,7 @@ impl CreoLossCode {
             Self::FeatureDimensionBindingInferred => "feature.dimension-binding-inferred",
             Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
             Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
+            Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -643,6 +647,7 @@ impl CreoLossCode {
             | Self::FeatureDimensionBindingInferred
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureHoleDepthComputed
+            | Self::FeatureSweepProfileInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -808,6 +813,7 @@ impl CreoLossCode {
             | Self::FeatureDimensionBindingInferred
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureHoleDepthComputed
+            | Self::FeatureSweepProfileInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1025,6 +1031,7 @@ mod tests {
                 "feature.dimension-binding-inferred",
                 "feature.blend-edge-inferred",
                 "feature.hole-depth-computed",
+                "feature.sweep-profile-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",
