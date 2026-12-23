@@ -470,6 +470,20 @@ decoder reads it as a member that no longer exists and charges
 `sketch.deleted-member-assumed`. Any other identifier that the cluster does
 not hold is an unread curve with `sketch.unread`.
 
+Several profiles can list the same curve object. A feature that takes its
+profile from a sketch of the navigator has its own `CLSID_JProfile` object with
+the same frame. The member list of that object names the curves that the
+feature takes, which are some or all of the curves of the sketch, by their
+identifiers. One feature can take disjoint sets of curves through several
+profiles. Each profile is current: the sketch states all its curves, and the
+feature uses only the profiles that it names (§5.3). A curve object stores no
+reference to a profile.
+
+The decoder states a curve once in each stated sketch that lists it. The
+identity key of a curve that one stated sketch lists is the object identifier.
+The key of a curve that several stated sketches list is the identifier of the
+`CLSID_JProfile` object, `-` and the object identifier.
+
 ### 5.2 Profile curves
 
 A member of class `CLSID_JLine2d` is a line segment. The four `f64` at
