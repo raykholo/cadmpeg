@@ -6978,9 +6978,20 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 && selection.group_record_index == group.record_index
         }) {
             let path_resolution = resolution.path_resolution();
+            let mut aliases = None;
+            let mut alias_losses = Vec::new();
             let selected = match resolve_profile_curve_regions(group, &path_resolution) {
                 Some(selected) => Some(selected),
                 None => {
+                    if let Some(profile) = profile.as_ref() {
+                        aliases = stored_profile_aliases(
+                            stream,
+                            profile,
+                            resolution,
+                            scoped,
+                            &mut alias_losses,
+                        )?;
+                    }
                     let (selected, assumed) = profile_work.assuming(|| {
                         resolve_profile_curve_arrangement_regions_with_policy(
                             group,
@@ -7027,6 +7038,15 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 } else {
                     None
                 }
+            } else {
+                selected
+            };
+            let selected = if selected.is_none() {
+                if aliases.is_some() {
+                    inferred.insert(group.id.clone());
+                    losses.extend(alias_losses);
+                }
+                aliases.map(ProfileRef::Planar)
             } else {
                 selected
             };
@@ -7102,6 +7122,8 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 .iter()
                 .find(|source| source.id == sketch);
             if profile.planar_region_selection().is_some() {
+                let mut aliases = None;
+                let mut alias_losses = Vec::new();
                 let selected = if let Some(source) = source {
                     match resolved_sketch_profile_regions(
                         stream,
@@ -7115,6 +7137,13 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                     {
                         Some(selected) => Some(selected),
                         None => {
+                            aliases = stored_profile_aliases(
+                                stream,
+                                &profile,
+                                resolution,
+                                scoped,
+                                &mut alias_losses,
+                            )?;
                             let (resolved, assumed) = profile_work.assuming(|| {
                                 let selected = region_members::resolve(
                                     stream,
@@ -7154,6 +7183,15 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                     }
                 } else {
                     None
+                };
+                let selected = if selected.is_none() {
+                    if aliases.is_some() {
+                        inferred.insert(group.id.clone());
+                        losses.extend(alias_losses);
+                    }
+                    aliases
+                } else {
+                    selected
                 };
                 let Some(selected) = selected else {
                     resolved_revolve_profiles.insert(
@@ -7308,6 +7346,22 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                     .iter()
                     .any(|selection| selection.compact_references());
                 let mut selected = resolve_profile_curve_regions(group, &path_resolution);
+                let mut alias_losses = Vec::new();
+                let aliases = if selected.is_none() {
+                    if let Some(profile) = profile.as_ref() {
+                        stored_profile_aliases(
+                            stream,
+                            profile,
+                            resolution,
+                            scoped,
+                            &mut alias_losses,
+                        )?
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
                 if selected.is_none() {
                     selected = resolve_profile_curve_arrangement_regions_with_policy(
                         group,
@@ -7319,6 +7373,12 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 if selected.is_none() && !compact {
                     selected =
                         resolve_profile_curve_arrangement_regions(group, &path_resolution, scoped)?;
+                }
+                if selected.is_none() {
+                    selected = aliases.map(ProfileRef::Planar);
+                    if selected.is_some() {
+                        losses.extend(alias_losses);
+                    }
                 }
                 if selected.is_none() {
                     selected = loft_open_sketch_curve_entities(
@@ -7357,8 +7417,14 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 continue;
             };
             if profile.planar_region_selection().is_some() {
-                let selected =
-                    planar_selection_regions(stream, profile, sketch, resolution, scoped)?;
+                let selected = planar_selection_regions(
+                    stream,
+                    profile,
+                    sketch,
+                    resolution,
+                    scoped,
+                    &mut losses,
+                )?;
                 let Some(selected) = selected else {
                     losses.push(unresolved_section(
                         &group.id,
@@ -7880,6 +7946,7 @@ fn planar_selection_regions(
     sketch: &crate::design::sketches::Sketch,
     resolution: &SketchProfileResolution<'_>,
     scoped: ScopedExtrudeProfileResolution<'_>,
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<Option<crate::design::profiles::PlanarProfileRef>, CodecError> {
     let flagged = resolved_sketch_profile_regions(
         stream,
@@ -7895,7 +7962,9 @@ fn planar_selection_regions(
     if flagged.is_some() {
         return Ok(flagged);
     }
-    region_members::resolve(
+    let mut alias_losses = Vec::new();
+    let aliases = stored_profile_aliases(stream, profile, resolution, scoped, &mut alias_losses)?;
+    let selected = region_members::resolve(
         stream,
         profile,
         sketch,
@@ -7903,7 +7972,47 @@ fn planar_selection_regions(
         resolution.sketch_entities,
         scoped,
         false,
-    )
+    )?;
+    if selected.is_some() {
+        return Ok(selected);
+    }
+    if aliases.is_some() {
+        losses.extend(alias_losses);
+    }
+    Ok(aliases)
+}
+
+fn stored_profile_aliases(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    resolution: &SketchProfileResolution<'_>,
+    scoped: ScopedExtrudeProfileResolution<'_>,
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
+) -> Result<Option<crate::design::profiles::PlanarProfileRef>, CodecError> {
+    let mut placements = resolution.placements.iter().filter(|placement| {
+        native_stream(&placement.id) == Some(stream) && placement.entity_id == profile.entity_id
+    });
+    let (Some(placement), None) = (placements.next(), placements.next()) else {
+        return Ok(None);
+    };
+    let id = crate::record_ids::neutral_sketch_id(placement);
+    let Some(sketch) = resolution.sketches.iter().find(|sketch| sketch.id == id) else {
+        return Ok(None);
+    };
+    let selected = region_members::resolve_whole_curve_aliases(
+        stream,
+        profile,
+        sketch,
+        resolution.curve_identities,
+        resolution.sketch_entities,
+        scoped,
+    )?;
+    if selected.is_some() {
+        losses.push(crate::loss::F3dLossCode::FeatureProfileCoincidentBoundaryAssumed.note(format!(
+            "Profile operand {} treats whole-curve members with exactly equal geometry and equal traversal flags as aliases of their first stored member. The selected boundary follows that first member under edits; the native selection retains every member.", profile.record_index
+        )));
+    }
+    Ok(selected)
 }
 
 /// Resolve the region selection of one planar sketch-profile operand and insert
@@ -7934,7 +8043,14 @@ fn bind_planar_selection_operand(
     else {
         return Ok(());
     };
-    match planar_selection_regions(stream, operand, sketch, resolution, scoped)? {
+    match planar_selection_regions(
+        stream,
+        operand,
+        sketch,
+        resolution,
+        scoped,
+        &mut bound.losses,
+    )? {
         Some(selected) => {
             bound
                 .profiles
