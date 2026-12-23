@@ -3006,6 +3006,7 @@ pub(super) struct MemberRingRegions {
 }
 
 /// The selection assumptions that the loss policy charges.
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct MemberRingAssumptions {
     /// Keep coincident-edge matches for the selection loss policy.
     pub(super) coincident: bool,

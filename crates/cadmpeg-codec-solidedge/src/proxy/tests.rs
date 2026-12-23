@@ -458,7 +458,19 @@ fn an_invalid_spline_edge_stays_unread() {
         spline_edge(2, &[], [0.02, 0.0, 0.0]),
         whole[..whole.len() - 1].to_vec(),
     ] {
-        assert!(!picks_of(&bytes).1);
+        let object = crate::psm::Object {
+            id: 1,
+            form: 0,
+            flags: 0,
+            bytes: &bytes,
+        };
+        let (selection, read) =
+            super::edge_selection::<cadmpeg_ir::design::selection::Ordered>(&object);
+        assert!(!read);
+        assert!(matches!(
+            selection.picks,
+            cadmpeg_ir::design::selection::Picks::Unread
+        ));
     }
 }
 
